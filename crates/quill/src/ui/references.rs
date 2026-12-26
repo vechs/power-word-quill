@@ -32,6 +32,7 @@ impl Desktop {
             return;
         };
         self.expanded_references.insert(document.id);
+        self.nav.tools = true;
         self.inspector = Page::Reference;
         self.assistant.open = false;
         self.reference_reader.article = Some((
@@ -50,6 +51,8 @@ impl Desktop {
     ) -> bool {
         if self.dialog.is_some()
             || self.review_queue.is_some()
+            || !self.nav.tools
+            || self.workspace != Workspace::Sessions
             || self.assistant.open
             || self.inspector != Page::Reference
             || self.search.focus_handle(cx).is_focused(window)

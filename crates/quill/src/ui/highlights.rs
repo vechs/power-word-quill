@@ -413,11 +413,6 @@ impl Desktop {
             return;
         }
         let target = line.id;
-        // All Sessions can omit a merged copy of an already visible original.
-        let switch = match self.session {
-            Some(current) => current != session,
-            None => line.origin_line_id.is_some(),
-        };
         let location = highlight_location(&library, &line, mark);
         let Some((path, offset)) = self.result(location, cx) else {
             cx.notify();
@@ -425,18 +420,14 @@ impl Desktop {
         };
         let playing = self.player.is_some();
         self.pause_playback();
-        if switch {
-            self.session = Some(session);
-            self.selection = Default::default();
-            self.load_cast(None, cx);
-        }
+        // Switch sessions before seeking. Selecting the new recording resets
+        // playback and would otherwise discard the highlight's word offset.
+        self.jump_to_entry(target, cx);
         self.set_recording(session, path, cx);
         self.seek_recording(offset);
         if let Some(playback) = &mut self.playback {
             playback.wave.selected = Some(target);
         }
-        self.page = Page::Transcript;
-        self.jump_to_entry(target, cx);
         if playing {
             self.toggle_playback(cx);
         }

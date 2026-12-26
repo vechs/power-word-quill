@@ -154,6 +154,10 @@ fn icons() -> Icons {
         };
     }
     let mut assets: std::collections::HashMap<_,_> = [
+        outline!("book.svg",r#"<path d="M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2Zm0 0v15"/>"#),
+        outline!("knowledge.svg",r#"<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 8-4 7m7-7 4 7M8 18h8"/>"#),
+        outline!("fort.svg",r#"<path d="M3 21V4h4v4h3V3h4v5h3V4h4v17H3Zm6 0v-5a3 3 0 0 1 6 0v5"/>"#),
+        outline!("tools.svg",r#"<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M15 4v16m3-11h1m-1 3h1m-1 3h1"/>"#),
         outline!("broadcast.svg", r#"<circle cx="12" cy="12" r="2.7" fill="black" stroke="none"/><path stroke-width="2.2" d="M7.5 7.5a6.4 6.4 0 0 0 0 9m9-9a6.4 6.4 0 0 1 0 9M4.4 4.4a10.8 10.8 0 0 0 0 15.2m15.2-15.2a10.8 10.8 0 0 1 0 15.2"/>"#),
         outline!("collapse-vertical.svg", r#"<path d="M4 12h16M12 2v7m-4-4 4 4 4-4M12 22v-7m-4 4 4-4 4 4"/>"#),
         outline!("expand-vertical.svg", r#"<path d="M4 12h16M12 9V2M8 6l4-4 4 4M12 15v7m-4-4 4 4 4-4"/>"#),

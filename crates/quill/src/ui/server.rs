@@ -45,6 +45,8 @@ pub(super) struct Panel {
     cancellable: bool,
     profile: Option<Profile>,
     choices: Option<Choices>,
+    confirm: Option<(Uuid, Uuid)>,
+    last_synced: Option<String>,
     recordings: bool,
     busy: bool,
     next: Instant,
@@ -72,6 +74,8 @@ impl Panel {
             cancellable: false,
             profile: None,
             choices: None,
+            confirm: None,
+            last_synced: None,
             recordings: false,
             busy: false,
             next: Instant::now(),
@@ -108,18 +112,40 @@ impl Panel {
         self.password = fields::password_field(cx);
     }
 
-    pub(super) fn badge(&self) -> Option<&'static str> {
-        self.profile.as_ref().map(|_| {
-            if self.review.is_some() {
-                tr("Review server edits")
-            } else if self.status == "Recording changed on server" {
-                tr("Recording changed on server")
-            } else if self.status == "Offline · retrying" {
-                tr("Offline · retrying")
-            } else {
-                tr("PWQ Server")
-            }
-        })
+    pub(super) fn publishes(&self, campaign: Option<Uuid>) -> bool {
+        self.profile
+            .as_ref()
+            .is_some_and(|p| Some(p.campaign) == campaign)
+    }
+
+    pub(super) fn clear_confirmation(&mut self) {
+        self.confirm = None;
+    }
+
+    pub(super) fn badge(&self, active: Option<Uuid>, campaigns: &[Campaign]) -> Option<String> {
+        let p = self.profile.as_ref()?;
+        let campaign = campaigns
+            .iter()
+            .find(|c| c.id == p.campaign)
+            .map_or_else(|| tr("Campaign unavailable"), |c| c.name.as_str());
+        let status = if self.review.is_some() {
+            tr("Review server edits")
+        } else if self.status.is_empty() {
+            tr("PWQ Server")
+        } else {
+            tr(self.status)
+        };
+        let scope = if p.recordings {
+            tr("Transcript and audio")
+        } else {
+            tr("Transcript only")
+        };
+        let name = if self.publishes(active) {
+            p.workspace.name.clone()
+        } else {
+            format!("{campaign} → {}", p.workspace.name)
+        };
+        Some(format!("{name} · {scope} · {status}"))
     }
 }
 
@@ -301,6 +327,7 @@ impl Desktop {
                 v.server.busy = false;
                 match result {
                     Some(choices) if resume => {
+                        v.server.confirm = None;
                         v.server.choices = Some(choices);
                         v.server.status = "";
                     }
@@ -341,6 +368,7 @@ impl Desktop {
                     .is_some()
                 {
                     v.server.account = Some(choices.url.clone());
+                    v.server.confirm = None;
                     v.server.choices = Some(choices);
                     v.server.status = "";
                 } else {
@@ -360,7 +388,10 @@ impl Desktop {
     }
 
     fn select_workspace(&mut self, campaign: Uuid, workspace: Uuid, cx: &mut Context<Self>) {
-        if self.server.busy || self.active != Some(campaign) {
+        if self.server.busy
+            || self.active != Some(campaign)
+            || self.server.confirm.take() != Some((campaign, workspace))
+        {
             return;
         }
         let Some(choices) = &self.server.choices else {
@@ -491,7 +522,13 @@ impl Desktop {
                     let (message, delay) = match update {
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
-                        Some(Update::Idle) => ("Up to date", 3),
+                        Some(Update::Idle) => {
+                            if v.server.status != "Up to date" {
+                                v.server.last_synced =
+                                    Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
+                            }
+                            ("Up to date", 3)
+                        }
                         Some(Update::Uploaded) => ("Synchronising…", 0),
                         Some(Update::Review(review)) => {
                             v.server.review = Some(review);
@@ -562,6 +599,9 @@ impl Desktop {
                     ))
                     .whitespace_normal(),
                 )
+                .when_some(panel.last_synced.as_ref(), |g, at| {
+                    g.child(label(format!("{} · {at}", tr("Last synced"))))
+                })
                 .when(profile.recordings, |g| {
                     g.child(label(tr("Recording uploads enabled")))
                 })
@@ -686,6 +726,23 @@ impl Desktop {
             ))
             .whitespace_normal()
             .text_color(color(DANGER));
+            if let Some((_, target)) = panel.confirm.filter(|(id, _)| *id == cid)
+                && let Some(destination) = choices
+                    .workspaces
+                    .iter()
+                    .find(|w| w.id == target && w.role == "owner")
+            {
+                return group
+                    .child(heading(tr("Confirm campaign sharing")))
+                    .child(div().whitespace_normal().child(format!("{} → {}",campaign.name,destination.name)))
+                    .child(label(tr("Workspace members can read existing and future sessions, including live dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
+                    .child(label(if panel.recordings{tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
+                    .when(panel.recordings,|g|g.child(warning))
+                    .child(div().flex().gap_2()
+                        .child(button("cancel-publish",tr("Cancel")).on_click(cx.listener(|v,_,_,cx|{v.server.confirm=None;cx.notify();})))
+                        .child(button("commit-publish",tr("Publish campaign")).bg(color(ACCENT)).text_color(color(BACKGROUND))
+                            .on_click(cx.listener(move|v,_,_,cx|v.select_workspace(cid,target,cx)))));
+            }
             let targets = choices
                 .workspaces
                 .iter()
@@ -697,7 +754,10 @@ impl Desktop {
                         ("publish-workspace", i),
                         format!("{} · {}", tr("Sync with"), w.name),
                     )
-                    .on_click(cx.listener(move |v, _, _, cx| v.select_workspace(cid, id, cx)))
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        v.server.confirm = Some((cid, id));
+                        cx.notify();
+                    }))
                 });
             return group.child(div().child(campaign.name.clone()).font_weight(gpui::FontWeight::SEMIBOLD))
                 .child(label(tr("Choose a workspace to sync all current and future sessions in this campaign, including highlights and reference titles.")).whitespace_normal())
@@ -757,5 +817,41 @@ impl Desktop {
                 button("device-token", tr("Load workspaces with clipboard token"))
                     .on_click(cx.listener(|v, _, _, cx| v.sign_in_server(Method::Clipboard, cx))),
             )
+    }
+}
+
+impl Panel {
+    // Reading campaign materials is independent of becoming its publisher.
+    pub(super) fn material_options(&self) -> &[Workspace] {
+        self.choices
+            .as_ref()
+            .map_or(&[], |c| c.workspaces.as_slice())
+    }
+
+    pub(super) fn material_link(
+        &self,
+        root: &std::path::Path,
+        campaign: Uuid,
+        selection: Option<Uuid>,
+    ) -> Option<(&str, &Workspace, Arc<AtomicBool>)> {
+        if self.stop.load(Ordering::Acquire) {
+            return None;
+        }
+        let (url, workspace) = if let Some(profile) = &self.profile {
+            if profile.root != root || profile.campaign != campaign {
+                return None;
+            }
+            (&profile.url, &profile.workspace)
+        } else {
+            let choices = self.choices.as_ref()?;
+            (
+                &choices.url,
+                choices
+                    .workspaces
+                    .iter()
+                    .find(|w| Some(w.id) == selection)?,
+            )
+        };
+        Some((url, workspace, Arc::clone(&self.stop)))
     }
 }

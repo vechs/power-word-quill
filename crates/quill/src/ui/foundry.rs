@@ -97,7 +97,7 @@ impl Registration {
                                     foundry.current = None;
                                     foundry.changed = true;
                                     view.error = Some(
-                                        tr("Clear the player token in Foundry to revoke access.")
+                                        tr("Remove the desktop token in Foundry to revoke access.")
                                             .into(),
                                     );
                                 }
@@ -171,7 +171,7 @@ impl Desktop {
             if copied {
                 tr("Token copied")
             } else {
-                tr("Copy player token")
+                tr("Copy desktop token")
             },
         )
         .on_click(cx.listener(|v, _, _, cx| {
@@ -198,7 +198,7 @@ impl Desktop {
             .gap_3()
             .child(label(tr("FoundryVTT relay URL")))
             .child(input("foundry-url",url,"https://relay.example.org"))
-            .child(label(tr("Use a trusted relay. Copy this campaign’s player token to the PW: Quill (Connector) module settings in Foundry. Keep it private.")).whitespace_normal())
+            .child(label(tr("Use a trusted relay. In Foundry, paste this private token as your player token and enable Allow desktop library. Active GMs enter the token as GM desktop key and enable the library. Never paste the GM registration secret.")).whitespace_normal())
             .child(div().flex().items_center().gap_2().child(copy).child(rotate))
             .child(label(tr("To revoke a token, replace or remove it in Foundry too.")).whitespace_normal())
             .child(label(tr("Events to record")))
@@ -216,7 +216,7 @@ impl Desktop {
                     }))
             })))
             .child(label(tr("Only events shared by your Foundry module can be recorded. Encounters include start, end, rounds and visible player turns.")).whitespace_normal())
-            .child(label(tr("Save the campaign to apply changes. Choose Connect Foundry while recording. A GM must be online.")).whitespace_normal())
+            .child(label(tr("Save the campaign, then connect in Foundry VTT to browse. Connect Foundry during recording collects player events separately.")).whitespace_normal())
     }
 
     // Cancel or Escape returns to the unsaved campaign instead of losing the roster.
@@ -538,6 +538,14 @@ impl Desktop {
                     .child(div().flex_1())
                     .when(!self.selection.active(), |row| {
                         row.child(
+                            icon_button(
+                                SharedString::from(format!("open-foundry-{id}")),
+                                "history.svg",
+                                tr("Inspect Foundry event"),
+                            )
+                            .on_click(cx.listener(move |v, _, _, cx| v.show_world_event(id, cx))),
+                        )
+                        .child(
                             button(SharedString::from(format!("play-foundry-{id}")), "▶")
                                 .aria_label(tr("Play recording at this event"))
                                 .on_click(cx.listener(move |v, _, window, cx| {

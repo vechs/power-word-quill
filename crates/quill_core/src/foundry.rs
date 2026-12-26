@@ -1,5 +1,6 @@
-//! The relay never receives recordings or transcript data. A connection is
-//! scoped to one campaign and one live session and requires a manual start.
+//! Live events and the separate, opt-in world document transport. Both use
+//! a campaign registration, but only event collection is recording-scoped.
+pub mod library;
 use crate::{archive, invalid, StorageResult};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -113,7 +114,7 @@ impl Event {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Config {
     url: String,
@@ -124,6 +125,10 @@ struct Config {
 
 impl Config {
     fn endpoint(&self) -> StorageResult<Uri> {
+        self.endpoint_for("v1/events")
+    }
+
+    fn endpoint_for(&self, path: &str) -> StorageResult<Uri> {
         if self
             .excluded
             .iter()
@@ -154,9 +159,7 @@ impl Config {
         {
             return Err(bad());
         }
-        let uri: Uri = format!("wss://{base}/v1/events")
-            .parse()
-            .map_err(|_| bad())?;
+        let uri: Uri = format!("wss://{base}/{path}").parse().map_err(|_| bad())?;
         let host = uri.host().ok_or_else(bad)?;
         let authority = uri.authority().ok_or_else(bad)?;
         if host.is_empty()
@@ -241,12 +244,12 @@ impl From<&'static str> for Failure {
     }
 }
 
-fn handshake_error(error: tungstenite::Error) -> Failure {
+fn handshake_error(error: tungstenite::Error, version: &str) -> Failure {
     use Failure::{Retry, Stop};
     match error {
         tungstenite::Error::Http(response) => {
             let headers = response.headers();
-            let relay = headers.get(PROTOCOL).is_some_and(|v| v == VERSION);
+            let relay = headers.get(PROTOCOL).is_some_and(|v| v == version);
             match response.status().as_u16() {
                 426 => Stop(MISMATCH),
                 429 => {
@@ -258,6 +261,7 @@ fn handshake_error(error: tungstenite::Error) -> Failure {
                 401 => Stop("Foundry authentication failed. Check your token and the proxy Authorization header."),
                 403 if relay => Retry("No matching active registration. Check the GM, your Foundry login and campaign token.", 5),
                 409 if relay => Retry("Another recorder is connected. Disconnect it to use this one.", 5),
+                502 if relay && version == "2" => Stop("Open Foundry, enable the desktop library and reconnect the module."),
                 502 if relay => Retry("Your Foundry browser is offline. Open the world and connect the module.", 0),
                 503 if relay => Retry("No GM is connected to the relay. Ask the GM to open Foundry.", 0),
                 500..=599 | 408 => Retry("Foundry relay or reverse proxy unavailable.", 0),
@@ -335,13 +339,14 @@ fn run(config: &Config, worker: &Worker, tls: impl Fn() -> Option<tungstenite::C
     }
 }
 
-fn listen(
+fn upgrade(
     config: &Config,
     inbox: &Mutex<Inbox>,
-    recent: &mut Recent,
     tls: Option<tungstenite::Connector>,
-) -> Result<(), Failure> {
-    let uri = config.endpoint().map_err(|_| UNAVAILABLE)?;
+    uri: Uri,
+    version: &'static str,
+    limit: usize,
+) -> Result<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>, Failure> {
     let host = uri.host().ok_or(UNAVAILABLE)?.trim_matches(['[', ']']);
     let port = uri.port_u16().unwrap_or(443);
     let mut addresses = (host, port)
@@ -366,7 +371,7 @@ fn listen(
     {
         let mut state = inbox.lock().map_err(|_| LOST)?;
         if state.closed {
-            return Ok(());
+            return Err(LOST.into());
         }
         state.socket = Some(socket.try_clone().map_err(|_| UNAVAILABLE)?);
     }
@@ -376,23 +381,40 @@ fn listen(
     header.set_sensitive(true);
     req.headers_mut().insert(AUTHORIZATION, header);
     req.headers_mut()
-        .insert(PROTOCOL, HeaderValue::from_static(VERSION));
+        .insert(PROTOCOL, HeaderValue::from_static(version));
     let limits = WebSocketConfig::default()
-        .max_message_size(Some(16384))
-        .max_frame_size(Some(16384));
+        .max_message_size(Some(limit))
+        .max_frame_size(Some(limit));
     // A single handshake, no redirects which might forward Authorization.
-    let (mut ws, response) = tungstenite::client_tls_with_config(req, socket, Some(limits), tls)
+    let (ws, response) = tungstenite::client_tls_with_config(req, socket, Some(limits), tls)
         .map_err(|error| match error {
-            tungstenite::HandshakeError::Failure(error) => handshake_error(error),
+            tungstenite::HandshakeError::Failure(error) => handshake_error(error, version),
             _ => Failure::from(UNAVAILABLE),
         })?;
     if !response
         .headers()
         .get(PROTOCOL)
-        .is_some_and(|v| v == VERSION)
+        .is_some_and(|v| v == version)
     {
         return Err(Failure::Stop(MISMATCH));
     }
+    Ok(ws)
+}
+
+fn listen(
+    config: &Config,
+    inbox: &Mutex<Inbox>,
+    recent: &mut Recent,
+    tls: Option<tungstenite::Connector>,
+) -> Result<(), Failure> {
+    let mut ws = upgrade(
+        config,
+        inbox,
+        tls,
+        config.endpoint().map_err(|_| UNAVAILABLE)?,
+        VERSION,
+        16_384,
+    )?;
     {
         let mut state = inbox.lock().map_err(|_| LOST)?;
         if state.closed {
@@ -457,7 +479,12 @@ fn listen(
             }
             Message::Ping(_) => ws.flush().map_err(|_| LOST)?,
             Message::Pong(_) => {}
-            Message::Close(_) => return Err(LOST.into()),
+            Message::Close(_) => {
+                // The peer initiated shutdown. Tungstenite queues our reply
+                // on read, so flush it before dropping the transport.
+                ws.flush().map_err(|_| LOST)?;
+                return Err(LOST.into());
+            }
             _ => return Err(Failure::Stop(INVALID)),
         }
     }
@@ -578,9 +605,12 @@ mod tests {
             if relay {
                 builder = builder.header(PROTOCOL, VERSION);
             }
-            handshake_error(tungstenite::Error::Http(Box::new(
-                builder.body(None).expect("valid upgrade request"),
-            )))
+            handshake_error(
+                tungstenite::Error::Http(Box::new(
+                    builder.body(None).expect("valid upgrade request"),
+                )),
+                VERSION,
+            )
         };
         assert_eq!(response(426, true), Failure::Stop(MISMATCH));
         assert!(matches!(response(429, true), Failure::Retry(_, 43)));

@@ -1,5 +1,4 @@
-//! Tab order for stacked views. The editor may be above Review Queue, which
-//! in turn sits above the main transcript. Only the top layer is interactive.
+//! Only modal editors trap Tab. Review shares the main workspace navigation.
 use super::*;
 
 pub(super) struct FocusScope {
@@ -26,15 +25,13 @@ impl Desktop {
     fn top_scope(&self) -> Option<&FocusScope> {
         if self.dialog.is_some() {
             Some(&self.dialog_scope)
-        } else if self.review_queue.is_some() {
-            Some(&self.review_scope)
         } else {
             None
         }
     }
 
     pub(super) fn sync_focus(&mut self, window: &Window, cx: &Context<Self>) {
-        let layer = (self.dialog.is_some(), self.review_queue.is_some());
+        let layer = (self.dialog.is_some(), self.review_visible());
         if self.focus_layer == layer {
             return;
         }

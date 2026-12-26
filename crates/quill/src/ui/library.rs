@@ -1,0 +1,440 @@
+//! Campaign-scoped Notebook and Knowledge. Ordinary saves are device-private.
+//! Server publication is a separate, reviewed action for one item at a time.
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+mod model;
+mod remote;
+mod view;
+use model::*;
+use remote::{Action, Remote, Snapshot};
+
+struct Editor {
+    item: Material,
+    title: Field,
+    body: Field,
+    _changes: [Subscription; 2],
+    dirty: bool,
+    timer: Option<Task<()>>,
+    source_page: Option<usize>,
+}
+
+#[derive(Default)]
+struct Filter {
+    query: Option<(Field, Subscription)>,
+    kind: Option<Kind>,
+    status: Option<Status>,
+}
+
+#[derive(Default)]
+pub(super) struct Materials {
+    path: Option<PathBuf>,
+    campaign: Option<Uuid>,
+    book: Book,
+    failed: bool,
+    selected: [Option<Key>; 2],
+    filters: [Filter; 2],
+    edit: Option<Editor>,
+    share: Option<Material>,
+    confirm: Option<(Key, u64, bool)>,
+    selection: Option<Uuid>,
+    remote: Option<Remote>,
+    image: Option<(Key, u64, Arc<gpui::Image>)>,
+    refresh: Option<Task<()>>,
+}
+
+impl Materials {
+    fn server(&self) -> Option<&Snapshot> {
+        self.remote.as_ref()?.data.as_ref()
+    }
+    fn all(&self) -> impl Iterator<Item = &Material> {
+        self.book
+            .items
+            .iter()
+            .chain(self.server().into_iter().flat_map(|s| s.items.iter()))
+    }
+    fn find(&self, key: Key) -> Option<&Material> {
+        self.all().find(|v| v.key() == key)
+    }
+    fn editing(&self, knowledge: bool) -> bool {
+        self.edit
+            .as_ref()
+            .is_some_and(|e| (e.item.kind == Kind::Knowledge) == knowledge)
+    }
+    fn current(&self, cx: &Context<Desktop>) -> Option<Material> {
+        let edit = self.edit.as_ref()?;
+        let mut item = edit.item.clone();
+        item.title = edit.title.read(cx).as_str().trim().into();
+        item.text = edit.body.read(cx).as_str().into();
+        Some(item)
+    }
+    fn save_draft(&mut self, item: Option<Material>, slot: usize) -> StorageResult<()> {
+        let path = self
+            .path
+            .as_deref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        self.book.change(path, |book| book.drafts[slot] = item)
+    }
+    fn busy(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.busy)
+    }
+    fn viewable(&self, knowledge: bool, cx: &Context<Desktop>) -> Vec<&Material> {
+        let filter = &self.filters[usize::from(knowledge)];
+        let needle = filter
+            .query
+            .as_ref()
+            .map(|(field, _)| field.read(cx).as_str().trim().to_lowercase())
+            .unwrap_or_default();
+        self.all()
+            .filter(|item| {
+                (item.kind == Kind::Knowledge) == knowledge
+                    && filter.kind.is_none_or(|k| k == item.kind)
+                    && filter.status.is_none_or(|s| s == item.status)
+                    && item.matches(&needle)
+            })
+            .collect()
+    }
+}
+
+impl Desktop {
+    fn prepare_materials(&mut self, cx: &mut Context<Self>) -> bool {
+        let path = self.library().map(|lib| lib.folder.join("Notebook.json"));
+        if self.materials.path != path || self.materials.campaign != self.active {
+            if !self.flush_material_draft(cx) {
+                return false;
+            }
+            let book = path.as_deref().map(Book::read).transpose();
+            self.materials = Materials {
+                path,
+                campaign: self.active,
+                failed: book.is_err(),
+                book: book.ok().flatten().unwrap_or_default(),
+                ..Materials::default()
+            };
+        }
+        if self.materials.failed || self.materials.path.is_none() {
+            return false;
+        }
+        self.ensure_connection(cx);
+        true
+    }
+
+    pub(super) fn notebook_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.material_workspace(false, cx)
+    }
+    pub(super) fn knowledge_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.material_workspace(true, cx)
+    }
+
+    pub(super) fn note_from_line(&mut self, line: &Line, knowledge: bool, cx: &mut Context<Self>) {
+        let Some(data) = &self.transcript else {
+            return;
+        };
+        if data.binned.contains(&line.id) || !data.sessions.iter().any(|s| s.id == line.session) {
+            return;
+        }
+        let mut item = if knowledge {
+            Material::new(
+                Kind::Knowledge,
+                line.actor.clone().unwrap_or_default(),
+                line.text.clone(),
+            )
+        } else {
+            Material::new(Kind::Note, String::new(), String::new())
+        };
+        item.cite(line);
+        self.new_material(item, cx);
+    }
+
+    pub(super) fn import_foundry_note(
+        &mut self,
+        title: String,
+        body: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.new_material(Material::new(Kind::Note, title, body), cx)
+    }
+
+    fn new_material(&mut self, item: Material, cx: &mut Context<Self>) -> bool {
+        let knowledge = item.kind == Kind::Knowledge;
+        let slot = usize::from(knowledge);
+        if !self.prepare_materials(cx) {
+            self.error = Some(tr("Open a writable campaign notebook first.").into());
+        } else if self.materials.edit.is_some()
+            || self.materials.share.is_some()
+            || self.materials.book.drafts[slot].is_some()
+        {
+            self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
+        } else if self.materials.save_draft(Some(item.clone()), slot).is_ok() {
+            if knowledge {
+                self.open_knowledge(cx);
+            } else {
+                self.open_notebook(cx);
+            }
+            self.edit_material(item, cx);
+            return true;
+        } else {
+            self.error = Some(tr("Could not save the draft. Check the campaign folder.").into());
+        }
+        cx.notify();
+        false
+    }
+
+    fn edit_material(&mut self, item: Material, cx: &mut Context<Self>) {
+        let title = field(item.title.clone(), cx);
+        let body = field(item.text.clone(), cx);
+        let changes = [&title, &body]
+            .map(|f| cx.subscribe(f, |app, _, _: &TextChanged, cx| app.material_changed(cx)));
+        self.materials.edit = Some(Editor {
+            item,
+            title,
+            body,
+            _changes: changes,
+            dirty: false,
+            timer: None,
+            source_page: None,
+        });
+        self.materials.share = None;
+        self.materials.confirm = None;
+        cx.notify();
+    }
+
+    fn material_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = &mut self.materials.edit {
+            edit.dirty = true;
+            if edit.item.author.is_none() {
+                edit.timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(350))
+                        .await;
+                    let _ = this.update(cx, |app, cx| {
+                        app.flush_material_draft(cx);
+                    });
+                }));
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn flush_material_draft(&mut self, cx: &mut Context<Self>) -> bool {
+        if self
+            .materials
+            .edit
+            .as_ref()
+            .is_none_or(|e| !e.dirty || e.item.author.is_some())
+        {
+            return true;
+        }
+        let Some(item) = self.materials.current(cx) else {
+            return true;
+        };
+        let slot = usize::from(item.kind == Kind::Knowledge);
+        if self.materials.save_draft(Some(item), slot).is_err() {
+            self.error = Some(tr("Could not save the draft. Check the campaign folder.").into());
+            cx.notify();
+            return false;
+        }
+        if let Some(e) = &mut self.materials.edit {
+            e.dirty = false;
+        }
+        cx.notify();
+        true
+    }
+
+    fn finish_material(&mut self, save: bool, cx: &mut Context<Self>) {
+        let Some(mut item) = self.materials.current(cx) else {
+            return;
+        };
+        let slot = usize::from(item.kind == Kind::Knowledge);
+        let m = &mut self.materials;
+        let Some(path) = m.path.as_deref() else {
+            return;
+        };
+        let result = if save {
+            if !item.valid() {
+                self.error = Some(
+                    tr("Enter a short title and text. Claims also need a source line.").into(),
+                );
+                cx.notify();
+                return;
+            }
+            if item.has_image && item.png.is_none() {
+                let Some((_, _, image)) = m
+                    .image
+                    .as_ref()
+                    .filter(|(key, version, _)| *key == item.key() && *version == item.version)
+                else {
+                    self.error = Some(tr("Open the image before saving a private copy.").into());
+                    cx.notify();
+                    return;
+                };
+                item.png = Some(STANDARD.encode(&image.bytes));
+            }
+            let copy = item.into_private();
+            let key = copy.key();
+            m.book.save(path, copy, slot).map(|()| {
+                m.selected[slot] = Some(key);
+                m.filters[slot] = Filter::default();
+            })
+        } else if item.author.is_none() {
+            m.save_draft(None, slot)
+        } else {
+            Ok(())
+        };
+        if result.is_err() {
+            self.error = Some(tr("Could not save the draft. Check the campaign folder.").into());
+        } else {
+            m.edit = None;
+            m.share = None;
+            m.confirm = None;
+            m.image = None;
+        }
+        cx.notify();
+    }
+
+    fn material_confirm(&mut self, cx: &mut Context<Self>) {
+        let Some(((server, id), version, unshare)) = self.materials.confirm else {
+            return;
+        };
+        if server {
+            self.request_materials(
+                if unshare {
+                    Action::Unshare(id, version)
+                } else {
+                    Action::Remove(id, version)
+                },
+                cx,
+            );
+        } else if let Some(path) = &self.materials.path {
+            if self
+                .materials
+                .book
+                .change(path, |b| b.items.retain(|v| v.id != id))
+                .is_err()
+            {
+                self.error =
+                    Some(tr("Could not remove this note. Check the campaign folder.").into());
+            } else {
+                self.materials.confirm = None;
+                self.materials.image = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn attach_handout(&self, cx: &Context<Self>) {
+        let Some(edit) = &self.materials.edit else {
+            return;
+        };
+        let title = edit.title.clone();
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Choose a PNG handout").into()),
+        });
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = prompt.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let result = runtime
+                .spawn_blocking(move || {
+                    use std::io::Read;
+                    let mut file = std::fs::File::open(path).ok()?.take(512 * 1024 + 1);
+                    let mut bytes = Vec::new();
+                    file.read_to_end(&mut bytes).ok()?;
+                    clean_png(bytes)
+                })
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update(cx, |app, cx| {
+                let Some(edit) = &mut app.materials.edit else {
+                    return;
+                };
+                if edit.title != title
+                    || edit.item.kind != Kind::Handout
+                    || app.materials.share.is_some()
+                {
+                    return;
+                }
+                if let Some(image) = result {
+                    edit.item.png = Some(STANDARD.encode(&image.bytes));
+                    edit.item.has_image = true;
+                    app.materials.image = Some((edit.item.key(), edit.item.version, image));
+                    app.material_changed(cx);
+                } else {
+                    app.error =
+                        Some(tr("Choose a static PNG up to 2048 × 2048 and 512 KiB.").into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+fn decode_image(s: &str) -> Option<Arc<gpui::Image>> {
+    if s.len() > 699_052 {
+        return None;
+    }
+    clean_png(STANDARD.decode(s).ok()?)
+}
+
+// Re-encode one bounded, static image. Do not publish file names, arbitrary
+// trailing data or private textual metadata.
+fn clean_png(bytes: Vec<u8>) -> Option<Arc<gpui::Image>> {
+    if bytes.len() > 512 * 1024 {
+        return None;
+    }
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_limits(png::Limits {
+        bytes: 24 * 1024 * 1024,
+    });
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let mut reader = decoder.read_info().ok()?;
+    let info = reader.info();
+    if info.width > 2048 || info.height > 2048 || info.animation_control.is_some() {
+        return None;
+    }
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    let out = reader.next_frame(&mut pixels).ok()?;
+    let mut clean = Vec::new();
+    let mut encoder = png::Encoder::new(&mut clean, out.width, out.height);
+    encoder.set_color(out.color_type);
+    encoder.set_depth(out.bit_depth);
+    encoder
+        .write_header()
+        .ok()?
+        .write_image_data(&pixels[..out.buffer_size()])
+        .ok()?;
+    if clean.len() > 512 * 1024 {
+        return None;
+    }
+    Some(Arc::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::PNG,
+        clean,
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn annotations_and_malformed_images_cannot_be_attached() -> StorageResult<()> {
+        assert!(clean_png(vec![0; 63]).is_none());
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.add_text_chunk("Description".into(), "private annotation".into())?;
+        encoder.write_header()?.write_image_data(&[0])?;
+        png.extend_from_slice(b"private trailer");
+        let image = clean_png(png).expect("one greyscale pixel");
+        assert!(!image.bytes.windows(7).any(|w| w == b"private"));
+        Ok(())
+    }
+}

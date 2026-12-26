@@ -1,0 +1,440 @@
+//! All requests use the signed-in device and the campaign selected on this desktop.
+//! Never derive privileges from the local GM speaker label.
+use super::*;
+use crate::server::Api;
+use serde::Deserialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone)]
+pub(super) struct Target {
+    pub url: String,
+    pub name: String,
+    workspace: Uuid,
+    campaign: Uuid,
+    stop: Arc<AtomicBool>,
+}
+
+impl Target {
+    fn open(app: &Desktop) -> Option<Self> {
+        let campaign = app.active?;
+        let (url, workspace, stop) =
+            app.server
+                .material_link(&app.settings.root, campaign, app.materials.selection)?;
+        Some(Self {
+            url: url.to_owned(),
+            name: workspace.name.clone(),
+            workspace: workspace.id,
+            campaign,
+            stop,
+        })
+    }
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.stop, &other.stop)
+            && self.workspace == other.workspace
+            && self.url == other.url
+            && self.campaign == other.campaign
+    }
+    fn path(&self) -> String {
+        format!(
+            "workspaces/{}/campaigns/{}/materials",
+            self.workspace, self.campaign
+        )
+    }
+}
+
+#[derive(Deserialize)]
+struct Access {
+    id: Uuid,
+    user_id: Uuid,
+    role: String,
+    campaign_id: Option<Uuid>,
+}
+#[derive(Deserialize)]
+pub(super) struct Member {
+    pub user_id: Uuid,
+    pub name: String,
+    campaign_id: Option<Uuid>,
+}
+
+pub(super) struct Snapshot {
+    pub items: Vec<Material>,
+    pub members: Vec<Member>,
+    pub user: Uuid,
+    role: String,
+}
+
+impl Snapshot {
+    pub fn gm(&self) -> bool {
+        self.role == "gm"
+    }
+    pub fn editor(&self) -> bool {
+        matches!(self.role.as_str(), "gm" | "owner" | "editor")
+    }
+    pub fn may_edit(&self, item: &Material) -> bool {
+        (self.editor()
+            || (self.role == "player"
+                && item.kind != Kind::Handout
+                && item.status != Status::Confirmed))
+            && item.author.is_none_or(|author| author == self.user)
+    }
+    pub fn name(&self, id: Uuid) -> &str {
+        self.members
+            .iter()
+            .find(|m| m.user_id == id)
+            .map_or_else(|| tr("Former member"), |m| m.name.as_str())
+    }
+    pub fn audience(&self, item: &Material) -> String {
+        if item.visibility == Audience::Selected && !item.recipients.is_empty() {
+            item.recipients
+                .iter()
+                .map(|&id| self.name(id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            item.visibility.label().to_owned()
+        }
+    }
+    fn read(api: &Api, target: &Target) -> Option<Self> {
+        let access = api
+            .get::<Vec<Access>>("workspaces")
+            .ok()?
+            .into_iter()
+            .find(|a| {
+                a.id == target.workspace && a.campaign_id.is_none_or(|id| id == target.campaign)
+            })?;
+        let mut members: Vec<Member> = api
+            .get(&format!("workspaces/{}/members", target.workspace))
+            .ok()?;
+        members.retain(|m| m.campaign_id.is_none_or(|id| id == target.campaign));
+        let items = api.get(&target.path()).ok()?;
+        Some(Self {
+            items,
+            members,
+            user: access.user_id,
+            role: access.role,
+        })
+    }
+}
+
+pub(super) struct Remote {
+    pub target: Target,
+    pub data: Option<Snapshot>,
+    pub busy: bool,
+    request: Uuid,
+    pub writing: bool,
+    pub next: Instant,
+    api: Option<Arc<Api>>,
+}
+
+struct Delivery {
+    api: Arc<Api>,
+    action: Action,
+    ok: bool,
+    data: Option<Snapshot>,
+    image: Option<Arc<gpui::Image>>,
+}
+
+pub(super) enum Action {
+    Load,
+    Save(Box<Material>),
+    Remove(Uuid, u64),
+    Unshare(Uuid, u64),
+    Image(Uuid, u64),
+}
+
+impl Action {
+    // Validate a new citation against the published text and let the server
+    // enforce that exact revision inside its write transaction.
+    fn run(&self, api: &Api, target: &Target) -> StorageResult<Option<String>> {
+        let path = target.path();
+        match self {
+            Self::Load => {}
+            Self::Save(item) => {
+                let mut source_version = item.source_version;
+                if let (Some(line), Some(session), Some(digest)) =
+                    (item.line, item.session, &item.digest)
+                {
+                    let source: serde_json::Value = api.get(&format!(
+                        "workspaces/{}/sessions/{}/{session}",
+                        target.workspace, target.campaign
+                    ))?;
+                    let line = line.to_string();
+                    let row = source["lines"]
+                        .as_array()
+                        .and_then(|rows| rows.iter().find(|r| r["id"] == line))
+                        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                    let current = source_digest(
+                        row["speaker"]
+                            .as_str()
+                            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?,
+                        row["text"]
+                            .as_str()
+                            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?,
+                        row["actor"].as_str(),
+                        row["tag"]
+                            .as_str()
+                            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?,
+                    );
+                    if *digest != current {
+                        return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+                    }
+                    source_version = Some(
+                        source["version"]
+                            .as_u64()
+                            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?,
+                    );
+                }
+                let mut data = json!({
+                    "base":item.version, "kind":item.kind, "title":item.title, "text":item.text,
+                    "status":item.status, "visibility":item.visibility, "recipients":item.recipients,
+                    "source_version":source_version, "session":item.session, "line":item.line, "png":item.png
+                });
+                if item.kind == Kind::Knowledge && !item.category.is_empty() {
+                    data["category"] = json!(item.category);
+                }
+                api.put(&format!("{path}/{}", item.id), &data)?;
+            }
+            Self::Remove(id, version) => {
+                api.remove_material(&format!("{path}/{id}?base={version}"))?
+            }
+            Self::Unshare(id, version) => {
+                api.put(&format!("{path}/{id}/unshare"), &json!({"base":version}))?;
+            }
+            Self::Image(id, version) => {
+                return Ok(Some(api.get(&format!("{path}/{id}/image?base={version}"))?));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Desktop {
+    pub(super) fn ensure_connection(&mut self, cx: &Context<Self>) {
+        let target = Target::open(self);
+        let remote = &mut self.materials.remote;
+        if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
+            if remote.is_some() {
+                self.materials.share = None;
+                self.materials.confirm = None;
+                if self
+                    .materials
+                    .edit
+                    .as_ref()
+                    .is_some_and(|e| e.item.author.is_some())
+                {
+                    self.materials.edit = None;
+                }
+                self.materials.image = None;
+            }
+            *remote = target.map(|target| Remote {
+                target,
+                data: None,
+                next: Instant::now(),
+                busy: false,
+                request: Uuid::nil(),
+                writing: false,
+                api: None,
+            });
+        }
+        if remote
+            .as_ref()
+            .is_some_and(|r| !r.busy && r.next <= Instant::now())
+        {
+            self.request_materials(Action::Load, cx);
+        }
+    }
+
+    pub(super) fn request_materials(&mut self, action: Action, cx: &Context<Self>) {
+        let Some(target) = Target::open(self) else {
+            return;
+        };
+        let Some(remote) = self
+            .materials
+            .remote
+            .as_mut()
+            .filter(|r| !r.busy && r.target.same(&target))
+        else {
+            return;
+        };
+        let request = Uuid::new_v4();
+        remote.request = request;
+        remote.writing = matches!(action, Action::Save(..));
+        remote.busy = true;
+        let client = remote.api.clone();
+        let credential = client
+            .is_none()
+            .then(|| cx.read_credentials(&crate::server::credential(&target.url)));
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let api = match credential {
+                Some(read) => read
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|(_, bytes)| String::from_utf8(bytes).ok())
+                    .and_then(|token| Api::new(&target.url, token, Arc::clone(&target.stop)))
+                    .map(Arc::new),
+                None => client,
+            };
+            let work = target.clone();
+            let delivery = runtime
+                .spawn_blocking(move || {
+                    let api = api?;
+                    let result = action.run(&api, &work);
+                    let data = if matches!(action, Action::Image(..)) && result.is_ok() {
+                        None
+                    } else {
+                        Snapshot::read(&api, &work)
+                    };
+                    let image = result
+                        .as_ref()
+                        .ok()
+                        .and_then(|s| s.as_deref())
+                        .and_then(decode_image);
+                    Some(Delivery {
+                        api,
+                        action,
+                        ok: result.is_ok(),
+                        data,
+                        image,
+                    })
+                })
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update(cx, |app, cx| {
+                if !target.stop.load(Ordering::Acquire)
+                    && Target::open(app).is_some_and(|t| target.same(&t))
+                {
+                    app.materials_received(request, delivery, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn materials_received(
+        &mut self,
+        request: Uuid,
+        delivery: Option<Delivery>,
+        cx: &mut Context<Self>,
+    ) {
+        let m = &mut self.materials;
+        let Some(remote) = m.remote.as_mut().filter(|r| r.request == request) else {
+            return;
+        };
+        remote.busy = false;
+        remote.writing = false;
+        remote.next = Instant::now() + Duration::from_secs(30);
+        // Wake the visible workspace even when the desktop is idle.
+        m.refresh = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(30))
+                .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+        cx.notify();
+        let Some(Delivery {
+            api,
+            action,
+            ok,
+            data,
+            image,
+        }) = delivery
+        else {
+            remote.data = None;
+            m.image = None;
+            return;
+        };
+        remote.api = Some(api);
+        if let Action::Image(id, version) = action
+            && ok
+        {
+            m.image = image.map(|image| ((true, id), version, image));
+            if m.image.is_none() {
+                self.error = Some(tr("Could not open this image.").into());
+            }
+            return;
+        }
+        if !matches!(action, Action::Load) {
+            if ok {
+                m.confirm = None;
+                if let Action::Save(item) = action {
+                    m.share = None;
+                    m.edit = None;
+                    m.selected[usize::from(item.kind == Kind::Knowledge)] = Some((true, item.id));
+                }
+            } else if matches!(action, Action::Image(..)) {
+                self.error = Some(tr("Could not open this image.").into());
+            } else {
+                self.error=Some(tr("Could not save. Check access and compare the latest material and source before retrying.").into());
+            }
+        }
+        if let Some(user) = remote.data.as_ref().map(|d| d.user)
+            && data.as_ref().is_some_and(|d| user != d.user)
+        {
+            if m.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
+                m.edit = None;
+            }
+            m.share = None;
+            m.confirm = None;
+        }
+        remote.data = data;
+        if let Some(((true, id), version, _)) = &m.image
+            && !remote
+                .data
+                .as_ref()
+                .is_some_and(|d| d.items.iter().any(|v| v.id == *id && v.version == *version))
+        {
+            m.image = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_and_shared_rows_remain_distinct_and_legacy_categories_load() -> StorageResult<()> {
+        let id = Uuid::new_v4();
+        let author = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let claim: Material = serde_json::from_value(json!({
+            "id":id,"author":author,"version":2,"kind":"knowledge","title":"The ferry",
+            "text":"A second boat","visibility":"campaign","recipients":[],
+            "session":Uuid::new_v4(),"line":source,"time":"23:38:44",
+            "status":"statement","source_version":4
+        }))?;
+        assert_eq!(claim.category, "Lore");
+        assert!(claim.status == Status::Statement);
+        assert_eq!(claim.key(), (true, id));
+        let local = claim.into_private();
+        assert!(local.author.is_none() && local.visibility == Audience::Private);
+        assert_eq!(local.line, Some(source));
+        assert_ne!(local.id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn server_membership_controls_authorship_and_confirmation() {
+        let mut data = Snapshot {
+            user: Uuid::new_v4(),
+            members: vec![],
+            items: vec![],
+            role: "player".into(),
+        };
+        let mut item = Material::new(Kind::Knowledge, String::new(), String::new());
+        assert!(data.may_edit(&item));
+        item.status = Status::Confirmed;
+        assert!(!data.may_edit(&item));
+        data.role = "owner".into();
+        assert!(data.may_edit(&item) && !data.gm());
+        item.author = Some(Uuid::new_v4());
+        data.role = "gm".into();
+        assert!(!data.may_edit(&item));
+        item.author = Some(data.user);
+        assert!(data.may_edit(&item));
+        data.role = "viewer".into();
+        assert!(!data.may_edit(&item));
+    }
+}

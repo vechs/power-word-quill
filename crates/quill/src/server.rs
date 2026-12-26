@@ -113,7 +113,7 @@ impl Api {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
-    fn get<T: DeserializeOwned>(&self, path: &str) -> StorageResult<T> {
+    pub(crate) fn get<T: DeserializeOwned>(&self, path: &str) -> StorageResult<T> {
         Self::decode(
             self.agent
                 .get(self.request(path)?)
@@ -126,7 +126,7 @@ impl Api {
         self.get("workspaces")
     }
 
-    fn put(&self, path: &str, data: &Value) -> StorageResult<u64> {
+    pub(crate) fn put(&self, path: &str, data: &Value) -> StorageResult<u64> {
         let payload = serde_json::to_vec(data)?;
         if payload.len() > 64 * 1024 * 1024 {
             return Err(invalid().into());
@@ -138,6 +138,18 @@ impl Api {
             .header("Content-Type", "application/json")
             .send(&payload)?;
         Ok(Self::decode::<Committed>(response)?.version)
+    }
+
+    pub(crate) fn remove_material(&self, path: &str) -> StorageResult<()> {
+        let response = self
+            .agent
+            .delete(self.request(path)?)
+            .header("Authorization", self.bearer())
+            .call()?;
+        if response.status() != ureq::http::StatusCode::NO_CONTENT {
+            return Err(invalid().into());
+        }
+        Ok(())
     }
 
     fn delete(&self, path: &str) -> StorageResult<u64> {

@@ -937,7 +937,7 @@ impl Desktop {
             || k.modifiers.alt
             || k.modifiers.shift
             || self.dialog.is_some()
-            || self.review_queue.is_some()
+            || self.review_visible()
             || !self.assistant.open
             || !self.assistant.prompt.focus_handle(cx).is_focused(window)
         {
@@ -1131,7 +1131,7 @@ impl Desktop {
             .flex_none()
             .bg(color(SIDEBAR))
             .p_4()
-            .border_r_1()
+            .border_l_1()
             .border_color(color(BORDER))
             .flex()
             .flex_col()
@@ -1157,16 +1157,13 @@ impl Desktop {
             .gap_2()
             .p_3()
             .when_some(line, |card, line| {
-                let (session, line_id) = (line.session, line.id);
+                let line_id = line.id;
                 card.child(
                     button(
                         "ai-jump",
                         format!("{} · {}", store::clock(line.time), line.speaker),
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {
-                        v.page = Page::Transcript;
-                        v.session = Some(session);
-                        v.select_recording(cx);
                         v.jump_to_entry(line_id, cx);
                     })),
                 )

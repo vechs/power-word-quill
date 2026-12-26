@@ -390,7 +390,7 @@ impl Desktop {
         self.dismiss_dialog();
         let target = if self.dialog.is_some() {
             &self.dialog_scope.start
-        } else if self.review_queue.is_some() {
+        } else if self.review_visible() {
             &self.review_scope.start
         } else {
             &self.focus
@@ -745,6 +745,17 @@ impl Desktop {
         let chord = normalize(k);
         let contexts = window.context_stack();
         let in_input = contexts.iter().any(|c| c.contains("Input"));
+        if self.workspace != Workspace::Sessions
+            && self.dialog.is_none()
+            && !resolve(&self.settings, &chord, false).is_some_and(|b| {
+                matches!(
+                    b.command,
+                    Command::Settings | Command::Help | Command::Assistant
+                )
+            })
+        {
+            return false;
+        }
         if !in_input && let Some(redo) = history_direction(&chord) {
             if let Some(Dialog::Room(e)) = &mut self.dialog
                 && e.can_edit_plan()
@@ -754,7 +765,9 @@ impl Desktop {
                 cx.notify();
                 return true;
             }
-            if self.dialog.is_none() && self.review_queue.is_none() && self.page == Page::Transcript
+            if self.dialog.is_none()
+                && self.workspace == Workspace::Sessions
+                && self.page == Page::Transcript
             {
                 if !event.is_held {
                     self.step_revision(redo, cx);
@@ -800,7 +813,7 @@ impl Desktop {
         let waveform = self
             .playback
             .as_ref()
-            .is_some_and(|p| p.wave.editor_open() && p.duration.is_finite() && p.duration > 0.);
+            .is_some_and(|p| p.wave.editing() && p.duration.is_finite() && p.duration > 0.);
         let Some(binding) = resolve(&self.settings, &chord, waveform) else {
             return false;
         };
@@ -850,9 +863,7 @@ impl Desktop {
             return true;
         }
         if self.dialog.is_some()
-            || (binding.group == "Workspace"
-                && command != Command::Jump
-                && self.review_queue.is_some())
+            || (binding.group == "Workspace" && command != Command::Jump && self.review_visible())
         {
             return false;
         }

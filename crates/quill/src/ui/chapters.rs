@@ -41,8 +41,8 @@ impl Chapters {
             .map(|m| m.title.as_str())
     }
 
-    pub(super) fn clear_drafts(&mut self) {
-        self.drafts.clear();
+    pub(super) fn clear_snapshot(&mut self) {
+        // Drafts are scoped by library path and session. Keep unconfirmed work.
         self.snapshot = None;
     }
 

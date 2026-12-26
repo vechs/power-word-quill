@@ -226,7 +226,7 @@ impl Desktop {
         }
         self.session = Some(session);
         self.load_cast(None, cx);
-        self.jump_to_entry(id, cx);
+        self.seek_entry(id, cx);
     }
 
     pub(super) fn change_speed(&mut self, delta: i32, cx: &mut Context<Self>) {
@@ -405,7 +405,7 @@ impl Desktop {
                 self.load_cast(None, cx);
             }
             self.page = Page::Transcript;
-            self.jump_to_entry(id, cx);
+            self.seek_entry(id, cx);
         }
     }
 

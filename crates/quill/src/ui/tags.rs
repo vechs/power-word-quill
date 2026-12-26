@@ -80,6 +80,30 @@ pub(super) fn status(tag: &str, surface: gpui::Rgba) -> Div {
 }
 
 impl Desktop {
+    pub(super) fn classification_picker(
+        &self,
+        line: &Line,
+        surface: gpui::Rgba,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let help = tr("Change from here to the end of this speaker block");
+        self.picker(
+            Menu::LineTag(line.id),
+            control(SharedString::from(format!("tag-menu-{}", line.id)))
+                .aria_label(format!("{} · {help}", name(&line.tag)))
+                .flex()
+                .items_center()
+                .gap_1()
+                .py_0()
+                .px_1()
+                .bg(surface)
+                .child(status(&line.tag, surface))
+                .child(glyph("chevron-down.svg", 11., MUTED))
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into()),
+            cx,
+        )
+    }
+
     pub(super) fn suggest_tag(&mut self, cx: &mut Context<Self>) {
         let gm = self.current_campaign().and_then(|c| c.gm.clone());
         if let Some(Dialog::Edit {

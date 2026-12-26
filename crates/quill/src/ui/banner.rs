@@ -54,7 +54,7 @@ impl Banner {
                                 dismiss(view);
                                 let scope = if view.dialog.is_some() {
                                     &view.dialog_scope.start
-                                } else if view.review_queue.is_some() {
+                                } else if view.review_visible() {
                                     &view.review_scope.start
                                 } else {
                                     &view.focus
@@ -70,6 +70,7 @@ impl Banner {
 
 impl Desktop {
     pub(super) fn inform(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.nav.offer_undo = false;
         self.notice = Some((text.into(), Instant::now()));
         cx.notify();
     }
@@ -95,7 +96,20 @@ impl Desktop {
             }))
         } else {
             self.notice.as_ref().map(|(text, _)| {
-                Banner::render("dismiss-notice", text, false, cx, |v| v.notice = None)
+                Banner::render("dismiss-notice", text, false, cx, |v| v.notice = None).when(
+                    self.nav.offer_undo
+                        && self.dialog.is_none()
+                        && self.workspace == Workspace::Sessions,
+                    |b| {
+                        b.child(button("undo-cascade", tr("Undo")).on_click(cx.listener(
+                            |v, _, _, cx| {
+                                v.notice = None;
+                                v.step_revision(false, cx);
+                                cx.notify();
+                            },
+                        )))
+                    },
+                )
             })
         }
     }

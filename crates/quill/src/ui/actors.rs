@@ -408,30 +408,36 @@ impl Desktop {
         let Some(cast) = &self.cast else {
             return label(tr("Select a campaign to manage actors."));
         };
-        let mut panel = div().flex_none().flex().flex_col().gap_1().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    self.actor_heading(ActorSection::Current, cast.current.len(), cx)
-                        .min_w_0()
-                        .flex_1(),
-                )
-                .child(
-                    collapse_button(
-                        "collapse-current",
-                        self.collapsed_actor_sections
-                            .contains(&ActorSection::Current),
+        let mut panel = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(self.world_links("Cast", cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        self.actor_heading(ActorSection::Current, cast.current.len(), cx)
+                            .min_w_0()
+                            .flex_1(),
                     )
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        if !v.collapsed_actor_sections.remove(&ActorSection::Current) {
-                            v.collapsed_actor_sections.insert(ActorSection::Current);
-                        }
-                        cx.notify();
-                    })),
-                ),
-        );
+                    .child(
+                        collapse_button(
+                            "collapse-current",
+                            self.collapsed_actor_sections
+                                .contains(&ActorSection::Current),
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            if !v.collapsed_actor_sections.remove(&ActorSection::Current) {
+                                v.collapsed_actor_sections.insert(ActorSection::Current);
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            );
         if !self
             .collapsed_actor_sections
             .contains(&ActorSection::Current)

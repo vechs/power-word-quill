@@ -39,11 +39,12 @@ impl Desktop {
         self.error = None;
         self.menu = None;
         self.refresh_sessions([session], cx);
-        self.jump_to_entry(id, cx);
+        self.seek_entry(id, cx);
         Some(id)
     }
 
     pub(super) fn record_revision(&mut self, edit: store::Revision) {
+        self.nav.offer_undo = false;
         if let Some(campaign) = self.active {
             self.revision_stack.record(campaign, edit);
         }
@@ -53,7 +54,7 @@ impl Desktop {
         if self.merging
             || self.importing_zip
             || self.dialog.is_some()
-            || self.review_queue.is_some()
+            || self.workspace != Workspace::Sessions
         {
             return;
         }
@@ -88,7 +89,12 @@ impl Desktop {
             audio.wave.reset_seek();
             audio.wave.selected = Some(id);
         }
-        self.jump_to_entry(id, cx);
+        self.nav.offer_undo = false;
+        if self.review_visible() {
+            self.open_review_queue(cx);
+        } else {
+            self.seek_entry(id, cx);
+        }
     }
 
     pub(super) fn revision_history(&mut self, id: Uuid, cx: &mut Context<Self>) {

@@ -210,7 +210,7 @@ impl Desktop {
             return;
         }
         let mut missing = false;
-        let ids = queue
+        let mut ids = queue
             .findings
             .iter()
             .skip(index.saturating_sub(64))
@@ -224,6 +224,23 @@ impl Desktop {
                 Some(f.id)
             })
             .collect::<Vec<_>>();
+        if let Some(&selected) = queue
+            .selected
+            .as_ref()
+            .and_then(|id| self.timeline.by_id.get(id))
+        {
+            // Keep the selected finding's immediate context available even
+            // when the queue and transcript are virtualized independently.
+            for index in selected.saturating_sub(2)..=selected.saturating_add(2) {
+                if let Some(row) = pages.directory.get(index)
+                    && data.cached(index).is_none()
+                    && !ids.contains(&row.id)
+                {
+                    ids.push(row.id);
+                    missing = true;
+                }
+            }
+        }
         if missing {
             self.fetch_page(None, ids, cx);
         }

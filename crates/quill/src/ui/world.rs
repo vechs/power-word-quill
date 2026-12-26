@@ -1,0 +1,466 @@
+//! Explicit document browsing is independent of record-time event capture.
+//! The paired Foundry user, never the transcript GM flag, determines access.
+use super::*;
+use quill_core::foundry::library::Client;
+use serde::Deserialize;
+
+mod catalog;
+mod events;
+mod view;
+use catalog::{Access, Catalog, Kind, LinkFile, Page, Published};
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+enum Response {
+    List(Catalog),
+    Read { doc: Page },
+    Published { uuid: String, revision: String },
+    Invalidate,
+    Error { code: String },
+}
+
+enum Intent {
+    Open,
+    Link,
+    Copy,
+}
+
+enum Pending {
+    List,
+    Read(String, Intent),
+    Publish(String),
+}
+
+struct Draft {
+    title: String,
+    body: String,
+    source: String,
+    previous: Published,
+    audience: BTreeSet<String>,
+}
+
+#[derive(Default)]
+pub(super) struct World {
+    client: Option<Client>,
+    registered: bool,
+    history: bool,
+    archive: Option<(usize, usize, usize, usize)>,
+    catalog: Option<Catalog>,
+    links: Option<LinkFile>,
+    pending: Option<Pending>,
+    refresh: bool,
+    notice: Option<&'static str>,
+    tab: Kind,
+    search: Option<(Field, Subscription)>,
+    offset: usize,
+    collapsed: BTreeSet<String>,
+    selected: BTreeMap<Kind, String>,
+    back: Vec<String>,
+    page: Option<Page>,
+    importing: bool,
+    reveal: bool,
+    draft: Option<Draft>,
+    events: events::Events,
+}
+
+impl World {
+    pub(super) fn leave(&mut self) {
+        self.page = None;
+        self.importing = false;
+        self.reveal = false;
+        self.draft = None;
+        if matches!(self.pending, Some(Pending::Read(..))) {
+            self.refresh = true;
+        }
+    }
+
+    fn reset_access(&mut self) {
+        self.leave();
+        self.catalog = None;
+        self.links = None;
+        self.back.clear();
+        self.selected.clear();
+        self.collapsed.clear();
+        self.offset = 0;
+    }
+
+    fn disconnect(&mut self, reason: Option<&'static str>) {
+        self.client = None;
+        self.reset_access();
+        self.refresh = false;
+        self.notice = if matches!(self.pending, Some(Pending::Publish(_))) {
+            Some(tr(
+                "Publication status unknown. Check Foundry before trying again.",
+            ))
+        } else {
+            reason
+        };
+        self.pending = None;
+    }
+
+    fn request(&mut self, op: Pending, request: serde_json::Value) {
+        if self.pending.is_none() {
+            if self.client.as_ref().is_some_and(|c| c.send(request)) {
+                self.pending = Some(op);
+            } else {
+                self.disconnect(Some(tr("Foundry connection interrupted.")));
+            }
+        }
+    }
+
+    fn refresh(&mut self) {
+        self.reset_access();
+        // A response already in flight belongs to the old grant. Consume
+        // it before sending another request on the ordered socket.
+        self.refresh = self.pending.is_some();
+        if !self.refresh {
+            self.request(Pending::List, json!({"op":"list"}));
+        }
+    }
+
+    fn read(&mut self, id: &str, intent: Intent) {
+        if self.pending.is_some() || self.catalog.as_ref().and_then(|c| c.get(id)).is_none() {
+            return;
+        }
+        self.page = None;
+        self.importing = false;
+        self.reveal = false;
+        self.notice = None;
+        self.request(
+            Pending::Read(id.to_owned(), intent),
+            json!({"op":"read", "uuid":id}),
+        );
+    }
+
+    fn open(&mut self, id: &str, remember: bool, cx: &mut Context<Desktop>) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(doc) = self.catalog.as_ref().and_then(|c| c.get(id)) else {
+            return;
+        };
+        if remember
+            && let Some(page) = &self.page
+            && page.doc.uuid != id
+        {
+            self.back.push(page.doc.uuid.clone());
+        }
+        self.tab = doc.kind;
+        self.draft = None;
+        self.selected.insert(doc.kind, id.to_owned());
+        self.collapsed.remove(&doc.parent);
+        if remember {
+            self.clear_search(cx);
+        }
+        self.read(id, Intent::Open);
+    }
+
+    fn clear_search(&mut self, cx: &mut Context<Desktop>) {
+        self.offset = 0;
+        if let Some((search, _)) = &self.search {
+            search.update(cx, |s, cx| s.emplace("", cx));
+        }
+    }
+
+    fn select_tab(&mut self, tab: Kind, cx: &mut Context<Desktop>) {
+        if self.pending.is_some() {
+            return;
+        }
+        self.clear_search(cx);
+        self.tab = tab;
+        self.back.clear();
+        self.page = None;
+        self.draft = None;
+        self.importing = false;
+        self.collapsed.clear();
+        if let Some(uuid) = self.selected.get(&tab).cloned() {
+            self.open(&uuid, false, cx);
+        }
+    }
+
+    fn remember_publication(&mut self, source: String, result: Published) {
+        self.notice = Some(
+            if self.links.as_mut().is_some_and(|file| {
+                file.change(|links| {
+                    links.published.insert(source, result);
+                })
+                .is_ok()
+            }) {
+                tr("Published in Foundry.")
+            } else {
+                tr("Published, but the local update link could not be saved.")
+            },
+        );
+    }
+}
+
+impl Desktop {
+    pub(super) fn world_available(&self) -> bool {
+        self.world.registered || self.world.client.is_some() || self.world.history
+    }
+
+    fn check_world_availability(&mut self, cx: &mut Context<Self>) {
+        let old = self.world_available();
+        self.world.registered = self
+            .library()
+            .is_some_and(|l| l.folder.join(".foundry.json").is_file());
+        let stamp = self.transcript.as_ref().map(|t| {
+            (
+                t.directory().as_ptr() as usize,
+                t.directory().len(),
+                t.lines.len(),
+                t.binned.len(),
+            )
+        });
+        if self.world.archive != stamp {
+            self.world.archive = stamp;
+            self.world.history = self.transcript.as_ref().is_some_and(|t| {
+                t.lines
+                    .iter()
+                    .any(|l| l.foundry.is_some() && !t.binned.contains(&l.id))
+                    || t.directory()
+                        .iter()
+                        .any(|h| h.foundry && !t.binned.contains(&h.id))
+            });
+            self.world.events.invalidate();
+        }
+        if old != self.world_available() {
+            cx.notify();
+        }
+    }
+
+    fn connect_world(&mut self, cx: &mut Context<Self>) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        self.world.disconnect(None);
+        if let Some(client) = self.result(Client::connect(&library.folder), cx) {
+            self.world.client = Some(client);
+            self.world.pending = Some(Pending::List);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn poll_world(&mut self, cx: &mut Context<Self>) {
+        self.check_world_availability(cx);
+        while let Some(client) = &self.world.client {
+            let result = match client.poll() {
+                Ok(Some(reply)) => serde_json::from_value(reply).ok(),
+                Ok(None) => break,
+                Err(reason) => {
+                    self.world.disconnect(Some(tr(reason)));
+                    cx.notify();
+                    break;
+                }
+            };
+            if result.is_none_or(|reply| !self.world_reply(reply, cx)) {
+                self.world
+                    .disconnect(Some(tr("Foundry library changed. Reconnect to continue.")));
+            }
+            cx.notify();
+        }
+    }
+
+    fn world_reply(&mut self, reply: Response, cx: &mut Context<Self>) -> bool {
+        if matches!(reply, Response::Invalidate) {
+            self.world.refresh();
+            return true;
+        }
+        let pending = self.world.pending.take();
+        if self.world.refresh {
+            if matches!(pending, Some(Pending::Publish(_))) {
+                self.world.notice = Some(tr(
+                    "Publication status unknown. Check Foundry before trying again.",
+                ));
+            }
+            self.world.refresh();
+            return true;
+        }
+        match (pending, reply) {
+            (Some(Pending::List), Response::List(mut catalog)) => {
+                if !catalog.validate() {
+                    return false;
+                }
+                let Some(library) = self.library() else {
+                    return false;
+                };
+                let Some(client) = &self.world.client else {
+                    return false;
+                };
+                self.world.links = LinkFile::load(&library.folder, client.scope(), &catalog).ok();
+                if self.world.links.is_none() {
+                    self.world.notice = Some(tr("Private Foundry links could not be loaded."));
+                }
+                self.world.catalog = Some(catalog);
+            }
+            (Some(Pending::Read(id, intent)), Response::Read { doc }) => {
+                let Some(catalog) = &self.world.catalog else {
+                    return false;
+                };
+                if !catalog.matches(&id, &doc) {
+                    self.world.notice = Some(tr("This document changed. Open it again."));
+                    self.world.refresh();
+                    return true;
+                }
+                match intent {
+                    Intent::Open => {}
+                    Intent::Link if doc.doc.kind.destination().is_some() => {
+                        self.world.notice = Some(
+                            if self.world.links.as_mut().is_some_and(|file| {
+                                file.change(|links| {
+                                    links.saved.insert(id);
+                                })
+                                .is_ok()
+                            }) {
+                                tr("Private Foundry link saved.")
+                            } else {
+                                tr("Could not save the private link.")
+                            },
+                        );
+                    }
+                    Intent::Copy
+                        if catalog.gm
+                            && doc.doc.kind == Kind::Journal
+                            && self.workspace == Workspace::Foundry =>
+                    {
+                        self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx);
+                    }
+                    Intent::Link | Intent::Copy => {}
+                }
+                if self.workspace == Workspace::Foundry {
+                    self.world.page = Some(doc);
+                }
+            }
+            (Some(Pending::Publish(source)), Response::Published { uuid, revision })
+                if !uuid.is_empty() && !revision.is_empty() =>
+            {
+                self.world
+                    .remember_publication(source, Published { uuid, revision });
+                self.world.refresh();
+            }
+            (Some(_), Response::Error { code }) => {
+                let text = match code.as_str() {
+                    "denied" => tr("Foundry access denied. Check your permissions and reconnect."),
+                    "conflict" => {
+                        tr("The Foundry page changed. Review it in Foundry before publishing.")
+                    }
+                    "busy" => tr("Foundry is busy. Try again later."),
+                    "rejected" => tr("The Foundry GM declined or did not approve publication."),
+                    "invalid" => tr("Foundry could not accept this request."),
+                    _ => tr("Foundry is unavailable. Reconnect to continue."),
+                };
+                if matches!(code.as_str(), "rejected" | "conflict" | "invalid" | "busy")
+                    && self.world.catalog.is_some()
+                {
+                    self.world.notice = Some(text);
+                    self.world.refresh();
+                } else {
+                    self.world.disconnect(Some(text));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn world_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.world.importing {
+            self.world.importing = false;
+        } else if self.world.draft.take().is_some() {
+            self.open_notebook(cx);
+        } else if self.world.reveal {
+            self.world.reveal = false;
+        } else if self.world.pending.is_none()
+            && let Some(id) = self.world.back.pop()
+        {
+            self.world.open(&id, false, cx);
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn can_publish_foundry(&self) -> bool {
+        self.world.catalog.as_ref().is_some_and(|c| c.gm)
+            && self.world.links.is_some()
+            && self.world.pending.is_none()
+    }
+
+    pub(super) fn publish_foundry(
+        &mut self,
+        title: String,
+        body: String,
+        material_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_publish_foundry() {
+            return;
+        }
+        if title.trim().is_empty()
+            || title.chars().count() > 160
+            || body.trim().is_empty()
+            || body.chars().count() > 32768
+        {
+            self.error = Some(
+                tr("Use a title up to 160 characters and a body up to 32,768 characters.").into(),
+            );
+            cx.notify();
+            return;
+        }
+        let mut audience = BTreeSet::new();
+        let previous = self
+            .world
+            .links
+            .as_ref()
+            .and_then(|f| f.links.published.get(&material_id))
+            .cloned()
+            .unwrap_or_default();
+        if !previous.uuid.is_empty() {
+            let Some(current) = self
+                .world
+                .catalog
+                .as_ref()
+                .and_then(|c| c.get(&previous.uuid))
+                .filter(|doc| doc.managed && doc.revision == previous.revision)
+            else {
+                self.error = Some(tr("The previously published page changed or is unavailable. Check Foundry before updating.").into());
+                cx.notify();
+                return;
+            };
+            audience.extend(current.audience.iter().cloned());
+        }
+        self.open_world(cx);
+        self.world.draft = Some(Draft {
+            title,
+            body,
+            source: material_id,
+            previous,
+            audience,
+        });
+        self.world.notice = None;
+        cx.notify();
+    }
+
+    fn send_foundry(&mut self, cx: &mut Context<Self>) {
+        if !self.can_publish_foundry() {
+            return;
+        }
+        let Some(d) = &self.world.draft else {
+            return;
+        };
+        if !self
+            .world
+            .catalog
+            .as_ref()
+            .is_some_and(|c| c.valid_audience(&d.audience))
+        {
+            return;
+        }
+        let command = json!({"op":"publish","name":d.title,"text":d.body,"audience":d.audience,"uuid":d.previous.uuid,"revision":d.previous.revision});
+        self.world
+            .request(Pending::Publish(d.source.clone()), command);
+        self.world.draft = None;
+        cx.notify();
+    }
+}

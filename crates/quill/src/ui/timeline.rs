@@ -589,10 +589,16 @@ impl Desktop {
             return;
         }
         if let Some(target) = self.jump_target.take() {
+            let offset = self
+                .nav
+                .offset
+                .take()
+                .filter(|(id, _)| *id == target)
+                .map_or(px(0.), |(_, value)| value);
             if let Some(index) = timeline.rows.iter().position(|r| r.id == target) {
                 scroll.scroll_to(gpui::ListOffset {
                     item_ix: index,
-                    offset_in_item: px(0.),
+                    offset_in_item: offset,
                 });
             }
         } else if timeline.follow_pending {

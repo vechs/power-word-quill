@@ -454,6 +454,7 @@ impl Desktop {
         // the opener, and a modal keeps focus inside its own keyboard scope.
         match picker.menu {
             Menu::Speaker(_)
+            | Menu::LineTag(_)
             | Menu::Actor(_)
             | Menu::BatchActor
             | Menu::GmActor(_)
@@ -985,6 +986,22 @@ impl Desktop {
                             .current(draft.colour_vision == profile),
                         );
                     }
+                }
+            }
+            Menu::LineTag(id) => {
+                let id = *id;
+                if let Some(line) = self.line(id) {
+                    for tag in quill_core::classification::TAGS {
+                        choices.push(
+                            Choice::new(tags::name(tag), move |v, _, cx| {
+                                v.change_turn(id, TurnEdit::Tag(tag), cx)
+                            })
+                            .current(line.tag == tag),
+                        );
+                    }
+                    choices.push(Choice::new(tr("Edit this line"), move |v, w, cx| {
+                        v.open_edit(id, w, cx)
+                    }));
                 }
             }
             Menu::EditTag => {
@@ -1526,7 +1543,8 @@ impl Desktop {
         choices
     }
 
-    fn pick_session(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
+    pub(super) fn pick_session(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
+        self.nav.forget_source();
         self.session = id;
         self.select_recording(cx);
         self.page = Page::Transcript;

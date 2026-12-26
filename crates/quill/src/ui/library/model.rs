@@ -1,0 +1,310 @@
+//! Local cards are private. Only an explicit, reviewed save crosses the server boundary.
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Kind {
+    #[default]
+    Note,
+    Handout,
+    Knowledge,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Note => tr("Note"),
+            Self::Handout => tr("Handout"),
+            Self::Knowledge => tr("Knowledge"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Audience {
+    #[default]
+    Private,
+    Campaign,
+    Selected,
+    Gm,
+}
+
+impl Audience {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Private => tr("Only me"),
+            Self::Campaign => tr("Campaign members"),
+            Self::Selected => tr("Selected members"),
+            Self::Gm => tr("GMs"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Status {
+    #[default]
+    Unverified,
+    Theory,
+    Statement,
+    Contradiction,
+    Confirmed,
+}
+
+impl Status {
+    pub const ALL: [Self; 5] = [
+        Self::Unverified,
+        Self::Theory,
+        Self::Statement,
+        Self::Contradiction,
+        Self::Confirmed,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unverified => tr("Unverified"),
+            Self::Theory => tr("Player theory"),
+            Self::Statement => tr("Character statement"),
+            Self::Contradiction => tr("Contradiction"),
+            Self::Confirmed => tr("Confirmed"),
+        }
+    }
+}
+
+pub(super) const CATEGORIES: [&str; 8] = [
+    "Character",
+    "Location",
+    "Faction",
+    "Item",
+    "Quest",
+    "Event",
+    "Lore",
+    "Monster",
+];
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Material {
+    pub id: Uuid,
+    pub title: String,
+    pub text: String,
+    pub kind: Kind,
+    #[serde(default = "default_category")]
+    pub category: String,
+    #[serde(default)]
+    pub status: Status,
+    pub session: Option<Uuid>,
+    pub line: Option<Uuid>,
+    pub time: Option<String>,
+    pub source_version: Option<u64>,
+    // A local comparison only. Never embed an excerpt in a shared citation.
+    pub digest: Option<String>,
+    pub png: Option<String>,
+    #[serde(default)]
+    pub has_image: bool,
+    pub version: u64,
+    pub author: Option<Uuid>,
+    pub visibility: Audience,
+    pub recipients: Vec<Uuid>,
+}
+
+fn default_category() -> String {
+    "Lore".into()
+}
+
+pub(super) type Key = (bool, Uuid);
+
+impl Material {
+    pub fn new(kind: Kind, title: String, text: String) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            kind,
+            title,
+            text,
+            category: "Lore".into(),
+            status: Status::default(),
+            session: None,
+            line: None,
+            time: None,
+            source_version: None,
+            digest: None,
+            png: None,
+            has_image: false,
+            version: 0,
+            author: None,
+            visibility: Audience::Private,
+            recipients: Vec::new(),
+        }
+    }
+
+    pub fn key(&self) -> Key {
+        (self.author.is_some(), self.id)
+    }
+
+    pub fn valid(&self) -> bool {
+        !self.title.trim().is_empty()
+            && self.title.len() <= 240
+            && !self.text.trim().is_empty()
+            && (self.kind != Kind::Knowledge || (self.line.is_some() && self.session.is_some()))
+    }
+
+    pub fn cite(&mut self, line: &Line) {
+        self.session = Some(line.session);
+        self.line = Some(line.id);
+        self.time = Some(store::clock(line.time));
+        self.digest = Some(source_digest(
+            &line.speaker,
+            &line.text,
+            line.actor.as_deref(),
+            &line.tag,
+        ));
+        self.source_version = None;
+    }
+
+    pub fn subject(&self) -> (String, String) {
+        (self.category.clone(), self.title.trim().to_lowercase())
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || [&self.title[..], &self.text, self.kind.label()]
+                .iter()
+                .any(|s| s.to_lowercase().contains(query))
+            || (self.kind == Kind::Knowledge
+                && [tr(&self.category), self.status.label()]
+                    .iter()
+                    .any(|s| s.to_lowercase().contains(query)))
+    }
+
+    pub fn set_audience(&mut self, visibility: Audience) {
+        self.visibility = visibility;
+        if visibility != Audience::Selected {
+            self.recipients.clear();
+        }
+    }
+
+    pub fn into_private(mut self) -> Self {
+        if self.author.take().is_some() {
+            self.id = Uuid::new_v4();
+            self.source_version = None;
+            self.version = 0;
+        }
+        self.set_audience(Audience::Private);
+        self
+    }
+}
+
+pub(super) fn source_digest(speaker: &str, text: &str, actor: Option<&str>, tag: &str) -> String {
+    quill_sync::digest(json!([speaker, text, actor, tag]).to_string().as_bytes())
+}
+
+// A generation prevents stale writes after another session of PWQ has modified
+// this file. Never substitute an empty notebook for a damaged one.
+#[derive(Default, Deserialize, Serialize)]
+pub(super) struct Book {
+    generation: u64,
+    pub items: Vec<Material>,
+    pub drafts: [Option<Material>; 2],
+}
+
+impl Book {
+    pub fn read(path: &std::path::Path) -> StorageResult<Self> {
+        match std::fs::read(path) {
+            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub fn change(
+        &mut self,
+        path: &std::path::Path,
+        apply: impl FnOnce(&mut Self),
+    ) -> StorageResult<()> {
+        // Lock a stable sibling, not the file replaced by the atomic write.
+        let folder = path
+            .parent()
+            .ok_or_else(|| io::Error::other("Missing notebook folder"))?;
+        std::fs::create_dir_all(folder)?;
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock()?;
+        let mut book = Self::read(path)?;
+        if self.generation != book.generation {
+            return Err(io::Error::other("Notebook changed").into());
+        }
+        apply(&mut book);
+        book.generation = book
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("Invalid notebook generation"))?;
+        store::write(path, &book)?;
+        *self = book;
+        Ok(())
+    }
+    pub fn save(
+        &mut self,
+        path: &std::path::Path,
+        item: Material,
+        slot: usize,
+    ) -> StorageResult<()> {
+        self.change(path, |book| {
+            let item = item.into_private();
+            book.items.retain(|v| v.id != item.id);
+            book.items.insert(0, item);
+            book.drafts[slot] = None;
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn draft_survives_restart_without_publishing_or_overwriting_a_stale_book() -> StorageResult<()>
+    {
+        let d = tempfile::tempdir()?;
+        let file = d.path().join("Notebook.json");
+        let mut book = Book::default();
+        let mut item = Material::new(Kind::Note, "Letter".into(), "The ferry".into());
+        assert!(item.matches("ferry"));
+        assert!(item.visibility == Audience::Private);
+        item.visibility = Audience::Selected;
+        item.recipients.push(Uuid::new_v4());
+        item.author = Some(Uuid::new_v4());
+        let old_id = item.id;
+        book.change(&file, |b| b.drafts[0] = Some(item.into_private()))?;
+        let mut restored = Book::read(&file)?;
+        let draft = restored.drafts[0].take().expect("recovered draft");
+        assert!(
+            draft.visibility == Audience::Private
+                && draft.recipients.is_empty()
+                && draft.author.is_none()
+        );
+        assert_ne!(old_id, draft.id);
+        restored.save(&file, draft, 0)?;
+        assert!(book.change(&file, |_| {}).is_err());
+        assert_eq!(Book::read(&file)?.items[0].text, "The ferry");
+        std::fs::write(&file, b"notebook?")?;
+        assert!(Book::read(&file).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn knowledge_requires_a_source_and_separates_equally_named_subjects() {
+        let mut claim = Material::new(Kind::Knowledge, "North".into(), "Hidden".into());
+        assert!(claim.status == Status::Unverified);
+        assert!(!claim.valid());
+        claim.session = Some(Uuid::new_v4());
+        claim.line = Some(Uuid::new_v4());
+        assert!(claim.valid());
+        let key = claim.subject();
+        claim.title = " NORTH ".into();
+        assert_eq!(key, claim.subject());
+        claim.category = "Location".into();
+        assert_ne!(key, claim.subject());
+    }
+}

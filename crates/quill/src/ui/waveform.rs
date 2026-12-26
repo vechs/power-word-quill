@@ -93,6 +93,7 @@ struct Drag {
 pub(super) struct Waveform {
     hovered: bool,
     pinned: bool,
+    editing: bool,
     peaks: Arc<Peaks>,
     preview: Option<Arc<Peaks>>,
     cancel: Arc<AtomicBool>,
@@ -119,6 +120,7 @@ impl Default for Waveform {
         Self {
             hovered: false,
             pinned: false,
+            editing: false,
             peaks: Default::default(),
             preview: None,
             cancel: Default::default(),
@@ -146,6 +148,9 @@ impl Drop for Waveform {
 }
 
 impl Waveform {
+    pub(super) fn editing(&self) -> bool {
+        self.editor_open() && (self.pinned || self.editing)
+    }
     pub(super) fn editor_open(&self) -> bool {
         self.hovered || self.pinned || self.drag.is_some()
     }
@@ -363,7 +368,7 @@ impl Desktop {
 
     fn jump_from_wave(&mut self, cx: &mut Context<Self>) {
         if let Some(seg) = self.active_segment() {
-            self.jump_to_entry(seg.id, cx);
+            self.seek_entry(seg.id, cx);
         } else {
             self.jump_to_playback(cx);
         }
@@ -477,7 +482,7 @@ impl Desktop {
             p.position = ((if split { end } else { start }) * 1000.).round() / 1000.;
             p.wave.selected = Some(id);
         }
-        self.jump_to_entry(id, cx);
+        self.seek_entry(id, cx);
     }
 
     fn wave_down(
@@ -527,6 +532,7 @@ impl Desktop {
         wave.reset_seek();
         p.position = at;
         wave.selected = clicked.map(|s| s.id);
+        wave.editing = true;
         wave.center = Some(if overview {
             at
         } else {
@@ -1003,6 +1009,9 @@ impl Desktop {
             .on_hover(cx.listener(|v, hover: &bool, _, cx| {
                 if let Some(p) = &mut v.playback {
                     p.wave.hovered = *hover;
+                    if !*hover {
+                        p.wave.editing = false;
+                    }
                     cx.notify();
                 }
             }))
@@ -1102,6 +1111,7 @@ impl Desktop {
                     w.focus(&v.focus, cx);
                     if let Some(p) = &mut v.playback {
                         p.wave.pinned = !p.wave.pinned;
+                        p.wave.editing = p.wave.pinned;
                         cx.notify();
                     }
                 })),

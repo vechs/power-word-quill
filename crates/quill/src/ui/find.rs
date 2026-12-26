@@ -324,6 +324,8 @@ impl Desktop {
 
     fn offering(&self, window: &Window, cx: &Context<Self>) -> bool {
         !self.find.options.is_empty()
+            && self.workspace == Workspace::Sessions
+            && !self.review_visible()
             && self.page == Page::Transcript
             && self.dialog.is_none()
             && self.menu.is_none()

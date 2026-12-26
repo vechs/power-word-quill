@@ -16,6 +16,7 @@ mod health;
 mod learning;
 mod magic;
 pub(crate) use magic::init_motion;
+mod library;
 mod models;
 mod navigation;
 mod palette;
@@ -32,6 +33,9 @@ mod revisions;
 mod room;
 mod selection;
 mod server;
+mod shell;
+mod world;
+use shell::Workspace;
 mod settings;
 mod shortcuts;
 mod waveform;
@@ -133,6 +137,7 @@ enum Menu {
     EditSpeaker,
     EditActor,
     EditTag,
+    LineTag(Uuid),
     VisionProfile,
     ReviewFilter,
     ReviewOrder,
@@ -248,6 +253,7 @@ struct ActiveRecording {
     foundry: foundry::Link,
     id: Uuid,
     library: Library,
+    timer: shell::Timer,
     started: bool,
     stopping: bool,
 }
@@ -384,6 +390,10 @@ pub struct Desktop {
     reference_reader: references::Reader,
     importing_references: bool,
     importing_zip: bool,
+    workspace: Workspace,
+    nav: shell::Navigation,
+    world: world::World,
+    materials: library::Materials,
     page: Page,
     inspector: Page,
     search: Field,
@@ -657,6 +667,10 @@ impl Desktop {
             reference_reader: Default::default(),
             importing_references: false,
             importing_zip: false,
+            workspace: Workspace::Sessions,
+            nav: Default::default(),
+            world: Default::default(),
+            materials: Default::default(),
             page: Page::Transcript,
             inspector: Page::Reference,
             search,
@@ -727,6 +741,14 @@ impl Desktop {
                         .update(cx, |view, cx| {
                             view.expire_notice(cx);
                             view.drain_foundry(cx);
+                            view.poll_world(cx);
+                            if view
+                                .live
+                                .as_mut()
+                                .is_some_and(|l| l.timer.tick(Instant::now()))
+                            {
+                                cx.notify();
+                            }
                             view.publish_feeds(cx);
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
@@ -754,6 +776,9 @@ impl Desktop {
     }
 
     pub fn request_close(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if !self.flush_material_draft(cx) {
+            return false;
+        }
         if self.live.is_none()
             && self.feeds_idle()
             && !self.chapters.busy()
@@ -852,6 +877,7 @@ impl Desktop {
             if self.active != active {
                 self.collapsed_actor_sections.clear();
                 self.highlight_view.collapsed.clear();
+                self.reset_workspace(cx);
                 self.active = active;
             }
             self.batch.retain_campaign(self.library().as_ref());
@@ -974,7 +1000,7 @@ impl Desktop {
     }
 
     fn select_campaign(&mut self, campaign: Uuid, cx: &mut Context<Self>) {
-        if self.live.is_some() {
+        if self.live.is_some() || !self.flush_material_draft(cx) {
             return;
         }
         self.pause_playback();
@@ -987,7 +1013,7 @@ impl Desktop {
             self.apply_find(cx);
             self.collapsed_actor_sections.clear();
             self.highlight_view.collapsed.clear();
-            self.chapters.clear_drafts();
+            self.reset_workspace(cx);
             self.active = Some(campaign);
         }
         self.batch.retain_campaign(self.library().as_ref());
@@ -1218,6 +1244,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            timer: Default::default(),
             mode: self.settings.transcription_mode,
             gm_actor: None,
             table_input,
@@ -1263,6 +1290,9 @@ impl Desktop {
                 // Only switch sessions and persist the inherited cast once
                 // the worker has confirmed the audio sources are ready.
                 live.started = true;
+                live.timer.start(anchor, live.control.paused);
+                self.nav.forget_source();
+                self.review_queue = None;
                 self.connected
                     .recording(self.active.map(|campaign| (campaign, id)));
                 live.gm_actor = campaign()
@@ -1537,6 +1567,9 @@ impl Desktop {
     }
 
     fn save_campaign(&mut self, cx: &mut Context<Self>) {
+        if !self.flush_material_draft(cx) {
+            return;
+        }
         if self.rewhispering.is_some() {
             self.error =
                 Some(tr("Wait for Rewhisper to finish before saving campaign settings.").into());
@@ -1657,6 +1690,9 @@ impl Desktop {
             (campaign, saved)
         });
         if let Some((campaign, saved)) = self.result(result, cx) {
+            if Some(campaign.id) == self.active {
+                self.world = Default::default();
+            }
             // Creation or rename may already have happened. Keep the draft and that
             // identity on a credentials write failure so a retry cannot duplicate it.
             if let Err(error) = saved {
@@ -1686,6 +1722,7 @@ impl Desktop {
     }
 
     fn settings_at(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        self.server.clear_confirmation();
         self.menu = None;
         self.assistant.key_status = None;
         let mut changes = Vec::new();
@@ -1729,6 +1766,9 @@ impl Desktop {
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.flush_material_draft(cx) {
+            return;
+        }
         self.connected.cancel();
         if let Some(Dialog::Settings {
             custom_fields,
@@ -1870,6 +1910,9 @@ impl Desktop {
             }
             i18n::select(&settings.language);
             magic::configure_motion(settings.reduce_motion, cx);
+            if self.settings.root != settings.root {
+                self.reset_workspace(cx);
+            }
             self.settings = settings;
             if resume {
                 self.toggle_playback(cx);
@@ -2094,10 +2137,13 @@ impl Desktop {
             TurnEdit::Speaker(name) => json!({"speaker":name}),
         };
         let session = line.session;
+        let count = affected.len();
         let result = library.correct_many(session, &affected, patch);
         if let Some(Some(edit)) = self.result(result, cx) {
             self.record_revision(edit);
             self.error = None;
+            self.inform(format!("{} · {count}", tr("Entries updated")), cx);
+            self.nav.offer_undo = true;
         }
         self.menu = None;
         self.refresh_sessions([session], cx);
@@ -2192,6 +2238,7 @@ impl Desktop {
     }
 
     fn open_review_queue(&mut self, cx: &mut Context<Self>) {
+        self.nav.forget_source();
         let scope = self
             .review_queue
             .as_ref()
@@ -2261,8 +2308,7 @@ impl Desktop {
             }
         }
         self.pause_playback();
-        self.page = Page::Transcript;
-        self.jump_to_entry(id, cx);
+
         if let (Some(line), Some(library)) = (self.line(id), self.library())
             && !self
                 .live
@@ -2355,38 +2401,26 @@ impl Desktop {
         let queue = self.review_queue.as_ref()?;
         Some(
             div()
-                .id("review-backdrop")
-                .role(Role::Dialog)
+                .id("review-page")
                 .aria_label(tr("Review Queue"))
                 .track_focus(&self.review_scope.start)
-                .tab_group()
-                .absolute()
-                .inset_0()
-                .top(px(titlebar::HEIGHT + 1.))
-                .bg(gpui::rgba(0x000000aa))
                 .flex()
-                .items_center()
-                .justify_center()
-                .px_5()
-                .py(px(10.))
-                .occlude()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
                 .child(
-                    card()
-                        .w(px(720.))
-                        .h(px(520.))
-                        .max_w_full()
-                        .max_h_full()
+                    div()
+                        .size_full()
                         .flex()
                         .flex_col()
                         .gap_2()
                         .p_4()
-                        .shadow_lg()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(heading(tr("Review Queue")).flex_1())
+                                .child(self.section_title(tr("Review Queue")).flex_1())
                                 .child(label(crate::i18n::tr_format!(
                                     "{} flagged entries",
                                     [],
@@ -2492,34 +2526,47 @@ impl Desktop {
                         })
                         .child(
                             div()
-                                .id("review-items")
-                                .flex_1()
                                 .min_h_0()
+                                .flex_1()
                                 .flex()
-                                .flex_col()
-                                .gap_2()
-                                .when(queue.loading, |list| {
-                                    list.child(label(tr("Checking transcript context…")))
-                                })
-                                .when(!queue.loading && queue.findings.is_empty(), |list| {
-                                    list.child(label(if queue.hidden.is_empty() {
-                                        tr("No entries flagged for review.")
-                                    } else {
-                                        tr("No entries match this issue.")
-                                    }))
-                                })
-                                .when(!queue.loading && !queue.findings.is_empty(), |panel| {
-                                    panel.child(
-                                        gpui::list(
-                                            self.review_scroll.clone(),
-                                            cx.processor(|view, index, _, cx| {
-                                                view.review_item(index, cx)
-                                                    .unwrap_or_else(|| div().into_any_element())
-                                            }),
-                                        )
-                                        .size_full(),
-                                    )
-                                }),
+                                .gap_4()
+                                .child(
+                                    div()
+                                        .id("review-items")
+                                        .flex_1()
+                                        .min_h_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .when(queue.loading, |list| {
+                                            list.child(label(tr("Checking transcript context…")))
+                                        })
+                                        .when(!queue.loading && queue.findings.is_empty(), |list| {
+                                            list.child(label(if queue.hidden.is_empty() {
+                                                tr("No entries flagged for review.")
+                                            } else {
+                                                tr("No entries match this issue.")
+                                            }))
+                                        })
+                                        .when(
+                                            !queue.loading && !queue.findings.is_empty(),
+                                            |panel| {
+                                                panel.child(
+                                                    gpui::list(
+                                                        self.review_scroll.clone(),
+                                                        cx.processor(|view, index, _, cx| {
+                                                            view.review_item(index, cx)
+                                                                .unwrap_or_else(|| {
+                                                                    div().into_any_element()
+                                                                })
+                                                        }),
+                                                    )
+                                                    .size_full(),
+                                                )
+                                            },
+                                        ),
+                                )
+                                .children(self.review_evidence(queue, cx)),
                         ),
                 )
                 .child(self.review_scope.end())
@@ -2963,6 +3010,7 @@ impl Desktop {
                         view.invalidate_passages();
                         view.references = references;
                         view.reference_reader = Default::default();
+                        view.nav.tools = true;
                         view.inspector = Page::Reference;
                         view.assistant.open = false;
                         view.error = None;
@@ -3080,7 +3128,7 @@ impl Desktop {
 
     fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
         let layout = titlebar::buttons(window, cx);
-        let locked = self.dialog.is_some() || self.review_queue.is_some();
+        let locked = self.dialog.is_some();
         let shield = |region: Div| {
             region
                 .opacity(0.5)
@@ -3102,7 +3150,16 @@ impl Desktop {
                     .flex()
                     .h(px(titlebar::CAPTION_HEIGHT))
                     .children(self.caption_controls(layout.left, window, cx))
-                    .child(titlebar::drag_region(div().flex_1().h_full(), window))
+                    .child(titlebar::drag_region(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(label("Power Word Quill").text_size(px(12.))),
+                        window,
+                    ))
                     .children(self.caption_controls(layout.right, window, cx)),
             )
             .child(
@@ -3113,75 +3170,13 @@ impl Desktop {
                     .gap_3()
                     .h(px(titlebar::ROW_HEIGHT))
                     .px_4()
+                    .child(self.emblem(cx))
                     .child(
                         div()
                             .relative()
                             .flex_none()
-                            .child(
-                                tool_button("show-assistant", "panel.svg", tr("Toggle assistant"))
-                                    .aria_toggled(self.assistant.open.into())
-                                    .on_click(cx.listener(|v, _, window, cx| {
-                                        v.toggle_assistant(window, cx);
-                                    })),
-                            )
-                            .when(locked, shield),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(66.))
-                            .self_stretch()
                             .flex()
                             .items_center()
-                            .gap_3()
-                            .child(self.emblem(cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        self.section_title("Power Word Quill")
-                                            .text_size(px(22.))
-                                            .line_height(px(26.))
-                                            .truncate(),
-                                    )
-                                    .child(
-                                        label(match self.live.as_ref() {
-                                            Some(live) if live.stopping => {
-                                                tr("Finishing recording…")
-                                            }
-                                            Some(live) if !live.started => {
-                                                tr("Preparing recording…")
-                                            }
-                                            Some(live) if live.control.paused => {
-                                                tr("Recording paused")
-                                            }
-                                            Some(_) => tr("Transcribing locally"),
-                                            None if matches!(
-                                                self.capture,
-                                                CaptureState::Sharing(_)
-                                            ) =>
-                                            {
-                                                tr("Ready to transcribe")
-                                            }
-                                            None => tr("Local Discord transcription"),
-                                        })
-                                        .truncate(),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                tool_button("preferences", "settings.svg", tr("Settings"))
-                                    .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
-                            )
                             .child(
                                 div()
                                     .flex()
@@ -3191,9 +3186,17 @@ impl Desktop {
                                         self.picker(
                                             Menu::Campaigns,
                                             picker_button("campaign", campaign.to_owned())
+                                                .text_size(px(16.))
+                                                .font_weight(gpui::FontWeight::BOLD)
                                                 .rounded_r_none()
-                                                .h(px(24.))
-                                                .max_w(px(220.)),
+                                                .h(px(28.))
+                                                .max_w(
+                                                    if window.viewport_size().width < px(1200.) {
+                                                        px(128.)
+                                                    } else {
+                                                        px(205.)
+                                                    },
+                                                ),
                                             cx,
                                         ),
                                     )
@@ -3210,7 +3213,7 @@ impl Desktop {
                                             .flex_none()
                                             .rounded_l_none()
                                             .w(px(27.))
-                                            .h(px(24.))
+                                            .h(px(28.))
                                             .p_0()
                                             .flex()
                                             .items_center()
@@ -3237,6 +3240,32 @@ impl Desktop {
                                                 ))
                                             })
                                     }),
+                            )
+                            .when(locked, shield),
+                    )
+                    .child(self.workspace_tabs(window, cx).when(locked, shield))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .child(
+                                tool_button("show-assistant", "panel.svg", tr("Toggle assistant"))
+                                    .aria_toggled(self.assistant.open.into())
+                                    .on_click(cx.listener(|v, _, window, cx| {
+                                        v.toggle_assistant(window, cx);
+                                    })),
+                            )
+                            .when(locked, shield),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                tool_button("preferences", "settings.svg", tr("Settings"))
+                                    .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
                             )
                             .child(self.theme_toggle(cx))
                             .when(locked, shield),
@@ -3307,48 +3336,50 @@ impl Desktop {
                                 )
                             })
                             .when_some(self.live.as_ref(), |row, live| {
-                                row.when(live.started && !live.stopping, |row| {
-                                    row.child(
-                                        tool_button(
-                                            "pause-capture",
-                                            if live.control.paused {
-                                                "play.svg"
+                                row.child(self.live_position(live, cx))
+                                    .when(live.started && !live.stopping, |row| {
+                                        row.child(
+                                            tool_button(
+                                                "pause-capture",
+                                                if live.control.paused {
+                                                    "play.svg"
+                                                } else {
+                                                    "pause.svg"
+                                                },
+                                                if live.control.paused {
+                                                    tr("Resume")
+                                                } else {
+                                                    tr("Pause")
+                                                },
+                                            )
+                                            .on_click(
+                                                cx.listener(|view, _, _, cx| {
+                                                    if let Some(live) = &mut view.live {
+                                                        let at = Instant::now();
+                                                        live.control.toggle_pause(at);
+                                                        live.foundry.pause(live.control.paused, at);
+                                                        live.timer.pause(live.control.paused, at);
+                                                        view.mic_voice = None;
+                                                        cx.notify();
+                                                    }
+                                                }),
+                                            ),
+                                        )
+                                    })
+                                    .child(
+                                        button(
+                                            "stop",
+                                            if live.stopping {
+                                                tr("Finishing…")
+                                            } else if !live.started {
+                                                tr("Cancel")
                                             } else {
-                                                "pause.svg"
-                                            },
-                                            if live.control.paused {
-                                                tr("Resume")
-                                            } else {
-                                                tr("Pause")
+                                                tr("Stop recording")
                                             },
                                         )
-                                        .on_click(
-                                            cx.listener(|view, _, _, cx| {
-                                                if let Some(live) = &mut view.live {
-                                                    let at = Instant::now();
-                                                    live.control.toggle_pause(at);
-                                                    live.foundry.pause(live.control.paused, at);
-                                                    view.mic_voice = None;
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        ),
+                                        .text_color(color(DANGER))
+                                        .on_click(cx.listener(|v, _, _, cx| v.stop_recording(cx))),
                                     )
-                                })
-                                .child(
-                                    button(
-                                        "stop",
-                                        if live.stopping {
-                                            tr("Finishing…")
-                                        } else if !live.started {
-                                            tr("Cancel")
-                                        } else {
-                                            tr("Stop recording")
-                                        },
-                                    )
-                                    .text_color(color(DANGER))
-                                    .on_click(cx.listener(|v, _, _, cx| v.stop_recording(cx))),
-                                )
                             })
                             .when(locked, shield),
                     ),
@@ -3388,12 +3419,19 @@ impl Desktop {
                     .items_center()
                     .gap_2()
                     .child(
-                        self.section_title(if in_bin { tr("Bin") } else { tr("Transcript") })
-                            .flex_1()
-                            .text_size(px(25.))
-                            .line_height(px(30.))
-                            .font_weight(gpui::FontWeight::NORMAL),
+                        if !in_bin && self.session.is_some() {
+                            heading(session.clone())
+                        } else {
+                            self.section_title(if in_bin { tr("Bin") } else { tr("Transcript") })
+                        }
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(25.))
+                        .line_height(px(30.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD),
                     )
+                    .child(self.session_tools(cx))
                     .when_some(self.gm_actor_picker(cx), |row, picker| row.child(picker))
                     .child(
                         control("review-queue")
@@ -3403,7 +3441,8 @@ impl Desktop {
                             .bg(color(BACKGROUND))
                             .text_color(color(ACCENT))
                             .child(glyph("checklist.svg", 15., ACCENT))
-                            .child(self.magic.lettering(tr("Review Queue")))
+                            .aria_label(tr("Review Queue"))
+                            .child(self.magic.lettering(tr("Review")))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 window.focus(&view.focus, cx);
                                 view.open_review_queue(cx);
@@ -3671,7 +3710,7 @@ impl Desktop {
             .child(content)
     }
 
-    fn jump_to_entry(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    fn seek_entry(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.set_search("", cx);
         self.follow_live = false;
         self.jump_target = Some(id);
@@ -3762,7 +3801,7 @@ impl Desktop {
                 self.session = Some(line.session);
                 self.select_recording(cx);
             }
-            self.jump_to_entry(line.id, cx);
+            self.seek_entry(line.id, cx);
             return true;
         }
         false
@@ -3875,6 +3914,7 @@ impl Desktop {
                                     move |v, _, window, cx| v.edit_marker(id, None, window, cx),
                                 )),
                             )
+                            .child(self.cite_buttons(id, cx))
                             .when(self.settings.show_confidence, |row| {
                                 row.child(self.confidence_badge(line, reference_links.len()))
                             })
@@ -4264,7 +4304,7 @@ impl Desktop {
                                     .justify_end()
                                     .pt_1()
                                     .pr(px(22.))
-                                    .child(tags::status(&line.tag, surface)),
+                                    .child(self.classification_picker(line, surface, cx)),
                             )
                         })
                         .child(body)
@@ -4379,7 +4419,7 @@ impl Desktop {
                     cx,
                 ),
             )
-            .child(tags::status(&line.tag, surface))
+            .child(self.classification_picker(line, surface, cx))
     }
 
     fn content(&self, page: Page, cx: &Context<Self>) -> Stateful<Div> {
@@ -4525,7 +4565,8 @@ impl Desktop {
             Dialog::BinSession { name, .. } => (
                 tr("Move session to Bin?").into(),
                 div().whitespace_normal().child(crate::i18n::tr_format!("“{name}” and its recordings will move to the Bin. The JSONL file will be withdrawn. You can restore the session from the Bin.", [name]
-                )).when(self.active.is_some_and(|id|self.settings.whisper_vaults.contains_key(&id)), |form| {
+                )).when(self.server.publishes(self.active),|form|form.child(label(tr("This session will leave the shared catalogue on the next successful sync.")).mt_2().text_color(color(DANGER)).whitespace_normal()))
+                  .when(self.active.is_some_and(|id|self.settings.whisper_vaults.contains_key(&id)), |form| {
                     form.child(label(tr("Obsidian notes stay in place. Choose whether to keep, archive or delete them when emptying the Bin.")).mt_2().whitespace_normal())
                 }),
                 Some(button("confirm-bin-session", tr("Move to Bin"))
@@ -4945,6 +4986,7 @@ impl Focusable for Desktop {
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_focus(window, cx);
+        self.nav.focus = window.focused(cx);
         self.clear_stale_share();
         self.magic.frame(window, cx);
         theme::sync(
@@ -4959,6 +5001,7 @@ impl Render for Desktop {
             || self.menu.is_some()
             || self.review_queue.is_some()
             || self.selection.active()
+            || self.workspace != Workspace::Sessions
             || self.page != Page::Transcript
         {
             self.insert_hover = None;
@@ -4969,7 +5012,15 @@ impl Render for Desktop {
         self.block_keys.begin_frame();
         self.sync_wave_words(cx);
         self.request_confidence(cx);
-        let content = self.content(self.page, cx);
+        let sessions = self.workspace == Workspace::Sessions && self.review_queue.is_none();
+        let content = match self.workspace {
+            Workspace::Notebook => self.notebook_workspace(cx),
+            Workspace::Knowledge => self.knowledge_workspace(cx),
+            Workspace::Foundry => self.world_workspace(cx),
+            Workspace::Sessions => self
+                .render_review(cx)
+                .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),
+        };
         let warning = self.device_prompt();
         if self.dismissed_device != warning {
             self.dismissed_device = None;
@@ -4978,7 +5029,8 @@ impl Render for Desktop {
         let permission_notice = self.permission_notice(cx);
         #[cfg(not(target_os = "macos"))]
         let permission_notice: Option<Div> = None;
-        let inspector = (!self.assistant.open).then(|| self.content(self.inspector, cx));
+        let inspector = (sessions && self.nav.tools && !self.assistant.open)
+            .then(|| self.content(self.inspector, cx));
         let sharing = match self.capture {
             CaptureState::Sharing(source) => {
                 crate::i18n::tr_format!("Sharing {}", [], tr(source.label()).to_lowercase())
@@ -5088,7 +5140,14 @@ impl Render for Desktop {
                         cx.stop_propagation();
                         return;
                     }
-                    if view.dialog.is_none() && view.review_queue.is_some() {
+                    if view.dialog.is_none()
+                        && view.menu.is_none()
+                        && view.workspace_escape(window, cx)
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if view.dialog.is_none() && view.review_visible() {
                         view.close_review(cx);
                         cx.stop_propagation();
                         return;
@@ -5119,16 +5178,16 @@ impl Render for Desktop {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(self.assistant.open, |row| {
-                        row.child(self.assistant_panel(cx))
-                    })
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .child(self.toolbar(window, cx))
+                            .when(sessions, |v| {
+                                v.children(self.source_bar(cx))
+                                    .child(self.toolbar(window, cx))
+                            })
                             .children(self.web_banner(cx))
                             .children(permission_notice)
                             .when_some(
@@ -5158,17 +5217,21 @@ impl Render for Desktop {
                                 },
                             )
                             .children(
-                                (self.page == Page::Transcript)
+                                (sessions && self.page == Page::Transcript)
                                     .then(|| self.recording_controls(false, cx))
                                     .flatten(),
                             )
-                            .children(self.batch_panel(cx))
+                            .when(sessions, |v| v.children(self.batch_panel(cx)))
                             .when(
-                                self.selection.active() && self.page == Page::Transcript,
+                                sessions
+                                    && self.selection.active()
+                                    && self.page == Page::Transcript,
                                 |view| view.child(self.selection_toolbar(cx)),
                             )
                             .when(
-                                self.recovered_speech.is_some() && self.page == Page::Transcript,
+                                sessions
+                                    && self.recovered_speech.is_some()
+                                    && self.page == Page::Transcript,
                                 |view| {
                                     view.child(
                                         div().px_6().py_2().child(
@@ -5197,14 +5260,11 @@ impl Render for Desktop {
                                     )
                                 },
                             )
-                            .when(
-                                self.dialog.is_none() && self.review_queue.is_none(),
-                                |view| {
-                                    view.when_some(self.message_banner(cx), |view, banner| {
-                                        view.child(banner.mx_3().my_1())
-                                    })
-                                },
-                            )
+                            .when(self.dialog.is_none() && !self.review_visible(), |view| {
+                                view.when_some(self.message_banner(cx), |view, banner| {
+                                    view.child(banner.mx_3().my_1())
+                                })
+                            })
                             .child(content)
                             .when_some(
                                 self.live
@@ -5251,17 +5311,26 @@ impl Render for Desktop {
                                                 })),
                                         )
                                     })
-                                    .when_some(self.server.badge(), |row, badge| {
-                                        row.child(
-                                            button("server-badge", badge)
-                                                .py_0()
-                                                .text_size(px(12.))
-                                                .text_color(color(ACCENT))
-                                                .on_click(cx.listener(|v, _, _, cx| {
-                                                    v.settings_at(SettingsPage::Devices, cx);
-                                                })),
-                                        )
-                                    })
+                                    .when_some(
+                                        self.server.badge(self.active, &self.campaigns),
+                                        |row, badge| {
+                                            row.child(
+                                                button("server-badge", badge.clone())
+                                                    .max_w(px(350.))
+                                                    .truncate()
+                                                    .tooltip(move |_, cx| {
+                                                        cx.new(|_| ReferenceTooltip(badge.clone()))
+                                                            .into()
+                                                    })
+                                                    .py_0()
+                                                    .text_size(px(12.))
+                                                    .text_color(color(ACCENT))
+                                                    .on_click(cx.listener(|v, _, _, cx| {
+                                                        v.settings_at(SettingsPage::Devices, cx);
+                                                    })),
+                                            )
+                                        },
+                                    )
                                     .when_some(self.foundry_button(cx), |row, button| {
                                         row.child(button)
                                     })
@@ -5319,12 +5388,14 @@ impl Render for Desktop {
                                     )),
                             ),
                     )
+                    .when(self.assistant.open, |row| {
+                        row.child(self.assistant_panel(cx))
+                    })
                     .when_some(inspector, |row, panel| {
                         row.child(self.inspector_panel(panel, cx))
                     }),
             )
             .children(self.magic.overlay(window))
-            .when_some(self.render_review(cx), |window, modal| window.child(modal))
             .when_some(self.render_dialog(cx), |window, modal| window.child(modal))
             .when_some(self.render_picker(cx), |window, picker| {
                 window.child(picker)
