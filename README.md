@@ -18,7 +18,7 @@
 - **Keep competing accounts together.** Start a [private note or sourced claim](docs/guide/workspaces.md) from any line. Compare player theories, character statements and confirmed facts in Knowledge, then jump back to the evidence.
 - **Follow a clue across sessions.** Ask for the speaker and timestamp, then replay the line. Choose which sessions and active references the Assistant can consult.
 - **Review suggested edits.** Ask a tool-capable model to [mark clues in blue](docs/images/suggestions.png), add sticky notes or suggest a missing character together with an in-character tag. Accept or reject each suggestion.
-- **Bring the story into Obsidian.** Open [Curate → Obsidian Export](docs/guide/knowledge.md) to draft a recap and linked notes about people, places, quests and more. [Check each draft against its sources](docs/images/knowledge.png), edit it and approve it. **Confirm** writes the approved drafts. Your own session notes stay in a separate file.
+- **Turn a session into journal entries.** In [Curate](docs/guide/knowledge.md#prepare-a-review), choose **Knowledge** for a private journal or **Obsidian Export** for a linked vault. [Check each draft against its sources](docs/images/knowledge.png), edit it and approve it. **Confirm** saves only approved drafts. New Knowledge entries stay unverified until you classify them.
 
 Choose a [local model](docs/assistant/local.md) or a cloud provider in **Settings → Assistant**. Cloud requests share selected text with your provider. Recordings stay on your computer. You can record, search and review transcripts without an Assistant or vault.
 

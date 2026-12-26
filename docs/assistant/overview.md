@@ -30,7 +30,7 @@ Try “Identify in-character lines where the actor is missing. Suggest the tag a
 
 For highlights, try “Mark descriptions of the town in blue, investigation clues in yellow and outstanding tasks in red. Give each task a short sticky note.” The model must identify an exact passage. Review the quoted text, colour and optional note before accepting. Accepted passages appear in **Highlights**. The model can search existing highlights by colour and see marked text. Private sticky-note bodies stay out of these read tools.
 
-The model needs tool support and enough calls to examine the relevant lines. For a long transcript, narrow the request by session or [search expression](../guide/search.md). The separate [Obsidian review](../guide/knowledge.md) uses the same configured provider and model and has its own approval flow.
+The model needs tool support and enough calls to examine the relevant lines. For a long transcript, narrow the request by session or [search expression](../guide/search.md). The separate [Curate review for Knowledge or Obsidian](../guide/knowledge.md#prepare-a-review) uses the same configured provider and model and has its own approval flow.
 
 ## Review queued entries with a model
 

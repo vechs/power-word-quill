@@ -68,7 +68,7 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 | --- | --- |
 | PWQ journal or Notebook | Transfer copies the title and body. Links, covers, comments, reactions, approvals and sharing settings stay with the original. To preserve a link to the original, use the separate **Copy to Knowledge** or **Copy to Notebook** action on a private entry. |
 | Existing Obsidian vault or Markdown folder | Choose **Obsidian** as the source, then **Import Markdown** to pick one non-empty UTF-8 `.md` file up to 1 MiB. As a destination, Markdown export writes the title and body to a new file. Existing files are protected. |
-| Curate | Expand a suggestion in the Obsidian review and choose **Copy to Knowledge**. The new unverified draft keeps the supporting passages. This leaves the approval decision unchanged and writes nothing to the vault. Generating this review still requires a linked vault. |
+| Curate | Choose **Knowledge** to [review a batch](#prepare-a-review) without a vault. In an **Obsidian Export** review you can also expand a suggestion and choose **Copy to Knowledge**. This creates a separate unverified draft with supporting passages. It leaves the approval decision unchanged and writes nothing to the vault. |
 | Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
 
 These are deliberate copies. Changes to one copy do not automatically update the others. PWQ does not scan an entire vault or connect directly to LegendKeeper or World Anvil.
@@ -89,15 +89,16 @@ In the [Lantern Coast demo](../gallery.md), the lighthouse goes dark as the last
 
 The seal links the key to the Lantern Guild. Nobody saw who put out the light. Keep that question open when reviewing the recap.
 
-## Curate an Obsidian export
+## Curate session notes
 
-Use **Curate** to turn one finished session into notes you can review file by file. **Chapters** and scenes are below the export controls and work without a vault or a model.
+Use **Curate** in Session tools or Knowledge to turn a finished session into journal entries. **Chapters** and scenes are below the review controls and work without a vault or model.
 
 ### Prepare a review
 
-1. [Link the campaign’s vault](../assistant/obsidian.md). Choose a provider and model in **Settings → Assistant**. A [local inference server](../assistant/local.md) works too.
+1. Choose a provider and model in **Settings → Assistant**. A [local inference server](../assistant/local.md) works too.
 2. Select one finished session. Check names, [classifications](editing.md#classify-dialogue) and [chapter markers](notebook.md#mark-scenes-and-generate-notes) before you begin.
-3. Open **Curate → Obsidian Export**. Check the model and sharing notice, then choose **Use Assistant to Review**.
+3. Open **Curate**. Under **Destination**, choose **Knowledge** (the default) to keep entries in PWQ, or **Obsidian Export** to write to a [linked campaign vault](../assistant/obsidian.md).
+4. Check the model and sharing notice, then choose **Use Assistant to Review**. The destination stays fixed until you finish or discard the review.
 
 This sends the visible session transcript, including public game events, together with the campaign name, roster, cast, tags and markers. **Include active references** adds relevant excerpts from active documents. A long session takes several requests and a cloud provider may charge for each one. This review is independent of the Review Queue, the Ask tool limit and the MCP listener. It does not send recordings, player pages or the entire vault.
 
@@ -105,16 +106,22 @@ This sends the visible session transcript, including public game events, togethe
 
 ### Decide what to keep
 
-Choose a section to open its proposed Markdown files. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
+Choose a section to open its proposed entries. **Session** is the recap. **Characters**, **Monsters**, **Lore**, **Locations**, **Factions**, **Items**, **Quests** and **Timeline** collect subject notes across sessions. An empty section has no suggestions for this review. You can switch sessions and come back. Switching campaigns, binning the session or quitting clears its draft.
 
-- Expand one file or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and entry IDs. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
+- Expand one entry or use the collapse and expand controls for the whole section. Check the proposed text against its source times, speakers and entry IDs. A citation identifies the evidence the model selected. Check whether the speaker was speculating or speaking in character.
 - Double-click a suggestion or use the pencil to edit its prose. Save the edit and approve it again. An edit clears the earlier decision.
-- Use the check mark to approve or the cross to reject. Repeat a decision to return the file to pending. Close the dialog to review another section. All decisions and edits stay in memory.
+- Use the check mark to approve or the cross to reject. Repeat a decision to return the entry to pending. Close the dialog to review another section. All decisions and edits stay in memory.
 
 [![Finch’s character note is approved and Mara’s is pending. Each includes a source time, speaker and entry ID.](../images/knowledge.png)](../images/knowledge.png)
 
-### Write approved files
+### Save approved entries
 
-Choose **Confirm** below the sections to write only the approved files. Unapproved files are skipped. **Discard review** abandons the draft. Finish reviewing before quitting. If the transcript or destination files have changed, check those changes and run a new review.
+Choose **Confirm** below the sections to save only approved entries. The other suggestions stay in the review. **Discard review** abandons remaining suggestions. Finish reviewing before quitting. If the transcript or destination files have changed, check those changes and run a new review.
+
+**Knowledge** saves the batch privately in **Knowledge → Journal** with the source passages attached. Entries begin as **Unverified**. Approving the wording of a character’s statement does not establish it as fact. Identical suggestions with matching sources are skipped. Different accounts remain separate, and existing classifications and unrelated drafts stay intact. [Share an entry](../server/collaboration.md#share-from-the-desktop) separately to give it an audience.
+
+### Curate an Obsidian export
+
+**Obsidian Export** writes approved files to the selected campaign’s vault. It never replaces a player’s own notes.
 
 The Session file includes the [approved recap](../images/recap.png), cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to File → Markdown (.md)](library.md#export-to-file).

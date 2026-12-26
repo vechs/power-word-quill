@@ -1,4 +1,5 @@
-//! File decisions stay in memory. Only Confirm crosses the vault write boundary.
+//! In-memory review decisions are bound to a session and one destination.
+//! Knowledge entries stay private. Only explicit Obsidian exports touch a vault.
 use super::*;
 use quill_core::{
     assistant::is_local,
@@ -25,19 +26,45 @@ impl Decision {
 
 pub(super) struct Stage {
     campaign: Uuid,
-    vault: PathBuf,
+    vault: Option<PathBuf>,
     review: Review,
-    rejected: BTreeSet<String>,
+    rejected: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Stage {
+    fn label(&self) -> &'static str {
+        if self.vault.is_some() {
+            tr("Obsidian Export")
+        } else {
+            tr("Knowledge")
+        }
+    }
+
+    fn hint(&self) -> &'static str {
+        if self.vault.is_some() {
+            tr("Review changes here. Only Confirm writes approved files to Obsidian.")
+        } else {
+            tr("Confirm saves approved entries to your private journal as Unverified.")
+        }
+    }
+
+    fn rejected(&self, file: &Proposal) -> bool {
+        self.rejected
+            .get(&file.section)
+            .is_some_and(|titles| titles.contains(&file.title))
+    }
+
     fn choose(&mut self, index: usize, approve: bool) {
         let Some(file) = self.review.files.get_mut(index) else {
             return;
         };
         let decision = if file.approved {
             Decision::Approved
-        } else if self.rejected.contains(&file.path) {
+        } else if self
+            .rejected
+            .get(&file.section)
+            .is_some_and(|titles| titles.contains(&file.title))
+        {
             Decision::Rejected
         } else {
             Decision::Pending
@@ -45,9 +72,12 @@ impl Stage {
         let next = decision.next(approve, file.conflict);
         file.approved = next == Decision::Approved;
         if next == Decision::Rejected {
-            self.rejected.insert(file.path.clone());
-        } else {
-            self.rejected.remove(&file.path);
+            self.rejected
+                .entry(file.section.clone())
+                .or_default()
+                .insert(file.title.clone());
+        } else if let Some(titles) = self.rejected.get_mut(&file.section) {
+            titles.remove(&file.title);
         }
     }
 
@@ -59,7 +89,9 @@ impl Stage {
             file.text = text.to_owned();
             // An approval is for exactly the Markdown that was reviewed.
             file.approved = false;
-            self.rejected.remove(&file.path);
+            if let Some(titles) = self.rejected.get_mut(&file.section) {
+                titles.remove(&file.title);
+            }
         }
     }
 
@@ -80,14 +112,20 @@ pub(in crate::ui) struct Popup {
 }
 
 impl Desktop {
-    fn current_export(&self, scope: &Scope, campaign: Uuid, vault: &std::path::Path) -> bool {
+    fn current_export(
+        &self,
+        scope: &Scope,
+        campaign: Uuid,
+        vault: Option<&std::path::Path>,
+    ) -> bool {
         self.active == Some(campaign)
             && self.library().is_some_and(|lib| lib.folder == scope.0)
-            && self
-                .settings
-                .whisper_vaults
-                .get(&campaign)
-                .is_some_and(|p| p == vault)
+            && vault.is_none_or(|vault| {
+                self.settings
+                    .whisper_vaults
+                    .get(&campaign)
+                    .is_some_and(|p| p == vault)
+            })
             && self
                 .transcript
                 .as_ref()
@@ -97,19 +135,16 @@ impl Desktop {
     fn stage(&self, scope: &Scope) -> Option<&Stage> {
         self.chapters.drafts.get(scope).filter(|draft| {
             self.session == Some(scope.1)
-                && self.current_export(scope, draft.campaign, &draft.vault)
+                && self.current_export(scope, draft.campaign, draft.vault.as_deref())
         })
     }
 
-    fn review_obsidian(&mut self, cx: &mut Context<Self>) {
+    fn review_session_notes(&mut self, cx: &mut Context<Self>) {
         let (Some(campaign), Some(library), Some(id)) = (self.active, self.library(), self.session)
         else {
             return;
         };
-        let Some(vault) = self.settings.whisper_vaults.get(&campaign).cloned() else {
-            return;
-        };
-        let Some(mut input) = self.vault_input(id, None) else {
+        let Some((vault, mut input)) = self.curate_input(id, None) else {
             return;
         };
         let scope = (library.folder, id);
@@ -166,7 +201,7 @@ impl Desktop {
                     .update(cx, |v, _| {
                         !v.closing
                             && v.session == Some(scope.1)
-                            && v.current_export(&scope, campaign, &vault)
+                            && v.current_export(&scope, campaign, vault.as_deref())
                             && input["provider"] == v.settings.assistant_provider
                             && input["model"] == v.settings.assistant_model
                             && input["references"] == v.settings.assistant_references
@@ -188,7 +223,7 @@ impl Desktop {
             let _ = this.update(cx, |v, cx| {
                 v.finish_activity();
                 v.chapters.jobs.remove(&scope);
-                if v.current_export(&scope, campaign, &vault) {
+                if v.current_export(&scope, campaign, vault.as_deref()) {
                     match result {
                         Ok(review) if review.files.is_empty() => {
                             v.inform(tr("Nothing to review in this section.").to_owned(), cx);
@@ -227,7 +262,7 @@ impl Desktop {
         }
     }
 
-    fn confirm_obsidian(&mut self, scope: Scope, cx: &mut Context<Self>) {
+    fn confirm_review(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(stage) = self.stage(&scope) else {
             return;
         };
@@ -241,20 +276,48 @@ impl Desktop {
         self.chapters.jobs.insert(
             scope.clone(),
             Pending {
-                message: tr("Writing to Obsidian…"),
+                message: if vault.is_some() {
+                    tr("Writing to Obsidian…")
+                } else {
+                    tr("Saving…")
+                },
                 reviewing: false,
                 finish_after: false,
             },
         );
         cx.notify();
-        let task = self
-            .runtime
-            .spawn_blocking(move || obsidian::confirm(&review).map_err(|e| e.to_string()));
+        let session = scope.1;
+        let to_vault = vault.is_some();
+        enum Prepared {
+            Vault(usize),
+            Journal(library::KnowledgeBatch),
+        }
+        let task = self.runtime.spawn_blocking(move || {
+            if to_vault {
+                obsidian::confirm(&review).map(Prepared::Vault)
+            } else {
+                library::KnowledgeBatch::prepare(session, &review).map(Prepared::Journal)
+            }
+            .map_err(|e| e.to_string())
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await.map_err(|e| e.to_string()).and_then(|r| r);
             let _ = this.update(cx, |v, cx| {
                 v.chapters.jobs.remove(&scope);
-                if v.current_export(&scope, campaign, &vault) {
+                if v.current_export(&scope, campaign, vault.as_deref()) {
+                    let result = result.and_then(|prepared| match prepared {
+                        Prepared::Vault(count) => Ok(count),
+                        Prepared::Journal(batch) => {
+                            if v.session != Some(session) || !v.chapters.drafts.contains_key(&scope)
+                            {
+                                return Err(tr(
+                                    "The campaign or session changed. Choose the session again.",
+                                )
+                                .to_owned());
+                            }
+                            v.save_knowledge_batch(batch, cx)
+                        }
+                    });
                     match result {
                         Ok(count) => {
                             if let Some(stage) = v.chapters.drafts.get_mut(&scope) {
@@ -264,7 +327,19 @@ impl Desktop {
                                 }
                             }
                             v.inform(
-                                crate::i18n::tr_format!("Saved {} files to Obsidian.", [], count),
+                                if to_vault {
+                                    crate::i18n::tr_format!(
+                                        "Saved {} files to Obsidian.",
+                                        [],
+                                        count
+                                    )
+                                } else {
+                                    crate::i18n::tr_format!(
+                                        "New private Knowledge entries: {}",
+                                        [],
+                                        count
+                                    )
+                                },
                                 cx,
                             );
                         }
@@ -278,9 +353,41 @@ impl Desktop {
         .detach();
     }
 
-    pub(super) fn obsidian_export(&self, scope: &Scope, campaign: Uuid, cx: &Context<Self>) -> Div {
+    pub(super) fn curate_review(&self, scope: &Scope, campaign: Uuid, cx: &Context<Self>) -> Div {
         let panel = div().flex().flex_col().gap_2().flex_none();
-        if !self.settings.whisper_vaults.contains_key(&campaign) {
+        let stage = self.stage(scope);
+        let busy = self.chapters.jobs.contains_key(scope);
+        let to_obsidian = stage.map_or(self.chapters.to_obsidian, |s| s.vault.is_some());
+        let panel = panel.child(
+            div().flex().gap_1().children(
+                [
+                    ("curate-knowledge", tr("Knowledge"), false),
+                    ("curate-vault", tr("Obsidian Export"), true),
+                ]
+                .into_iter()
+                .map(|(id, title, vault)| {
+                    let selected = vault == to_obsidian;
+                    let locked = stage.is_some() || busy;
+                    library::choice(id, title, selected)
+                        .flex_1()
+                        .text_center()
+                        .whitespace_normal()
+                        .aria_toggled(selected.into())
+                        .when(locked, |b| {
+                            b.cursor_default()
+                                .tab_stop(false)
+                                .when(!selected, |b| b.opacity(0.45))
+                        })
+                        .when(!locked, |b| {
+                            b.on_click(cx.listener(move |v, _, _, cx| {
+                                v.chapters.to_obsidian = vault;
+                                cx.notify();
+                            }))
+                        })
+                }),
+            ),
+        );
+        if to_obsidian && !self.settings.whisper_vaults.contains_key(&campaign) {
             return panel.child(
                 button("choose-vault", tr("Choose vault in Campaign Settings")).on_click(
                     cx.listener(move |v, _, window, cx| {
@@ -294,8 +401,7 @@ impl Desktop {
                 label(tr("Finish recording this session before reviewing it.")).whitespace_normal(),
             );
         }
-        let busy = self.chapters.jobs.contains_key(scope);
-        let Some(stage) = self.stage(scope) else {
+        let Some(stage) = stage else {
             let provider = &self.settings.assistant_provider;
             let cost = if is_local(provider) {
                 tr("This runs locally and may use significant resources.")
@@ -322,7 +428,7 @@ impl Desktop {
                         b.opacity(0.45).tab_stop(false).cursor_default()
                     })
                     .when(enabled, |b| {
-                        b.on_click(cx.listener(|v, _, _, cx| v.review_obsidian(cx)))
+                        b.on_click(cx.listener(|v, _, _, cx| v.review_session_notes(cx)))
                     }),
             );
         };
@@ -342,12 +448,7 @@ impl Desktop {
                 }
             })
         };
-        let mut panel = panel.child(
-            label(tr(
-                "Review changes here. Only Confirm writes approved files to Obsidian.",
-            ))
-            .whitespace_normal(),
-        );
+        let mut panel = panel.child(label(stage.hint()).whitespace_normal());
         for chunk in SECTIONS.chunks(3) {
             panel = panel.child(div().flex().gap_1().children(chunk.iter().copied().map(
                 |section| {
@@ -394,7 +495,7 @@ impl Desktop {
                     })
                     .when(enabled, |b| {
                         b.on_click(cx.listener(move |v, _, _, cx| {
-                            v.confirm_obsidian(confirm_scope.clone(), cx)
+                            v.confirm_review(confirm_scope.clone(), cx)
                         }))
                     }),
                 )
@@ -416,7 +517,7 @@ impl Desktop {
         let mut panel = div().flex().flex_col().gap_2();
         let Some(stage) = self.stage(&popup.scope) else {
             return (
-                tr("Obsidian Export").into(),
+                tr("Curate").into(),
                 panel.child(label(tr(
                     "The campaign or session changed. Choose the session again.",
                 ))),
@@ -464,28 +565,14 @@ impl Desktop {
                     }
                 },
             ));
-            let hint = label(tr(
-                "Review changes here. Only Confirm writes approved files to Obsidian.",
-            ))
-            .whitespace_normal()
-            .flex_1();
+            let hint = label(stage.hint()).whitespace_normal().flex_1();
             panel = panel
                 .child(div().flex().items_center().gap_2().child(fold).child(hint))
                 .children(files.map(|(index, file)| {
-                    Self::obsidian_file_card(
-                        index,
-                        file,
-                        stage.rejected.contains(&file.path),
-                        popup,
-                        cx,
-                    )
+                    Self::obsidian_file_card(index, file, stage.rejected(file), popup, cx)
                 }));
         }
-        (
-            format!("{} · {}", tr("Obsidian Export"), tr(section)),
-            panel,
-            None,
-        )
+        (format!("{} · {}", stage.label(), tr(section)), panel, None)
     }
 
     fn obsidian_file_card(
@@ -610,18 +697,20 @@ impl Desktop {
             return card;
         }
         card = card
-            .child(
-                label(format!(
-                    "{} · {}",
-                    if file.existing {
-                        tr("Update file")
-                    } else {
-                        tr("New file")
-                    },
-                    file.path
-                ))
-                .whitespace_normal(),
-            )
+            .when(!file.path.is_empty(), |card| {
+                card.child(
+                    label(format!(
+                        "{} · {}",
+                        if file.existing {
+                            tr("Update file")
+                        } else {
+                            tr("New file")
+                        },
+                        file.path
+                    ))
+                    .whitespace_normal(),
+                )
+            })
             .when(file.conflict, |c| {
                 c.child(
                     label(tr(
@@ -698,7 +787,7 @@ impl Desktop {
                     }),
             );
         }
-        if !collapsed && !rejected && popup.editor.is_none() {
+        if !file.path.is_empty() && !rejected && popup.editor.is_none() {
             card = card.child(
                 button(("copy-claim", index), tr("Copy to Knowledge")).on_click(cx.listener(
                     move |app, _, _, cx| {

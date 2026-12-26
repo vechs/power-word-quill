@@ -19,7 +19,7 @@ fn chip(title: impl Into<SharedString>) -> Div {
         .py_1()
         .rounded_md()
 }
-pub(super) fn choice(
+pub(in crate::ui) fn choice(
     id: impl Into<gpui::ElementId>,
     name: impl Into<SharedString>,
     active: bool,

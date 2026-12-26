@@ -3,7 +3,7 @@ use super::publish::{commit, destination, hash, ordinary, Change, Ledger};
 use super::*;
 use crate::assistant::curate::{generate, Draft};
 
-/// Supported Obsidian review sections, in display order.
+/// Supported Curate review sections, in display order.
 pub const SECTIONS: [&str; 9] = [
     "Session",
     "Characters",
@@ -16,14 +16,14 @@ pub const SECTIONS: [&str; 9] = [
     "Timeline",
 ];
 
-/// One proposed Markdown file. Display data cannot redirect writes.
+/// One proposed Knowledge entry or Markdown file. Display data cannot redirect writes.
 #[derive(Clone)]
 pub struct Proposal {
     /// Section for the review modal.
     pub section: String,
-    /// Markdown filename without extension.
+    /// Entry title or Markdown filename without extension.
     pub title: String,
-    /// Vault-relative display path.
+    /// Vault-relative display path. Empty for private Knowledge entries.
     pub path: String,
     /// Whether there is already a page at this path.
     pub existing: bool,
@@ -57,7 +57,7 @@ debug_summary!(Review, "count" => files.len());
 #[derive(Deserialize, Clone)]
 struct Scope {
     folder: PathBuf,
-    vault: PathBuf,
+    vault: Option<PathBuf>,
     session: Uuid,
     campaign: String,
     number: usize,
@@ -73,6 +73,14 @@ struct Snapshot {
 }
 
 impl Scope {
+    // A native review must never acquire a write destination later, even if
+    // the user links a vault while a request is running.
+    fn vault(&self) -> StorageResult<&Path> {
+        self.vault
+            .as_deref()
+            .ok_or_else(|| invalid("Choose an Obsidian vault in Campaign Settings."))
+    }
+
     fn time(&self) -> StorageResult<DateTime<Utc>> {
         DateTime::from_timestamp((self.start + 978307200.) as i64, 0)
             .ok_or_else(|| invalid("Invalid session start."))
@@ -83,7 +91,7 @@ impl Scope {
         if self.number == 0 {
             return Err(invalid("Missing session number."));
         }
-        let sessions = destination(&self.vault, &format!("{}/Sessions", layout.folder))?;
+        let sessions = destination(self.vault()?, &format!("{}/Sessions", layout.folder))?;
         session_title(
             &sessions,
             format!(
@@ -120,7 +128,7 @@ impl Scope {
             &rows,
             &notes.markers,
             &label,
-            self.vault.canonicalize()?,
+            self.vault.as_deref().map(Path::canonicalize).transpose()?,
         ))?);
         Ok(Snapshot {
             rows,
@@ -131,7 +139,7 @@ impl Scope {
     }
 
     fn player(&self, layout: &Layout, title: &str, changes: &mut Vec<Change>) -> StorageResult<()> {
-        let path = destination(&self.vault, &format!("Player Notes/Sessions/{title}.md"))?;
+        let path = destination(self.vault()?, &format!("Player Notes/Sessions/{title}.md"))?;
         if path.try_exists()? {
             if !path.is_file() || super::cleanup::owner(&path)? != Some(self.session) {
                 return Err(invalid(
@@ -157,7 +165,60 @@ impl Scope {
     }
 }
 
+impl Review {
+    /// Revalidate the entire session and return only the passages cited by
+    /// approved private Knowledge entries. Run this off the UI thread.
+    ///
+    /// # Errors
+    /// Rejects vault exports, missing approvals, stale evidence and invalid edits.
+    pub fn knowledge_sources(&self) -> StorageResult<HashMap<Uuid, Value>> {
+        if self.scope.vault.is_some() {
+            return Err(invalid(
+                "Choose the Knowledge destination before reviewing.",
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        for file in self.files.iter().filter(|p| p.approved) {
+            if file.session != self.scope.session
+                || file.sources.is_empty()
+                || !SECTIONS.contains(&file.section.as_str())
+                || file.title.trim().is_empty()
+                || file.title.len() > 240
+            {
+                return Err(invalid(
+                    "Invalid note, title or section in the assistant response.",
+                ));
+            }
+            validate_text(&file.text)?;
+            ids.extend(file.sources.iter().copied());
+        }
+        if ids.is_empty() {
+            return Err(invalid(
+                "Approve at least one suggestion before confirming.",
+            ));
+        }
+        let snapshot = self.scope.snapshot()?;
+        if self.fingerprint != snapshot.fingerprint {
+            return Err(invalid(
+                "The session changed. Review it again before exporting.",
+            ));
+        }
+        let mut lines = HashMap::new();
+        for row in snapshot.rows {
+            if let Some(id) = archive::line_id(&row, "id").filter(|id| ids.remove(id)) {
+                lines.insert(id, row);
+            }
+        }
+        if !ids.is_empty() {
+            return Err(invalid("A source line is no longer visible."));
+        }
+        Ok(lines)
+    }
+}
+
 /// Review the current session with the selected Assistant provider.
+/// Omit the vault for private Knowledge. That route never opens a vault,
+/// looks up its ledger or resolves Markdown paths.
 ///
 /// # Errors
 /// Fails on missing or changed session data, invalid suggestions, unreadable
@@ -193,11 +254,12 @@ fn lock() -> StorageResult<std::sync::MutexGuard<'static, ()>> {
 pub(crate) fn bootstrap(input: Value) -> StorageResult<PathBuf> {
     let scope: Scope = serde_json::from_value(input)?;
     let _guard = lock()?;
-    let layout = layout(&scope.vault)?;
+    let vault = scope.vault()?;
+    let layout = layout(vault)?;
     let title = scope.title(&layout)?;
     scope.snapshot()?;
     let relative = note_path(&layout, "Session", &title);
-    let path = destination(&scope.vault, &relative)?;
+    let path = destination(vault, &relative)?;
     let mut changes = Vec::new();
     scope.player(&layout, &title, &mut changes)?;
     if let Some(before) = ordinary(&path)? {
@@ -217,12 +279,12 @@ pub(crate) fn bootstrap(input: Value) -> StorageResult<PathBuf> {
             old: None,
             new: content.clone(),
         });
-        let mut ledger = Ledger::load(&scope.folder, &scope.vault)?;
+        let mut ledger = Ledger::load(&scope.folder, vault)?;
         ledger.record(&relative, &content);
         ledger.save(&mut changes)?;
     }
-    directory(&scope.vault, &format!("{}/Sessions", layout.folder))?;
-    directory(&scope.vault, "Player Notes/Sessions")?;
+    directory(vault, &format!("{}/Sessions", layout.folder))?;
+    directory(vault, "Player Notes/Sessions")?;
     commit(&changes)?;
     Ok(path)
 }
@@ -249,9 +311,7 @@ fn validate_text(body: &str) -> StorageResult<()> {
                 || s.trim_start().starts_with("~~~")
         })
     {
-        return Err(invalid(
-            "Use plain paragraphs or bullets for an Obsidian suggestion.",
-        ));
+        return Err(invalid("Use plain paragraphs or bullets for a suggestion."));
     }
     Ok(())
 }
@@ -261,10 +321,17 @@ fn prepare(
     generate: impl FnOnce(&Value) -> StorageResult<Vec<Draft>>,
 ) -> StorageResult<Review> {
     let scope = Scope::deserialize(input)?;
-    check_root(&scope.vault)?;
     let snapshot = scope.snapshot()?;
-    let layout = layout(&scope.vault)?;
-    let title = scope.title(&layout)?;
+    let target = if let Some(vault) = scope.vault.as_deref() {
+        check_root(vault)?;
+        let layout = layout(vault)?;
+        Some((vault, layout, scope.title(&layout)?))
+    } else {
+        None
+    };
+    let title = target
+        .as_ref()
+        .map_or_else(|| snapshot.label.clone(), |(_, _, title)| title.clone());
     let drafts = generate(input)?;
     let _guard = lock()?;
     if scope.snapshot()?.fingerprint != snapshot.fingerprint {
@@ -272,7 +339,11 @@ fn prepare(
             "The session changed. Review it again before exporting.",
         ));
     }
-    let ledger = Ledger::load(&scope.folder, &scope.vault)?;
+    let destination_info = target
+        .map(|(vault, layout, _)| {
+            Ledger::load(&scope.folder, vault).map(|ledger| (vault, layout, ledger))
+        })
+        .transpose()?;
     let mut files = Vec::new();
     let mut paths = BTreeSet::new();
     let lines: HashMap<_, _> = snapshot
@@ -283,7 +354,7 @@ fn prepare(
     for draft in drafts {
         let section = draft.section;
         if !SECTIONS.contains(&section.as_str()) || draft.sources.is_empty() {
-            return Err(invalid("Invalid Obsidian section or missing citations."));
+            return Err(invalid("Invalid section or missing citations."));
         }
         let is_session = section == "Session";
         let name = if is_session {
@@ -291,24 +362,33 @@ fn prepare(
         } else {
             draft.title
         };
-        crate::campaigns::validate_name(&name)?;
-        if name.contains(['[', ']', '#', '^']) || name.to_lowercase().ends_with(".md") {
-            return Err(invalid(
-                "Use a plain note title without links or file extensions.",
-            ));
+        if !paths.insert((section.clone(), name.to_lowercase())) {
+            return Err(invalid("Duplicate note in the assistant response."));
         }
-        let relative = note_path(&layout, &section, &name);
-        if !paths.insert(relative.to_lowercase()) {
-            return Err(invalid(
-                "Duplicate Obsidian note in the assistant response.",
-            ));
-        }
-        let path = destination(&scope.vault, &relative)?;
-        let before = ordinary(&path)?;
-        let conflict = before.as_ref().is_some_and(|old| {
-            (is_session && !old.starts_with(&scope.prefix(&layout)))
-                || !(ledger.owns(&relative, old) || is_session && legacy(&layout, old))
-        });
+        let (relative, before, conflict) = if let Some((vault, layout, ledger)) = &destination_info
+        {
+            crate::campaigns::validate_name(&name)?;
+            if name.contains(['[', ']', '#', '^']) || name.to_lowercase().ends_with(".md") {
+                return Err(invalid(
+                    "Use a plain note title without links or file extensions.",
+                ));
+            }
+            let relative = note_path(layout, &section, &name);
+            let path = destination(vault, &relative)?;
+            let before = ordinary(&path)?;
+            let conflict = before.as_ref().is_some_and(|old| {
+                (is_session && !old.starts_with(&scope.prefix(layout)))
+                    || !(ledger.owns(&relative, old) || is_session && legacy(layout, old))
+            });
+            (relative, before, conflict)
+        } else {
+            if name.trim().is_empty() || name.len() > 240 {
+                return Err(invalid(
+                    "Invalid note, title or section in the assistant response.",
+                ));
+            }
+            (String::new(), None, false)
+        };
         validate_text(&draft.markdown)?;
         let mut citations = String::new();
         for &id in &draft.sources {
@@ -384,7 +464,7 @@ fn session_content(
             actors.into_iter().map(link).collect::<Vec<_>>().join(", ")
         )?;
     }
-    let links = related(&scope.vault, &snapshot.rows)?;
+    let links = related(scope.vault()?, &snapshot.rows)?;
     if !links.is_empty() {
         writeln!(
             content,
@@ -466,21 +546,22 @@ fn entity_content(review: &Review, file: &Proposal, old: Option<&str>, layout: &
 fn publish_review(review: &Review) -> StorageResult<usize> {
     let scope = &review.scope;
     let _guard = lock()?;
-    let layout = layout(&scope.vault)?;
+    let vault = scope.vault()?;
+    let layout = layout(vault)?;
     let snapshot = scope.snapshot()?;
     if scope.title(&layout)? != review.title || snapshot.fingerprint != review.fingerprint {
         return Err(invalid(
             "The session changed. Review it again before exporting.",
         ));
     }
-    let mut ledger = Ledger::load(&scope.folder, &scope.vault)?;
+    let mut ledger = Ledger::load(&scope.folder, vault)?;
     let mut changes = Vec::new();
     let mut dirs = BTreeSet::new();
     let mut count = 0;
     for file in review.files.iter().filter(|p| p.approved) {
         validate_text(&file.text)?;
         let relative = &file.relative;
-        let path = destination(&scope.vault, relative)?;
+        let path = destination(vault, relative)?;
         let old = ordinary(&path)?;
         let is_session = file.section == "Session";
         if file.conflict
@@ -523,7 +604,7 @@ fn publish_review(review: &Review) -> StorageResult<usize> {
     }
     if !changes.is_empty() {
         for dir in dirs {
-            directory(&scope.vault, dir)?;
+            directory(vault, dir)?;
         }
         ledger.save(&mut changes)?;
         commit(&changes)?;

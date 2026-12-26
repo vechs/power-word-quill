@@ -11,6 +11,7 @@ type Scope = (PathBuf, Uuid);
 pub(super) struct Chapters {
     snapshot: Option<(Scope, Snapshot)>,
     drafts: BTreeMap<Scope, export::Stage>,
+    to_obsidian: bool,
     jobs: BTreeMap<Scope, Pending>,
 }
 
@@ -89,7 +90,7 @@ impl Desktop {
     }
 
     pub(super) fn create_session_notes(&mut self, id: Uuid, start: f64, cx: &mut Context<Self>) {
-        if let Some(mut input) = self.vault_input(id, Some(start)) {
+        if let Some((_, mut input)) = self.curate_input(id, Some(start)) {
             input["action"] = json!("live");
             self.chapter_request(id, input, cx);
         }
@@ -100,18 +101,25 @@ impl Desktop {
         self.chapter_request(id, json!({"action":"finish"}), cx);
     }
 
-    fn vault_input(&self, id: Uuid, starting: Option<f64>) -> Option<Value> {
+    fn curate_input(&self, id: Uuid, starting: Option<f64>) -> Option<(Option<PathBuf>, Value)> {
         let campaign = self.current_campaign()?;
-        let vault = self.settings.whisper_vaults.get(&campaign.id)?;
+        let vault = if starting.is_some() || self.chapters.to_obsidian {
+            Some(self.settings.whisper_vaults.get(&campaign.id)?)
+        } else {
+            None
+        };
         let items = self
             .transcript
             .as_ref()
             .map_or(&[][..], |data| data.sessions.as_slice());
         let (number, start) = store::Session::vault_position(items, id, starting)?;
-        Some(json!({
-            "vault":vault, "campaign":campaign.name, "number":number,
-            "date":store::day(start).to_string(), "start":start
-        }))
+        Some((
+            vault.cloned(),
+            json!({
+                "vault":vault, "campaign":campaign.name, "number":number,
+                "date":store::day(start).to_string(), "start":start
+            }),
+        ))
     }
 
     fn chapter_request(&mut self, id: Uuid, mut input: Value, cx: &mut Context<Self>) {
@@ -393,7 +401,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.section_title(tr("Obsidian Export")));
+            .child(self.section_title(tr("Destination")));
         let (Some(session), Some(library), Some(campaign), Some(data)) = (
             self.session,
             self.library(),
@@ -410,7 +418,7 @@ impl Desktop {
         let scope = (library.folder, session);
         let busy = self.chapters.jobs.get(&scope);
         let panel = panel
-            .child(self.obsidian_export(&scope, campaign.id, cx))
+            .child(self.curate_review(&scope, campaign.id, cx))
             .when_some(busy, |p, job| {
                 p.child(label(job.message)).when(job.reviewing, |p| {
                     p.children(self.assistant_activity("stop-obsidian-review", cx))

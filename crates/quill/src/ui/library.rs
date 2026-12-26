@@ -3,6 +3,9 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod board;
+mod curation;
+pub(super) use curation::KnowledgeBatch;
+pub(super) use view::choice;
 mod journal;
 mod transfer;
 use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
@@ -196,45 +199,6 @@ impl Desktop {
         };
         item.cite(line);
         self.new_material(item, cx);
-    }
-
-    pub(super) fn import_knowledge_proposal(
-        &mut self,
-        session: Uuid,
-        file: &quill_core::obsidian::Proposal,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let mut item = Material::new(Kind::Knowledge, file.title.clone(), file.text.clone());
-        let Some(category) = quill_core::obsidian::SECTIONS
-            .iter()
-            .zip(CATEGORIES)
-            .find_map(|(&section, category)| (section == file.section).then_some(category))
-        else {
-            return false;
-        };
-        item.category = category.to_owned();
-        for &id in &file.sources {
-            let Some(line) = self.line(id).filter(|l| {
-                l.session == session
-                    && self
-                        .transcript
-                        .as_ref()
-                        .is_some_and(|data| !data.binned.contains(&id))
-            }) else {
-                self.error = Some(tr("Source unavailable").into());
-                cx.notify();
-                return false;
-            };
-            if item.line.is_none() {
-                item.cite(&line);
-            } else {
-                item.sources.push(Source {
-                    label: format!("{} · {}", store::clock(line.time), line.speaker),
-                    target: SourceTarget::Passage { session, line: id },
-                });
-            }
-        }
-        self.new_material(item, cx)
     }
 
     pub(super) fn import_foundry_scene(

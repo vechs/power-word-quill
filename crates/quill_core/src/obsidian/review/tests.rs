@@ -295,11 +295,19 @@ fn ownership_is_scoped_to_both_campaign_and_vault() -> StorageResult<()> {
 #[test]
 #[ignore = "requires permission to bind loopback"]
 fn configured_assistant_to_confirm_through_loopback() -> StorageResult<()> {
+    configured_review(false)?;
+    configured_review(true)
+}
+
+fn configured_review(knowledge: bool) -> StorageResult<()> {
     use std::time::Duration;
     use tiny_http::{Response, Server};
     let dir = tempfile::tempdir()?;
     let (mut input, line) = fixture(dir.path(), 1)?;
     let vault = dir.path().join("Vault");
+    if knowledge {
+        input["vault"] = Value::Null;
+    }
     let server = Server::http(("127.0.0.1", 0)).expect("local fixture");
     input["provider"] = json!("llama.cpp");
     input["model"] = json!("curate-fixture");
@@ -360,8 +368,72 @@ fn configured_assistant_to_confirm_through_loopback() -> StorageResult<()> {
     assert!(staged.files[0].citations.contains(&line.to_string()));
     assert_eq!(fs::read_dir(&vault)?.count(), 0);
     staged.files[0].approved = true;
+    if knowledge {
+        assert_eq!(staged.knowledge_sources()?[&line]["speaker"], "Sam");
+        assert!(confirm(&staged).is_err());
+        assert_eq!(fs::read_dir(&vault)?.count(), 0);
+        return Ok(());
+    }
     assert_eq!(confirm(&staged)?, 1);
     assert!(fs::read_to_string(vault.join(&staged.files[0].path))?
         .contains("The party met the captain."));
+    Ok(())
+}
+
+#[test]
+fn knowledge_review_has_no_vault_and_validates_approved_evidence() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let (mut input, line) = fixture(dir.path(), 1)?;
+    input.as_object_mut().expect("fixture").remove("vault");
+    fs::remove_dir(dir.path().join("Vault"))?;
+    let folder = Path::new(input["folder"].as_str().expect("fixture folder"));
+    let session = serde_json::from_value(input["session"].clone())?;
+    let other = Uuid::new_v4();
+    archive::append_line(
+        folder,
+        session,
+        &json!({"id":other,"session":session,"sessionStart":3.0,"time":96.0,"speaker":"Sam","text":"Unrelated","source":"Discord"}),
+    )?;
+    let mut review = prepare(&input, |_| {
+        Ok(SECTIONS
+            .iter()
+            .map(|s| draft(s, if *s == "Session" { other } else { line }))
+            .collect())
+    })?;
+    assert_eq!(review.files.len(), 9);
+    assert!(review
+        .files
+        .iter()
+        .all(|f| f.path.is_empty() && !f.conflict && !f.approved));
+    assert!(review.knowledge_sources().is_err());
+    review.files[1].approved = true;
+    let rows = review.knowledge_sources()?;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[&line]["actor"], "Marigold");
+    assert!(review.files[1].citations.contains("00:01:13"));
+    assert!(confirm(&review).is_err());
+    assert!(bootstrap(input.clone()).is_err());
+    assert!(!dir.path().join("Vault").exists());
+    assert!(!folder.join("obsidian-exports.json").exists());
+    review.files[1].text = "![unsafe](path)".into();
+    assert!(review.knowledge_sources().is_err());
+    review.files[1].text = "Revised".into();
+    let package = archive::package(folder, session);
+    fs::write(
+        package.join("binned-entries.json"),
+        serde_json::to_vec(&[line])?,
+    )?;
+    assert!(review.knowledge_sources().is_err());
+    assert!(prepare(&input, |_| Ok(vec![draft("Lore", line)])).is_err());
+    Ok(())
+}
+
+#[test]
+fn vault_review_cannot_be_committed_as_a_native_batch() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let (input, line) = fixture(dir.path(), 1)?;
+    let mut review = prepare(&input, |_| Ok(vec![draft("Session", line)]))?;
+    review.files[0].approved = true;
+    assert!(review.knowledge_sources().is_err());
     Ok(())
 }

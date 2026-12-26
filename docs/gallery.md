@@ -102,7 +102,7 @@ Review each proposed file against its sources. Closing the dialog leaves the dec
 
 ### Session recap
 
-Keep the crossing, the seal and the meeting at the observatory in the recap. Leave the cause of the blackout unresolved. [Confirm approved changes](guide/knowledge.md#write-approved-files)
+Keep the crossing, the seal and the meeting at the observatory in the recap. Leave the cause of the blackout unresolved. [Confirm approved changes](guide/knowledge.md#save-approved-entries)
 
 [![Proposed Markdown recap with its destination, approval state and citation](images/recap.png)](images/recap.png)
 

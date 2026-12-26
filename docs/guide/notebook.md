@@ -22,7 +22,7 @@ Open **Sessions → Session tools** for these panels. To write notes or share ha
 
 1. Select a session and open **Curate → Chapters**. Use **Add** or select the bookmark beside playback on an entry.
 2. Choose chapter or scene and enter a title. Markers appear in transcript order. Use scenes for events within a chapter. Select a marker to jump, or use the edit and remove controls. A marker follows its entry through transcript merges and undo. Session merges copy the markers onto the new timeline.
-3. After recording, choose **Use Assistant to Review** above the chapters to [prepare an Obsidian export](knowledge.md). You can still use chapter markers and include them in a ZIP without generating any notes.
+3. After recording, choose **Knowledge** or **Obsidian Export**, then **Use Assistant to Review** to [prepare journal entries](knowledge.md#prepare-a-review). You can still use chapter markers and include them in a ZIP without generating any notes.
 
 
 [Publish to your campaign vault](../assistant/obsidian.md) or [export Markdown and recordings](library.md).
