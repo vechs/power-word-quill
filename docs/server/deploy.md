@@ -12,6 +12,7 @@ Save the files you need in one new directory on the host. If you already have a 
 | --- | --- | --- |
 | Server and PostgreSQL | [compose.yaml](examples/compose.yaml){ download="compose.yaml" } | Generate `.env` below or copy [server.env.example](examples/server.env.example){ download="server.env.example" } to `.env` |
 | Optional [inference worker](#optional-inference-worker) | [worker.yaml](examples/worker.yaml){ download="worker.yaml" } | Copy [worker.env.example](examples/worker.env.example){ download="worker.env.example" } to `worker.env` and set the worker token and model settings |
+| Optional [private Prometheus collector](monitoring.md#use-the-compose-collector) | [monitoring.yaml](examples/monitoring.yaml){ download="monitoring.yaml" } | Pin the collector image and provide its configuration and rules |
 | Optional [GPUI editor](#optional-gpui-editor) | [editor.yaml](examples/editor.yaml){ download="editor.yaml" } | Set the host directory containing the built editor |
 
 The base file includes the browser library, collaboration, recording uploads and playback. Only `POSTGRES_PASSWORD` and a first-run `PWQ_ADMIN_PASSWORD` are needed in `.env`. Compose constructs `PWQ_DATABASE_URL` for the server. Set `PWQ_PUBLIC_ORIGIN` only for [provider sign-in](signin.md), using a root HTTPS address such as `https://quill.example.org`. See [audio storage](media.md#choose-where-to-store-audio) for optional S3 configuration. Add the [worker](media.md#when-do-i-need-a-worker) only to process jobs submitted through the browser or API.

@@ -35,6 +35,23 @@ promtool check rules pwq.rules.yaml
 
 The [metric catalogue](deploy.md#health-probes-and-monitoring) explains the readings and their scope. Keep the load balancer probing `/ready` independently. A successful metrics scrape alone cannot establish readiness or playback integrity.
 
+## Use the Compose collector
+
+For a single Compose host, the optional [monitoring override](examples/monitoring.yaml){ download="monitoring.yaml" } starts a Prometheus container inside the PWQ server's network namespace. PWQ metrics and the collector both listen on **container loopback**. No extra ports are exposed on the host. The collector has its own data volume and no database credentials or recording mount.
+
+1. Place `monitoring.yaml` beside your [base Compose file](deploy.md#compose-reference). Keep the [configuration](examples/prometheus.yaml) and [rule file](examples/pwq.rules.yaml) in a directory containing no secrets. The checkout uses `../monitoring` relative to the Compose directory. For downloaded files, set `PWQ_MONITOR_CONFIG` in your private `.env` to the absolute directory containing the two files.
+2. Set `PWQ_PROMETHEUS_IMAGE` in `.env` to a trusted, pinned `prom/prometheus` image including promtool. Leave the target as `127.0.0.1:8701`. The override enables 60-second cluster samples. Set retention and disk alerts for the collector's own volume as well.
+3. Include the monitoring override in subsequent Compose commands. Starting it recreates the server to apply its listener settings. Schedule a maintenance window and preserve any existing editor or worker overrides.
+
+```sh
+docker compose -f compose.yaml -f monitoring.yaml config --quiet
+docker compose -f compose.yaml -f monitoring.yaml up -d
+docker compose -f compose.yaml -f monitoring.yaml exec monitor \
+    /bin/promtool query instant http://127.0.0.1:9090 'up{job="pwq"}'
+```
+
+After the first scrape, expect one target with a value of 1. A host browser cannot reach this collector directly. Use a trusted private collector integration if sharing metrics with another system. The optional host textfile collector runs in the host namespace, so its loopback example requires a collector there too. Keep both services private.
+
 ## Respond to alerts
 
 | Alert | What to check |

@@ -13,6 +13,26 @@ for template in [*kube.glob("*.yaml"), *(deploy / "quadlet").glob("*.container")
     assert (downloads / template.name).resolve(strict=True) == template.resolve()
     assert f"examples/{template.name}" in (downloads.parent / "replicas.md").read_text()
 
+# The optional collector shares only a network namespace. It must never
+# inherit the server environment, recordings, credentials or published port.
+template = deploy / "compose/monitoring.yaml"
+assert (downloads / template.name).resolve(strict=True) == template.resolve()
+assert "examples/monitoring.yaml" in (downloads.parent / "deploy.md").read_text()
+overlay = yaml.safe_load(template.read_text())
+assert overlay["services"]["server"] == {"environment": {
+    "PWQ_METRICS_LISTEN": "127.0.0.1:8701", "PWQ_CLUSTER_METRICS_SECONDS": "60"}}
+collector = overlay["services"]["monitor"]
+assert collector["network_mode"] == "service:server"
+assert "--web.listen-address=127.0.0.1:9090" in collector["command"]
+assert collector["read_only"] and collector["cap_drop"] == ["ALL"]
+assert not {"ports", "environment", "env_file", "secrets", "privileged"} & collector.keys()
+assert len(collector["volumes"]) == 3
+assert collector["volumes"][-1] == "pwq-monitor:/prometheus"
+for binding, name in zip(collector["volumes"][:-1], ("prometheus.yaml", "pwq.rules.yaml")):
+    assert binding["target"] == "/etc/pwq/" + name
+    assert binding["read_only"] and not binding["bind"]["create_host_path"]
+    assert (deploy / "monitoring" / name).is_file()
+
 config = yaml.safe_load((kube / "kustomization.yaml").read_text())
 assert config["resources"] == ["server.yaml"]
 server, service, budget = yaml.safe_load_all((kube / "server.yaml").read_text())
