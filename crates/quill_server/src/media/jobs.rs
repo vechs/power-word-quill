@@ -131,6 +131,8 @@ pub(super) async fn queue(
 pub(super) struct History {
     #[serde(default)]
     speech: bool,
+    #[serde(default)]
+    summary: bool,
 }
 
 pub(super) async fn list(
@@ -146,31 +148,48 @@ pub(super) async fn list(
     } else {
         include_str!("jobs/history.sql")
     };
-    let items = sqlx::query_scalar(query)
+    let rows = sqlx::query_scalar(query)
         .bind(w)
         .bind(c)
         .bind(t)
-        .bind(user.id)
-        .fetch_all(&mut *tx)
-        .await?;
-    Ok(Json(Value::Array(items)))
+        .bind(user.id);
+    let rows = if history.speech {
+        rows
+    } else {
+        rows.bind(history.summary)
+    };
+    Ok(Json(Value::Array(rows.fetch_all(&mut *tx).await?)))
+}
+#[derive(Deserialize)]
+pub(super) struct Detail {
+    #[serde(default)]
+    result: bool,
 }
 pub(super) async fn details(
     State(s): State<AppState>,
     user: User,
     Path((w, c, t, id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+    Query(detail): Query<Detail>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
     policy.job(None)?;
-    let item = sqlx::query_scalar(
+    // Retrieve one result only on explicit request. The grant applies to
+    // the original track even if the active upload has since changed.
+    let item = sqlx::query_scalar(if detail.result {
+        "SELECT jsonb_build_object(
+        'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'result',j.result)
+        FROM inference_jobs j WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3
+        AND j.requester=$4 AND j.id=$5 AND j.status='completed' AND j.result IS NOT NULL
+        AND pwq_job_access($1,$2,$4,$3,j.track)"
+    } else {
         "SELECT jsonb_build_object(
         'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'segments',j.speech,
         'current_audio',EXISTS(SELECT FROM audio_tracks a WHERE
         (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=
         (j.workspace_id,j.campaign_id,j.session_id,j.track,j.upload_id)))
         FROM inference_jobs j WHERE j.workspace_id=$1 AND j.campaign_id=$2 AND j.session_id=$3
-        AND j.requester=$4 AND j.id=$5 AND j.speech IS NOT NULL AND pwq_job_access($1,$2,$4,$3,j.track)",
-    )
+        AND j.requester=$4 AND j.id=$5 AND j.speech IS NOT NULL AND pwq_job_access($1,$2,$4,$3,j.track)"
+    })
     .bind(w)
     .bind(c)
     .bind(t)

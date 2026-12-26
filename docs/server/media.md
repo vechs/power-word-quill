@@ -188,7 +188,7 @@ During processing the worker reports downloading, preparing audio or transcribin
 
 Whisper and Rewhisper process a complete uploaded track or selected range in English. In **Jobs**, choose **Review segments** on a completed job. Use **Previous** and **Next** to page through the result. Select a timestamp or a timed word to play the original track from that point. **Uncertain passages** shows only segments with underlined words. Select a word to read its estimated confidence. PWQ uses the lowest token probability in the word and underlines scores below 65%. These estimates help prioritise review. A high score does not guarantee the correct spelling.
 
-If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. **Full text** shows the complete result. Older workers and jobs without usable timings show plain text directly.
+If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. Open **Full text** to fetch the complete result for one job, including plain-text results from older workers and language models. Closing this section clears its text and cancels an unfinished request. If a fetch fails, close and reopen it to retry.
 
 To apply individual corrections, open the session in the [browser editor](readers.md#review-worker-suggestions) and choose **Review speech**. You can edit a suggestion before staging it. Publishing the draft requires a separate save.
 
@@ -203,6 +203,8 @@ PWQ requires a match to cover more than half of each time span. It skips ambiguo
 ### Job API
 
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
+
+The server library uses `GET jobs?summary=true` to omit result bodies from the job list. Request `GET jobs/{job-id}?result=true` for one completed job’s text, ID, version, track and upload ID. Both requests check the requesting account and its current permissions. The default list still includes `result` for existing clients.
 
 The browser editor uses `GET jobs?speech=true` to list metadata for the latest 25 completed, timed speech results the requester can still access on the current revision and uploads. This omits result text, timing bodies and unrelated jobs. Keep checking the revision, upload, task and track before opening results, as older servers may ignore the query option.
 
@@ -235,6 +237,6 @@ An interrupted audio download can resume twice within the same lease, including 
 
 Put Node.js 24, `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation, simulated speech timings, recording replacement and a simulated Ollama endpoint. It also runs the editor’s JavaScript client against that server to verify playback, speech review, retry after a lost response, two-tab conflicts and rejection of stale worker suggestions. It exercises the API client without launching a browser. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
 
-To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads per endpoint. This excludes speech decoding, browser rendering and network latency between machines.
+To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads of each list (full history, speech metadata, Jobs summary). This excludes speech decoding, browser rendering and network latency between machines.
 
 Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.

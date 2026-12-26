@@ -140,6 +140,9 @@ def test(base, password):
                 PWQ_OLLAMA_MODEL="test")
             assert call(jobs)[0]["result"] == "The ferry docked."
             assert call(jobs+"?speech=true") == []
+            llm = call(jobs+"?summary=true")[0]
+            assert llm["kind"] == "llm" and "result" not in llm
+            assert call(jobs+"/"+llm["id"]+"?result=true")["result"] == "The ferry docked."
         finally:
             model.shutdown()
     # A worker cannot attach timing for an unrelated upload. Plain-text
@@ -157,10 +160,13 @@ def test(base, password):
     call(job + "/complete", "POST", {"result": "Ferry"}, token=key, headers=headers, status=204)
     assert not call(jobs)[0]["has_speech"]
     call(jobs + "/" + lease["id"], status=404)
+    assert call(jobs + "/" + lease["id"]+"?result=true")["result"] == "Ferry"
 
     queued = call(jobs, "POST", {"kind": "whisper", "track": "microphone"})
     control = jobs + "/" + queued["id"]
     assert call(jobs)[0]["estimate_seconds"] >= 1
+    call(control+"?result=true",status=404)
+    assert call(jobs+"?summary=true")[0]["estimate_seconds"] >= 1
     lease = call("/worker/claim", "POST", token=key)
     job = "/worker/" + lease["id"]
     headers = {"Job-Lease": lease["lease"]}
@@ -310,6 +316,13 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     editor=call("/register","POST",dict(invitation,username="guest",password=password))["token"]
     current = session+"/jobs?speech=true"
     assert call(current,token=editor) == []
+    results = session+"/jobs/"+draft["job_id"]+"?result=true"
+    assert call(session+"/jobs?summary=true",token=editor) == []
+    call(results,token=editor,status=404)
+    call(results,token=reviewer,status=401)
+    text = call(results)
+    assert text["result"] == "The ferry" and "segments" not in text and text["upload_id"] == upload
+    assert all("result" not in job and "segments" not in job for job in call(session+"/jobs?summary=true"))
     call(current,token=reviewer,status=401)
     call(submit,"POST",draft,token=editor,status=412)
     stale = propose()
@@ -352,8 +365,9 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
                 durations.append(1000*(time.perf_counter()-start))
             return {"bytes": length, "median_ms": round(statistics.median(durations),2)}
         history, summary = measure(session+"/jobs"), measure(current)
-        assert summary["bytes"] < history["bytes"]
-        print("25 jobs, 3600 segments each", {"history": history, "speech": summary})
+        jobs_panel = measure(session+"/jobs?summary=true")
+        assert max(summary["bytes"],jobs_panel["bytes"]) < history["bytes"]
+        print("25 jobs, 3600 segments each", {"history": history, "speech": summary, "jobs":jobs_panel})
     print("Resumable recording, range playback, scoped leases, revocation and inference passed")
 
 

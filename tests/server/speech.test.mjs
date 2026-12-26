@@ -185,3 +185,67 @@ test('stale comparisons cannot appear after closing, changing selection or recei
         if(mode==='stale')assert.match(status.textContent,/unavailable/)
     }
 })
+
+function results(deliver){
+    return runInNewContext(app+`
+        request=deliver
+        workspace={role:'editor'}
+        ;({jobs,fullResult})
+    `,{
+        document:{getElementById:()=>({}),createElement:node},
+        sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
+        AbortController,deliver
+    })
+}
+
+test('jobs for editors without audio access fetch only their own summary until a result is explicitly opened',async()=>{
+    const calls=[]
+    const language={...base,kind:'llm',track:null,upload_id:null,has_speech:false}
+    const {jobs}=results(async path=>{
+        calls.push(path)
+        if(path==='/session/jobs?summary=true')return [language]
+        if(path==='/session/jobs/first?result=true')return {...language,result:'<a>Actual result</a>'}
+        throw Error('Unexpected request')
+    })
+    const page=node('div')
+    await jobs(page,'/session',3,{audio:false})
+    assert.deepEqual(calls,['/session/jobs?summary=true'])
+    const details=page.children.at(-1).children.find(n=>n.tag==='details')
+    const body=details.children[1]
+    details.open=true
+    await details.ontoggle()
+    assert.equal(body.textContent,'<a>Actual result</a>')
+    assert.equal(calls.length,2)
+    details.open=false
+    await details.ontoggle()
+    assert.equal(body.textContent,'')
+})
+
+test('a closed, stale or mismatched result cannot populate a reopened disclosure',async()=>{
+    const pending=[]
+    const {fullResult}=results((path,method,body,{signal})=>new Promise(resolve=>pending.push({resolve,signal})))
+    const card=node('article')
+    fullResult(card,'/session',base)
+    const [details]=card.children
+    const body=details.children[1]
+    details.open=true
+    const first=details.ontoggle()
+    details.open=false
+    await details.ontoggle()
+    assert.ok(pending[0].signal.aborted)
+    details.open=true
+    const second=details.ontoggle()
+    pending[1].resolve({...base,version:4,result:'other result'})
+    await second
+    assert.match(body.textContent,/unavailable/)
+    pending[0].resolve({...base,result:'late'})
+    await first
+    assert.match(body.textContent,/unavailable/)
+    details.open=false
+    await details.ontoggle()
+    details.open=true
+    const retry=details.ontoggle()
+    pending[2].resolve({...base,result:'current result'})
+    await retry
+    assert.equal(body.textContent,'current result')
+})

@@ -372,13 +372,13 @@ async function draw(focusLine){
         tabs.append(link(tr('Open editor'),'/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid})))
     if(epoch!==generation)return
     if(tab!=='Materials' && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
-    const data=views.includes('Transcript') && (tab!=='Materials'||access?.copy!==false)
+    const data=views.includes('Transcript') && !['Jobs','Audio'].includes(tab) && (tab!=='Materials'||access?.copy!==false)
         ? await request(path+'?view=true') : {id:null,campaign_id:selected.campaign_id,lines:[],references:[]}
     if(epoch!==generation)return
     if(tab==='Transcript') transcript(page,data,path,focusLine)
     if(tab==='Materials')await materials(page,data)
     if(tab==='Audio')await recordings(page,path)
-    if(tab==='Jobs')await jobs(page,path,data.version)
+    if(tab==='Jobs')await jobs(page,path,Number(selected.revision),access)
     if(epoch===generation){
         stopAudio()
         const search=page.querySelector('input[type=search]')
@@ -966,12 +966,43 @@ function comparableSpeech(job,other){
         job.version===other.version &&
         Math.max(job.start_ms??0,other.start_ms??0)<Math.min(job.end_ms??Infinity,other.end_ms??Infinity)
 }
-async function loadSpeech(path,job){
-    const detail=await request(path+'/jobs/'+job.id)
+function checkJob(job,detail){
     if(detail.id!==job.id || detail.track!==job.track ||
        detail.upload_id!==job.upload_id || detail.version!==job.version)
-        throw Error('Job changed. Reload the session.')
+        throw Error(tr('Job changed. Reload the session.'))
     return detail
+}
+async function loadSpeech(path,job){
+    return checkJob(job,await request(path+'/jobs/'+job.id))
+}
+function fullResult(card,path,job){
+    const text=el('details')
+    const body=el('p')
+    text.append(el('summary',tr('Full text')),body)
+    card.append(text)
+    let pending
+    text.ontoggle=async()=>{
+        pending?.abort()
+        body.textContent=''
+        if(!text.open)return
+        // A server from before summary support already sent the full result.
+        if(typeof job.result==='string'){
+            body.textContent=job.result
+            return
+        }
+        const controller=pending=new AbortController()
+        body.textContent=tr('Loading…')
+        try{
+            const response=await request(path+'/jobs/'+job.id+'?result=true','GET',undefined,{signal:controller.signal})
+            if(!text.isConnected||!text.open||pending!==controller)return
+            const result=checkJob(job,response).result
+            if(typeof result!=='string')throw Error()
+            body.textContent=result
+        }catch{
+            if(text.isConnected&&text.open&&pending===controller)
+                body.textContent=tr('Result unavailable. Close and reopen to retry.')
+        }
+    }
 }
 // Compare decoder output only. Require a majority of both durations and
 // skip ambiguous overlaps, including when a run split one word in two.
@@ -1170,9 +1201,7 @@ function timedReview(card,path,job,history){
         open.setAttribute('aria-expanded',String(!panel.hidden))
     },'primary')
     open.setAttribute('aria-expanded','false')
-    const text=el('details')
-    text.append(el('summary','Full text'),el('p',job.result))
-    card.append(text,open,panel)
+    card.append(open,panel)
 }
 function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled) {
     const job={kind,version}
@@ -1193,9 +1222,10 @@ function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled
     }
     return job
 }
-async function jobs(page,path,version){
+async function jobs(page,path,version,access){
+    if(!Number.isSafeInteger(version)||version<1)throw Error(tr('Job changed. Reload the session.'))
     if(editor()){
-        const tracks=await request(path+'/audio')
+        const tracks=access?.audio===false ? [] : await request(path+'/audio')
         page.append(button('Submit a job',()=>{
             const add=modal('Send to a registered worker','Submit',async()=>{
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
@@ -1228,7 +1258,7 @@ async function jobs(page,path,version){
         },'primary'))
     }
     page.append(el('p','Only you can see your results. Review them before editing the transcript.','muted'))
-    const history=await request(path+'/jobs')
+    const history=await request(path+'/jobs?summary=true')
     for(const job of history){
         const card=el('article')
         card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
@@ -1241,8 +1271,8 @@ async function jobs(page,path,version){
         if(job.estimate_seconds)plan.push('Estimated processing time '+speechTime(job.estimate_seconds*1000))
         if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
         if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
+        if(job.status==='completed')fullResult(card,path,job)
         if(job.has_speech)timedReview(card,path,job,history)
-        else if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
         const running=['queued','running'].includes(job.status)
         const control=action=>async()=>{
             const messages={cancel:'Cancel this job? The worker may have received its input already.',
