@@ -1,5 +1,6 @@
 //! Knowledge collections share visual identity and cards across views.
 use super::*;
+mod editorial;
 mod work;
 use chrono::{DateTime, Local, NaiveDate};
 use quill_sync::knowledge as rules;
@@ -101,6 +102,7 @@ impl Desktop {
         [
             Group::Status,
             Group::Collection,
+            Group::Editorial,
             Group::Quests,
             Group::Investigations,
         ]
@@ -232,7 +234,7 @@ impl Desktop {
             Vec::new();
             if by_category {
                 10
-            } else if group.tracks() {
+            } else if group.tracks() || group == Group::Editorial {
                 4
             } else {
                 3
@@ -243,6 +245,8 @@ impl Desktop {
         } else {
             &[]
         });
+        let accounts = (group == Group::Editorial)
+            .then(|| editorial::Accounts::new(&self.materials.book.items));
         for item in self.materials.all().filter(|v| v.matches(&query)) {
             if let Some(i) = tasks.lane(group, item) {
                 columns[i].push(item);
@@ -283,6 +287,12 @@ impl Desktop {
                         collection([0, 7, 2, 5][i]).2,
                         Status::Unverified,
                     )
+                } else if group == Group::Editorial {
+                    (
+                        editorial::title(i),
+                        collection([2, 7, 0, 5][i]).2,
+                        Status::Unverified,
+                    )
                 } else if by_category {
                     let (name, _, tint) = collection(i);
                     (name, tint, Status::Unverified)
@@ -319,7 +329,10 @@ impl Desktop {
                     .child(div().font_weight(gpui::FontWeight::BOLD).child(name))
                     .child(label(items.len().to_string()))
                     .child(div().flex_1())
-                    .when(!group.tracks() || i != 2, |h| h.child(add));
+                    .when(
+                        group != Group::Editorial && (!group.tracks() || i != 2),
+                        |h| h.child(add),
+                    );
                 // Ten collection columns must fit in the bounded cover cache.
                 let per_page = if by_category { 8 } else { 16 };
                 let last = items.len().saturating_sub(1) / per_page;
@@ -367,17 +380,26 @@ impl Desktop {
                                             .on_click(cx.listener(move |v, _, _, cx| {
                                                 v.knowledge_read(key, cx)
                                             }));
-                                        stack().flex_none().gap_1().child(card).when(
-                                            group.tracks(),
-                                            |e| {
+                                        stack()
+                                            .flex_none()
+                                            .gap_1()
+                                            .child(card)
+                                            .when(group.tracks(), |e| {
                                                 e.child(self.task_actions(
                                                     item,
                                                     i * per_page + j,
                                                     i == 2,
                                                     cx,
                                                 ))
-                                            },
-                                        )
+                                            })
+                                            .when_some(accounts.as_ref(), |entry, accounts| {
+                                                entry.child(self.editorial_actions(
+                                                    item,
+                                                    i * per_page + j,
+                                                    accounts,
+                                                    cx,
+                                                ))
+                                            })
                                     }),
                             ),
                     );

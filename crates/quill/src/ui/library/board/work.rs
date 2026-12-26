@@ -25,6 +25,7 @@ pub(super) enum Group {
     #[default]
     Status,
     Collection,
+    Editorial,
     Quests,
     Investigations,
 }
@@ -34,6 +35,7 @@ impl Group {
         tr(match self {
             Self::Status => "Group by status",
             Self::Collection => "Group by collection",
+            Self::Editorial => "Editorial",
             Self::Quests => "Quests",
             Self::Investigations => "Investigations",
         })
@@ -95,6 +97,7 @@ impl<'a> Tasks<'a> {
     pub(super) fn lane(&self, group: Group, item: &Material) -> Option<usize> {
         match group {
             Group::Status => Some(item.status.lane()),
+            Group::Editorial => editorial::lane(item),
             Group::Collection => Some(collection_index(item)),
             Group::Quests | Group::Investigations => {
                 let progress = item.tracked()?;
