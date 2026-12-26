@@ -94,7 +94,38 @@ struct User {
 #[serde(default, rename_all = "camelCase")]
 struct Info {
     start_time: Option<String>,
+    #[serde(deserialize_with = "track_identities")]
     tracks: BTreeMap<String, User>,
+}
+
+// A normal map silently keeps the last duplicate JSON key. Never let a
+// second identity replace the first one, even through JSON escape sequences.
+fn track_identities<'de, D: serde::Deserializer<'de>>(
+    source: D,
+) -> Result<BTreeMap<String, User>, D::Error> {
+    struct Tracks;
+
+    impl<'de> serde::de::Visitor<'de> for Tracks {
+        type Value = BTreeMap<String, User>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("unique numbered tracks")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut entries: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut result = BTreeMap::new();
+            while let Some((key, user)) = entries.next_entry::<String, User>()? {
+                if result.insert(key, user).is_some() {
+                    return Err(serde::de::Error::custom("Repeated recording track"));
+                }
+            }
+            Ok(result)
+        }
+    }
+    source.deserialize_map(Tracks)
 }
 
 fn invalid() -> io::Error {
@@ -118,6 +149,9 @@ fn info_text(text: &str) -> Info {
         };
         let username = label
             .rsplit_once('#')
+            .filter(|(_, suffix)| {
+                *suffix == "0" || (suffix.len() == 4 && suffix.bytes().all(|b| b.is_ascii_digit()))
+            })
             .map_or(label, |(name, _)| name)
             .trim()
             .to_owned();
@@ -206,6 +240,7 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
         let number = stem
             .split('-')
             .next()
+            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|n| n.parse::<usize>().ok())
             .filter(|v| *v > 0)
             .ok_or_else(invalid)?;
@@ -278,7 +313,7 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
             .username
             .chars()
             .filter(|c| {
-                !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+                !c.is_control() && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
             })
             .take(80)
             .collect();
@@ -320,6 +355,21 @@ mod tests {
         }
         writer.finish()?;
         Ok(())
+    }
+
+    #[test]
+    fn ambiguous_provider_metadata_never_silently_replaces_a_participant() {
+        for header in [
+            r#"{"tracks":{"1":{"username":"Fern"},"1":{"username":"Pine"}}}"#,
+            r#"{"tracks":{"1":{},"\u0031":{}}}"#,
+            r#"{"tracks":{"1":{"id":"123456789012345678","id":"123456789012345679"}}}"#,
+        ] {
+            assert!(serde_json::from_str::<Info>(header).is_err());
+        }
+        let names = info_text("Tracks:\n\tRobin#Harbour\n\tRobin#23\n\tRobin#Harbour#1234");
+        assert_eq!(names.tracks["1"].username, "Robin#Harbour");
+        assert_eq!(names.tracks["2"].username, "Robin#23");
+        assert_eq!(names.tracks["3"].username, "Robin#Harbour");
     }
 
     #[test]
