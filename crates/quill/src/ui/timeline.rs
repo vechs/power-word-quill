@@ -610,9 +610,92 @@ impl Desktop {
     }
 }
 
+// Reuse Find's revision checks, metadata and final matcher. Keep only the
+// visible result prefix, never an open index, while the search view is shown.
+impl Timeline {
+    pub(super) fn campaign_lines(
+        query: Query,
+        data: &Transcript,
+        refs: &ReferenceLibrary,
+        lists: Option<Lists>,
+        findings: Vec<Finding>,
+        folder: &std::path::Path,
+        limit: usize,
+    ) -> StorageResult<Vec<Line>> {
+        let mut filter = Self {
+            query: "campaign".into(),
+            compiled: Some(Ok(query)),
+            lists,
+            flagged: Some((data.count(), findings.into_iter().map(|f| f.id).collect())),
+            ..Default::default()
+        };
+        let mut rows = Vec::new();
+        if let Some(pages) = &data.pages {
+            let matches = filter.matching_ids(data, refs)?;
+            let ids = data
+                .display_indices(None)
+                .map(|i| pages.directory[i].id)
+                .filter(|id| matches.contains(id))
+                .take(limit)
+                .collect::<Vec<_>>();
+            if !ids.is_empty() {
+                rows = pages.library.read_page(&ids, &data.revisions)?;
+            }
+        } else {
+            if let Some(needs) = filter.search_needs() {
+                let sessions = data.sessions.iter().map(|s| s.id).collect::<Vec<_>>();
+                filter.metadata = Metadata::Ready(needs, Index::load(folder, &sessions, needs)?);
+            }
+            for (i, (_, note)) in data.highlights.iter().enumerate() {
+                filter.notes.entry(note.line).or_default().push(i);
+            }
+        }
+        for line in data.display_rows(None) {
+            if rows.len() >= limit {
+                break;
+            }
+            if !data.binned.contains(&line.id) && filter.matches(0, line, None, data, refs) {
+                rows.push(line.clone());
+            }
+        }
+        Ok(rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_search_uses_visible_transcript_ids_and_limits_each_page() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut data = archive(vec![
+            sample(1, "A", "ferry"),
+            sample(2, "B", "boat"),
+            sample(3, "B", "ferry"),
+            sample(4, "A", "ferry"),
+        ]);
+        data.binned.insert(Uuid::from_u128(1));
+        let run = |q, limit| {
+            Timeline::campaign_lines(
+                Query::parse(q).expect("query"),
+                &data,
+                &ReferenceLibrary::default(),
+                None,
+                vec![],
+                dir.path(),
+                limit,
+            )
+        };
+        let hits = run(
+            "workspace:(sessions comments) (speaker:A OR speaker:B) ferry",
+            1,
+        )?;
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, Uuid::from_u128(3));
+        assert!(run("workspace:notebook OR title:ferry", 50)?.is_empty());
+        Ok(())
+    }
 
     fn sample(id: u128, speaker: &str, text: &str) -> Line {
         serde_json::from_value(json!({

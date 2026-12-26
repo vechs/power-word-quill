@@ -28,7 +28,7 @@ impl Timeline {
     // The index supplies candidates. Use the same Rust matcher as the live
     // tail, including references, merged chapters and review state. Keep
     // only the matching IDs once each batch has been checked.
-    fn matching_ids(
+    pub(super) fn matching_ids(
         &mut self,
         data: &Transcript,
         refs: &ReferenceLibrary,

@@ -1836,5 +1836,9 @@
   "Possible contradiction": "可能存在矛盾",
   "The edited claim will be unverified.": "修改后的说法将标为未核实。",
   "Open as draft": "打开为草稿",
-  "These sources changed or access was revoked.": "来源已更改或访问权限已撤销。"
+  "These sources changed or access was revoked.": "来源已更改或访问权限已撤销。",
+  "Back to results": "返回结果",
+  "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "搜索所有场次、笔记、知识、已启用的参考资料以及已加载的讨论和 Foundry 文档。",
+  "Showing up to 50 matches per workspace. Refine the search for more.": "每个工作区最多显示 50 条结果。请缩小搜索范围以查看更多结果。",
+  "Transcript results unavailable. Try again.": "无法获取转录结果。请重试。"
 }

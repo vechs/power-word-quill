@@ -68,6 +68,32 @@ impl Cursor {
     }
 }
 
+impl Materials {
+    pub(super) fn visible_comments(&self, key: Key) -> impl Iterator<Item = (Uuid, usize, &str)> {
+        let panel = &self.discussion;
+        let local = !key.0;
+        let thread = if local {
+            self.book.discussions.get(&key.1)
+        } else {
+            panel.page.as_ref().filter(|_| panel.active == Some(key))
+        };
+        thread
+            .into_iter()
+            .flat_map(|thread| thread.comments.iter().enumerate())
+            .map(move |(index, c)| {
+                (
+                    c.id,
+                    if local {
+                        page_start(index)
+                    } else {
+                        panel.after
+                    },
+                    c.text.as_str(),
+                )
+            })
+    }
+}
+
 fn page_start(index: usize) -> usize {
     index / PAGE * PAGE
 }
@@ -153,6 +179,7 @@ struct Composer {
 #[derive(Default)]
 pub(super) struct Panel {
     active: Option<Key>,
+    pub(super) highlight: Option<Uuid>,
     picker: bool,
     drafts: BTreeMap<Key, Composer>,
     after: usize,
@@ -223,7 +250,7 @@ impl Panel {
 }
 
 impl Desktop {
-    fn discussion_key(&self, key: Key) -> Option<Key> {
+    pub(super) fn discussion_key(&self, key: Key) -> Option<Key> {
         let m = &self.materials;
         if key.0 || (m.remote.is_none() && !self.server.signed_in()) {
             return Some(key);
@@ -305,6 +332,7 @@ impl Desktop {
             .drafts
             .retain(|_, d| d.parent.is_some() || !d.field.read(cx).as_str().trim().is_empty());
         panel.active = Some(key);
+        panel.highlight = None;
         panel.picker = false;
         panel.after = after;
         panel.page = None;
@@ -606,6 +634,12 @@ impl Desktop {
                 }
             }
             let mut text = stack()
+                .when(panel.highlight == Some(c.id), |d| {
+                    d.bg(color(SELECTED))
+                        .border_l_2()
+                        .border_color(color(ACCENT))
+                        .pl_2()
+                })
                 .gap_1()
                 .flex_1()
                 .child(meta)
@@ -703,6 +737,30 @@ mod tests {
         assert!(thread.reactions.is_empty());
         assert!(!serde_json::to_string(&restored.items)?.contains("Private detail"));
         Ok(())
+    }
+
+    #[test]
+    fn comment_hits_keep_original_page_and_authority() {
+        let mut m = Materials::default();
+        let local = Uuid::new_v4();
+        let mut t = Thread::default();
+        for i in 0..=PAGE {
+            t.comments.push(Comment {
+                id: Uuid::from_u128(i as u128),
+                seq: i + 1,
+                author: Uuid::nil(),
+                text: "Ferry".into(),
+                reply_to: None,
+                reply_to_seq: None,
+                created_at: String::new(),
+            });
+        }
+        m.book.discussions.insert(local, t);
+        assert_eq!(
+            m.visible_comments((false, local)).last(),
+            Some((Uuid::from_u128(PAGE as u128), PAGE, "Ferry"))
+        );
+        assert!(m.visible_comments((true, local)).next().is_none());
     }
 
     #[test]

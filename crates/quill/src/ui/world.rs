@@ -787,3 +787,73 @@ impl Desktop {
         cx.notify();
     }
 }
+
+#[derive(Clone)]
+pub(super) struct SearchKey {
+    world: String,
+    user: String,
+    id: String,
+    revision: String,
+}
+
+impl World {
+    fn search_catalog(&self, campaign: Uuid) -> Option<&Catalog> {
+        self.catalog.as_ref().filter(|catalog| {
+            self.campaign == Some(campaign)
+                && self.client.is_some()
+                && !self.refresh
+                && (!catalog.offline
+                    || catalog
+                        .expires
+                        .is_some_and(|end| end > chrono::Utc::now().timestamp()))
+        })
+    }
+
+    pub(super) fn search_documents(
+        &self,
+        campaign: Uuid,
+        mut visit: impl FnMut(SearchKey, &str, &str),
+    ) {
+        let Some(catalog) = self.search_catalog(campaign) else {
+            return;
+        };
+        for doc in &catalog.docs {
+            let key = SearchKey {
+                world: catalog.world.clone(),
+                user: catalog.user.clone(),
+                id: doc.uuid.clone(),
+                revision: doc.revision.clone(),
+            };
+            let body = self
+                .page
+                .as_ref()
+                .filter(|p| p.doc == *doc)
+                .map_or("", |p| p.text.as_str());
+            visit(key, &doc.name, body);
+        }
+    }
+
+    pub(super) fn permits_result(&self, campaign: Uuid, key: &SearchKey) -> bool {
+        self.search_catalog(campaign).is_some_and(|c| {
+            c.world == key.world
+                && c.user == key.user
+                && c.get(&key.id).is_some_and(|d| d.revision == key.revision)
+        })
+    }
+}
+
+impl Desktop {
+    pub(super) fn open_world_result(&mut self, key: &SearchKey, cx: &mut Context<Self>) -> bool {
+        if self.world.pending.is_some()
+            || self.world.draft.is_some()
+            || !self
+                .active
+                .is_some_and(|id| self.world.permits_result(id, key))
+        {
+            return false;
+        }
+        self.open_world(cx);
+        self.world.open(&key.id, true, cx);
+        true
+    }
+}

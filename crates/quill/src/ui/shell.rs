@@ -92,6 +92,7 @@ impl Navigation {
 impl Desktop {
     pub(super) fn reset_workspace(&mut self, cx: &mut Context<Self>) {
         self.nav = Navigation::default();
+        self.campaign_search = None;
         self.workspace = Workspace::Sessions;
         self.page = Page::Transcript;
         self.inspector = Page::Reference;
@@ -114,6 +115,7 @@ impl Desktop {
         if self.workspace == Workspace::Foundry && target != Workspace::Foundry {
             self.world.leave();
         }
+        self.hide_campaign_search();
         self.workspace = target;
         self.menu = None;
         self.highlight_menu = None;
@@ -198,7 +200,10 @@ impl Desktop {
                                     }
                                 }))
                         }),
-                    ),
+                    )
+                    .when(self.active.is_some(), |d| {
+                        d.child(self.campaign_search_button(cx))
+                    }),
             )
     }
 

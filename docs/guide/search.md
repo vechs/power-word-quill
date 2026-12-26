@@ -22,6 +22,24 @@ Plain text finds a case-insensitive substring in dialogue, names, Foundry events
 | Tagged lines missing a character | `has:tag -has:actor` |
 | Citations from a particular document | `reference:"Harbour Guide"` |
 
+## Search across the campaign
+
+On desktop, choose the magnifying glass beside the workspace tabs. Enter a query and choose **Find** or press **Enter**. This searches all sessions in the current campaign alongside private notes, Knowledge entries, active reference sections, visible discussions and loaded Foundry documents. Use **Saved searches** or **Save current search** to reuse queries in this campaign.
+
+| Example | Scope |
+| --- | --- |
+| `workspace:(notebook knowledge) (ferry OR pier)` | Saved titles, body text, tags and Knowledge collections |
+| `workspace:knowledge topic:location title:harbour` | Knowledge titles containing “harbour” in the Location collection |
+| `workspace:comments "last crossing"` | Comments in accessible discussions |
+| `workspace:(references foundry) lighthouse` | Active reference sections and the loaded Foundry catalogue |
+| `workspace:sessions speaker:Robin ferry` | Robin’s transcript entries across sessions |
+
+`title:` matches part of a document or section title. `topic:` matches a complete tag or Knowledge collection. Transcript-specific fields such as `speaker:` only match transcript entries. The regular transcript Find bar still displays transcript results only.
+
+Select a result to open its source. For comments, the matching discussion page opens with the comment marked. The arrow beside the workspace tabs returns to the results at the previous scroll position. **Close** or **Escape** dismisses the search. Run it again to refresh after edits. Refine broad searches to see beyond the first 50 matches per workspace.
+
+Search reads saved private materials and currently authorised copies in memory. It excludes drafts, secret blocks, private profile fields, binned passages and archived reference editions. Local comments are available while disconnected. For shared content, open the relevant Notebook or Knowledge workspace to refresh access first. Search includes the currently loaded server discussion page. For Foundry it uses the loaded directory titles and the open document’s ordinary text. Opening a result uses the normal permission checks. Search itself does not fetch remote content or send the query to any service.
+
 ## Combine conditions
 
 Use `AND` to require both conditions, `OR` to accept either, and `NOT` or `-` to exclude a condition or a whole group. Operators ignore case. Find evaluates `NOT` first, then `AND`, then `OR`. Wrap conditions in parentheses to change that order.

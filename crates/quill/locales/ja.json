@@ -1836,5 +1836,9 @@
   "Possible contradiction": "矛盾の可能性",
   "The edited claim will be unverified.": "編集後の記述は未確認になります。",
   "Open as draft": "下書きとして開く",
-  "These sources changed or access was revoked.": "出典が変更されたか、アクセス許可が取り消されました。"
+  "These sources changed or access was revoked.": "出典が変更されたか、アクセス許可が取り消されました。",
+  "Back to results": "検索結果に戻る",
+  "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "すべてのセッション、ノート、知識、有効な資料、読み込み済みの議論と Foundry ドキュメントを検索します。",
+  "Showing up to 50 matches per workspace. Refine the search for more.": "各ワークスペースの検索結果を最大 50 件表示しています。条件を絞り込んでください。",
+  "Transcript results unavailable. Try again.": "文字起こしの結果を取得できません。もう一度お試しください。"
 }

@@ -1836,5 +1836,9 @@
   "Possible contradiction": "Possible contradiction",
   "The edited claim will be unverified.": "The edited claim will be unverified.",
   "Open as draft": "Open as draft",
-  "These sources changed or access was revoked.": "These sources changed or access was revoked."
+  "These sources changed or access was revoked.": "These sources changed or access was revoked.",
+  "Back to results": "Back to results",
+  "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.",
+  "Showing up to 50 matches per workspace. Refine the search for more.": "Showing up to 50 matches per workspace. Refine the search for more.",
+  "Transcript results unavailable. Try again.": "Transcript results unavailable. Try again."
 }

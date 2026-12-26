@@ -438,6 +438,7 @@ pub struct Desktop {
     importing_zip: bool,
     workspace: Workspace,
     nav: shell::Navigation,
+    campaign_search: Option<library::CampaignSearch>,
     world: world::World,
     materials: library::Materials,
     knowledge_width: f32,
@@ -718,6 +719,7 @@ impl Desktop {
             importing_zip: false,
             workspace: Workspace::Sessions,
             nav: Default::default(),
+            campaign_search: None,
             world: Default::default(),
             materials: Default::default(),
             knowledge_width: 0.,
@@ -5248,18 +5250,24 @@ impl Render for Desktop {
         self.block_keys.begin_frame();
         self.sync_wave_words(cx);
         self.request_confidence(cx);
-        let sessions = self.workspace == Workspace::Sessions && self.review_queue.is_none();
-        let content = match self.workspace {
-            Workspace::Notebook => self.notebook_workspace(cx),
-            Workspace::Knowledge => {
-                self.knowledge_width = f32::from(window.viewport_size().width)
-                    - if self.assistant.open { 348. } else { 0. };
-                self.knowledge_workspace(cx)
+        let searching = self.searching_campaign();
+        let sessions =
+            !searching && self.workspace == Workspace::Sessions && self.review_queue.is_none();
+        let content = if searching {
+            self.campaign_results(cx)
+        } else {
+            match self.workspace {
+                Workspace::Notebook => self.notebook_workspace(cx),
+                Workspace::Knowledge => {
+                    self.knowledge_width = f32::from(window.viewport_size().width)
+                        - if self.assistant.open { 348. } else { 0. };
+                    self.knowledge_workspace(cx)
+                }
+                Workspace::Foundry => self.world_workspace(cx),
+                Workspace::Sessions => self
+                    .render_review(cx)
+                    .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),
             }
-            Workspace::Foundry => self.world_workspace(cx),
-            Workspace::Sessions => self
-                .render_review(cx)
-                .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),
         };
         let warning = self.device_prompt();
         if self.dismissed_device != warning {
@@ -5342,6 +5350,13 @@ impl Render for Desktop {
                 {
                     window.prevent_default();
                     cx.stop_propagation();
+                    return;
+                }
+                if view.searching_campaign() && view.dialog.is_none() && view.menu.is_none() {
+                    if view.campaign_key(event, window, cx) {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
                     return;
                 }
                 if view.find_key(event, window, cx) {

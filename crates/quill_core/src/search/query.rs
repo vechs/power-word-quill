@@ -8,6 +8,9 @@ use chrono::NaiveDate;
 
 /// Canonical field names shown in Find. The alias `color` is also accepted.
 pub const KEYWORDS: &[&str] = &[
+    "workspace",
+    "title",
+    "topic",
     "speaker",
     "actor",
     "tag",
@@ -39,6 +42,9 @@ pub(crate) const COLOURS: &[&str] = &[
 
 pub(super) enum Filter {
     Text(String),
+    Workspace(String),
+    Title(String),
+    Topic(String),
     Speaker(String),
     Actor(String),
     Assigned(NameField),
@@ -131,6 +137,16 @@ impl Filter {
     fn parse(text: &str, needs: &mut Needs) -> Option<Self> {
         let (field, value) = text.split_once(':').unwrap_or(("", text));
         let filter = match field {
+            "workspace"
+                if matches!(
+                    value,
+                    "sessions" | "notebook" | "knowledge" | "references" | "foundry" | "comments"
+                ) =>
+            {
+                Filter::Workspace(value.into())
+            }
+            "title" if !value.is_empty() => Filter::Title(value.into()),
+            "topic" if !value.is_empty() => Filter::Topic(value.into()),
             "speaker" if !value.is_empty() => Filter::Speaker(value.into()),
             "actor" if !value.is_empty() => Filter::Actor(value.into()),
             "tag" => {
@@ -294,6 +310,33 @@ impl Query {
         (self.needs != Needs::default()).then_some(self.needs)
     }
 
+    /// Match one already-authorised record outside the transcript. A missing
+    /// field does not satisfy a positive predicate, even under grouped OR.
+    pub fn matches_document(
+        &self,
+        workspace: &str,
+        title: &str,
+        body: &str,
+        topics: &[String],
+    ) -> bool {
+        let title = title.to_lowercase();
+        let body = body.to_lowercase();
+        self.root.matches(&mut |filter| match filter {
+            Filter::Workspace(name) => workspace == name,
+            Filter::Title(term) => title.contains(term),
+            Filter::Topic(term) => topics.iter().any(|s| s.to_lowercase() == *term),
+            Filter::Reference(term) => {
+                workspace == "references" && term.as_ref().is_none_or(|s| title.contains(s))
+            }
+            Filter::Text(term) => {
+                title.contains(term)
+                    || body.contains(term)
+                    || topics.iter().any(|s| s.to_lowercase().contains(term))
+            }
+            _ => false,
+        })
+    }
+
     pub(super) fn evaluate(
         &self,
         row: &Candidate<'_>,
@@ -305,6 +348,8 @@ impl Query {
     ) -> bool {
         self.root.matches(&mut |filter| match filter {
             Filter::Text(needle) => text(needle),
+            Filter::Workspace(name) => name == "sessions",
+            Filter::Title(_) | Filter::Topic(_) => false,
             Filter::Speaker(name) => row.speaker.to_lowercase() == *name,
             Filter::Actor(name) => row.actor.is_some_and(|s| s.to_lowercase() == *name),
             Filter::Assigned(field) => field.value(row).is_some(),
@@ -328,5 +373,30 @@ impl Query {
                 confidence().is_some_and(|value| op.test(value, *limit))
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod document_tests {
+    use super::*;
+
+    #[test]
+    fn documents_share_grouping_and_operators_without_fabricating_transcript_fields() {
+        let passes = |q| {
+            Query::compile(q).expect("query").matches_document(
+                "knowledge",
+                "The Harbour",
+                "The dusk ferry",
+                &["Port".to_owned()],
+            )
+        };
+        assert!(passes(
+            "workspace:(notebook knowledge) title:harb topic:port NOT speaker:Finch"
+        ));
+        assert!(passes("speaker:Robin OR (dusk AND ferry)"));
+        assert!(!passes("workspace:comments OR tag:ic"));
+        assert!(!passes("harbour dusk"));
+        assert!(Query::compile("topic:port OR workspace:secret").is_err());
+        assert!(Query::compile("title:").is_err());
     }
 }

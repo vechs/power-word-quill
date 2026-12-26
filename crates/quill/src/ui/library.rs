@@ -9,6 +9,8 @@ pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
 mod journal;
 mod tool_review;
+mod lookup;
+pub(super) use lookup::CampaignSearch;
 mod transfer;
 use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
 mod discussion;
@@ -187,6 +189,14 @@ impl Materials {
 
 impl Desktop {
     fn prepare_materials(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.prepare_local_book(cx) {
+            return false;
+        }
+        self.ensure_connection(cx);
+        true
+    }
+
+    fn prepare_local_book(&mut self, cx: &mut Context<Self>) -> bool {
         let path = self.library().map(|lib| lib.folder.join("Notebook.json"));
         if self.materials.path != path || self.materials.campaign != self.active {
             if !self.flush_material_draft(cx) {
@@ -201,11 +211,7 @@ impl Desktop {
                 ..Materials::default()
             };
         }
-        if self.materials.failed || self.materials.path.is_none() {
-            return false;
-        }
-        self.ensure_connection(cx);
-        true
+        !self.materials.failed && self.materials.path.is_some()
     }
 
     pub(super) fn knowledge_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {

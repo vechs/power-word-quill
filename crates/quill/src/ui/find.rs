@@ -129,6 +129,18 @@ impl Desktop {
         let mut rows = Vec::new();
         let mut add = |value: &str, label: &str| rows.push((value.to_owned(), label.to_owned()));
         match field {
+            "workspace" => {
+                for name in [
+                    "sessions",
+                    "notebook",
+                    "knowledge",
+                    "references",
+                    "foundry",
+                    "comments",
+                ] {
+                    add(name, name);
+                }
+            }
             "speaker" | "actor" => {
                 let mut names = BTreeMap::new();
                 if field == "speaker" {

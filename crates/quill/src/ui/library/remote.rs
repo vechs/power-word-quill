@@ -16,7 +16,7 @@ pub(super) struct Target {
 }
 
 impl Target {
-    fn open(app: &Desktop) -> Option<Self> {
+    pub(super) fn open(app: &Desktop) -> Option<Self> {
         let campaign = app.active?;
         let (url, workspace, stop) =
             app.server
@@ -29,7 +29,7 @@ impl Target {
             stop,
         })
     }
-    fn same(&self, other: &Self) -> bool {
+    pub(super) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.stop, &other.stop)
             && self.workspace == other.workspace
             && self.url == other.url

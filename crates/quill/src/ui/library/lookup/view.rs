@@ -1,0 +1,263 @@
+use super::super::view::{row, stack};
+use super::*;
+
+impl Desktop {
+    pub(in crate::ui) fn searching_campaign(&self) -> bool {
+        self.campaign_search
+            .as_ref()
+            .is_some_and(|s| s.open && Some(s.campaign) == self.active)
+    }
+
+    pub(in crate::ui) fn hide_campaign_search(&mut self) {
+        if let Some(s) = &mut self.campaign_search {
+            s.open = false;
+        }
+    }
+
+    pub(in crate::ui) fn campaign_search_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let back = self
+            .campaign_search
+            .as_ref()
+            .is_some_and(|s| !s.open && !s.applied.is_empty());
+        let caption = if back {
+            tr("Back to results")
+        } else {
+            tr("Search campaign")
+        };
+        tool_button(
+            "campaign-search",
+            if back { "back.svg" } else { "search.svg" },
+            caption,
+        )
+        .on_click(cx.listener(|app, _, window, cx| app.toggle_campaign_search(window, cx)))
+    }
+
+    fn toggle_campaign_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.searching_campaign() {
+            self.hide_campaign_search();
+            window.focus(&self.focus, cx);
+        } else {
+            let (Some(campaign), Some(library)) = (self.active, self.library()) else {
+                return;
+            };
+            if !self.prepare_local_book(cx) {
+                self.error = Some(tr("Open a writable campaign notebook first.").into());
+                cx.notify();
+                return;
+            }
+            if self
+                .campaign_search
+                .as_ref()
+                .is_none_or(|s| s.campaign != campaign)
+            {
+                let initial = self.search.read(cx).as_str().to_owned();
+                self.campaign_search = Some(CampaignSearch {
+                    campaign,
+                    open: true,
+                    field: field(initial, cx),
+                    scroll: gpui::ScrollHandle::new(),
+                    request: None,
+                    results: Results::default(),
+                    saved: Vec::new(),
+                    show_saved: false,
+                    applied: String::new(),
+                    generation: 0,
+                    server: None,
+                });
+            }
+            if let Some(s) = &mut self.campaign_search {
+                s.open = true;
+                s.saved = search::saved(&library.folder).unwrap_or_default();
+                window.focus(&s.field.focus_handle(cx), cx);
+            }
+            self.menu = None;
+        }
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn campaign_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if event.keystroke.modifiers.modified() {
+            return false;
+        }
+        match event.keystroke.key.as_str() {
+            "escape" => self.toggle_campaign_search(window, cx),
+            "enter"
+                if self
+                    .campaign_search
+                    .as_ref()
+                    .is_some_and(|s| s.field.focus_handle(cx).is_focused(window)) =>
+            {
+                self.run_campaign_search(cx)
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn save_campaign_query(&mut self, cx: &mut Context<Self>) {
+        let (Some(s), Some(library)) = (&self.campaign_search, self.library()) else {
+            return;
+        };
+        let save = !s.saved.contains(&s.applied);
+        if self
+            .result(search::set_saved(&library.folder, &s.applied, save), cx)
+            .is_some()
+        {
+            if let Some(s) = &mut self.campaign_search {
+                s.saved = search::saved(&library.folder).unwrap_or_default();
+            }
+            self.inform(
+                if save {
+                    tr("Search saved")
+                } else {
+                    tr("Search removed")
+                },
+                cx,
+            );
+        }
+    }
+
+    pub(in crate::ui) fn campaign_results(&self, cx: &Context<Self>) -> AnyElement {
+        let Some(s) = &self.campaign_search else {
+            return div().into_any_element();
+        };
+        let description = tr(
+            "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.",
+        );
+        let mut view =
+            stack()
+                .flex_1()
+                .min_h_0()
+                .p_4()
+                .child(
+                    row()
+                        .child(heading(tr("Search campaign")))
+                        .child(div().flex_1())
+                        .child(button("campaign-saved", tr("Saved searches")).on_click(
+                            cx.listener(|app, _, _, cx| {
+                                if let Some(s) = &mut app.campaign_search {
+                                    s.show_saved = !s.show_saved;
+                                }
+                                cx.notify();
+                            }),
+                        ))
+                        .child(button("campaign-close", tr("Close")).on_click(
+                            cx.listener(|app, _, w, cx| app.toggle_campaign_search(w, cx)),
+                        )),
+                )
+                .child(
+                    row()
+                        .flex_nowrap()
+                        .child(div().flex_1().min_w_0().child(input(
+                            "campaign-input",
+                            &s.field,
+                            tr("Search campaign"),
+                        )))
+                        .child(
+                            button("campaign-run", tr("Find"))
+                                .on_click(cx.listener(|app, _, _, cx| app.run_campaign_search(cx))),
+                        ),
+                )
+                .child(label(description))
+                .child(label(
+                    "workspace:(notebook knowledge)  ·  title:\"Harbour\"  ·  topic:location",
+                ));
+        if s.show_saved {
+            view = view.child(
+                div()
+                    .id("campaign-saved-results")
+                    .max_h(px(155.))
+                    .overflow_y_scroll()
+                    .when(s.saved.is_empty(), |d| {
+                        d.child(label(tr("No matching materials.")))
+                    })
+                    .children(s.saved.iter().enumerate().map(|(i, query)| {
+                        let value = query.clone();
+                        menu_item(("campaign-saved-entry", i), value.clone()).on_click(cx.listener(
+                            move |app, _, _, cx| {
+                                if let Some(s) = &app.campaign_search {
+                                    s.field.update(cx, |f, cx| f.emplace(&value, cx));
+                                }
+                                app.run_campaign_search(cx);
+                            },
+                        ))
+                    })),
+            );
+        }
+        if s.request.is_some() {
+            return view.child(tr("Searching…")).into_any_element();
+        }
+        if s.applied.is_empty() {
+            return view.into_any_element();
+        }
+        let visible = s
+            .results
+            .hits
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| self.visible_result(s, r))
+            .collect::<Vec<_>>();
+        let save = if s.saved.contains(&s.applied) {
+            tr("Remove saved search")
+        } else {
+            tr("Save current search")
+        };
+        let summary = row()
+            .child(heading(format!("{}  ·  {}", visible.len(), s.applied)))
+            .child(
+                button("campaign-save-query", save)
+                    .on_click(cx.listener(|app, _, _, cx| app.save_campaign_query(cx))),
+            );
+        view.child(summary)
+            .when(s.results.limited, |d| {
+                d.child(label(tr(
+                    "Showing up to 50 matches per workspace. Refine the search for more.",
+                )))
+            })
+            .when(s.results.transcript_error, |d| {
+                d.child(label(tr("Transcript results unavailable. Try again.")))
+            })
+            .child(
+                div()
+                    .id("campaign-hits")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&s.scroll)
+                    .when(visible.is_empty(), |d| {
+                        d.child(label(tr("No matching materials.")))
+                    })
+                    .children(visible.into_iter().map(|(i, record)| {
+                        let shared =
+                            matches!(record.source, Source::Material { key: (true, _), .. });
+                        let badge = if shared {
+                            format!("{} · {}", record.label(), tr("PWQ Server"))
+                        } else {
+                            record.label().to_owned()
+                        };
+                        menu_item(("campaign-hit", i), badge)
+                            .py_2()
+                            .text_color(color(ACCENT))
+                            .child(
+                                div()
+                                    .text_color(color(TEXT))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(record.title.clone()),
+                            )
+                            .child(label(record.body.clone()).line_clamp(2))
+                            .on_click(
+                                cx.listener(move |app, _, window, cx| {
+                                    app.open_result(i, window, cx)
+                                }),
+                            )
+                    })),
+            )
+            .into_any_element()
+    }
+}

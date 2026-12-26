@@ -1836,5 +1836,9 @@
   "Possible contradiction": "Posible contradicción",
   "The edited claim will be unverified.": "La afirmación modificada quedará sin verificar.",
   "Open as draft": "Abrir como borrador",
-  "These sources changed or access was revoked.": "Las fuentes cambiaron o se revocó el acceso."
+  "These sources changed or access was revoked.": "Las fuentes cambiaron o se revocó el acceso.",
+  "Back to results": "Volver a los resultados",
+  "Search all sessions, notes, knowledge, active references and loaded discussions and Foundry documents.": "Busca en todas las sesiones, notas, conocimientos, referencias activas, debates y documentos de Foundry cargados.",
+  "Showing up to 50 matches per workspace. Refine the search for more.": "Se muestran hasta 50 resultados por espacio de trabajo. Acota la búsqueda para ver más.",
+  "Transcript results unavailable. Try again.": "Resultados de transcripción no disponibles. Inténtalo de nuevo."
 }
