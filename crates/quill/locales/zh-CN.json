@@ -1795,5 +1795,13 @@
   "Campaign colours": "战役颜色",
   "Colour speakers and actors": "为发言者和角色着色",
   "Name swatches to search by category, such as colour:Clue.": "为色块命名后即可按类别搜索，例如 colour:线索。",
-  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "名称须唯一，以字母或汉字开头，最多 32 个字符。避免使用颜色名称和搜索运算符。"
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "名称须唯一，以字母或汉字开头，最多 32 个字符。避免使用颜色名称和搜索运算符。",
+  "Accept": "接受",
+  "Offline corrections": "离线更正",
+  "Review correction files": "审核更正文件",
+  "Invalid or outdated correction file.": "更正文件无效或已过期。",
+  "Save correction file…": "保存更正文件…",
+  "Change a field before saving a correction file.": "请先修改字段，再保存更正文件。",
+  "Correction file saved. The transcript is unchanged.": "更正文件已保存。转录内容未更改。",
+  "Choose up to 64 valid correction files.": "请选择最多 64 个有效的更正文件。"
 }

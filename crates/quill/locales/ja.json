@@ -1795,5 +1795,13 @@
   "Campaign colours": "キャンペーンの色",
   "Colour speakers and actors": "話者と役に色を付ける",
   "Name swatches to search by category, such as colour:Clue.": "色に名前を付けて、colour:手掛かり のように検索できます。",
-  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "文字で始まる32文字以内の異なる名前を使用してください。色名と検索演算子は避けてください。"
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "文字で始まる32文字以内の異なる名前を使用してください。色名と検索演算子は避けてください。",
+  "Accept": "承認",
+  "Offline corrections": "オフライン修正",
+  "Review correction files": "修正ファイルを確認",
+  "Invalid or outdated correction file.": "修正ファイルが無効か古くなっています。",
+  "Save correction file…": "修正ファイルを保存…",
+  "Change a field before saving a correction file.": "修正ファイルを保存する前に項目を変更してください。",
+  "Correction file saved. The transcript is unchanged.": "修正ファイルを保存しました。文字起こしに変更はありません。",
+  "Choose up to 64 valid correction files.": "有効な修正ファイルを 64 個まで選択してください。"
 }

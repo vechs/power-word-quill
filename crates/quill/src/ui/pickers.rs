@@ -1442,6 +1442,9 @@ impl Desktop {
                     }));
                 }
                 if self.active.is_some() {
+                    choices.push(Choice::new(tr("Review correction files"), |v, _, cx| {
+                        v.import_proposals(cx)
+                    }));
                     choices.push(Choice::new(tr("Storage Manager"), |v, _, cx| {
                         v.open_storage(cx)
                     }));

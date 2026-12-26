@@ -10,6 +10,7 @@ mod chapters;
 mod confidence;
 mod connected;
 mod devices;
+mod exchange;
 mod exports;
 mod find;
 mod foundry;
@@ -185,6 +186,7 @@ enum Dialog {
     },
     Statistics(Box<statistics::View>),
     Storage(Box<storage::View>),
+    Corrections(Vec<exchange::Proposal>),
     Quick {
         folder: PathBuf,
         session: Uuid,
@@ -235,6 +237,7 @@ enum Dialog {
     },
     Edit {
         id: Uuid,
+        source: String,
         text: Field,
         speaker: String,
         actor: Option<String>,
@@ -2071,6 +2074,10 @@ impl Desktop {
         self.menu = None;
         self.highlight_menu = None;
         self.dialog = Some(Dialog::Edit {
+            source: self
+                .line(id)
+                .map(|l| exchange::revision(&l))
+                .unwrap_or_default(),
             id,
             text,
             speaker: draft.speaker,
@@ -2089,6 +2096,7 @@ impl Desktop {
             actor,
             tag,
             target,
+            ..
         }) = &self.dialog
         else {
             return;
@@ -4685,6 +4693,7 @@ impl Desktop {
             | Dialog::RenameReference { .. }
             | Dialog::Marker { .. } => 400.,
             Dialog::Settings { .. }
+            | Dialog::Corrections(_)
             | Dialog::Storage(_)
             | Dialog::Statistics(_)
             | Dialog::ImportRecording(_)
@@ -4721,6 +4730,7 @@ impl Desktop {
                 self.marker_form(*line, title, *scene, cx),
                 Some(button("save-marker", tr("Save")).on_click(cx.listener(|v,_,_,cx| v.save_marker(cx)))),
             ),
+            Dialog::Corrections(pending) => (tr("Offline corrections").into(), self.proposal_review(pending,cx),None),
             Dialog::Storage(view) => (tr("Storage Manager").into(), view.render(cx), None),
             Dialog::Statistics(report) => (tr("Session statistics").into(), report.render(cx), None),
             Dialog::Quick { folder, session, points } => (tr("Quick markers").into(), self.quick_list(folder, *session, points, cx), None),
@@ -4945,7 +4955,8 @@ impl Desktop {
                     .child(div().flex().items_center().gap_2()
                         .child(self.picker(Menu::EditTag, picker_button("edit-tag",tags::name(tag)).aria_label(tr("Classification")),cx))
                         .child(button("suggest-tag", tr("Suggest classification")).on_click(cx.listener(|v,_,_,cx|v.suggest_tag(cx)))))
-                    .child(self.edit_text_area(text, cx));
+                    .child(self.edit_text_area(text, cx))
+                    .when(matches!(target,EditTarget::Entry), |form|form.child(button("save-proposal",tr("Save correction file…")).on_click(cx.listener(|v,_,_,cx|v.save_proposal(cx)))));
                 let (heading, action) = match target {
                     EditTarget::Entry => (tr("Edit transcript entry"), tr("Done")),
                     EditTarget::Suggestion { .. } => (tr("Edit suggestion"), tr("Save suggestion")),

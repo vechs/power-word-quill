@@ -1795,5 +1795,13 @@
   "Campaign colours": "Campaign colours",
   "Colour speakers and actors": "Colour speakers and actors",
   "Name swatches to search by category, such as colour:Clue.": "Name swatches to search by category, such as colour:Clue.",
-  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators."
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.",
+  "Accept": "Accept",
+  "Offline corrections": "Offline corrections",
+  "Review correction files": "Review correction files",
+  "Invalid or outdated correction file.": "Invalid or outdated correction file.",
+  "Save correction file…": "Save correction file…",
+  "Change a field before saving a correction file.": "Change a field before saving a correction file.",
+  "Correction file saved. The transcript is unchanged.": "Correction file saved. The transcript is unchanged.",
+  "Choose up to 64 valid correction files.": "Choose up to 64 valid correction files."
 }

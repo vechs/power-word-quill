@@ -1795,5 +1795,13 @@
   "Campaign colours": "Kampagnenfarben",
   "Colour speakers and actors": "Sprecher und Figuren farbig darstellen",
   "Name swatches to search by category, such as colour:Clue.": "Farben zur Suche nach Kategorien benennen, z. B. colour:Hinweis.",
-  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "Eindeutige Namen mit bis zu 32 Zeichen verwenden. Mit einem Buchstaben beginnen, keine Farbnamen oder Suchoperatoren verwenden."
+  "Use unique names up to 32 characters starting with a letter. Avoid colour names and search operators.": "Eindeutige Namen mit bis zu 32 Zeichen verwenden. Mit einem Buchstaben beginnen, keine Farbnamen oder Suchoperatoren verwenden.",
+  "Accept": "Annehmen",
+  "Offline corrections": "Offline-Korrekturen",
+  "Review correction files": "Korrekturdateien prüfen",
+  "Invalid or outdated correction file.": "Ungültige oder veraltete Korrekturdatei.",
+  "Save correction file…": "Korrekturdatei speichern…",
+  "Change a field before saving a correction file.": "Ändere zuerst ein Feld, um die Korrektur zu speichern.",
+  "Correction file saved. The transcript is unchanged.": "Korrekturdatei gespeichert. Das Transkript ist unverändert.",
+  "Choose up to 64 valid correction files.": "Wähle bis zu 64 gültige Korrekturdateien aus."
 }
