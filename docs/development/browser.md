@@ -66,6 +66,12 @@ The standalone editor prompts for a local file. Keep that directory free of tran
 5. Choose **Edit** to change the speaker, actor, classification or text of a single entry. **Save** updates the in-memory copy. Foundry events are read-only.
 6. Choose **Save copy** to download `transcript-copy.jsonl` before closing the tab. Reopen it in the browser to continue editing.
 
+### Read with browser controls
+
+Select **Text view** after the session finishes loading. This works in all three editor modes. Text view uses your browser’s fonts, which can help when the canvas is missing characters. It exposes the transcript as a named region with a heading for each speaker and actor, native buttons for editing and playback, and up to 25 matching lines at a time.
+
+Use **Previous page** and **Next page**, or search and press Enter or Shift+Enter to move among matches. **Confidence** turns uncertain words into buttons with their estimated scores. Choose one to edit that passage. Switching back to the canvas retains your search and draft. The same **Save copy** and **Save to server** rules apply in either view.
+
 !!! warning "Treat the entire feed as private"
     The editor processes the files on your device. Keep recordings and feeds outside the served directory. When you open a public JSONL file yourself, the downloaded copy retains the original history and appends corrections, so it can contain earlier wording and entries hidden on the desktop. Review it before sharing. Never replace a desktop feed with a browser copy. The desktop archive has [separate storage](../reference/storage.md), and browser edits do not sync back.
 
@@ -84,6 +90,7 @@ Run `cargo test --locked -p power-word-quill store::exports` after building the 
 After building the web target, run these commands with Node.js 22.12 or later and an installed Chrome or Chromium. Set `PWQ_CHROME` to the executable path if the default for your OS differs.
 
 ```sh
+node tests/web/text-browser.mjs
 node tests/web/speech-browser.mjs --locales
 node tests/web/profile.mjs 3600 3
 node tests/web/profile.mjs 36000 3
@@ -91,7 +98,9 @@ node tests/web/profile.mjs 3600 3 --audio
 node tests/web/profile.mjs 36000 3 --audio
 ```
 
-The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, dirty-state protection, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
+The Text view check verifies a correction and its preserved JSONL history in a standalone file and a temporary desktop share. Both use synthetic data with no real files or downloads.
+
+The speech review check uses the built editor and simulated API responses. It verifies the server badge, translated controls, a narrow layout, Text view headings and button names, filtered corrections, keyboard focus, UTF-16 word selections, dirty-state protection, staging and the final job-bound request in each language. Omit `--locales` for a single desktop run in English. It does not test real server credentials or font coverage.
 
 The two numbers for `profile.mjs` specify the number of synthetic rows and the number of runs. A temporary loopback site serves the release editor and a generated feed. Every run uses a new headless browser profile. The check fails on an incomplete feed, missing startup marks, incorrect search counts or eager requests for confidence, search metadata, flags or the editor dialog. It prints JSON measurements in milliseconds. Compare the median for each field on the same machine and browser.
 

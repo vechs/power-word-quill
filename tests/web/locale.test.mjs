@@ -5,7 +5,7 @@ import {test} from 'node:test'
 const read = file=>readFile(new URL('../../crates/'+file,import.meta.url),'utf8')
 const site = file=>read('quill_web/site/'+file)
 const html = await site('index.html')
-const scripts = (await Promise.all(['reader','editor','find','speech'].map(name=>site(name+'.js')))).join('\n')
+const scripts = (await Promise.all(['reader','editor','find','speech','text'].map(name=>site(name+'.js')))).join('\n')
 const keys = new Set([
     ...Array.from(html.matchAll(/data-tr[^>]*>([^<]+)</g),m=>m[1]),
     ...Array.from(scripts.matchAll(/(?:tr|status|button|report)\("([^"]+)"/g),m=>m[1]),

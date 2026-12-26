@@ -19,6 +19,12 @@ async function probe(id,lang,labels) {
     sessionStorage.setItem('pwq.token','synthetic')
     const line={id,speaker:'Robin',actor:'Mayor',tag:'ic',text:'The fairy',time:'14:22:11',
         start_ms:4000,recording_offset_ms:150,duration_ms:850,source:'Discord'}
+    const lines = [line,...Array.from({length:25},(_,i)=>({
+        ...line,id:crypto.randomUUID(),speaker:'旅行者',actor:'Robin',tag:'unclassified',
+        source:'Foundry',foundry:true,recording_offset_ms:null,text:'<b>船</b> · '+i
+    }))]
+    lines.push({...line,id:crypto.randomUUID(),tag:'rules',speaker:'Guide',source:'Microphone',
+        text:'🚢 船旅',words:[{text:'🚢',confidence:null},{text:'船旅',confidence:0.5}]})
     const job={id,version:2,track:'speaker',upload_id:id,kind:'rewhisper',status:'completed',has_speech:true}
     const api='/api/v1/workspaces/'+id+'/sessions/'+id+'/'+id
     const sent=[]
@@ -27,7 +33,7 @@ async function probe(id,lang,labels) {
     window.fetch=(url,options)=>{
         if (!String(url).startsWith('/api/'))return fetchAsset(url,options)
         check(options.headers.Authorization==='Bearer synthetic','Unexpected credential')
-        if (url===api)return Response.json({name:'Voyage',version:2,lines:[line]})
+        if (url===api)return Response.json({name:'Voyage',version:2,lines})
         if (url===api+'/audio')return Response.json([job])
         if (url===api+'/jobs'){
             examined=true
@@ -51,6 +57,38 @@ async function probe(id,lang,labels) {
         const fits=node=>node.scrollWidth<=node.clientWidth+1
         check(fits($('header')) && fits($('section')),'Toolbar overflow')
         check(!examined && $('#publish').disabled && $('#dirty').hidden,'Unrequested data or dirty draft')
+        check($('#readable').labels[0].textContent.trim()===labels.text,'Wrong text view label')
+        $('#readable').click()
+        await until(()=>$('#transcript article'),'text view')
+        check($('#transcript').getAttribute('aria-label')===labels.transcript && $('canvas').inert,'Duplicate presentation')
+        check(document.querySelectorAll('#transcript article').length===25 && fits($('#transcript')),'Unbounded or overflowing text')
+        const attr=(selector,key)=>$(selector).getAttribute(key)
+        check(attr('#result-0','aria-labelledby')==='speaker-0' && $('#speaker-0').textContent==='Robin · Mayor','Speaker heading')
+        check(attr('#result-0 button','aria-label').includes(labels.play+' · Robin · Mayor · 00:00:04'),'Playback label')
+        check(attr('#result-0 button:last-child','aria-label').includes(labels.edit+' · Robin · Mayor'),'Edit label')
+        check(!$('#result-1 button') && !$('#result-1 b') && $('#result-1 p').textContent==='<b>船</b> · 0','Unsafe event')
+        check($('#transcript nav button:last-child').textContent===labels.next,'Page label')
+        $('#transcript nav button:last-child').click()
+        check($('#result-25')===document.activeElement && $('#transcript nav button:last-child').disabled,'Page navigation')
+        $('#transcript nav button').click()
+        const search=value=>{
+            $('#find').value=value
+            $('#find').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
+        }
+        search('tag:rules')
+        check($('#result-26[aria-current] h3').textContent==='Guide · Mayor' && !$('#result-0'),'Filtered keyboard jump')
+        $('#confidence').click()
+        await until(()=>$('#result-26 p button'),'confidence hint')
+        check($('#result-26 p button').textContent==='船旅' && attr('#result-26 p button','aria-label').includes('50%'),'Word label')
+        $('#result-26 p button').click()
+        await until(()=>$('#entry')?.open,'word editor')
+        check($('#text').value==='🚢 船旅' && $('#text').selectionStart===3 && $('#text').selectionEnd===5,'UTF-16 selection')
+        $('#cancel').click()
+        search('')
+        $('#result-0 button:last-child').click()
+        await until(()=>$('#entry')?.open,'open correction')
+        check($('#text').value==='The fairy','Wrong editing target')
+        $('#cancel').click()
         $('#proposals').click()
         await until(()=>$('#speech textarea'),'speech review')
         check($('#speech h2').textContent===labels.review && fits($('#speech')),'Wrong dialog title or overflow')
@@ -66,12 +104,24 @@ async function probe(id,lang,labels) {
         $('#speech .primary').click()
         await until(()=>!$('#speech'),'stage')
         check(!$('#dirty').hidden && !$('#publish').disabled && !sent.length,'Staging wrote data')
+        check($('#result-0 p').textContent==='The ferry.','Draft not visible')
+        $('#readable').click()
+        check(!$('#readable').checked && $('#transcript').hidden && !$('canvas').inert,'Could not return to GPUI')
         $('#publish').click()
         await until(()=>$('#dirty').hidden,'save')
         check(sent.length===1 && sent[0].job_id===id && sent[0].upload_id===id && sent[0].base===2,'Wrong review identity')
         const [patch]=sent[0].changes
         check(patch.id===id && patch.text==='The ferry.' && Object.keys(patch).length===2,'Incorrect correction')
-        await report({review:'passed',language:document.documentElement.lang})
+        $('#readable').click()
+        search('tag:rules')
+        $('#result-26 button:last-child').focus()
+        $('#result-26 button:last-child').click()
+        await until(()=>$('#entry')?.open,'filtered edit')
+        $('#text').value='🚢 船旅。'
+        $('#edit').requestSubmit()
+        await until(()=>!$('#entry').open && document.activeElement===$('#result-26'),'restore edited row focus')
+        check($('#result-26 p').textContent==='🚢 船旅。' && !$('#dirty').hidden && sent.length===1,'Filtered edit was not staged')
+        await report({review:'passed',textView:'passed',language:document.documentElement.lang})
     } catch(error) { await report({error:error.message}) }
 }
 const id=randomUUID()
@@ -82,7 +132,8 @@ const query='?workspace='+id+'&campaign='+id+'&session='+id
 const languages=process.argv.includes('--locales')?['en','de','fr','es','ja','ko','zh-CN']:['en']
 for(const lang of languages) {
     const words=JSON.parse(files.get('locales/'+lang+'.json')[1])
-    const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio']}
+    const labels={mode:words['Server editor'],publish:words['Save to server'],review:words['Review speech'],track:words['Speaker audio'],
+        text:words['Text view'],transcript:words.Transcript,play:words['Play recording'],edit:words.Edit,next:words['Next page']}
     files.set('probe.js',['text/javascript','('+probe.toString()+')(...'+JSON.stringify([id,lang,labels])+')'])
     console.log(await browser(files,{path:'/editor/',query,compact:languages.length>1}))
 }

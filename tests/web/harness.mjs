@@ -15,7 +15,7 @@ const chrome = process.env.PWQ_CHROME || ({
 export const bundle = new URL('../../dist/web/',import.meta.url)
 export const files = new Map()
 const types = {js:'text/javascript',css:'text/css',json:'application/json',wasm:'application/wasm',svg:'image/svg+xml'}
-for (const file of ['reader.css','reader.js','server.js','editor.js','speech.js','snapshot.js','find.js','power-word-quill.svg','quill_web.js',
+for (const file of ['reader.css','reader.js','server.js','editor.js','speech.js','text.js','snapshot.js','find.js','power-word-quill.svg','quill_web.js',
     'quill_web_bg.wasm', ...['en','fr','de','es','ja','ko','zh-CN'].map(lang=>'locales/'+lang+'.json')]) {
     files.set(file,[types[file.split('.').at(-1)],await readFile(new URL(file,bundle))])
 }

@@ -86,3 +86,16 @@ dialog { overflow-wrap:anywhere }
 #speech article label:last-child { display:block; color:var(--gold); cursor:pointer }
 #speech > div { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding-top:1rem; border-top:1px solid var(--line) }
 #speech > div .primary { margin-left:auto }
+
+/* Keep the graphics surface sized and ready when switching presentations. */
+body > canvas[inert] { visibility:hidden }
+#transcript { grid-area:4/1; overflow:auto; min-width:0; min-height:0; background:var(--paper); position:relative; z-index:1 }
+#transcript nav { position:sticky; top:0; display:flex; flex-wrap:wrap; justify-content:center; align-items:center;
+  gap:.6rem; padding:.6rem; background:var(--paper); border-bottom:1px solid var(--line) }
+#transcript article { margin:.9rem auto; width:min(68rem,92%); box-sizing:border-box; padding:1rem;
+  border:1px solid var(--line); border-radius:.65rem; background:var(--panel); overflow-wrap:anywhere; scroll-margin-top:6rem }
+#transcript article[aria-current] { border-color:var(--gold) }
+#transcript article > div { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center }
+#transcript h3 { margin:0 auto 0 0; font-size:1.08rem; color:var(--gold) }
+#transcript p { margin:.75rem 0 0; white-space:pre-wrap; font-size:1.1rem; line-height:1.65 }
+#transcript p button { padding:0; border:0; text-decoration:underline wavy #84c5ff; text-underline-offset:.2em; overflow-wrap:anywhere }

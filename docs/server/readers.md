@@ -63,6 +63,8 @@ Sign-out clears server downloads. Private entries stay encrypted on the phone, s
 
 Sign in to the server, open a session and choose **Open editor** in the same tab. The editor uses your tab's sign-in. The URL identifies a workspace, campaign and session. Sharing it does not grant access.
 
+For browser fonts and keyboard navigation through speaker headings, timestamps and edit controls, enable [Text view](../development/browser.md#read-with-browser-controls). This uses the same session and search results as the canvas.
+
 Edit the dialogue, speaker, actor or classification in a speech row and choose **Save**. This stages the correction in the tab. **Save to server** submits the staged changes against the version you opened. You need permission to edit that session. Foundry events are read-only.
 
 **Save copy** downloads the current transcript as a local JSONL file. It does not update the server or the original desktop archive. The **Unsaved changes** indicator stays visible until you publish or revert your edits. Closing an edited row without saving asks for confirmation. Your browser may also warn before navigating away. Save a copy before leaving the tab, especially on mobile. Drafts live in memory only.

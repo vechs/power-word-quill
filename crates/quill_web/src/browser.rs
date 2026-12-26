@@ -230,6 +230,55 @@ pub fn jump_result(previous: i32, direction: i32) -> Result<i32, JsError> {
     })
 }
 
+// Expose only one page in the current filtered order. Keep entry indices
+// distinct from result positions so a filtered edit updates the correct row.
+#[wasm_bindgen]
+pub fn text_page(position: usize) -> Result<String, JsError> {
+    const PAGE: usize = 25;
+    update(|reader, _| {
+        let total = reader.matches.len();
+        let start = position.min(total.saturating_sub(1)) / PAGE * PAGE;
+        let rows = reader.matches[start..]
+            .iter()
+            .take(PAGE)
+            .map(|&index| {
+                let row = &reader.feed.rows[index];
+                let mut bytes = 0;
+                let mut utf16 = 0;
+                let words: Vec<_> = row
+                    .uncertain
+                    .iter()
+                    .filter(|_| reader.confidence && !row.event)
+                    .map(|word| {
+                        // Advance once through the text. JavaScript selection
+                        // offsets use UTF-16 even for supplementary characters.
+                        let start =
+                            utf16 + row.text[bytes..word.range.start].encode_utf16().count();
+                        bytes = word.range.end;
+                        utf16 = start + row.text[word.range.clone()].encode_utf16().count();
+                        serde_json::json!({
+                            "start": start, "end": utf16, "confidence": word.confidence,
+                            "alternatives": word.alternatives,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "index": index, "speaker": row.speaker, "actor": row.actor,
+                    "tag": TAGS[row.tag], "text": row.text, "event": row.event,
+                    "playback": row.playback, "external": row.external_audio,
+                    "clock": clock(row.elapsed), "words": words,
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"total":total, "start":start, "rows":rows}).to_string()
+    })
+}
+
+fn clock(elapsed: u64) -> String {
+    let time = elapsed / 1000;
+    format!("{:02}:{:02}:{:02}", time / 3600, time / 60 % 60, time % 60)
+}
+
 /// Update the view and return the number of matching rows.
 ///
 /// # Errors
@@ -294,8 +343,7 @@ impl Reader {
         };
         let first = index == 0 || !grouped(&self.matches[index - 1]);
         let last = !self.matches.get(index + 1).is_some_and(grouped);
-        let time = entry.elapsed / 1000;
-        let clock = format!("{:02}:{:02}:{:02}", time / 3600, time / 60 % 60, time % 60);
+        let clock = clock(entry.elapsed);
         let offset = entry.playback;
         let external = entry.external_audio;
         let text = StyledText::new(entry.text.clone()).with_highlights(

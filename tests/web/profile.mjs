@@ -102,7 +102,7 @@ async function probe(count,withAudio) {
 files.set('profile.js',['text/javascript','('+probe.toString()+')('+count+','+withAudio+')'])
 
 async function run(){
-    const result=await browser(files,{rejectEarly:['confidence.jsonl','flags.json','search.json','editor.js','server.js','speech.js']})
+    const result=await browser(files,{rejectEarly:['confidence.jsonl','flags.json','search.json','editor.js','server.js','speech.js','text.js']})
     if(!(result.preview<=result.handoff && result.handoff<=result.ready))throw Error('Missing or disordered startup marks')
     return result
 }

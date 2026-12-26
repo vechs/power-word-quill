@@ -53,9 +53,23 @@ trackPicker.setAttribute("aria-label", tr("Recording"))
 const showCount = matches => { byId("count").value = matches + " / " + total }
 let applied = "", position = -1, ready
 const complete = new Promise(resolve => { ready = resolve })
-const refresh = () => {
+const readable = byId("readable")
+let textView
+readable.onchange = async () => {
+    readable.disabled = true
+    try {
+        textView ??= (await import("./text.js")).createTextView(tr,names)
+        textView.toggle(readable.checked,position)
+    } catch {
+        readable.checked = false
+        textView?.toggle(false,-1)
+        status("Could not load the editor. Check the server and try again.")
+    } finally { readable.disabled = false }
+}
+const refresh = (reset = true, edited) => {
     position = -1
     showCount(filter(applied, tags.value, confidence.checked))
+    textView?.refresh(reset,edited)
 }
 const resetFind = bindFind({
     input: find, menu: byId("matches"),
@@ -73,7 +87,10 @@ const resetFind = bindFind({
         message.hidden = !key
         find.setAttribute("aria-invalid", String(Boolean(key && key !== "Searching…")))
     },
-    jump(direction) { position = jump_result(position, direction) }
+    jump(direction) {
+        position = jump_result(position, direction)
+        textView?.jump(position)
+    }
 })
 const loadError = "Open a complete Power Word Quill session JSONL file."
 const shareError = "Could not open the shared session. Check Power Word Quill and try again."
@@ -161,6 +178,7 @@ async function openShare() {
         if (total_rows() !== total) throw Error()
         loading = confidence.disabled = download.disabled = false
         if (byId("status").textContent === tr("Loading…")) status("")
+        readable.disabled = false
         ready(true)
         performance.mark("pwq-ready")
     } catch {
@@ -248,6 +266,7 @@ async function openServer() {
         mountRemote(await openRemote(location.search))
         find.disabled = tags.disabled = download.disabled = false
         proposals.hidden = publish.hidden = false
+        readable.disabled = false
         ready(true)
     } catch {
         status("Could not open this session. Return to the server to sign in or choose another session.")
@@ -326,7 +345,7 @@ window.pwq_editor = async (...args) => {
         editor ??= createEditor(tr, names, (...change) => {
             markDirty(remote ? remote.edit(...change) : true)
             if (remote) status("")
-            refresh()
+            refresh(false,change[0])
         })
         editor.open(...args)
     } catch {
@@ -348,6 +367,7 @@ session.onchange = async () => {
         const text = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer())
         total = open_session(text)
         markDirty(false)
+        readable.disabled = false
         resetFind()
         applied = find.value = tags.value = ""
         unloadAudio()
@@ -428,9 +448,9 @@ download.onclick = async () => {
 confidence.onchange = async () => {
     const snapshot = remote
     if (confidence.checked && !await withConfidence() && remote === snapshot) confidence.checked = false
-    refresh()
+    refresh(false)
 }
-tags.onchange = refresh
+tags.onchange = () => refresh()
 window.addEventListener("keydown", event => {
     if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !byId("speech") && !find.disabled) {
         event.preventDefault()
