@@ -870,18 +870,56 @@ function timedReview(card,path,job){
     text.append(el('summary','Full text'),el('p',job.result))
     card.append(text,open,panel)
 }
+function jobSpec(kind,version,recording,prompt,model,compute,start,end,scheduled) {
+    const job={kind,version}
+    if (scheduled) {
+        const time=new Date(scheduled).getTime()
+        if(!Number.isSafeInteger(time))throw Error('Choose a valid local date and time.')
+        job.not_before_ms=time
+    }
+    if (kind==='llm')return {...job,prompt}
+    Object.assign(job,{track:recording.track,upload_id:recording.upload_id})
+    if(model)job.model=model
+    if(compute)job.compute=compute
+    if(start || end){
+        const from=Math.round(Number(start)*1000),to=Math.round(Number(end)*1000)
+        if(!end || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from<0 || from>=to || to>4294967295)
+            throw Error('Set an end time after the start, in seconds.')
+        Object.assign(job,{start_ms:from,end_ms:to})
+    }
+    return job
+}
 async function jobs(page,path,version){
     if(editor()){
         const tracks=await request(path+'/audio')
         page.append(button('Submit a job',()=>{
             const add=modal('Send to a registered worker','Submit',async()=>{
-                await request(path+'/jobs','POST',kind.value==='llm'?{kind:'llm',prompt:prompt.value,version}:{kind:kind.value,track:track.value,upload_id:tracks[track.selectedIndex].upload_id,version})
+                const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
+                    model.value,compute.value,start.value,end.value,scheduled.value)
+                await request(path+'/jobs','POST',body)
                 await draw()
             })
             const kind=add('Task',tracks.length?'whisper':'llm','select',tracks.length?['whisper','rewhisper','llm']:['llm'])
             const track=add('Recording',tracks[0]?.track,'select',tracks.map(t=>t.track))
+            const model=add('Speech model','','select',[['Worker default',''],'small','medium','turbo','large'])
+            const compute=add('Worker','','select',[['Any compatible worker',''],['CPU','cpu'],['GPU enabled','gpu']])
+            const start=add('Start in seconds (optional)')
+            const end=add('End in seconds (optional)')
+            for(const input of [start,end]) Object.assign(input,{type:'number',min:0,step:0.001})
+            const info=el('p','The worker receives the complete recording even for a selected range. A request waits for a worker configured with your chosen model and hardware.','muted')
+            end.parentElement.after(info)
             const prompt=add('Prompt sent to the worker','','textarea')
-            kind.onchange=()=>{track.parentElement.hidden=kind.value==='llm';prompt.parentElement.hidden=kind.value!=='llm'}
+            const scheduled=add('Start no earlier than (local time, optional)')
+            scheduled.type='datetime-local'
+            kind.onchange=()=>{
+                const llm=kind.value==='llm'
+                for(const field of [track,model,compute,start,end]){
+                    field.parentElement.hidden=llm
+                    field.disabled=llm
+                }
+                info.hidden=llm
+                prompt.parentElement.hidden=!llm
+            }
             kind.onchange()
         },'primary'))
     }
@@ -889,6 +927,10 @@ async function jobs(page,path,version){
     for(const job of await request(path+'/jobs')){
         const card=el('article')
         card.append(el('strong',[job.kind,job.track,job.status,'Revision '+job.version].filter(Boolean).join(' · ')))
+        const plan=[job.model,job.compute?.toUpperCase()]
+        if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
+        if(job.not_before_ms)plan.push('Scheduled for '+new Date(job.not_before_ms).toLocaleString())
+        if(plan.some(Boolean))card.append(el('p',plan.filter(Boolean).join(' · '),'muted'))
         if(job.version!==version)card.append(el('p','This result belongs to an earlier transcript revision.','muted'))
         if(job.has_speech)timedReview(card,path,job)
         else if(job.result)card.append(el('p',typeof job.result==='string'?job.result:JSON.stringify(job.result,null,2)))
@@ -1045,7 +1087,7 @@ async function settings(){
         }))
         for(const w of await request(path+'/workers')){
             const row=block(view,'row card')
-            row.append(el('strong',w.name),el('small',w.capabilities.join(', ')),button('Revoke',async()=>{
+            row.append(el('strong',w.name),el('small',w.capabilities.join(', ')),el('small',[w.compute?.toUpperCase(),w.models?.join(', ')].filter(Boolean).join(' · ')),button('Revoke',async()=>{
                 await request(path+'/workers/'+w.id,'DELETE');await settings()
             }))
         }

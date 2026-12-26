@@ -1,4 +1,5 @@
 //! Outbound PWQ inference worker. Reads only the input for its current lease.
+mod plan;
 mod speech;
 use reqwest::{
     Url,
@@ -36,6 +37,10 @@ struct Job {
     kind: String,
     prompt: Option<String>,
     speech_version: Option<u8>,
+    model: Option<String>,
+    compute: Option<String>,
+    start_ms: Option<u32>,
+    end_ms: Option<u32>,
 }
 fn endpoint(raw: &str) -> Result<Url> {
     let url = Url::parse(raw)?;
@@ -144,12 +149,8 @@ impl Worker {
         Ok(result.response)
     }
     fn speech(&self, job: &Job, cancelled: &AtomicBool) -> Result<Completion> {
-        let model = if job.kind == "rewhisper" {
-            env::var_os("PWQ_REWHISPER_MODEL").or_else(|| env::var_os("PWQ_WHISPER_MODEL"))
-        } else {
-            env::var_os("PWQ_WHISPER_MODEL")
-        }
-        .ok_or("Missing model")?;
+        let model = job.model()?;
+        let window = job.window()?;
         let dir = tempfile::tempdir()?;
         let input = dir.path().join("recording");
         let wave = dir.path().join("audio.wav");
@@ -204,12 +205,23 @@ impl Worker {
             format,
             "-i",
         ])
-        .arg(&input)
-        .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
-        .arg(&wave);
+        .arg(&input);
+        if let Some((start, end)) = window {
+            ff.args([
+                "-ss",
+                &format!("{start}ms"),
+                "-t",
+                &format!("{}ms", end - start),
+            ]);
+        }
+        ff.args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+            .arg(&wave);
         command(ff, cancelled)?;
         let mut whisper =
             Command::new(env::var_os("PWQ_WHISPER_CLI").unwrap_or_else(|| "whisper-cli".into()));
+        if job.compute.as_deref() == Some("cpu") {
+            whisper.arg("-ng");
+        }
         if upload.is_some() {
             whisper.arg("-ojf");
         }
@@ -224,13 +236,13 @@ impl Worker {
             .arg(&result);
         command(whisper, cancelled)?;
         let text = read_limited(File::open(result.with_extension("txt"))?)?;
-        let speech = upload.and_then(|id| speech::read(&result.with_extension("json"), id, &text));
+        let speech = upload
+            .and_then(|id| speech::read(&result.with_extension("json"), id, &text))
+            .and_then(|s| s.rebase(window));
         Ok(Completion::new(text, speech))
     }
     fn once(&self) -> Result<bool> {
-        let job: Option<Job> = self
-            .http
-            .post(self.server.join("claim")?)
+        let job: Option<Job> = plan::offer(self.http.post(self.server.join("claim")?))
             .bearer_auth(&self.token)
             .send()?
             .error_for_status()?

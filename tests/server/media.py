@@ -174,6 +174,9 @@ stem.with_suffix(".json").write_text(json.dumps({
         convert = pathlib.Path(tools) / "convert"
         convert.write_text("""#!/usr/bin/env python3
 import shutil, sys
+if "-ss" in sys.argv:
+    assert sys.argv[sys.argv.index("-ss")+1] == "1000ms"
+    assert sys.argv[sys.argv.index("-t")+1] == "900ms"
 shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
 """)
         convert.chmod(0o700)
@@ -191,6 +194,28 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
                 "words": [{"text": "Ferry", "start_ms": 25, "end_ms": 625, "confidence": 0.6}]}]
             assert call(track + "?upload_id=" + upload) == blob
             assert not call(session)["lines"]
+
+        # Future jobs wait, and old or incompatible workers must never claim ranges.
+        speech = {"kind": "whisper", "track": "microphone"}
+        for invalid in [{"model": "/tmp/model"}, {"start_ms": 50}, {"start_ms": 50, "end_ms": 40},
+                        {"compute": "remote"}, {"kind": "llm", "prompt": "test", "model": "small"}]:
+            call(jobs, "POST", {**speech, **invalid}, status=400)
+        later = int(time.time()*1000) + 3600000
+        planned = call(jobs, "POST", {**speech, "not_before_ms": later})
+        assert call(jobs)[0]["not_before_ms"] == later
+        assert call("/worker/claim", "POST", token=key) is None
+        call(jobs + "/" + planned["id"], "DELETE", status=204)
+        call(jobs, "POST", {**speech, "model": "turbo", "compute": "gpu", "start_ms": 1000, "end_ms": 1900})
+        for offered in [{}, {"PWQ-Compute": "cpu", "PWQ-Models": "turbo"},
+                        {"PWQ-Compute": "gpu", "PWQ-Models": "large"}]:
+            assert call("/worker/claim", "POST", token=key, headers=offered) is None
+        run(worker, PWQ_WHISPER_TURBO_MODEL="turbo-test", PWQ_WORKER_GPU="1",
+            PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert))
+        item = call(jobs)[0]
+        assert item["compute"] == "gpu" and item["model"] == "turbo"
+        segment = call(jobs+"/"+item["id"])["segments"][0]
+        assert (segment["start_ms"],segment["end_ms"]) == (1020,1650)
+        assert segment["words"][0]["start_ms"] == 1025
 
     if os.environ.get("PWQ_WHISPER_MODEL"):
         worker = register(["whisper", "rewhisper"])

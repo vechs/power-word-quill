@@ -116,9 +116,23 @@ In the browser open the session and choose **Jobs → Submit a job**. To use the
 
 Each job keeps the session revision and, for speech, the exact upload ID. API callers can supply `version` and `upload_id` to reject a stale submission. The browser supplies these values. Changes to the transcript cancel pending jobs on that revision. Replacing a recording cancels pending jobs using the previous track. Submit a new job on the current version. Completed results retain their original version and input ID.
 
+### Choose a model, range or schedule
+
+The default speech job uses the whole track and a worker’s configured model. You can also choose **Small**, **Medium**, **Turbo** or **Large**. Set the corresponding `PWQ_WHISPER_SMALL_MODEL`, `PWQ_WHISPER_MEDIUM_MODEL`, `PWQ_WHISPER_TURBO_MODEL` or `PWQ_WHISPER_LARGE_MODEL` path on each worker that supports that choice. In Compose use paths inside the read-only `/models` mount. Set these explicitly even if one points at your default model. PWQ never downloads models for workers.
+
+Choose **Any compatible worker** unless you need a particular machine class. For **GPU enabled**, use a worker with a GPU-enabled whisper.cpp build, compatible drivers and `PWQ_WORKER_GPU=1`. The supplied container runs on CPU. The label is an operator declaration and does not guarantee acceleration. The **CPU** selection disables GPU use in whisper.cpp. The workspace owner can check advertised model names and compute class in **Settings → Workers**. The registered tasks always limit what a worker can claim. If no matching worker connects, the request stays queued. Upgrade every server replica before submitting targeted work, then upgrade the workers.
+
+Enter a start and end in seconds to transcribe a clip. A blank start means zero. The worker downloads the **entire recording** before FFmpeg trims it. Only use this with workers trusted to receive the whole track. Timings in the result still use the original recording clock.
+
+To queue overnight work, set **Start no earlier than** in your browser's local time. You can close the tab after submitting. The server waits until that instant and a compatible worker is available. The API also accepts a Unix timestamp in milliseconds as `not_before_ms`. For example, this job requests seconds 45–90.
+
+```json
+{"kind":"rewhisper","track":"speaker","model":"turbo","compute":"gpu","start_ms":45000,"end_ms":90000}
+```
+
 ### Review a speech result
 
-Whisper and Rewhisper process a complete uploaded track in English. In **Jobs**, choose **Review segments** on a completed job. Use **Previous** and **Next** to page through the result. Select a timestamp or a timed word to play the original track from that point. **Uncertain passages** shows only segments with underlined words. Select a word to read its estimated confidence. PWQ uses the lowest token probability in the word and underlines scores below 65%. These estimates help prioritise review. A high score does not guarantee the correct spelling.
+Whisper and Rewhisper process a complete uploaded track or selected range in English. In **Jobs**, choose **Review segments** on a completed job. Use **Previous** and **Next** to page through the result. Select a timestamp or a timed word to play the original track from that point. **Uncertain passages** shows only segments with underlined words. Select a word to read its estimated confidence. PWQ uses the lowest token probability in the word and underlines scores below 65%. These estimates help prioritise review. A high score does not guarantee the correct spelling.
 
 If you replace the track, PWQ keeps the original suggestions and disables playback from that result. Check any warning about the transcript revision before editing. Jobs never overwrite transcripts automatically. **Full text** shows the complete result. Older workers and jobs without usable timings show plain text directly.
 

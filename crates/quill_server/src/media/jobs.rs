@@ -3,6 +3,7 @@ use super::*;
 use crate::auth::Tx;
 use serde::Deserialize;
 use sqlx::Row;
+mod plan;
 mod speech;
 
 fn allowed(kind: &str) -> bool {
@@ -50,7 +51,7 @@ pub(super) async fn workers(
     Path(w): Path<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.owner(&s.pool, w).await?;
-    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'capabilities',capabilities,'last_seen',last_seen) FROM inference_workers WHERE workspace_id=$1 AND token_hash IS NOT NULL ORDER BY name")
+    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',name,'capabilities',capabilities,'last_seen',last_seen,'compute',compute,'models',models) FROM inference_workers WHERE workspace_id=$1 AND token_hash IS NOT NULL ORDER BY name")
         .bind(w).fetch_all(&mut *tx).await?;
     Ok(Json(Value::Array(items)))
 }
@@ -79,6 +80,11 @@ pub(super) struct Job {
     upload_id: Option<Uuid>,
     version: Option<i64>,
     prompt: Option<String>,
+    model: Option<String>,
+    compute: Option<String>,
+    start_ms: Option<u32>,
+    end_ms: Option<u32>,
+    not_before_ms: Option<i64>,
 }
 pub(super) async fn queue(
     State(s): State<AppState>,
@@ -88,6 +94,7 @@ pub(super) async fn queue(
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.session(&s.pool, w, c, t, true).await?;
     if !allowed(&spec.kind)
+        || !spec.valid_options()
         || spec
             .prompt
             .as_ref()
@@ -107,9 +114,10 @@ pub(super) async fn queue(
         return Err(conflict());
     }
     let id = Uuid::new_v4();
-    let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
+    let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version,model,compute,start_ms,end_ms,not_before)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version,$10,$11,$12,$13,to_timestamp($14::bigint/1000.0) FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
         .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.kind).bind(spec.track).bind(upload).bind(spec.prompt)
+        .bind(spec.model).bind(spec.compute).bind(spec.start_ms.map(i64::from)).bind(spec.end_ms.map(i64::from)).bind(spec.not_before_ms)
         .fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     if spec.version.is_some_and(|v| v != version) {
         return Err(conflict());
@@ -124,7 +132,9 @@ pub(super) async fn list(
     Path((w, c, t)): Path<Session>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = user.session(&s.pool, w, c, t, false).await?;
-    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result,'has_speech',speech IS NOT NULL) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
+    let items=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'version',version,'track',track,'upload_id',upload_id,'status',status,'result',result,'has_speech',speech IS NOT NULL,
+        'model',model,'compute',compute,'start_ms',start_ms,'end_ms',end_ms,
+        'not_before_ms',(extract(epoch FROM not_before)*1000)::bigint) FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND requester=$4 ORDER BY created_at DESC LIMIT 25")
         .bind(w).bind(c).bind(t).bind(user.id).fetch_all(&mut *tx).await?;
     Ok(Json(Value::Array(items)))
 }
@@ -175,8 +185,9 @@ fn hash(headers: &HeaderMap) -> ApiResult<Vec<u8>> {
 }
 pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let mut tx = s.pool.begin().await?;
-    let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now() WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
-        .bind(hash(&headers)?).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
+    let offer = plan::Offer::parse(&headers)?;
+    let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now(),compute=$2,models=$3 WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
+        .bind(hash(&headers)?).bind(offer.compute).bind(&offer.models).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
     // Requeue a stalled lease at most twice. An old lease can never commit.
     let failed = sqlx::query("UPDATE inference_jobs SET status='failed',lease=NULL,prompt=NULL WHERE workspace_id=$1 AND status='running' AND expires<now() AND attempts>=3")
         .bind(w).execute(&mut *tx).await?;
@@ -190,6 +201,10 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
                 JOIN memberships m ON m.user_id=j.requester AND m.workspace_id=j.workspace_id
                 LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=(j.workspace_id,j.campaign_id,j.requester)
                 WHERE j.workspace_id=$3 AND j.kind=ANY($4) AND s.version=j.version AND NOT s.deleted
+                AND (j.not_before IS NULL OR j.not_before <= now())
+                AND (j.compute IS NULL OR j.compute=$5)
+                AND (($5::text IS NULL AND j.start_ms IS NULL AND j.model IS NULL) OR
+                     ($5 IS NOT NULL AND COALESCE(j.model,j.kind)=ANY($6)))
                 AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (SELECT FROM campaign_owners o
                  WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
              AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
@@ -197,8 +212,8 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
                 AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
                 AND (j.status='queued' OR (j.status='running' AND j.expires<now()))
                 ORDER BY j.created_at LIMIT 1 FOR UPDATE OF j SKIP LOCKED)
-            RETURNING id,kind,prompt")
-        .bind(worker).bind(lease).bind(w).bind(caps).fetch_optional(&mut *tx).await?;
+            RETURNING id,kind,prompt,model,compute,start_ms,end_ms")
+        .bind(worker).bind(lease).bind(w).bind(caps).bind(offer.compute).bind(&offer.models).fetch_optional(&mut *tx).await?;
     if row.is_some() || failed.rows_affected() > 0 {
         crate::changes::workspace(&mut tx, w).await?;
     }
@@ -207,9 +222,12 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
         return Ok(Json(Value::Null));
     };
     let id: Uuid = row.try_get("id")?;
-    Ok(Json(
-        json!({"id":id,"lease":lease,"speech_version":1,"kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?}),
-    ))
+    Ok(Json(json!({"id":id,"lease":lease,"speech_version":1,
+            "model":row.try_get::<Option<String>,_>("model")?,
+            "compute":row.try_get::<Option<String>,_>("compute")?,
+            "start_ms":row.try_get::<Option<i64>,_>("start_ms")?,
+            "end_ms":row.try_get::<Option<i64>,_>("end_ms")?,
+            "kind":row.try_get::<String,_>("kind")?,"prompt":row.try_get::<Option<String>,_>("prompt")?})))
 }
 
 // Pin all inputs through heartbeat/completion. Replacement takes the
@@ -291,10 +309,21 @@ pub(super) async fn complete(
     {
         return Err(bad());
     }
-    let speech = body
-        .speech
-        .map(|s| s.checked(upload, body.result.as_deref()))
-        .transpose()?;
+    let speech = if let Some(detail) = body.speech {
+        let window: (Option<i64>, Option<i64>) =
+            sqlx::query_as("SELECT start_ms,end_ms FROM inference_jobs WHERE id=$1 AND lease=$2")
+                .bind(id)
+                .bind(lease)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(conflict)?;
+        if !detail.in_window(window) {
+            return Err(bad());
+        }
+        Some(detail.checked(upload, body.result.as_deref())?)
+    } else {
+        None
+    };
     let status = if body.result.is_some() {
         "completed"
     } else {

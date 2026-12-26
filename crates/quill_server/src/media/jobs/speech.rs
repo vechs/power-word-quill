@@ -48,6 +48,13 @@ impl Segment {
 }
 
 impl Speech {
+    pub(super) fn in_window(&self, (start, end): (Option<i64>, Option<i64>)) -> bool {
+        self.segments.iter().all(|segment| {
+            start.is_none_or(|s| i64::from(segment.start_ms) >= s)
+                && end.is_none_or(|e| i64::from(segment.end_ms) <= e)
+        })
+    }
+
     pub(super) fn checked(
         self,
         upload: Option<Uuid>,

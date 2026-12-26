@@ -32,6 +32,30 @@ pub(super) struct Speech {
     upload_id: Uuid,
     segments: Vec<Segment>,
 }
+impl Speech {
+    // The decoder sees just the selected clip. Every reported offset must use
+    // the original recording clock, including the confidence word seeks.
+    pub(super) fn rebase(mut self, window: Option<(u32, u32)>) -> Option<Self> {
+        if let Some((start, end)) = window {
+            for segment in &mut self.segments {
+                segment.start_ms = start.checked_add(segment.start_ms)?;
+                segment.end_ms = start.checked_add(segment.end_ms)?.min(end);
+                if segment.start_ms >= end {
+                    return None;
+                }
+                for word in &mut segment.words {
+                    word.start_ms = start.checked_add(word.start_ms)?;
+                    word.end_ms = start.checked_add(word.end_ms)?.min(end);
+                    if word.start_ms >= end {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(self)
+    }
+}
+
 #[derive(Serialize)]
 struct Segment {
     start_ms: u32,

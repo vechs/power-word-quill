@@ -84,3 +84,16 @@ test('closing a review cancels pending playback',async()=>{
     assert.equal(audio.src,undefined)
     assert.equal(audio.plays,undefined)
 })
+
+test('targeted speech requests use millisecond ranges and local scheduling without leaking hidden fields',()=>{
+    const spec=runInNewContext(app+'\n;jobSpec',{
+        document:{getElementById:()=>({})},
+        sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false})
+    })
+    const track={track:'speaker',upload_id:'original'},date='2027-01-02T03:04'
+    const speech=spec('rewhisper',7,track,'private','turbo','gpu','0.55','3',date)
+    assert.deepEqual({...speech},{kind:'rewhisper',version:7,...track,start_ms:550,end_ms:3000,
+        model:'turbo',compute:'gpu',not_before_ms:new Date(date).getTime()})
+    assert.deepEqual({...spec('llm',7,track,'prompt','turbo','gpu','1','3','')},{kind:'llm',version:7,prompt:'prompt'})
+    assert.throws(()=>spec('whisper',7,track,'','','','10','2',''))
+})
