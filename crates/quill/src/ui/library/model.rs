@@ -140,6 +140,8 @@ pub(super) struct Material {
     pub has_image: bool,
     #[serde(default, skip_serializing)]
     pub changed_at: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub pending_edits: usize,
     pub version: u64,
     pub author: Option<Uuid>,
     pub visibility: Audience,
@@ -187,6 +189,7 @@ impl Material {
             images: Vec::new(),
             has_image: false,
             changed_at: None,
+            pending_edits: 0,
             version: 0,
             author: None,
             visibility: Audience::Private,
@@ -295,6 +298,7 @@ impl Material {
             self.source_version = None;
             self.version = 0;
             self.changed_at = None;
+            self.pending_edits = 0;
         }
         self.set_audience(Audience::Private);
         self

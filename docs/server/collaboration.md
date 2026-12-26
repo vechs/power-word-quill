@@ -96,6 +96,12 @@ The preview omits private links, Knowledge covers and relations where the reader
 
 Use **Refresh** to request the latest server materials. The open workspace also checks periodically. When offline, the private notebook remains available. Shared copies require server access. Publishing to Foundry is a separate action with its own audience.
 
+## Suggest and review edits on desktop
+
+Open a **server copy** in Notebook or the Knowledge Journal. Choose **Suggest changes** on another member’s entry. Edit the title or text and select **Send to author**. Only changed fields are sent. Reopen **Suggest changes** to inspect or withdraw your existing submission. A suggestion remains private between you and the author. An unsent draft only exists in this panel and can be lost on refresh if the version or access changes.
+
+On your own entry, **Review & history** shows pending suggestions and saved text revisions. Open one to compare its title and text with the current copy. Select **Use this change** separately for each field, then **Apply selected** or **Restore** and **Confirm**. To decline an entire suggestion, leave all fields unselected and choose **Reject** then **Confirm**. Publication clears other pending suggestions. Recheck the audience before restoring an earlier version. Only the title and body are restored.
+
 ## Suggest and review edits in the browser
 
 Open **Notebook**, choose another member’s entry and select **Suggest changes**. Edit the title or text and select **Send to author**. The browser keeps your unsent draft in memory while the dialog is open. Only you and the author can see your pending suggestion. To replace it, withdraw it first. Viewers cannot propose edits.

@@ -567,6 +567,7 @@ impl Desktop {
         {
             detail = detail.children(self.publication_panel(item, index, cx));
         }
+        detail = detail.children(self.peer_review(item, index, cx));
         if let Some((_, _, unshare)) = m.confirm.filter(|(k, v, _)| *k == key && *v == version) {
             detail = detail.child(
                 row()

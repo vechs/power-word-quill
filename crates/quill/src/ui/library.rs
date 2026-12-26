@@ -26,6 +26,7 @@ mod profile;
 mod publication;
 mod relationships;
 mod remote;
+mod review;
 use relationships::Relation;
 mod sources;
 mod view;
@@ -92,6 +93,7 @@ pub(super) struct Materials {
     gallery: gallery::Gallery,
     refresh: Option<Task<()>>,
     discussion: discussion::Panel,
+    review: Option<review::Panel>,
 }
 
 impl Materials {
@@ -102,6 +104,7 @@ impl Materials {
         self.image = None;
         self.gallery = gallery::Gallery::default();
         self.discussion.disconnect();
+        self.review = None;
         self.share = None;
         if self.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
             self.edit = None;

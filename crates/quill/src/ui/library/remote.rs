@@ -172,6 +172,7 @@ pub(super) struct Remote {
     pub busy: bool,
     request: Uuid,
     pub writing: bool,
+    pub reviewing: Option<Uuid>,
     pub next: Instant,
 }
 
@@ -186,6 +187,7 @@ struct Delivery {
 pub(super) enum Action {
     Load,
     Discuss(Cursor, Change),
+    Review(Box<review::Job>),
     Save(Box<Material>, bool),
     Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
@@ -196,10 +198,11 @@ pub(super) enum Action {
 impl Action {
     // Validate a new citation against the published text and let the server
     // enforce that exact revision inside its write transaction.
-    fn run(&self, api: &Api, target: &Target) -> StorageResult<Option<String>> {
+    fn run(&mut self, api: &Api, target: &Target) -> StorageResult<Option<String>> {
         let path = target.path();
         match self {
             Self::Load => {}
+            Self::Review(job) => job.run(api, &path)?,
             Self::Discuss(cursor, change) => change.write(api, &path, *cursor)?,
             Self::Reveal(id, base, block, revealed) => {
                 api.put(
@@ -292,6 +295,7 @@ impl Desktop {
         if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
             if remote.is_some() {
                 self.materials.discussion.disconnect();
+                self.materials.review = None;
                 self.materials.secret_confirmation = None;
                 self.materials.share = None;
                 self.materials.confirm = None;
@@ -313,6 +317,7 @@ impl Desktop {
                 busy: false,
                 request: Uuid::nil(),
                 writing: false,
+                reviewing: None,
             });
         }
         if remote
@@ -342,12 +347,17 @@ impl Desktop {
         let request = Uuid::new_v4();
         remote.request = request;
         remote.writing = matches!(action, Action::Save(..));
+        remote.reviewing = match &action {
+            Action::Review(job) => Some(job.id()),
+            _ => None,
+        };
         remote.busy = true;
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
             let work = target.clone();
             let delivery = runtime
                 .spawn_blocking(move || {
+                    let mut action=action;
                     let result = action.run(&api, &work);
                     let data = if matches!(action, Action::Image(..)) && result.is_ok() {
                         None
@@ -399,6 +409,7 @@ impl Desktop {
         };
         remote.busy = false;
         remote.writing = false;
+        remote.reviewing = None;
         remote.next = Instant::now() + Duration::from_secs(30);
         // Wake the visible workspace even when the desktop is idle.
         m.refresh = Some(cx.spawn(async move |this, cx| {
@@ -424,6 +435,7 @@ impl Desktop {
             m.gallery.retain_visible(None);
             remote.data = None;
             m.discussion.receive(None, None);
+            m.review = None;
             m.image = None;
             return;
         };
@@ -441,7 +453,16 @@ impl Desktop {
             }
             return;
         }
-        if let Action::Discuss(cursor, change) = &action {
+        if let Action::Review(job) = action {
+            if ok {
+                m.review = data
+                    .as_ref()
+                    .and_then(|d| review::Panel::receive(*job, d, cx));
+            } else {
+                self.error =
+                    Some(tr("Review failed. Check access and compare the latest version.").into());
+            }
+        } else if let Action::Discuss(cursor, change) = &action {
             if ok {
                 m.discussion.acknowledge((true, cursor.id), change, cx);
             } else {
@@ -476,6 +497,15 @@ impl Desktop {
             m.share = None;
             m.confirm = None;
             m.discussion.disconnect();
+            m.review = None;
+        }
+        if m.review
+            .as_ref()
+            .is_some_and(|p| data.as_ref().is_none_or(|d| !p.valid(d)))
+        {
+            m.review = None;
+            self.error =
+                Some(tr("Review failed. Check access and compare the latest version.").into());
         }
         m.discussion.receive(data.as_ref(), discussion);
         m.gallery.retain_visible(data.as_ref());
