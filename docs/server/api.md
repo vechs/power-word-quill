@@ -115,7 +115,7 @@ An optional note or handout cover `png` is base64 with limits of 512 KiB decoded
 
 Notes and handouts also support an ordered `images` array of up to four illustrations. Each has a unique nonzero UUID `id`, a plain description `alt` (1–240 UTF-8 bytes, no control characters) and base64 `png` under the same limits as the cover. A material PUT accepts up to 5 MiB of JSON. The list includes only IDs and descriptions. A standalone line `![[image:<uuid>]]` places an illustration in the public body. Unplaced images appear below it. **Every reader of the note can see all of its illustrations**, even if a marker appears only in a secret block. Keep private maps in a separate restricted document.
 
-Send the full ordered array when editing illustrations. Omit the individual `png` to reuse its bytes on this document at the supplied base revision. An empty array removes all illustrations. Older clients that omit the array retain the illustrations and cannot change the audience while any exist. Unsharing remains available. Neither image endpoint accepts a filesystem path or remote URL.
+Send the full ordered array when editing illustrations. For nonempty arrays use `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/illustrated` with the complete document. Older servers fail this request instead of silently discarding the images. Omit the individual `png` to reuse its bytes on this document at the supplied base revision. An empty array removes all illustrations. Older clients that omit the array retain the illustrations and cannot change the audience while any exist. Unsharing remains available. Neither image endpoint accepts a filesystem path or remote URL.
 
 
 ### Material review

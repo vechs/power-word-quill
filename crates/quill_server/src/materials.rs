@@ -27,6 +27,11 @@ pub(super) fn routes() -> Router<AppState> {
                 .delete(remove),
         )
         .route(
+            // Fail explicitly on older servers that silently ignore new JSON fields.
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/illustrated",
+            put(save).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
+        .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/images/{image}",
             get(gallery::read),
         )

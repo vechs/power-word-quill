@@ -30,7 +30,7 @@ def exercise_gallery(call, materials, share, png, gm, token, viewer):
     for bad in [[a, a], [dict(a, alt=" ")], [dict(b, png="invalid")],
                 [dict(b, id=uid()) for _ in range(5)]]:
         call(path, gm, dict(share, images=bad), method="PUT", status=400)
-    call(path, gm, dict(share, images=[a, b], png=png), method="PUT")
+    call(path + "/illustrated", gm, dict(share, images=[a, b], png=png), method="PUT")
     labels = [dict(id=first, alt="Harbour"), dict(id=second, alt="Dock")]
     for user in [gm, token]:
         note = next(m for m in call(materials, user) if m["id"] == mid)
