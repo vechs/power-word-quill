@@ -126,6 +126,21 @@ Keep one stable HTTPS origin for your clients. A regional load balancer can send
 
 PostgreSQL delivers change hints on commit. A server that reconnects its listener asks existing clients to refresh their authorised snapshots. Campaign deletion work is durable and another replica can resume it if the original process stops. Stop **all** replicas before a consistent backup, offline media cleanup or incompatible schema upgrade.
 
+### Health probes and monitoring
+
+Use `GET /health` for liveness. Direct new requests to a replica only when `GET /ready` returns HTTP 204. A 503 means the change listener is disconnected or the database pool could not supply a writable connection within two seconds. Configure the balancer to allow at least three seconds for a probe. Readiness does not test S3, inference workers or sign-in providers. Monitor those independently.
+
+`PWQ_DB_MAX_CONNECTIONS` sets the per-process limit from 4 to 256. Size the combined budget for peak replica count and rolling upgrades. PWQ checks that a connection still goes to a writer before reusing it.
+
+To enable a private Prometheus endpoint, set `PWQ_METRICS_LISTEN=127.0.0.1:8701` and scrape `http://127.0.0.1:8701/metrics` from the same network namespace. This listener is disabled by default and has no authentication. Restrict any other bind address to your monitoring network. Never proxy it to the public application hostname. Counters reset on process restart.
+
+| Series | What to check |
+| --- | --- |
+| `pwq_event_listener_up`, `pwq_event_disconnects_total` | A disconnected PostgreSQL listener or repeated interruptions |
+| `pwq_db_connections`, `pwq_db_idle_connections` | Pool size and spare capacity per replica |
+| `pwq_event_subscriptions` | WebSocket subscriptions on this replica |
+| `pwq_http_responses_total` | Response counts by HTTP status class, including probes |
+
 ## Back up and upgrade
 
 Stop the server to pause uploads and writes while leaving PostgreSQL running. Back up the database with `docker compose exec -T db pg_dump -U pwq -d pwq -Fc > pwq.dump` and snapshot the media volume or S3 bucket. Protect both backups as private campaign data. Keep the credentials separately. Test restoration on an isolated host.

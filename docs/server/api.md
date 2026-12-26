@@ -23,7 +23,7 @@ See [desktop integration testing](desktop.md#test-with-a-disposable-server) and 
 
 ## HTTP interface
 
-Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1`. `GET /health` outside the prefix is a process health check. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. A QR approval creates a dependent desktop credential whose expiry and revocation follow the parent.
+Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1`. `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener and writable connection availability. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. A QR approval creates a dependent desktop credential whose expiry and revocation follow the parent.
 
 | Routes relative to the prefix | Purpose |
 | --- | --- |

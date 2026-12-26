@@ -5,6 +5,7 @@ mod library;
 mod material_protocol;
 mod materials;
 mod media;
+mod operations;
 
 use auth::User;
 use axum::{
@@ -18,7 +19,7 @@ use axum::{
     routing::get,
 };
 use serde_json::{Value, json};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::PgPool;
 use std::{env, io, sync::Arc, time::Duration};
 use tokio::{
     sync::{Semaphore, broadcast},
@@ -32,6 +33,7 @@ struct AppState {
     pool: PgPool,
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
+    metrics: Arc<operations::Metrics>,
 }
 
 #[derive(Debug)]
@@ -163,10 +165,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database = env::var("PWQ_DATABASE_URL")
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
-    let pool = PgPoolOptions::new()
-        .max_connections(16)
-        .connect(&database)
-        .await?;
+    let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
         if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
             return Err("Expected --audit-media or --clean-media".into());
@@ -181,8 +180,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     auth::bootstrap(&pool).await.map_err(|e| e.1)?;
     media::configure().map_err(|e| e.1)?;
     media::schedule_purge(pool.clone());
+    let metrics = Arc::new(operations::Metrics::default());
     let state = AppState {
-        changes: changes::start(&pool).await?,
+        changes: changes::start(&pool, Arc::clone(&metrics)).await?,
+        metrics: Arc::clone(&metrics),
         pool,
         login: Arc::new(Semaphore::new(4)),
     };
@@ -194,6 +195,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(library::routes())
         .merge(media::routes());
     let mut app = Router::new()
+        .route("/ready", get(operations::ready))
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route(
             "/",
@@ -221,7 +223,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(dir) = env::var("PWQ_EDITOR_DIR") {
         app = app.nest_service("/editor", ServeDir::new(dir));
     }
+    let monitor = operations::serve(state.clone()).await?;
     let app=app.with_state(state)
+        .layer(axum::middleware::from_fn_with_state(metrics, operations::Metrics::count))
         .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
         .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
@@ -229,6 +233,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = env::var("PWQ_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("Power Word Quill listening on {}", listener.local_addr()?);
+    if let Some(addr) = monitor {
+        println!("Metrics listening on {addr}");
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;

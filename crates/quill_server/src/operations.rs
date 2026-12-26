@@ -1,0 +1,171 @@
+//! Replica readiness and opt-in metrics without paths, credentials or user labels.
+use crate::AppState;
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::{
+    env,
+    fmt::Write,
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+const WRITABLE: &str =
+    "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'";
+
+fn connections(raw: Option<&str>) -> Result<u32, &'static str> {
+    raw.unwrap_or("16")
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (4..=256).contains(n))
+        .ok_or("Set PWQ_DB_MAX_CONNECTIONS to a number between 4 and 256")
+}
+
+pub(super) async fn pool(url: &str) -> Result<PgPool, Box<dyn std::error::Error>> {
+    let max = connections(env::var("PWQ_DB_MAX_CONNECTIONS").ok().as_deref())?;
+    Ok(PgPoolOptions::new()
+        .max_connections(max)
+        // Replace the ordinary checkout ping. Discard a former writer that is
+        // reachable but can no longer authoritatively serve grant checks.
+        .test_before_acquire(false)
+        .before_acquire(|conn, _| Box::pin(sqlx::query_scalar(WRITABLE).fetch_one(conn)))
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                if sqlx::query_scalar(WRITABLE).fetch_one(conn).await? {
+                    Ok(())
+                } else {
+                    Err(sqlx::Error::Protocol("Database is read-only".into()))
+                }
+            })
+        })
+        .connect(url)
+        .await?)
+}
+
+#[derive(Default)]
+pub(super) struct Metrics {
+    listening: AtomicBool,
+    reconnects: AtomicU64,
+    responses: [AtomicU64; 5],
+}
+
+impl Metrics {
+    pub(super) fn listening(&self, on: bool) {
+        self.listening.store(on, Ordering::Relaxed);
+        if !on {
+            self.reconnects.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(super) async fn count(
+        State(metrics): State<Arc<Self>>,
+        request: Request,
+        next: Next,
+    ) -> Response {
+        let response = next.run(request).await;
+        let class = usize::from(response.status().as_u16()) / 100;
+        if let Some(counter) = metrics.responses.get(class - 1) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+        response
+    }
+}
+
+pub(super) async fn ready(State(state): State<AppState>) -> StatusCode {
+    // Acquisition checks writability for both new and reused connections.
+    if state.metrics.listening.load(Ordering::Relaxed)
+        && matches!(
+            tokio::time::timeout(Duration::from_secs(2), state.pool.acquire()).await,
+            Ok(Ok(_))
+        )
+    {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
+    let mut text = String::new();
+    for (name, value) in [
+        ("pwq_db_connections", u64::from(state.pool.size())),
+        ("pwq_db_idle_connections", state.pool.num_idle() as u64),
+        (
+            "pwq_event_subscriptions",
+            state.changes.receiver_count() as u64,
+        ),
+        (
+            "pwq_event_listener_up",
+            u64::from(state.metrics.listening.load(Ordering::Relaxed)),
+        ),
+    ] {
+        writeln!(text, "# TYPE {name} gauge\n{name} {value}").expect("format metrics");
+    }
+    writeln!(
+        text,
+        "# TYPE pwq_event_disconnects_total counter\npwq_event_disconnects_total {}",
+        state.metrics.reconnects.load(Ordering::Relaxed)
+    )
+    .expect("format metrics");
+    text.push_str("# TYPE pwq_http_responses_total counter\n");
+    for (index, value) in state.metrics.responses.iter().enumerate() {
+        writeln!(
+            text,
+            "pwq_http_responses_total{{class=\"{}xx\"}} {}",
+            index + 1,
+            value.load(Ordering::Relaxed)
+        )
+        .expect("format metrics");
+    }
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        text,
+    )
+}
+
+// Deliberately separate from the public router. Operators can scrape a local
+// sidecar or use a network-restricted endpoint when explicitly configured.
+pub(super) async fn serve(state: AppState) -> io::Result<Option<std::net::SocketAddr>> {
+    let Some(address) = env::var("PWQ_METRICS_LISTEN").ok() else {
+        return Ok(None);
+    };
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    let bound = listener.local_addr()?;
+    let app = Router::new()
+        .route("/metrics", get(metrics))
+        .with_state(state);
+    tokio::spawn(async move {
+        if axum::serve(listener, app).await.is_err() {
+            eprintln!("Metrics listener stopped");
+        }
+    });
+    Ok(Some(bound))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_limit_reserves_capacity_beyond_listener() {
+        assert_eq!(connections(None), Ok(16));
+        assert_eq!(connections(Some("4")), Ok(4));
+        assert_eq!(connections(Some("256")), Ok(256));
+        for invalid in ["", "0", "1", "3", "257", "invalid"] {
+            assert!(connections(Some(invalid)).is_err());
+        }
+    }
+}
