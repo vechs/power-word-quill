@@ -63,7 +63,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
 | `GET /account` | Username and user ID, including for accounts that have left their last workspace |
-| `/workspaces`, `POST /join` | List or create workspaces, accept an invitation |
+| `/workspaces`, `POST /join` | List or create workspaces, accept an invitation. A new workspace response includes the assigned `operator_limit` in bytes or `null`. |
 | `/workspaces/{w}/invitations`, `/workspaces/{w}/members` | Create or expire invitations, list members and remove a member by ID |
 | `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |
 | `GET` or `PUT /workspaces/{w}/usage` | Owner-only [recording limits](media.md#workspace-recording-limits). Send `expected` and `bytes` as nonnegative integer bytes or null for unlimited |

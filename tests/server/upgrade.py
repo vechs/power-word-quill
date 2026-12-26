@@ -111,6 +111,7 @@ def exercise(env):
         assert [int(version) for version in installed.splitlines()] == versions
         assert sql("SELECT count(*) FROM workspaces WHERE name='Before restart'") == "1"
         assert sql("SELECT count(*) FROM users WHERE username='admin'") == "1"
+        assert sql("SELECT count(*) FROM recording_limits WHERE operator_limit IS NULL") == "2"
         assert sql("SELECT count(*) FROM inference_jobs WHERE speech IS NOT NULL") == "0"
     print("Interrupted upgrade rolled back and concurrent startup preserved the existing workspace")
 
@@ -136,7 +137,8 @@ def split_roles(env):
         GRANT USAGE ON SCHEMA public TO pwq_runtime;
         GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO pwq_runtime;
         GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO pwq_runtime;
-        REVOKE INSERT,UPDATE,DELETE ON schema_versions, media_probe, recording_limits FROM pwq_runtime;
+        REVOKE INSERT,UPDATE,DELETE ON schema_versions, media_probe, recording_default, recording_limits FROM pwq_runtime;
+        GRANT EXECUTE ON FUNCTION initial_recording_limit() TO pwq_runtime;
         GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
         REVOKE UPDATE,DELETE ON workspace_audit FROM pwq_runtime;
     """)
@@ -148,9 +150,12 @@ def split_roles(env):
     assert sql(runtime, "SELECT has_schema_privilege('public','CREATE')") == "f"
     assert sql(runtime, "SELECT has_column_privilege('recording_limits','operator_limit','UPDATE')") == "f"
     assert sql(runtime, "SELECT has_table_privilege('workspace_audit','DELETE')") == "f"
+    assert sql(runtime, "SELECT has_table_privilege('recording_default','UPDATE')") == "f"
+    run(env, "--set-default-recording-limit", "128", "--if-current", "unlimited", *confirm)
     with server(runtime) as host:
         login = api(host, "/login", body=dict(username="crew", password=password))
-        api(host, "/workspaces", login["token"], dict(name="Second workspace"))
+        new = api(host, "/workspaces", login["token"], dict(name="Second workspace"))
+        assert new["operator_limit"] == 128
         usage = "/workspaces/" + workspace + "/usage"
         api(host, usage, login["token"], dict(expected=None, bytes=1024), "PUT", 204)
         assert api(host, usage, login["token"])["effective_limit"] == 1024

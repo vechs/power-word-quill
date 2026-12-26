@@ -139,6 +139,36 @@ def concurrent_limits(env, east, owner, workspace):
     print("Conditional operator limit transactions and idempotent retries passed")
 
 
+def defaults(env, east, west, owner):
+    change = "--set-default-recording-limit"
+    assert run(env, "--usage-report")["default_recording_limit"] is None
+    before = run(env, "--usage-report")["workspaces"]
+    run(env, change, "0", "--if-current", "unlimited", "--confirm-database", "wrong", success=False)
+    run(env, change, "0", *confirm, success=False)
+    run(env, change, "0", "--if-current", "12", *confirm, success=False)
+    run(env, change, "-1", "--if-current", "unlimited", *confirm, success=False)
+    assert run(env, change, "1234", "--if-current", "unlimited", *confirm)["changed"]
+    assert not run(env, change, "1234", "--if-current", "unlimited", *confirm)["changed"]
+    assert run(env, "--usage-report")["workspaces"] == before
+    first = api(west, "/workspaces", owner, {"name": "Quay", "operator_limit": None})
+    assert first["operator_limit"] == 1234
+    path = "/workspaces/" + first["id"] + "/usage"
+    api(east, path, owner, dict(expected=None, bytes=2000), "PUT", 204)
+    assert run(env, change, "0", "--if-current", "1234", *confirm)["changed"]
+    second = api(east, "/workspaces", owner, {"name": "Wharf", "operator_limit": 2000})
+    assert second["operator_limit"] == 0
+    assert api(east, path, owner)["effective_limit"] == 1234
+    explicit = dict(workspace_id=uid(), name="Operator exception", owner="harbourmaster",
+                    password=secrets.token_hex(22), recording_limit=None)
+    assert run(env, *provision, body=explicit)["created"]
+    assert run(env, "--usage-report")["default_recording_limit"] == 0
+    assert run(env, change, "unlimited", "--if-current", "0", *confirm)["changed"]
+    assert api(west, "/workspaces/" + second["id"] + "/usage", owner)["operator_limit"] == 0
+    values = {row["workspace_id"]: row["operator_limit"] for row in run(env, "--usage-report")["workspaces"]}
+    assert values[explicit["workspace_id"]] is None
+    print("New workspaces inherit shared defaults with explicit exceptions and unchanged older limits")
+
+
 def exercise(env):
     del env["PWQ_ADMIN_PASSWORD"]
     private_env = dict(env)
@@ -189,6 +219,7 @@ def exercise(env):
         concurrent_limits(env, east, owner, first["workspace_id"])
         report(env, east, west, owner, first, other)
         retention(env, east, owner, first["workspace_id"])
+        defaults(env, east, west, owner)
         api(west, "/account/password", owner, dict(current=first["password"], replacement=secrets.token_hex(24)),
             status=204)
         run(env, *provision, body=first, success=False)
@@ -196,6 +227,19 @@ def exercise(env):
     print("Isolated provisioning, concurrent retries, owner rotation and workspace isolation passed")
 
 
+def bootstrap_default(env):
+    run(env, "--migrate-only", *confirm)
+    run(env, "--set-default-recording-limit", "512", "--if-current", "unlimited", *confirm)
+    with server(env) as host:
+        session = api(host, "/login", body=dict(username="admin", password=env["PWQ_ADMIN_PASSWORD"]))
+        workspace, = api(host, "/workspaces", session["token"])
+        usage = api(host, "/workspaces/" + workspace["id"] + "/usage", session["token"])
+        assert usage["operator_limit"] == 512 and usage["pressure"] == "normal"
+    print("First launch honours an operator recording default configured after migration")
+
+
 if __name__ == "__main__":
+    with database() as instance:
+        bootstrap_default(instance)
     with database() as instance:
         exercise(instance)

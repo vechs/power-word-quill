@@ -31,6 +31,21 @@ The request accepts at most 8 KiB. Passwords must be 12 to 512 UTF-8 bytes witho
 
 A single transaction creates the workspace, owner, limit and audit event. Replaying the same request after a lost response returns `created: false` while the original workspace, ownership, owner credentials and operator limit still match. A conflicting retry fails without attaching an existing account or resetting a password. On a newly migrated empty database, creating this first owner before starting the web process also satisfies initial account setup.
 
+## Default recording limit for new workspaces
+
+By default, new workspaces have unlimited logical recording storage. Operators can set a starting limit for future workspaces created through the browser or on first launch. All replicas use the same PostgreSQL policy. Existing workspaces keep their own limits, even if they had no limit before upgrading. The explicit `recording_limit` on private operator provisioning takes precedence over this default.
+
+1. Run `quill_server --usage-report` and read `default_recording_limit`. A JSON `null` corresponds to `unlimited`.
+2. Verify the target database, then replace the database name, desired number of bytes and expected prior value below. This sets 10 GiB for each new workspace.
+
+    ```sh
+    quill_server --set-default-recording-limit 10737418240 --if-current unlimited --confirm-database pwq
+    ```
+
+3. Check the returned `default_recording_limit`. The command refuses a conflicting change and reports `changed: false` if the requested value already applies. To return to unlimited storage for future workspaces, use `unlimited` as the new limit with the current number of bytes after `--if-current`.
+
+Each workspace receives its own ceiling when created. This policy does not cap the combined usage of multiple workspaces or enforce a volume-wide maximum. Use [per-workspace limits](media.md#workspace-recording-limits) for existing workspaces.
+
 ## Monitor recording reservations
 
 Run the read-only snapshot against the writer once per installation, even when serving multiple regions. It uses the same accounting as [Workspace usage](media.md#workspace-recording-limits). It counts each upload only once, including retries through other replicas.
@@ -39,7 +54,7 @@ Run the read-only snapshot against the writer once per installation, even when s
 quill_server --usage-report
 ```
 
-The JSON document includes `version` (currently `1`), `as_of_unix` (UTC seconds from PostgreSQL) and `workspaces`, sorted by UUID. Process only complete JSON from a successful command. Treat these reports as private administrative records. They omit names, credentials, item IDs and content.
+The JSON document includes `version` (currently `1`), `as_of_unix` (UTC seconds from PostgreSQL), `default_recording_limit` and `workspaces`, sorted by UUID. Process only complete JSON from a successful command. Treat these reports as private administrative records. They omit names, credentials, item IDs and content.
 
 | Field | Meaning |
 | --- | --- |

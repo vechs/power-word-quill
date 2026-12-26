@@ -370,6 +370,7 @@ pub(super) async fn bootstrap(pool: &PgPool) -> ApiResult<()> {
             .bind(wid)
             .execute(&mut *tx)
             .await?;
+        media::quota::initialise(&mut tx, wid).await?;
         sqlx::query("INSERT INTO memberships VALUES ($1,$2,'owner',NULL)")
             .bind(wid)
             .bind(uid)
@@ -655,6 +656,7 @@ async fn create_workspace(
         .bind(name)
         .execute(&mut *tx)
         .await?;
+    let cap = media::quota::initialise(&mut tx, wid).await?;
     sqlx::query("INSERT INTO memberships VALUES ($1,$2,'owner',NULL)")
         .bind(wid)
         .bind(user.id)
@@ -671,7 +673,7 @@ async fn create_workspace(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(json!({"id":wid})))
+    Ok(Json(json!({"id":wid,"operator_limit":cap})))
 }
 #[derive(Deserialize)]
 struct Invite {

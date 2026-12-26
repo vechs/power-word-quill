@@ -1541,6 +1541,9 @@ async function settings(){
                 const result=await request(join?'/join':'/workspaces','POST',{[join?'invitation':'name']:input.value})
                 tab='Transcript'
                 await start(result.id)
+                if(!join && Number.isSafeInteger(result.operator_limit)){
+                    notice('Workspace created. Recording limit set by the operator · '+result.operator_limit.toLocaleString()+' bytes.')
+                }
             })
             const input=add(join?'Invitation code':'Workspace name')
             input.required=true

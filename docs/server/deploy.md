@@ -260,7 +260,8 @@ Set `PWQ_SCHEMA_MODE=verify` in the HTTP service environment to disable automati
     GRANT USAGE ON SCHEMA public TO pwq_runtime;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO pwq_runtime;
     GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO pwq_runtime;
-    REVOKE INSERT, UPDATE, DELETE ON schema_versions, media_probe, recording_limits FROM pwq_runtime;
+    REVOKE INSERT, UPDATE, DELETE ON schema_versions, media_probe, recording_default, recording_limits FROM pwq_runtime;
+    GRANT EXECUTE ON FUNCTION initial_recording_limit() TO pwq_runtime;
     GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
     REVOKE UPDATE, DELETE ON workspace_audit FROM pwq_runtime;
     ```

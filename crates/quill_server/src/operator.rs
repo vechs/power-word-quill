@@ -21,6 +21,7 @@ Database and media maintenance
   --invalidate-restored-credentials --confirm-database NAME
   --reset-password USER < PRIVATE_PASSWORD_FILE
   --set-recording-limit WORKSPACE LIMIT [--if-current LIMIT]
+  --set-default-recording-limit LIMIT --if-current LIMIT --confirm-database NAME
   --init-media-probe                       Bind a shared recording store
   --clean-media                            Apply offline recording cleanup
 
@@ -46,6 +47,14 @@ pub(super) async fn run(pool: &PgPool, args: &[&str]) -> Result<(), Box<dyn std:
             "--confirm-database",
             name,
         ] => restore::invalidate(pool, name).await,
+        [
+            "--set-default-recording-limit",
+            limit,
+            "--if-current",
+            prior,
+            "--confirm-database",
+            name,
+        ] => media::quota::set_default(pool, name, limit, prior).await,
         ["--set-recording-limit", id, limit] => media::quota::operator(pool, id, limit, None).await,
         ["--set-recording-limit", id, limit, "--if-current", prior] => {
             media::quota::operator(pool, id, limit, Some(prior)).await

@@ -172,6 +172,10 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (20, include_str!("../migrations/0020_media_probe.sql")),
     (21, include_str!("../migrations/0021_microphone_rooms.sql")),
     (22, include_str!("../migrations/0022_microphone_clocks.sql")),
+    (
+        23,
+        include_str!("../migrations/0023_workspace_recording_default.sql"),
+    ),
 ];
 
 #[tokio::main]

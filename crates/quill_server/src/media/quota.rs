@@ -90,13 +90,19 @@ pub(crate) async fn report(pool: &PgPool) -> Result<(), Box<dyn std::error::Erro
         .execute(&mut *tx)
         .await?;
     crate::schema::current(&mut tx).await?;
-    let stamp: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-        .fetch_one(&mut *tx)
-        .await?;
+    let (stamp, default): (i64, Option<i64>) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM now()))::bigint,bytes FROM recording_default",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     // Stream one row per workspace. The closing delimiter follows a successful
     // commit so interrupted output cannot be read as a complete report.
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    write!(out, r#"{{"version":1,"as_of_unix":{stamp},"workspaces":["#)?;
+    write!(
+        out,
+        r#"{{"version":1,"as_of_unix":{stamp},"default_recording_limit":{},"workspaces":["#,
+        json!(default)
+    )?;
     let mut rows = sqlx::query_as::<_, (Uuid, Value)>(USAGE)
         .bind(Option::<Uuid>::None)
         .fetch(&mut *tx);
@@ -186,6 +192,49 @@ fn parse_limit(raw: &str) -> Result<Option<i64>, Box<dyn std::error::Error>> {
         return Err("Invalid recording limit".into());
     }
     Ok(Some(bytes))
+}
+
+/// Snapshot the shared policy in the transaction that registers this
+/// workspace. The restricted application role cannot supply an operator limit.
+pub(crate) async fn initialise(tx: &mut Tx, wid: Uuid) -> ApiResult<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO recording_limits(workspace_id) SELECT $1 FROM recording_default RETURNING operator_limit",
+    )
+    .bind(wid)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+pub(crate) async fn set_default(
+    pool: &PgPool,
+    name: &str,
+    raw: &str,
+    prior: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let cap = parse_limit(raw)?;
+    let expected = parse_limit(prior)?;
+    let mut tx = pool.begin().await?;
+    crate::schema::confirm(&mut tx, name).await?;
+    crate::schema::current(&mut tx).await?;
+    let actual: Option<i64> = sqlx::query_scalar("SELECT bytes FROM recording_default FOR UPDATE")
+        .fetch_one(&mut *tx)
+        .await?;
+    let changed = actual != cap;
+    if changed {
+        if actual != expected {
+            return Err("Default recording limit changed. Check the latest usage report.".into());
+        }
+        sqlx::query("UPDATE recording_default SET bytes=$1")
+            .bind(cap)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    println!(
+        "{}",
+        json!({"changed":changed, "default_recording_limit":cap})
+    );
+    Ok(())
 }
 
 pub(crate) async fn operator(
