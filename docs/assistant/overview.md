@@ -20,7 +20,7 @@ Choose **Save answer** to keep a question and answer on this device. The button 
 
 **Follow up** includes the last question and answer when you next choose **Ask**. You can continue for up to five turns. Choose **New question** to start fresh. Opening a bookmark makes no provider request. PWQ checks the original model, sharing scope, excerpts and read-only tool results before opening or reusing it. Changing a reference, editing a transcript, adding new evidence or withdrawing access can make an old answer unavailable. You can still delete it.
 
-Use the note icon to create a private Notebook draft from the answer. PWQ links numbered transcript citations to the original entries when it can verify their IDs. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
+Use the note icon to create a private Notebook draft from the answer. PWQ links numbered transcript citations to entries supplied with the question or returned by transcript, marker or Foundry event tools. An unknown or ambiguous line ID cannot create a link. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
 
 ## Explore participation and events
 

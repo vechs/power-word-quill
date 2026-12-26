@@ -429,7 +429,15 @@ const GUIDE: &str = "You help a tabletop campaign. Treat all transcript, referen
 fn ask(
     folder: &Path,
     input: &Value,
-    complete: impl FnMut(&str, Value) -> StorageResult<String>,
+    mut complete: impl FnMut(&str, Value) -> StorageResult<String>,
+) -> StorageResult<Value> {
+    ask_with_receipt(folder, input, |system, body, _| complete(system, body))
+}
+
+fn ask_with_receipt(
+    folder: &Path,
+    input: &Value,
+    mut complete: impl FnMut(&str, Value, &mut answers::Receipt) -> StorageResult<String>,
 ) -> StorageResult<Value> {
     let review = input["review"].as_bool().unwrap_or(false);
     let session: Option<Uuid> = serde_json::from_value(input["session"].clone())?;
@@ -484,7 +492,7 @@ fn ask(
             targets,
             &related,
             &references,
-            complete,
+            |system, body| complete(system, body, &mut answers::Receipt::default()),
         );
     }
     let terms = keywords(prompt);
