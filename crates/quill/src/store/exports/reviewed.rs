@@ -145,25 +145,24 @@ impl Scope {
         let mut ids = Vec::new();
         let mut aliases = BTreeMap::new();
         let mut names = BTreeSet::new();
-        for line in transcript.display_rows(self.session) {
-            if transcript.binned.contains(&line.id)
-                || line.foundry.is_some()
-                || line.source.eq_ignore_ascii_case("foundry")
-                || line.text.trim().is_empty()
-                || self
-                    .selection
-                    .as_ref()
-                    .is_some_and(|s| !s.contains(&line.id))
+        let mut included = BTreeSet::new();
+        let visible = |line: &&Line| {
+            !transcript.binned.contains(&line.id)
+                && line.foundry.is_none()
+                && !line.source.eq_ignore_ascii_case("foundry")
+                && !line.text.trim().is_empty()
+        };
+        for line in transcript.display_rows(self.session).filter(visible) {
+            if self
+                .selection
+                .as_ref()
+                .is_some_and(|s| !s.contains(&line.id))
             {
                 continue;
             }
             let name = match self.audience {
                 Audience::Public => {
-                    for value in std::iter::once(&line.speaker).chain(line.actor.iter()) {
-                        if !names.contains(value) {
-                            names.insert(value.clone());
-                        }
-                    }
+                    included.insert(line.session);
                     let next = aliases.len() + 1;
                     let number = aliases.entry(&line.speaker).or_insert(next);
                     format!("{} {number}", self.speaker_label)
@@ -194,6 +193,20 @@ impl Scope {
             .into());
         }
         pages.push(page);
+        // A selected line can mention people who spoke outside that range.
+        // Their labels are local review hints only. Do not add their rows to
+        // the handout or consider campaigns, sessions or Bin entries outside it.
+        if !included.is_empty() {
+            for line in transcript.display_rows(self.session).filter(visible) {
+                if included.contains(&line.session) {
+                    for value in std::iter::once(&line.speaker).chain(line.actor.iter()) {
+                        if !names.contains(value) {
+                            names.insert(value.clone());
+                        }
+                    }
+                }
+            }
+        }
         Ok(Snapshot { pages, ids, names })
     }
 

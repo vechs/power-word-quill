@@ -2139,5 +2139,6 @@
   "Compare together": "Zusammen vergleichen",
   "Publish together": "Zusammen veröffentlichen",
   "Select two suggestions to compare together.": "Wähle zwei Vorschläge zum gemeinsamen Vergleich.",
-  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Diese Vorschläge lassen sich nicht verbinden. Prüfe Überschneidungen oder sieh dir die Änderungen einzeln an."
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Diese Vorschläge lassen sich nicht verbinden. Prüfe Überschneidungen oder sieh dir die Änderungen einzeln an.",
+  "Name checks are unavailable. Review names manually.": "Die Namensprüfung ist nicht verfügbar. Prüfe die Namen manuell."
 }

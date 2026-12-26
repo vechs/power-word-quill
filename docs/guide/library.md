@@ -105,7 +105,7 @@ Choose **Export to File → Player copy…** to include speaker and actor labels
 
 In a **Public copy**, **Mask names on page** shows the number of exact speaker and actor names found in that page’s dialogue. Select it to replace those mentions with `[•••]` in the preview. **Undo name masks** restores that page until you edit it or change pages. After an edit choose **Check names on page** to scan the new wording. This works for reviewed file and browser copies.
 
-The check runs locally against labels on the included entries, ignoring letter case. It can miss nicknames, spelling changes, names joined to other words and people who have no label in the selected entries. It may match ordinary words such as *River*. Very large name lists require manual review. Always read the result before sharing.
+The check runs locally against visible speaker and actor labels in the sessions you selected, ignoring letter case. If one selected line names a player who spoke earlier in the same session, the check can catch that name without including the earlier line. It skips the Bin, Foundry events and other sessions. It can miss nicknames, spelling changes, names joined to other words and people who have no visible label in those sessions. It may match ordinary words such as *River*. Very large name lists require manual review. Always read the result before sharing.
 
 All five formats contain only the text you approved. Markdown treats the dialogue as a literal block. CSV has one text column and a row for each line, with spreadsheet formulas escaped. HTML is a static page, so use your browser’s Find command to search. PDF uses the same font support as a full transcript.
 

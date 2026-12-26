@@ -910,3 +910,59 @@ fn public_copy_masks_only_approved_words_in_files_and_browser_body() -> StorageR
     assert!(players.pages[0].contains("Taylor (Sailor): Taylor!"));
     Ok(())
 }
+
+#[test]
+fn public_mask_context_follows_only_participating_sessions_and_visible_speech() -> StorageResult<()>
+{
+    let f = Fixture::new()?;
+    f.library
+        .correct(&f.entries[0], json!({"speaker":"Lou","actor":"River Song"}))?;
+    f.library
+        .correct(&f.entries[1], json!({"speaker":"Hidden","actor":"Binned"}))?;
+    f.library.correct(
+        &f.entries[2],
+        json!({"text":"LOU met River Song. Hidden, Binned and Distant."}),
+    )?;
+    let mut other = f.entries[0].clone();
+    other.id = Uuid::new_v4();
+    other.session = Uuid::new_v4();
+    other.speaker = "Distant".into();
+    other.text = "Another session".into();
+    let mut feed = Feed::open(&f.library, other.session)?;
+    feed.speech(&other, 0.)?;
+    feed.publish_due(1.)?;
+    let mut scope = reviewed::Scope {
+        campaign: f.campaign.id,
+        library: f.library.clone(),
+        session: None,
+        selection: Some([f.entries[2].id].into_iter().collect()),
+        audience: reviewed::Audience::Public,
+        speaker_label: "Speaker",
+    };
+    for session in [Some(f.session), None] {
+        scope.session = session;
+        let snapshot = scope.load()?;
+        assert_eq!(snapshot.ids, [f.entries[2].id]);
+        let mask = snapshot.masker().expect("public labels");
+        let (approved, count) = mask.preview(&snapshot.pages[0], scope.speaker_label);
+        assert_eq!(count, 2);
+        assert_eq!(
+            approved,
+            "Speaker 1: [•••] met [•••]. Hidden, Binned and Distant."
+        );
+        let html = scope.approve(&snapshot, &approved)?.html();
+        let body = std::str::from_utf8(html.bytes())?;
+        assert!(body.contains(&approved));
+        for hidden in ["LOU", "River Song", "hello", "Another session"] {
+            assert!(!body.contains(hidden));
+        }
+    }
+    scope.selection = Some([f.entries[2].id, other.id].into_iter().collect());
+    let both = scope.load()?;
+    let mask = both.masker().expect("both session labels");
+    assert_eq!(mask.preview("Distant and Lou", "Speaker").1, 2);
+    f.library
+        .correct(&f.entries[0], json!({"actor":"Visitor"}))?;
+    assert!(scope.approve(&both, "Outdated check").is_err());
+    Ok(())
+}

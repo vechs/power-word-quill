@@ -547,6 +547,9 @@ impl Preview {
                 .child(label(format!("{scope} · {}", self.original.ids.len())))
                 .child(div().whitespace_normal().child(policy))
                 .child(label(notice).whitespace_normal())
+                .when(self.scope.audience == Audience::Public && self.mask.is_none() && !self.saving, |d| {
+                    d.child(label(tr("Name checks are unavailable. Review names manually.")).whitespace_normal())
+                })
                 .when_some(self.mask.as_ref().filter(|_| !self.saving), |d, mask| {
                     let current = self.draft.read(cx).as_str();
                     if mask.count == 0 && current == mask.before {

@@ -2139,5 +2139,6 @@
   "Compare together": "合并比较",
   "Publish together": "合并发布",
   "Select two suggestions to compare together.": "选择两条建议以合并比较。",
-  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "无法合并这些建议。请检查修改是否重叠，或分别审阅。"
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "无法合并这些建议。请检查修改是否重叠，或分别审阅。",
+  "Name checks are unavailable. Review names manually.": "无法检查姓名。请手动核对姓名。"
 }

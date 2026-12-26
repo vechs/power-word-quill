@@ -2139,5 +2139,6 @@
   "Compare together": "Compare together",
   "Publish together": "Publish together",
   "Select two suggestions to compare together.": "Select two suggestions to compare together.",
-  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Could not combine these suggestions. Check for overlapping edits or review each separately."
+  "Could not combine these suggestions. Check for overlapping edits or review each separately.": "Could not combine these suggestions. Check for overlapping edits or review each separately.",
+  "Name checks are unavailable. Review names manually.": "Name checks are unavailable. Review names manually."
 }
