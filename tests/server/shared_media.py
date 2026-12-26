@@ -3,6 +3,8 @@ from argparse import ArgumentParser
 from contextlib import ExitStack, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+import json
+import sys
 import secrets
 import socket
 import subprocess
@@ -161,13 +163,26 @@ def exercise(env, origin):
             try:
                 replica = "http://" + second.stdout.readline().split()[-1]
                 monitor = "http://" + second.stdout.readline().split()[-1]
+                def check_bucket(healthy):
+                    test = subprocess.run([sys.executable, "deployment/smoke.py", replica, "--metrics-port",
+                                           monitor.rsplit(":", 1)[1], "--require-bucket"], capture_output=True,
+                                          text=True, timeout=20)
+                    assert all(value not in test.stdout + test.stderr for value in [marker, admin, sid, upload, origin])
+                    report = json.loads(test.stdout)
+                    assert report["passed"] == healthy and test.returncode == int(not healthy)
+                    assert report["checks"]["liveness"] == "ok"
+                    assert report["checks"]["bucket"] == ("ok" if healthy else "missing_or_unhealthy")
+                    assert report["checks"]["readiness"] == ("ok" if healthy else "unexpected_http_503")
+
                 wait(lambda: probe(replica + "/ready") == 204)
+                check_bucket(True)
                 chunk(replica, 8)
                 req = urllib.request.Request(primary + track, headers={**headers, "Range": "bytes=6-9"})
                 with urllib.request.urlopen(req, timeout=5) as result:
                     assert result.status == 206 and result.read() == bytes([0, 0, 8, 8])
                 control(key, b"X"*16)
                 wait(lambda: probe(replica + "/ready") == 503)
+                check_bucket(False)
                 assert probe(replica + "/health") == 204
                 with urllib.request.urlopen(monitor + "/metrics", timeout=5) as result:
                     text = result.read().decode()
@@ -177,6 +192,7 @@ def exercise(env, origin):
                 command("--init-media-probe", False)
                 control(key, bytes.fromhex(marker.replace("-", "")))
                 wait(lambda: probe(replica + "/ready") == 204 and probe(primary + "/ready") == 204)
+                check_bucket(True)
                 # Drain the complete range before terminating replicas. A
                 # headers-only probe can interrupt the second S3 chunk.
                 with urllib.request.urlopen(req, timeout=5) as result:

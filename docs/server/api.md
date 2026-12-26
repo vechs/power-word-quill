@@ -47,6 +47,8 @@ See [desktop integration testing](desktop.md#test-with-a-disposable-server) and 
 
 The `shared_media.py` fixture runs two server replicas against PostgreSQL and a synthetic S3 endpoint. To exercise a real S3 service, choose `--seaweedfs` (tested with `weed mini` 4.55) or `--minio`. These options run the installed binary on loopback with temporary data and fresh credentials. The fixture ignores external S3 settings and removes the test data when it exits.
 
+Before backup, the fixture uses the [rollout check](monitoring.md#check-a-rollout) with `--require-bucket` against a replica. It compares the private bucket reading with readiness and liveness before, during and after a mismatched marker.
+
 With both replicas stopped, the fixture records the latest object versions and takes a database dump. It then retires an interrupted upload in the original bucket and verifies that a second cleanup leaves a single delete marker. It restores the database and matching object versions into separate destinations. The audit must reject a missing marker, a missing chunk and a same-length damaged chunk. The final checks play back the completed recording and resume the original upload. Repeat a [recovery drill](deploy.md) with your own provider’s retention and permission policies before relying on a backup.
 
 ## Multi-device lifecycle test
