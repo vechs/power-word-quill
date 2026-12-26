@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "复制到笔记本",
   "Could not read Foundry events.": "无法读取 Foundry 事件。",
   "Could not remove the private link.": "无法移除私人链接。",
+  "Link to campaign actor": "关联战役角色",
+  "Could not update private Foundry links.": "无法更新 Foundry 私人链接。",
   "Could not save the private link.": "无法保存私人链接。",
   "Dismiss": "关闭",
   "Events": "事件",

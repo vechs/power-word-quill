@@ -114,6 +114,7 @@ impl Desktop {
     }
 
     fn cast_changed(&mut self) {
+        self.refresh_foundry_cast();
         self.timeline.invalidate_lists();
         if let Some(live) = &mut self.live
             && let Some(gm) = &mut live.gm_actor
@@ -207,6 +208,9 @@ impl Desktop {
             self.cast_changed();
             self.error = None;
             self.menu = None;
+            if action == "remove" {
+                self.update_foundry_cast(name, None);
+            }
             if action == "add" {
                 self.actor.update(cx, |field, cx| field.emplace("", cx));
             }
@@ -275,11 +279,17 @@ impl Desktop {
         self.error = None;
         self.dialog = None;
         if let Some(pair) = changes {
+            self.update_foundry_cast(&pair.0, Some(&pair.1));
             self.offer_rename(&campaign, rename::Label::Actor, vec![pair], cx);
         }
     }
 
-    fn search_actor(&mut self, actor: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn search_actor(
+        &mut self,
+        actor: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let expression = quill_core::search::with_actor(
             &self
                 .highlight_view

@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "노트에 복사",
   "Could not read Foundry events.": "Foundry 이벤트를 읽지 못했습니다.",
   "Could not remove the private link.": "비공개 링크를 삭제하지 못했습니다.",
+  "Link to campaign actor": "캠페인 캐릭터에 연결",
+  "Could not update private Foundry links.": "Foundry 비공개 링크를 업데이트하지 못했습니다.",
   "Could not save the private link.": "비공개 링크를 저장하지 못했습니다.",
   "Dismiss": "닫기",
   "Events": "이벤트",

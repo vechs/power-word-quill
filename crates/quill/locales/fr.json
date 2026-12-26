@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "Copier dans le carnet",
   "Could not read Foundry events.": "Impossible de lire les événements Foundry.",
   "Could not remove the private link.": "Impossible de supprimer le lien privé.",
+  "Link to campaign actor": "Lier à un personnage de la campagne",
+  "Could not update private Foundry links.": "Impossible de mettre à jour les liens privés de Foundry.",
   "Could not save the private link.": "Impossible d’enregistrer le lien privé.",
   "Dismiss": "Fermer",
   "Events": "Événements",

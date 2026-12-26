@@ -418,7 +418,7 @@ impl Desktop {
             Menu::Actor(_) | Menu::EditActor | Menu::BatchActor => {
                 Some(ActorFilter::new(&choices, true))
             }
-            Menu::GmActor(_) => Some(ActorFilter::new(&choices, false)),
+            Menu::GmActor(_) | Menu::FoundryCast => Some(ActorFilter::new(&choices, false)),
             _ => None,
         };
         let index = choices
@@ -520,6 +520,7 @@ impl Desktop {
             | Menu::Actor(_)
             | Menu::BatchActor
             | Menu::GmActor(_)
+            | Menu::FoundryCast
             | Menu::Word(_) => picker.restore = self.focus.clone(),
             Menu::EditActor | Menu::EditTag => picker.restore = self.dialog_scope.start.clone(),
             _ => {}
@@ -1484,6 +1485,7 @@ impl Desktop {
                 }));
             }
             Menu::ImportTrack(index) => choices.extend(self.track_choices(*index)),
+            Menu::FoundryCast => choices.extend(self.foundry_actor_choices()),
             Menu::ActorGroup(actor) => {
                 if let Some(cast) = &self.cast {
                     let current = cast

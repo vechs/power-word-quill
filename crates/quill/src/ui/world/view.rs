@@ -138,16 +138,42 @@ impl Desktop {
                 found = true;
             }
             let title = item_origin(doc).map(|origin| format!("{} · {origin}", doc.name));
-            links = links.child(
-                link(
-                    &doc.uuid,
-                    section,
-                    title.as_deref().unwrap_or(&doc.name),
-                    doc.kind.icon(),
-                    cx,
-                )
-                .w_full(),
-            );
+            if let Some(actor) = file.cast_name(doc) {
+                let caption = format!("{} → {actor}", doc.name);
+                let actor = actor.to_owned();
+                links = links.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            link(&doc.uuid, section, &caption, doc.kind.icon(), cx)
+                                .min_w_0()
+                                .flex_1(),
+                        )
+                        .child(
+                            tool_button(
+                                SharedString::from(format!("foundry-search-{}", doc.uuid)),
+                                "search.svg",
+                                tr("Search transcripts for this actor"),
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, window, cx| app.search_actor(&actor, window, cx),
+                            )),
+                        ),
+                );
+            } else {
+                links = links.child(
+                    link(
+                        &doc.uuid,
+                        section,
+                        title.as_deref().unwrap_or(&doc.name),
+                        doc.kind.icon(),
+                        cx,
+                    )
+                    .w_full(),
+                );
+            }
         }
         if found {
             links.mt_3().into_any_element()
@@ -1046,7 +1072,7 @@ impl Desktop {
                     cx.listener(move |v, _, _, cx| {
                         if !v.world.links.as_mut().is_some_and(|file| {
                             file.change(|links| {
-                                links.saved.remove(&uuid);
+                                links.unlink(&uuid);
                             })
                             .is_ok()
                         }) {
@@ -1069,6 +1095,23 @@ impl Desktop {
             let mut explain=card().p_3().mt_3().flex().flex_col().gap_2()
                     .child(div().child(format!("{} · {}",tr(destination),tr("Private link"))))
                     .child(label(tr("Links reopen the original while connected. Removing a link leaves Foundry unchanged.")).whitespace_normal());
+            if d.tab() == Kind::Actor
+                && !catalog.offline
+                && self
+                    .cast
+                    .as_ref()
+                    .is_some_and(|cast| !cast.actors.is_empty())
+            {
+                let caption = match file.cast_name(d) {
+                    Some(name) => format!("{} · {name} ▾", tr("Actor in campaign")),
+                    None => format!("{} ▾", tr("Link to campaign actor")),
+                };
+                actions = actions.child(self.picker(
+                    Menu::FoundryCast,
+                    button("foundry-cast", caption).truncate(),
+                    cx,
+                ));
+            }
             if catalog.gm && d.kind == Kind::Journal && !page.text.trim().is_empty() {
                 let uuid = d.uuid.clone();
                 explain=explain.child(label(tr("A private copy keeps the page text without secret blocks, even if access changes.")).whitespace_normal());

@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "ノートにコピー",
   "Could not read Foundry events.": "Foundryイベントを読み込めませんでした。",
   "Could not remove the private link.": "非公開リンクを削除できませんでした。",
+  "Link to campaign actor": "キャンペーンのキャラクターにリンク",
+  "Could not update private Foundry links.": "Foundry のプライベートリンクを更新できませんでした。",
   "Could not save the private link.": "非公開リンクを保存できませんでした。",
   "Dismiss": "閉じる",
   "Events": "イベント",

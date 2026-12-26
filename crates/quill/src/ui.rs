@@ -154,6 +154,7 @@ enum Menu {
     Speaker(Uuid),
     Actor(Uuid),
     ActorGroup(String),
+    FoundryCast,
     EditSpeaker,
     EditActor,
     EditTag,

@@ -71,6 +71,8 @@ If you see plain journal text or only an item name, update the desktop, module a
 
 Choose **Import to PWQ → Save private link**. Journal links appear in Notebook, actors in Cast and items in Knowledge. Each link reopens the original with a fresh permission check. Changing relay, token, world or user keeps the old links separate. **Linked in PWQ → Remove link** affects only the local link.
 
+To associate a world actor with a differently named character, open **Foundry → Actors**, choose **Import to PWQ → Link to campaign actor**, then type to filter the existing campaign catalogue. Add a character in **Actors** first if the catalogue is empty. PWQ checks the world actor again and saves a private link. In **My Foundry links** the arrow points from the Foundry name to your local actor. Select the magnifying glass to search their transcripts. The choice stays on this device, leaves the session cast and past dialogue unchanged and follows local renames. Removing the local actor leaves a plain Foundry link. Use **Remove link** to clear both.
+
 The active GM can also choose **Copy to Notebook** on a journal page. Review and save the private draft there. This independent text copy survives changes to Foundry access. Avoid copying anything that should remain revocable.
 
 For a new journal or map copy, select its **↗ Foundry VTT** source in Notebook to reopen the live original. The link works while connected as the same active GM in the same world with the same registration. A scene opens at its currently allowed starting level. If the original becomes unavailable, the source stays as a plain label. Publishing a copy creates a separate managed handout and leaves the original untouched.

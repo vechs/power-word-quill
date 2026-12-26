@@ -63,6 +63,7 @@ enum Intent {
     ReturnLevel(String),
     Compare,
     Link,
+    BindActor(Rc<catalog::ActorTarget>, String),
     Copy,
     Scene { level: Option<String>, copy: bool },
 }
@@ -654,6 +655,7 @@ impl Desktop {
                     return true;
                 }
                 self.world.links = LinkFile::load(&library.folder, client.scope(), &catalog).ok();
+                self.refresh_foundry_cast();
                 if self.world.links.is_none() {
                     self.world.notice = Some(tr("Private Foundry links could not be loaded."));
                 }
@@ -695,6 +697,22 @@ impl Desktop {
                             ));
                         }
                         return true;
+                    }
+                    Intent::BindActor(target, actor) => {
+                        let saved = self.workspace == Workspace::Foundry
+                            && self.active.is_some()
+                            && self.world.campaign == self.active
+                            && !catalog.offline
+                            && self
+                                .world
+                                .links
+                                .as_mut()
+                                .is_some_and(|file| file.bind_actor(&target, &doc.doc, &actor));
+                        self.world.notice = Some(if saved {
+                            tr("Private Foundry link saved.")
+                        } else {
+                            tr("Could not save the private link.")
+                        });
                     }
                     Intent::Link if doc.doc.kind.destination().is_some() => {
                         self.world.notice = Some(
@@ -807,6 +825,64 @@ impl Desktop {
         }
         cx.notify();
         true
+    }
+
+    pub(super) fn refresh_foundry_cast(&mut self) {
+        if let Some(file) = &mut self.world.links {
+            file.refresh_cast(
+                self.cast
+                    .as_ref()
+                    .map_or(&[], |cast| cast.actors.as_slice()),
+            );
+        }
+    }
+
+    pub(super) fn update_foundry_cast(&mut self, original: &str, replacement: Option<&str>) {
+        if let Some(library) = self.library()
+            && LinkFile::update_cast(
+                &library.folder,
+                self.world.links.as_mut(),
+                original,
+                replacement,
+            )
+            .is_err()
+        {
+            self.error = Some(tr("Could not update private Foundry links.").into());
+        }
+    }
+
+    pub(super) fn foundry_actor_choices(&self) -> Vec<pickers::Choice> {
+        let (Some(file), Some(page), Some(cast), Some(campaign)) =
+            (&self.world.links, &self.world.page, &self.cast, self.active)
+        else {
+            return Vec::new();
+        };
+        let Some(target) = file.actor_target(&page.doc).map(Rc::new) else {
+            return Vec::new();
+        };
+        let selected = file.cast_name(&page.doc);
+        cast.actors
+            .iter()
+            .map(|name| {
+                let actor = name.clone();
+                let target = Rc::clone(&target);
+                pickers::Choice::new(name, move |app, _, cx| {
+                    if app.workspace == Workspace::Foundry
+                        && app.active == Some(campaign)
+                        && app.world.campaign == Some(campaign)
+                        && app.world.importing
+                        && let (Some(file), Some(page)) = (&app.world.links, &app.world.page)
+                        && target.matches(file, &page.doc)
+                    {
+                        // Request the actor UUID only. The association stays on this device.
+                        app.world
+                            .read(&target.id, Intent::BindActor(Rc::clone(&target), actor));
+                        cx.notify();
+                    }
+                })
+                .current(selected == Some(name.as_str()))
+            })
+            .collect()
     }
 
     fn remember_foundry_copy(&mut self, material: Uuid, id: String) {

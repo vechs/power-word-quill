@@ -549,6 +549,9 @@ pub(super) struct Links {
     // never establishes ownership or gives publication a target to replace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub copied: BTreeMap<Uuid, String>,
+    // Only explicit world actor UUID -> local name digest associations.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cast: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync: Option<SyncPreference>,
 }
@@ -560,6 +563,11 @@ pub(super) struct SyncPreference {
 }
 
 impl Links {
+    pub(super) fn unlink(&mut self, uuid: &str) {
+        self.saved.remove(uuid);
+        self.cast.remove(uuid);
+    }
+
     pub(super) fn source<'a>(&self, material: Uuid, catalog: &'a Catalog) -> Option<&'a Document> {
         if !catalog.gm || catalog.offline {
             return None;
@@ -586,19 +594,116 @@ pub(super) struct LinkFile {
     path: PathBuf,
     key: String,
     pub links: Links,
+    // Resolved locally on catalogue / cast changes, never stored or sent.
+    actors: BTreeMap<String, String>,
+}
+
+pub(super) struct ActorTarget {
+    key: String,
+    pub id: String,
+    revision: String,
+}
+
+impl ActorTarget {
+    pub(super) fn matches(&self, file: &LinkFile, doc: &Document) -> bool {
+        self.key == file.key
+            && self.id == doc.uuid
+            && self.revision == doc.revision
+            && doc.tab() == Kind::Actor
+    }
 }
 
 impl LinkFile {
-    pub(super) fn load(folder: &Path, scope: &str, catalog: &Catalog) -> StorageResult<Self> {
+    pub(super) fn refresh_cast(&mut self, names: &[String]) {
+        self.actors = names
+            .iter()
+            .map(|name| (quill_sync::digest(name.as_bytes()), name.clone()))
+            .collect();
+    }
+
+    pub(super) fn actor_target(&self, doc: &Document) -> Option<ActorTarget> {
+        (doc.tab() == Kind::Actor).then(|| ActorTarget {
+            key: self.key.clone(),
+            id: doc.uuid.clone(),
+            revision: doc.revision.clone(),
+        })
+    }
+
+    pub(super) fn cast_name(&self, doc: &Document) -> Option<&str> {
+        if doc.tab() != Kind::Actor || !self.links.saved.contains(&doc.uuid) {
+            return None;
+        }
+        self.actors
+            .get(self.links.cast.get(&doc.uuid)?)
+            .map(String::as_str)
+    }
+
+    pub(super) fn bind_actor(&mut self, target: &ActorTarget, doc: &Document, name: &str) -> bool {
+        let key = quill_sync::digest(name.as_bytes());
+        if !target.matches(self, doc) || !self.actors.contains_key(&key) {
+            return false;
+        }
+        self.change(|links| {
+            links.saved.insert(doc.uuid.clone());
+            links.cast.insert(doc.uuid.clone(), key);
+        })
+        .is_ok()
+    }
+
+    // A catalogue edit can happen while disconnected. Maintain matching
+    // aliases across this campaign's registrations without merging scopes.
+    pub(super) fn update_cast(
+        folder: &Path,
+        live: Option<&mut Self>,
+        from: &str,
+        to: Option<&str>,
+    ) -> StorageResult<()> {
+        let path = Self::path(folder)?;
+        let Some(mut maps): Option<BTreeMap<String, Links>> = store::read(&path)? else {
+            return Ok(());
+        };
+        let from = quill_sync::digest(from.as_bytes());
+        let to = to.map(|name| quill_sync::digest(name.as_bytes()));
+        let mut changed = false;
+        for links in maps.values_mut() {
+            links.cast.retain(|_, key| {
+                if *key != from {
+                    return true;
+                }
+                changed = true;
+                if let Some(new) = &to {
+                    key.clone_from(new);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        if changed {
+            store::write(&path, &maps)?;
+            if let Some(file) = live.filter(|file| file.path == path) {
+                file.links = maps.remove(&file.key).unwrap_or_default();
+            }
+        }
+        Ok(())
+    }
+
+    fn path(folder: &Path) -> StorageResult<PathBuf> {
         let path = folder.join(".foundry-links.json");
         if folder.is_symlink() || path.is_symlink() {
             return Err(io::Error::other("Unsafe Foundry link path").into());
         }
+        Ok(path)
+    }
+
+    pub(super) fn load(folder: &Path, scope: &str, catalog: &Catalog) -> StorageResult<Self> {
+        let path = Self::path(folder)?;
         let key = json!([scope, catalog.world, catalog.user]).to_string();
         let maps: BTreeMap<String, Links> = store::read(&path)?.unwrap_or_default();
         Ok(Self {
             path,
             links: maps.get(&key).cloned().unwrap_or_default(),
+            actors: BTreeMap::new(),
             key,
         })
     }
@@ -1004,6 +1109,78 @@ mod tests {
         assert!(catalog.valid_audience(&BTreeSet::from(["a".into()])));
         assert!(!catalog.valid_audience(&BTreeSet::from(["a".into(), "*".into()])));
         assert!(!catalog.valid_audience(&BTreeSet::from(["unknown".into()])));
+        Ok(())
+    }
+
+    fn actor_doc(id: &str) -> StorageResult<Document> {
+        Ok(serde_json::from_value(json!({
+            "uuid":id, "kind":"actor", "name":"Harbour guard", "parent":"",
+            "links":[], "access":"observer", "managed":false, "revision":"a".repeat(64)
+        }))?)
+    }
+
+    #[test]
+    fn cast_binding_is_explicit_and_rechecks_target_scope_revision_and_local_actor()
+    -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let c = listed();
+        let mut file = LinkFile::load(temp.path(), "first", &c)?;
+        let actor = actor_doc("Actor.first")?;
+        let other = actor_doc("Actor.second")?;
+        let mut changed = actor_doc("Actor.first")?;
+        changed.revision = "b".repeat(64);
+        let target = file.actor_target(&actor).expect("world actor");
+        assert!(
+            file.actor_target(&actor_doc("Compendium.demo.Actor.one")?)
+                .is_none()
+        );
+        assert!(file.actor_target(&c.docs[0]).is_none());
+        file.refresh_cast(&["Harbour guard".into(), "Captain".into()]);
+        assert!(file.cast_name(&actor).is_none());
+        assert!(!file.bind_actor(&target, &other, "Captain"));
+        assert!(!file.bind_actor(&target, &changed, "Captain"));
+        assert!(!file.bind_actor(&target, &actor, "Missing"));
+        let mut second = LinkFile::load(temp.path(), "second", &c)?;
+        second.refresh_cast(&["Captain".into()]);
+        assert!(!second.bind_actor(&target, &actor, "Captain"));
+        assert!(!file.path.exists());
+        assert!(file.bind_actor(&target, &actor, "Captain"));
+        assert_eq!(file.cast_name(&actor), Some("Captain"));
+        assert!(file.cast_name(&other).is_none());
+        assert!(second.cast_name(&actor).is_none());
+        let bytes = std::fs::read_to_string(&file.path)?;
+        assert!(!bytes.contains("Captain") && !bytes.contains("Harbour guard"));
+        file.change(|links| links.unlink(&actor.uuid))?;
+        assert!(file.links.cast.is_empty() && file.links.saved.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn cast_links_follow_renames_and_do_not_rebind_after_removal() -> StorageResult<()> {
+        let temp = tempfile::tempdir()?;
+        let c = listed();
+        let actor = actor_doc("Actor.first")?;
+        let other = actor_doc("Actor.second")?;
+        for scope in ["first", "second"] {
+            let mut file = LinkFile::load(temp.path(), scope, &c)?;
+            file.refresh_cast(&["Guide".into(), "Guard".into()]);
+            for (doc, name) in [(&actor, "Guide"), (&other, "Guard")] {
+                let target = file.actor_target(doc).expect("world actor");
+                assert!(file.bind_actor(&target, doc, name));
+            }
+        }
+        let mut live = LinkFile::load(temp.path(), "first", &c)?;
+        LinkFile::update_cast(temp.path(), Some(&mut live), "Guide", Some("Captain"))?;
+        live.refresh_cast(&["Captain".into(), "Guard".into()]);
+        assert_eq!(live.cast_name(&actor), Some("Captain"));
+        LinkFile::update_cast(temp.path(), None, "Captain", None)?;
+        for scope in ["first", "second"] {
+            let mut file = LinkFile::load(temp.path(), scope, &c)?;
+            file.refresh_cast(&["Captain".into(), "Guard".into()]);
+            assert!(file.cast_name(&actor).is_none());
+            assert!(file.links.saved.contains(&actor.uuid));
+            assert_eq!(file.cast_name(&other), Some("Guard"));
+        }
         Ok(())
     }
 

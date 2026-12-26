@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "Ins Notizbuch kopieren",
   "Could not read Foundry events.": "Foundry-Ereignisse konnten nicht gelesen werden.",
   "Could not remove the private link.": "Privater Link konnte nicht entfernt werden.",
+  "Link to campaign actor": "Mit Kampagnenfigur verknüpfen",
+  "Could not update private Foundry links.": "Private Foundry-Verknüpfungen konnten nicht aktualisiert werden.",
   "Could not save the private link.": "Privater Link konnte nicht gespeichert werden.",
   "Dismiss": "Schließen",
   "Events": "Ereignisse",

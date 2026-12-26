@@ -1370,6 +1370,8 @@
   "Copy to Notebook": "Copy to Notebook",
   "Could not read Foundry events.": "Could not read Foundry events.",
   "Could not remove the private link.": "Could not remove the private link.",
+  "Link to campaign actor": "Link to campaign actor",
+  "Could not update private Foundry links.": "Could not update private Foundry links.",
   "Could not save the private link.": "Could not save the private link.",
   "Dismiss": "Dismiss",
   "Events": "Events",
