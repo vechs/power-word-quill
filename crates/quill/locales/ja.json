@@ -1626,5 +1626,10 @@
   "Aliases (comma-separated)": "別名（半角コンマ区切り）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "1 行に 1 項目を入力します。例：所有者：ミラ、報酬：金貨30枚。",
   "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "非公開の詳細には短い別名を32個まで、1行ごとに名前：値を入力してください（最大16 KB）。",
-  "Private details stay on this device.": "非公開の詳細はこの端末にのみ保存されます。"
+  "Private details stay on this device.": "非公開の詳細はこの端末にのみ保存されます。",
+  "Compare": "比較",
+  "Possible duplicate": "重複の可能性",
+  "Different details": "詳細に相違あり",
+  "Combine in new draft": "新しい下書きにまとめる",
+  "Keeps both originals and their evidence.": "元の2件とその根拠を保持します。"
 }

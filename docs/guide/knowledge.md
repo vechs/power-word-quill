@@ -61,6 +61,12 @@ First appearance: The lighthouse
 
 Each account keeps its own details and review status. For a change of ownership, add a new dated account and link to the original. Sharing or transferring an entry leaves its private details on this device.
 
+### Compare accounts
+
+In **Journal → Evidence**, expand a comparison to see two private accounts, their review statuses and their sources side by side. PWQ finds titles or aliases that match in the same collection, including across sessions. **Possible duplicate** indicates matching text and private fields. **Different details** means a field such as Owner has different values. Both accounts could be true at different times.
+
+**Combine in new draft** starts a separate unverified entry with the text, links to both originals and their sources. Identical text appears once. Check the evidence, write your interpretation and choose which details to keep before saving. The originals retain their own statuses, details, dates and images. PWQ never promotes the result to Confirmed automatically.
+
 ### Follow a thread
 
 In a local draft, open **Link sources**. Cite a transcript line or link private Notebook and Knowledge entries, highlights and reference sections. Selecting a link again removes it. **Insert excerpt** also copies the selected text into the draft. Check that text before sharing.

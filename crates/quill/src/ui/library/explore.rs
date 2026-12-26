@@ -1179,7 +1179,7 @@ impl<'a> Links<'a> {
                 .zip(m.line)
                 .into_iter()
                 .chain(m.sources.iter().filter_map(|s| match s.target {
-                    SourceTarget::Passage { session, line } => Some((session, line)),
+                    SourceTarget::Passage { session, line, .. } => Some((session, line)),
                     _ => None,
                 }))
                 .collect::<BTreeSet<_>>()

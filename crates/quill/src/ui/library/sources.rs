@@ -466,14 +466,32 @@ impl Desktop {
                         return;
                     }
                     match &source.target {
-                        SourceTarget::Passage { session, line } => {
+                        SourceTarget::Passage {
+                            session,
+                            line,
+                            digest,
+                        } => {
                             if app
                                 .transcript
                                 .as_ref()
                                 .is_some_and(|data| !data.binned.contains(line))
-                                && app.line(*line).is_some_and(|l| l.session == *session)
+                                && let Some(current) =
+                                    app.line(*line).filter(|l| l.session == *session)
                             {
+                                let changed = digest.as_ref().is_some_and(|saved| {
+                                    *saved
+                                        != source_digest(
+                                            &current.speaker,
+                                            &current.text,
+                                            current.actor.as_deref(),
+                                            &current.tag,
+                                        )
+                                });
                                 app.jump_to_entry(*line, cx);
+                                if changed {
+                                    app.inform(tr("The cited line has changed."), cx);
+                                    cx.notify();
+                                }
                                 return;
                             }
                         }

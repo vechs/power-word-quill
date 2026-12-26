@@ -1626,5 +1626,10 @@
   "Aliases (comma-separated)": "Aliases (comma-separated)",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "One field per line, for example Owner: Mira or Reward: 30 gold.",
   "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).",
-  "Private details stay on this device.": "Private details stay on this device."
+  "Private details stay on this device.": "Private details stay on this device.",
+  "Compare": "Compare",
+  "Possible duplicate": "Possible duplicate",
+  "Different details": "Different details",
+  "Combine in new draft": "Combine in new draft",
+  "Keeps both originals and their evidence.": "Keeps both originals and their evidence."
 }

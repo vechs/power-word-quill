@@ -1626,5 +1626,10 @@
   "Aliases (comma-separated)": "Aliasse (durch Kommas getrennt)",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "Ein Feld pro Zeile, z. B. Besitzerin: Mira oder Belohnung: 30 Gold.",
   "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "In den privaten Details sind bis zu 32 kurze Aliasse und ein Name: Wert pro Zeile möglich (max. 16 KB).",
-  "Private details stay on this device.": "Private Details bleiben auf diesem Gerät."
+  "Private details stay on this device.": "Private Details bleiben auf diesem Gerät.",
+  "Compare": "Vergleichen",
+  "Possible duplicate": "Mögliches Duplikat",
+  "Different details": "Abweichende Details",
+  "Combine in new draft": "In neuem Entwurf zusammenführen",
+  "Keeps both originals and their evidence.": "Beide Originale und ihre Belege bleiben erhalten."
 }

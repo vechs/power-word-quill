@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Journal {
     pub(super) sources: bool,
+    pub(super) pair: Option<(Uuid, Uuid)>,
     pub(super) notebook: bool,
     expanded: bool,
 }
@@ -448,7 +449,11 @@ impl Desktop {
             let mut count = 0;
             for (i, v) in m
                 .all()
-                .filter(|v| v.key() != key && v.kind == Kind::Knowledge && v.subject() == subject)
+                .filter(|v| {
+                    v.key() != key
+                        && v.kind == Kind::Knowledge
+                        && (v.subject() == subject || item.overlaps(v))
+                })
                 .enumerate()
             {
                 let other = v.key();
@@ -460,6 +465,9 @@ impl Desktop {
                     .truncate()
                     .on_click(cx.listener(move |app, _, _, cx| app.knowledge_read(other, cx))),
                 );
+                if item.overlaps(v) {
+                    siblings = siblings.child(self.compare_accounts(item, v, editable, cx));
+                }
                 count += 1;
             }
             if count > 0 {

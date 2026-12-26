@@ -74,6 +74,8 @@ pub(super) enum SourceTarget {
     Passage {
         session: Uuid,
         line: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<String>,
     },
     Markdown,
     Foundry,

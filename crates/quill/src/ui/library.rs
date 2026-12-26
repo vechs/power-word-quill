@@ -3,6 +3,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod board;
+mod compare;
 mod curation;
 pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;

@@ -27,7 +27,16 @@ fn claim<'a>(
         } else {
             item.sources.push(Source {
                 label: format!("{} · {}", store::clock(line.time), line.speaker),
-                target: SourceTarget::Passage { session, line: id },
+                target: SourceTarget::Passage {
+                    session,
+                    line: id,
+                    digest: Some(source_digest(
+                        &line.speaker,
+                        &line.text,
+                        line.actor.as_deref(),
+                        &line.tag,
+                    )),
+                },
             });
         }
     }
@@ -196,7 +205,7 @@ mod tests {
             assert_eq!(item.line, Some(ids[0]));
             assert!(item.digest.is_some() && item.time.is_some());
             assert!(
-                matches!(item.sources[0].target, SourceTarget::Passage {session: s, line} if s==session && line==ids[1])
+                matches!(item.sources[0].target, SourceTarget::Passage {session: s, line,digest:Some(_)} if s==session && line==ids[1])
             );
         }
         saved.change(&path, |b| b.items[0].status = Status::Confirmed)?;

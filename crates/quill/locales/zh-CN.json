@@ -1626,5 +1626,10 @@
   "Aliases (comma-separated)": "别名（以英文逗号分隔）",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "每行一个字段，例如“所有者：米拉”或“奖励：30 金币”。",
   "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "私密详情最多可填 32 个简短别名，每行一个“名称：值”（上限 16 KB）。",
-  "Private details stay on this device.": "私密详情只保存在此设备上。"
+  "Private details stay on this device.": "私密详情只保存在此设备上。",
+  "Compare": "比较",
+  "Possible duplicate": "可能重复",
+  "Different details": "详情不同",
+  "Combine in new draft": "合并到新草稿",
+  "Keeps both originals and their evidence.": "两个原始条目及其证据都会保留。"
 }
