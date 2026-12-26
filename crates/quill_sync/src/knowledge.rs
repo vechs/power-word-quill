@@ -233,22 +233,37 @@ pub fn suggested_links<K: Copy + Ord>(
     current: K,
     linked: &[K],
 ) -> Vec<K> {
+    suggested_mentions(text, entries, current, linked)
+        .1
+        .into_iter()
+        .map(|(_, key)| key)
+        .collect()
+}
+
+/// Return the rendered draft and the first unlinked occurrence of each unique
+/// title or alias in reading order. Ranges refer to UTF-8 bytes after resolving
+/// wiki labels. Supply only private records from the active campaign.
+pub fn suggested_mentions<K: Copy + Ord>(
+    text: &str,
+    entries: &[(&str, K)],
+    current: K,
+    linked: &[K],
+) -> (String, Vec<(Range<usize>, K)>) {
     let mut candidates: Vec<_> = entries
         .iter()
         .copied()
         .filter(|(title, _)| !title.trim().is_empty() && text.contains(title))
         .collect();
     if candidates.is_empty() {
-        return vec![];
+        return (text.to_owned(), vec![]);
     }
-    candidates.sort_unstable_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    candidates.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
+    candidates.dedup();
     let mut seen = std::collections::BTreeSet::from_iter(linked.iter().copied());
     seen.insert(current);
-    inline_links(text, &candidates)
-        .1
-        .into_iter()
-        .filter_map(|(_, key)| seen.insert(key).then_some(key))
-        .collect()
+    let (rendered, mut spans) = inline_links(text, &candidates);
+    spans.retain(|(_, key)| seen.insert(*key));
+    (rendered, spans)
 }
 
 /// Resolve ordinary mentions and wiki aliases against the explicitly linked titles.
@@ -329,6 +344,21 @@ mod tests {
                 .all(|category| outline(category).len() >= 3)
         );
         assert!(outline("Notebook").is_empty());
+    }
+
+    #[test]
+    fn suggested_mentions_return_the_visible_label_and_one_match_per_record() {
+        let titles = [
+            ("灯台", 1),
+            ("灯台", 1),
+            ("Beacon", 1),
+            ("Bay", 2),
+            ("Bay", 3),
+        ];
+        let (text, spans) = suggested_mentions("At [[灯台|項目 α]]. Beacon, Bay.", &titles, 4, &[]);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].1, 1);
+        assert_eq!(&text[spans[0].0.clone()], "項目 α");
     }
 
     #[test]

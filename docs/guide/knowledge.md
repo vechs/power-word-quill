@@ -46,7 +46,7 @@ To make a reusable layout, save a private note, handout or Knowledge entry with 
 
 ## Find related entries on desktop
 
-In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Pick any suggested title to link it, or use × on a link to remove it before saving. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.
+In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Review the first matching passage beside each suggested title and collection. Step through matches with the arrows. Choose **+** to add the link to the draft or **×** to dismiss this suggestion until the next scan. Remove a staged link with **×** before saving. Editing the body clears suggestions. Run **Find links** again to refresh them. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.
 
 ## Start a campaign journal
 

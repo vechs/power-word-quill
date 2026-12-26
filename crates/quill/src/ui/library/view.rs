@@ -941,9 +941,7 @@ impl Desktop {
                                 }
                             })),
                         )
-                        .when(!online, |r| {
-                            r.child(self.suggested_material_links(edit, cx))
-                        })
+                        .when(!online, |r| r.child(self.find_links_button(edit, cx)))
                         .when(item.line.is_some(), |r| {
                             r.child(button("remove-cite", tr("Remove source")).on_click(
                                 cx.listener(|app, _, _, cx| {
@@ -959,6 +957,9 @@ impl Desktop {
                             ))
                         }),
                 );
+        if !online && let Some(links) = self.suggested_material_links(edit, cx) {
+            page = page.child(links);
+        }
         if let Some(start) = edit.source_page {
             page = page.child(if online {
                 self.source_picker(start, cx)

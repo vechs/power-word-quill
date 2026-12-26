@@ -6,6 +6,57 @@ use std::{
     path::Path,
 };
 
+/// Review one local link at a time. Keep only a short passage, even for long wiki labels.
+pub(super) struct LinkReview {
+    matches: Vec<(Uuid, String)>,
+    cursor: usize,
+}
+
+impl LinkReview {
+    fn scan(body: &str, entries: &[(&str, Uuid)], current: Uuid, linked: &[Uuid]) -> Self {
+        let (text, spans) =
+            quill_sync::knowledge::suggested_mentions(body, entries, current, linked);
+        let matches = spans
+            .into_iter()
+            .map(|(range, id)| {
+                let start = text[..range.start]
+                    .char_indices()
+                    .rev()
+                    .nth(35)
+                    .map_or(0, |(i, _)| i);
+                let end = text[range.end..]
+                    .char_indices()
+                    .nth(36)
+                    .map_or(text.len(), |(i, _)| i + range.end);
+                let excerpt = format!(
+                    "{}{}“{}”{}{}",
+                    if start > 0 { "…" } else { "" },
+                    &text[start..range.start],
+                    quill_sync::knowledge::preview_text(&text[range.clone()], 60),
+                    &text[range.end..end],
+                    if end < text.len() { "…" } else { "" },
+                )
+                .replace(['\n', '\r'], " ");
+                (id, excerpt)
+            })
+            .collect();
+        Self { matches, cursor: 0 }
+    }
+
+    fn resolve(&mut self, id: Uuid) -> bool {
+        if self
+            .matches
+            .get(self.cursor)
+            .is_none_or(|(key, _)| *key != id)
+        {
+            return false;
+        }
+        self.matches.remove(self.cursor);
+        self.cursor = self.cursor.min(self.matches.len().saturating_sub(1));
+        true
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
@@ -327,6 +378,7 @@ impl Desktop {
             return;
         }
         let id = edit.item.id;
+        let field = edit.body.entity_id();
         let body = edit.body.read(cx).as_str().to_owned();
         let links = edit.item.links.clone();
         let titles: Vec<_> = self
@@ -339,21 +391,28 @@ impl Desktop {
             .collect();
         edit.suggestions = None;
         edit.link_scan = Some(cx.spawn(async move |this, cx| {
-            let suggestions = cx
+            let (body, mut suggestions) = cx
                 .background_executor()
                 .spawn(async move {
                     let entries: Vec<_> =
                         titles.iter().map(|(s, key)| (s.as_str(), *key)).collect();
-                    quill_sync::knowledge::suggested_links(&body, &entries, id, &links)
+                    let results = LinkReview::scan(&body, &entries, id, &links);
+                    (body, results)
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 if let Some(current) = &mut app.materials.edit
                     && current.item.id == id
                     && current.item.author.is_none()
+                    && current.body.entity_id() == field
                 {
-                    current.suggestions = Some(suggestions);
                     current.link_scan = None;
+                    if current.body.read(cx).as_str() == body {
+                        suggestions
+                            .matches
+                            .retain(|(key, _)| !current.item.links.contains(key));
+                        current.suggestions = Some(suggestions);
+                    }
                     cx.notify();
                 }
             });
@@ -361,51 +420,107 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn suggested_material_links(&self, edit: &Editor, cx: &Context<Self>) -> Div {
-        let mut line = row().child(
-            tool_button("find-private-links", "link.svg", tr("Find links"))
-                .on_click(cx.listener(|app, _, _, cx| app.scan_material_links(cx))),
-        );
-        let Some(suggestions) = &edit.suggestions else {
-            return if edit.link_scan.is_some() {
-                line.child(label(tr("Searching…")))
-            } else {
-                line
-            };
+    pub(super) fn find_links_button(&self, edit: &Editor, cx: &Context<Self>) -> Div {
+        row()
+            .child(
+                tool_button("find-private-links", "link.svg", tr("Find links"))
+                    .on_click(cx.listener(|app, _, _, cx| app.scan_material_links(cx))),
+            )
+            .when(edit.link_scan.is_some(), |r| {
+                r.child(label(tr("Searching…")))
+            })
+    }
+
+    pub(super) fn suggested_material_links(
+        &self,
+        edit: &Editor,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let review = edit.suggestions.as_ref()?;
+        let Some(&(id, ref context)) = review.matches.get(review.cursor) else {
+            return Some(label(tr("No new links found")));
         };
-        let mut count = 0usize;
-        for &id in suggestions {
-            if edit.item.links.contains(&id) {
+        let field = edit.body.entity_id();
+        let mut controls = row();
+        if let Some(entry) = self.materials.find((false, id)) {
+            let tint = rgb(collection_color(entry));
+            controls = controls
+                .child(glyph(collection_icon(entry), 16., TEXT).text_color(tint))
+                .child(label(collection_name(entry)).text_color(tint))
+                .child(
+                    label(entry.title.clone())
+                        .text_color(color(TEXT))
+                        .truncate(),
+                );
+        } else {
+            controls = controls.child(label(tr("Source unavailable")));
+        }
+        controls = controls.child(div().flex_1());
+        if review.matches.len() > 1 {
+            controls = controls.child(label(format!(
+                "{} / {}",
+                review.cursor + 1,
+                review.matches.len()
+            )));
+            for (step, icon, tip) in [
+                (false, "previous.svg", "Previous match"),
+                (true, "next.svg", "Next match"),
+            ] {
+                controls = controls.child(
+                    tool_button(("scan-mention", usize::from(step)), icon, tr(tip)).on_click(
+                        cx.listener(move |app, _, _, cx| {
+                            if let Some(e) = &mut app.materials.edit
+                                && e.body.entity_id() == field
+                                && let Some(r) = &mut e.suggestions
+                                && !r.matches.is_empty()
+                            {
+                                let n = r.matches.len();
+                                r.cursor = (r.cursor + if step { 1 } else { n - 1 }) % n;
+                                cx.notify();
+                            }
+                        }),
+                    ),
+                );
+            }
+        }
+        for (accept, icon, tip) in [
+            (true, "add.svg", "Add link to draft"),
+            (false, "close.svg", "Dismiss"),
+        ] {
+            if accept
+                && (edit.item.links.contains(&id) || self.materials.find((false, id)).is_none())
+            {
                 continue;
             }
-            let Some(entry) = self.materials.find((false, id)) else {
-                continue;
-            };
-            line = line.child(
-                button(("suggested-link", count), format!("+ {}", entry.title))
-                    .truncate()
-                    .on_click(cx.listener(move |app, _, _, cx| {
+            controls = controls.child(
+                tool_button(("review-mention", usize::from(accept)), icon, tr(tip)).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        let available = app.materials.find((false, id)).is_some();
                         if let Some(e) = &mut app.materials.edit
                             && e.item.author.is_none()
-                            && e.item.id != id
-                            && e.suggestions.as_ref().is_some_and(|ids| ids.contains(&id))
-                            && !e.item.links.contains(&id)
+                            && e.body.entity_id() == field
+                            && e.suggestions.as_mut().is_some_and(|r| r.resolve(id))
                         {
-                            e.item.links.push(id);
-                            app.material_changed(cx);
+                            if accept && available && e.item.id != id && !e.item.links.contains(&id)
+                            {
+                                e.item.links.push(id);
+                                app.material_changed(cx);
+                            }
+                            cx.notify();
                         }
-                    })),
+                    }),
+                ),
             );
-            count += 1;
-            if count == 12 {
-                break;
-            }
         }
-        if count == 0 {
-            line.child(label(tr("No new links found")))
-        } else {
-            line
-        }
+        Some(
+            stack()
+                .p_2()
+                .gap_1()
+                .rounded_md()
+                .bg(color(PANEL))
+                .child(controls)
+                .child(label(context.clone())),
+        )
     }
 
     pub(super) fn material_links(
@@ -912,6 +1027,25 @@ mod tests {
         std::fs::write(&file, "\u{feff}\n")?;
         assert!(read_markdown(&file, Kind::Knowledge).is_none());
         Ok(())
+    }
+
+    #[test]
+    fn private_links_show_alias_context_and_ignore_stale_decisions() {
+        let pier = Uuid::new_v4();
+        let lighthouse = Uuid::new_v4();
+        let mut review = LinkReview::scan(
+            "Stop at [[灯台|Beacon]], then Pier.",
+            &[("灯台", lighthouse), ("Pier", pier)],
+            Uuid::new_v4(),
+            &[],
+        );
+        assert_eq!(review.matches[0].1, "Stop at “Beacon”, then Pier.");
+        assert!(!review.resolve(pier));
+        assert!(review.resolve(lighthouse));
+        assert!(!review.resolve(lighthouse));
+        assert_eq!(review.matches[0].1, "Stop at Beacon, then “Pier”.");
+        assert!(review.resolve(pier));
+        assert!(review.matches.is_empty());
     }
 
     #[test]

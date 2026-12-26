@@ -56,7 +56,7 @@ struct Editor {
     _changes: [Subscription; 7],
     dirty: bool,
     timer: Option<Task<()>>,
-    suggestions: Option<Vec<Uuid>>,
+    suggestions: Option<sources::LinkReview>,
     link_scan: Option<Task<()>>,
     source_page: Option<usize>,
     source_tab: sources::Tab,
