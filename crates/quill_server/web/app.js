@@ -9,7 +9,7 @@ const token = () => sessionStorage.getItem('pwq.token')
 const uid = () => crypto.randomUUID()
 let refreshNumber=0, accountNumber=0
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
-let discussion, openEntry, materialEditor
+let discussion, openEntry, materialEditor, unreadPath
 const root = () => '/workspaces/' + workspace.id
 const sessionPath = () => root() + '/sessions/' + selected.id
 const materialsPath = () => root() + '/campaigns/' + selected.campaign_id + '/materials'
@@ -163,6 +163,7 @@ async function switchTo(space) {
     socket?.close()
     socket=null
     workspace=space
+    unreadPath=openEntry=null
     selected=catalog=null
     $('filter').value=''
     $('sessions').replaceChildren()
@@ -220,6 +221,7 @@ async function refresh(){
     const old=selected
     selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
     if(old?.campaign_id!==selected?.campaign_id || oldRole!==effectiveRole()){
+        unreadPath=null
         if(discussion || materialEditor)$('popup').close()
         if(tab==='Materials')$('view').replaceChildren()
     }
@@ -418,11 +420,17 @@ async function materials(page,data) {
     const reader=block(page,'notebook')
     const sidebar=block(reader,'note-index')
     const detail=block(reader,'note-page')
-    sidebar.append(filter)
+    const unread=items.reduce((sum,m)=>sum+(m.unread||0),0)
+    if(!unread)unreadPath=null
+    const inbox=button('Unread · '+unread,()=>{
+        unreadPath=unreadPath===path?null:path
+        filter.oninput()
+    })
+    sidebar.append(filter,inbox)
     const cards=[]
     for(const item of items){
         const tab=button(item.title,()=>show(item))
-        tab.append(el('small',[item.kind,item.visibility,item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
+        tab.append(el('small',[item.kind,item.visibility,item.unread&&item.unread+' unread',item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
         sidebar.append(tab)
         cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[])].join(' ').toLowerCase(),item])
     }
@@ -432,6 +440,14 @@ async function materials(page,data) {
         const card=el('article')
         detail.replaceChildren(card)
         card.append(el('p',[item.kind,item.category,item.visibility,item.status].filter(Boolean).join(' · '),'kicker'),el('h1',item.title))
+        if(item.alerts?.length){
+            const alerts=block(card,'actions')
+            alerts.append(el('small',item.unread+' unread'))
+            for(const alert of item.alerts){
+                const label=(alert.mention?'@You':'Comment')+' #'+alert.seq
+                alerts.append(button(label,()=>openDiscussion(path,item,alert)))
+            }
+        }
         const cover=block(card,'cover')
         card.append(noteProse(item.text))
         if(item.tags?.length)card.append(el('p',item.tags.map(t=>'#'+t).join('   '),'note-tags'))
@@ -455,7 +471,7 @@ async function materials(page,data) {
             if(!others.length)continue
             const row=block(card,'actions')
             row.append(el('small',label))
-            for(const other of others)row.append(button('↗ '+other.title,()=>{filter.value=''; for(const [t] of cards)t.hidden=false; show(other)}))
+            for(const other of others)row.append(button('↗ '+other.title,()=>{filter.value=''; unreadPath=null; filter.oninput(); show(other)}))
         }
         const actions=block(card,'actions')
         actions.append(button('Discussion',()=>openDiscussion(path,item)))
@@ -506,7 +522,8 @@ async function materials(page,data) {
     }
     filter.oninput=()=>{
         const q=filter.value.trim().toLowerCase()
-        for(const [tab,index] of cards)tab.hidden=!index.includes(q)
+        inbox.setAttribute('aria-pressed',String(unreadPath===path))
+        for(const [tab,index,item] of cards)tab.hidden=!index.includes(q) || (unreadPath===path && !item.unread)
         const matches=cards.filter(([tab])=>!tab.hidden)
         if(!matches.length)detail.replaceChildren(el('p','No matching materials.'))
         else show((matches.find(([,,m])=>openEntry?.path===path && m.id===openEntry.id)||matches[0])[2])
@@ -534,17 +551,19 @@ function audienceChanged(item,visibility,recipients) {
     return !!item && (item.visibility!==visibility || item.recipients.length!==recipients.length ||
         recipients.some(id=>!item.recipients.includes(id)))
 }
-function openDiscussion(path,item){
+function openDiscussion(path,item,target){
     if(!selected || path!==materialsPath())return
     const endpoint=path+'/'+item.id+'/discussion'
     const base=item.version
     const canWrite=effectiveRole()!=='viewer'
     const popup=$('popup'), form=$('draft')
     const valid=()=>discussion===session && popup.open && !!selected && path===materialsPath()
-    let after=0, ticket=0, sending=false, stale=false, parent=null, retry
+    let after=commentPage(target?.seq||1), ticket=0, sending=false, stale=false, parent=null, retry, recipient=null
     const session={id:item.id,path,version:base,refresh:()=>load(after),stale:()=>{
         stale=true
         ticket++
+        follow.replaceChildren()
+        mention.replaceChildren()
         reactions.replaceChildren()
         comments.replaceChildren()
         pager.replaceChildren()
@@ -555,17 +574,21 @@ function openDiscussion(path,item){
     $('heading').textContent=item.title
     $('problem').textContent=''
     form.replaceChildren(el('p','Discussion · '+item.visibility,'muted'))
+    const follow=block(form,'actions')
     const reactions=block(form,'actions')
     const comments=block(form,'comments')
     const pager=block(form)
     const reply=block(form)
     const field=el('textarea'), submit=el('button','Post comment','primary')
+    const mention=el('select')
+    mention.setAttribute('aria-label','Mention a campaign member')
+    mention.onchange=()=>{recipient=mention.value||null}
     if(canWrite){
         const label=el('label','Add a comment')
         field.required=true
         field.maxLength=4096
         label.append(field)
-        form.append(label,submit)
+        form.append(label,mention,submit)
     }
     function setParent(comment){
         parent=comment?.id || null
@@ -576,12 +599,14 @@ function openDiscussion(path,item){
     async function write(route,body,posted=false){
         if(!valid() || sending || stale)return
         sending=true
-        field.readOnly=submit.disabled=true
+        field.readOnly=submit.disabled=mention.disabled=true
         $('problem').textContent=''
         try {
             await request(endpoint+route,'PUT',{base,...body})
-            if(!valid())return
+            if(!valid() || stale)return
             if(posted){
+                mention.value=''
+                recipient=null
                 field.value=''
                 retry=null
                 setParent(null)
@@ -591,7 +616,7 @@ function openDiscussion(path,item){
             if(valid())report(e)
         } finally {
             sending=field.readOnly=false
-            submit.disabled=stale
+            submit.disabled=mention.disabled=stale
         }
     }
     form.onsubmit=e=>{
@@ -602,19 +627,51 @@ function openDiscussion(path,item){
             $('problem').textContent='Enter a comment up to 4,096 UTF-8 bytes.'
             return
         }
-        if(retry?.text!==text || retry.parent!==parent)retry={id:uid(),text,parent}
-        return write('/comments/'+retry.id,{text,reply_to:parent},true)
+        if(recipient && recipient!==mention.value){
+            $('problem').textContent='Check the mentioned member before posting.'
+            return
+        }
+        if(retry?.text!==text || retry.parent!==parent || retry.recipient!==recipient)retry={id:uid(),text,parent,recipient}
+        return write('/comments/'+retry.id,{text,reply_to:parent,mention:recipient},true)
     }
-    let members
     async function load(cursor,latest=false,focus=null){
         if(!valid() || stale)return
         const epoch=++ticket
         try {
-            members??=request(root()+'/members?campaign_id='+selected.campaign_id).then(rows=>new Map(rows.map(m=>[m.user_id,m.name])))
+            const members=request(root()+'/members?campaign_id='+selected.campaign_id).then(rows=>new Map(rows.map(m=>[m.user_id,m.name])))
             const [data,names]=await Promise.all([request(endpoint+'?base='+base+'&after='+cursor),members])
             if(!valid() || epoch!==ticket)return
             if(latest && commentPage(data.total)!==cursor)return load(commentPage(data.total),false,data.total)
             after=cursor
+            if(target){
+                if(!data.comments.some(c=>c.seq===target.seq && c.id===target.id))throw Error('This comment is no longer available.')
+                focus=target.seq
+                target=null
+            }
+            if(canWrite){
+                const empty=el('option','Mention someone (optional)')
+                empty.value=''
+                mention.replaceChildren(empty)
+                for(const [id,name] of names){
+                    if(id===workspace.user_id)continue
+                    const option=el('option','@'+name)
+                    option.value=id
+                    mention.append(option)
+                }
+                if(recipient && !names.has(recipient)){
+                    const unavailable=el('option','Mention unavailable · choose again')
+                    unavailable.value='unavailable'
+                    unavailable.disabled=true
+                    mention.append(unavailable)
+                    mention.value=unavailable.value
+                } else mention.value=recipient||''
+            }
+            follow.replaceChildren(button(data.following?'Unfollow':'Follow discussion',()=>
+                write('/preferences',{following:!data.following})))
+            const last=data.comments.at(-1)
+            if(last && data.comments.some(c=>c.unread)){
+                follow.append(button('Mark read through #'+last.seq,()=>write('/preferences',{through:last.id})))
+            }
             reactions.replaceChildren()
             for(const emoji of emojis){
                 const reaction=data.reactions.find(r=>r.emoji===emoji)
@@ -633,6 +690,7 @@ function openDiscussion(path,item){
                 const row=el('article')
                 const top=block(row)
                 top.append(el('small','#'+c.seq+' · '+(names.get(c.author)||'Former member')+' · '+new Date(c.created_at).toLocaleString()))
+                if(c.unread)top.append(el('strong',c.mentioned?'@You':'Unread','kicker'))
                 if(canWrite)top.append(button('Reply',()=>setParent(c)))
                 if(c.reply_to_seq)row.append(button('In reply to #'+c.reply_to_seq,()=>load(commentPage(c.reply_to_seq),false,c.reply_to_seq)))
                 row.append(el('p',c.text))
@@ -649,7 +707,8 @@ function openDiscussion(path,item){
                 button('Latest',()=>load(commentPage(data.total),false,data.total)))
         } catch(e) {
             if(valid() && epoch===ticket){
-                members=null
+                follow.replaceChildren()
+                mention.replaceChildren()
                 comments.replaceChildren()
                 reactions.replaceChildren()
                 pager.replaceChildren(button('Retry',()=>load(cursor)))
@@ -658,7 +717,7 @@ function openDiscussion(path,item){
         }
     }
     popup.showModal()
-    return load(0)
+    return load(after)
 }
 async function materialForm(data,item,line,copy){
     const path=materialsPath()

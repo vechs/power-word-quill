@@ -55,6 +55,61 @@ def exercise_review(call, materials, item, player, gm, viewer, editor):
     call(note + "?base=5", gm, method="DELETE", status=204)
 
 
+def exercise_alerts(call, materials, item, player, gm, viewer):
+    note = uid()
+    path = materials + "/" + note
+    thread = path + "/discussion"
+    preferences = thread + "/preferences"
+    post = dict(item, visibility="campaign")
+    call(path, gm, post, method="PUT")
+    token = player["token"]
+    follow = dict(base=1, following=True)
+    call(preferences, viewer, dict(base=1), method="PUT", status=400)
+    call(preferences, viewer, dict(follow, base=2), method="PUT", status=409)
+    call(preferences, viewer, follow, method="PUT")
+    call(preferences, gm, follow, method="PUT")
+    assert call(thread + "?base=1", viewer)["following"]
+    assert not call(thread + "?base=1", token)["following"]
+
+    def inbox(user):
+        return next(m for m in call(materials, user) if m["id"] == note)
+
+    first, second = uid(), uid()
+    message = dict(base=1, text="Check the tide chart", mention=player["user_id"])
+    entry = thread + "/comments/" + first
+    for _ in range(2):
+        call(entry, gm, message, method="PUT")
+    call(entry, gm, dict(message, mention=uid()), method="PUT", status=409)
+    assert not inbox(gm)["unread"]
+    assert inbox(token)["alerts"] == [dict(id=first, seq=1, mention=True)]
+    assert inbox(viewer)["alerts"] == [dict(id=first, seq=1, mention=False)]
+    marked = call(thread + "?base=1", token)["comments"][0]
+    assert marked["unread"] and marked["mentioned"]
+    assert not call(thread + "?base=1", viewer)["comments"][0]["mentioned"]
+    call(preferences, token, follow, method="PUT")
+    call(thread + "/comments/" + second, gm, message, method="PUT")
+    assert inbox(token)["unread"] == 2  # follow and mention deduplicate
+    call(preferences, token, dict(base=1, through=first), method="PUT")
+    assert inbox(token)["alerts"] == [dict(id=second, seq=2, mention=True)]
+    assert inbox(viewer)["unread"] == 2
+    call(preferences, viewer, dict(base=1, following=False, through=uid()), method="PUT", status=404)
+    assert call(thread + "?base=1", viewer)["following"]
+    call(preferences, viewer, dict(base=1, following=False, through=second), method="PUT")
+    call(thread + "/comments/" + uid(), gm, message, method="PUT")
+    assert not inbox(viewer)["alerts"]
+    call(path, gm, dict(post, base=1, text="Revised"), method="PUT")
+    call(preferences, token, dict(base=1, through=second), method="PUT", status=409)
+    assert inbox(token)["unread"] == 2
+    assert call(thread + "?base=2", token)["following"]
+    call(path + "/unshare", gm, dict(base=2), method="PUT")
+    call(preferences, token, dict(base=3, following=True), method="PUT", status=404)
+    assert all(m["id"] != note for m in call(materials, token))
+    call(thread + "/comments/" + uid(), gm, dict(message, base=3), method="PUT")
+    call(path, gm, dict(post, base=3), method="PUT")
+    assert not inbox(token)["alerts"] and not call(thread + "?base=4", token)["following"]
+    call(path + "?base=4", gm, method="DELETE", status=204)
+
+
 def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor):
     token = player["token"]
     path = materials + "/" + uid()
@@ -66,7 +121,7 @@ def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor
     reaction = thread + "/reactions"
     body = dict(base=1, text="The ferry went east.")
     like = dict(base=1, emoji="👍", active=True)
-    empty = dict(comments=[], total=0, reactions=[], more=False)
+    empty = dict(following=False, comments=[], total=0, reactions=[], more=False)
     assert call(thread + "?base=1", viewer) == empty
     call(thread + "?base=1&after=-1", gm, status=400)
     call(entry, viewer, body, method="PUT", status=403)
@@ -287,6 +342,7 @@ def test(base, password):
     assert card["category"] == "Session" and card["status"] == "unverified"
     assert not {"session", "line", "time", "source_version"}.intersection(card)
     exercise_review(call, materials, item, player, gm, viewer, editor)
+    exercise_alerts(call, materials, item, player, gm, viewer)
     exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)
     # Notebook secrets are withheld on the wire, even if a save forges a reveal.
     note_id, block_id = uid(), uid()
@@ -387,7 +443,20 @@ def exercise_departures(call, login, password, initial):
     call(endpoint, outside["token"], leave, status=404)
     call(endpoint, broad["token"], delete, status=403)
     call(endpoint, broad["token"], chosen, status=403)
+    # A workspace-wide reader leaves one campaign, later rejoins,
+    # and may read the public thread again but loses old personal alerts.
+    public = ws + "/campaigns/" + cid + "/materials"
+    note = public + "/" + uid()
+    thread = note + "/discussion"
+    call(note, admin, dict(base=0, kind="note", title="Map", text="Voyage",
+                           visibility="campaign"), method="PUT")
+    call(thread + "/preferences", broad["token"], dict(base=1, following=True), method="PUT")
+    call(thread + "/comments/" + uid(), admin, dict(base=1, text="The ferry"), method="PUT")
+    assert call(public, broad["token"])[0]["unread"] == 1
     call(endpoint, broad["token"], leave, status=204)
+    call(thread + "?base=1", broad["token"], status=404)
+    call(thread + "/comments/" + uid(), admin,
+         dict(base=1, text="New route", mention=broad["user_id"]), method="PUT")
     call(endpoint, temporary["token"], leave, status=204)
     assert call("/workspaces", temporary["token"]) == []
     assert call("/account", temporary["token"])["username"] == "pax"
@@ -419,6 +488,11 @@ def exercise_departures(call, login, password, initial):
     # the same role to the other campaigns in this workspace.
     come_back = call(ws + "/invitations", first, dict(role="player", campaign_id=cid))
     call("/join", admin, come_back)
+    rejoin = call(ws + "/invitations", first, dict(role="viewer", campaign_id=cid))
+    call("/join", broad["token"], rejoin)
+    assert not call(public, broad["token"])[0]["alerts"]
+    restored = call(thread + "?base=1", broad["token"])
+    assert restored["total"] == 2 and not restored["following"]
     returned = next(w for w in call("/workspaces", admin) if w["id"] == ws.split("/")[-1])
     assert returned["role"] == "owner" and returned["campaign_roles"] == {cid: "player"}
     assert returned["departed_campaigns"] == []
@@ -433,7 +507,7 @@ def exercise_departures(call, login, password, initial):
     call(endpoint, first, dict(chosen, successor=invited["user_id"]), status=204)
     call(session, first, status=404)
     second = invited["token"]
-    assert call(members, second)[0]["campaign_owner"]
+    assert [m["name"] for m in call(members, second) if m["campaign_owner"]] == ["casey"]
     call(endpoint, second, delete, status=204)
     assert not call("/workspaces", second)
     call(session, second, status=404)

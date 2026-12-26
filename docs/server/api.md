@@ -55,6 +55,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/comments/{comment_id}` | Post a comment or a reply with a client-generated UUID |
+| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/preferences` | Follow a thread or acknowledge your unread comments |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove one of your emoji reactions |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 
@@ -106,9 +107,13 @@ Start at `after=0` (the default). The response contains `comments` in ascending 
 
 Send a comment with `{"base":3,"text":"Who drew this map?"}`. To reply, include the parent comment UUID as `reply_to`. Parents must belong to the same material. Text must be nonblank and fit in 4,096 UTF-8 bytes. Retry a lost response using the same comment UUID and payload.
 
+An optional `mention` on a comment identifies one member by UUID. Use the same mention on every retry. Ineligible recipients receive nothing and the response never reports delivery. Posting creates at most one alert per eligible follower or mentioned member, excluding the author of the comment.
+
+Readers can send `{"base":3,"following":true}` to the preferences endpoint to follow future posts. Use `false` to unfollow. An optional `through` comment UUID acknowledges all alerts for this account and material through that comment. Send at least one preference. The discussion response includes `following` and each comment has `unread` and `mentioned` flags for pending notifications. The material list includes the caller’s `unread` count and up to twelve oldest `alerts`, each with a comment `id`, `seq` and `mention` flag. Recheck the version and comment ID before navigating.
+
 Send a reaction with `{"base":3,"emoji":"👍","active":true}`. Use `false` to withdraw it. The supported emoji are 👍 ❤️ 😂 😮 😢 🎉 👀 🔥. Each account can react once per emoji on a material.
 
-Both writes return `{"ok":true,"version":3}` for a material at version 3. Discussion activity leaves this version unchanged. Visibility changes, changes to the selected recipient set and deletion clear the discussion. Reordering the same recipients or editing the material text preserves it. Warn authors about losing discussions before changing audiences.
+Discussion writes return `{"ok":true,"version":3}` for a material at version 3. Discussion activity leaves this version unchanged. Visibility changes, changes to the selected recipient set and deletion clear the discussion. Reordering the same recipients or editing the material text preserves it. Warn authors about losing discussions before changing audiences.
 
 Deletion keeps the last material version keyed by workspace, campaign and material UUID. Sharing the same local UUID again advances that version so a delayed reply cannot enter the new discussion. Always read the returned version after creating a material.
 

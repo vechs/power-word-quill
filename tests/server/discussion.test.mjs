@@ -26,9 +26,9 @@ class Element {
     }
 }
 
-function fixture(role='player'){
+function fixture(role='player',seq=1){
     const nodes={}
-    const requests=[]
+    const requests=[],pages=[]
     let fail=false
     const $=id=>nodes[id]??=new Element(id)
     const context={
@@ -43,10 +43,11 @@ function fixture(role='player'){
                 return {ok:true,version:3}
             }
             if(path.endsWith('/members?campaign_id=ferry'))return [{user_id:'reader',name:'Robin'}]
+            pages.push(path)
             return {
-                comments:[{id:'first',author:'reader',text:'<script>inert</script>',seq:1,
+                comments:[{id:'first',author:'reader',text:'<script>inert</script>',seq,unread:true,mentioned:true,
                     created_at:'2026-01-01T00:00:00Z'}],
-                more:false,total:1,reactions:[{emoji:'👍',mine:true,count:2}]
+                more:false,total:seq,reactions:[{emoji:'👍',mine:true,count:2}]
             }
         }
     }
@@ -54,11 +55,11 @@ function fixture(role='player'){
         workspace={id:'workspace',role}
         selected={campaign_id:'ferry'}
         request=handler
-        ;({open:()=>openDiscussion(materialsPath(),{id:'map',version:3,title:'Map',visibility:'campaign'}),
+        ;({open:target=>openDiscussion(materialsPath(),{id:'map',version:3,title:'Map',visibility:'campaign'},target),
             refresh:()=>discussion.refresh(),stale:()=>discussion.stale(),audienceChanged,commentPage})
     `,context)
     const form=$('draft')
-    return {...api,requests,$,form,fail:value=>{fail=value},
+    return {...api,requests,pages,$,form,fail:value=>{fail=value},
         submit:()=>form.onsubmit({preventDefault(){}}),
         find:label=>form.find(n=>n.textContent===label)}
 }
@@ -141,4 +142,41 @@ test('a peer proposal sends only changed title and text pinned to the reviewed v
     const original={version:3,title:'Old',text:'Kept',secrets:[{text:'Hidden'}],visibility:'campaign'}
     assert.deepEqual(JSON.parse(JSON.stringify(patch(original,'New','Kept'))),{base:3,action:'propose',title:'New'})
     assert.deepEqual(JSON.parse(JSON.stringify(patch(original,'Old','Changed'))),{base:3,action:'propose',text:'Changed'})
+})
+
+
+test('follow and read-through target only the selected discussion and comment',async()=>{
+    const f=fixture('viewer',101)
+    await f.open({id:'first',seq:101})
+    assert.match(f.pages[0],/base=3&after=100$/)
+    assert.ok(f.form.find(n=>n.tag==='article').focused)
+    assert.ok(f.find('@You'))
+    await f.find('Follow discussion').onclick()
+    await f.find('Mark read through #101').onclick()
+    assert.match(f.requests[0].path,/materials.map.discussion.preferences$/)
+    assert.equal(f.requests[0].body.following,true)
+    assert.equal(f.requests[1].body.through,'first')
+    assert.equal(f.requests[1].body.base,3)
+    await f.open({id:'unrelated',seq:101})
+    assert.equal(f.form.find(n=>n.tag==='article'),undefined)
+    assert.match(f.$('problem').textContent,/no longer available/)
+})
+
+test('mention survives a reload and failed retry and clears on success',async()=>{
+    const f=fixture()
+    await f.open()
+    const mention=f.form.find(n=>n.tag==='select')
+    assert.equal(f.find('@Robin').value,'reader')
+    mention.value='reader'
+    mention.onchange()
+    f.form.find(n=>n.tag==='textarea').value='Look here'
+    await f.refresh()
+    f.fail(true)
+    await f.submit()
+    assert.equal(mention.value,'reader')
+    f.fail(false)
+    await f.submit()
+    assert.equal(f.requests[0].body.mention,'reader')
+    assert.deepEqual(f.requests[0],f.requests[1])
+    assert.equal(mention.value,'')
 })

@@ -56,9 +56,21 @@ async fn list(
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object(
+        'unread',coalesce(inbox.total,0),'alerts',coalesce(inbox.alerts,'[]'::jsonb),
         'pending_edits',CASE WHEN author=$3 AND $4<>'viewer' THEN (SELECT count(*) FROM material_proposals p
           WHERE (p.workspace_id,p.campaign_id,p.material_id)=(materials.workspace_id,materials.campaign_id,materials.id)) ELSE 0 END,
         'changed_at',changed_at,'has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+        LEFT JOIN LATERAL (
+            SELECT max(page.total) AS total,jsonb_agg(page.alert ORDER BY page.seq) AS alerts
+            FROM (
+                SELECT count(*) OVER () AS total,c.seq,
+                       jsonb_build_object('id',c.id,'seq',c.seq,'mention',c.mention IS NOT DISTINCT FROM $3) AS alert
+                FROM material_alerts a JOIN material_comments c
+                  ON (a.workspace_id,a.campaign_id,a.material_id,a.comment_id)=(c.workspace_id,c.campaign_id,c.material_id,c.id)
+                WHERE (a.workspace_id,a.campaign_id,a.material_id,a.user_id)=(materials.workspace_id,materials.campaign_id,materials.id,$3)
+                ORDER BY c.seq LIMIT 12
+            ) page
+        ) inbox ON true
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     notebook::project(&mut rows, &role);

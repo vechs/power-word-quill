@@ -75,7 +75,7 @@ Use **Refresh** to request the latest server materials. The open workspace also 
 
 ## Suggest and review edits in the browser
 
-Open **Materials**, choose another member’s entry and select **Suggest changes**. Edit the title or text and select **Send to author**. The browser keeps your unsent draft in memory while the dialog is open. Only you and the author can see your pending suggestion. To replace it, withdraw it first. Viewers cannot propose edits.
+Open **Notebook**, choose another member’s entry and select **Suggest changes**. Edit the title or text and select **Send to author**. The browser keeps your unsent draft in memory while the dialog is open. Only you and the author can see your pending suggestion. To replace it, withdraw it first. Viewers cannot propose edits.
 
 As the author, choose **Review & history**, open a suggestion and compare it with your current version. Check each field you want to publish. Leave both unchecked to reject the suggestion. **Review decision** asks for confirmation. A new material version expires all outstanding suggestions for the previous version. If a conflict occurs, review the latest wording and audience before proposing again.
 
@@ -86,6 +86,14 @@ The author’s private text history starts with the version present at upgrade o
 Expand **Discussion** on a note, handout or Knowledge entry. Select an emoji to add your reaction and select it again to remove it. Post a comment or choose **Reply** on a comment. Each message can contain up to 4096 UTF-8 bytes. Viewers can read shared discussions. Players, editors, GMs and owners who can see the material can also participate.
 
 When signed in, comments and reactions go to the server. On desktop, a private entry with a matching published copy opens that copy’s discussion. Otherwise, share the entry first or open an existing server copy. Android requires opening the server copy. Earlier private discussions, local links and event dates stay on their original device. A shared transcript citation is checked against the published session. Any excerpt you inserted in the body is visible to everyone who can read the copy.
+
+### Follow a discussion in the browser
+
+In **Notebook**, open **Discussion** and choose **Follow discussion** to receive new comment alerts in the campaign notebook. Viewers can follow too. **Unfollow** stops new alerts from that subscription. Mentions still arrive independently. To notify one member, select them in **Mention someone** before posting. The comment goes to the full discussion audience. A mention never grants access.
+
+Use **Unread** to filter the notebook. Select an entry, then choose a numbered comment or **@You** to open its exact place in the thread. Up to twelve unread links appear at once, oldest first. **Mark read through** clears your alerts up to the indicated comment, including earlier pages. Later messages stay unread. Other readers keep their own markers. For notes with transcript citations, **Source** returns to the line in the published session.
+
+These alerts appear inside the browser notebook. No emails or device notifications are sent. Changing the audience clears follows and alerts along with the thread. Role and membership changes also clear the affected member’s subscriptions and alerts.
 
 !!! warning "Changing readers clears the discussion"
 
