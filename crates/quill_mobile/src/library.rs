@@ -77,9 +77,13 @@ impl Reader {
         let Some(catalog) = &self.state.catalog else {
             return body
                 .child(label("Waiting for a shared campaign…"))
-                .child(Self::button("manage-sync", "Local Sync", false, cx, |s| {
-                    s.goto(Page::Sync)
-                }));
+                .child(Self::button(
+                    "manage-sync",
+                    self.connection().title(),
+                    false,
+                    cx,
+                    |s| s.goto(s.connection()),
+                ));
         };
         let selected = |s: &&Session| Some(&s.campaign_id) == self.campaign.as_ref();
         body.child(label(self.campaign_name().cloned().unwrap_or_default()).text_color(rgb(GOLD)))

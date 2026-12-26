@@ -11,6 +11,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.Toast;
+import android.widget.LinearLayout;
 
 /** Native functions which require the Activity and its UI thread. */
 public final class QuillActivity extends GpuiInputActivity {
@@ -18,9 +19,12 @@ public final class QuillActivity extends GpuiInputActivity {
     private boolean active;
     private boolean linked;
     private boolean scanRequested;
+    private boolean desktopScan;
     private Nearby nearby;
     private PairScanner scanner;
 
+    static native void nativeSignIn(String url, String username, String password, String method);
+    static native void nativeApprove(String request);
     static native void nativeActive(boolean active);
     static native void nativePair(String code, String device);
     static native void nativeNearby(String addresses);
@@ -71,9 +75,18 @@ public final class QuillActivity extends GpuiInputActivity {
         }
     }
 
+    public void scanDesktop() {
+        requestScan(true, true);
+    }
+
     public void enterInvitation(boolean scan) {
+        requestScan(scan, false);
+    }
+
+    private void requestScan(boolean scan, boolean desktop) {
         runOnUiThread(() -> {
             if (!active || isFinishing()) return;
+            desktopScan = desktop;
             if (!scan) {
                 manual();
                 return;
@@ -108,8 +121,92 @@ public final class QuillActivity extends GpuiInputActivity {
     }
 
     void cameraUnavailable() {
-        Toast.makeText(this, "Camera unavailable. Choose Enter pairing code instead.",
+        Toast.makeText(this, desktopScan ? "Camera unavailable." : "Camera unavailable. Choose Enter pairing code instead.",
                 Toast.LENGTH_LONG).show();
+    }
+
+    private android.widget.Spinner choices(String... options) {
+        android.widget.Spinner picker = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(
+            this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);
+        picker.setSaveEnabled(false);
+        return picker;
+    }
+
+    private void changed(android.widget.Spinner picker, Runnable action) {
+        picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> view, View v, int i, long id) { action.run(); }
+            public void onNothingSelected(android.widget.AdapterView<?> view) {}
+        });
+    }
+
+    public void openSignIn(String url) {
+        runOnUiThread(() -> {
+            try {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(this, "No browser available.", Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    public void enterServer(String cloud) {
+        runOnUiThread(() -> {
+            if (!active || isFinishing()) return;
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            int inset = (int) (20 * getResources().getDisplayMetrics().density);
+            form.setPadding(inset, inset/2, inset, 0);
+            android.widget.Spinner server = choices("PWQ Cloud · " + cloud, "Self-hosted");
+            android.widget.Spinner method = choices("Username and password", "Sign in with browser", "Device token");
+            EditText url = serverInput("https://quill.example.org", InputType.TYPE_TEXT_VARIATION_URI);
+            EditText user = serverInput("Username", InputType.TYPE_TEXT_VARIATION_NORMAL);
+            EditText password = serverInput("Password", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            form.addView(server);
+            form.addView(url);
+            form.addView(method);
+            form.addView(user);
+            form.addView(password);
+            Runnable update = () -> {
+                int index = method.getSelectedItemPosition();
+                url.setVisibility(server.getSelectedItemPosition()==1 ? View.VISIBLE : View.GONE);
+                user.setVisibility(index==0 ? View.VISIBLE : View.GONE);
+                password.setVisibility(index==1 ? View.GONE : View.VISIBLE);
+                password.setHint(index==2 ? "Device token" : "Password");
+                password.getText().clear();
+            };
+            changed(server, () -> { user.getText().clear(); update.run(); });
+            changed(method, update);
+            update.run();
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Sign in to PWQ Server")
+                    .setView(form)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Sign in", (d, button) -> {
+                        if (!active || isFinishing()) return;
+                        int index = method.getSelectedItemPosition();
+                        String base = server.getSelectedItemPosition()==1 ? url.getText().toString().trim() : cloud;
+                        nativeSignIn(base, user.getText().toString().trim(), password.getText().toString(),
+                            index==0 ? "password" : index==1 ? "browser" : "token");
+                    }).create();
+            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.setOnDismissListener(d -> password.getText().clear());
+            dialog.show();
+        });
+    }
+
+    private EditText serverInput(String hint, int variation) {
+        EditText input = new EditText(this);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        input.setSaveEnabled(false);
+        input.setHint(hint);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | variation);
+        input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
+        return input;
     }
 
     private void manual() {
@@ -133,6 +230,24 @@ public final class QuillActivity extends GpuiInputActivity {
     }
 
     void pair(String code) {
-        if (active && !isFinishing()) nativePair(code.trim(), Build.MODEL);
+        if (!active || isFinishing()) return;
+        if (!desktopScan) {
+            nativePair(code.trim(), Build.MODEL);
+            return;
+        }
+        desktopScan = false;
+        String[] fields = code.split("[|]", -1);
+        if (fields.length != 3 || !fields[0].equals("pwq-desktop-v1")
+                || !fields[1].matches("https://[a-zA-Z0-9.:\\[\\]-]+")
+                || !fields[2].matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
+            Toast.makeText(this, "Scan a desktop sign-in QR from PWQ Server.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String check = fields[2].substring(0,8).toUpperCase(java.util.Locale.ROOT);
+        new AlertDialog.Builder(this).setTitle("Authorise desktop sign-in?")
+            .setMessage(fields[1] + "\n\n" + check + "\n\nCheck this code on your own desktop. This gives it access to your server workspaces.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Authorise", (d,b) -> { if (active && !isFinishing()) nativeApprove(code); })
+            .show();
     }
 }

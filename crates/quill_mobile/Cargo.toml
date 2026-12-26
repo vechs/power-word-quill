@@ -14,7 +14,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-quill_sync = { path = "../quill_sync" }
+quill_sync = { path = "../quill_sync", features = ["server-client"] }
 gpui = { version = "=0.3.0", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]

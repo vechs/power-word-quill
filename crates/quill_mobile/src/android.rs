@@ -10,6 +10,7 @@ use jni::{
 };
 use std::sync::{Mutex, Weak};
 
+static SERVER: Mutex<Weak<Client>> = Mutex::new(Weak::new());
 static MOBILE: Mutex<Weak<Client>> = Mutex::new(Weak::new());
 
 fn client() -> Option<Arc<Client>> {
@@ -28,6 +29,9 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeActive<'a>(
 ) {
     env.with_env(|_| -> Result<(), Error> {
         if let Some(c) = client() {
+            c.set_active(active);
+        }
+        if let Some(c) = SERVER.lock().ok().and_then(|c| c.upgrade()) {
             c.set_active(active);
         }
         Ok(())
@@ -70,7 +74,134 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeNearby<'a>(
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
-fn start(app: &android_activity::AndroidApp) -> Option<Arc<Client>> {
+// SAFETY: QuillActivity passes a local Java string. Only its owned contents
+// cross the callback boundary, after explicit user confirmation.
+#[expect(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeApprove<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    request: JString<'a>,
+) {
+    env.with_env(|_| -> Result<(), Error> {
+        if let Some(c) = SERVER.lock().ok().and_then(|c| c.upgrade()) {
+            c.approve_desktop(request.to_string());
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+static ATTEMPT: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> = Mutex::new(None);
+
+// SAFETY: Signature matches the Java declaration. Copy strings before the
+// worker starts and keep the activity reference within this JNI frame.
+#[expect(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    url: JString<'a>,
+    user: JString<'a>,
+    password: JString<'a>,
+    method: JString<'a>,
+) {
+    use quill_sync::signin;
+    use std::sync::atomic::Ordering;
+    env.with_env(|env| -> Result<(), Error> {
+        let Some(c) = SERVER.lock().ok().and_then(|c| c.upgrade()) else {
+            return Ok(());
+        };
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Ok(mut pending) = ATTEMPT.lock()
+            && let Some(old) = pending.replace(Arc::clone(&stop))
+        {
+            old.store(true, Ordering::Release);
+        }
+        let Some(base) = signin::origin(&url.to_string()) else {
+            c.sign_in(String::new(), String::new());
+            return Ok(());
+        };
+        let user = user.to_string();
+        let password = password.to_string();
+        let browser = match method.to_string().as_str() {
+            "browser" => {
+                let Ok((listener, link)) = signin::Browser::new(&base) else {
+                    c.sign_in(base, String::new());
+                    return Ok(());
+                };
+                let link = env.new_string(link)?;
+                let activity = bridge::activity(env).map_err(|_| Error::NullPtr("activity"))?;
+                env.call_method(
+                    &activity,
+                    jni_str!("openSignIn"),
+                    jni_sig!("(Ljava/lang/String;)V"),
+                    &[JValue::Object(&link)],
+                )?;
+                Some(listener)
+            }
+            "token" => {
+                c.sign_in(base, password.trim().to_owned());
+                return Ok(());
+            }
+            _ => None,
+        };
+        c.signing_in();
+        std::thread::spawn(move || {
+            let token = if let Some(browser) = browser {
+                browser.wait(&stop)
+            } else {
+                signin::password(&base, &user, &password)
+            };
+            if !stop.load(Ordering::Acquire) {
+                c.sign_in(base, token.unwrap_or_default());
+            } else if let Ok(token) = token {
+                let _ = signin::logout(&base, &token);
+            }
+        });
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+pub(super) fn cancel_sign_in() {
+    if let Ok(mut pending) = ATTEMPT.lock()
+        && let Some(old) = pending.take()
+    {
+        old.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+pub(super) fn scan_desktop() -> bool {
+    bridge::with_env(|env| {
+        let activity = bridge::activity(env)?;
+        let result = env.call_method(&activity, jni_str!("scanDesktop"), jni_sig!("()V"), &[]);
+        env.exception_clear();
+        result.map(|_| ()).map_err(|e| e.to_string())
+    })
+    .is_ok()
+}
+
+pub(super) fn server_login() -> bool {
+    bridge::with_env(|env| {
+        let activity = bridge::activity(env)?;
+        let cloud = env
+            .new_string(quill_sync::signin::CLOUD)
+            .map_err(|e| e.to_string())?;
+        let result = env.call_method(
+            &activity,
+            jni_str!("enterServer"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&cloud)],
+        );
+        env.exception_clear();
+        result.map(|_| ()).map_err(|e| e.to_string())
+    })
+    .is_ok()
+}
+
+type Clients = (Option<Arc<Client>>, Option<Arc<Client>>);
+fn start(app: &android_activity::AndroidApp) -> Option<Clients> {
     let directory = app.internal_data_path()?.join("reader");
     let key = bridge::with_env(|env| {
         let activity = bridge::activity(env)?;
@@ -85,8 +216,10 @@ fn start(app: &android_activity::AndroidApp) -> Option<Arc<Client>> {
             .ok_or_else(|| "Key unavailable".to_owned())
     })
     .ok()?;
-    let client = Arc::new(Client::start(&directory, key).ok()?);
-    *MOBILE.lock().ok()? = Arc::downgrade(&client);
+    let client = Client::start(&directory, key).ok().map(Arc::new);
+    let server = Client::start_server(&directory, key).ok().map(Arc::new);
+    *MOBILE.lock().ok()? = client.as_ref().map(Arc::downgrade).unwrap_or_default();
+    *SERVER.lock().ok()? = server.as_ref().map(Arc::downgrade).unwrap_or_default();
     bridge::with_env(|env| {
         let activity = bridge::activity(env)?;
         let result = env.call_method(&activity, jni_str!("attachReader"), jni_sig!("()V"), &[]);
@@ -94,7 +227,7 @@ fn start(app: &android_activity::AndroidApp) -> Option<Arc<Client>> {
         result.map(|_| ()).map_err(|e| e.to_string())
     })
     .ok()?;
-    Some(client)
+    Some((client, server))
 }
 
 pub(super) fn invitation(scan: bool) -> bool {
@@ -151,7 +284,7 @@ fn android_main(app: android_activity::AndroidApp) {
     let Some(platform) = bridge::shared_platform() else {
         return;
     };
-    let client = start(&app);
+    let (client, server) = start(&app).unwrap_or_default();
     let prefs = settings();
     gpui::Application::with_platform(platform.into_rc()).run(move |cx| {
         gpui_mobile::set_system_chrome_with_navigation_bar_style(
@@ -163,7 +296,17 @@ fn android_main(app: android_activity::AndroidApp) {
             StatusBarContentStyle::Light,
         );
         let open = cx.open_window(Default::default(), move |_, cx| {
-            cx.new(move |cx| Reader::start(client, prefs, cx))
+            cx.new(move |cx| {
+                let mut reader = Reader::start(client, prefs, cx);
+                reader.alternate = server;
+                if !reader.state.paired
+                    && reader.alternate.as_ref().is_some_and(|c| c.state().paired)
+                {
+                    reader.goto(Page::Server);
+                    reader.goto(Page::Campaigns);
+                }
+                reader
+            })
         });
         cx.spawn(async move |cx| {
             if open.await.is_err() {

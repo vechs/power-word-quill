@@ -161,6 +161,9 @@ impl Reader {
             .child(Self::button("open-sync", "Local Sync", false, cx, |s| {
                 s.goto(Page::Sync)
             }))
+            .child(Self::button("open-server", "PWQ Server", false, cx, |s| {
+                s.goto(Page::Server)
+            }))
             .child(label(format!(
                 "Power Word Quill   ·   Android {}",
                 env!("CARGO_PKG_VERSION")
@@ -185,8 +188,8 @@ impl Reader {
         let mut sheet = card().max_w(px(360.)).w_full().gap_2();
         match dialog {
             Dialog::Forget => {
-                sheet = sheet.child(title("Forget desktop?"))
-                    .child(label("This removes the pairing, saved sessions and local colours from this phone."))
+                sheet = sheet.child(title(if self.remote {"Sign out of PWQ Server?"} else {"Forget desktop?"}))
+                    .child(label(if self.remote {"This clears the saved server token, downloads and server note colours from your phone. Your Local Sync pairing stays intact."} else {"This removes the pairing, saved sessions and local colours from this phone."}))
                     .child(Self::button("confirm", "Forget and clear", true, cx, |s| {
                         s.dialog = None;
                         if let Some(client) = &s.client { client.forget(); }
@@ -234,7 +237,11 @@ impl Reader {
                 }
                 sheet = sheet.child(Self::button(
                     "theme",
-                    "Use desktop colour",
+                    if self.remote {
+                        "Use server colour"
+                    } else {
+                        "Use desktop colour"
+                    },
                     false,
                     cx,
                     |s| s.choose(0),

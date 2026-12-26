@@ -27,6 +27,7 @@ const MINT: u32 = 0x8fdfb7;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Sync,
+    Server,
     Campaigns,
     Sessions,
     Transcript,
@@ -40,6 +41,7 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Sync => "Local Sync",
+            Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
             Self::Sessions => "Sessions",
             Self::Transcript => "Transcript",
@@ -64,6 +66,8 @@ enum Dialog {
 pub struct Reader {
     page: Page,
     client: Option<Arc<Client>>,
+    alternate: Option<Arc<Client>>,
+    remote: bool,
     state: Arc<ClientState>,
     transcript: ListState,
     selected: Option<String>,
@@ -123,6 +127,8 @@ impl Reader {
         Self {
             page: Page::Sync,
             client: None,
+            alternate: None,
+            remote: false,
             state: Arc::default(),
             transcript: ListState::new(0, ListAlignment::Top, px(180.)),
             selected: None,
@@ -144,7 +150,7 @@ impl Reader {
         let old = std::mem::replace(&mut self.state, next);
         if !self.state.paired && old.paired {
             self.campaign = None;
-            self.goto(Page::Sync);
+            self.goto(self.connection());
         } else if paired || (self.campaign.is_some() && self.campaign_name().is_none()) {
             self.campaign = None;
             self.goto(Page::Campaigns);
@@ -222,7 +228,30 @@ impl Reader {
             .find(|s| &s.id == id && Some(&s.campaign_id) == self.campaign.as_ref())
     }
 
+    fn connection(&self) -> Page {
+        if self.remote {
+            Page::Server
+        } else {
+            Page::Sync
+        }
+    }
+
     fn goto(&mut self, page: Page) {
+        if matches!(page, Page::Sync | Page::Server) && page != self.connection() {
+            // Keep the Local Sync pairing and the server account independent.
+            // Never reuse a scroll anchor or a selected row across libraries.
+            if let Some(c) = &self.client {
+                c.close_session();
+            }
+            std::mem::swap(&mut self.client, &mut self.alternate);
+            self.remote = page == Page::Server;
+            self.state = self.client.as_ref().map(|c| c.state()).unwrap_or_default();
+            self.campaign = None;
+            self.selected = None;
+            self.reference = None;
+            self.invitation_error = false;
+            self.transcript.reset(0);
+        }
         self.drawer = false;
         self.opening = None;
         self.swipe = None;
@@ -247,7 +276,8 @@ impl Reader {
             Page::Campaigns => return false,
             Page::Sessions => Page::Campaigns,
             Page::Sync if !self.state.paired => return false,
-            _ if !self.state.paired => Page::Sync,
+            Page::Server if !self.state.paired => Page::Sync,
+            _ if !self.state.paired => self.connection(),
             _ if self.campaign.is_none() => Page::Campaigns,
             _ => Page::Sessions,
         });
@@ -372,6 +402,7 @@ impl Render for Reader {
                                             .child(title(self.page.title()))
                                             .child(match self.page {
                                                 Page::Sync => self.sync_page(cx),
+                                                Page::Server => self.server_page(cx),
                                                 Page::Campaigns => self.campaigns(cx),
                                                 Page::Sessions => self.sessions(cx),
                                                 Page::Highlights | Page::Actors => {

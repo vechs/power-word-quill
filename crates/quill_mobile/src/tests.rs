@@ -151,3 +151,19 @@ fn sticky_note_numbers_match_the_desktop_in_every_display_profile() {
         );
     }
 }
+
+#[test]
+fn switching_library_clears_selected_session_and_navigation() {
+    let mut reader = live();
+    reader.goto(Page::Highlights);
+    reader.reveal(1);
+    reader.goto(Page::Server);
+    assert_eq!(reader.connection(), Page::Server);
+    assert!(reader.campaign.is_none());
+    assert!(reader.selected.is_none());
+    assert!(reader.session().is_none());
+    assert_eq!(reader.transcript.item_count(), 0);
+    assert!(reader.state.lines.is_empty());
+    reader.goto(Page::Sync);
+    assert_eq!(reader.connection(), Page::Sync);
+}

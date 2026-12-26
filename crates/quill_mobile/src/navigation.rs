@@ -65,7 +65,12 @@ impl Reader {
                             div()
                                 .text_size(px(12.))
                                 .text_color(rgb(if online { MINT } else { MUTED }))
-                                .child(if online { "Connected" } else { "Offline" }),
+                                .child(match (self.remote, online) {
+                                    (true, true) => "PWQ Server · Connected",
+                                    (true, false) => "PWQ Server · Offline",
+                                    (false, true) => "Connected",
+                                    (false, false) => "Offline",
+                                }),
                         )
                     }),
             )
@@ -207,6 +212,7 @@ impl Reader {
                             })
                             .child(div().border_t_1().border_color(rgb(RULE)).my_2())
                             .child(button(Page::Sync))
+                            .child(button(Page::Server))
                             .child(button(Page::Settings)),
                     ),
             )
@@ -227,6 +233,111 @@ impl Reader {
         {
             self.invitation_error = !android::invitation(_scan);
         }
+    }
+
+    pub(super) fn server_page(&self, cx: &Context<Self>) -> Div {
+        let state = &self.state;
+        let body = div().flex().flex_col().gap_3();
+        if self.client.is_none() {
+            return body.child(
+                card()
+                    .child("Secure storage unavailable")
+                    .child(label("Unlock this device and restart the app.")),
+            );
+        }
+        if let Some(workspace) = &state.workspace {
+            return body
+                .child(
+                    card()
+                        .child(workspace.name.clone())
+                        .child(label(format!("{} · Read only on Android", workspace.role)))
+                        .child(label(format!(
+                            "{} sessions saved on this phone",
+                            state.cached.len()
+                        ))),
+                )
+                .when(state.status == Status::StorageError, |s| {
+                    s.child(label(
+                        "Could not save changes. Check available space and restart.",
+                    ))
+                })
+                .child(Self::button(
+                    "server-campaigns",
+                    "View campaigns",
+                    true,
+                    cx,
+                    |s| s.goto(Page::Campaigns),
+                ))
+                .child(Self::button(
+                    "server-approve",
+                    "Scan desktop sign-in QR",
+                    false,
+                    cx,
+                    |_s| {
+                        #[cfg(target_os = "android")]
+                        {
+                            _s.invitation_error = !android::scan_desktop();
+                        }
+                    },
+                ))
+                .when_some(state.approved_desktop, |view, ok| {
+                    view.child(label(if ok {
+                        "Desktop sign-in approved."
+                    } else {
+                        "Check that both devices use the same server and scan a fresh code."
+                    }))
+                })
+                .child(Self::button(
+                    "server-sign-out",
+                    "Sign out and clear downloads",
+                    false,
+                    cx,
+                    |s| s.dialog = Some(Dialog::Forget),
+                ));
+        }
+        if !state.workspaces.is_empty() {
+            return body
+                .child(label(
+                    "Choose a workspace. Opened sessions are saved for offline reading.",
+                ))
+                .children(state.workspaces.iter().enumerate().map(|(i, w)| {
+                    let key = w.id.clone();
+                    div()
+                        .id(("workspace", i))
+                        .role(Role::Button)
+                        .aria_label(w.name.clone())
+                        .child(card().child(w.name.clone()).child(label(w.role.clone())))
+                        .on_click(cx.listener(move |s, _, _, _| {
+                            if let Some(client) = &s.client {
+                                client.select_workspace(&key);
+                            }
+                        }))
+                }))
+                .child(Self::button("cancel-login", "Cancel", false, cx, |s| {
+                    if let Some(c) = &s.client {
+                        c.forget()
+                    }
+                }));
+        }
+        if state.status == Status::Connecting {
+            return body
+                .child(label("Checking server access…"))
+                .child(Self::button("cancel-sign-in", "Cancel", false, cx, |s| {
+                    #[cfg(target_os = "android")]
+                    android::cancel_sign_in();
+                    if let Some(client) = &s.client {
+                        client.forget();
+                    }
+                }));
+        }
+        body.child(card().child("Read your campaigns from anywhere")
+            .child(label("Sign in to PWQ Cloud or your own server. Your Local Sync pairing stays separate.")))
+            .when(self.invitation_error || state.status==Status::PairingFailed, |s|s.child(label("Could not sign in. Check your server, credentials and workspace membership.")))
+            .when(state.status==Status::StorageError, |s|s.child(label("Could not save securely. Check available space and restart.")))
+            .child(Self::button("server-login","Connect to server",true,cx,|_s|{
+                #[cfg(target_os="android")]
+                { _s.invitation_error = !android::server_login(); }
+            }))
     }
 
     pub(super) fn sync_page(&self, cx: &Context<Self>) -> Div {
@@ -285,6 +396,7 @@ impl Reader {
             body.child(Self::button("scan", "Scan QR code", true, cx, |s| s.invite(true)))
                 .child(Self::button("code", "Enter pairing code", false, cx, |s| s.invite(false)))
                 .child(label("Only pair with a desktop you trust. Opened sessions are saved for offline reading."))
+                .child(Self::button("switch-server","Connect to PWQ Server",false,cx,|s|s.goto(Page::Server)))
                 .child(label("NEARBY DESKTOPS").pt_2().text_color(rgb(GOLD)))
                 .when(state.nearby.is_empty(), |d| d.child(label("Searching on this network…")))
                 .children(state.nearby.iter().map(|host| card().child(host.clone())))
