@@ -81,9 +81,19 @@ pub(super) enum SourceTarget {
     Foundry,
 }
 
+// Kept only on the receiving private record. A digest, never a path or a
+// document-supplied identifier, identifies a user-selected Markdown file.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub(super) enum TransferOrigin {
+    Local(Uuid),
+    Markdown(String),
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Material {
     pub id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer_origin: Option<TransferOrigin>,
     pub title: String,
     pub text: String,
     pub kind: Kind,
@@ -146,6 +156,7 @@ impl Material {
     pub fn new(kind: Kind, title: String, text: String) -> Self {
         Self {
             id: Uuid::new_v4(),
+            transfer_origin: None,
             kind,
             title,
             text,
@@ -266,6 +277,7 @@ impl Material {
     pub fn into_private(mut self) -> Self {
         if self.author.take().is_some() {
             self.id = Uuid::new_v4();
+            self.transfer_origin = None;
             self.secrets.clear();
             self.related.clear();
             self.relations.clear();
@@ -332,6 +344,10 @@ pub(super) struct Book {
 }
 
 impl Book {
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn read(path: &std::path::Path) -> StorageResult<Self> {
         match std::fs::read(path) {
             Ok(data) => Ok(serde_json::from_slice(&data)?),

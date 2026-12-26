@@ -1731,5 +1731,15 @@
   "Retry recovery": "重试恢复",
   "Back up ZIP": "备份 ZIP",
   "Backup verified.": "备份已验证。",
-  "Refresh Storage Manager and try again.": "请刷新存储管理后重试。"
+  "Refresh Storage Manager and try again.": "请刷新存储管理后重试。",
+  "Links": "链接",
+  "Citations": "引用",
+  "Media": "媒体",
+  "Dates": "日期",
+  "Title and body. Access, private details, comments and approvals stay behind.": "包含标题和正文。排除访问权限、私密详情、评论和批准记录。",
+  "Included / available": "包含数 / 总数",
+  "Current copy": "当前副本",
+  "Update only the title and body. Keep local details and reset verification and tool access on save.": "仅更新标题和正文。保存时保留本地详情，重置验证状态和工具访问权限。",
+  "Already copied with the same title and body.": "已有标题和正文相同的副本。",
+  "Possible duplicates. Only a new copy is available.": "可能存在重复项。只能新建副本。"
 }

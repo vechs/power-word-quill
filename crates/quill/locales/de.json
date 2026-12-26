@@ -1731,5 +1731,15 @@
   "Retry recovery": "Erneut retten",
   "Back up ZIP": "ZIP sichern",
   "Backup verified.": "Sicherung geprüft.",
-  "Refresh Storage Manager and try again.": "Aktualisiere die Speicherverwaltung und versuche es erneut."
+  "Refresh Storage Manager and try again.": "Aktualisiere die Speicherverwaltung und versuche es erneut.",
+  "Links": "Links",
+  "Citations": "Quellenangaben",
+  "Media": "Medien",
+  "Dates": "Datumsangaben",
+  "Title and body. Access, private details, comments and approvals stay behind.": "Titel und Text. Zugriffsrechte, private Details, Kommentare und Freigaben werden nicht kopiert.",
+  "Included / available": "Enthalten / verfügbar",
+  "Current copy": "Aktuelle Kopie",
+  "Update only the title and body. Keep local details and reset verification and tool access on save.": "Nur Titel und Text aktualisieren. Lokale Details bleiben erhalten. Beim Speichern werden Bestätigung und Werkzeugzugriff zurückgesetzt.",
+  "Already copied with the same title and body.": "Eine Kopie mit demselben Titel und Text ist bereits vorhanden.",
+  "Possible duplicates. Only a new copy is available.": "Mögliche Duplikate. Nur eine neue Kopie ist möglich."
 }

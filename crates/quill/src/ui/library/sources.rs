@@ -693,8 +693,8 @@ pub(super) fn markdown(item: &Material) -> String {
     format!("# {}\n\n{}\n", item.title, item.text)
 }
 
-fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
-    if !path.extension()?.eq_ignore_ascii_case("md") || !path.is_file() {
+pub(super) fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
+    if !path.extension()?.eq_ignore_ascii_case("md") || !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
     const LIMIT: u64 = 1024 * 1024;
@@ -719,6 +719,11 @@ fn read_markdown(path: &Path, kind: Kind) -> Option<Material> {
         .filter(|(h, b)| !h.is_empty() && !b.trim().is_empty())
         .unwrap_or((name, &body));
     let mut item = Material::new(kind, title.into(), text.trim_end().into());
+    item.transfer_origin = path.canonicalize().ok().and_then(|p| {
+        Some(TransferOrigin::Markdown(quill_sync::digest(
+            p.to_str()?.as_bytes(),
+        )))
+    });
     // Recognise Curate folders without retaining a path or scanning the vault.
     if kind == Kind::Knowledge
         && let Some(folder) = path

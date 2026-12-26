@@ -1731,5 +1731,15 @@
   "Retry recovery": "復旧を再試行",
   "Back up ZIP": "ZIP に保存",
   "Backup verified.": "バックアップを検証しました。",
-  "Refresh Storage Manager and try again.": "ストレージ管理を更新して再試行してください。"
+  "Refresh Storage Manager and try again.": "ストレージ管理を更新して再試行してください。",
+  "Links": "リンク",
+  "Citations": "引用",
+  "Media": "メディア",
+  "Dates": "日付",
+  "Title and body. Access, private details, comments and approvals stay behind.": "タイトルと本文。アクセス権、非公開情報、コメント、承認はコピーされません。",
+  "Included / available": "含まれる数 / 全体",
+  "Current copy": "現在のコピー",
+  "Update only the title and body. Keep local details and reset verification and tool access on save.": "タイトルと本文のみ更新します。保存時にローカルの詳細を保持し、確認状態とツールのアクセス権をリセットします。",
+  "Already copied with the same title and body.": "同じタイトルと本文のコピーがあります。",
+  "Possible duplicates. Only a new copy is available.": "重複の可能性があります。新しいコピーのみ作成できます。"
 }

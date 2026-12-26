@@ -123,12 +123,16 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 
 | Starting point | Action |
 | --- | --- |
-| PWQ journal or Notebook | Transfer copies the title and body. Links, covers, comments, reactions, approvals and sharing settings stay with the original. To preserve a link to the original, use the separate **Copy to Knowledge** or **Copy to Notebook** action on a private entry. |
+| PWQ journal or Notebook | A new private copy of a private entry keeps title, body, tags, in-world dates, citations and ordinary links to existing private entries in this campaign. A typed relationship becomes an ordinary link if its target resolves. Server sources provide title and body only. To preserve a link to the original, use the separate **Copy to Knowledge** or **Copy to Notebook** action on a private entry. |
 | Existing Obsidian vault or Markdown folder | Choose **Obsidian** as the source, then **Import Markdown** to pick one non-empty UTF-8 `.md` file up to 1 MiB. As a destination, Markdown export writes the title and body to a new file. Existing files are protected. |
 | Curate | Choose **Knowledge** to [review a batch](#prepare-a-review) without a vault. In an **Obsidian Export** review you can also expand a suggestion and choose **Copy to Knowledge**. This creates a separate unverified draft with supporting passages. It leaves the approval decision unchanged and writes nothing to the vault. |
 | Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
 
-These are deliberate copies. Changes to one copy do not automatically update the others. PWQ does not scan an entire vault or connect directly to LegendKeeper or World Anvil.
+**Included / available** shows how many links, citations, media items, tags, dates and relationships the new copy keeps when the source has them. For example, **Links 2/3** means two of three targets resolve. Counts describe structured fields. Text you put in the body travels as written, including any embedded Markdown. Check the full draft or file preview before saving. Private details, covers, discussions, tool access, approvals and audience settings stay with the original.
+
+**Review update** appears when the same private source entry or Markdown file has one previous Transfer copy in that destination and the title or body differs. Compare the current copy, then review the incoming title and body in the editor. Save updates the same entry, keeps local metadata and discussions, resets verification and removes tool access. Discard leaves it alone. **Review copy** always starts a separate draft. A matching title, an older copy without a source identity or multiple copies of the same source cannot select an update target. Moving a file changes its identity. PWQ keeps a local digest of the selected file path, without storing the path itself.
+
+Changes to one copy do not automatically update the others. PWQ does not scan an entire vault or connect directly to LegendKeeper or World Anvil.
 
 ### Ask about a subject
 

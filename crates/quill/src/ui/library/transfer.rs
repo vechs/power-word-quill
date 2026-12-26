@@ -1,7 +1,9 @@
 //! One explicitly selected snapshot. Local destinations use the normal draft
 //! editor. Files and Foundry keep their existing save and approval boundaries.
+mod plan;
 use super::view::{row, stack};
 use super::*;
+use plan::Plan;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Endpoint {
@@ -136,16 +138,6 @@ impl Materials {
             }
         }
     }
-}
-
-fn private_snapshot(item: &Material, kind: Kind) -> Material {
-    // Unlike linked copies made in the editor, a transfer never inherits
-    // citations, evidence, sharing permissions, attachments or discussions.
-    let mut copy = Material::new(kind, item.title.clone(), item.text.clone());
-    if kind == Kind::Knowledge {
-        copy.category.clone_from(&item.category);
-    }
-    copy
 }
 
 fn transfer_button(
@@ -474,6 +466,11 @@ impl Desktop {
                     ),
             );
         }
+        let Some(item) = item else {
+            return pane;
+        };
+        let plan = Plan::new(item, route, &self.materials.book);
+        let summary = plan.summary();
         let disclosure = match to {
             Foundry => tr(
                 "Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.",
@@ -493,9 +490,12 @@ impl Desktop {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(tr("Included in this copy")),
                 )
-                .child(div().text_color(color(MUTED)).child(tr(
-                    "Title and body text only. Private links, comments and reactions stay behind.",
-                )))
+                .child(tr(
+                    "Title and body. Access, private details, comments and approvals stay behind.",
+                ))
+                .when(!summary.is_empty(), |d| {
+                    d.child(label(tr("Included / available"))).child(summary)
+                })
                 .child(
                     row()
                         .flex_nowrap()
@@ -506,53 +506,75 @@ impl Desktop {
         if to == Foundry && !self.can_publish_foundry() {
             return pane.child(self.transfer_world_button(cx));
         }
-        if let Some(item) = item {
-            let key = item.key();
-            let version = item.version;
-            pane = pane.child(
-                transfer_button(
-                    "transfer-review",
-                    "chevron-right.svg",
-                    tr("Review copy"),
-                    true,
-                )
-                .mt_1()
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    let Some(source) =
-                        app.materials
-                            .transfer_item(&app.campaign_query(cx))
-                            .filter(|v| {
-                                route == app.materials.transfer.route
-                                    && v.key() == key
-                                    && v.version == version
-                            })
-                    else {
-                        return;
-                    };
-                    match to {
-                        Journal | Notebook => {
-                            let kind = if to == Journal {
-                                Kind::Knowledge
-                            } else {
-                                Kind::Note
-                            };
-                            app.new_material(private_snapshot(source, kind), cx);
-                        }
-                        Obsidian => {
-                            app.materials.transfer.reviewing = Some(key);
-                            cx.notify();
-                        }
-                        Foundry => app.publish_foundry(
-                            source.title.clone(),
-                            source.text.clone(),
-                            source.id.to_string(),
-                            cx,
-                        ),
-                    }
-                })),
-            );
+        let key = item.key();
+        let version = item.version;
+        let generation = self.materials.book.generation();
+        let current = move |app: &Self, value: &Material| {
+            route == app.materials.transfer.route
+                && generation == app.materials.book.generation()
+                && value.key() == key
+                && value.version == version
+        };
+        if let Some(previous) = plan.previous {
+            let id = previous.id;
+            if plan.changed() {
+                pane = pane.child(label(tr("Current copy")))
+                    .child(div().id("transfer-existing").max_h(px(165.)).overflow_y_scroll()
+                        .child(format!("{}\n\n{}", previous.title, previous.text)))
+                    .child(tr("Update only the title and body. Keep local details and reset verification and tool access on save."))
+                    .child(transfer_button("transfer-update", "chevron-right.svg", tr("Review update"), true)
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let materials = &app.materials;
+                            let Some(source) = materials.transfer_item(&app.campaign_query(cx))
+                                .filter(|v| current(app, v)) else {
+                                    return;
+                                };
+                            let plan = Plan::new(source, route, &materials.book);
+                            if let Some(draft) = plan.update().filter(|d| d.id == id) {
+                                app.new_material(draft, cx);
+                            }
+                        })));
+            } else {
+                pane = pane.child(tr("Already copied with the same title and body."));
+            }
+        } else if plan.ambiguous || plan.same_title {
+            pane = pane.child(tr("Possible duplicates. Only a new copy is available."));
         }
-        pane
+        pane.child(
+            transfer_button(
+                "transfer-review",
+                "chevron-right.svg",
+                tr("Review copy"),
+                true,
+            )
+            .mt_1()
+            .on_click(cx.listener(move |app, _, _, cx| {
+                let Some(source) = app
+                    .materials
+                    .transfer_item(&app.campaign_query(cx))
+                    .filter(|v| current(app, v))
+                else {
+                    return;
+                };
+                match to {
+                    Journal | Notebook => {
+                        if let Some(copy) = Plan::new(source, route, &app.materials.book).copy() {
+                            app.new_material(copy, cx);
+                        }
+                    }
+                    Obsidian => {
+                        app.materials.transfer.reviewing = Some(key);
+                        cx.notify();
+                    }
+                    Foundry => app.publish_foundry(
+                        source.title.clone(),
+                        source.text.clone(),
+                        source.id.to_string(),
+                        cx,
+                    ),
+                }
+            })),
+        )
     }
 
     pub(super) fn knowledge_transfer(&self, cx: &Context<Self>) -> AnyElement {
@@ -637,7 +659,16 @@ mod tests {
             label: "Secret".into(),
             target: SourceTarget::Markdown,
         });
-        let copy = private_snapshot(&letter, Kind::Knowledge);
+        let copy = Plan::new(
+            &letter,
+            Route {
+                from: Notebook,
+                to: Journal,
+            },
+            &Book::default(),
+        )
+        .copy()
+        .expect("private destination");
         assert!(copy.valid() && copy.status == Status::Unverified);
         assert_ne!(copy.id, letter.id);
         assert_eq!(copy.title, letter.title);
