@@ -99,7 +99,7 @@ Use the link icon below a card to add evidence. **Claim history** opens earlier 
 
 On desktop, the grouping menu also opens **Quests** and **Investigations**. A private Quest automatically appears under Quests. For any other private Knowledge entry, choose **Track investigation** in the editor and save it. The two boards track **To do**, **In progress**, **Blocked** and **Completed** independently of whether a claim is true.
 
-Choose the arrow below a card to stage its next step, review and save. You can also select the progress directly while editing. The **Blocked** lane collects unfinished work with unmet **Depends on** links. A prerequisite quest or investigation must be completed. Other Knowledge prerequisites must be confirmed. A missing record stays unresolved until you repair or remove that link. Select **Prerequisites** below a card to inspect the dependency graph.
+Choose the arrow below a card to stage its next step, review and save. You can also select the progress directly while editing. The **Blocked** lane collects unfinished work with unmet **Depends on** links. A prerequisite quest or investigation must be completed. Other Knowledge prerequisites must be confirmed. A missing record stays unresolved until you repair or remove that link. Under **Prerequisites**, 2/3 means two of three requirements are satisfied. A blocked card names up to three outstanding requirements. Select one to open it in Journal. Select **Prerequisites** for the full chain or **Required by** for the reverse diagram of entries that depend on this one. Both diagrams include dependencies outside your current search.
 
 [![Board comparing confirmed accounts with open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
 

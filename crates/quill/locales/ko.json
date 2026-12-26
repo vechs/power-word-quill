@@ -1728,6 +1728,7 @@
   "Contradictions": "모순",
   "Needs evidence": "근거 필요",
   "Needs review": "검토 필요",
+  "Required by": "선행 조건인 항목",
   "Private details": "비공개 세부 정보",
   "Aliases (comma-separated)": "별칭(쉼표로 구분)",
   "One field per line, for example Owner: Mira or Reward: 30 gold.": "한 줄에 한 필드씩 입력하세요. 예시 소유자: 미라 또는 보상: 금화 30개.",

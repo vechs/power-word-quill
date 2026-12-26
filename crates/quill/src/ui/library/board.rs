@@ -389,6 +389,7 @@ impl Desktop {
                                                     item,
                                                     i * per_page + j,
                                                     i == 2,
+                                                    &tasks,
                                                     cx,
                                                 ))
                                             })

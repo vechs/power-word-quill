@@ -170,6 +170,21 @@ mod tests {
                 .all(|w| w[0].x + w[0].width < w[1].x)
         );
         assert!(!network.truncated);
+        state.dependents();
+        let (incoming, outgoing) = state.graph.neighbors(&links, &nodes[4]);
+        assert_eq!(incoming.len(), 1);
+        assert!(outgoing.is_empty());
+        let dependents = Network::build(state.graph, &links, &nodes[4], &incoming);
+        assert_eq!(dependents.nodes.len(), 5);
+        let x = |id| {
+            dependents.positions[dependents
+                .nodes
+                .iter()
+                .position(|m| m.id == id)
+                .expect("node")]
+            .x
+        };
+        assert!(nodes.windows(2).all(|pair| x(pair[0].id) > x(pair[1].id)));
         let mut levels = [0, 1, 2];
         ranks(&[vec![1], vec![2], vec![0]], &mut levels);
         assert_eq!(levels, [0, 1, 2]);

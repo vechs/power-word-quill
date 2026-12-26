@@ -21,6 +21,11 @@ pub(in crate::ui::library) struct GraphView {
 }
 
 impl State {
+    pub(in crate::ui::library) fn dependents(&mut self) {
+        self.prerequisites();
+        self.graph.direction = Direction::Incoming;
+    }
+
     pub(in crate::ui::library) fn prerequisites(&mut self) {
         self.graph = GraphView {
             direction: Direction::Outgoing,

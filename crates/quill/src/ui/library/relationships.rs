@@ -50,7 +50,7 @@ impl Material {
         self.relations.remove(&id);
         self.pins.remove(&id);
     }
-    pub(super) fn dependencies(&self) -> impl Iterator<Item = Uuid> + '_ {
+    pub(super) fn dependencies(&self) -> impl Iterator<Item = Uuid> + Clone + '_ {
         self.links
             .iter()
             .copied()

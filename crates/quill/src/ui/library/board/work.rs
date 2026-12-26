@@ -82,16 +82,19 @@ impl Material {
 
 pub(super) struct Tasks<'a> {
     entries: BTreeMap<Uuid, &'a Material>,
+    unlocks: BTreeMap<Uuid, usize>,
 }
 impl<'a> Tasks<'a> {
     pub(super) fn new(items: &'a [Material]) -> Self {
-        Self {
-            entries: items
-                .iter()
-                .filter(|m| m.author.is_none())
-                .map(|m| (m.id, m))
-                .collect(),
+        let mut entries = BTreeMap::new();
+        let mut unlocks = BTreeMap::new();
+        for m in items.iter().filter(|m| m.author.is_none()) {
+            entries.insert(m.id, m);
+            for id in m.dependencies() {
+                *unlocks.entry(id).or_default() += 1;
+            }
         }
+        Self { entries, unlocks }
     }
 
     pub(super) fn lane(&self, group: Group, item: &Material) -> Option<usize> {
@@ -165,6 +168,7 @@ impl Desktop {
         item: &Material,
         index: usize,
         blocked: bool,
+        tasks: &Tasks<'_>,
         cx: &Context<Self>,
     ) -> Div {
         let key = item.key();
@@ -202,11 +206,17 @@ impl Desktop {
                 ),
             );
         }
-        if item.dependencies().next().is_some() {
+        let total = item.dependencies().count();
+        let pending = item
+            .dependencies()
+            .map(|id| tasks.entries.get(&id).copied())
+            .filter(|m| m.is_none_or(|v| !v.complete()));
+        let missing = pending.clone().count();
+        if total > 0 {
             controls = controls.child(
                 button(
                     ("view-dependencies", index),
-                    format!("{} · {}", tr("Prerequisites"), item.dependencies().count()),
+                    format!("{} · {}/{total}", tr("Prerequisites"), total - missing),
                 )
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.knowledge_graph_focus(key.1);
@@ -215,7 +225,41 @@ impl Desktop {
                 })),
             );
         }
-        controls
+        if let Some(count) = tasks.unlocks.get(&item.id) {
+            controls = controls.child(
+                button(
+                    ("work-unlocks", index),
+                    format!("{} · {count}", tr("Required by")),
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.knowledge_graph_focus(key.1);
+                    app.materials.explore.dependents();
+                    cx.notify();
+                })),
+            );
+        }
+        let mut details = stack().gap_1().child(controls);
+        if blocked {
+            for (i, source) in pending.take(3).enumerate() {
+                if let Some(source) = source {
+                    let other = source.key();
+                    details = details.child(
+                        button(("blocked-by", index * 3 + i), format!("↳ {}", source.title))
+                            .truncate()
+                            .aria_label(format!("{} · {}", tr("Depends on"), source.title))
+                            .on_click(
+                                cx.listener(move |app, _, _, cx| app.knowledge_read(other, cx)),
+                            ),
+                    );
+                } else {
+                    details = details.child(label(tr("Source unavailable")));
+                }
+            }
+            if missing > 3 {
+                details = details.child(label(format!("+ {}", missing - 3)));
+            }
+        }
+        details
     }
 }
 
@@ -234,6 +278,13 @@ mod tests {
             Tasks::new(&[c.clone(), v.clone()]).lane(Group::Quests, q)
         };
         assert_eq!(lane(&quest, &case, &clue), Some(2));
+        let mut remote = quest.clone();
+        remote.author = Some(Uuid::new_v4());
+        let entries = [quest.clone(), case.clone(), clue.clone(), remote];
+        let tasks = Tasks::new(&entries);
+        assert_eq!(tasks.unlocks.get(&clue.id), Some(&1));
+        assert_eq!(tasks.unlocks.get(&case.id), Some(&1));
+        assert!(!tasks.unlocks.contains_key(&quest.id));
         case.status = Status::Confirmed;
         clue.status = Status::Confirmed;
         assert_eq!(lane(&quest, &case, &clue), Some(2));
