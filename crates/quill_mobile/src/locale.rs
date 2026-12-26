@@ -38,6 +38,11 @@ fn mobile_editing_has_translations_for_each_shipped_language() {
         let messages: HashMap<String, String> =
             serde_json::from_str(catalogue(code).expect("language")).expect("messages");
         for label in [
+            "Two links away",
+            "No further visible links.",
+            "Links to",
+            "Linked from",
+            "Both ways",
             "Review session",
             "Filters",
             "Show results",

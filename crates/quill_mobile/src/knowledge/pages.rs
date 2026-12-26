@@ -1,5 +1,6 @@
 //! Touch-sized views over the same campaign entries as the journal.
 use super::*;
+mod routes;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -10,13 +11,16 @@ pub(super) struct Pages {
     updates: bool,
     moment: Option<String>,
     pub(super) focus: Option<String>,
-    offsets: [usize; 5],
+    trail: Vec<String>,
+    show_routes: bool,
+    offsets: [usize; 6],
 }
 
 #[derive(Clone, Copy)]
 enum List {
     Board,
     Neighbours,
+    Routes,
     Evidence,
     Index,
     Timeline,
@@ -24,7 +28,14 @@ enum List {
 
 impl Pages {
     pub(super) fn center(&mut self, id: Option<String>) {
+        self.trail.clear();
+        self.focus_on(id);
+    }
+
+    fn focus_on(&mut self, id: Option<String>) {
         self.focus = id;
+        self.show_routes = false;
+        self.offsets[List::Routes as usize] = 0;
         self.offsets[List::Neighbours as usize] = 0;
         self.offsets[List::Evidence as usize] = 0;
     }
@@ -43,7 +54,7 @@ impl Pages {
         let start = page * size;
         let pager = (count > 1).then(|| {
             let go = |name: &'static str, to: usize| {
-                action((name, slot), name, false, cx, move |r| {
+                action((name, slot), tr(name), false, cx, move |r| {
                     r.knowledge.pages.offsets[slot] = to;
                 })
             };
@@ -186,7 +197,7 @@ impl Reader {
         row()
             .child(Self::button(
                 "story-read",
-                "Read entry",
+                tr("Read entry"),
                 true,
                 cx,
                 move |r| r.read_entry(id.clone()),
@@ -194,7 +205,7 @@ impl Reader {
             .when(timeline, |v| {
                 v.child(Self::button(
                     "story-links",
-                    "Explore links",
+                    tr("Explore links"),
                     false,
                     cx,
                     move |r| {
@@ -398,9 +409,9 @@ enum Direction {
 impl Direction {
     fn label(self) -> &'static str {
         match self {
-            Self::To => "Links to",
-            Self::From => "Linked from",
-            Self::Both => "Both ways",
+            Self::To => tr("Links to"),
+            Self::From => tr("Linked from"),
+            Self::Both => tr("Both ways"),
         }
     }
 }
@@ -459,17 +470,26 @@ impl Reader {
             .or_else(|| choices.iter().copied().find(|e| !e.links.is_empty()))
             .or_else(|| choices.first().copied())
         else {
-            return stack().child(label("No matching journal entries."));
+            return stack().child(label(tr("No matching journal entries.")));
         };
         let (edges, evidence) = connections(center, &self.knowledge.entries);
         let (visible, pager) = state.slice(&edges, List::Neighbours, 4, cx);
         let mut body = stack()
             .child(
                 row()
-                    .child(title("Connections").text_size(px(18.)).flex_1())
-                    .child(Self::button("graph-reset", "Recenter", false, cx, |r| {
-                        r.knowledge.pages.center(None)
-                    })),
+                    .child(title(tr("Connections")).text_size(px(18.)).flex_1())
+                    .when(!state.trail.is_empty(), |controls| {
+                        controls.child(action("graph-back", tr("Back"), false, cx, |r| {
+                            r.knowledge.pages.previous(&r.knowledge.entries);
+                        }))
+                    })
+                    .child(Self::button(
+                        "graph-reset",
+                        tr("Recenter"),
+                        false,
+                        cx,
+                        |r| r.knowledge.pages.center(None),
+                    )),
             )
             .when(!visible.is_empty(), |v| {
                 v.child(graph_chart(center, visible, cx))
@@ -483,7 +503,10 @@ impl Reader {
             })
             .children(pager)
             .child(self.entry_card(center))
-            .child(Self::inspect_actions(center, false, cx));
+            .child(Self::inspect_actions(center, false, cx))
+            .when(!edges.is_empty(), |body| {
+                body.child(self.routes(center, &edges, cx))
+            });
         for (name, list, items) in [
             ("Shared evidence", List::Evidence, evidence.as_slice()),
             ("Explore entries", List::Index, choices.as_slice()),
@@ -493,17 +516,18 @@ impl Reader {
             }
             let (visible, pager) = state.slice(items, list, 8, cx);
             body = body
-                .child(title(name).text_size(px(18.)).mt_2())
+                .child(title(tr(name)).text_size(px(18.)).mt_2())
                 .children(pager)
                 .child(row().children(visible.iter().enumerate().map(|(i, e)| {
                     let key = e.id.clone();
+                    let from = center.id.clone();
                     let title = if e.shared {
                         format!("{} · {}", e.title, tr("Server"))
                     } else {
                         e.title.clone()
                     };
                     action((name, i), title, center.id == key, cx, move |r| {
-                        r.knowledge.pages.center(Some(key.clone()))
+                        r.knowledge.follow_link(&from, &key)
                     })
                 })));
         }
@@ -515,12 +539,14 @@ const NODE_HEIGHT: f32 = 62.;
 const GAP: f32 = 38.;
 
 fn graph_node(
+    center: &Entry,
     entry: &Entry,
     index: usize,
     relation: Option<Direction>,
     cx: &Context<Reader>,
 ) -> impl IntoElement {
     let id = entry.id.clone();
+    let from = center.id.clone();
     let caption = relation
         .map(Direction::label)
         .unwrap_or(entry.category.as_str());
@@ -549,7 +575,7 @@ fn graph_node(
             if relation.is_none() {
                 r.read_entry(id.clone());
             } else {
-                r.knowledge.pages.center(Some(id.clone()));
+                r.knowledge.follow_link(&from, &id);
             }
             cx.notify();
         }))
@@ -560,11 +586,14 @@ fn graph_node(
 fn graph_chart(center: &Entry, neighbours: &[(&Entry, Direction)], cx: &Context<Reader>) -> Div {
     let split = neighbours.len().div_ceil(2);
     let side = |offset: usize, items: &[(&Entry, Direction)]| {
-        div().flex().flex_none().gap_2().w_full().children(
-            items.iter().enumerate().map(|(i, (entry, direction))| {
-                graph_node(entry, offset + i + 1, Some(*direction), cx)
-            }),
-        )
+        div()
+            .flex()
+            .flex_none()
+            .gap_2()
+            .w_full()
+            .children(items.iter().enumerate().map(|(i, (entry, direction))| {
+                graph_node(center, entry, offset + i + 1, Some(*direction), cx)
+            }))
     };
     let (above, below) = neighbours.split_at(split);
     stack()
@@ -577,7 +606,7 @@ fn graph_chart(center: &Entry, neighbours: &[(&Entry, Direction)], cx: &Context<
                 .flex_none()
                 .w(gpui::relative(0.76))
                 .self_center()
-                .child(graph_node(center, 0, None, cx)),
+                .child(graph_node(center, center, 0, None, cx)),
         )
         .when(!below.is_empty(), |v| {
             v.child(connectors(below, false)).child(side(split, below))

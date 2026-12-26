@@ -403,6 +403,8 @@ impl Reader {
             k.sharing = false
         } else if k.draft.is_some() {
             k.notice = "Save your changes or choose Discard.".into();
+        } else if k.tab == Tab::Graph && k.pages.previous(&k.entries) {
+            return true;
         } else if k.tab != Tab::Journal {
             self.set_tab(Tab::Journal);
         } else if k.selected.take().is_none() {
@@ -658,7 +660,13 @@ impl Reader {
         let scroller = div()
             .id(gpui::SharedString::from(format!(
                 "knowledge-{scroll}-{scroll_header}-{:?}-{}-{}",
-                k.selected, k.offset, k.body_page
+                if k.tab == Tab::Graph {
+                    &k.pages.focus
+                } else {
+                    &k.selected
+                },
+                k.offset,
+                k.body_page
             )))
             .flex_1()
             .min_h_0()
