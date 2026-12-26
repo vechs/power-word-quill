@@ -74,3 +74,58 @@ The private archive replays session data and corrections by line UUID. The [JSON
 For a full backup, finish recording, let the audio finalize, quit the app and copy the complete transcript root including hidden folders. Protect that copy like a credential because it can contain a Foundry token. Back up the vault separately. To give another person a copy, review [ZIP contents and exclusions](../guide/library.md) first.
 
 For interrupted sessions, [let the app recover segments](../guide/playback.md) before moving files. Older sessions can lack duration, a public feed or audio. The app retains their dialogue.
+
+## Scheduled incremental backups
+
+Use [the desktop backup script](https://github.com/vechs/power-word-quill/blob/main/scripts/backup-library.py) with Python 3.10+ and [Restic](https://restic.readthedocs.io/en/stable/040_backup.html) on a trusted machine. It saves the whole transcript root, including the Bin, retained audio used by merged sessions, old journals, references, private drafts and pending jobs. It omits the Foundry registration file, the active SQLite index and session waveform previews. Register Foundry again after recovery. Keep separate backups for external vaults, linked files, desktop settings and [PWQ Server](../server/deploy.md#back-up-and-upgrade).
+
+Use a dedicated transcript directory. Everything else in it can be copied too, including private paths and historical files. Keep the encrypted repository on a separate disk. Store a strong, unique password in a private file outside both directories. Keep an independent copy of the password somewhere safe. On macOS and Linux the file must belong to the backup account with owner-only access, for example mode 600. On Windows restrict the file to that account. Without this password you cannot recover the contents.
+
+### Initialise once
+
+These shell examples use placeholder paths. Set them to existing directories and a private password file. Start with a new, empty repository location.
+
+```sh
+repo="/Volumes/Backup/PWQ"
+key="$HOME/.config/pwq/restic-password"
+library="$HOME/Documents/Transcripts"
+restic --repo "$repo" --password-file "$key" init
+```
+
+### Take a snapshot
+
+Finish recording, wait for any queued changes and quit PWQ. Run the commands from your checkout. The helper keeps Restic credentials out of arguments and does not send data to PWQ Server.
+
+```sh
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" backup "$library"
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" list
+```
+
+[Restic reuses unchanged data](https://restic.readthedocs.io/en/stable/040_backup.html). Each completed snapshot can be restored independently. The script checks file identities, sizes and timestamps before and after each backup. If the tree changes, the command fails and leaves any new snapshot unverified. This check cannot replace a quiescent source. Links and special files are rejected. Use a fresh repository after relocating the transcript root.
+
+Schedule the backup command for a time when PWQ is closed. Use Task Scheduler on Windows, a user LaunchAgent on macOS, or a user timer or cron on Linux. Use absolute paths to Python and the script and make Restic available on the scheduler’s PATH. For example, this crontab entry runs at 03:15 daily.
+
+```text
+15 3 * * * /usr/bin/python3 /opt/pwq/scripts/backup-library.py --repository /mnt/backup/pwq --password-file /home/player/.config/pwq/restic-password backup /home/player/Documents/Transcripts
+```
+
+Monitor failures. PWQ does not install a scheduler, quit a running application or remove your local files.
+
+### Verify and restore
+
+```sh
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" check
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" restore "$HOME/PWQ-restore-test"
+```
+
+The check reads all repository data. A [verified restore](https://restic.readthedocs.io/en/stable/050_restore.html) needs a new directory outside the original root. By default it uses the newest completed snapshot. Add `--snapshot` followed by a full ID from `list` to choose another. Leave the original library intact. If verification fails, treat the destination as incomplete and retry into a different directory. Before adopting a restore, check the campaign catalogue, several older entries, highlights, playback around a merge and shared audio.
+
+### Retention
+
+Preview the [retention policy](https://restic.readthedocs.io/en/stable/060_forget.html) after a successful restore test.
+
+```sh
+python3 scripts/backup-library.py --repository "$repo" --password-file "$key" retention
+```
+
+The policy keeps the last two snapshots plus seven daily, four weekly and twelve monthly snapshots per host and source path. Add `--apply` only when you want to remove the older snapshot references. Unverified snapshots stay separate. Reclaiming unused data requires a separate Restic prune operation. Keep another verified backup before pruning.
