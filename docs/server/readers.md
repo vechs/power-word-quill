@@ -66,6 +66,7 @@ Open the **server copy** of a Notebook note, handout or Knowledge entry. A viewe
 - **Suggest changes** opens someone else’s title and Markdown body. Edit either field and tap **Send to author**. This sends only changed fields. Reopen the suggestion to check it or choose **Withdraw** and confirm.
 - As the author, open **Review & history**. Choose a contributor or an earlier version. Removed words have a line through them and additions are underlined. Long comparisons open near the first change. Use **Previous** and **Next** to read the rest.
 - **Use this change** selects the entire title or body independently. **Apply selected** accepts those fields. **Restore** publishes the selected older fields as a new version. Review the choices and confirm. Publishing clears outstanding suggestions on the old version. To reject just one suggestion, select neither field and confirm **Reject**.
+- To publish two compatible suggestions together, tick the circles next to both contributors and choose **Compare together**. Review their combined changes, then choose **Publish together** and confirm. Both contributors receive credit. If their edits overlap or disagree on the title, review each suggestion separately.
 
 Review needs an active connection. Suggestions and history are not stored in the phone’s offline journal. If the note or your access changes, reopen the latest server copy. An interrupted write can reach the server, so check the current version before submitting again.
 

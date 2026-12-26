@@ -118,7 +118,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 format!("{review}?base=3&before=3"),
                 None,
                 json!({
-                    "proposals":[{"id":PARENT,"name":"Robin","at":"Today"}],
+                    "proposals":[{"id":PARENT,"name":"Robin","at":"Today"},{"id":W,"name":"Ash","at":"Now"}],
                     "history":[{"revision":2,"name":"Robin","also":"Ash","at":"Yesterday"}]
                 }),
             ),
@@ -126,6 +126,11 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 format!("{review}?base=3&proposal={PARENT}"),
                 None,
                 json!({"title":null,"text":"Light"}),
+            ),
+            (
+                format!("{review}?base=3&proposal={PARENT}&alongside={W}"),
+                None,
+                json!({"pair":[PARENT,W],"title":"Harbour","text":"Light"}),
             ),
             (
                 format!("{review}?base=3&revision=2"),
@@ -331,6 +336,13 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         panic!("missing proposal")
     };
     assert_eq!(proposal.text.as_deref(), Some("Light"));
+    let joint = Target::Joint([index.proposals[0].id, index.proposals[1].id]);
+    let Answer::Inspect(returned, preview) = read(ActionKind::Inspect(joint)) else {
+        panic!("missing joint preview")
+    };
+    assert_eq!(returned, joint);
+    assert_eq!(preview.title.as_deref(), Some("Harbour"));
+    assert_eq!(preview.text.as_deref(), Some("Light"));
     let Answer::Inspect(_, prior) = read(ActionKind::Inspect(Target::Revision(2))) else {
         panic!("missing history")
     };

@@ -10,6 +10,8 @@ use std::{
     sync::mpsc::{Receiver, TryRecvError},
 };
 
+const PAIR_ERROR: &str =
+    "Could not combine these suggestions. Check for overlapping edits or review each separately.";
 const ERROR: &str = "Review failed. Check access and compare the latest version.";
 
 pub(super) struct Panel {
@@ -20,6 +22,7 @@ pub(super) struct Panel {
     discarding: bool,
     page: usize,
     proposals: u64,
+    chosen: Vec<(Uuid, String)>,
 }
 
 enum View {
@@ -55,14 +58,23 @@ impl Change {
 
 impl Comparison {
     fn new(target: Target, content: Content, item: &SharedMaterial) -> Self {
+        let fields = [
+            Change::new(&item.title, content.title),
+            Change::new(&item.text, content.text),
+        ];
+        // The server combines complete proposals. Unlike an individual
+        // suggestion, the combined preview can only be accepted as a whole.
+        let selected = fields
+            .each_ref()
+            .map(|f| matches!(target, Target::Joint(_)) && f.is_some());
         Self {
             target,
-            fields: [
-                Change::new(&item.title, content.title),
-                Change::new(&item.text, content.text),
-            ],
-            selected: [false; 2],
+            fields,
+            selected,
         }
+    }
+    fn joint(&self) -> bool {
+        matches!(self.target, Target::Joint(_))
     }
     fn choosing(&self) -> bool {
         self.selected.contains(&true)
@@ -73,6 +85,7 @@ impl Comparison {
             Target::Proposal(_) if !self.choosing() => Some("Reject"),
             Target::Proposal(_) => Some("Apply selected"),
             Target::Revision(_) if self.choosing() => Some("Restore"),
+            Target::Joint(_) if author && self.choosing() => Some("Publish together"),
             _ => None,
         }
     }
@@ -114,6 +127,34 @@ impl Panel {
             None
         }
     }
+    fn choose(&mut self, id: Uuid) {
+        let View::List(index) = &self.view else {
+            return;
+        };
+        if self.waiting.is_some() || !self.anchor.author() {
+            return;
+        }
+        if let Some(i) = self.chosen.iter().position(|(key, _)| *key == id) {
+            self.chosen.remove(i);
+        } else if self.chosen.len() < 2
+            && let Some(proposal) = index.proposals.iter().find(|p| p.id == id)
+        {
+            self.chosen.push((id, proposal.name.clone()));
+        }
+    }
+    fn pair(&self) -> Option<[Uuid; 2]> {
+        match self.chosen.as_slice() {
+            [(a, _), (b, _)] if a != b => Some([*a, *b]),
+            _ => None,
+        }
+    }
+    fn credits(&self) -> String {
+        self.chosen
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
     fn command(&self, item: &SharedMaterial) -> Option<ActionKind> {
         match &self.view {
             View::Suggest([title, text])
@@ -132,6 +173,12 @@ impl Panel {
             View::Compare(change)
                 if self.confirm && change.verb(self.anchor.author()).is_some() =>
             {
+                if let Target::Joint(pair) = change.target {
+                    return (self.anchor.can_publish(item)
+                        && self.pair() == Some(pair)
+                        && change.selected == change.fields.each_ref().map(Option::is_some))
+                    .then_some(ActionKind::PublishTogether(pair));
+                }
                 Some(ActionKind::Decide(change.target, change.selected))
             }
             _ => None,
@@ -142,6 +189,9 @@ impl Panel {
         self.discarding = false;
         self.page = 0;
         self.waiting = None;
+        if !matches!(answer, Answer::Inspect(Target::Joint(_), _)) {
+            self.chosen.clear();
+        }
         self.view = match answer {
             Answer::List(index) if !self.anchor.author() && index.proposals.is_empty() => {
                 View::Suggest([item.title.clone(), item.text.clone()])
@@ -278,6 +328,10 @@ impl Reader {
             return;
         }
         let Some(client) = &self.client else { return };
+        let joint = matches!(
+            action,
+            ActionKind::Inspect(Target::Joint(_)) | ActionKind::PublishTogether(_)
+        );
         let waiting = client.material_review(anchor, action);
         self.knowledge.notice.clear();
         let panel = self.knowledge.review.get_or_insert_with(|| Panel {
@@ -287,8 +341,12 @@ impl Reader {
             confirm: false,
             discarding: false,
             page: 0,
+            chosen: vec![],
             proposals: anchor.current(&self.state).map_or(0, |m| m.pending_edits),
         });
+        if !joint {
+            panel.chosen.clear();
+        }
         panel.waiting = Some(waiting);
     }
     fn submit_peer(&mut self) {
@@ -314,8 +372,13 @@ impl Reader {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 // Never retry a write automatically, including a lost acknowledgement.
+                let message = if p.pair().is_some() && matches!(p.view, View::List(_)) {
+                    PAIR_ERROR
+                } else {
+                    ERROR
+                };
                 self.close_peer();
-                self.knowledge.notice = tr(ERROR).into();
+                self.knowledge.notice = tr(message).into();
             }
             Ok(Answer::Saved) => {
                 self.close_peer();
@@ -359,6 +422,9 @@ impl Reader {
         {
             let verb = tr(change.verb(p.anchor.author()).unwrap_or("Confirm"));
             panel = panel.child(title(verb));
+            if change.joint() {
+                panel = panel.child(label(p.credits()));
+            }
             if change.choosing() {
                 let labels = ["Title", "Text"]
                     .into_iter()
@@ -424,15 +490,62 @@ impl Reader {
                     tr("Review"),
                     list.proposals.len()
                 )));
+                let can_pair = list.proposals.len() > 1 && p.anchor.can_publish(item);
+                if can_pair {
+                    panel = panel.child(label(tr("Select two suggestions to compare together.")));
+                }
                 for (i, x) in list.proposals.iter().enumerate() {
+                    let mut line = row();
+                    let id = x.id;
+                    if can_pair {
+                        let anchor = p.anchor.clone();
+                        let checked = p.chosen.iter().any(|(selected, _)| *selected == id);
+                        if checked || p.chosen.len() < 2 {
+                            line = line.child(
+                                action(
+                                    ("peer-add", i),
+                                    if checked { "✓" } else { "○" },
+                                    checked,
+                                    cx,
+                                    move |r| {
+                                        if let Some(p) = &mut r.knowledge.review
+                                            && p.anchor == anchor
+                                        {
+                                            p.choose(id);
+                                        }
+                                    },
+                                )
+                                .aria_label(format!("{} · {}", tr("Compare together"), x.name))
+                                .aria_selected(checked),
+                            );
+                        } else {
+                            line = line.child(div().w(px(48.)));
+                        }
+                    }
                     let a = p.anchor.clone();
-                    let target = Target::Proposal(x.id);
-                    panel = panel.child(action(
+                    let target = Target::Proposal(id);
+                    panel = panel.child(line.child(action(
                         ("peer-proposal", i),
                         format!("{} · {}", x.name, x.at),
                         false,
                         cx,
                         move |r| r.request_peer(&a, ActionKind::Inspect(target)),
+                    )));
+                }
+                if can_pair && let Some(pair) = p.pair() {
+                    let a = p.anchor.clone();
+                    panel = panel.child(action(
+                        "peer-joint",
+                        tr("Compare together"),
+                        true,
+                        cx,
+                        move |r| {
+                            if r.knowledge.review.as_ref().is_some_and(|p| {
+                                p.pair() == Some(pair) && matches!(p.view, View::List(_))
+                            }) {
+                                r.request_peer(&a, ActionKind::Inspect(Target::Joint(pair)));
+                            }
+                        },
                     ));
                 }
                 if p.anchor.author() {
@@ -479,6 +592,7 @@ impl Reader {
         cx: &Context<Self>,
     ) -> Div {
         let prior = match change.target {
+            Target::Joint(_) => p.credits(),
             Target::Revision(v) => format!("{} · v{v}", tr("History")),
             Target::Proposal(_) => tr("Suggestion").into(),
         };
@@ -492,7 +606,7 @@ impl Reader {
             let Some(changed) = field else { continue };
             let name = tr(if i == 0 { "Title" } else { "Text" });
             let mut header = row().child(label(name).text_color(rgb(GOLD)));
-            if p.anchor.can_publish(item) {
+            if !change.joint() && p.anchor.can_publish(item) {
                 let choice = change.selected[i];
                 let caption = format!(
                     "{} {}",
@@ -648,6 +762,7 @@ mod tests {
             confirm: false,
             discarding: false,
             page: 0,
+            chosen: vec![],
             proposals: item.pending_edits,
         });
         r
@@ -709,6 +824,70 @@ mod tests {
         Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).items[0].pending_edits = 0;
         r.validate_peer();
         assert!(r.knowledge.review.is_none());
+    }
+    #[test]
+    fn joint_review_is_an_explicit_whole_pair_and_never_a_partial_approval() {
+        let mut r = fixture(true);
+        let item = &r.state.shared.items[0];
+        let panel = r.knowledge.review.as_mut().expect("panel");
+        let ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+        panel.accept(
+            Answer::List(Listing {
+                proposals: ids
+                    .into_iter()
+                    .zip(["Robin", "Ash", "Sky"])
+                    .map(|(id, name)| quill_sync::peer::Proposal {
+                        id,
+                        name: name.into(),
+                        at: "Today".into(),
+                    })
+                    .collect(),
+                history: vec![],
+            }),
+            item,
+        );
+        panel.choose(Uuid::new_v4());
+        panel.choose(ids[0]);
+        panel.choose(ids[1]);
+        panel.choose(ids[2]);
+        assert_eq!(panel.pair(), Some([ids[0], ids[1]]));
+        panel.choose(ids[0]);
+        assert!(panel.pair().is_none());
+        panel.choose(ids[2]);
+        let pair = [ids[1], ids[2]];
+        assert_eq!(panel.pair(), Some(pair));
+        panel.accept(
+            Answer::Inspect(
+                Target::Joint(pair),
+                Content {
+                    title: Some("Signal".into()),
+                    text: Some("Night".into()),
+                },
+            ),
+            item,
+        );
+        assert_eq!(panel.credits(), "Ash · Sky");
+        assert!(panel.command(item).is_none());
+        panel.confirm = true;
+        assert!(
+            matches!(panel.command(item),Some(ActionKind::PublishTogether(ids)) if ids == pair)
+        );
+        panel.chosen.swap(0, 1);
+        assert!(panel.command(item).is_none());
+        panel.chosen.swap(0, 1);
+        let View::Compare(diff) = &mut panel.view else {
+            panic!("comparison")
+        };
+        diff.selected[0] = false;
+        assert!(panel.command(item).is_none());
+        panel.accept(
+            Answer::List(Listing {
+                proposals: vec![],
+                history: vec![],
+            }),
+            item,
+        );
+        assert!(panel.chosen.is_empty() && !panel.confirm);
     }
     #[test]
     fn history_requires_choice_and_jumps_to_first_differing_unicode_page() {

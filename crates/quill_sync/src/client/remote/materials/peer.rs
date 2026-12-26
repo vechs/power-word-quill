@@ -85,7 +85,8 @@ impl Anchor {
 
     fn valid(&self, target: Target) -> bool {
         match target {
-            Target::Proposal(_) => true,
+            Target::Proposal(id) => !id.is_nil(),
+            Target::Joint([a, b]) => self.author() && a != b && !a.is_nil() && !b.is_nil(),
             Target::Revision(version) => self.author() && version > 0 && version < self.base,
         }
     }
@@ -114,6 +115,12 @@ impl Anchor {
                     return Err(invalid());
                 }
                 body
+            }
+            ActionKind::PublishTogether(pair)
+                if self.valid(Target::Joint(*pair)) && self.can_publish(item) =>
+            {
+                publication = true;
+                json!({"action":"combine","base":base,"pair":pair})
             }
             ActionKind::Decide(target, [title, text]) if self.valid(*target) => {
                 publication = *title || *text;
@@ -148,6 +155,8 @@ impl Anchor {
 pub enum Target {
     /// Proposal UUID.
     Proposal(Uuid),
+    /// Author preview of two independent proposals, preserving display order.
+    Joint([Uuid; 2]),
     /// Historical revision number.
     Revision(u64),
 }
@@ -156,7 +165,7 @@ pub enum Target {
 pub enum ActionKind {
     /// Current proposals and up to 25 earlier revisions before the cursor.
     List(Option<u64>),
-    /// Fetch one content comparison.
+    /// Fetch a single or combined content comparison.
     Inspect(Target),
     /// Send altered fields to the author without publishing.
     Propose {
@@ -168,6 +177,8 @@ pub enum ActionKind {
     /// Confirm title and body selections, in that order. Keeping neither
     /// rejects a proposal for authors and withdraws it for contributors.
     Decide(Target, [bool; 2]),
+    /// Publish a previously reviewed pair without sending edited fields.
+    PublishTogether([Uuid; 2]),
 }
 
 /// A proposal visible to the author or its contributor.
@@ -212,6 +223,24 @@ pub struct Content {
     pub title: Option<String>,
     /// Proposed body, if included.
     pub text: Option<String>,
+}
+
+// Older servers may ignore `alongside` and return a single proposal. The
+// ordered pair must be echoed before offering a joint publication.
+#[derive(Deserialize)]
+struct JointPreview {
+    pair: [Uuid; 2],
+    #[serde(flatten)]
+    content: Content,
+}
+
+impl JointPreview {
+    fn checked(self, pair: [Uuid; 2]) -> io::Result<Content> {
+        if pair != self.pair || (self.content.title.is_none() && self.content.text.is_none()) {
+            return Err(invalid());
+        }
+        Ok(self.content)
+    }
 }
 
 /// Recheck the anchor before presenting the result to the user.
@@ -303,11 +332,25 @@ impl Job {
                 if !a.valid(target) {
                     return Err(invalid());
                 }
-                let query = match target {
-                    Target::Proposal(id) => format!("{query}&proposal={id}"),
-                    Target::Revision(version) => format!("{query}&revision={version}"),
+                let content = match target {
+                    Target::Proposal(id) => {
+                        account.read(http, &format!("{query}&proposal={id}"))?
+                    }
+                    Target::Revision(version) => {
+                        account.read(http, &format!("{query}&revision={version}"))?
+                    }
+                    Target::Joint(pair @ [first, second]) => {
+                        if !a.can_publish(item) {
+                            return Err(invalid());
+                        }
+                        let preview: JointPreview = account.read(
+                            http,
+                            &format!("{query}&proposal={first}&alongside={second}"),
+                        )?;
+                        preview.checked(pair)?
+                    }
                 };
-                Answer::Inspect(target, account.read(http, &query)?)
+                Answer::Inspect(target, content)
             }
             _ => {
                 let (body, version) = a.payload(&self.action, item)?;
@@ -356,6 +399,52 @@ mod tests {
         let anchor = Anchor::new(&state, &id, 7).expect("anchor");
         (state, anchor)
     }
+    #[test]
+    fn joint_publication_requires_author_write_permission_and_an_exact_pair() {
+        let pair = [Uuid::new_v4(), Uuid::new_v4()];
+        let joint = ActionKind::PublishTogether(pair);
+        let (state, guest) = fixture(false);
+        assert!(!guest.valid(Target::Joint(pair)));
+        assert!(
+            guest
+                .payload(&joint, guest.current(&state).expect("current"))
+                .is_err()
+        );
+        let (state, owner) = fixture(true);
+        let item = owner.current(&state).expect("current");
+        let (body, next) = owner.payload(&joint, item).expect("combine");
+        assert_eq!(body, json!({"action":"combine","base":7,"pair":pair}));
+        assert_eq!(next, 8);
+        assert!(
+            owner
+                .payload(&ActionKind::Decide(Target::Joint(pair), [true; 2]), item)
+                .is_err()
+        );
+        for invalid in [[pair[0]; 2], [Uuid::nil(), pair[1]]] {
+            assert!(!owner.valid(Target::Joint(invalid)));
+            assert!(
+                owner
+                    .payload(&ActionKind::PublishTogether(invalid), item)
+                    .is_err()
+            );
+        }
+        let mut restricted = item.clone();
+        restricted.kind = "handout".into();
+        assert!(owner.payload(&joint, &restricted).is_err());
+        for bad in [
+            json!({"text":"Single"}),
+            json!({"pair":[pair[1],pair[0]], "text":"Reversed"}),
+            json!({"pair":pair}),
+        ] {
+            assert!(
+                serde_json::from_value::<JointPreview>(bad)
+                    .ok()
+                    .and_then(|response| response.checked(pair).ok())
+                    .is_none()
+            );
+        }
+    }
+
     #[test]
     fn review_scope_and_decisions_are_bound_to_one_identity_and_version() {
         let target = Target::Proposal(Uuid::new_v4());
