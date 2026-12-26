@@ -8,6 +8,7 @@ impl Decision {
             Self::Skip => tr("Skip"),
             Self::Copy => tr("New copy"),
             Self::Update(_) => tr("Review update"),
+            Self::Link(_) => tr("Link existing"),
         }
     }
 }
@@ -220,6 +221,10 @@ impl Desktop {
                     .child(page.item.transfer_body().into_owned()),
             );
         if let Some(previous) = plan.previous {
+            choices.push(Decision::Link(previous.id));
+            current = current.child(tr(
+                "Link existing lets new notes point to the saved copy without changing it.",
+            ));
             if plan.changed() {
                 choices.push(Decision::Update(previous.id));
                 current = current.child(label(tr("Current copy")))
@@ -269,22 +274,20 @@ impl Desktop {
             current = current
                 .child(label(format!(
                     "{}  {}/{}",
-                    tr("Mapped wikilinks and embeds"),
+                    tr("Mapped links and embeds"),
                     links.len() + usize::from(page.cover.is_some()),
                     page.mentions
                 )))
                 .child(names.join("  ·  "));
             if !page.images.is_empty() {
-                current = current
-                    .child(tr(
-                        "Choose one optional PNG cover. Only links to notes you save are mapped.",
-                    ))
-                    .child(row().children(page.images.iter().filter_map(|&image| {
-                        let name = folder.index.image_name(image)?.to_owned();
-                        let active = page.cover.as_ref().is_some_and(|(i, _)| *i == image);
-                        Some(
-                            choice(("vault-cover", image), name, active).on_click(cx.listener(
-                                move |app, _, _, cx| {
+                current =
+                    current
+                        .child(tr("Choose one optional PNG cover."))
+                        .child(row().children(page.images.iter().filter_map(|&image| {
+                            let name = folder.index.image_name(image)?.to_owned();
+                            let active = page.cover.as_ref().is_some_and(|(i, _)| *i == image);
+                            Some(choice(("vault-cover", image), name, active).on_click(
+                                cx.listener(move |app, _, _, cx| {
                                     if active {
                                         let state = &mut app.materials.transfer;
                                         state.pending = None;
@@ -295,10 +298,9 @@ impl Desktop {
                                         app.load_cover(image, cx);
                                     }
                                     cx.notify();
-                                },
-                            )),
-                        )
-                    })));
+                                }),
+                            ))
+                        })));
                 if let Some((_, image)) = &page.cover {
                     current = current.child(
                         gpui::img(Arc::clone(image))
@@ -309,15 +311,25 @@ impl Desktop {
                 }
             }
         }
-        let count = folder.pages.iter().filter(|p| p.target().is_some()).count();
+        let count = folder.pages.iter().filter(|p| p.action.writes()).count();
         let save = row()
-            .child(label(format!("{count} / {}", folder.pages.len())))
+            .child(label(format!(
+                "{}  {count} / {}",
+                tr("Changes"),
+                folder.pages.len()
+            )))
             .when(count > 0 && state.pending.is_none(), |d| {
                 d.child(
                     transfer_button("vault-save", "chevron-right.svg", tr("Save changes"), true)
                         .on_click(cx.listener(|app, _, _, cx| app.save_selection(cx))),
                 )
             });
-        stack().child(tr("Review each note. New copies are unverified. Only links between saved notes are mapped.")).child(entries).child(current).child(save)
+        stack()
+            .child(tr(
+                "Review each note. New copies are unverified. Skipped notes are never linked.",
+            ))
+            .child(entries)
+            .child(current)
+            .child(save)
     }
 }

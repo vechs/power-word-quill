@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.",
   "Could not save these changes. Check the notebook and review the selection again.": "Could not save these changes. Check the notebook and review the selection again.",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Search by filename. Choose up to 24 notes to review. The folder stays untouched.",
-  "Mapped wikilinks and embeds": "Mapped wikilinks and embeds",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Choose one optional PNG cover. Only links to notes you save are mapped.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Review each note. New copies are unverified. Only links between saved notes are mapped.",
   "Article (.json)": "Article (.json)",
   "Import article": "Import article",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Choose one article JSON file up to 1 MiB with an ID, title and content.",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "All readers can see every attached image.",
   "Larger classification buttons": "Larger classification buttons",
   "Interface text zoom": "Interface text zoom",
-  "[Image omitted]": "[Image omitted]",
   "Cover": "Cover",
   "Inline images": "Inline images",
   "Map pins": "Map pins",
   "Image markers become placeholders. Image descriptions stay with the original.": "Image markers become placeholders. Image descriptions stay with the original.",
-  "Existing illustrations move below the new text.": "Existing illustrations move below the new text."
+  "Existing illustrations move below the new text.": "Existing illustrations move below the new text.",
+  "Link existing": "Link existing",
+  "Link existing lets new notes point to the saved copy without changing it.": "Link existing lets new notes point to the saved copy without changing it.",
+  "Mapped links and embeds": "Mapped links and embeds",
+  "Choose one optional PNG cover.": "Choose one optional PNG cover.",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "Review each note. New copies are unverified. Skipped notes are never linked.",
+  "Changes": "Changes"
 }

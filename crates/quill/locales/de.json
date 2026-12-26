@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Prüfe die Auswahl. Verwende kurze Titel und nicht leere UTF-8-Dateien bis je 1 MiB und insgesamt 8 MiB.",
   "Could not save these changes. Check the notebook and review the selection again.": "Änderungen konnten nicht gespeichert werden. Prüfe Notizbuch und Auswahl erneut.",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Suche nach Dateinamen. Wähle bis zu 24 Notizen zur Prüfung. Der Ordner bleibt unverändert.",
-  "Mapped wikilinks and embeds": "Zugeordnete Wikilinks und Einbettungen",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Wähle optional ein PNG-Titelbild. Nur Links zu gespeicherten Notizen werden zugeordnet.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Prüfe jede Notiz. Neue Kopien sind ungeprüft. Nur Links zwischen gespeicherten Notizen werden zugeordnet.",
   "Article (.json)": "Artikel (.json)",
   "Import article": "Artikel importieren",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Wähle eine Artikel-JSON-Datei bis 1 MiB mit ID, Titel und Inhalt.",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "Alle Leser können alle angehängten Bilder sehen.",
   "Larger classification buttons": "Größere Klassifizierungsschaltflächen",
   "Interface text zoom": "Textgröße der Oberfläche",
-  "[Image omitted]": "[Bild ausgelassen]",
   "Cover": "Titelbild",
   "Inline images": "Eingebettete Bilder",
   "Map pins": "Kartenmarkierungen",
   "Image markers become placeholders. Image descriptions stay with the original.": "Bildmarkierungen werden durch Platzhalter ersetzt. Bildbeschreibungen bleiben im Original.",
-  "Existing illustrations move below the new text.": "Vorhandene Illustrationen werden unter den neuen Text verschoben."
+  "Existing illustrations move below the new text.": "Vorhandene Illustrationen werden unter den neuen Text verschoben.",
+  "Link existing": "Vorhandenen Eintrag verknüpfen",
+  "Link existing lets new notes point to the saved copy without changing it.": "Neue Notizen können über „Vorhandenen Eintrag verknüpfen“ auf die gespeicherte Kopie verweisen, ohne sie zu ändern.",
+  "Mapped links and embeds": "Zugeordnete Links und Einbettungen",
+  "Choose one optional PNG cover.": "Bei Bedarf ein PNG-Titelbild auswählen.",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "Jede Notiz prüfen. Neue Kopien sind unbestätigt. Übersprungene Notizen werden nicht verknüpft.",
+  "Changes": "Änderungen"
 }

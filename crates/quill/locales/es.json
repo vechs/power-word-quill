@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Revisa las notas. Usa títulos breves y archivos UTF-8 no vacíos de hasta 1 MiB cada uno y 8 MiB en total.",
   "Could not save these changes. Check the notebook and review the selection again.": "No se pudieron guardar los cambios. Comprueba el cuaderno y revisa la selección de nuevo.",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Busca por nombre de archivo. Elige hasta 24 notas para revisar. La carpeta queda intacta.",
-  "Mapped wikilinks and embeds": "Enlaces wiki y elementos incrustados vinculados",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Elige una portada PNG opcional. Solo se vinculan las notas que guardes.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Revisa cada nota. Las copias nuevas quedan sin verificar. Solo se vinculan las notas guardadas.",
   "Article (.json)": "Artículo (.json)",
   "Import article": "Importar artículo",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Elige un archivo JSON de artículo de hasta 1 MiB con ID, título y contenido.",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "Todos los lectores pueden ver todas las imágenes adjuntas.",
   "Larger classification buttons": "Botones de clasificación más grandes",
   "Interface text zoom": "Zoom del texto de la interfaz",
-  "[Image omitted]": "[Imagen omitida]",
   "Cover": "Portada",
   "Inline images": "Imágenes insertadas",
   "Map pins": "Marcadores del mapa",
   "Image markers become placeholders. Image descriptions stay with the original.": "Los marcadores de imagen se sustituyen por texto. Las descripciones se quedan en el original.",
-  "Existing illustrations move below the new text.": "Las ilustraciones existentes pasan debajo del nuevo texto."
+  "Existing illustrations move below the new text.": "Las ilustraciones existentes pasan debajo del nuevo texto.",
+  "Link existing": "Enlazar existente",
+  "Link existing lets new notes point to the saved copy without changing it.": "Enlazar existente permite que las notas nuevas apunten a la copia guardada sin modificarla.",
+  "Mapped links and embeds": "Enlaces e inserciones asignados",
+  "Choose one optional PNG cover.": "Elige una portada PNG opcional.",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "Revisa cada nota. Las copias nuevas están sin verificar. Las notas omitidas quedan sin enlazar.",
+  "Changes": "Cambios"
 }

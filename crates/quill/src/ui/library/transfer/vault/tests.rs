@@ -164,3 +164,96 @@ fn ignores_links_and_rejects_a_directory_replaced_after_selection() -> StorageRe
     assert!(index.load(&[0].into(), Kind::Knowledge).is_none());
     Ok(())
 }
+
+#[test]
+fn markdown_links_are_relative_and_cannot_select_unrelated_files() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join("A"))?;
+    fs::create_dir(root.join("B"))?;
+    fs::write(root.join("A/Cover.png"), "never opened")?;
+    fs::write(root.join("A/Same.md"), "Local")?;
+    fs::write(root.join("B/Same.md"), "Other")?;
+    fs::write(root.join("Same.md"), "Top")?;
+    fs::write(root.join("B/Blue Lamp.md"), "Light")?;
+    let body = "[local](Same.md) [parent](../Same.md) [pier](../B/Blue%20Lamp.md#Door) ![map](./Cover.png) [[Same]]";
+    fs::write(root.join("A/Note.md"), body)?;
+    let folder = review(root, &Book::default());
+    let first = &folder.pages[0];
+    assert_eq!(first.item.text, body);
+    assert_eq!(first.images.len(), 1);
+    assert!(first.cover.is_none());
+    assert_eq!(first.links, [1, 2, 4].into());
+    assert_eq!(first.mentions, 5);
+    let invalid = [
+        "../..//Same.md",
+        "../../Same.md",
+        "%2e%2e/Same.md",
+        "..%2FSame.md",
+        "Same.md?",
+        "/Same.md",
+        "../A%5cSame.md",
+        "%00Same.md",
+        "file:///Same.md",
+        "https://example.invalid/Same.md",
+        "../B/%2",
+        "../B/.hidden",
+        "%ff",
+        "%+a",
+        "../B/Blue%20Lamp.md?x",
+        "B/Same.md",
+        "..",
+        "./",
+        "",
+        "Cover.png",
+    ]
+    .map(|target| format!("[invalid]({target})"))
+    .join(" ");
+    fs::write(
+        root.join("A/Note.md"),
+        format!("{invalid} ![image](Same.md)"),
+    )?;
+    let folder = review(root, &Book::default());
+    assert!(folder.pages[0].links.is_empty() && folder.pages[0].images.is_empty());
+    Ok(())
+}
+
+#[test]
+fn link_existing_requires_explicit_unique_origin_and_keeps_local_edits_and_access()
+-> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let path = root.join("Notebook.json");
+    fs::write(root.join("Actor.md"), "Local")?;
+    let mut book = Book::default();
+    let mut folder = review(root, &book);
+    folder.pages[0].action = Decision::Copy;
+    folder.save(ROUTE, &mut book, &path)?;
+    let id = book.items[0].id;
+    book.set_tool_access(&path, id, true, true)?;
+    fs::write(root.join("Actor.md"), "Other")?;
+    fs::write(root.join("Quest.md"), "Meet [the actor](Actor.md)")?;
+    let mut folder = review(root, &book);
+    folder.pages[1].action = Decision::Copy;
+    assert!(folder.links(&folder.pages[1]).is_empty());
+    folder.pages[0].action = Decision::Link(Uuid::new_v4());
+    assert!(folder.save(ROUTE, &mut book, &path).is_err());
+    folder.pages[0].action = Decision::Link(id);
+    assert_eq!(folder.links(&folder.pages[1]), [id]);
+    let changed = folder.save(ROUTE, &mut book, &path)?;
+    assert_eq!(changed.len(), 1);
+    assert!(!changed.contains(&id));
+    assert_eq!(book.items.len(), 2);
+    assert_eq!(book.items[0].links, [id]);
+    assert_eq!(book.items[1].text, "Local");
+    assert!(book.claims.is_empty() && book.tool_access.contains_key(&id));
+    let mut duplicate = book.items[1].clone();
+    duplicate.id = Uuid::new_v4();
+    book.save(&path, duplicate, 1)?;
+    let mut folder = review(root, &book);
+    folder.pages[0].action = Decision::Link(id);
+    folder.pages[1].action = Decision::Copy;
+    assert!(folder.save(ROUTE, &mut book, &path).is_err());
+    assert_eq!(book.items.len(), 3);
+    Ok(())
+}

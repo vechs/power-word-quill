@@ -3,6 +3,9 @@
 use super::*;
 use std::borrow::Cow;
 
+// Keep transfers and duplicate checks stable across UI language changes.
+const OMITTED_IMAGE: &str = "[Image omitted]";
+
 impl Material {
     // Illustration markers are local capabilities in the reader. Do not carry
     // their IDs to a new document or let foreign text place a local image.
@@ -13,7 +16,7 @@ impl Material {
         let mut body = String::with_capacity(self.text.len());
         for line in self.text.split_inclusive('\n') {
             if gallery::marker(line).is_some() {
-                body.push_str(tr("[Image omitted]"));
+                body.push_str(OMITTED_IMAGE);
                 if line.ends_with('\n') {
                     body.push('\n');
                 }
@@ -315,7 +318,7 @@ mod tests {
         };
         source.images.push(picture.clone());
         source.text = format!("Ferry\r\n  ![[image:{id}]]\r\n![[Beacon.png]]");
-        let expected = format!("Ferry\r\n{}\n![[Beacon.png]]", tr("[Image omitted]"));
+        let expected = format!("Ferry\r\n{OMITTED_IMAGE}\n![[Beacon.png]]");
         let route = Route {
             from: Notebook,
             to: Notebook,

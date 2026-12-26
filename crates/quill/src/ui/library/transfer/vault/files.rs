@@ -39,6 +39,24 @@ fn visible(name: &str) -> bool {
         && !name.contains(char::is_control)
 }
 
+// Decode a single UTF-8 component. Encoded separators and dot segments
+// never acquire path semantics.
+fn decode_name(mut input: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(input.len());
+    while let Some((raw, tail)) = input.split_once('%') {
+        bytes.extend_from_slice(raw.as_bytes());
+        let pair = tail.get(..2)?;
+        if !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        bytes.push(u8::from_str_radix(pair, 16).ok()?);
+        input = &tail[2..];
+    }
+    bytes.extend_from_slice(input.as_bytes());
+    let name = String::from_utf8(bytes).ok()?;
+    visible(&name).then_some(name)
+}
+
 impl Index {
     pub(super) fn scan(folder: &Path) -> Option<Self> {
         let meta = folder.symlink_metadata().ok()?;
@@ -93,7 +111,10 @@ impl Index {
                 } else {
                     Target::Note(i)
                 };
-                for key in [name.as_str(), name.rsplit('/').next()?] {
+                // A Markdown link has an exact relative destination. Keep
+                // it separate from potentially ambiguous bare wikilinks.
+                let exact = format!("/{name}");
+                for key in [name.as_str(), name.rsplit('/').next()?, exact.as_str()] {
                     targets
                         .entry(key.to_lowercase())
                         .and_modify(|entry| {
@@ -163,6 +184,86 @@ impl Index {
         (embed == matches!(target, Target::Image(_))).then_some(target)
     }
 
+    fn relative(&self, index: usize, raw: &str, embed: bool) -> Option<Target> {
+        let raw = raw.split('#').next()?;
+        if raw.is_empty() || raw.len() > 1024 || raw.contains(['?', '<', '>', '(', ')']) {
+            return None;
+        }
+        // Resolve names against the scanned index, never the filesystem.
+        // Parent steps are literal only and cannot leave the chosen root.
+        let mut parts: Vec<_> = self
+            .notes
+            .get(index)?
+            .split('/')
+            .map(str::to_owned)
+            .collect();
+        parts.pop()?;
+        for component in raw.split('/') {
+            match component {
+                "." => {}
+                ".." => {
+                    parts.pop()?;
+                }
+                name => parts.push(decode_name(name)?),
+            }
+        }
+        let key = format!("/{}", parts.join("/")).to_lowercase();
+        let target = (*self.targets.get(&key)?)?;
+        (embed == matches!(target, Target::Image(_))).then_some(target)
+    }
+
+    fn references(&self, page: &mut Page, files: &BTreeSet<usize>) {
+        // Literal wikilinks and simple inline Markdown links, including in
+        // examples. Scan each line once and leave the source unmodified.
+        for line in page.item.text.lines() {
+            let mut rest = line;
+            while let Some((prefix, body)) = rest.split_once('[') {
+                let embed = prefix.ends_with('!');
+                let (target, wiki) = if let Some(body) = body.strip_prefix('[') {
+                    let Some((target, next)) = body.split_once("]]") else {
+                        break;
+                    };
+                    rest = next;
+                    (target, true)
+                } else {
+                    let Some((label, after)) = body.split_once(']') else {
+                        break;
+                    };
+                    rest = after;
+                    let Some(destination) = after.strip_prefix('(') else {
+                        continue;
+                    };
+                    let Some((target, next)) = destination.split_once(')') else {
+                        break;
+                    };
+                    rest = next;
+                    if label.contains('[') {
+                        continue;
+                    }
+                    (target, false)
+                };
+                page.mentions += 1;
+                if page.mentions > 1024 || target.len() > 1024 {
+                    continue;
+                }
+                let target = if wiki {
+                    self.reference(target, embed)
+                } else {
+                    self.relative(page.index, target, embed)
+                };
+                match target {
+                    Some(Target::Note(id)) if id != page.index && files.contains(&id) => {
+                        page.links.insert(id);
+                    }
+                    Some(Target::Image(id)) => {
+                        page.images.insert(id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
     pub(super) fn load(&self, files: &BTreeSet<usize>, kind: Kind) -> Option<Vec<Page>> {
         if !(1..=MAX_SELECTION).contains(&files.len()) {
             return None;
@@ -186,28 +287,7 @@ impl Index {
                 cover: None,
                 action: Decision::Skip,
             };
-            // Only literal Obsidian wikilinks. Leave the body byte-for-byte
-            // as parsed, including every unsupported construct.
-            let mut rest = page.item.text.as_str();
-            while let Some((prefix, body)) = rest.split_once("[[") {
-                let Some((target, next)) = body.split_once("]]") else {
-                    break;
-                };
-                rest = next;
-                page.mentions += 1;
-                if page.mentions > 1024 {
-                    continue;
-                }
-                match self.reference(target, prefix.ends_with('!')) {
-                    Some(Target::Note(id)) if id != index && files.contains(&id) => {
-                        page.links.insert(id);
-                    }
-                    Some(Target::Image(id)) => {
-                        page.images.insert(id);
-                    }
-                    _ => {}
-                }
-            }
+            self.references(&mut page, files);
             pages.push(page);
         }
         Some(pages)

@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "選択したノートを確認してください。短いタイトルと空でない UTF-8 ファイルを使用し、各 1 MiB、合計 8 MiB 以下にしてください。",
   "Could not save these changes. Check the notebook and review the selection again.": "変更を保存できません。ノートブックを確認し、選択内容を再確認してください。",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "ファイル名で検索し、確認するノートを最大 24 件まで選択します。フォルダは変更されません。",
-  "Mapped wikilinks and embeds": "対応付けたウィキリンクと埋め込み",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "任意で PNG の表紙を 1 枚選択します。保存するノートへのリンクのみ対応付けられます。",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "各ノートを確認してください。新しいコピーは未確認です。保存するノート間のリンクのみ対応付けられます。",
   "Article (.json)": "記事 (.json)",
   "Import article": "記事をインポート",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID、タイトル、本文を含む 1 MiB 以下の記事 JSON ファイルを 1 つ選択してください。",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "添付したすべての画像が全読者に表示されます。",
   "Larger classification buttons": "分類ボタンを大きくする",
   "Interface text zoom": "インターフェースの文字サイズ",
-  "[Image omitted]": "[画像省略]",
   "Cover": "カバー",
   "Inline images": "本文内の画像",
   "Map pins": "地図のピン",
   "Image markers become placeholders. Image descriptions stay with the original.": "画像のマーカーは代替表示に変わります。説明文は元の項目にのみ残ります。",
-  "Existing illustrations move below the new text.": "既存の挿絵は新しい本文の下に移動します。"
+  "Existing illustrations move below the new text.": "既存の挿絵は新しい本文の下に移動します。",
+  "Link existing": "既存の項目にリンク",
+  "Link existing lets new notes point to the saved copy without changing it.": "「既存の項目にリンク」では、保存済みのコピーを変更せずに新規ノートから参照できます。",
+  "Mapped links and embeds": "対応付けたリンクと埋め込み",
+  "Choose one optional PNG cover.": "必要に応じて PNG カバーを 1 枚選んでください。",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "各ノートを確認してください。新しいコピーは未確認です。スキップしたノートにはリンクしません。",
+  "Changes": "変更"
 }

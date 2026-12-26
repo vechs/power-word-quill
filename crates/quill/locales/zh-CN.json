@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "请检查所选笔记。使用短标题和非空 UTF-8 文件，每个文件不超过 1 MiB，总计不超过 8 MiB。",
   "Could not save these changes. Check the notebook and review the selection again.": "无法保存更改。请检查笔记本并重新核对所选项目。",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "按文件名搜索。最多选择 24 条笔记进行审核。文件夹将保持不变。",
-  "Mapped wikilinks and embeds": "已映射的维基链接和嵌入项",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "可选择一张 PNG 封面。只映射指向所保存笔记的链接。",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "请逐条审核笔记。新副本标记为未验证。只映射所保存笔记之间的链接。",
   "Article (.json)": "文章 (.json)",
   "Import article": "导入文章",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "请选择一个包含 ID、标题和内容且不超过 1 MiB 的文章 JSON 文件。",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "所有读者都能看到全部附图。",
   "Larger classification buttons": "放大分类按钮",
   "Interface text zoom": "界面文字缩放",
-  "[Image omitted]": "[图片已省略]",
   "Cover": "封面",
   "Inline images": "内嵌图片",
   "Map pins": "地图标记",
   "Image markers become placeholders. Image descriptions stay with the original.": "图片标记将替换为占位文字。图片描述仅保留在原文中。",
-  "Existing illustrations move below the new text.": "现有插图将移到新正文下方。"
+  "Existing illustrations move below the new text.": "现有插图将移到新正文下方。",
+  "Link existing": "链接已有条目",
+  "Link existing lets new notes point to the saved copy without changing it.": "选择“链接已有条目”，新笔记就能指向已保存的副本，且不会修改它。",
+  "Mapped links and embeds": "已匹配的链接和嵌入内容",
+  "Choose one optional PNG cover.": "可以选择一张 PNG 封面。",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "请逐条检查笔记。新副本为未核实状态。跳过的笔记不会被链接。",
+  "Changes": "更改"
 }

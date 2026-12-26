@@ -1845,9 +1845,6 @@
   "Check the selected notes. Use short titles and non-empty UTF-8 files up to 1 MiB each, 8 MiB total.": "Vérifiez les notes. Utilisez des titres courts et des fichiers UTF-8 non vides de 1 Mio maximum chacun, 8 Mio au total.",
   "Could not save these changes. Check the notebook and review the selection again.": "Impossible d’enregistrer les modifications. Vérifiez le carnet et réexaminez la sélection.",
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Recherchez par nom de fichier. Choisissez jusqu’à 24 notes à examiner. Le dossier reste intact.",
-  "Mapped wikilinks and embeds": "Liens wiki et intégrations associés",
-  "Choose one optional PNG cover. Only links to notes you save are mapped.": "Choisissez une couverture PNG facultative. Seules les notes enregistrées sont reliées.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Examinez chaque note. Les nouvelles copies restent à vérifier. Seules les notes enregistrées sont reliées.",
   "Article (.json)": "Article (.json)",
   "Import article": "Importer un article",
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Choisissez un fichier JSON d’article de 1 Mio maximum avec identifiant, titre et contenu.",
@@ -1912,10 +1909,15 @@
   "All readers can see every attached image.": "Tous les lecteurs peuvent voir toutes les images jointes.",
   "Larger classification buttons": "Boutons de classification agrandis",
   "Interface text zoom": "Zoom du texte de l’interface",
-  "[Image omitted]": "[Image omise]",
   "Cover": "Couverture",
   "Inline images": "Images intégrées",
   "Map pins": "Repères de carte",
   "Image markers become placeholders. Image descriptions stay with the original.": "Des espaces réservés remplacent les marqueurs d’image. Les descriptions restent dans l’original.",
-  "Existing illustrations move below the new text.": "Les illustrations existantes passent sous le nouveau texte."
+  "Existing illustrations move below the new text.": "Les illustrations existantes passent sous le nouveau texte.",
+  "Link existing": "Lier la copie existante",
+  "Link existing lets new notes point to the saved copy without changing it.": "Lier la copie existante permet aux nouvelles notes de pointer vers la copie enregistrée sans la modifier.",
+  "Mapped links and embeds": "Liens et contenus intégrés associés",
+  "Choose one optional PNG cover.": "Choisissez une couverture PNG si besoin.",
+  "Review each note. New copies are unverified. Skipped notes are never linked.": "Vérifiez chaque note. Les nouvelles copies restent à vérifier. Les notes ignorées ne sont jamais liées.",
+  "Changes": "Modifications"
 }

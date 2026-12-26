@@ -11,6 +11,13 @@ enum Decision {
     Skip,
     Copy,
     Update(Uuid),
+    Link(Uuid),
+}
+
+impl Decision {
+    fn writes(self) -> bool {
+        matches!(self, Self::Copy | Self::Update(_))
+    }
 }
 
 struct Page {
@@ -28,7 +35,7 @@ impl Page {
         match self.action {
             Decision::Skip => None,
             Decision::Copy => Some(self.item.id),
-            Decision::Update(id) => Some(id),
+            Decision::Update(id) | Decision::Link(id) => Some(id),
         }
     }
 }
@@ -77,6 +84,12 @@ impl Folder {
                 continue;
             };
             let plan = Plan::new(&page.item, route, book);
+            if page.action == Decision::Link(id) {
+                if plan.previous.is_none_or(|target| target.id != id) {
+                    return Err(stale().into());
+                }
+                continue;
+            }
             let item = if page.action == Decision::Copy {
                 if book.items.iter().any(|entry| entry.id == id) {
                     return Err(stale().into());
