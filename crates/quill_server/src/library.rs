@@ -32,6 +32,7 @@ struct View {
     view: bool,
     #[serde(default)]
     recordings: bool,
+    revisions: Option<Uuid>,
 }
 
 async fn catalog(
@@ -47,19 +48,26 @@ async fn catalog(
         }
     }
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id=$1")
-        .bind(wid)
-        .fetch_one(&mut *tx)
-        .await?;
+    // A publisher needs only the version of each copyable session. Apply
+    // the same access predicate as a full catalogue, including session lists.
+    if let Some(cid) = view.revisions {
+        if view.view || view.recordings {
+            return Err(INVALID);
+        }
+        m.check(cid, false)?;
+    }
     // Remove inaccessible sessions before selecting the newest references.
     // A browser can also display audio-only or view-only sessions. Do not
     // offer those sessions to clients that persist a transcript locally.
     // Recovery needs a consistent, permission-filtered manifest. Do not list
     // objects at the storage provider or add work to routine catalog polling.
     let rows:Vec<(Value,Option<Value>,Option<Value>)>=sqlx::query_as(
-        "SELECT CASE WHEN p.user_id IS NULL THEN s.summary ELSE s.summary || jsonb_build_object(
+        "SELECT CASE WHEN $7 THEN jsonb_build_object(
+            'id',s.campaign_id::text || '/' || s.id::text,
+            'campaign_id',s.campaign_id,'revision',s.version::text)
+            WHEN p.user_id IS NULL THEN s.summary ELSE s.summary || jsonb_build_object(
             'access',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id'-'sessions') END,
-            CASE WHEN coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END,
+            CASE WHEN NOT $7 AND coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END,
             CASE WHEN $6 AND s.summary->>'live'='false' THEN COALESCE((
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                    'track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id,
@@ -73,7 +81,7 @@ async fn catalog(
          WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid IS NULL OR s.campaign_id=$2)
          AND NOT (s.campaign_id=ANY($3)) AND (p.sessions IS NULL OR s.id=ANY(p.sessions))
          AND ($5 OR p.user_id IS NULL OR (p.copy AND p.transcript))
-         ORDER BY s.updated DESC,s.id").bind(wid).bind(m.campaign).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).fetch_all(&mut *tx).await?;
+         ORDER BY s.updated DESC,s.id").bind(wid).bind(view.revisions.or(m.campaign)).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).bind(view.revisions.is_some()).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
     let mut recordings = serde_json::Map::new();
@@ -86,6 +94,13 @@ async fn catalog(
             references.extend(a)
         }
     }
+    if view.revisions.is_some() {
+        return Ok(Json(json!({"sessions":sessions})));
+    }
+    let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id=$1")
+        .bind(wid)
+        .fetch_one(&mut *tx)
+        .await?;
     let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles});
     if view.recordings {
         catalog["recordings"] = Value::Object(recordings);

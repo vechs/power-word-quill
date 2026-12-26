@@ -99,6 +99,30 @@ impl Fixture {
 }
 
 #[test]
+fn revision_queries_accept_full_legacy_catalogues_without_crossing_campaigns() -> StorageResult<()>
+{
+    let cid = Uuid::new_v4().to_string();
+    let id = format!("{cid}/{}", Uuid::new_v4());
+    let entry = json!({"campaign_id":cid,"id":id,"revision":"9"});
+    let compact: Revisions = serde_json::from_value(json!({"sessions":[entry]}))?;
+    let mut old = entry.clone();
+    old["name"] = json!("Ship");
+    let legacy: Revisions = serde_json::from_value(json!({"name":"Workspace","references":[],
+        "sessions":[old,{"campaign_id":Uuid::new_v4(),"id":"another","revision":"12"}]}))?;
+    assert_eq!(compact.versions(&cid)?, legacy.versions(&cid)?);
+    assert_eq!(compact.versions(&cid)?[id.as_str()], 9);
+    for bad in [
+        json!([entry, entry]),
+        json!([{ "id":id,"campaign_id":cid,"revision":"0" }]),
+        json!([{ "id":"mismatched","campaign_id":cid,"revision":"1" }]),
+    ] {
+        let revisions: Revisions = serde_json::from_value(json!({"sessions":bad}))?;
+        assert!(revisions.versions(&cid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn server_publication_skips_unrelated_archives_but_local_sync_checks_all() -> StorageResult<()> {
     let f = Fixture::new()?;
     let source =

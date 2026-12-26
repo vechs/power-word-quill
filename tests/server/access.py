@@ -88,6 +88,10 @@ def exercise(env, base, other):
     assert [r["name"] for r in catalog["references"]] == ["Voyage"]
     assert "sessions" not in catalog["sessions"][0]["access"]
     assert "recordings" not in catalog
+    revisions = ws + "/catalog?revisions=" + cid
+    assert api(other, revisions, device) == {"sessions": [
+        {k: catalog["sessions"][0][k] for k in ("campaign_id", "id", "revision")}
+    ]}
     listing = ws + "/catalog?recordings=true"
     key = cid + "/" + sid
     assert api(other, listing, device)["recordings"] == {key: call(session + "/audio", editor)}
@@ -118,6 +122,7 @@ def exercise(env, base, other):
     change(audio=True, copy=False, edit=False)
     assert call(listing, device)["recordings"] == {}
     assert not call(ws + "/catalog", device)["sessions"]
+    assert not call(revisions, device)["sessions"]
     call(ws + "/catalog?view=true", device, status=403)
     assert len(call(ws + "/catalog?view=true", editor)["sessions"]) == 1
     call(session, editor, status=403)

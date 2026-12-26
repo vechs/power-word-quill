@@ -337,6 +337,38 @@ fn splice(previous: &[review::Row], current: &[review::Row]) -> (usize, usize) {
     (prefix, suffix)
 }
 
+// Older servers ignore the revisions query and return a full catalog.
+// Read the common fields and retain the campaign filter for both formats.
+#[derive(Deserialize)]
+struct Revisions {
+    sessions: Vec<PublishedRevision>,
+}
+
+#[derive(Deserialize)]
+struct PublishedRevision {
+    id: String,
+    campaign_id: String,
+    revision: String,
+}
+
+impl Revisions {
+    fn versions(&self, campaign: &str) -> StorageResult<HashMap<&str, u64>> {
+        let mut versions = HashMap::new();
+        for entry in self.sessions.iter().filter(|s| s.campaign_id == campaign) {
+            let version = entry.revision.parse::<u64>()?;
+            if version == 0
+                || !entry.id.split_once('/').is_some_and(|(cid, sid)| {
+                    cid == campaign && Uuid::parse_str(sid).is_ok_and(|id| !id.is_nil())
+                })
+                || versions.insert(entry.id.as_str(), version).is_some()
+            {
+                return Err(invalid().into());
+            }
+        }
+        Ok(versions)
+    }
+}
+
 pub(crate) struct Engine {
     profile: Profile,
     api: Api,
@@ -409,13 +441,10 @@ impl Engine {
                     .is_some_and(|id| self.profile.scope.includes(id))
         });
         local.references.retain(|r| r.campaign_id == cid);
-        let remote: Catalog = self.api.get(&format!("{}/catalog", self.workspace))?;
-        let versions = remote
-            .sessions
-            .iter()
-            .filter(|s| s.campaign_id == cid)
-            .map(|s| Ok((s.id.as_str(), s.revision.parse::<u64>()?)))
-            .collect::<StorageResult<HashMap<_, _>>>()?;
+        let remote: Revisions = self
+            .api
+            .get(&format!("{}/catalog?revisions={campaign}", self.workspace))?;
+        let versions = remote.versions(&cid)?;
         let mut sessions = BTreeMap::new();
         for session in &local.sessions {
             let sid = Uuid::parse_str(session.id.split_once('/').ok_or_else(invalid)?.1)?;

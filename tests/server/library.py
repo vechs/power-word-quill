@@ -304,6 +304,13 @@ def test(base, password):
     gm = invite("gm")["token"]
     editor = invite("editor")["token"]
     assert len(call(ws + "/catalog", viewer)["sessions"]) == 1
+    heads = ws + "/catalog?revisions="
+    expected = {"sessions": [{"id": cid + "/" + sid, "campaign_id": cid, "revision": "2"}]}
+    assert call(heads + cid, viewer) == expected
+    assert call(heads + cid, pub) == expected
+    call(heads + other, viewer, status=404)
+    for mode in ["recordings", "view"]:
+        call(heads + cid + "&" + mode + "=true", admin, status=400)
     # Android identifies the current account via the workspaces endpoint and
     # restricts selected recipients to members of this published campaign.
     access = call("/workspaces", player["token"])[0]
