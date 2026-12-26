@@ -167,17 +167,29 @@ export function matchWords(lines, tracks, recording, segments, matches) {
     }
 }
 
+async function speechHistory(request, tracks, version) {
+    const response = await request("/jobs?speech=true")
+    if (!response.ok) throw Error("Jobs unavailable")
+    // Older servers ignore the query. Check every identity here too and
+    // never retain unrelated result text in an open or paused review.
+    const jobs = await request.read(response)
+    return jobs.filter(job=>uuid.test(job.id) && job.version===version && job.status==="completed" &&
+        job.has_speech===true && ["whisper","rewhisper"].includes(job.kind) &&
+        ["microphone","speaker","mixed"].includes(job.track) &&
+        tracks.some(t=>t.track===job.track && t.upload_id===job.upload_id))
+        .map(({id,kind,version,track,upload_id,model,start_ms,end_ms,started_ms})=>
+            ({id,kind,version,track,upload_id,model,start_ms,end_ms,started_ms}))
+}
+
 async function timing(request, lines, version, tracks, original) {
     const matches = new Map()
     lines.forEach((line,index) => {
         if (!event(line) && aligned(line,line.words)) matches.set(index,line.words)
     })
     if (tracks.length && lines.some((l,i) => !event(l) && !matches.has(i))) {
-        const response = await request("/jobs")
-        const jobs = response.ok ? await request.read(response) : []
+        const jobs = await speechHistory(request,tracks,version).catch(()=>[])
         for (const recording of tracks.filter(t=>["microphone","speaker","mixed"].includes(t.track))) {
-            const job = jobs.find(j => j.has_speech && j.version === version && uuid.test(j.id) &&
-                j.upload_id === recording.upload_id && j.track === recording.track)
+            const job = jobs.find(j => j.upload_id === recording.upload_id && j.track === recording.track)
             if (!job) continue
             const result = await request("/jobs/"+job.id)
             if (!result.ok) continue
@@ -246,13 +258,8 @@ function session(request, {name, lines, version}, review = [], speech) {
         recordings,
         async speechJobs() {
             if (edits.dirty) throw Error("Unsaved changes")
-            const list = await recordings()
-            const response = await request("/jobs")
-            if (!response.ok) throw Error("Jobs unavailable")
-            return (await request.read(response)).filter(job =>
-                uuid.test(job.id) && job.version===base && job.status==="completed" && job.has_speech &&
-                ["whisper","rewhisper"].includes(job.kind) && ["speaker","microphone"].includes(job.track) &&
-                list.some(t=>t.track===job.track && t.upload_id===job.upload_id))
+            const jobs = await speechHistory(request,await recordings(),base)
+            return jobs.filter(job=>job.track !== "mixed")
         },
         async proposals(job) {
             const {proposals} = await import("./speech.js")

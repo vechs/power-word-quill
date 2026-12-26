@@ -35,7 +35,7 @@ async function probe(id,lang,labels) {
         check(options.headers.Authorization==='Bearer synthetic','Unexpected credential')
         if (url===api)return Response.json({name:'Voyage',version:2,lines})
         if (url===api+'/audio')return Response.json([job])
-        if (url===api+'/jobs'){
+        if (url===api+'/jobs?speech=true'){
             examined=true
             return Response.json([job])
         }

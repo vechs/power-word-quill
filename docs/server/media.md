@@ -204,6 +204,8 @@ PWQ requires a match to cover more than half of each time span. It skips ambiguo
 
 `GET` on the jobs route lists the requesting user's 25 most recent jobs. An LLM receives only the supplied prompt, up to 128 KiB. The `result` text limit is 512 KiB. `DELETE` on the jobs route with `/{job-id}` appended removes a job and invalidates any outstanding lease.
 
+The browser editor uses `GET jobs?speech=true` to list metadata for the latest 25 completed, timed speech results the requester can still access on the current revision and uploads. This omits result text, timing bodies and unrelated jobs. Keep checking the revision, upload, task and track before opening results, as older servers may ignore the query option.
+
 Use `POST jobs/{job-id}/cancel` to stop a queued or running job while keeping its record. Use `POST jobs/{job-id}/retry` for a failed or cancelled speech job. The list includes `earlier`, `phase`, `attempts`, `started_ms` and `estimate_seconds` when applicable.
 
 When `has_speech` is true, use `GET jobs/{job-id}` relative to the session to fetch its timing detail separately. Only the requester with current session access can read the result. The response contains `id`, `version`, `track`, `upload_id`, `current_audio` and `segments`. Each segment has the following shape. Offsets are milliseconds from the start of the uploaded audio.
@@ -232,5 +234,7 @@ An interrupted audio download can resume twice within the same lease, including 
 ## Test in isolation
 
 Put `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation, simulated speech timings, recording replacement and a simulated Ollama endpoint. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
+
+To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads per endpoint. This excludes speech decoding, browser rendering and network latency between machines.
 
 Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.

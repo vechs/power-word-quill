@@ -127,14 +127,26 @@ pub(super) async fn queue(
     tx.commit().await?;
     Ok(Json(json!({"id":id,"version":version,"status":"queued"})))
 }
+#[derive(Deserialize)]
+pub(super) struct History {
+    #[serde(default)]
+    speech: bool,
+}
+
 pub(super) async fn list(
     State(s): State<AppState>,
     user: User,
     Path((w, c, t)): Path<Session>,
+    Query(history): Query<History>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
     policy.job(None)?;
-    let items = sqlx::query_scalar(include_str!("jobs/history.sql"))
+    let query = if history.speech {
+        include_str!("jobs/speech_history.sql")
+    } else {
+        include_str!("jobs/history.sql")
+    };
+    let items = sqlx::query_scalar(query)
         .bind(w)
         .bind(c)
         .bind(t)

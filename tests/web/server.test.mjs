@@ -144,14 +144,14 @@ test("server playback pins the upload and requests a path-scoped grant only for 
 test("only scores from the original matching segment, revision and upload enter the snapshot",async t=>{
     globalThis.sessionStorage = {getItem:()=>"test"}
     t.after(()=>delete globalThis.sessionStorage)
-    const job = {id,track:"microphone",upload_id:id,version:1,has_speech:true}
+    const job = {id,track:"microphone",upload_id:id,version:1,has_speech:true,kind:"whisper",status:"completed"}
     const line = {...sample()[0],source:"microphone"}
     const words = [{text:"Try",confidence:0.3},{text:"again",confidence:0.9}]
     const segment = {start_ms:550,end_ms:900,text:"Try again",words}
     let detail = {...job,current_audio:true,segments:[segment]}
     t.mock.method(globalThis,"fetch",async url=>{
         if(url.endsWith("/audio")) return Response.json([job])
-        if(url.endsWith("/jobs")) return Response.json([job])
+        if(url.endsWith("/jobs?speech=true")) return Response.json([job])
         if(url.endsWith("/jobs/"+id)) return Response.json(detail)
         return Response.json({name:"Trial",version:1,lines:[line]})
     })
@@ -174,10 +174,10 @@ test("mixed score coverage survives an actor-only save while old revisions canno
         {text:"Try",confidence:0.2},{text:"again",confidence:null}
     ]}
     t.mock.method(globalThis,"fetch",async url=>{
-        const job={id,version:revision,has_speech:true,track:"speaker",upload_id:id}
+        const job={id,version:revision,has_speech:true,kind:"whisper",status:"completed",track:"speaker",upload_id:id}
         if(url.endsWith("/edit"))return Response.json({version:++revision})
         if(url.endsWith("/audio"))return Response.json([job])
-        if(url.endsWith("/jobs"))return Response.json([{...job,version:1,id:id.replace(/2/g,"3")},job])
+        if(url.endsWith("/jobs?speech=true"))return Response.json([{...job,version:1,id:id.replace(/2/g,"3")},job])
         if(url.endsWith("/jobs/"+id)){
             calls++
             return Response.json({...job,current_audio:true,segments:[segment]})

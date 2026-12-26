@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import secrets
+import statistics
 import subprocess
 import tempfile
 import threading
@@ -37,7 +38,7 @@ class Model(BaseHTTPRequestHandler):
 def test(base, password):
     auth = None
 
-    def call(path, method="GET", data=None, status=200, headers=None, token=None):
+    def call(path, method="GET", data=None, status=200, headers=None, token=None, size_only=False):
         fields = dict(headers or {})
         if token or auth:
             fields["Authorization"] = "Bearer " + (token or auth)
@@ -53,6 +54,8 @@ def test(base, password):
         with response:
             assert response.status == status, (method, path, response.status)
             payload = response.read()
+            if size_only:
+                return len(payload)
             if payload and response.headers.get_content_type() == "application/json":
                 return json.loads(payload)
             return payload
@@ -136,6 +139,7 @@ def test(base, password):
             run(register(["llm"]), PWQ_OLLAMA_URL=f"http://127.0.0.1:{model.server_port}/api/generate",
                 PWQ_OLLAMA_MODEL="test")
             assert call(jobs)[0]["result"] == "The ferry docked."
+            assert call(jobs+"?speech=true") == []
         finally:
             model.shutdown()
     # A worker cannot attach timing for an unrelated upload. Plain-text
@@ -207,6 +211,10 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
             run(worker, PWQ_WHISPER_MODEL="test", PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert))
             item = call(jobs)[0]
             assert item["has_speech"] and "segments" not in item
+            metadata = call(jobs+"?speech=true")
+            assert metadata[0]["id"] == queued["id"]
+            assert all(j["has_speech"] and j["upload_id"] == upload and j["status"] == "completed"
+                       and not {"result", "segments", "prompt"}.intersection(j) for j in metadata)
             review = jobs + "/" + queued["id"]
             call(review, token=key, status=401)
             detail = call(review)
@@ -257,6 +265,7 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
         })
     call(control+"/retry", "POST", status=409)
     assert not call(review)["current_audio"]
+    assert not call(jobs+"?speech=true")
     call(track + "?upload_id=" + previous, status=412, headers={"Range": "bytes=0-11"})
     call(review, "DELETE", status=204)
     call(review, status=404)
@@ -278,11 +287,15 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     put(0,blob)
     reviewer = register(["whisper"])["token"]
 
-    def propose():
+    def propose(count=1):
         call(session+"/jobs","POST",dict(kind="whisper",track="microphone"))
         job = call("/worker/claim","POST",token=reviewer)
-        patch = dict(result="The ferry",speech=dict(upload_id=upload,segments=[
-            dict(start_ms=205,end_ms=850,text="The ferry",words=[])]))
+        lines = [dict(start_ms=205,end_ms=850,text="The ferry",words=[])]
+        for i in range(1, count):
+            lines.append(dict(start_ms=4000*i, end_ms=4000*i+3500,
+                              text="The ferryman waits below the old stone arch by the river.", words=[]))
+        patch = dict(result=" ".join(line["text"] for line in lines),
+                     speech=dict(upload_id=upload,segments=lines))
         call("/worker/"+job["id"]+"/complete","POST",patch,headers={"Job-Lease":job["lease"]},
              token=reviewer,status=204)
         return dict(base=call(session)["version"],operation_id=uid(),job_id=job["id"],track="microphone",
@@ -295,12 +308,16 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
         call(submit,"POST",{**draft,**bad},status=412)
     invitation=call(ws+"/invitations","POST",dict(role="editor",campaign_id=cid))
     editor=call("/register","POST",dict(invitation,username="guest",password=password))["token"]
+    current = session+"/jobs?speech=true"
+    assert call(current,token=editor) == []
+    call(current,token=reviewer,status=401)
     call(submit,"POST",draft,token=editor,status=412)
     stale = propose()
     assert call(submit,"POST",draft) == {"version":2}
     assert call(submit,"POST",draft) == {"version":2}
     assert call(session)["lines"] == [dict(row,text="The ferry")]
     call(submit,"POST",stale,status=409)
+    assert not call(current)
 
     obsolete = propose()
     previous,upload = upload, uid()
@@ -311,6 +328,22 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     call(session+"/jobs/"+removed["job_id"],"DELETE",status=204)
     call(submit,"POST",removed,status=412)
     assert call(session)["version"] == 2
+    assert not call(current)
+    if os.environ.get("PWQ_PROFILE_JOB_LIST") == "1":
+        # Synthetic output size only. Neither decoding nor playback takes place.
+        for _ in range(25):
+            propose(3600)
+        assert len(call(current)) == 25
+        def measure(path):
+            durations = []
+            for _ in range(5):
+                start = time.perf_counter()
+                length = call(path,size_only=True)
+                durations.append(1000*(time.perf_counter()-start))
+            return {"bytes": length, "median_ms": round(statistics.median(durations),2)}
+        history, summary = measure(session+"/jobs"), measure(current)
+        assert summary["bytes"] < history["bytes"]
+        print("25 jobs, 3600 segments each", {"history": history, "speech": summary})
     print("Resumable recording, range playback, scoped leases, revocation and inference passed")
 
 

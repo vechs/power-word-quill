@@ -41,9 +41,9 @@ function service(t){
     t.after(()=>delete globalThis.sessionStorage)
     t.mock.method(globalThis,'fetch',async(url,options)=>{
         if(url.endsWith('/audio'))return Response.json([job])
-        if(url.endsWith('/jobs'))return Response.json([
+        if(url.endsWith('/jobs?speech=true'))return Response.json([
             {...job,upload_id:'wrong'},{...job,version:2},{...job,kind:'llm'},{...job,status:'queued'},
-            {...job,has_speech:false},{...job,track:'microphone'},job])
+            {...job,has_speech:false},{...job,track:'microphone'},{...job,result:'private'}])
         if(url.endsWith('/jobs/'+id))return Response.json(state.detail)
         if(options.method==='POST'){
             assert.ok(url.endsWith('/edit/speech'))
@@ -59,7 +59,9 @@ function service(t){
 test('explicit review creates an editable private draft and a separate job-bound save', async t=>{
     const state=service(t)
     const session=await openRemote(path)
-    assert.deepEqual(await session.speechJobs(),[job])
+    const history=await session.speechJobs()
+    assert.deepEqual(history.map(j=>j.id),[job.id])
+    assert.ok(!('result' in history[0]))
     const preview=await session.proposals(job)
     assert.throws(preview.stage)
     preview.changes[1].keep=true
