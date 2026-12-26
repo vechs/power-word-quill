@@ -66,6 +66,57 @@ def report(env, east, west, owner, first, other):
     print("Private usage report, cross-replica retries and storage pressure passed")
 
 
+def retention(env, east, owner, workspace):
+    # Include a parent whose stream expires earlier. It must be deferred to
+    # the next batch to avoid uncounted deletes via foreign keys.
+    before = run(env, "--usage-report")["workspaces"]
+    sql(env, f"""
+        INSERT INTO invitations(digest,workspace_id,role,expires)
+            SELECT ('invite-'||n)::bytea,'{workspace}','player',now()-interval '2 days'
+            FROM generate_series(1,1001) n;
+        INSERT INTO invitations(digest,workspace_id,role,expires) VALUES
+            ('recent','{workspace}','player',now()-interval '2 hours'),
+            ('future','{workspace}','player',now()+interval '12 hours');
+        INSERT INTO devices(id,user_id,digest,label,expires,is_login)
+            SELECT gen_random_uuid(),id,'old-parent','Synthetic',now()-interval '3 days',false
+            FROM users WHERE username='river';
+        INSERT INTO streams(device,path,digest,expires)
+            SELECT id,'/sample','old-stream',now()-interval '2 days' FROM devices WHERE digest='old-parent';
+        INSERT INTO desktop_requests(id,challenge,expires)
+            VALUES(gen_random_uuid(),'old-challenge',now()-interval '2 days');
+        INSERT INTO oauth_identities(provider,subject,user_id)
+            SELECT 'oidc','synthetic-subject',id FROM users WHERE username='river';
+        INSERT INTO oauth_requests(state,browser,provider,verifier,native,expires)
+            VALUES('state','browser','oidc','verifier','{{}}',now()-interval '2 days');
+        INSERT INTO oauth_grants(code,challenge,platform,provider,subject,user_id,expires)
+            SELECT 'code','challenge','android',provider,subject,user_id,now()-interval '2 days'
+            FROM oauth_identities;
+        INSERT INTO oidc_role_hints(workspace_id,user_id,id,policy,proposed,expires)
+            SELECT '{workspace}',user_id,gen_random_uuid(),'policy','player',now()-interval '2 days'
+            FROM oauth_identities;
+    """)
+    prune = "--prune-expired-grants"
+    dry = run(env, "--expired-grants")
+    assert not dry["applied"] and dry["minimum_age_hours"] == 24
+    assert dry["counts"] == dict(devices=0, streams=1, invitations=1000, desktop_requests=1,
+                                oauth_requests=1, oauth_grants=1, oidc_role_hints=1)
+    run(env, prune, success=False)
+    run(env, prune, "--confirm-database", "wrong", success=False)
+    assert sql(env, "SELECT count(*) FROM invitations") == "1003"
+    with ThreadPoolExecutor(2) as pool:
+        batches = list(pool.map(lambda _: run(env, prune, *confirm), range(2)))
+    assert all(batch["applied"] for batch in batches)
+    assert dry["counts"] in [batch["counts"] for batch in batches]
+    assert sum(batch["counts"]["devices"] for batch in batches) == 1
+    assert not any(run(env, "--expired-grants")["counts"].values())
+    assert sql(env, "SELECT count(*) FROM invitations") == "2"
+    assert sql(env, "SELECT count(*) FROM oauth_identities") == "1"
+    assert run(env, "--usage-report")["workspaces"] == before
+    assert api(east, "/workspaces", owner)[0]["id"] == workspace
+    assert api(east, "/workspaces/" + workspace + "/audit", owner)
+    print("Retention preview, bounded concurrent pruning, active devices and recordings passed")
+
+
 def exercise(env):
     del env["PWQ_ADMIN_PASSWORD"]
     first = dict(workspace_id=uid(), name="Ferry guild", owner="river", password=secrets.token_hex(22),
@@ -110,6 +161,7 @@ def exercise(env):
         assert len(api(east, "/workspaces", owner)) == 1
         assert api(west, ws + "/usage", visitor, status=None) in (403, 404)
         report(env, east, west, owner, first, other)
+        retention(env, east, owner, first["workspace_id"])
         api(west, "/account/password", owner, dict(current=first["password"], replacement=secrets.token_hex(24)),
             status=204)
         run(env, *provision, body=first, success=False)

@@ -179,6 +179,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--expired-grants" && env::args().len() == 2 {
+            return auth::expired(&pool, None).await;
+        }
         if arg == "--usage-report" && env::args().len() == 2 {
             return media::quota::report(&pool).await;
         }
@@ -187,13 +190,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if matches!(
             arg.as_str(),
-            "--migrate-only" | "--invalidate-restored-credentials" | "--provision-workspace"
+            "--migrate-only"
+                | "--invalidate-restored-credentials"
+                | "--provision-workspace"
+                | "--prune-expired-grants"
         ) {
             if env::args().len() != 4 || env::args().nth(2).as_deref() != Some("--confirm-database")
             {
                 return Err("Expected --confirm-database DATABASE".into());
             }
             let name = env::args().nth(3).ok_or("Specify database name")?;
+            if arg == "--prune-expired-grants" {
+                return auth::expired(&pool, Some(&name)).await;
+            }
             if arg == "--provision-workspace" {
                 return auth::provision(&pool, &name).await;
             }

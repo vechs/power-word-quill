@@ -50,3 +50,21 @@ The JSON document includes `version` (currently `1`), `as_of_unix` (UTC seconds 
 | `pressure` | `unlimited`, `normal`, `high` at 80% reserved or `full` at the limit, including a zero cap |
 
 Use `high` and `full` for operator alerts. These are instantaneous logical counts. They exclude database, staging, backup and object version storage. Keep separate disk and bucket monitoring. The report makes no billing decisions and retains no usage history.
+
+## Remove expired sign-in records
+
+Expired grants already fail authentication. To limit metadata retention, preview a batch from the writer. The optional maintenance command leaves current and recently expired grants alone. Some sign-in flows already discard their own expired requests sooner.
+
+```sh
+quill_server --expired-grants
+```
+
+Review the per-table `counts`. Verify the writer and replace `pwq` with the expected database name before applying a batch.
+
+```sh
+quill_server --prune-expired-grants --confirm-database pwq
+```
+
+Both commands return JSON. `applied` is true only after a successful commit. Counts cover at most 1,000 rows per type that expired more than 24 hours ago. The command checks invitations, sign-in and device tokens, playback grants, QR and OAuth requests, OAuth grants and pending role hints. It skips devices with dependent records to prevent cascading removal. Run another preview after each batch. A device may become eligible once its dependent grants have been removed. Activity during cleanup can change the figures.
+
+A lock timeout rolls back the entire batch. Schedule one maintenance runner for the installation, outside upgrades. Keep identity links, memberships, credentials for active sessions, audit history, recordings and worker data under their own policies. For an active lost device, [revoke it](signin.md) immediately. Pruning only affects expired records.
