@@ -53,7 +53,7 @@ async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
+    let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png') || jsonb_build_object('changed_at',changed_at,'has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
         WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     notebook::project(&mut rows, &role);
@@ -240,7 +240,7 @@ async fn save(
         .fetch_optional(&mut *tx)
         .await?;
         sqlx::query_scalar(
-            "INSERT INTO materials VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1)
+            "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1)
              ON CONFLICT DO NOTHING RETURNING version",
         )
         .bind(wid)

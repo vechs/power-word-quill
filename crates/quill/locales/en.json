@@ -1576,5 +1576,10 @@
   "Encounter start": "Encounter start",
   "Encounter end": "Encounter end",
   "Timed entries": "Timed entries",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption."
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.",
+  "Published text matches": "Published text matches",
+  "Compare and update": "Compare and update",
+  "The server image, relations and secrets are kept.": "The server image, relations and secrets are kept.",
+  "Collection": "Collection",
+  "Tags": "Tags"
 }

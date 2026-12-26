@@ -14,6 +14,7 @@ mod explore;
 mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
+mod publication;
 mod remote;
 mod sources;
 mod view;

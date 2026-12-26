@@ -1576,5 +1576,10 @@
   "Encounter start": "Début de la rencontre",
   "Encounter end": "Fin de la rencontre",
   "Timed entries": "Entrées avec durée",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Interventions enregistrées uniquement. Les durées peuvent se chevaucher. Plusieurs voix peuvent indiquer un chevauchement sans impliquer une interruption."
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Interventions enregistrées uniquement. Les durées peuvent se chevaucher. Plusieurs voix peuvent indiquer un chevauchement sans impliquer une interruption.",
+  "Published text matches": "Texte publié identique",
+  "Compare and update": "Comparer et mettre à jour",
+  "The server image, relations and secrets are kept.": "L’image, les relations et les secrets du serveur sont conservés.",
+  "Collection": "Collection",
+  "Tags": "Étiquettes"
 }

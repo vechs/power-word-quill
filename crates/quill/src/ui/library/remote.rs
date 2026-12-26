@@ -67,6 +67,15 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    #[cfg(test)]
+    pub(super) fn for_test(user: Uuid, role: &str, items: Vec<Material>) -> Self {
+        Self {
+            user,
+            role: role.into(),
+            items,
+            members: vec![],
+        }
+    }
     pub fn gm(&self) -> bool {
         self.role == "gm"
     }

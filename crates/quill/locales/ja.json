@@ -1576,5 +1576,10 @@
   "Encounter start": "遭遇開始",
   "Encounter end": "遭遇終了",
   "Timed entries": "長さが記録された項目",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "保存済みの発話のみを集計します。時間が重複する場合があります。複数の話者が示されていても、必ずしも割り込みとは限りません。"
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "保存済みの発話のみを集計します。時間が重複する場合があります。複数の話者が示されていても、必ずしも割り込みとは限りません。",
+  "Published text matches": "公開済みの本文と一致します",
+  "Compare and update": "比較して更新",
+  "The server image, relations and secrets are kept.": "サーバー上の画像、関連情報、秘密は保持されます。",
+  "Collection": "コレクション",
+  "Tags": "タグ"
 }

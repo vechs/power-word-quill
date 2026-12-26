@@ -1576,5 +1576,10 @@
   "Encounter start": "Inicio del encuentro",
   "Encounter end": "Fin del encuentro",
   "Timed entries": "Entradas con duración",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Solo se cuentan las intervenciones guardadas. Los tiempos pueden solaparse. Varias voces sugieren solapamiento, sin implicar una interrupción."
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "Solo se cuentan las intervenciones guardadas. Los tiempos pueden solaparse. Varias voces sugieren solapamiento, sin implicar una interrupción.",
+  "Published text matches": "El texto publicado coincide",
+  "Compare and update": "Comparar y actualizar",
+  "The server image, relations and secrets are kept.": "Se conservan la imagen, las relaciones y los secretos del servidor.",
+  "Collection": "Colección",
+  "Tags": "Etiquetas"
 }

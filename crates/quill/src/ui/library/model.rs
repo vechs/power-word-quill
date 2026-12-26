@@ -112,6 +112,8 @@ pub(super) struct Material {
     pub png: Option<String>,
     #[serde(default)]
     pub has_image: bool,
+    #[serde(default, skip_serializing)]
+    pub changed_at: Option<String>,
     pub version: u64,
     pub author: Option<Uuid>,
     pub visibility: Audience,
@@ -151,6 +153,7 @@ impl Material {
             created: Some(chrono::Utc::now().timestamp()),
             png: None,
             has_image: false,
+            changed_at: None,
             version: 0,
             author: None,
             visibility: Audience::Private,
@@ -229,6 +232,7 @@ impl Material {
             self.related.clear();
             self.source_version = None;
             self.version = 0;
+            self.changed_at = None;
         }
         self.set_audience(Audience::Private);
         self

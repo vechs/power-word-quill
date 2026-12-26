@@ -1576,5 +1576,10 @@
   "Encounter start": "遭遇开始",
   "Encounter end": "遭遇结束",
   "Timed entries": "有时长的条目",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "仅统计已保存的发言。时长可能重叠。多人标签表示可能同时发言，不一定是打断。"
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "仅统计已保存的发言。时长可能重叠。多人标签表示可能同时发言，不一定是打断。",
+  "Published text matches": "已发布的文本一致",
+  "Compare and update": "比较并更新",
+  "The server image, relations and secrets are kept.": "保留服务器上的图像、关联和秘密。",
+  "Collection": "集合",
+  "Tags": "标签"
 }

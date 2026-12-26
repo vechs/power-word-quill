@@ -1576,5 +1576,10 @@
   "Encounter start": "전투 시작",
   "Encounter end": "전투 종료",
   "Timed entries": "시간이 기록된 항목",
-  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "저장된 발언만 집계합니다. 시간이 겹칠 수 있습니다. 화자가 여러 명이면 동시 발언일 수 있으나 반드시 끼어들었다는 뜻은 아닙니다."
+  "Saved speech only. Times can overlap. Multiple speaker labels suggest overlap, not necessarily interruption.": "저장된 발언만 집계합니다. 시간이 겹칠 수 있습니다. 화자가 여러 명이면 동시 발언일 수 있으나 반드시 끼어들었다는 뜻은 아닙니다.",
+  "Published text matches": "게시된 텍스트와 일치합니다",
+  "Compare and update": "비교 및 업데이트",
+  "The server image, relations and secrets are kept.": "서버의 이미지, 관계 및 비밀은 유지됩니다.",
+  "Collection": "컬렉션",
+  "Tags": "태그"
 }

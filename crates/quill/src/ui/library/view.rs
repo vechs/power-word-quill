@@ -554,6 +554,13 @@ impl Desktop {
         } else {
             detail = detail.child(actions);
         }
+        if !key.0
+            && m.edit.is_none()
+            && m.share.is_none()
+            && m.book.drafts[usize::from(knowledge)].is_none()
+        {
+            detail = detail.children(self.publication_panel(item, index, cx));
+        }
         if let Some((_, _, unshare)) = m.confirm.filter(|(k, v, _)| *k == key && *v == version) {
             detail = detail.child(
                 row()
@@ -1011,6 +1018,11 @@ impl Desktop {
 
     pub(super) fn share_review(&self, item: &Material, cx: &Context<Self>) -> Div {
         let mut page = stack()
+            .children(
+                self.materials
+                    .server()
+                    .and_then(|data| self.before_publication(item, data, cx)),
+            )
             .child(heading(tr("Review before sharing")))
             .child(chip(item.kind.label()))
             .child(
@@ -1020,7 +1032,8 @@ impl Desktop {
             )
             .child(item.text.clone())
             .when(item.kind == Kind::Knowledge, |v| {
-                v.child(chip(item.status.label()))
+                v.child(chip(tr(&item.category).to_owned()))
+                    .child(chip(item.status.label()))
             })
             .when_some(self.material_source(item, 0, cx), |p, s| p.child(s));
         if !item.sources.is_empty() || !item.links.is_empty() || item.event_date.is_some() {

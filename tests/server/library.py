@@ -250,12 +250,15 @@ def test(base, password):
     call(note_path, gm, draft, method="PUT")
     def read_note(token):
         return next(v for v in call(materials, token) if v["id"] == note_id)
+    first_change = read_note(gm)["changed_at"]
+    assert first_change and first_change == read_note(viewer)["changed_at"]
     assert read_note(gm)["secrets"][0]["revealed"] is False
     assert read_note(viewer)["related"] == [] and read_note(viewer)["secrets"] == []
     assert read_note(player["token"])["related"] == draft["related"]
     assert "Lantern code" not in json.dumps(call(materials, admin))
     call(toggle, editor, dict(base=1, revealed=True), method="PUT", status=403)
     call(toggle, gm, dict(base=1, revealed=True), method="PUT")
+    assert read_note(viewer)["changed_at"] != first_change
     assert read_note(viewer)["secrets"] == [block]
     call(toggle, gm, dict(base=1, revealed=False), method="PUT", status=409)
     call(toggle, gm, dict(base=2, revealed=False), method="PUT")
