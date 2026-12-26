@@ -10,6 +10,16 @@ const AUDIENCES: [(&str, &str); 4] = [
     ("GMs", "gm"),
 ];
 
+fn audience_changed(before: &SharedMaterial, after: &SharedMaterial) -> bool {
+    before.visibility != after.visibility
+        || (before.visibility == "selected"
+            && (before.recipients.len() != after.recipients.len()
+                || before
+                    .recipients
+                    .iter()
+                    .any(|id| !after.recipients.contains(id))))
+}
+
 fn author(shared: &SharedMaterials, id: &str) -> String {
     if id == shared.user_id {
         return "You".into();
@@ -409,6 +419,7 @@ impl Reader {
         k.covers.borrow_mut().remove("shared:preview");
         k.sharing = true;
         k.audience = index;
+        k.confirming_audience = false;
         k.recipients = item.recipients.clone();
         k.update = Some(SharedMaterial {
             id: id.into(),
@@ -417,6 +428,8 @@ impl Reader {
             title: item.title.clone(),
             text: item.text.clone(),
             has_image: item.has_image,
+            visibility: item.visibility.clone(),
+            recipients: item.recipients.clone(),
             ..Default::default()
         });
     }
@@ -468,6 +481,7 @@ impl Reader {
                         .map(|(i, (name, _))| {
                             action(("audience", i), *name, k.audience == i, cx, move |r| {
                                 if r.knowledge.audience != i {
+                                    r.knowledge.confirming_audience = false;
                                     r.knowledge.audience = i;
                                     r.knowledge.recipients.clear();
                                 }
@@ -500,6 +514,7 @@ impl Reader {
                                 m.name.clone()
                             };
                             action(("recipient", i), name, selected, cx, move |r| {
+                                r.knowledge.confirming_audience = false;
                                 toggle(&mut r.knowledge.recipients, &id)
                             })
                         }),
@@ -516,6 +531,7 @@ impl Reader {
                     "A recipient is no longer in this campaign. Choose a new list before saving.",
                 ))
                 .child(action("clear-recipients", tr("Clear"), false, cx, |r| {
+                    r.knowledge.confirming_audience = false;
                     r.knowledge.recipients.clear()
                 }));
         }
@@ -534,12 +550,19 @@ impl Reader {
             format!("{}  ·  {}", e.category, STATUSES[status])
         };
         if let Some(item) = &k.update {
-            panel=panel.child(label(format!("{} · v{}",tr("Server copy"),item.version)))
-                .child(action("change-title",tr("Title"),false,cx,|r|r.prompt(Input::ServerTitle)))
+            panel = panel
+                .child(label(format!("{} · v{}", tr("Server copy"), item.version)))
+                .child(action("change-title", tr("Title"), false, cx, |r| {
+                    r.prompt(Input::ServerTitle)
+                }))
                 .child(title(&item.title))
-                .child(action("change-body",tr("Text"),false,cx,|r|r.prompt(Input::ServerBody)))
+                .child(action("change-body", tr("Text"), false, cx, |r| {
+                    r.prompt(Input::ServerBody)
+                }))
                 .child(item.text.clone())
-                .child(label("Existing links, visible secrets and discussion stay with this copy. Review who will have access."));
+                .child(label(
+                    "Review who can read the text, images and revealed secrets.",
+                ));
             if item.title.trim().is_empty()
                 || item.title.len() > 240
                 || item.text.trim().is_empty()
@@ -646,9 +669,24 @@ impl Reader {
         item.recipients = k.recipients.clone();
         let scope = k.scope.clone();
         let id = e.id.clone();
+        let changes_audience = k
+            .update
+            .as_ref()
+            .is_some_and(|before| audience_changed(before, &item));
+        if changes_audience {
+            panel = panel.child(
+                label(tr(
+                    "Changing the audience removes all comments and reactions.",
+                ))
+                .text_color(rgb(GOLD)),
+            );
+        }
+        let confirming = changes_audience && k.confirming_audience;
         panel.child(row().child(cancel).child(action(
             "publish-entry",
-            if e.shared {
+            if confirming {
+                tr("Confirm and clear discussion")
+            } else if e.shared {
                 tr("Save to server")
             } else {
                 tr("Share copy")
@@ -667,9 +705,16 @@ impl Reader {
                     if item.version > 0 {
                         if !r.state.shared.can_update(&item.id, item.version)
                             || r.knowledge.update.is_none()
+                            || r.knowledge.recipients != item.recipients
+                            || AUDIENCES[r.knowledge.audience].1 != item.visibility
                         {
                             return;
                         }
+                        if changes_audience && (!confirming || !r.knowledge.confirming_audience) {
+                            r.knowledge.confirming_audience = true;
+                            return;
+                        }
+                        r.knowledge.confirming_audience = false;
                         c.update_material(item.clone());
                         // Retain the draft on failure while this exact revision remains authorised.
                         return;
@@ -690,6 +735,24 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audience_warning_only_for_effective_changes() {
+        let original = SharedMaterial {
+            visibility: "selected".into(),
+            recipients: vec!["one".into(), "two".into()],
+            ..Default::default()
+        };
+        let mut draft = original.clone();
+        draft.recipients.reverse();
+        draft.title = "Updated".into();
+        assert!(!audience_changed(&original, &draft));
+        draft.recipients[0] = "three".into();
+        assert!(audience_changed(&original, &draft));
+        draft.recipients.clear();
+        draft.visibility = "campaign".into();
+        assert!(audience_changed(&original, &draft));
+    }
 
     #[test]
     fn editing_published_notes_preserves_the_audience_and_rejects_late_inputs() {

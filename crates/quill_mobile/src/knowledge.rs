@@ -156,6 +156,7 @@ pub(super) struct Knowledge {
     update: Option<quill_sync::SharedMaterial>,
     secret_confirmation: Option<quill_sync::SecretChange>,
     audience: usize,
+    confirming_audience: bool,
     recipients: Vec<String>,
     input: Option<(u64, Input)>,
     transfer: Transfer,
