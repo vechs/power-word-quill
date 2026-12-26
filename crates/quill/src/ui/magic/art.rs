@@ -1,7 +1,9 @@
 use super::*;
+mod visitors;
 use gpui::{Bounds, Rgba, Transformation, canvas, fill, point, quad, size, turns};
 use std::f32::consts::{PI, TAU};
 use titlebar::MARK_SIZE;
+pub(super) use visitors::Visitor;
 
 fn circle(window: &mut Window, center: Point<Pixels>, r: f32, ink: Rgba) {
     window.paint_quad(quad(
@@ -93,6 +95,10 @@ fn sprite(window: &mut Window, origin: Point<Pixels>, rows: &[&str], scale: f32)
     for (y, row) in rows.iter().enumerate() {
         for (x, b) in row.bytes().enumerate() {
             let c = match b {
+                b'v' => 0x7763a9,
+                b'V' => 0xc5a7fa,
+                b'o' => 0xc85c32,
+                b'Y' => 0xfff49b,
                 b'#' => 0x18152d,
                 b'g' => 0x77bc49,
                 b'G' => 0xc6ef78,
@@ -300,6 +306,20 @@ impl Magic {
         let layer = div().absolute().inset_0().overflow_hidden();
         let t = self.elapsed;
         match self.active? {
+            Spell::Visit(visitor) => {
+                let accessory = self.accessory;
+                Some(
+                    layer.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |b, _, w, _| {
+                                visitor.paint(w, b.top_center(), t, accessory);
+                            },
+                        )
+                        .size_full(),
+                    ),
+                )
+            }
             Spell::Quill => {
                 let pos = window.mouse_position();
                 let ink = self.ink.clone();

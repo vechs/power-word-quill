@@ -3713,6 +3713,8 @@ impl Desktop {
                                 tr("Open transcript Bin")
                             },
                         )
+                        .relative()
+                        .when(!in_bin, |button| button.children(self.magic.bin_visitor()))
                         .on_click(cx.listener(|v, _, _, cx| {
                             v.selection = Default::default();
                             v.menu = None;
@@ -5314,7 +5316,7 @@ impl Render for Desktop {
         self.sync_focus(window, cx);
         self.nav.focus = window.focused(cx);
         self.clear_stale_share();
-        self.magic.frame(window, cx);
+        self.magic_frame(window, cx);
         theme::sync(
             match &self.dialog {
                 Some(Dialog::Settings { draft, .. }) => draft,

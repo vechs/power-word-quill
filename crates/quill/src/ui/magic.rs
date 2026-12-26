@@ -4,6 +4,7 @@ use quill_core::foundry::DieStyle;
 use std::collections::VecDeque;
 
 mod art;
+use art::Visitor;
 pub(super) mod die;
 mod lettering;
 
@@ -16,6 +17,7 @@ enum Spell {
     Arcade,
     Runes,
     Quill,
+    Visit(Visitor),
 }
 
 const KONAMI: &str = "↑↑↓↓←→←→ba";
@@ -26,6 +28,9 @@ const SPELLS: &[(&str, Spell)] = &[
     ("wildmagic", Spell::Wild),
     (KONAMI, Spell::Arcade),
     ("runes", Spell::Runes),
+    ("zzraven", Spell::Visit(Visitor::Raven)),
+    ("zzbookworm", Spell::Visit(Visitor::Bookworm)),
+    ("zzmimic", Spell::Visit(Visitor::Mimic)),
 ];
 
 #[derive(Default)]
@@ -36,7 +41,10 @@ struct Sequence {
 
 impl Sequence {
     // Keep only a matching prefix. Arrow codes are distinct from typed letters.
-    fn advance(&mut self, key: &str, now: Instant) -> (Option<Spell>, bool) {
+    fn advance(&mut self, key: &str, now: Instant, extras: bool) -> (Option<Spell>, bool) {
+        if !extras && self.prefix.starts_with('z') {
+            self.prefix.clear();
+        }
         if self
             .last
             .replace(now)
@@ -57,6 +65,10 @@ impl Sequence {
                 return (None, false);
             }
         };
+        if symbol == 'z' && !extras {
+            self.prefix.clear();
+            return (None, false);
+        }
         self.prefix.push(symbol);
         while !SPELLS
             .iter()
@@ -71,7 +83,8 @@ impl Sequence {
         // Only reserve seek keys after the four-key lead-in.
         (
             None,
-            (self.prefix.starts_with("↑↑↓↓") && matches!(symbol, '←' | '→'))
+            self.prefix.starts_with("zz")
+                || (self.prefix.starts_with("↑↑↓↓") && matches!(symbol, '←' | '→'))
                 || (self.prefix.len() > 1 && matches!(symbol, 's' | 'e' | 'm' | 'a' | 'c')),
         )
     }
@@ -113,6 +126,7 @@ pub(super) struct Magic {
     taps: u8,
     last_tap: Option<Instant>,
     streak: Streak,
+    accessory: u8,
     active: Option<Spell>,
     started: Option<Instant>,
     elapsed: f32,
@@ -180,6 +194,14 @@ impl Magic {
     }
 
     fn cast(&mut self, mut spell: Spell, now: Instant) {
+        if matches!(spell, Spell::Visit(_)) {
+            if self.foundry || self.reduced {
+                return;
+            }
+            if spell == Spell::Visit(Visitor::Raven) {
+                self.accessory = (self.accessory + 1) % 3;
+            }
+        }
         let previous = self.active;
         self.clear();
         if spell == Spell::Wild {
@@ -197,7 +219,9 @@ impl Magic {
             } else {
                 choices[0]
             };
-        } else if previous == Some(spell) && !matches!(spell, Spell::Roll | Spell::Fireball) {
+        } else if previous == Some(spell)
+            && !matches!(spell, Spell::Roll | Spell::Fireball | Spell::Visit(_))
+        {
             return;
         }
         if spell == Spell::Roll {
@@ -225,10 +249,11 @@ impl Magic {
     }
 
     pub(super) fn frame(&mut self, window: &Window, cx: &Context<Desktop>) {
+        self.reduced = cx.reduce_motion();
         let Some(start) = self.started else { return };
         self.elapsed = start.elapsed().as_secs_f32();
-        self.reduced = cx.reduce_motion();
         let duration = match self.active {
+            Some(Spell::Visit(_)) => 4.,
             Some(Spell::Fireball) => 3.5,
             Some(Spell::Roll) if self.foundry => 1.65,
             Some(Spell::Roll) if self.stolen => 5.0,
@@ -262,6 +287,7 @@ impl Magic {
             _ => duration,
         };
         let delay = match self.active {
+            Some(Spell::Visit(_)) => (duration - self.elapsed).min(1. / 12.),
             Some(Spell::Disco) if !self.reduced && window.is_window_active() => 0.05,
             Some(Spell::Quill) if !self.ink.is_empty() => 0.033,
             _ if !duration.is_finite() => return,
@@ -296,6 +322,37 @@ impl Magic {
 }
 
 impl Desktop {
+    fn extra_context(&self, window: &Window, cx: &Context<Self>) -> bool {
+        !cx.reduce_motion()
+            && window.is_window_active()
+            && self.focus.is_focused(window)
+            && self.live.is_none()
+            && self.dialog.is_none()
+            && self.menu.is_none()
+            && self.review_queue.is_none()
+            && self.highlight_menu.is_none()
+            && !self.selection.active()
+            && !self.searching_campaign()
+            && !self.playback.as_ref().is_some_and(|p| p.wave.editing())
+            && !window
+                .context_stack()
+                .iter()
+                .any(|k| k.contains("Input") || k.contains("PickerTrigger"))
+    }
+
+    pub(super) fn magic_frame(&mut self, window: &Window, cx: &Context<Self>) {
+        if (self.magic.sequence.prefix.starts_with('z')
+            || matches!(self.magic.active, Some(Spell::Visit(_))))
+            && !self.extra_context(window, cx)
+        {
+            self.magic.reset_input();
+            if matches!(self.magic.active, Some(Spell::Visit(_))) {
+                self.magic.clear();
+            }
+        }
+        self.magic.frame(window, cx);
+    }
+
     pub(super) fn magic_key(
         &mut self,
         event: &KeyDownEvent,
@@ -333,7 +390,16 @@ impl Desktop {
             return false;
         }
         let now = Instant::now();
-        let (spell, consumed) = self.magic.sequence.advance(&key.key, now);
+        let extras = (key.key.eq_ignore_ascii_case("z")
+            || self.magic.sequence.prefix.starts_with('z'))
+            && !self.magic.foundry
+            && self.extra_context(window, cx)
+            && !self
+                .settings
+                .hotkeys
+                .values()
+                .any(|keys| keys.split_whitespace().any(|key| key == "z"));
+        let (spell, consumed) = self.magic.sequence.advance(&key.key, now, extras);
         if let Some(spell) = spell {
             self.magic.cast(spell, now);
             cx.notify();
@@ -428,20 +494,49 @@ mod tests {
         let mut seq = Sequence::default();
         for wrong in ["konami code", "uuddlrlrba", "↑↑↓↓←→←→ba", "^^!!<><>ba"] {
             for c in wrong.chars() {
-                assert_eq!(seq.advance(&c.to_string(), now), (None, false));
+                assert_eq!(seq.advance(&c.to_string(), now, true), (None, false));
             }
         }
         for key in [
             "left", "right", "up", "up", "down", "left", "up", "up", "down", "down",
         ] {
-            assert_eq!(seq.advance(key, now), (None, false));
+            assert_eq!(seq.advance(key, now, true), (None, false));
         }
         for key in ["left", "right", "left", "right"] {
-            assert_eq!(seq.advance(key, now), (None, true));
+            assert_eq!(seq.advance(key, now, true), (None, true));
         }
-        assert_eq!(seq.advance("B", now), (None, false));
-        assert_eq!(seq.advance("A", now), (Some(Spell::Arcade), true));
-        assert_eq!(seq.advance("left", now), (None, false));
+        assert_eq!(seq.advance("B", now, true), (None, false));
+        assert_eq!(seq.advance("A", now, true), (Some(Spell::Arcade), true));
+        assert_eq!(seq.advance("left", now, true), (None, false));
+    }
+
+    #[test]
+    fn extras_require_the_whole_prefix_and_never_steal_a_real_roll() {
+        let now = Instant::now();
+        for &(word, spell) in SPELLS.iter().filter(|(word, _)| word.starts_with("zz")) {
+            let mut seq = Sequence::default();
+            for ch in word.chars() {
+                assert_eq!(seq.advance(&ch.to_string(), now, false), (None, false));
+            }
+            for (i, ch) in word.chars().enumerate() {
+                let (matched, consumed) = seq.advance(&ch.to_string(), now, true);
+                assert_eq!(consumed, i > 0);
+                assert_eq!(matched, (i + 1 == word.len()).then_some(spell));
+            }
+            let mut state = Magic {
+                reduced: true,
+                ..Magic::default()
+            };
+            state.cast(spell, now);
+            assert!(state.active.is_none());
+            state.reduced = false;
+            state.foundry_roll(12, None);
+            state.foundry_roll(6, None);
+            state.cast(spell, now);
+            assert!(state.foundry);
+            assert_eq!(state.face, 12);
+            assert_eq!(state.queued_faces, [(6, None)]);
+        }
     }
 
     #[test]
@@ -449,15 +544,18 @@ mod tests {
         let mut state = Magic::default();
         let now = Instant::now();
         for key in ["d", "i", "s"] {
-            state.sequence.advance(key, now);
+            state.sequence.advance(key, now, true);
         }
         state.reset_input();
         for key in ["c", "o", "r", "o"] {
-            assert_eq!(state.sequence.advance(key, now).0, None);
+            assert_eq!(state.sequence.advance(key, now, true).0, None);
         }
         for _ in 0..2 {
             assert_eq!(
-                state.sequence.advance("l", now + Duration::from_secs(2)).0,
+                state
+                    .sequence
+                    .advance("l", now + Duration::from_secs(2), true)
+                    .0,
                 None
             );
         }
@@ -468,7 +566,7 @@ mod tests {
             let mut seq = Sequence::default();
             let result = word
                 .chars()
-                .filter_map(|key| seq.advance(&key.to_string(), now).0)
+                .filter_map(|key| seq.advance(&key.to_string(), now, true).0)
                 .collect::<Vec<_>>();
             assert_eq!(result, [spell]);
         }
