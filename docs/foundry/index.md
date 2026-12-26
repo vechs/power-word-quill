@@ -22,6 +22,8 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 - **Compendiums** lists visible journal, actor and item packs. Choose a pack to load its index. Search within that pack and select an entry to read it. Choose **Compendiums** above the entries to return to the pack list. Pack entries are read-only. Formatted multi-page books include page navigation. If an entry is unavailable, choose another entry. A permission change can refresh the directory.
 - **Events** shows previous events recorded in this campaign, even while disconnected. Select an event and choose **Open in transcript** to revisit its dialogue and playback position. Use the history icon on a Foundry transcript row to inspect that event.
 
+**Linked from** on an owned item opens its actor. On a journal page it opens scenes with a visible pin for that page. Repeated pins share one label with all their numbers. These links follow the current live directory and disappear when access ends.
+
 Search by document or parent name within each tab. A document needs at least observer access. A temporary reveal in Foundry does not create a permanent grant. The paired browser batches edits and sends changes while you browse. Unrelated edits leave the open page in place. If a change affects the page or its links, select it again. Permission changes and uncertain updates can clear the view and reload the directory. Use **Refresh** to request a complete list. Disconnecting removes live documents from view and leaves any independent event recording running.
 
 ## Reading without Foundry

@@ -155,6 +155,8 @@ pub(super) struct Page {
     pub reader: super::rich::Reader,
     #[serde(default)]
     pub pins: Vec<Pin>,
+    #[serde(skip)]
+    pub backlink_offset: usize,
     #[serde(default)]
     pub pages: Vec<usize>,
     pub map: Option<String>,
@@ -208,6 +210,10 @@ pub(super) struct Catalog {
     #[serde(default)]
     pub offline: bool,
     pub expires: Option<i64>,
+    // Exact live document positions only. Never join by display name or
+    // retain a second copy of permission-sensitive labels and identifiers.
+    #[serde(skip)]
+    backlinks: BTreeMap<usize, Vec<usize>>,
     // Sorted positions avoid scanning the directory for every pin or inline link.
     #[serde(skip)]
     by_uuid: Vec<usize>,
@@ -276,6 +282,7 @@ impl Catalog {
             return false;
         }
         self.by_uuid.clear();
+        self.backlinks.clear();
         if !opaque(&self.world)
             || !opaque(&self.user)
             || self.players.len() > 256
@@ -309,7 +316,56 @@ impl Catalog {
             self.by_uuid.clear();
             return false;
         }
+        self.index_backlinks();
         true
+    }
+
+    fn world_position(&self, id: &str) -> Option<usize> {
+        let position = self
+            .by_uuid
+            .binary_search_by_key(&id, |&i| self.docs[i].uuid.as_str())
+            .ok()?;
+        Some(self.by_uuid[position])
+    }
+
+    fn index_backlinks(&mut self) {
+        self.backlinks.clear();
+        if self.offline {
+            return;
+        }
+        for (source, row) in self.docs.iter().enumerate() {
+            for id in &row.links {
+                let Some(destination) = self.world_position(id) else {
+                    continue;
+                };
+                let target = &self.docs[destination];
+                let valid = match (row.kind, target.kind) {
+                    (Kind::Scene, Kind::Journal) => true,
+                    (Kind::Actor, Kind::Item) => id
+                        .split_once(".Item.")
+                        .is_some_and(|(owner, _)| owner == row.uuid),
+                    _ => false,
+                };
+                if valid {
+                    let incoming = self.backlinks.entry(destination).or_default();
+                    if incoming.last() != Some(&source) {
+                        incoming.push(source);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn backlinks(
+        &self,
+        id: &str,
+    ) -> impl ExactSizeIterator<Item = &Document> + DoubleEndedIterator {
+        self.world_position(id)
+            .and_then(|position| self.backlinks.get(&position))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|&i| &self.docs[i])
     }
 
     pub(super) fn get(&self, id: &str) -> Option<&Document> {
@@ -321,11 +377,7 @@ impl Catalog {
                 .ok()?;
             return index.docs.get(index.by_uuid[position]);
         }
-        let position = self
-            .by_uuid
-            .binary_search_by_key(&id, |&i| self.docs[i].uuid.as_str())
-            .ok()?;
-        self.docs.get(self.by_uuid[position])
+        self.docs.get(self.world_position(id)?)
     }
 
     pub(super) fn install(&mut self, mut index: PackIndex) -> bool {
@@ -395,8 +447,13 @@ impl Catalog {
         // Body edits and inventory changes usually preserve directory order.
         // Do not re-sort or recreate unrelated names for these updates.
         if in_place {
+            let mut relink = false;
             for (i, row) in positions.into_iter().zip(delta.upsert) {
+                relink |= self.docs[i].links != row.links;
                 self.docs[i] = row;
+            }
+            if relink {
+                self.index_backlinks();
             }
         } else {
             self.docs.retain(|doc| !changed.contains(&doc.uuid));
@@ -547,6 +604,55 @@ mod tests {
             panic!("missing catalog")
         };
         catalog
+    }
+
+    #[test]
+    fn foundry_backlinks_follow_live_grants_and_distinguish_identical_item_names()
+    -> StorageResult<()> {
+        let mut c = listed();
+        c.seq = Some(1);
+        let page = c.docs[0].uuid.clone();
+        let mut scene = json!({"uuid":"Scene.harbour","kind":"scene","name":"Harbour","parent":"",
+            "links":[page],"access":"observer","managed":false,"revision":"a".repeat(64)});
+        c.docs.push(serde_json::from_value(scene.clone())?);
+        for (uuid, kind, name, links) in [
+            (
+                "Actor.guide",
+                "actor",
+                "Guide",
+                vec!["Actor.guide.Item.map", "Item.map"],
+            ),
+            ("Actor.guide.Item.map", "item", "Map", vec![]),
+            ("Item.map", "item", "Map", vec![]),
+        ] {
+            c.docs.push(serde_json::from_value(json!({"uuid":uuid,"kind":kind,"name":name,
+                "parent":"","links":links,"access":"observer","managed":false,"revision":"a".repeat(64)}))?);
+        }
+        assert!(c.validate());
+        assert_eq!(c.backlinks("Item.map").len(), 0);
+        assert_eq!(
+            c.backlinks("Actor.guide.Item.map")
+                .next()
+                .map(|d| d.name.as_str()),
+            Some("Guide")
+        );
+        assert_eq!(c.backlinks(&page).len(), 1);
+        scene["links"] = json!([]);
+        assert!(
+            c.apply(serde_json::from_value(
+                json!({"base":1,"seq":2,"remove":[],"upsert":[scene]})
+            )?)
+            .is_some()
+        );
+        assert_eq!(c.backlinks(&page).len(), 0);
+        assert!(
+            c.apply(serde_json::from_value(
+                json!({"base":2,"seq":3,"remove":["Actor.guide"],"upsert":[]})
+            )?)
+            .is_some()
+        );
+        assert_eq!(c.backlinks("Actor.guide.Item.map").len(), 0);
+        Ok(())
     }
 
     #[test]

@@ -1055,11 +1055,18 @@ impl Desktop {
         }
         let mut related = row().mt_2();
         let mut any = false;
+        let mut pin_numbers: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for (i, pin) in page.pins.iter().enumerate() {
+            pin_numbers
+                .entry(&pin.uuid)
+                .or_default()
+                .push((i + 1).to_string());
+        }
         for (i, id) in d.links.iter().enumerate() {
             if let Some(doc) = catalog.get(id) {
                 let mut title = doc.name.clone();
-                if let Some(index) = page.pins.iter().position(|pin| &pin.uuid == id) {
-                    title = format!("{} · {title}", index + 1);
+                if let Some(numbers) = pin_numbers.get(id.as_str()) {
+                    title = format!("{} · {title}", numbers.join(", "));
                 }
                 related = related.child(link(
                     id,
@@ -1082,6 +1089,51 @@ impl Desktop {
                     .mt_4(),
                 )
                 .child(related);
+        }
+        let sources = catalog.backlinks(&d.uuid);
+        let count = sources.len();
+        if count > 0 {
+            const LIMIT: usize = 24;
+            let start = page.backlink_offset.min((count - 1) / LIMIT * LIMIT);
+            let mut heading = row()
+                .mt_4()
+                .child(label(format!("{} · {count}", tr("Linked from"))));
+            for (show, offset, icon, title) in [
+                (
+                    start > 0,
+                    start.saturating_sub(LIMIT),
+                    "previous.svg",
+                    tr("Previous"),
+                ),
+                (start + LIMIT < count, start + LIMIT, "next.svg", tr("Next")),
+            ] {
+                if show {
+                    let uuid = d.uuid.clone();
+                    heading = heading.child(
+                        icon_button(("world-backlinks", offset), icon, title).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                if let Some(page) = &mut v.world.page
+                                    && page.doc.uuid == uuid
+                                {
+                                    page.backlink_offset = offset;
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                    );
+                }
+            }
+            article = article.child(heading).child(row().mt_2().children(
+                sources.skip(start).take(LIMIT).map(|source| {
+                    link(
+                        &source.uuid,
+                        "backlink",
+                        &source.name,
+                        source.kind.icon(),
+                        cx,
+                    )
+                }),
+            ));
         }
         article
     }

@@ -159,7 +159,7 @@ Keep these three kinds of ordering distinct.
 
 ## Foundry VTT 14
 
-- Start journal groups collapsed. Treat missing or invalid compendium reads as document failures. Require persistent and effective ownership or the active full GM for detailed actor stats. Only the active GM can copy the live initial-level scene preview to a private handout. Never cache or automatically share scene images.
+- Start journal groups collapsed. Derive Foundry backlinks from the live directory by UUID, including the owning actor for embedded items. Rebuild on relation changes and keep offline pages inert. Treat missing or invalid compendium reads as document failures. Require persistent and effective ownership or the active full GM for detailed actor stats. Only the active GM can copy the live initial-level scene preview to a private handout. Never cache or automatically share scene images.
 
 
 - The [connector repository](https://github.com/vechs/power-word-quill-connector) is an optional, independent checkout at `FoundryVTT/`. Read its own `AGENTS.md` and `README.md` for module, relay and release work. Check both Git statuses and commit each repository separately. A local version bump does not publish a release.
