@@ -180,9 +180,29 @@ Each run opens five new sessions and then reopens them with a warm index. **Read
 
 ## Evaluate Discord speaking events
 
-The desktop continues to read visible speaking rings. The [Social SDK Call reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Call.html) documents `SetSpeakingStatusChangedCallback` with a user ID and an active flag. It supplies neither a capture timestamp nor audio. The [Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) describes joining SDK lobby calls, including a separate audio callback API. These references do not document attaching a listener to an ordinary call already in progress in the Discord client. The [OAuth2 scopes](https://docs.discord.com/developers/topics/oauth2) list partner approval for local voice RPC. No ordinary-call registration or latency measurement has been verified.
+The desktop continues to read visible speaking rings. The [Discord Social SDK Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) documents a separate **desktop guild voice** path. `SubscribeDiscordClientGuildVoiceChannel` requires full social access. Both `SetDiscordClientGuildVoiceSpeakingStartedCallback` and `SetDiscordClientGuildVoiceSpeakingStoppedCallback` receive a channel ID and a user ID. Their signatures include no audio or capture timestamp. The [C++ setup guide](https://docs.discord.com/developers/discord-social-sdk/getting-started/using-c%2B%2B) describes enabling the SDK and communication scopes. Presence alone is insufficient.
 
-Before enabling an alternative, confirm an approved interface for that call type and permission to process the data. Test only with consenting participants and synthetic speech. Compare callback receipt on the monotonic capture clock with time-aligned ring detections and known voice onsets. Measure missing starts, stuck active states, median and 95th percentile onset lag, wrong dominant speakers and unknown labels during overlap, mute, reconnect and hidden tiles. Test loss of the event source and explicit return to visual attribution. Keep provider IDs local. Separate streams would require an independently authorised media source and their own recording checks.
+Keep this distinct from [SDK Call](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Call.html) events on an SDK-managed call, joining a lobby with audio callbacks and [local voice RPC](https://docs.discord.com/developers/topics/oauth2), which needs approved partner access. The guild API is worth testing for an already selected server voice channel. Availability for this application, ordinary desktop-client delivery, DM and group calls, and timing remain unverified. Power Word Quill requests no Discord login or SDK access.
+
+### Compare anonymous event timings
+
+Run the offline checks and the built-in example. All example events and times are invented. These checks cannot measure Discord latency.
+
+```sh
+python3 tests/discord/attribution.py --self-test
+python3 tests/discord/attribution.py
+```
+
+For an approved trial with consenting participants and synthetic speech, first verify access to the specific channel. Do not change the user's channel. Check the selected channel on each callback and discard events from any other channel. Record receipt times on the same monotonic clock as the known speech and ring observations. Test overlap, hidden tiles, mute, disconnects, resubscription and loss of events. Keep the existing visual method available. Shut down the subscription on stop.
+
+Use `python3 tests/discord/attribution.py --trace trial.csv` with **timing metadata only**. Never include audio, account or channel IDs, names, credentials, dialogue or images. Use the ASCII header `ms,generation,source,slot,active`. Follow the example in the test file. Supply at most 100,000 ordered transitions over at most one hour.
+
+- Start with generation 1. Use integer milliseconds from the trial start. Assign each test voice the same anonymous slot from 1 to 16 across all sources.
+- For `truth`, `rings` and `callbacks`, use 1 at speech onset and 0 at offset. Use slot 0 only for an unidentified observation. Close a stale ring at its expiry.
+- Mark non-overlapping evaluation windows as `phrase` with slot 0 and active 1 or 0. Close all reference speech and windows before a subscription change.
+- Emit `reset` with the next generation, slot 0 and active 0. Keep the original generation on delayed observations so they can be counted and discarded. End with `end` in the current generation, slot 0 and active 0.
+
+The report pairs each reference interval with the first unused overlapping interval from the same slot. Positive onset lag means the observation arrived late. The median and nearest-rank 95th percentile exclude missing starts. Check misses, extra starts, unpaired events, signals left active at reset or end and stale observations separately. For each phrase the longest active duration wins. The comparison excludes reference ties and counts unknown or tied observations separately from incorrect winners.
 
 ## Verify microphone capture
 
