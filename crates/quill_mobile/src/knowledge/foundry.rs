@@ -14,10 +14,6 @@ use std::{
 };
 use tungstenite::{Connector, Message, http::Uri, protocol::WebSocketConfig};
 
-#[expect(
-    clippy::collapsible_if,
-    reason = "The shared planner also compiles with Rust 2021, without let chains."
-)]
 #[path = "../../../quill_core/src/foundry/library/automatic.rs"]
 mod automatic;
 pub(super) use automatic::AutoSyncStatus;
