@@ -40,6 +40,7 @@ fn filtered_label(index: Option<usize>, options: &[&str], fallback: &'static str
 }
 
 fn clear_selection(r: &mut Reader) {
+    r.knowledge.mentions = None;
     r.knowledge.secret_confirmation = None;
     r.knowledge.selected = None;
     r.knowledge.deleting = false;
@@ -493,7 +494,9 @@ impl Reader {
                 ));
             }
         }
-        body = body.child(self.discussion(entry, cx));
+        body = body
+            .children(self.unlinked_mentions(entry, cx))
+            .child(self.discussion(entry, cx));
         if entry.shared {
             return body;
         }

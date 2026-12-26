@@ -16,32 +16,7 @@ pub(super) struct LinkReview {
 
 impl LinkReview {
     fn scan(body: &str, entries: &[(&str, Uuid)], current: Uuid, linked: &[Uuid]) -> Self {
-        let (text, spans) =
-            quill_sync::knowledge::suggested_mentions(body, entries, current, linked);
-        let matches = spans
-            .into_iter()
-            .map(|(range, id)| {
-                let start = text[..range.start]
-                    .char_indices()
-                    .rev()
-                    .nth(35)
-                    .map_or(0, |(i, _)| i);
-                let end = text[range.end..]
-                    .char_indices()
-                    .nth(36)
-                    .map_or(text.len(), |(i, _)| i + range.end);
-                let excerpt = format!(
-                    "{}{}“{}”{}{}",
-                    if start > 0 { "…" } else { "" },
-                    &text[start..range.start],
-                    quill_sync::knowledge::preview_text(&text[range.clone()], 60),
-                    &text[range.end..end],
-                    if end < text.len() { "…" } else { "" },
-                )
-                .replace(['\n', '\r'], " ");
-                (id, excerpt)
-            })
-            .collect();
+        let matches = quill_sync::knowledge::mention_excerpts(body, entries, current, linked);
         Self { matches, cursor: 0 }
     }
 

@@ -486,29 +486,7 @@ impl Reader {
                     Self::find_links,
                 )),
         )
-        .when_some(self.knowledge.suggestions.as_ref(), |v, ids| {
-            if ids.is_empty() {
-                return v.child(label(tr("No new links found")));
-            }
-            v.child(row().children(ids.iter().enumerate().filter_map(|(i, id)| {
-                let item = self
-                    .knowledge
-                    .entries
-                    .iter()
-                    .find(|v| !v.shared && v.id == *id)?;
-                let linked = e.links.contains(id);
-                let draft = e.id.clone();
-                let target = id.clone();
-                let caption = format!("{} {}", if linked { "×" } else { "+" }, item.title);
-                let verb = tr(if linked { "Remove link" } else { "Link" });
-                Some(
-                    action(("suggested-link", i), caption, linked, cx, move |r| {
-                        r.toggle_suggestion(&draft, &target, linked);
-                    })
-                    .aria_label(format!("{verb} {}", item.title)),
-                )
-            })))
-        })
+        .children(self.link_preview(e, cx))
         .child(action(
             "finish-entry",
             tr("Save entry"),
@@ -533,34 +511,12 @@ impl Reader {
             .collect();
         titles.push((&draft.title, &draft.id));
         let linked: Vec<_> = draft.links.iter().map(String::as_str).collect();
-        k.suggestions = Some(
-            rules::suggested_links(&draft.text, &titles, &draft.id, &linked)
+        k.suggestions = Some(mentions::Links::new(
+            rules::mention_excerpts(&draft.text, &titles, &draft.id, &linked)
                 .into_iter()
-                .map(str::to_owned)
+                .map(|(key, passage)| (key.to_owned(), passage))
                 .collect(),
-        );
-    }
-
-    fn toggle_suggestion(&mut self, draft: &str, target: &str, linked: bool) {
-        if !self.knowledge_dirty() {
-            return;
-        }
-        let k = &mut self.knowledge;
-        if k.suggestions
-            .as_ref()
-            .is_some_and(|ids| ids.iter().any(|id| id == target))
-            && k.entries.iter().any(|e| !e.shared && e.id == target)
-            && let Some(d) = &mut k.draft
-            && d.id == draft
-            && target != draft
-            && d.links.iter().any(|id| id == target) == linked
-        {
-            if linked {
-                d.links.retain(|id| id != target);
-            } else {
-                d.links.push(target.to_owned());
-            }
-        }
+        ));
     }
 
     fn link_editor(&self, d: &Entry, cx: &Context<Self>) -> Div {
@@ -790,8 +746,17 @@ mod tests {
         let id = r.knowledge.draft.as_ref().expect("draft").id.clone();
         r.find_links();
         assert_eq!(
-            r.knowledge.suggestions.as_ref().expect("links"),
-            &["north", "bay"]
+            r.knowledge.suggestions.as_ref().expect("links").items,
+            [
+                (
+                    "north".to_owned(),
+                    "“North Pier”, water, Tower and World.".to_owned()
+                ),
+                (
+                    "bay".to_owned(),
+                    "North Pier, “water”, Tower and World.".to_owned()
+                )
+            ]
         );
         r.toggle_suggestion(&id, "north", false);
         r.toggle_suggestion(&id, "north", false);

@@ -24,7 +24,9 @@ Open an existing private entry and choose **Use as template** to start a new dra
 
 Choose **Edit body** in a private entry or **Text** when revising a server copy. Select text and choose **Bold** or **Italic**. **Heading**, **List** and **Callout** apply to whole lines. Swipe along the formatting controls to find **Undo** and **Redo**. Leave inline image markers on their own lines and use the placement control to move them. **OK** returns the text to your draft. Save the entry separately.
 
-In an Android draft, tap **Find links** to scan this journal’s private titles. Tap **+** beside a match to stage that link, or **×** to undo it. Save the entry to keep the links. The scan skips duplicate titles, server copies and already linked entries. It leaves your wording unchanged.
+In an Android draft, tap **Find links** to scan this journal’s private titles. Review the quoted passage, then tap **Link** to stage the link or **Remove link** to undo it. Use the arrows for other matches. Save the entry to keep the links. The scan skips duplicate titles, server copies and already linked entries. It leaves your wording unchanged.
+
+To look in the opposite direction, open a saved private entry and tap **Unlinked mentions**. Read the passage from each matching entry. **Add link to draft** opens that other entry with the connection staged. Save to keep the connection or discard to return without changing either entry.
 
 For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and player token, then choose **Connect live** or **Offline copies**. The latter still needs the relay. Only a live Foundry GM can import a journal or propose a new journal from a private entry. Review the audience and approve publication in Foundry. Leaving Transfer drops the connection. The Android app never scans a vault or a Foundry data directory.
 

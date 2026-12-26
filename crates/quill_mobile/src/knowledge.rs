@@ -9,6 +9,7 @@ mod edit;
 mod foundry;
 mod illustrations;
 mod journal;
+mod mentions;
 mod pages;
 mod transfer;
 mod world;
@@ -137,7 +138,8 @@ pub(super) struct Knowledge {
     tab: Tab,
     pages: Pages,
     draft: Option<Entry>,
-    suggestions: Option<Vec<String>>,
+    suggestions: Option<mentions::Links>,
+    mentions: Option<mentions::Reverse>,
     picking: bool,
     source_query: String,
     source_offset: usize,
@@ -234,6 +236,7 @@ impl Reader {
             self.knowledge.secret_confirmation = None;
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
+            self.knowledge.mentions = None;
             self.knowledge.pending_line = None;
             self.knowledge.transfer = Transfer::default();
             if self.remote
@@ -385,6 +388,7 @@ impl Reader {
         }
         if self.page == Page::Knowledge {
             dirty |= self.poll_world();
+            dirty |= self.poll_mentions();
         }
         dirty |= self.poll_correction();
         dirty
@@ -430,6 +434,7 @@ impl Reader {
             k.notice = "Could not save. Check available storage and retry.".into();
             return false;
         }
+        k.mentions = None;
         k.entries = items;
         k.covers.borrow_mut().clear();
         k.notice.clear();
@@ -461,6 +466,7 @@ impl Reader {
             .find(|e| Some(&e.id) == self.knowledge.selected.as_ref())
     }
     fn read_entry(&mut self, id: String) {
+        self.knowledge.mentions = None;
         self.knowledge.secret_confirmation = None;
         self.knowledge.body_page = 0;
         self.knowledge.comment_after = 0;

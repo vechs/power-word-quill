@@ -240,6 +240,42 @@ pub fn suggested_links<K: Copy + Ord>(
         .collect()
 }
 
+/// Return one short passage around each unlinked title, in reading order.
+/// Quoted text uses the visible wiki label. Resolve only private entries in
+/// the active campaign and keep these excerpts out of shared records.
+pub fn mention_excerpts<K: Copy + Ord>(
+    body: &str,
+    entries: &[(&str, K)],
+    current: K,
+    linked: &[K],
+) -> Vec<(K, String)> {
+    let (text, spans) = suggested_mentions(body, entries, current, linked);
+    spans
+        .into_iter()
+        .map(|(range, id)| {
+            let start = text[..range.start]
+                .char_indices()
+                .rev()
+                .nth(35)
+                .map_or(0, |(i, _)| i);
+            let end = text[range.end..]
+                .char_indices()
+                .nth(36)
+                .map_or(text.len(), |(i, _)| i + range.end);
+            let excerpt = format!(
+                "{}{}“{}”{}{}",
+                if start > 0 { "…" } else { "" },
+                &text[start..range.start],
+                preview_text(&text[range.clone()], 60),
+                &text[range.end..end],
+                if end < text.len() { "…" } else { "" },
+            )
+            .replace(['\n', '\r'], " ");
+            (id, excerpt)
+        })
+        .collect()
+}
+
 /// Return the rendered draft and the first unlinked occurrence of each unique
 /// title or alias in reading order. Ranges refer to UTF-8 bytes after resolving
 /// wiki labels. Supply only private records from the active campaign.
