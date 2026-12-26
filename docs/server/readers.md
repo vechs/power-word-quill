@@ -29,6 +29,8 @@ Android downloads sessions only where your campaign access allows both transcrip
 
 With a completed session open and the server connected, tap **Audio**. Choose a track, press **Play** and drag the position slider to seek. The track list shows only [recordings published to that session](media.md) that you can play. If no tracks are available, the transcript can still be read. Android needs a compatible audio decoder. For older recordings, a WAV copy is a good choice.
 
+To compare speakers from a [microphone room](media.md#microphone-rooms), seek to a passage and select another take with the same room number. The player pauses at approximately the same point. Press **Play** to listen. If the new take ends earlier, Android explains why it returned to the start. Switching to a different room or a recording without a shared clock starts at zero. Room numbers identify the tracks you can access while this player is open.
+
 Audio streams on demand. The player closes when you leave the app. A replaced track, lost access or interrupted connection can stop playback. Reopen **Audio** to get the current tracks. The phone saves no recording for offline use. Local Sync continues to share text only.
 
 ### Knowledge and offline access

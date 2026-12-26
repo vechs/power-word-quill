@@ -38,9 +38,9 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/classes"
 javac --release 11 -encoding UTF-8 -classpath "$platform" -d "$work/classes" \
-    tests/android/accessibility/ReaderCheck.java
+    platform/android/java/RecordingPlayer.java tests/android/accessibility/*.java
 "$tools/d8" --min-api 26 --lib "$platform" --output "$work" \
-    "$work"/classes/local/powerwordquill/accesscheck/*.class
+    "$work"/classes/local/powerwordquill/accesscheck/*.class "$work"/classes/dev/gpui/mobile/PlaybackCheck.class
 "$tools/aapt2" link --manifest tests/android/accessibility/AndroidManifest.xml \
     -I "$platform" -o "$work/base.apk"
 (cd "$work" && zip -q -0 base.apk classes.dex)

@@ -119,14 +119,14 @@ public final class QuillActivity extends GpuiInputActivity {
         super.onPause();
     }
 
-    public void openRecordings(long id) {
+    public void openRecordings(long id, String labels) {
         runOnUiThread(() -> {
             if (!active || isFinishing() || isDestroyed()) {
                 RecordingPlayer.nativeClose(id);
                 return;
             }
             closePlayer();
-            player = new RecordingPlayer(this, id);
+            player = new RecordingPlayer(this, id, labels);
             player.show();
         });
     }

@@ -123,6 +123,10 @@ fn seek_checks_authentication_upload_identity_byte_range_and_foreground_scope() 
         .expect("tracks");
     assert!(!format!("{media:?}").contains("fixture-token"));
     assert_eq!(media.tracks().collect::<Vec<_>>(), [("speaker", 123)]);
+    assert_eq!(
+        media.review_tracks().collect::<Vec<_>>(),
+        [("speaker", 123, 0)]
+    );
     assert!(media.read_at(1, 120).is_err());
     assert!(media.read_at(0, 123).is_err());
     assert_eq!(media.read_at(0, 120).expect("valid offset"), b"abc");

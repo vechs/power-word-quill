@@ -10,9 +10,21 @@ struct Track {
     track: String,
     size: u64,
     upload_id: String,
+    room: Option<String>,
+    opened_ms: Option<i64>,
 }
 
 impl Track {
+    // Only the server reserves these names and establishes the common clock.
+    // A similarly named manual upload (or an older server) is independent.
+    fn microphone_label(&self) -> Option<&str> {
+        let (label, suffix) = self.track.strip_prefix("pwq-mic-")?.rsplit_once('-')?;
+        ((1..=24).contains(&label.len())
+            && suffix.len() == 32
+            && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(label)
+    }
+
     fn valid(&self) -> bool {
         (1..=80).contains(&self.track.len())
             && self
@@ -156,6 +168,13 @@ impl Recordings {
         self.tracks.iter().map(|t| (t.track.as_str(), t.size))
     }
 
+    /// Display label, byte length and temporary clock group in decoder order.
+    /// A zero group always means independent. Positive groups are meaningful
+    /// only within this foreground handle and only count permitted rooms.
+    pub fn review_tracks(&self) -> impl Iterator<Item = (&str, u64, usize)> {
+        review_tracks(&self.tracks)
+    }
+
     /// Check even before using buffered audio. Server authorisation is checked
     /// again by each authenticated range request.
     pub fn active(&self) -> bool {
@@ -218,5 +237,63 @@ impl Recordings {
             return Err(invalid());
         }
         Ok(block)
+    }
+}
+
+fn review_tracks(tracks: &[Track]) -> impl Iterator<Item = (&str, u64, usize)> {
+    let mut clocks = std::collections::HashMap::new();
+    tracks.iter().map(move |track| {
+        if let Some(label) = track.microphone_label() {
+            let Some(clock) = track
+                .room
+                .as_deref()
+                .zip(track.opened_ms)
+                .filter(|(room, opened)| uuid(room) && *opened > 0)
+            else {
+                return (label, track.size, 0);
+            };
+            let next = clocks.len() + 1;
+            let group = *clocks.entry(clock).or_insert(next);
+            return (label, track.size, group);
+        }
+        (track.track.as_str(), track.size, 0)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switch_only_across_takes_on_the_same_confirmed_clock() {
+        let room = "10000000-0000-4000-8000-000000000001";
+        let other = "10000000-0000-4000-8000-000000000002";
+        let take = |label: &str, room: &str, opened| Track {
+            track: format!("pwq-mic-{label}-{}", "f".repeat(32)),
+            size: 4096,
+            upload_id: other.into(),
+            room: Some(room.into()),
+            opened_ms: opened,
+        };
+        let tracks = [
+            take("Alice-A", room, Some(51)),
+            take("Robin", other, Some(51)),
+            take("Chris", room, Some(51)),
+            take("Sky", room, Some(52)),
+            take("Unknown", room, None),
+            take("Invalid", "invalid", Some(51)),
+            take("Unset", room, Some(0)),
+            Track {
+                track: "speaker".into(),
+                ..take("M", room, Some(51))
+            },
+        ];
+        let groups = review_tracks(&tracks).collect::<Vec<_>>();
+        assert_eq!(groups[0], ("Alice-A", 4096, 1));
+        assert_eq!(groups[2], ("Chris", 4096, 1));
+        assert_eq!(
+            groups.iter().map(|g| g.2).collect::<Vec<_>>(),
+            [1, 2, 1, 3, 0, 0, 0, 0]
+        );
     }
 }

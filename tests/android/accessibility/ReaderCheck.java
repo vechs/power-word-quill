@@ -1,6 +1,8 @@
 package local.powerwordquill.accesscheck;
 
+import android.app.Activity;
 import android.app.Instrumentation;
+import dev.gpui.mobile.PlaybackCheck;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -20,7 +22,8 @@ public final class ReaderCheck extends Instrumentation {
         if (node == null || !READER.equals(String.valueOf(node.getPackageName()))) return null;
         if (node.isVisibleToUser() &&
                 (String.valueOf(node.getContentDescription()).contains(expected)
-                || String.valueOf(node.getText()).contains(expected))) return node;
+                || String.valueOf(node.getText()).contains(expected)
+                || String.valueOf(node.getText()).equalsIgnoreCase(expected))) return node;
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo match = find(node.getChild(i), expected);
             if (match != null) return match;
@@ -28,7 +31,7 @@ public final class ReaderCheck extends Instrumentation {
         return null;
     }
 
-    private void expect(String name, boolean click) {
+    private AccessibilityNodeInfo expect(String name, boolean click) {
         long deadline = SystemClock.uptimeMillis() + 7000;
         while (SystemClock.uptimeMillis() < deadline) {
             AccessibilityNodeInfo node = find(getUiAutomation().getRootInActiveWindow(), name);
@@ -36,7 +39,7 @@ public final class ReaderCheck extends Instrumentation {
                 if (click && !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     throw new AssertionError("Click failed for " + name);
                 }
-                return;
+                return node;
             }
             SystemClock.sleep(100);
         }
@@ -44,10 +47,47 @@ public final class ReaderCheck extends Instrumentation {
         throw new AssertionError("Missing node " + name);
     }
 
+    private void seek() {
+        Bundle args = new Bundle();
+        args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 4500);
+        if (!expect("Recording position", false).performAction(
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), args)) {
+            throw new AssertionError("Seek failed");
+        }
+        expect("0:00:04 /", false);
+    }
+
+    private void select(String name, String expectedTime) {
+        expect("Audio track", true);
+        expect(name, true);
+        expect(expectedTime, false);
+    }
+
+    private void checkPlayback(Activity activity) {
+        PlaybackCheck session = new PlaybackCheck();
+        runOnMainSync(() -> session.show(activity));
+        expect("Switching tracks in this room", false);
+        expect("0:00:00 / 0:00:08", false);
+        seek();
+        select("Kite", "0:00:04 / 0:00:07");
+        select("Finch", "0:00:00 / 0:00:02");
+        expect("This take ends earlier", false);
+        select("Lark", "0:00:00 / 0:00:08");
+        seek();
+        select("Robin", "0:00:00 / 0:00:06");
+        seek();
+        select("Sparrow", "0:00:00 / 0:00:09");
+        expect("Play", true);
+        expect("Pause", false);
+        session.revoke();
+        expect("Captain Lark raises", false);
+        if (!session.isClosed()) throw new AssertionError("Player did not close after revocation");
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
-            startActivitySync(new Intent()
+            Activity activity = startActivitySync(new Intent()
                     .setClassName(READER, "dev.gpui.mobile.QuillActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             expect("Open Knowledge on this phone", true);
@@ -62,6 +102,7 @@ public final class ReaderCheck extends Instrumentation {
             expect("100%", false);
             sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             expect("Captain Lark raises", false);
+            checkPlayback(activity);
             result.putString("result", "PASS");
             finish(-1, result);
         } catch (AssertionError failure) {

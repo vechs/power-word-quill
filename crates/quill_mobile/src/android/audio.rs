@@ -31,13 +31,36 @@ pub(crate) fn open_recordings(account: &str, session: &str) {
             audio: None,
         });
     }
+    let labels = [
+        "Audio track",
+        "Recording position",
+        "Session audio",
+        "Looking for shared audio…",
+        "Close",
+        "Audio unavailable. Check access and reopen.",
+        "No audio has been shared for this session.",
+        "Loading audio…",
+        "Play",
+        "Pause",
+        "Audio is in use. Try again.",
+        "Cannot play this track. Check access or try another format.",
+        "Microphone room",
+        "Switching tracks in this room keeps your position.",
+        "This take ends earlier. Starting at the beginning.",
+    ]
+    .into_iter()
+    .map(|key| (key, tr(key)))
+    .collect::<std::collections::BTreeMap<_, _>>();
     if bridge::with_env(|env| {
+        let labels = env
+            .new_string(serde_json::to_string(&labels).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
         let activity = bridge::activity(env)?;
         let result = env.call_method(
             &activity,
             jni_str!("openRecordings"),
-            jni_sig!("(J)V"),
-            &[JValue::Long(id)],
+            jni_sig!("(JLjava/lang/String;)V"),
+            &[JValue::Long(id), JValue::Object(&labels)],
         );
         env.exception_clear();
         result.map(|_| ()).map_err(|e| e.to_string())
@@ -56,7 +79,7 @@ fn load(id: jlong) -> Option<String> {
     let audio = server.recordings(account, session).ok()?;
     let mut slot = PLAYER.lock().ok()?;
     let player = slot.as_mut().filter(|s| s.id == id && audio.active())?;
-    let list = serde_json::to_string(&audio.tracks().collect::<Vec<_>>()).ok()?;
+    let list = serde_json::to_string(&audio.review_tracks().collect::<Vec<_>>()).ok()?;
     player.audio = Some(Arc::new(audio));
     Some(list)
 }
