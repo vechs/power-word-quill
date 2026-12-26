@@ -268,13 +268,21 @@ impl Reader {
         let links = k
             .entries
             .iter()
-            .filter(|e| {
-                !entry.shared && !e.shared && e.id != entry.id && entry.links.contains(&e.id)
-            })
+            .filter(|e| entry.shared == e.shared && e.id != entry.id && entry.links.contains(&e.id))
             .collect::<Vec<_>>();
         let mut body = stack()
             .child(toolbar)
             .child(metadata(entry))
+            .when(!entry.server_tags.is_empty(), |d| {
+                d.child(
+                    row().children(
+                        entry
+                            .server_tags
+                            .iter()
+                            .map(|tag| label(format!("#{tag}")).text_color(rgb(QUILL))),
+                    ),
+                )
+            })
             .child(title(entry.title.clone()).text_size(px(25.)))
             .children(self.cover(entry, 150.))
             .child(self.journal_text(entry, &links, cx));
@@ -370,11 +378,13 @@ impl Reader {
                 body = body.child(section);
             }
         }
-        if !entry.shared {
+        {
             let incoming = k
                 .entries
                 .iter()
-                .filter(|e| !e.shared && e.id != entry.id && e.links.contains(&entry.id))
+                .filter(|e| {
+                    e.shared == entry.shared && e.id != entry.id && e.links.contains(&entry.id)
+                })
                 .collect::<Vec<_>>();
             body = body.child(
                 row()
@@ -383,7 +393,8 @@ impl Reader {
                         r.set_tab(Tab::Graph)
                     })),
             );
-            if links.is_empty() && incoming.is_empty() && entry.sources.is_empty() {
+            if !entry.shared && links.is_empty() && incoming.is_empty() && entry.sources.is_empty()
+            {
                 body = body.child(label("Edit this entry to link a source."));
             }
             for (caption, items) in [("Links to", links), ("Linked from", incoming)] {

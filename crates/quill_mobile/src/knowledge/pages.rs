@@ -7,6 +7,7 @@ pub(super) struct Pages {
     by_collection: bool,
     lane: Option<usize>,
     newest: bool,
+    updates: bool,
     moment: Option<String>,
     pub(super) focus: Option<String>,
     offsets: [usize; 5],
@@ -190,7 +191,7 @@ impl Reader {
                 cx,
                 move |r| r.read_entry(id.clone()),
             ))
-            .when(timeline && !entry.shared, |v| {
+            .when(timeline, |v| {
                 v.child(Self::button(
                     "story-links",
                     "Explore links",
@@ -210,15 +211,29 @@ impl Reader {
             .knowledge
             .entries
             .iter()
-            .filter(|e| !e.shared)
-            .flat_map(|e| &e.links)
+            .flat_map(|e| e.links.iter().map(move |id| (e.shared, id)))
             .collect();
         let mut events: Vec<_> = self
             .filtered()
             .into_iter()
-            .filter(|e| e.category != "Notebook" || (!e.shared && linked.contains(&e.id)))
+            .filter(|e| {
+                if state.updates {
+                    e.shared && !updated_day(e).is_empty()
+                } else {
+                    e.category != "Notebook"
+                        || linked.contains(&(e.shared, &e.id))
+                        || !e.links.is_empty()
+                }
+            })
             .collect();
-        sort_events(&mut events, state.newest);
+        if state.updates {
+            events.sort_by(|a, b| {
+                let order = a.changed_at.cmp(&b.changed_at);
+                if state.newest { order.reverse() } else { order }
+            });
+        } else {
+            sort_events(&mut events, state.newest);
+        }
         let (events, pager) = state.slice(&events, List::Timeline, 14, cx);
         let order = |name, newest| {
             action(
@@ -235,6 +250,37 @@ impl Reader {
             )
         };
         stack()
+            .when(
+                state.updates
+                    || self
+                        .knowledge
+                        .entries
+                        .iter()
+                        .any(|e| e.shared && !updated_day(e).is_empty()),
+                |v| {
+                    v.child(
+                        row().children(
+                            [(false, "Story"), (true, "Server updates")]
+                                .into_iter()
+                                .map(|(updates, name)| {
+                                    action(
+                                        ("timeline-mode", usize::from(updates)),
+                                        name,
+                                        state.updates == updates,
+                                        cx,
+                                        move |r| {
+                                            let pages = &mut r.knowledge.pages;
+                                            pages.updates = updates;
+                                            pages.newest = updates;
+                                            pages.offsets[List::Timeline as usize] = 0;
+                                            pages.moment = None;
+                                        },
+                                    )
+                                }),
+                        ),
+                    )
+                },
+            )
             .child(
                 row()
                     .child(order("Oldest first", false))
@@ -250,7 +296,11 @@ impl Reader {
                     .children(events.iter().enumerate().map(|(i, entry)| {
                         let id = entry.id.clone();
                         let selected = state.moment.as_ref() == Some(&id);
-                        let (date, source) = date_of(entry);
+                        let (date, source) = if state.updates {
+                            (updated_day(entry), "Updated")
+                        } else {
+                            date_of(entry)
+                        };
                         let caption = if date.is_empty() {
                             "Undated".to_owned()
                         } else {
@@ -297,6 +347,14 @@ impl Reader {
                     })),
             )
     }
+}
+
+fn updated_day(entry: &Entry) -> &str {
+    entry
+        .changed_at
+        .get(..10)
+        .filter(|day| rules::valid_date(day))
+        .unwrap_or_default()
 }
 
 // The date fields are ISO days. Ignore time-only labels as ordering evidence.
@@ -354,9 +412,6 @@ fn connections<'a>(
 ) -> (Vec<(&'a Entry, Direction)>, Vec<&'a Entry>) {
     let mut edges = Vec::new();
     let mut evidence = Vec::new();
-    if center.shared {
-        return (edges, evidence);
-    }
     let targets: BTreeSet<_> = center.links.iter().collect();
     let sources: BTreeSet<_> = center
         .sources
@@ -364,7 +419,10 @@ fn connections<'a>(
         .map(|s| &s.key)
         .filter(|k| !k.is_empty())
         .collect();
-    for other in entries.iter().filter(|e| !e.shared && e.id != center.id) {
+    for other in entries
+        .iter()
+        .filter(|e| e.shared == center.shared && e.id != center.id)
+    {
         let outbound = targets.contains(&other.id);
         let inbound = other.links.contains(&center.id);
         match (outbound, inbound) {
@@ -385,13 +443,13 @@ fn connections<'a>(
 impl Reader {
     pub(super) fn graph(&self, cx: &Context<Self>) -> Div {
         let state = &self.knowledge.pages;
-        let mut choices: Vec<_> = self.filtered().into_iter().filter(|e| !e.shared).collect();
+        let mut choices = self.filtered();
         choices.sort_by_cached_key(|e| e.title.to_lowercase());
         let Some(center) = self
             .knowledge
             .entries
             .iter()
-            .find(|e| !e.shared && state.focus.as_ref() == Some(&e.id))
+            .find(|e| state.focus.as_ref() == Some(&e.id))
             .or_else(|| {
                 choices
                     .iter()
@@ -401,7 +459,7 @@ impl Reader {
             .or_else(|| choices.iter().copied().find(|e| !e.links.is_empty()))
             .or_else(|| choices.first().copied())
         else {
-            return stack().child(label("No matching private entries. Link a personal note or journal entry to start exploring."));
+            return stack().child(label("No matching journal entries."));
         };
         let (edges, evidence) = connections(center, &self.knowledge.entries);
         let (visible, pager) = state.slice(&edges, List::Neighbours, 4, cx);
@@ -417,7 +475,11 @@ impl Reader {
                 v.child(graph_chart(center, visible, cx))
             })
             .when(visible.is_empty(), |v| {
-                v.child(label("No links yet. Edit this entry to add a source."))
+                v.child(label(if center.shared {
+                    "No visible links in this campaign."
+                } else {
+                    "No links yet. Edit this entry to add a source."
+                }))
             })
             .children(pager)
             .child(self.entry_card(center))
@@ -435,7 +497,12 @@ impl Reader {
                 .children(pager)
                 .child(row().children(visible.iter().enumerate().map(|(i, e)| {
                     let key = e.id.clone();
-                    action((name, i), e.title.clone(), center.id == key, cx, move |r| {
+                    let title = if e.shared {
+                        format!("{} · {}", e.title, tr("Server"))
+                    } else {
+                        e.title.clone()
+                    };
+                    action((name, i), title, center.id == key, cx, move |r| {
                         r.knowledge.pages.center(Some(key.clone()))
                     })
                 })));
@@ -627,6 +694,27 @@ mod tests {
             ]
         );
         assert!(connections(&entries[3], &entries).0.is_empty());
+    }
+
+    #[test]
+    fn server_relations_and_dates_never_join_private_lookalikes_or_change_story_dates() {
+        let center = Entry {
+            shared: true,
+            changed_at: "2026-12-10T12:00:00Z".into(),
+            ..entry("shared:one", &["shared:two"])
+        };
+        let target = Entry {
+            shared: true,
+            ..entry("shared:two", &["shared:one"])
+        };
+        let private = entry("two", &["shared:one"]);
+        let entries = [target, private];
+        let (edges, _) = connections(&center, &entries);
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].1, Direction::Both);
+        assert_eq!(updated_day(&center), "2026-12-10");
+        assert_eq!(date_of(&center).0, "");
+        assert!(connections(&center, &entries[1..]).0.is_empty());
     }
 
     #[test]

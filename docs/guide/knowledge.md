@@ -12,8 +12,8 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 | --- | --- |
 | Journal | Choose **+ New entry**, add a title and body, pick a collection or Notebook and save. A date, PNG cover and evidence are optional. Use **Link sources** to link a private entry or cite a transcript line, highlight or reference title. |
 | Board | Switch between status and collection, select a lane and open a card. Use **+ Add** to start a draft in that lane. |
-| Graph | Choose a private entry and follow incoming and outgoing links. Tap a neighbour to move through the graph. **Recenter** returns to the selected entry. |
-| Timeline | Sort by event date, falling back to the creation date. Undated entries appear last. |
+| Graph | Choose a private or server entry and follow incoming and outgoing links within that library. Tap a neighbour to move through the graph. **Recenter** returns to the selected entry. |
+| Timeline | Sort by event date, source or creation date. Undated entries appear last. **Server updates** sorts shared documents by their last revision without changing story dates. |
 | Transfer | Choose a source and destination, then review a copy. PWQ and Notebook can copy to each other. Obsidian uses Android’s file picker to read a Markdown file or save a new one. |
 
 **Search** carries across the five views. In a campaign, open a session first to cite its lines and highlights. **Link** records a source, while **Insert excerpt** also puts the words in your draft. Check those words before sharing. To turn a title into a link within the body, link the entry and write `[[Title]]` or `[[Title|label]]`.
@@ -21,6 +21,8 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 In an Android draft, tap **Find links** to scan this journal’s private titles. Tap **+** beside a match to stage that link, or **×** to undo it. Save the entry to keep the links. The scan skips duplicate titles, server copies and already linked entries. It leaves your wording unchanged.
 
 For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and player token, then choose **Connect live** or **Offline copies**. The latter still needs the relay. Only a live Foundry GM can import a journal or propose a new journal from a private entry. Review the audience and approve publication in Foundry. Leaving Transfer drops the connection. The Android app never scans a vault or a Foundry data directory.
+
+When connected, use **Search** to find a shared Notebook entry by tag. **Graph** also shows relationships between visible server documents and entries citing the same source. A matching title in your private journal stays separate. A relationship never grants access to another document.
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 

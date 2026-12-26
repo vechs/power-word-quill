@@ -45,6 +45,15 @@ pub struct SharedMaterial {
     pub source_version: Option<u64>,
     /// Verified source timestamp.
     pub time: Option<String>,
+    /// Notebook labels authorised with this publication.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Links to other visible Notebook or Knowledge documents in this campaign.
+    #[serde(default)]
+    pub related: Vec<String>,
+    /// Server revision timestamp, distinct from the date of the event.
+    #[serde(default)]
+    pub changed_at: Option<String>,
     /// Indicates a separate handout attachment.
     #[serde(default)]
     pub has_image: bool,
@@ -492,9 +501,16 @@ impl Account {
         }
         // The server projects these by role. Also discard unexpected blocks
         // before constructing any reader snapshot.
+        let visible: std::collections::HashSet<_> = items.iter().map(|v| v.id.clone()).collect();
         for item in &mut items {
+            item.related
+                .retain(|id| id != &item.id && visible.contains(id));
+            item.related.sort_unstable();
+            item.related.dedup();
             if !matches!(item.kind.as_str(), "note" | "handout") {
                 item.secrets.clear();
+                item.tags.clear();
+                item.related.clear();
             } else if role != "gm" {
                 item.secrets.retain(|block| block.revealed);
             }

@@ -94,7 +94,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         ]);
         let mut gm = members.clone();
         gm[0]["role"] = json!("gm");
-        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"kind":"note","visibility":"campaign","author":USER,"version":3,
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
         let mut revealed = materials.clone();
         revealed[0]["version"] = json!(4);
@@ -253,6 +253,8 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert_eq!(client.state().shared.items[0].secrets.len(), 1);
     assert!(client.state().shared.items[0].secrets[0].revealed);
     assert!(client.state().secret_change(DOC, 3, block, true).is_none());
+    assert!(client.state().shared.items[0].related.is_empty());
+    assert_eq!(client.state().shared.items[0].tags, ["coast"]);
     assert!(client.state().shared.items[0].image.is_none());
     client.material_image(DOC, 3);
     run(&mut server);

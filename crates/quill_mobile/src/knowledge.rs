@@ -59,6 +59,10 @@ struct Entry {
     #[serde(skip)]
     shared: bool,
     #[serde(skip)]
+    changed_at: String,
+    #[serde(skip)]
+    server_tags: Vec<String>,
+    #[serde(skip)]
     version: u64,
 }
 impl Entry {
@@ -88,6 +92,13 @@ impl Entry {
         let mut entry = Self {
             id: format!("shared:{}", item.id),
             version: item.version,
+            links: item
+                .related
+                .iter()
+                .map(|id| format!("shared:{id}"))
+                .collect(),
+            server_tags: item.tags.clone(),
+            changed_at: item.changed_at.clone().unwrap_or_default(),
             shared: true,
             title: item.title.clone(),
             text: item.text.clone(),
@@ -411,6 +422,9 @@ impl Reader {
                     || [&e.title, &e.text, &e.category, &e.status]
                         .iter()
                         .any(|v| v.to_lowercase().contains(&q))
+                    || e.server_tags
+                        .iter()
+                        .any(|tag| tag.to_lowercase().contains(&q))
                     || e.sources
                         .iter()
                         .any(|s| s.label.to_lowercase().contains(&q))
