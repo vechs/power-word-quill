@@ -536,7 +536,27 @@ impl Reader {
         let Some(section) = pages.get(page) else {
             return body;
         };
+        let pictures = if entry.shared && self.visible_campaign() {
+            self.state
+                .shared
+                .items
+                .iter()
+                .find(|m| {
+                    entry.id.strip_prefix("shared:") == Some(&m.id) && m.version == entry.version
+                })
+                .map(|m| m.images.as_slice())
+                .unwrap_or_default()
+        } else {
+            &[]
+        };
+        let mut layout = illustrations::Layout::new(pictures, &pages[..page]);
         for (index, line) in section.lines().enumerate() {
+            if let Some((slot, picture)) = layout.take(line) {
+                if let Some(picture) = picture {
+                    body = body.child(self.illustration(entry, slot, picture, cx));
+                }
+                continue;
+            }
             if line.trim().is_empty() {
                 continue;
             }
@@ -613,6 +633,11 @@ impl Reader {
                 }),
             );
             body = body.child(element.child(interactive));
+        }
+        if page + 1 == pages.len() {
+            for (slot, picture) in layout.remaining() {
+                body = body.child(self.illustration(entry, slot, picture, cx));
+            }
         }
         body
     }

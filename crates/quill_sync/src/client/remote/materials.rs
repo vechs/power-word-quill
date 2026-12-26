@@ -3,6 +3,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod attachment;
+pub use attachment::MaterialImage;
 use serde_json::{Value, json};
 
 #[path = "../../../../quill_server/src/material_protocol.rs"]
@@ -54,6 +55,12 @@ pub struct SharedMaterial {
     /// Server revision timestamp, distinct from the date of the event.
     #[serde(default)]
     pub changed_at: Option<String>,
+    /// Authorised inline image descriptors for this version.
+    #[serde(default)]
+    pub images: Vec<MaterialImage>,
+    /// Explicit author action to replace the descriptors. False retains them.
+    #[serde(skip)]
+    pub replace_images: bool,
     /// Indicates a separate handout attachment.
     #[serde(default)]
     pub has_image: bool,
@@ -204,7 +211,7 @@ pub(crate) struct Request {
 enum Operation {
     Watch,
     Open(String, u64, u64),
-    Image(String, u64),
+    Image(String, u64, Option<String>),
     Comment(String, u64, String, Option<String>),
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>),
@@ -232,7 +239,15 @@ impl Client {
 
     /// Fetch a separately authorised image only for this version.
     pub fn material_image(&self, id: &str, version: u64) {
-        self.material_action(None, Operation::Image(id.into(), version));
+        self.material_action(None, Operation::Image(id.into(), version, None));
+    }
+
+    /// Load one visible illustration against its parent document version.
+    pub fn material_illustration(&self, id: &str, version: u64, image: &str) {
+        self.material_action(
+            None,
+            Operation::Image(id.into(), version, Some(image.into())),
+        );
     }
 
     /// Read a page starting after the specified comment number, zero for the first page.
@@ -367,6 +382,13 @@ impl SharedMaterials {
         // Construct a fresh document, never serialise the selected material.
         let mut body = json!({"base":0,"kind":item.kind,"title":item.title,"text":item.text,
             "visibility":item.visibility,"recipients":item.recipients});
+        if item.replace_images {
+            let original = self
+                .items
+                .iter()
+                .find(|m| m.id == item.id && m.version == item.version);
+            body["images"] = attachment::payload(item, original)?;
+        }
         if let Some(encoded) = &item.replace_png {
             if item.kind == "knowledge" {
                 return Err(invalid());
@@ -405,9 +427,20 @@ impl Account {
         body: &Value,
         expected_version: u64,
     ) -> io::Result<()> {
+        // Older servers could silently ignore an unknown field. Only send new
+        // illustrations to the route that guarantees their handling.
+        let suffix = if body
+            .get("images")
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+        {
+            "/illustrated"
+        } else {
+            ""
+        };
         let mut response = http
             .put(format!(
-                "{}/api/v1/workspaces/{}/{}",
+                "{}/api/v1/workspaces/{}/{}{suffix}",
                 self.origin, self.workspace.id, path
             ))
             .header("Authorization", format!("Bearer {}", self.token))
@@ -492,6 +525,7 @@ impl Account {
         if items.iter().any(|m| {
             !uuid(&m.id)
                 || !uuid(&m.author)
+                || !attachment::valid_images(&m.images)
                 || m.version == 0
                 || m.session.is_some() != m.line.is_some()
                 || m.session.as_deref().is_some_and(|id| !uuid(id))
@@ -509,18 +543,31 @@ impl Account {
             item.related.dedup();
             if !matches!(item.kind.as_str(), "note" | "handout") {
                 item.secrets.clear();
+                item.images.clear();
                 item.tags.clear();
                 item.related.clear();
             } else if role != "gm" {
                 item.secrets.retain(|block| block.revealed);
             }
         }
-        if let Some(loaded) = previous.items.iter().find(|item| item.image.is_some())
-            && let Some(current) = items.iter_mut().find(|item| {
-                item.has_image && item.id == loaded.id && item.version == loaded.version
-            })
+        if let Some(loaded) = previous
+            .items
+            .iter()
+            .find(|item| item.image.is_some() || item.images.iter().any(|i| i.data.is_some()))
+            && let Some(current) = items
+                .iter_mut()
+                .find(|item| item.id == loaded.id && item.version == loaded.version)
         {
-            current.image = loaded.image.clone();
+            if current.has_image {
+                current.image = loaded.image.clone();
+            }
+            for image in &mut current.images {
+                image.data = loaded
+                    .images
+                    .iter()
+                    .find(|i| i.id == image.id && i.alt == image.alt)
+                    .and_then(|i| i.data.clone());
+            }
         }
         let mut shared = SharedMaterials {
             user_id: self.workspace.user_id.clone(),
@@ -551,23 +598,41 @@ impl Account {
         let path = format!("campaigns/{}/materials", shared.campaign);
         match op {
             Operation::Watch => {}
-            Operation::Image(id, version) => {
-                if !shared.visible(&id, version)
-                    || !shared.items.iter().any(|v| v.id == id && v.has_image)
-                {
-                    return Err(invalid());
-                }
+            Operation::Image(id, version, requested) => {
+                let entry = shared
+                    .items
+                    .iter()
+                    .find(|v| v.id == id && v.version == version)
+                    .ok_or_else(invalid)?;
+                let segment = match &requested {
+                    Some(key) if uuid(key) && entry.images.iter().any(|i| i.id == *key) => {
+                        format!("images/{key}")
+                    }
+                    None if entry.has_image => "image".into(),
+                    _ => return Err(invalid()),
+                };
                 let encoded: String =
-                    self.read(http, &format!("{path}/{id}/image?base={version}"))?;
+                    self.read(http, &format!("{path}/{id}/{segment}?base={version}"))?;
                 let image = Arc::new(attachment::decode(&encoded)?);
                 for entry in &mut shared.items {
-                    entry.image = (entry.id == id).then(|| Arc::clone(&image));
+                    if entry.id != id || entry.version != version {
+                        entry.drop_images();
+                    } else if let Some(key) = &requested {
+                        let target = entry
+                            .images
+                            .iter_mut()
+                            .find(|i| i.id == *key)
+                            .ok_or_else(invalid)?;
+                        target.data = Some(Arc::clone(&image));
+                    } else {
+                        entry.image = Some(Arc::clone(&image));
+                    }
                 }
             }
             Operation::Open(id, version, after) => {
                 for entry in &mut shared.items {
                     if entry.id != id || entry.version != version {
-                        entry.image = None;
+                        entry.drop_images();
                     }
                 }
                 shared.discussion = Some(self.read_discussion(http, shared, &id, version, after)?);

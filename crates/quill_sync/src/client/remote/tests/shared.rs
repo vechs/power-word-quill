@@ -94,7 +94,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         ]);
         let mut gm = members.clone();
         gm[0]["role"] = json!("gm");
-        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
+        let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
         let mut revealed = materials.clone();
         revealed[0]["version"] = json!(4);
@@ -112,6 +112,11 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
             (format!("{list}/{DOC}/image?base=3"), None, json!(PIXEL)),
+            (
+                format!("{list}/{DOC}/images/{C}?base=3"),
+                None,
+                json!(PIXEL),
+            ),
             (page.clone(), None, comments.clone()),
             (
                 format!("{thread}/comments/"),
@@ -144,9 +149,9 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             (member.clone(), None, gm.clone()),
             (list.clone(), None, hidden.clone()),
             (
-                format!("{list}/{DOC}"),
+                format!("{list}/{DOC}/illustrated"),
                 Some(
-                    json!({"base":5,"title":"Daybreak","text":"Dawn","kind":"note","visibility":"private","recipients":[]}),
+                    json!({"base":5,"title":"Daybreak","text":"Dawn","kind":"note","visibility":"private","recipients":[],"images":[{"id":C,"alt":"Map"}]}),
                 ),
                 json!({"version":6}),
             ),
@@ -259,6 +264,12 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     client.material_image(DOC, 3);
     run(&mut server);
     assert!(client.state().shared.items[0].image.is_some());
+    assert!(client.state().shared.items[0].images[0].png.is_none());
+    assert!(client.state().shared.items[0].images[0].data.is_none());
+    client.material_illustration(DOC, 3, C);
+    run(&mut server);
+    assert!(client.state().shared.items[0].images[0].data.is_some());
+    assert!(client.state().shared.items[0].image.is_some());
     client.discussion(DOC, 3, 0);
     run(&mut server);
     let active = client.state();
@@ -291,6 +302,8 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     let mut item = client.state().shared.items[0].clone();
     item.title = "Daybreak".into();
     item.text = "Dawn".into();
+    assert!(item.images[0].data.is_none());
+    item.replace_images = true;
     item.visibility = "private".into();
     assert!(other.shared.revision(&item).is_err());
     client.update_material(item.clone());
@@ -350,4 +363,60 @@ fn notebook_edits_keep_original_citations_and_check_owner_role_and_source() {
     shared.role = "editor".into();
     shared.items[0].source_version = None;
     assert!(shared.revision(&original).is_err());
+}
+
+#[test]
+fn illustrated_publications_validate_names_count_and_explicit_uploads() {
+    let shared = SharedMaterials {
+        writable: true,
+        role: "gm".into(),
+        ..Default::default()
+    };
+    let mut item = SharedMaterial {
+        kind: "handout".into(),
+        title: "Plan".into(),
+        text: "A trail".into(),
+        visibility: "campaign".into(),
+        images: vec![MaterialImage {
+            id: DOC.into(),
+            alt: "Coastal route".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(
+        shared
+            .publication(&item)
+            .expect("regular")
+            .get("images")
+            .is_none()
+    );
+    item.replace_images = true;
+    assert!(shared.publication(&item).is_err());
+    item.images[0].png = Some(Arc::new(PIXEL.into()));
+    assert_eq!(
+        shared.publication(&item).expect("valid")["images"][0]["png"],
+        PIXEL
+    );
+    item.images[0].alt = "海".repeat(81);
+    assert!(shared.publication(&item).is_err());
+    item.images[0].alt = " ".into();
+    assert!(shared.publication(&item).is_err());
+    item.images[0].alt = "Map".into();
+    item.images.push(item.images[0].clone());
+    assert!(shared.publication(&item).is_err());
+    item.images.clear();
+    assert_eq!(
+        shared.publication(&item).expect("clear")["images"],
+        json!([])
+    );
+    for id in [C, W, USER, DOC, PARENT] {
+        item.images.push(MaterialImage {
+            id: id.into(),
+            alt: "Plan".into(),
+            png: Some(Arc::new(PIXEL.into())),
+            ..Default::default()
+        });
+    }
+    assert!(shared.publication(&item).is_err());
 }

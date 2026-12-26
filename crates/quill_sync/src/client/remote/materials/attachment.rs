@@ -3,6 +3,69 @@
 use super::*;
 use std::io::Cursor;
 
+/// One named illustration. Bytes are fetched on demand and never deserialised
+/// from an untrusted list response.
+#[derive(Clone, PartialEq, Eq, Deserialize, Default)]
+pub struct MaterialImage {
+    /// Stable UUID, unique in this document.
+    pub id: String,
+    /// Plain text available to all readers, even without a download.
+    pub alt: String,
+    /// Re-encoded PNG for display. Never sent back by ordinary updates.
+    #[serde(skip)]
+    pub data: Option<Arc<Vec<u8>>>,
+    /// Explicitly selected upload, validated by the worker before sending.
+    #[serde(skip)]
+    pub png: Option<Arc<String>>,
+}
+
+impl std::fmt::Debug for MaterialImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MaterialImage").finish_non_exhaustive()
+    }
+}
+
+impl SharedMaterial {
+    pub(super) fn drop_images(&mut self) {
+        self.image = None;
+        for image in &mut self.images {
+            image.data = None;
+        }
+    }
+}
+
+pub(super) fn valid_images(images: &[MaterialImage]) -> bool {
+    images.len() <= 4
+        && images.iter().enumerate().all(|(index, image)| {
+            uuid(&image.id)
+                && !images[..index].iter().any(|i| i.id == image.id)
+                && !image.alt.trim().is_empty()
+                && image.alt.len() <= 240
+                && !image.alt.chars().any(char::is_control)
+        })
+}
+
+pub(super) fn payload(
+    item: &SharedMaterial,
+    original: Option<&SharedMaterial>,
+) -> io::Result<Value> {
+    if !matches!(item.kind.as_str(), "note" | "handout") || !valid_images(&item.images) {
+        return Err(invalid());
+    }
+    let mut images = Vec::with_capacity(item.images.len());
+    for image in &item.images {
+        let mut row = json!({"id":image.id,"alt":image.alt});
+        if let Some(png) = &image.png {
+            decode(png)?;
+            row["png"] = json!(png.as_str());
+        } else if !original.is_some_and(|v| v.images.iter().any(|prior| prior.id == image.id)) {
+            return Err(invalid());
+        }
+        images.push(row);
+    }
+    Ok(Value::Array(images))
+}
+
 pub(super) fn decode(encoded: &str) -> io::Result<Vec<u8>> {
     if encoded.len() > 699_052 {
         return Err(invalid());

@@ -7,6 +7,7 @@ use uuid::Uuid;
 mod discussion;
 mod edit;
 mod foundry;
+mod illustrations;
 mod journal;
 mod pages;
 mod transfer;
@@ -301,6 +302,11 @@ impl Reader {
                     || s.items.iter().any(|item| {
                         item.image.is_some()
                             && format!("shared:{}:{}", item.id, item.version) == *key
+                            || item.images.iter().any(|i| {
+                                i.data.is_some()
+                                    && illustrations::image_key(&item.id, item.version, &i.id)
+                                        == *key
+                            })
                     })
             });
             if self.campaign.as_ref() == Some(&s.campaign) {
