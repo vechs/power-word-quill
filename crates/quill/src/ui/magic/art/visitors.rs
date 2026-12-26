@@ -8,6 +8,8 @@ pub(in crate::ui::magic) enum Visitor {
     Coins,
     Notes,
     Camp,
+    Ward,
+    Ink,
 }
 
 const RAVEN: &[&str] = &[
@@ -169,6 +171,97 @@ fn camp(w: &mut Window, at: Point<Pixels>, t: f32) {
     );
 }
 
+// The inscription is a tiny fixed drawing. No application text, selection
+// or scrolling state is read or changed by the parchment animation.
+const MONOGRAM: &[&str] = &[
+    "####..#...#..###.",
+    "#...#.#...#.#...#",
+    "####..#.#.#.#...#",
+    "#.....#.#.#.#..##",
+    "#......#.#...####",
+];
+
+fn scroll_width(t: f32) -> f32 {
+    5. + 36. * (t.min(4. - t) / 0.6).clamp(0., 1.).powi(2)
+}
+
+fn parchment(w: &mut Window, at: Point<Pixels>, t: f32, ward: bool) {
+    let half = scroll_width(t);
+    let sheet = |height| Bounds::centered_at(at, size(px(half * 2.), px(height)));
+    w.paint_quad(fill(sheet(21.), rgb(0x753c36)));
+    w.paint_quad(fill(sheet(18.), rgb(0xffe0aa)));
+    for dir in [-1., 1.] {
+        let spindle = at + offset(dir * half, 0.);
+        for (width, height, ink) in [
+            (5., 29., 0x753c36),
+            (8., 23., 0xd38842),
+            (4., 23., 0xffeaaf),
+        ] {
+            w.paint_quad(fill(
+                Bounds::centered_at(spindle, size(px(width), px(height))),
+                rgb(ink),
+            ));
+        }
+    }
+    if half < 36. {
+        return;
+    }
+    if ward {
+        sprite(
+            w,
+            at + offset(-10., -11.),
+            &[
+                "##########",
+                "#BBbbbbBB#",
+                "#BbbwwbbB#",
+                "#bbwwwwbb#",
+                "#bwwBBwwb#",
+                "#bbwwwwbb#",
+                ".#bbwwbb#.",
+                "..#bbbb#..",
+                "...#bb#...",
+                "....##....",
+            ],
+            2.2,
+        );
+        for dir in [-1., 1.] {
+            let pulse = (t * 1.6).fract();
+            let distance = 14. + 16. * pulse;
+            for point in -3..=3 {
+                let y = point as f32;
+                circle(
+                    w,
+                    at + offset((distance - 0.5 * y * y) * dir, y * 2.),
+                    1.4,
+                    rgb(0x36549f).alpha(1. - pulse),
+                );
+            }
+        }
+    } else {
+        let brush = (t - 0.8) * 22. - 26.;
+        for (y, row) in MONOGRAM.iter().enumerate() {
+            for (x, _) in row.bytes().enumerate().filter(|(_, cell)| *cell == b'#') {
+                let x = x as f32 * 2.5 - 20.;
+                let opacity =
+                    ((brush - x) / 4.).clamp(0., 1.) * ((x + 29. - brush) / 12.).clamp(0., 1.);
+                let pos = at + offset(x, y as f32 * 2.5 - 5.);
+                w.paint_quad(fill(
+                    Bounds::centered_at(pos, size(px(2.5), px(2.5))),
+                    rgb(0x473163).alpha(opacity),
+                ));
+            }
+        }
+        if brush.abs() < 27. {
+            sprite(
+                w,
+                at + offset(brush, -7.),
+                &["....#V", "...#V#", "..#V#", ".#V#", ".##", "#"],
+                1.8,
+            );
+        }
+    }
+}
+
 impl Visitor {
     pub(super) fn paint(self, w: &mut Window, top: Point<Pixels>, t: f32, accessory: u8) {
         // Keep the scene in the empty centre of the caption. No hitboxes,
@@ -208,6 +301,7 @@ impl Visitor {
             Self::Coins => coins(w, at, t),
             Self::Notes => notes(w, at, t),
             Self::Camp => camp(w, at, t),
+            Self::Ward | Self::Ink => parchment(w, at, t, self == Self::Ward),
         }
     }
 }
@@ -226,5 +320,21 @@ impl Magic {
             .inset_0()
             .size_full()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scroll_unfurls_and_rewinds_inside_the_caption() {
+        assert_eq!(scroll_width(0.), scroll_width(4.));
+        for i in 0..=48 {
+            let t = i as f32 / 12.;
+            assert!((5. ..=41.).contains(&scroll_width(t)));
+            assert!((scroll_width(t) - scroll_width(4. - t)).abs() < 0.001);
+        }
+        assert!(MONOGRAM.iter().all(|row| row.len() == 17));
     }
 }
