@@ -74,6 +74,49 @@ fn approved<'a>(
     (grant == &version).then_some((category, status, version))
 }
 
+// Page only the text represented by the current grant. Pin the continuation
+// to this exact body even if the author edits and re-approves between reads.
+pub(super) fn read(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        id: Uuid,
+        cursor: Option<String>,
+    }
+    let request: Request = serde_json::from_value(args.clone())?;
+    let data = load(registry.folder)?;
+    let missing = || invalid("Approved entry unavailable or changed.");
+    let mut matching = data.items.iter().filter(|item| item.id == request.id);
+    let item = matching.next().ok_or_else(missing)?;
+    if matching.next().is_some() {
+        return Err(missing());
+    }
+    let (category, status, revision) =
+        approved(item, &data.tool_access, registry.external).ok_or_else(missing)?;
+    let start = if let Some(cursor) = request.cursor {
+        let (version, offset) = cursor.split_once('.').ok_or_else(missing)?;
+        if version != revision {
+            return Err(missing());
+        }
+        offset
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0 && n < item.text.len() && item.text.is_char_boundary(n))
+            .ok_or_else(missing)?
+    } else {
+        0
+    };
+    let size = if registry.local { 650 } else { 4000 };
+    let end = item
+        .text
+        .floor_char_boundary(start.saturating_add(size).min(item.text.len()));
+    let next = (end < item.text.len()).then(|| format!("{revision}.{end}"));
+    Ok(
+        json!({"id":item.id,"title":item.title,"kind":item.kind,"category":category,"status":status,
+        "text":&item.text[start..end],"revision":revision,"nextCursor":next}),
+    )
+}
+
 pub(super) fn search(registry: &Registry<'_>, args: &Value) -> StorageResult<Value> {
     let query = args["query"]
         .as_str()
@@ -300,6 +343,47 @@ mod tests {
         book["items"][1]["text"] = json!("Two lights revised");
         archive::write_json(&file, &book)?;
         assert!(registry.call(tool, &request).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn read_material_rechecks_each_page_and_never_exposes_private_metadata() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("Notebook.json");
+        let id = Uuid::new_v4();
+        let body = "🌊".repeat(1002);
+        let book = |body: &str| {
+            let grant = crate::assistant::material_revision(id, "handout", "Harbour", body, "", "");
+            json!({"items":[{"id":id,"kind":"handout","title":"Harbour","text":body,"visibility":"private","secrets":["hidden"],"tags":["hidden"],"links":["hidden"],"sources":["hidden"]}],"tool_access":{id.to_string():{"mcp":grant}}})
+        };
+        archive::write_json(&path, &book(&body))?;
+        let ext = Registry::campaign(tmp.path());
+        let ask = Registry::assistant(tmp.path(), &json!({}))?;
+        let one = Registry::assistant(tmp.path(), &json!({"session":Uuid::new_v4()}))?;
+        let tool = "read_material";
+        let args = json!({"id":id});
+        assert!(!one.definitions().iter().any(|d| d["name"] == tool));
+        assert!(one.call(tool, &args).is_err() && ask.call(tool, &args).is_err());
+        let first = ext.call(tool, &args)?;
+        assert!(!first.to_string().contains("hidden"));
+        let next = json!({"id":id,"cursor":first["nextCursor"]});
+        let last = ext.call(tool, &next)?;
+        assert!(last["nextCursor"].is_null());
+        assert_eq!(
+            format!(
+                "{}{}",
+                first["text"].as_str().expect("text"),
+                last["text"].as_str().expect("text")
+            ),
+            body
+        );
+        archive::write_json(&path, &book(&(body.clone() + "!")))?;
+        assert!(ext.call(tool, &next).is_err());
+        assert!(ext.call(tool, &args).is_ok());
+        let mut revoked = book(&body);
+        revoked["tool_access"] = json!({});
+        archive::write_json(&path, &revoked)?;
+        assert!(ext.call(tool, &next).is_err());
         Ok(())
     }
 

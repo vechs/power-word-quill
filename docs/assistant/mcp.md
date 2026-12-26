@@ -62,6 +62,8 @@ In Notebook or Knowledge, open a saved private entry and choose the sparkle icon
 
 Call `search_materials` with `{"query":"lighthouse"}` to search titles, bodies, categories and claim status. An empty query browses approved entries. Use `nextOffset` for more results. Each result has an ID, title, kind and text excerpt. Knowledge entries also carry category and status. A truncated excerpt is marked with `truncated`. Missing results can mean a note was never shared with tools.
 
+For an approved note, handout or Knowledge entry, call `read_material` with its `id`. Continue with the same `id` and the returned `nextCursor` as `cursor` until it is null. Each call rechecks the grant. A changed or revoked entry stops pagination. To include a Foundry document, import your permitted copy into Notebook first and grant access to that saved revision. The tools cannot read a live Foundry library or its private metadata.
+
 **Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.
 
 ## Propose relationships between notes

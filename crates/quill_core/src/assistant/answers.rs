@@ -26,6 +26,7 @@ fn readonly(tool: &str) -> bool {
             | "list_markers"
             | "list_foundry_events"
             | "search_materials"
+            | "read_material"
             | "search_references"
     )
 }
