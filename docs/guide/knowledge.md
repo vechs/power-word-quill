@@ -131,6 +131,8 @@ In a local draft, open **Link sources**. Cite a transcript line or link private 
 
 **Board** groups cards under **Confirmed**, **Open questions** and **Player theories**. Open questions include unverified claims, character statements and contradictions. Switch to **Group by collection** to compare entries by subject. Open a card to read it in Journal or use **+** on a column to start a draft there.
 
+On desktop, use **Compact cards** to scan titles, origins and claim status without image previews. **Hide empty columns** keeps a filtered board narrow. Use **Focus column** in a column header to work on just that list. It stays visible even if the last card moves out. Choose **Restore columns** or change the grouping to return.
+
 Choose **Editorial** on desktop to review private Knowledge. Explicit contradictions and confirmed entries keep their own columns. Other claims appear under **Needs evidence** until they cite a source, then under **Needs review**. A relationship alone does not count as a citation. Moving between these columns never confirms a claim.
 
 Use the link icon below a card to add evidence. **Claim history** opens earlier versions when available. When another private account in the same collection shares a title or alias, use **Compare**, **Different details** or **Possible duplicate** to open both accounts in Journal. The comparison also works when search hides the other account.

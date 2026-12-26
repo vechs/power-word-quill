@@ -9,15 +9,46 @@ use view::{row, stack};
 pub(super) use work::Progress;
 use work::{Group, Tasks};
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub(super) struct BoardView {
+    group: Group,
+    compact: bool,
+    focus: Option<usize>,
+    skip_empty: bool,
+}
+
+impl BoardView {
+    fn lanes(self) -> usize {
+        match self.group {
+            Group::Status => 3,
+            Group::Collection => 10,
+            Group::Editorial | Group::Quests | Group::Investigations => 4,
+        }
+    }
+
+    fn visible(self, index: usize, empty: bool) -> bool {
+        self.focus
+            .filter(|&lane| lane < self.lanes())
+            .map_or(!empty || !self.skip_empty, |lane| lane == index)
+    }
+
+    fn group_by(&mut self, group: Group) {
+        if group != self.group {
+            self.group = group;
+            self.focus = None;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Board {
-    group: Group,
+    pub(super) view: BoardView,
     pages: [usize; 10],
     covers: RefCell<BTreeMap<Uuid, Arc<gpui::Image>>>,
 }
 impl Board {
     pub(super) fn new_task(&self) -> Option<Material> {
-        self.group.task(0)
+        self.view.group.task(0)
     }
     pub(super) fn reset_pages(&mut self) {
         self.pages.fill(0);
@@ -100,6 +131,34 @@ fn caption(item: &Material) -> String {
     )
 }
 
+fn compact_card(item: &Material) -> Div {
+    let tint = rgb(collection_color(item));
+    card()
+        .flex()
+        .flex_col()
+        .p_2()
+        .gap_1()
+        .w_full()
+        .min_w_0()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(glyph(collection_icon(item), 16., TEXT).text_color(tint))
+                .child(heading(item.title.clone()).flex_1().min_w_0().truncate()),
+        )
+        .child(
+            row()
+                .gap_1()
+                .child(label(collection_name(item)).text_color(tint))
+                .child(label(entry_origin(item)))
+                .when(item.kind == Kind::Knowledge, |v| {
+                    v.child(label(item.status.label()))
+                }),
+        )
+}
+
 impl Desktop {
     pub(in crate::ui) fn board_choices(&self) -> Vec<pickers::Choice> {
         [
@@ -113,11 +172,11 @@ impl Desktop {
         .map(|group| {
             pickers::Choice::new(group.label(), move |app, _, cx| {
                 let state = &mut app.materials.board;
-                state.group = group;
+                state.view.group_by(group);
                 state.reset_pages();
                 cx.notify();
             })
-            .current(self.materials.board.group == group)
+            .current(self.materials.board.view.group == group)
         })
         .collect()
     }
@@ -228,21 +287,13 @@ impl Desktop {
     pub(super) fn knowledge_board(&self, cx: &Context<Self>) -> AnyElement {
         let board = &self.materials.board;
         let query = self.campaign_query(cx);
-        let group = board.group;
+        let view = board.view;
+        let group = view.group;
         let by_category = group == Group::Collection;
         let name = self
             .current_campaign()
             .map_or_else(|| tr("Board").to_owned(), |c| c.name.clone());
-        let mut columns: Vec<Vec<&Material>> = vec![
-            Vec::new();
-            if by_category {
-                10
-            } else if group.tracks() || group == Group::Editorial {
-                4
-            } else {
-                3
-            }
-        ];
+        let mut columns: Vec<Vec<&Material>> = vec![Vec::new(); view.lanes()];
         let tasks = Tasks::new(if group.tracks() {
             &self.materials.book.items
         } else {
@@ -265,20 +316,66 @@ impl Desktop {
                     .flex_1(),
             )
             .child(self.knowledge_tools_button(cx))
+            .child(
+                tool_button(
+                    "board-compact",
+                    if view.compact {
+                        "expand-vertical.svg"
+                    } else {
+                        "collapse-vertical.svg"
+                    },
+                    if view.compact {
+                        tr("Detailed cards")
+                    } else {
+                        tr("Compact cards")
+                    },
+                )
+                .on_click(cx.listener(|app, _, _, cx| {
+                    let prefs = &mut app.materials.board.view;
+                    prefs.compact = !prefs.compact;
+                    cx.notify();
+                })),
+            )
+            .when(view.focus.is_none(), |bar| {
+                bar.child(
+                    tool_button(
+                        "board-empty",
+                        "panel.svg",
+                        if view.skip_empty {
+                            tr("Show empty columns")
+                        } else {
+                            tr("Hide empty columns")
+                        },
+                    )
+                    .when(view.skip_empty, |b| b.bg(color(SELECTED)))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        let prefs = &mut app.materials.board.view;
+                        prefs.skip_empty = !prefs.skip_empty;
+                        cx.notify();
+                    })),
+                )
+            })
             .child(self.picker(
                 Menu::KnowledgeGroup,
                 picker_button("knowledge-grouping", grouping).py_2(),
                 cx,
             ));
+        let no_matches =
+            view.focus.is_none() && view.skip_empty && columns.iter().all(Vec::is_empty);
+        let visible = columns
+            .into_iter()
+            .enumerate()
+            .filter(|(i, items)| view.visible(*i, items.is_empty()));
         let lanes = div()
-            .id("knowledge-lanes")
+            .id(("knowledge-lanes", view.focus.map_or(0, |i| i + 1)))
             .flex()
             .flex_1()
             .min_h_0()
             .min_w_0()
             .gap_5()
             .overflow_x_scroll()
-            .children(columns.into_iter().enumerate().map(|(i, items)| {
+            .when(no_matches, |v| v.child(label(tr("No matches"))))
+            .children(visible.map(|(i, items)| {
                 let (name, tint, status) = if group.tracks() {
                     (
                         [
@@ -332,6 +429,28 @@ impl Desktop {
                     .child(div().font_weight(gpui::FontWeight::BOLD).child(name))
                     .child(label(items.len().to_string()))
                     .child(div().flex_1())
+                    .child(
+                        tool_button(
+                            ("board-focus", i),
+                            if view.focus == Some(i) {
+                                "window-restore.svg"
+                            } else {
+                                "window-max.svg"
+                            },
+                            if view.focus == Some(i) {
+                                tr("Restore columns")
+                            } else {
+                                tr("Focus column")
+                            },
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let prefs = &mut app.materials.board.view;
+                            if prefs.group == group {
+                                prefs.focus = (prefs.focus != Some(i)).then_some(i);
+                            }
+                            cx.notify();
+                        })),
+                    )
                     .when(
                         group != Group::Editorial && (!group.tracks() || i != 2),
                         |h| h.child(add),
@@ -379,7 +498,11 @@ impl Desktop {
                                             .p_0()
                                             .bg(color(BACKGROUND))
                                             .aria_label(item.title.clone())
-                                            .child(self.knowledge_card(item, j, cx))
+                                            .child(if view.compact {
+                                                compact_card(item)
+                                            } else {
+                                                self.knowledge_card(item, j, cx)
+                                            })
                                             .on_click(cx.listener(move |v, _, _, cx| {
                                                 v.knowledge_read(key, cx)
                                             }));
@@ -442,6 +565,24 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn focused_column_stays_visible_when_empty_and_resets_on_group_change() {
+        let mut view = BoardView {
+            group: Group::Collection,
+            focus: Some(8),
+            skip_empty: true,
+            compact: true,
+        };
+        assert!(view.visible(8, true));
+        assert!(!view.visible(2, false));
+        view.group_by(Group::Collection);
+        assert_eq!(view.focus, Some(8));
+        view.group_by(Group::Quests);
+        assert_eq!(view.focus, None);
+        assert!(view.compact && !view.visible(0, true) && view.visible(1, false));
+        assert_eq!(view.lanes(), 4);
+    }
+
     #[test]
     fn an_open_question_never_counts_as_confirmation() {
         for status in Status::ALL {
