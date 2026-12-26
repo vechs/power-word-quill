@@ -2085,5 +2085,7 @@
   "No named turns with recording times.": "没有带录音时间的具名发言。",
   "Unidentified entries": "未识别的条目",
   "Missing recording times": "缺少录音时间",
-  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "可能的插话指比另一人晚至少 250 毫秒开始发言，重叠至少 250 毫秒，并在对方停止后继续至少 250 毫秒。仅凭时间无法判断意图。"
+  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "可能的插话指比另一人晚至少 250 毫秒开始发言，重叠至少 250 毫秒，并在对方停止后继续至少 250 毫秒。仅凭时间无法判断意图。",
+  "Recording download": "录音下载",
+  "Cancelling…": "正在取消…"
 }

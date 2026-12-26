@@ -2085,5 +2085,7 @@
   "No named turns with recording times.": "No named turns with recording times.",
   "Unidentified entries": "Unidentified entries",
   "Missing recording times": "Missing recording times",
-  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent."
+  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.",
+  "Recording download": "Recording download",
+  "Cancelling…": "Cancelling…"
 }

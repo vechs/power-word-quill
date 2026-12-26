@@ -706,7 +706,18 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     );
     assert!(campaigns::load(destination.path())?.is_empty());
     let plan = engine.api.recovery_options(workspace_id)?.remove(0);
-    let staged = plan.stage(&engine.api, destination.path(), true)?;
+    let cancelled = recovery::Progress::default();
+    cancelled.cancel();
+    assert!(
+        plan.stage_with_progress(&engine.api, destination.path(), true, &cancelled)
+            .is_err()
+    );
+    assert!(campaigns::load(destination.path())?.is_empty());
+    assert_eq!(plan.recording_bytes(false), 0);
+    assert_eq!(plan.recording_bytes(true), 4194336);
+    let progress = recovery::Progress::default();
+    let staged = plan.stage_with_progress(&engine.api, destination.path(), true, &progress)?;
+    assert_eq!(progress.completed(), (1, 4194336));
     assert!(!staged.missing_clock);
     let copy = staged.install(destination.path())?;
     assert_eq!(copy.id, f.campaign);
@@ -936,7 +947,9 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
         .stage(api, regular.path(), true)?
         .install(regular.path())?;
     assert!(!archive::package(&regular.path().join(copy.name).join(".callnotes"), room).exists());
+    assert_eq!(review.recording_bytes(false), 0);
     review.rooms = true;
+    assert_eq!(review.recording_bytes(false), 3244);
     let copy = review
         .stage(api, temp.path(), false)?
         .install(temp.path())?;

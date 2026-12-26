@@ -2085,5 +2085,7 @@
   "No named turns with recording times.": "録音時刻と話者が分かる発話はありません。",
   "Unidentified entries": "話者不明の項目",
   "Missing recording times": "録音時刻なし",
-  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "他の人が話し始めてから 250 ミリ秒以上後に始まり、250 ミリ秒以上重なり、相手が話し終えてからも 250 ミリ秒以上続く発話です。時間だけでは意図を判断できません。"
+  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "他の人が話し始めてから 250 ミリ秒以上後に始まり、250 ミリ秒以上重なり、相手が話し終えてからも 250 ミリ秒以上続く発話です。時間だけでは意図を判断できません。",
+  "Recording download": "録音のダウンロード",
+  "Cancelling…": "キャンセル中…"
 }

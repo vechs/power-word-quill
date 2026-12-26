@@ -50,6 +50,8 @@ The review lists campaigns whose IDs are absent from this desktop. Recovery pres
 
 Each room becomes a new audio-only session in the recovered campaign. Select it and choose [Transcribe speaker tracks…](../guide/library.md#transcribe-saved-speaker-tracks) to review the inputs and create a new transcript locally. Its clock begins when the room opened. The desktop mixes the available tracks and keeps an aligned private track for each upload, including duplicate labels. It pads shorter tracks with silence. The original transcript remains with the source session because its clock may differ. Allow temporary space for the downloads, mix and uncompressed tracks. Recovery accepts up to 16 microphone tracks per room. Conflicting IDs, clock metadata or unsupported track formats cancel audio recovery.
 
+Check **Recording download** before starting. It counts only the selected audio downloads. Allow extra space for the transcript, extracted tracks and any room mixes. During recovery you can see completed sessions and downloaded bytes. **Cancel** stops after the current request or processing step and discards the temporary copy. It leaves your server login and other synchronisation active.
+
 If access, a reviewed revision or an audio upload changes during recovery, check the server and retry. PWQ stages the download before registering the campaign and never merges it into an existing local campaign.
 
 ## Offline and sign-out

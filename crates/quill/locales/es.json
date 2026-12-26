@@ -2085,5 +2085,7 @@
   "No named turns with recording times.": "No hay turnos identificados con tiempos de grabación.",
   "Unidentified entries": "Entradas sin identificar",
   "Missing recording times": "Sin tiempos de grabación",
-  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "Una posible interrupción empieza al menos 250 ms después de otra voz, se solapa al menos 250 ms y continúa al menos 250 ms tras el final de la otra voz. El tiempo no determina la intención."
+  "A possible cut-in starts at least 250 ms after another speaker, overlaps for 250 ms or more and continues at least 250 ms after they stop. Timing alone cannot establish intent.": "Una posible interrupción empieza al menos 250 ms después de otra voz, se solapa al menos 250 ms y continúa al menos 250 ms tras el final de la otra voz. El tiempo no determina la intención.",
+  "Recording download": "Descarga de grabaciones",
+  "Cancelling…": "Cancelando…"
 }

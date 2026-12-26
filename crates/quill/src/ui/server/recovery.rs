@@ -1,12 +1,14 @@
 //! Download a separate local archive without enabling reciprocal publication.
 use super::*;
-use crate::server::recovery::Plan;
+use crate::server::recovery::{Plan, Progress};
+use crate::ui::storage::size;
 
 #[derive(Default)]
 pub(super) struct Recovery {
     plans: Vec<Plan>,
     audio: bool,
     loading: bool,
+    transfer: Option<Arc<Progress>>,
     page: usize,
     selected: Option<usize>,
 }
@@ -15,6 +17,45 @@ impl Desktop {
     pub(super) fn recovery_form(&self, mut group: Div, cx: &Context<Self>) -> Div {
         let panel = &self.server;
         let state = &panel.recovery;
+        if let Some(progress) = &state.transfer {
+            let Some(plan) = state.selected.and_then(|index| state.plans.get(index)) else {
+                return group;
+            };
+            let (done, bytes) = progress.completed();
+            let total = plan.recording_bytes(state.audio);
+            let mut row = div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .child(label(format!(
+                    "{} · {done} / {}",
+                    tr("Sessions"),
+                    plan.sessions.len()
+                )));
+            if total > 0 {
+                row = row.child(label(format!(
+                    "{} · {} / {}",
+                    tr("Recording download"),
+                    size(bytes),
+                    size(total)
+                )));
+            }
+            if progress.cancelled() {
+                row = row.child(label(tr("Cancelling…")));
+            } else {
+                let transfer = Arc::clone(progress);
+                row = row.child(
+                    button("cancel-recovery", tr("Cancel")).on_click(cx.listener(
+                        move |_, _, _, cx| {
+                            transfer.cancel();
+                            cx.notify();
+                        },
+                    )),
+                );
+            }
+            return group.child(row);
+        }
         if state.loading {
             return group.child(label(tr("Loading shared sessions…")));
         }
@@ -74,6 +115,13 @@ impl Desktop {
                         }
                     })),
                 );
+            }
+            if state.audio || plan.rooms {
+                body = body.child(label(format!(
+                    "{} · {}",
+                    tr("Recording download"),
+                    size(plan.recording_bytes(state.audio))
+                )));
             }
             for session in plan.sessions.iter().skip(state.page * 6).take(6) {
                 body = body.child(label(session.name.clone()).whitespace_normal());
@@ -200,6 +248,9 @@ impl Desktop {
             return;
         };
         let audio = state.audio;
+        let progress = Arc::new(Progress::default());
+        state.transfer = Some(Arc::clone(&progress));
+        let worker = Arc::clone(&progress);
         state.loading = true;
         self.importing_zip = true;
         let root = self.settings.root.clone();
@@ -207,12 +258,36 @@ impl Desktop {
         let stop = Arc::clone(&self.server.stop);
         let task = self
             .runtime
-            .spawn_blocking(move || plan.stage(&api, &target, audio).ok());
+            .spawn_blocking(move || plan.stage_with_progress(&api, &target, audio, &worker).ok());
         cx.spawn(async move |this, cx| {
+            let mut last = (0, 0);
+            while !task.is_finished() {
+                cx.background_executor().timer(Duration::from_millis(350)).await;
+                let completed = progress.completed();
+                if completed != last {
+                    last = completed;
+                    let _ = this.update(cx, |app, cx| {
+                        if app.showing_devices() { cx.notify(); }
+                    });
+                }
+            }
             let staged = task.await.ok().flatten();
             let _ = this.update(cx, |app, cx| {
                 app.importing_zip = false;
-                if stop.load(Ordering::Acquire) {
+                if !app.server.recovery.transfer.as_ref().is_some_and(|t| Arc::ptr_eq(t, &progress)) {
+                    cx.notify();
+                    return;
+                }
+                if stop.load(Ordering::Acquire) || app.server.rejected() {
+                    app.server.recovery = Recovery::default();
+                    cx.notify();
+                    return;
+                }
+                // Cancel can arrive after the last network read. Never install
+                // staged data after cancellation or a change of login.
+                if progress.cancelled() {
+                    app.server.recovery.transfer = None;
+                    app.server.recovery.loading = false;
                     cx.notify();
                     return;
                 }

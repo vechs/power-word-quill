@@ -5,6 +5,7 @@ use quill_core::foundry::{Dice, DieStyle, Event};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, AtomicUsize};
 
 mod rooms;
 
@@ -16,6 +17,37 @@ pub(crate) struct Plan {
     pub sessions: Vec<Session>,
     pub rooms: bool,
     reviewed: BTreeMap<String, Vec<Track>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Progress {
+    sessions: AtomicUsize,
+    bytes: AtomicU64,
+    cancelled: AtomicBool,
+}
+
+impl Progress {
+    pub(crate) fn completed(&self) -> (usize, u64) {
+        (
+            self.sessions.load(Ordering::Relaxed),
+            self.bytes.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    fn check(&self) -> StorageResult<()> {
+        if self.cancelled() {
+            return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct Staged {
@@ -66,7 +98,7 @@ impl Track {
         }
     }
 
-    fn fetch(&self, api: &Api, route: &str, path: &Path) -> StorageResult<()> {
+    fn fetch(&self, api: &Api, route: &str, path: &Path, progress: &Progress) -> StorageResult<()> {
         let etag = format!("\"{}\"", self.upload_id);
         let mut output = File::create_new(path)?;
         let mut start = 0;
@@ -74,6 +106,7 @@ impl Track {
             return Err(invalid().into());
         }
         while start < self.size {
+            progress.check()?;
             let end = (start + 4 * 1024 * 1024).min(self.size);
             let mut response = api
                 .agent
@@ -98,6 +131,7 @@ impl Track {
             if io::copy(&mut bounded, &mut output)? != end - start {
                 return Err(invalid().into());
             }
+            progress.bytes.fetch_add(end - start, Ordering::Relaxed);
             start = end;
         }
         output.flush()?;
@@ -167,7 +201,27 @@ impl Api {
 }
 
 impl Plan {
+    pub(crate) fn recording_bytes(&self, audio: bool) -> u64 {
+        self.reviewed
+            .values()
+            .flatten()
+            .filter(|t| if t.room.is_some() { self.rooms } else { audio })
+            .fold(0u64, |sum, t| sum.saturating_add(t.size))
+    }
+
+    #[cfg(test)]
     pub fn stage(&self, api: &Api, root: &Path, audio: bool) -> StorageResult<Staged> {
+        self.stage_with_progress(api, root, audio, &Progress::default())
+    }
+
+    pub(crate) fn stage_with_progress(
+        &self,
+        api: &Api,
+        root: &Path,
+        audio: bool,
+        progress: &Progress,
+    ) -> StorageResult<Staged> {
+        progress.check()?;
         if self.sessions.is_empty() || campaigns::load(root)?.iter().any(|c| c.id == self.id) {
             return Err(invalid().into());
         }
@@ -185,6 +239,7 @@ impl Plan {
         let fallback = store::now();
 
         for session in &self.sessions {
+            progress.check()?;
             let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
             let id = Uuid::parse_str(sid)?;
             if Uuid::parse_str(cid)? != self.id || session.live || id.is_nil() || !seen.insert(id) {
@@ -217,7 +272,12 @@ impl Plan {
                             return Err(invalid().into());
                         }
                         if audio {
-                            track.fetch(api, &route, &library.package(id)?.join(filename))?;
+                            track.fetch(
+                                api,
+                                &route,
+                                &library.package(id)?.join(filename),
+                                progress,
+                            )?;
                         }
                     }
                 }
@@ -227,12 +287,14 @@ impl Plan {
                             return Err(invalid().into());
                         }
                         rooms::restore(&library, id, room, &sources, |track, path| {
-                            track.fetch(api, &route, path)
+                            track.fetch(api, &route, path, progress)
                         })?;
                     }
                 }
             }
+            progress.sessions.fetch_add(1, Ordering::Relaxed);
         }
+        progress.check()?;
         // Compare again after the longest step, especially when a recording
         // was replaced or a campaign was revoked during a large download.
         let recordings = audio || self.rooms;
@@ -246,6 +308,7 @@ impl Plan {
             .map(|session| (session.id.clone(), session))
             .collect::<BTreeMap<_, _>>();
         for session in &self.sessions {
+            progress.check()?;
             if available.get(&session.id) != Some(session) {
                 return Err(invalid().into());
             }
