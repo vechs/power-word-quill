@@ -101,9 +101,9 @@ fn synthetic_array_evaluation() -> io::Result<()> {
                 solo[i] += 1;
             }
             beam.accumulate(
-                &raw.map(|r| r[0] * array.gain),
+                &raw.map(|r| r[0] * array.steering.gain),
                 &mono,
-                &signal.map(|r| r[0] * array.gain),
+                &signal.map(|r| r[0] * array.steering.gain),
             );
             frame += 1;
         }
@@ -124,8 +124,8 @@ fn synthetic_array_evaluation() -> io::Result<()> {
         if found.len() == 2 {
             overlap += 1;
         }
-        reference[0].extend(a.map(|r| r[0] * array.gain));
-        reference[1].extend(b.map(|r| r[0] * array.gain));
+        reference[0].extend(a.map(|r| r[0] * array.steering.gain));
+        reference[1].extend(b.map(|r| r[0] * array.steering.gain));
         original.extend(mono);
         frame += 1;
     }

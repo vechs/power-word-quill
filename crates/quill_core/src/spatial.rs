@@ -3,6 +3,7 @@ mod calibration;
 pub use calibration::{CalibrationIssue, CalibrationReport};
 pub mod placement;
 mod room;
+mod steering;
 pub use room::{Room, SizeError};
 use rustfft::{num_complex::Complex32 as C, Fft, FftPlanner};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ use std::{
     path::Path,
     sync::{Arc, LazyLock},
 };
+pub use steering::DirectionCheck;
+use steering::{Direction, Steering};
 
 /// 20 ms of synchronous raw XVF3800 channels 3–6 at 16 kHz.
 pub type Frame = [[f32; 4]; N];
@@ -158,71 +161,43 @@ fn spectrum(fft: &dyn Fft<f32>, raw: &Frame) -> Spectrum {
     })
 }
 
-struct Beam {
-    name: String,
-    delay: [f32; 4],
-    phase: Vec<[C; 4]>,
-    votes: f32,
-}
-
 /// Live delay-and-sum beamformer with a sparse local overlap recording.
 pub struct Array {
-    fft: Arc<dyn Fft<f32>>,
-    beams: Vec<Beam>,
-    gain: f32,
+    steering: Steering,
+    names: Vec<String>,
     sidecar: File,
-    previous: Option<(usize, usize)>,
-    streak: u8,
 }
-debug_summary!(Array, "directions" => beams.len());
+debug_summary!(Array, "directions" => names.len());
 
 impl Array {
     /// Start a local sidecar. Only store calibration delays and names, never the system device ID.
     /// # Errors
     /// Returns an error for invalid calibration or inaccessible storage.
     pub fn start(layout: &Layout, package: &Path) -> io::Result<Self> {
-        let mut level = 0_f32;
-        let mut beams = Vec::new();
-        for seat in &layout.seats {
-            let cal = seat
-                .calibration
-                .filter(|a| a.valid())
-                .ok_or_else(|| io::Error::other("Invalid array calibration"))?;
-            level = level.max(cal.rms);
-            beams.push(Beam {
-                name: seat.speaker.clone(),
-                delay: cal.delay,
-                phase: (0..BAND.end)
-                    .map(|k| cal.delay.map(|d| rotation(k, d)))
-                    .collect(),
-                votes: 0.,
-            });
-        }
-        let gain = (0.05 / level).clamp(1., 128.);
+        let steering =
+            Steering::new(layout).ok_or_else(|| io::Error::other("Invalid array calibration"))?;
         let header = Header {
             version: 1,
-            seats: beams.iter().map(|b| (b.name.clone(), b.delay)).collect(),
+            seats: layout
+                .seats
+                .iter()
+                .zip(&steering.beams)
+                .map(|(seat, beam)| (seat.speaker.clone(), beam.delay))
+                .collect(),
         };
         let mut sidecar = File::create_new(package.join("recording.spatial"))?;
         serde_json::to_writer(&mut sidecar, &header)?;
         sidecar.write_all(b"\n")?;
         Ok(Self {
-            fft: FftPlanner::new().plan_fft_forward(N),
-            beams,
-            gain,
+            steering,
+            names: header.seats.into_iter().map(|(name, _)| name).collect(),
             sidecar,
-            previous: None,
-            streak: 0,
         })
     }
 
     /// Clear directional evidence across pauses and input interruptions.
     pub fn reset(&mut self) {
-        for b in &mut self.beams {
-            b.votes = 0.;
-        }
-        self.previous = None;
-        self.streak = 0;
+        self.steering.reset();
     }
 
     /// Steer towards the best-supported seat. Keep both voices audible during overlap.
@@ -234,92 +209,25 @@ impl Array {
         offset: u64,
         mono: &mut [f32; N],
     ) -> io::Result<BTreeSet<String>> {
-        for (y, x) in mono.iter_mut().zip(raw) {
-            *y = (x[0] * self.gain).clamp(-1., 1.);
-        }
-        let rms = (mono.iter().map(|y| y * y).sum::<f32>() / N as f32).sqrt();
-        if rms < 0.003 {
-            self.reset();
-            return Ok(BTreeSet::new());
-        }
-        let x = spectrum(self.fft.as_ref(), raw);
-        // Give each time-frequency bin at most one vote. A second high
-        // beam score on the same frequencies can simply be a broad main lobe.
-        let mut votes = vec![0.; self.beams.len()];
-        let mut total = 0.;
-        for k in BAND {
-            let power = x.iter().map(|m| m[k].norm_sqr()).sum::<f32>();
-            if power < 4. * (rms / self.gain).powi(2) {
-                continue;
-            }
-            let weight = power.sqrt();
-            total += weight;
-            let mut best = (0, 0.);
-            let mut second = 0.;
-            for (i, b) in self.beams.iter().enumerate() {
-                let aligned: C = (0..4).map(|m| x[m][k] * b.phase[k][m]).sum();
-                let score = aligned.norm_sqr() / (4. * power);
-                if score > best.1 {
-                    second = best.1;
-                    best = (i, score);
-                } else if score > second {
-                    second = score;
-                }
-            }
-            if best.1 > 0.85 && best.1 - second > 0.04 {
-                votes[best.0] += weight;
-            }
-        }
-        let mut ranked = Vec::new();
-        for (i, b) in self.beams.iter_mut().enumerate() {
-            let fraction = votes[i] / total.max(1e-12);
-            b.votes = b.votes * 0.55 + fraction * 0.45;
-            if fraction > 0.12 && b.votes > 0.115 {
-                ranked.push(i);
-            }
-        }
         let mut names = BTreeSet::new();
-        if ranked.len() == 2 {
-            let pair = (ranked[0], ranked[1]);
-            self.streak = if self.previous == Some(pair) {
-                self.streak.saturating_add(1)
-            } else {
-                1
-            };
-            self.previous = Some(pair);
-            if self.streak >= 3 {
-                for &i in &ranked {
-                    names.insert(self.beams[i].name.clone());
-                }
+        match self.steering.process(raw, mono) {
+            Direction::Quiet | Direction::Unidentified => {}
+            Direction::Solo(i) => {
+                names.insert(self.names[i].clone());
+            }
+            Direction::Overlap(a, b) => {
+                names.insert(self.names[a].clone());
+                names.insert(self.names[b].clone());
                 let mut record = Vec::with_capacity(STRIDE as usize);
                 record.extend(offset.to_le_bytes());
-                record.extend((pair.0 as u32).to_le_bytes());
-                record.extend((pair.1 as u32).to_le_bytes());
+                record.extend((a as u32).to_le_bytes());
+                record.extend((b as u32).to_le_bytes());
                 for v in raw.iter().flatten() {
-                    record.extend((((v * self.gain).clamp(-1., 1.) * 32767.) as i16).to_le_bytes());
+                    record.extend(
+                        (((v * self.steering.gain).clamp(-1., 1.) * 32767.) as i16).to_le_bytes(),
+                    );
                 }
                 self.sidecar.write_all(&record)?;
-            }
-        } else {
-            self.previous = None;
-            if let [i] = ranked[..] {
-                let beam = &self.beams[i];
-                if beam.votes > 0.28 {
-                    names.insert(beam.name.clone());
-                    // Fractional-sample delay and sum. Crossfade the boundary
-                    // into the reference mic to avoid jumps on steering changes.
-                    for (n, y) in mono.iter_mut().enumerate().take(N - 6).skip(5) {
-                        let aligned = (0..4)
-                            .map(|m| {
-                                let t = n as f32 + beam.delay[m];
-                                let i = t.floor() as usize;
-                                raw[i][m] + (raw[i + 1][m] - raw[i][m]) * t.fract()
-                            })
-                            .sum::<f32>();
-                        let blend = ((n - 5).min(N - 6 - n) as f32 / 6.).min(1.);
-                        *y += blend * ((aligned * 0.25 * self.gain).clamp(-1., 1.) - *y);
-                    }
-                }
             }
         }
         Ok(names)
@@ -523,6 +431,46 @@ mod tests {
     }
 
     #[test]
+    fn disposable_check_matches_live_steering_without_reassigning_the_layout() -> io::Result<()> {
+        let mut plan = layout();
+        let before = plan.clone();
+        let mut frames: Vec<_> = (0..50).map(|f| voice(1, f)).collect();
+        frames.extend(vec![[[0.; 4]; N]; 25]);
+        frames.extend((0..25).map(|f| voice(0, f)));
+        for f in 0..50 {
+            let a = voice(0, f);
+            let b = voice(1, f);
+            frames.push(std::array::from_fn(|n| {
+                std::array::from_fn(|m| a[n][m] + b[n][m])
+            }));
+        }
+        let check = DirectionCheck::analyse(&plan, &frames).expect("ready");
+        assert_eq!(check.solo, [25, 50]);
+        assert_eq!(check.quiet, 25);
+        assert_eq!(check.overlap, 48);
+        assert_eq!(check.unidentified, 2);
+        assert_eq!(plan, before);
+        let temp = tempfile::tempdir()?;
+        let mut live = Array::start(&plan, temp.path())?;
+        let mut solo = [0, 0];
+        let mut mixed = 0;
+        for (i, frame) in frames.iter().enumerate() {
+            let names = live.process(frame, (i * N) as u64, &mut [0.; N])?;
+            if names.len() == 1 {
+                for (n, seat) in plan.seats.iter().enumerate() {
+                    solo[n] += usize::from(names.contains(&seat.speaker));
+                }
+            }
+            mixed += usize::from(names.len() == 2);
+        }
+        assert_eq!(check.solo, solo);
+        assert_eq!(check.overlap, mixed);
+        plan.seats[1].calibration = None;
+        assert!(DirectionCheck::analyse(&plan, &frames).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn setup_identifies_affected_seats_before_asking_for_calibration() {
         let names = ["Robin".into(), "Taylor".into()];
         let mut plan = layout();
@@ -576,7 +524,7 @@ mod tests {
         for frame in 0..5 {
             let names = array.process(&a, frame * N as u64, &mut mono)?;
             assert_eq!(names, BTreeSet::from(["Robin".into()]));
-            assert!((mono[120] - a[120][0] * array.gain).abs() < 0.0001);
+            assert!((mono[120] - a[120][0] * array.steering.gain).abs() < 0.0001);
         }
         let path = temp.path().join("recording.spatial");
         let header = path.metadata()?.len();
@@ -594,7 +542,7 @@ mod tests {
             .process(&[[0.; 4]; N], base + 10 * N as u64, &mut mono)?
             .is_empty());
         let offset = (base + 8 * N as u64) as f64 / 16000.;
-        let original = mix.map(|m| m[0] * array.gain);
+        let original = mix.map(|m| m[0] * array.steering.gain);
         let mut audio = original;
         assert!(!focus(&file, "Robin", 0., &mut audio)?);
         assert!(!focus(&file, "Missing", offset, &mut audio)?);
@@ -604,7 +552,7 @@ mod tests {
             assert!(focus(&file, target, offset, &mut audio)?);
             let error = |samples: [f32; N]| {
                 (16..N - 16)
-                    .map(|i| (samples[i] - expected[i][0] * array.gain).powi(2))
+                    .map(|i| (samples[i] - expected[i][0] * array.steering.gain).powi(2))
                     .sum::<f32>()
             };
             assert!(error(audio) < error(original) * 0.15);

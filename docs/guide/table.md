@@ -33,6 +33,14 @@ The latest check shows **USB peaks (dBFS)** below the seat. Each number from 3 t
 
 If the direction changed between the two halves, sit still and have others stay quiet for all three seconds. For an unclear direction, check for echoes or obstructions, then adjust the seat or array and recalibrate. The result is temporary. Another check, plan edit or closing the editor clears the feedback.
 
+## Verify the seats before recording
+
+After all seats are calibrated and the setup checks pass, choose **Verify · 3 s** on a seat and ask just that person to speak. This optional test uses three seconds of new input and the same directional steering as live capture. It never starts a session, runs Whisper, saves audio or changes the plan.
+
+The first time shown below the row is the duration attributed solely to the intended seat. Other seat numbers show where the sound was attributed instead. **Quiet** is below the steering gate. **Unidentified speaker** means the signal was above the gate without a confident direction. **Overlap** counts two directions together and does not count towards either solo time. All times are measured in 20 ms steps. They measure where sound came from, without identifying who spoke.
+
+Verify each seat to compare the rows. If a different seat consistently wins, check the names, positions and array orientation, then recalibrate. If several seats give poor results, check room noise and reflections. A successful check in a quiet room cannot guarantee accurate attribution during conversation. Each row keeps its latest completed result until a plan change, recalibration, device loss or closing the editor.
+
 ## What calibration saves
 
 Calibration keeps relative arrival times and signal level. It discards the sound-check audio and does not train on voices. The live beam follows confident directions. Unknown voices may appear as **Microphone**. Two simultaneous directions can trigger a recording health marker and a Review Queue entry. For a missed or misattributed voice, assign the intended speaker to the entry and run **Rewhisper**. It attenuates the other direction only for detected overlap. The original playback audio stays intact. Similar directions, three or more voices and reverberation can defeat separation.

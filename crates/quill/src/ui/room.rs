@@ -5,7 +5,7 @@ mod setup;
 mod view;
 use super::*;
 use gpui::{Bounds, PathBuilder, Pixels, point};
-use quill_core::spatial::{Layout, Seat};
+use quill_core::spatial::{DirectionCheck, Layout, Seat};
 
 const CENTER: [f32; 2] = [300., 150.];
 
@@ -37,6 +37,7 @@ pub(super) struct Editor {
     cursor: Option<[f32; 2]>,
     checking: Option<check::Pending>,
     latest: Option<check::Latest>,
+    verified: BTreeMap<usize, DirectionCheck>,
 }
 
 fn preset(index: usize) -> Vec<[f32; 2]> {
@@ -81,6 +82,7 @@ impl Editor {
         self.undo.push(before);
         self.redo.clear();
         self.latest = None;
+        self.verified.clear();
         self.heat.invalidate();
     }
 
@@ -106,6 +108,7 @@ impl Editor {
                 tool: self.tool,
             });
             self.latest = None;
+            self.verified.clear();
             self.heat.invalidate();
             self.cursor = None;
             self.tool = tool;
@@ -490,6 +493,7 @@ impl Desktop {
             cursor: None,
             checking: None,
             latest: None,
+            verified: BTreeMap::new(),
             heat: Default::default(),
             view: Default::default(),
             units: dimensions::Units(self.settings.imperial_units),
@@ -706,6 +710,10 @@ impl Desktop {
             } else {
                 tr("Calibrate each seat alone. Repeat if the microphone moves or turns.")
             }));
+        let verify = !busy && e.setup_issue(self).is_none();
+        if verify {
+            form = form.child(label(tr("Verify each seat with fresh speech. Verification leaves calibration unchanged.")).whitespace_normal());
+        }
         for (i, s) in e.layout.seats.iter().enumerate() {
             let speaker = if s.speaker.is_empty() {
                 tr("Speaker").to_string()
@@ -738,6 +746,7 @@ impl Desktop {
                                 })),
                         )
                         .child(e.check_button(i, cx))
+                        .when(verify, |d| d.child(e.verify_button(i, cx)))
                         .child(
                             button(("remove-seat", i), tr("Remove")).on_click(cx.listener(
                                 move |v, _, _, cx| {
@@ -754,7 +763,8 @@ impl Desktop {
                             )),
                         ),
                 )
-                .children(e.check_feedback(i));
+                .children(e.check_feedback(i))
+                .children(e.verification_feedback(i));
         }
         form.child(
             div().flex().child(
@@ -776,6 +786,7 @@ mod tests {
             cursor: None,
             checking: None,
             latest: None,
+            verified: BTreeMap::new(),
             heat: Default::default(),
             view: Default::default(),
             units: Default::default(),
@@ -908,7 +919,7 @@ mod tests {
         let saved = serde_json::to_string(&editor.layout).expect("layout");
         let loaded: Layout = serde_json::from_str(&saved).expect("read");
         assert_eq!(loaded.blocked, editor.layout.blocked);
-        let token = editor.begin_check(0);
+        let token = editor.begin_check(0, false);
         editor.place([120., 100.]);
         assert_eq!(editor.layout.seats.len(), 2);
         drop(editor);

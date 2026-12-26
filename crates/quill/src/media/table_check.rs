@@ -1,6 +1,6 @@
 //! Bounded, disposable table checks. Only measurements cross the worker boundary.
 use super::*;
-use quill_core::spatial::CalibrationReport;
+use quill_core::spatial::{CalibrationReport, DirectionCheck};
 use std::sync::atomic::AtomicUsize;
 
 const FRAMES: usize = 150;
@@ -32,15 +32,25 @@ pub(crate) enum Failure {
     Cancelled,
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum Measurement {
+    Calibration(CalibrationReport),
+    Verification(DirectionCheck),
+}
+
 /// Read three seconds from the explicit array and close it before analysing.
 ///
 /// # Errors
 /// Returns an input failure or cancellation. Partial samples never calibrate a seat.
-pub(crate) fn run(device: &str, progress: &Progress) -> Result<CalibrationReport, Failure> {
+pub(crate) fn run(
+    device: &str,
+    progress: &Progress,
+    verify: Option<&Layout>,
+) -> Result<Measurement, Failure> {
     if progress.cancelled() {
         return Err(Failure::Cancelled);
     }
-    if device.is_empty() {
+    if device.is_empty() || verify.is_some_and(|layout| layout.device != device) {
         return Err(Failure::Open);
     }
     let (send, recv) = mpsc::channel();
@@ -51,7 +61,14 @@ pub(crate) fn run(device: &str, progress: &Progress) -> Result<CalibrationReport
     if progress.cancelled() {
         return Err(Failure::Cancelled);
     }
-    Ok(CalibrationReport::analyse(&frames))
+    if let Some(layout) = verify {
+        let check = DirectionCheck::analyse(layout, &frames).ok_or(Failure::Interrupted)?;
+        Ok(Measurement::Verification(check))
+    } else {
+        Ok(Measurement::Calibration(CalibrationReport::analyse(
+            &frames,
+        )))
+    }
 }
 
 fn collect(
@@ -138,7 +155,7 @@ mod tests {
             collect(&recv, &progress, Instant::now()),
             Err(Failure::Cancelled)
         ));
-        assert_eq!(run("", &progress), Err(Failure::Cancelled));
-        assert_eq!(run("", &Progress::default()), Err(Failure::Open));
+        assert_eq!(run("", &progress, None), Err(Failure::Cancelled));
+        assert_eq!(run("", &Progress::default(), None), Err(Failure::Open));
     }
 }

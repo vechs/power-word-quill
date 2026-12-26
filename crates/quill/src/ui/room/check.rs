@@ -2,12 +2,13 @@
 use super::*;
 use crate::{
     i18n::tr_format,
-    media::table_check::{self, Failure, Progress},
+    media::table_check::{self, Failure, Measurement, Progress},
 };
 use quill_core::spatial::{CalibrationIssue, CalibrationReport};
 
 pub(super) struct Pending {
     seat: usize,
+    verify: bool,
     layout: Layout,
     progress: Arc<Progress>,
 }
@@ -25,17 +26,19 @@ pub(super) struct Latest {
 
 impl Editor {
     fn input_lost(&mut self) {
+        self.verified.clear();
         self.latest = None;
         if let Some(pending) = &self.checking {
             pending.progress.cancel();
         }
     }
 
-    pub(super) fn begin_check(&mut self, seat: usize) -> Arc<Progress> {
+    pub(super) fn begin_check(&mut self, seat: usize, verify: bool) -> Arc<Progress> {
         let progress = Arc::new(Progress::default());
         self.latest = None;
         self.checking = Some(Pending {
             seat,
+            verify,
             layout: self.layout.clone(),
             progress: Arc::clone(&progress),
         });
@@ -45,7 +48,7 @@ impl Editor {
     fn finish_check(
         &mut self,
         progress: &Arc<Progress>,
-        result: Result<CalibrationReport, Failure>,
+        result: Result<Measurement, Failure>,
         current: bool,
     ) -> Option<String> {
         let pending = self
@@ -60,7 +63,14 @@ impl Editor {
             return None;
         }
         let report = match result {
-            Ok(report) => report,
+            Ok(Measurement::Verification(counts)) => {
+                if pending.verify && counts.solo.len() == self.layout.seats.len() {
+                    self.verified.insert(seat, counts);
+                }
+                return None;
+            }
+            Ok(Measurement::Calibration(report)) if !pending.verify => report,
+            Ok(Measurement::Calibration(_)) => return None,
             Err(Failure::Cancelled) => return None,
             Err(Failure::Open) => {
                 return Some(
@@ -77,6 +87,7 @@ impl Editor {
         let before = self.snapshot();
         self.layout.seats[seat].calibration = report.outcome.ok();
         self.remember(before);
+        self.verified.clear();
         self.latest = Some(Latest { seat, report });
         None
     }
@@ -108,8 +119,54 @@ impl Editor {
                 b.aria_disabled(true).tab_stop(false).opacity(0.45)
             })
             .when(self.checking.is_none(), |b| {
-                b.on_click(cx.listener(move |v, _, _, cx| v.sound_check(seat, cx)))
+                b.on_click(cx.listener(move |v, _, _, cx| v.sound_check(seat, false, cx)))
             })
+    }
+
+    pub(super) fn verify_button(&self, seat: usize, cx: &Context<Desktop>) -> Stateful<Div> {
+        button(("verify-seat", seat), tr("Verify · 3 s"))
+            .aria_label(tr_format!("Verify seat {} for three seconds", [], seat + 1))
+            .on_click(cx.listener(move |v, _, _, cx| v.sound_check(seat, true, cx)))
+    }
+
+    pub(super) fn verification_feedback(&self, seat: usize) -> Option<Div> {
+        let counts = self.verified.get(&seat)?;
+        let duration = |frames: usize| format!("{:.2} s", frames as f32 * 0.02);
+        let line = |index: usize, frames| {
+            let number = index + 1;
+            let time = duration(frames);
+            tr_format!("Seat {number} · {time}", [number, time])
+        };
+        let mut parts = vec![line(seat, counts.solo[seat])];
+        for (other, &frames) in counts.solo.iter().enumerate() {
+            if other != seat && frames > 0 {
+                parts.push(line(other, frames));
+            }
+        }
+        for (title, frames) in [
+            (tr("Unidentified speaker"), counts.unidentified),
+            (tr("Overlap"), counts.overlap),
+            (tr("Quiet"), counts.quiet),
+        ] {
+            if frames > 0 {
+                parts.push(format!("{title} · {}", duration(frames)));
+            }
+        }
+        let mut row = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(label(parts.join("   /   ")).whitespace_normal());
+        if counts.solo[seat] == 0
+            || counts
+                .solo
+                .iter()
+                .enumerate()
+                .any(|(i, &n)| i != seat && n >= counts.solo[seat])
+        {
+            row = row.child(label(tr("Repeat alone from this seat. Check seat assignments and recalibrate if needed.")).whitespace_normal());
+        }
+        Some(row)
     }
 
     pub(super) fn check_feedback(&self, seat: usize) -> Option<Div> {
@@ -172,10 +229,18 @@ impl Desktop {
         }
     }
 
-    fn sound_check(&mut self, seat: usize, cx: &mut Context<Self>) {
+    fn sound_check(&mut self, seat: usize, verify: bool, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         if !self.permissions.allows_microphone() {
             self.recheck_permissions(cx);
+            return;
+        }
+        if verify
+            && let Some(Dialog::Room(editor)) = &self.dialog
+            && let Some(issue) = editor.setup_issue(self)
+        {
+            self.error = Some(issue);
+            cx.notify();
             return;
         }
         let Some(Dialog::Room(editor)) = &mut self.dialog else {
@@ -195,13 +260,14 @@ impl Desktop {
             return;
         }
         let device = editor.layout.device.clone();
-        let progress = editor.begin_check(seat);
+        let verification = verify.then(|| editor.layout.clone());
+        let progress = editor.begin_check(seat, verify);
         self.error = None;
         self.pause_playback();
         let worker = Arc::clone(&progress);
         let job = self
             .runtime
-            .spawn_blocking(move || table_check::run(&device, &worker));
+            .spawn_blocking(move || table_check::run(&device, &worker, verification.as_ref()));
         cx.spawn(async move |this, cx| {
             while !job.is_finished() {
                 cx.background_executor()
@@ -242,6 +308,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn verification_is_advisory_per_seat_and_clears_on_physical_edits() {
+        let mut e = editor();
+        e.tool = Tool::Add;
+        e.place([50., 50.]);
+        e.place([480., 50.]);
+        let original = e.layout.clone();
+        let undo = e.undo.len();
+        let counts = DirectionCheck {
+            solo: vec![5, 122],
+            quiet: 10,
+            overlap: 3,
+            unidentified: 10,
+        };
+        for seat in 0..2 {
+            let check = e.begin_check(seat, true);
+            assert!(
+                e.finish_check(&check, Ok(Measurement::Verification(counts.clone())), true)
+                    .is_none()
+            );
+        }
+        assert_eq!(e.layout, original);
+        assert_eq!(e.undo.len(), undo);
+        assert_eq!(e.verified.len(), 2);
+        assert_eq!(e.verified.get(&0), Some(&counts));
+        let retry = e.begin_check(0, true);
+        retry.cancel();
+        assert!(
+            e.finish_check(
+                &retry,
+                Ok(Measurement::Verification(DirectionCheck {
+                    solo: vec![0, 0],
+                    quiet: 150,
+                    overlap: 0,
+                    unidentified: 0
+                })),
+                true
+            )
+            .is_none()
+        );
+        assert_eq!(e.verified.get(&0), Some(&counts));
+        e.tool = Tool::Microphone;
+        e.place([285., 110.]);
+        assert!(e.verified.is_empty());
+        e.history(false);
+        assert_eq!(e.layout, original);
+        assert!(e.verified.is_empty());
+    }
+
+    #[test]
     fn cancelled_stale_and_interrupted_checks_never_replace_the_plan() {
         let mut e = editor();
         e.tool = Tool::Add;
@@ -255,26 +370,44 @@ mod tests {
                     .expect("calibration"),
             ),
         };
-        let stopped = e.begin_check(0);
+        let stopped = e.begin_check(0, false);
         stopped.cancel();
-        assert!(e.finish_check(&stopped, Ok(report), true).is_none());
+        assert!(
+            e.finish_check(&stopped, Ok(Measurement::Calibration(report)), true)
+                .is_none()
+        );
         assert_eq!(e.layout, original);
-        let disconnected = e.begin_check(0);
+        let disconnected = e.begin_check(0, false);
         e.input_lost();
         assert!(disconnected.cancelled());
-        assert!(e.finish_check(&disconnected, Ok(report), true).is_none());
-        let first = e.begin_check(0);
-        assert!(e.finish_check(&first, Ok(report), false).is_none());
-        let stale = e.begin_check(0);
+        assert!(
+            e.finish_check(&disconnected, Ok(Measurement::Calibration(report)), true)
+                .is_none()
+        );
+        let first = e.begin_check(0, false);
+        assert!(
+            e.finish_check(&first, Ok(Measurement::Calibration(report)), false)
+                .is_none()
+        );
+        let stale = e.begin_check(0, false);
         e.layout.mic[0] += 10.;
-        assert!(e.finish_check(&stale, Ok(report), true).is_none());
+        assert!(
+            e.finish_check(&stale, Ok(Measurement::Calibration(report)), true)
+                .is_none()
+        );
         assert!(e.latest.is_none());
         e.layout = original.clone();
-        let current = e.begin_check(0);
-        assert!(e.finish_check(&first, Ok(report), true).is_none());
+        let current = e.begin_check(0, false);
+        assert!(
+            e.finish_check(&first, Ok(Measurement::Calibration(report)), true)
+                .is_none()
+        );
         assert!(e.checking.is_some());
         assert_eq!(e.layout, original);
-        assert!(e.finish_check(&current, Ok(report), true).is_none());
+        assert!(
+            e.finish_check(&current, Ok(Measurement::Calibration(report)), true)
+                .is_none()
+        );
         assert_eq!(e.layout.seats[0].calibration, report.outcome.ok());
         assert!(e.latest.is_some());
         assert!(
@@ -282,7 +415,7 @@ mod tests {
                 .expect("plan")
                 .contains("peaks")
         );
-        let retry = e.begin_check(0);
+        let retry = e.begin_check(0, false);
         assert!(
             e.finish_check(&retry, Err(Failure::Interrupted), true)
                 .is_some()
