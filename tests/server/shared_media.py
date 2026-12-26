@@ -1,6 +1,6 @@
-"""Check shared media on two replicas. --minio uses a real, isolated local bucket."""
+"""Check shared media on two replicas using a fixture or an isolated S3 service."""
 from argparse import ArgumentParser
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 import secrets
@@ -57,6 +57,46 @@ def minio(env):
         finally:
             service.terminate()
             service.wait(timeout=15)
+
+
+@contextmanager
+def seaweedfs(env):
+    """Run weed mini entirely on loopback with fresh data and no inherited profile."""
+    root = Path(env["PWQ_MEDIA_DIR"]).parent
+    options = {key: env[key] for key in ("PATH", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")}
+    options["HOME"] = str(root)
+    args = ["weed", "mini", "-dir=.", "-ip=127.0.0.1", "-ip.bind=127.0.0.1",
+            "-master.telemetry=false", "-admin.ui=false", "-admin.port.legacy=0",
+            "-webdav=false", "-s3.port.iceberg=0", "-s3.port.lance=0",
+            "-filer.localSocket=./filer.sock", "-grpc.localSocketDir=."]
+    listeners = {}
+    with ExitStack() as ports:
+        for part in ("master", "volume", "filer", "s3"):
+            for suffix in (".grpc", ""):
+                local = ports.enter_context(socket.socket())
+                local.bind(("127.0.0.1", 0))
+                listeners[f"{part}.port{suffix}"] = local.getsockname()[1]
+    args.extend(f"-{name}={port}" for name, port in listeners.items())
+    origin = f"http://127.0.0.1:{listeners['s3.port']}"
+    with subprocess.Popen(args, cwd=root, env=options, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL) as service:
+        def online():
+            assert service.poll() is None, "Local SeaweedFS stopped"
+            try:
+                # A private S3 service rejects anonymous bucket listings.
+                return probe(origin + "/") == 403
+            except OSError:
+                return False
+        try:
+            wait(online)
+            yield origin
+        finally:
+            service.terminate()
+            try:
+                service.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                service.kill()
+                service.wait()
 
 
 def exercise(env, origin):
@@ -151,8 +191,12 @@ def exercise(env, origin):
 
 if __name__ == "__main__":
     parser = ArgumentParser()
-    parser.add_argument("--minio", action="store_true", help="Use an installed MinIO binary and a throwaway bucket")
-    backend = minio if parser.parse_args().minio else fake
+    flags = parser.add_mutually_exclusive_group()
+    flags.add_argument("--minio", dest="backend", action="store_const", const=minio,
+                       help="Use an installed MinIO binary and a throwaway bucket")
+    flags.add_argument("--seaweedfs", dest="backend", action="store_const", const=seaweedfs,
+                       help="Use an installed weed binary and a throwaway bucket")
+    backend = parser.parse_args().backend or fake
     with database() as settings:
         for key in list(settings):
             if key.startswith(("AWS_", "MINIO_")) or key.lower().endswith("_proxy"):
