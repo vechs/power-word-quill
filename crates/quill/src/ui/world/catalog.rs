@@ -75,6 +75,13 @@ pub(super) struct Player {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SceneLevel {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize)]
 pub(super) struct Pin {
     pub uuid: String,
     pub x: f32,
@@ -160,6 +167,9 @@ pub(super) struct Page {
     #[serde(default)]
     pub pages: Vec<usize>,
     pub map: Option<String>,
+    #[serde(default)]
+    pub levels: Vec<SceneLevel>,
+    pub level: Option<String>,
     #[serde(skip)]
     pub image: Option<(std::sync::Arc<gpui::Image>, f32)>,
 }

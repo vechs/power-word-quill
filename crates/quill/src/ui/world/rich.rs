@@ -153,6 +153,31 @@ fn prepare_runs(runs: &mut [Run], catalog: &Catalog, budget: &mut usize) -> bool
 
 /// Validate and index a newly authorised page once, before it is displayed.
 pub(super) fn validate(page: &mut Page, catalog: &Catalog) -> bool {
+    if !page.levels.is_empty() || page.level.is_some() {
+        let mut ids = BTreeSet::new();
+        if !catalog.gm
+            || catalog.offline
+            || page.doc.kind != Kind::Scene
+            || !page.doc.uuid.starts_with("Scene.")
+            || page.levels.len() > 64
+            || page.levels.iter().any(|level| {
+                level.id.is_empty()
+                    || level.id.len() > 64
+                    || !level
+                        .id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                    || !ids.insert(level.id.as_str())
+                    || !readable(&level.name)
+                    || level.name.contains(char::is_control)
+                    || level.name.trim().is_empty()
+                    || level.name.chars().count() > 160
+            })
+            || !page.level.as_deref().is_some_and(|id| ids.contains(id))
+        {
+            return false;
+        }
+    }
     if let Some(png) = page.map.take() {
         if !catalog.gm || catalog.offline || page.doc.kind != Kind::Scene {
             return false;
@@ -535,6 +560,30 @@ mod tests {
         page.map = Some(png.to_owned());
         assert!(validate(&mut page, &catalog));
         assert!(page.image.is_some() && page.map.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn foundry_scene_levels_are_live_gm_only_and_require_unique_ids() -> StorageResult<()> {
+        let (mut catalog, mut page) = item();
+        page.doc.kind = Kind::Scene;
+        page.doc.uuid = "Scene.port".into();
+        page.levels =
+            serde_json::from_value(json!([{"id":"a","name":"Quay"},{"id":"b","name":"Attic"}]))?;
+        page.level = Some("b".into());
+        assert!(!validate(&mut page, &catalog));
+        catalog.gm = true;
+        assert!(validate(&mut page, &catalog));
+        catalog.offline = true;
+        assert!(!validate(&mut page, &catalog));
+        catalog.offline = false;
+        page.level = None;
+        assert!(!validate(&mut page, &catalog));
+        page.level = Some("missing".into());
+        assert!(!validate(&mut page, &catalog));
+        page.level = Some("a".into());
+        page.levels[1].id = "a".into();
+        assert!(!validate(&mut page, &catalog));
         Ok(())
     }
 

@@ -26,6 +26,8 @@ The relay adds `rich: 1` to browser-bound read envelopes only. The request itsel
 
 A live desktop can also send `X-PWQ-Documents: 1` on upgrade. The relay adds `layout: 1` to live read envelopes for that client. The optional response fields include actor `details` for the owner or active GM, pack journal `pages` as ordered heading indexes, and a base64 PNG `map` for the active GM only. The client decodes a static image of at most 512 KiB and 2048 × 2048 pixels and strips metadata before use. These fields are excluded from snapshots. Invalid pack details are discarded without closing the event stream.
 
+Desktop scene browsing also advertises `X-PWQ-Scene-Levels: 1`. The relay sends `levels: 1` only on live GM scene reads with layout support. The browser can return `levels` (at most 64 IDs and names) and the current `level`. A subsequent `read` with an explicit `level` must return that ID. Each request uses Foundry’s current level permissions and loads one thumbnail. Player reads and offline copies never include level metadata or artwork.
+
 The browser observes document updates only while a desktop reader is attached. It batches player map visibility checks and reuses revision hashes for unchanged read-only data. It rechecks access for every list and read. A managed handout always gets a fresh revision check before publication.
 
 The desktop requests incremental updates with `X-PWQ-Library: sync1`. An upgraded relay adds `sync: 1` to browser-bound envelopes. A `list` reply with a sequence and pack directory enables the new commands. Without negotiation the original request and response formats still work.

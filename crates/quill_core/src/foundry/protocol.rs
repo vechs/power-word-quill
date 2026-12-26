@@ -77,6 +77,10 @@ pub(super) fn handshake(
         } else {
             req.headers_mut()
                 .insert("x-pwq-documents", HeaderValue::from_static("1"));
+            // The Android importer shares the protocol but has no scene selector.
+            #[cfg(not(target_os = "android"))]
+            req.headers_mut()
+                .insert("x-pwq-scene-levels", HeaderValue::from_static("1"));
         }
     }
     Some(req)
@@ -133,6 +137,10 @@ mod tests {
         let uri = endpoint("https://relay.invalid", &token, "v2/library").expect("valid endpoint");
         let live = handshake(uri.clone(), &token, "2", false).expect("live headers");
         assert_eq!(live.headers()["x-pwq-documents"], "1");
+        assert_eq!(
+            live.headers().contains_key("x-pwq-scene-levels"),
+            !cfg!(target_os = "android")
+        );
         assert!(!live.headers().contains_key("x-pwq-die-style"));
         let events =
             endpoint("https://relay.invalid", &token, "v1/events").expect("event endpoint");
@@ -143,6 +151,7 @@ mod tests {
         assert!(req.headers()[AUTHORIZATION].is_sensitive());
         assert_eq!(req.headers()["x-pwq-offline"], "1");
         assert!(!req.headers().contains_key("x-pwq-documents"));
+        assert!(!req.headers().contains_key("x-pwq-scene-levels"));
     }
 
     #[test]

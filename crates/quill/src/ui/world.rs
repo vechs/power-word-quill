@@ -41,7 +41,7 @@ enum Intent {
     Open,
     Link,
     Copy,
-    Map,
+    Scene { level: Option<String>, copy: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -218,16 +218,31 @@ impl World {
         if self.pending.is_some() || self.catalog.as_ref().and_then(|c| c.get(id)).is_none() {
             return;
         }
+        let mut request = json!({"op":"read", "uuid":id});
+        if let Intent::Scene { level, copy } = &intent {
+            let Some(page) = &self.page else { return };
+            if page.doc.uuid != id
+                || page.doc.kind != Kind::Scene
+                || !self.catalog.as_ref().is_some_and(|c| c.gm && !c.offline)
+                || (*copy && (page.image.is_none() || page.level != *level))
+                || (!copy && level.is_none())
+            {
+                return;
+            }
+            if let Some(level) = level {
+                if !page.levels.iter().any(|item| item.id == *level) {
+                    return;
+                }
+                request["level"] = json!(level);
+            }
+        }
         self.confirming = None;
         self.saved_until = None;
         self.page = None;
         self.importing = false;
         self.reveal = false;
         self.notice = None;
-        self.request(
-            Pending::Read(id.to_owned(), intent),
-            json!({"op":"read", "uuid":id}),
-        );
+        self.request(Pending::Read(id.to_owned(), intent), request);
     }
 
     fn open(&mut self, id: &str, remember: bool, cx: &mut Context<Desktop>) {
@@ -568,7 +583,9 @@ impl Desktop {
                     self.world.refresh();
                     return true;
                 }
-                if !rich::validate(&mut doc, catalog) {
+                if matches!(&intent, Intent::Scene { level, .. } if *level != doc.level)
+                    || !rich::validate(&mut doc, catalog)
+                {
                     self.world.document_unavailable(false);
                     return true;
                 }
@@ -595,19 +612,23 @@ impl Desktop {
                     {
                         self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx);
                     }
-                    Intent::Map if doc.doc.kind == Kind::Scene && self.can_import_scene() => {
+                    Intent::Scene { copy: true, .. }
+                        if doc.doc.kind == Kind::Scene && self.can_import_scene() =>
+                    {
                         use base64::{Engine, engine::general_purpose::STANDARD};
                         if let Some((map, _)) = &doc.image {
-                            self.import_foundry_scene(
-                                doc.doc.name.clone(),
-                                STANDARD.encode(&map.bytes),
-                                cx,
-                            );
+                            let title = doc
+                                .levels
+                                .iter()
+                                .find(|l| Some(&l.id) == doc.level.as_ref() && doc.levels.len() > 1)
+                                .map(|l| format!("{} · {}", doc.doc.name, l.name))
+                                .unwrap_or_else(|| doc.doc.name.clone());
+                            self.import_foundry_scene(title, STANDARD.encode(&map.bytes), cx);
                         } else {
                             self.world.notice = Some(tr("Unavailable"));
                         }
                     }
-                    Intent::Link | Intent::Copy | Intent::Map => {}
+                    Intent::Link | Intent::Copy | Intent::Scene { .. } => {}
                 }
                 if self.workspace == Workspace::Foundry {
                     self.world.page = Some(doc);

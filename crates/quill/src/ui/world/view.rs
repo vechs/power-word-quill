@@ -745,8 +745,54 @@ impl Desktop {
                 }
             }
         }
+        if page.levels.len() > 1
+            && let Some(position) = page
+                .levels
+                .iter()
+                .position(|l| Some(&l.id) == page.level.as_ref())
+        {
+            for (key, icon, title, index) in [
+                (
+                    "level-prev",
+                    "previous.svg",
+                    tr("Previous"),
+                    position.checked_sub(1),
+                ),
+                ("level-next", "next.svg", tr("Next"), Some(position + 1)),
+            ] {
+                if key == "level-next" {
+                    strip = strip.child(
+                        label(format!(
+                            "{} · {} / {}",
+                            page.levels[position].name,
+                            position + 1,
+                            page.levels.len()
+                        ))
+                        .max_w(px(250.))
+                        .truncate(),
+                    );
+                }
+                if let Some(level) = index.and_then(|i| page.levels.get(i)) {
+                    let uuid = d.uuid.clone();
+                    let target = level.id.clone();
+                    strip = strip.child(icon_button(key, icon, title).on_click(cx.listener(
+                        move |v, _, _, cx| {
+                            v.world.read(
+                                &uuid,
+                                Intent::Scene {
+                                    level: Some(target.clone()),
+                                    copy: false,
+                                },
+                            );
+                            cx.notify();
+                        },
+                    )));
+                }
+            }
+        }
         if page.image.is_some() && self.can_import_scene() {
             let uuid = d.uuid.clone();
+            let level = page.level.clone();
             strip = strip.child(
                 action_button("copy-scene", "import.svg", tr("Copy to Notebook")).on_click(
                     cx.listener(move |v, _, _, cx| {
@@ -756,7 +802,13 @@ impl Desktop {
                                 .as_ref()
                                 .is_some_and(|p| p.doc.uuid == uuid && p.image.is_some())
                         {
-                            v.world.read(&uuid, Intent::Map);
+                            v.world.read(
+                                &uuid,
+                                Intent::Scene {
+                                    level: level.clone(),
+                                    copy: true,
+                                },
+                            );
                         }
                         cx.notify();
                     }),
@@ -1063,6 +1115,9 @@ impl Desktop {
                 .push((i + 1).to_string());
         }
         for (i, id) in d.links.iter().enumerate() {
+            if page.level.is_some() && !pin_numbers.contains_key(id.as_str()) {
+                continue;
+            }
             if let Some(doc) = catalog.get(id) {
                 // Newer directories list the owner on the item as well as
                 // the item on its actor. Display that relationship only once.
