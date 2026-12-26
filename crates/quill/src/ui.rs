@@ -7,6 +7,7 @@ mod recovery;
 use banner::Banner;
 mod bin;
 mod chapters;
+mod comparison;
 mod confidence;
 mod connected;
 mod devices;

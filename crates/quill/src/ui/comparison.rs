@@ -1,4 +1,4 @@
-//! Compute a bounded, display-only diff once when the live handout arrives.
+//! Compute a bounded, display-only diff once per reviewed revision.
 //! Both full texts remain visible. Nothing here supplies the publication body.
 use super::*;
 use gpui::{HighlightStyle, StyledText};
@@ -60,27 +60,37 @@ fn mark(ranges: &mut Ranges, offset: &mut usize, length: usize) {
 // Include each delimiter to retain byte offsets and avoid slicing a formatted
 // word or an emoji sequence. Trim identical ends before allocating the table.
 fn changes(before: &str, after: &str) -> (Ranges, Ranges) {
-    let old: Vec<_> = before.split_inclusive(char::is_whitespace).collect();
-    let new: Vec<_> = after.split_inclusive(char::is_whitespace).collect();
-    let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let mut i = old[..prefix].iter().map(|s| s.len()).sum::<usize>();
-    let mut j = i;
-    let old = &old[prefix..];
-    let new = &new[prefix..];
-    let suffix = old
-        .iter()
-        .rev()
-        .zip(new.iter().rev())
+    // Trim equal edges as streams. Even an all-space 1 MiB note must
+    // never require a separate allocation for every delimiter.
+    let prefix: usize = before
+        .split_inclusive(char::is_whitespace)
+        .zip(after.split_inclusive(char::is_whitespace))
         .take_while(|(a, b)| a == b)
-        .count();
-    let old = &old[..old.len() - suffix];
-    let new = &new[..new.len() - suffix];
+        .map(|(a, _)| a.len())
+        .sum();
+    let mut i = prefix;
+    let mut j = prefix;
+    let suffix: usize = before[prefix..]
+        .split_inclusive(char::is_whitespace)
+        .rev()
+        .zip(after[prefix..].split_inclusive(char::is_whitespace).rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len())
+        .sum();
+    let old_text = &before[prefix..before.len() - suffix];
+    let new_text = &after[prefix..after.len() - suffix];
+    let old: Vec<_> = old_text
+        .split_inclusive(char::is_whitespace)
+        .take(257)
+        .collect();
+    let new: Vec<_> = new_text
+        .split_inclusive(char::is_whitespace)
+        .take(257)
+        .collect();
     let (mut removed, mut added) = (Vec::new(), Vec::new());
-    // A large rewrite gets one changed band per side, never an unbounded
-    // quadratic scan or thousands of styled ranges in a scrolling panel.
     if old.is_empty() || new.is_empty() || old.len().max(new.len()) > 256 {
-        mark(&mut removed, &mut i, old.iter().map(|s| s.len()).sum());
-        mark(&mut added, &mut j, new.iter().map(|s| s.len()).sum());
+        mark(&mut removed, &mut i, old_text.len());
+        mark(&mut added, &mut j, new_text.len());
         return (removed, added);
     }
     let width = new.len() + 1;

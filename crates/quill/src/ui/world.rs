@@ -5,7 +5,6 @@ use quill_core::foundry::library::{AutoSyncStatus, Client, SyncCoverage};
 use serde::Deserialize;
 
 mod catalog;
-mod comparison;
 use comparison::Comparison;
 mod events;
 mod rich;

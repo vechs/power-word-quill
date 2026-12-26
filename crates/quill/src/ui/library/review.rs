@@ -107,10 +107,25 @@ impl Job {
     }
 }
 
+struct ComparedField {
+    comparison: comparison::Comparison,
+    after: String,
+}
+
+impl ComparedField {
+    fn from_change(before: &str, after: Option<String>) -> Option<Self> {
+        let after = after.filter(|value| value != before)?;
+        Some(Self {
+            comparison: comparison::Comparison::new(before.to_owned(), &after),
+            after,
+        })
+    }
+}
+
 enum Content {
     Index(Index),
     Suggest(Field, Field),
-    Compare(Changes),
+    Compare(Box<[Option<ComparedField>; 2]>),
 }
 pub(super) struct Panel {
     anchor: Anchor,
@@ -150,7 +165,10 @@ impl Panel {
                 Content::Suggest(field(item.title.clone(), cx), field(item.text.clone(), cx))
             }
             Response::Index(index) => Content::Index(index),
-            Response::Detail(details) => Content::Compare(details),
+            Response::Detail(details) => Content::Compare(Box::new([
+                ComparedField::from_change(&item.title, details.title),
+                ComparedField::from_change(&item.text, details.text),
+            ])),
         };
         Some(Self {
             anchor,
@@ -344,16 +362,11 @@ impl Desktop {
             }
             Content::Compare(changes) => {
                 let restoring = matches!(panel.page, Page::Revision(_));
-                for (i, (name, before, after)) in [
-                    (tr("Title"), item.title.as_str(), changes.title.as_deref()),
-                    (tr("Text"), item.text.as_str(), changes.text.as_deref()),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let Some(after) = after.filter(|v| *v != before) else {
+                for (i, field) in changes.iter().enumerate() {
+                    let Some(ComparedField { comparison, after }) = field else {
                         continue;
                     };
+                    let name = if i == 0 { tr("Title") } else { tr("Text") };
                     let mut title = row().child(heading(name));
                     if anchor.owner() && snapshot.may_edit(item) {
                         title = title.child(
@@ -372,14 +385,14 @@ impl Desktop {
                     view = view.child(title).child(
                         div().flex().gap_2().flex_wrap().children(
                             [
-                                (tr("Current copy"), before),
+                                (tr("Current copy"), comparison.text(None)),
                                 (
                                     if restoring {
                                         tr("History")
                                     } else {
                                         tr("Suggestion")
                                     },
-                                    after,
+                                    comparison.text(Some(after)),
                                 ),
                             ]
                             .into_iter()
@@ -388,7 +401,7 @@ impl Desktop {
                                     .flex_1()
                                     .min_w(px(145.))
                                     .child(label(label_text))
-                                    .child(body.to_owned())
+                                    .child(body)
                             }),
                         ),
                     );
@@ -506,10 +519,10 @@ mod tests {
                 base: 7,
             },
             page: Page::Revision(3),
-            content: Content::Compare(Changes {
-                title: Some("Old".into()),
-                text: None,
-            }),
+            content: Content::Compare(Box::new([
+                ComparedField::from_change("New", Some("Old".into())),
+                None,
+            ])),
             take: [false; 2],
             confirm: false,
             presence: Default::default(),

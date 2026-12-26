@@ -2104,6 +2104,53 @@ function noteFields(item,text,entries,path,valid){
 
 // Only title and public text cross this boundary. Never clone a whole material
 // into a patch, even when the author has GM access.
+// Mark changed words once per review. Keep both texts intact, including
+// delimiters. Limit the alignment matrix and number of generated DOM nodes.
+function compareWords(before, after) {
+    const left=el('p'), right=el('p')
+    if(before===after)return [el('p',before),el('p',after)]
+    const band=()=>[left,right].map((p,i)=>{
+        p.append(el(i?'ins':'del',i?after:before))
+        return p
+    })
+    if(before.length+after.length>131072)return band()
+    const words=s=>s.match(/\S*\s|\S+$/gu)||[]
+    const a=words(before), b=words(after)
+    let start=0, endA=a.length, endB=b.length
+    while(start<endA && a[start]===b[start])start++
+    while(endA>start && endB>start && a[endA-1]===b[endB-1]){endA--;endB--}
+    const w=endB-start+1, h=endA-start+1
+    const unchanged=s=>{if(s){left.append(s);right.append(s)}}
+    unchanged(a.slice(0,start).join(''))
+    const mark=(fromA,fromB,i,j)=>{
+        if(i>fromA)left.append(el('del',a.slice(fromA,i).join('')))
+        if(j>fromB)right.append(el('ins',b.slice(fromB,j).join('')))
+    }
+    if(Math.max(w,h)>257){
+        mark(start,start,endA,endB)
+    }else{
+        const score=new Uint16Array(w*h)
+        for(let i=endA-1;i>=start;i--)for(let j=endB-1;j>=start;j--){
+            const k=(i-start)*w+j-start
+            score[k]=a[i]===b[j]?1+score[k+w+1]:Math.max(score[k+w],score[k+1])
+        }
+        let i=start,j=start,fromA=i,fromB=j
+        while(i<endA && j<endB){
+            const k=(i-start)*w+j-start
+            if(a[i]===b[j]){
+                mark(fromA,fromB,i,j)
+                unchanged(a[i])
+                fromA=++i
+                fromB=++j
+            }else if(score[k+w]>=score[k+1])i++
+            else j++
+        }
+        mark(fromA,fromB,endA,endB)
+    }
+    unchanged(a.slice(endA).join(''))
+    return [left,right]
+}
+
 function proposalPatch(item, title, text) {
     const patch={base:item.version,action:'propose'}
     if(item.title!==title)patch.title=title
@@ -2286,9 +2333,10 @@ async function materialReview(path,item){
         for(const key of ['title','text']){
             if(change[key]==null || change[key]===item[key])continue
             const pair=block(form,'version-pair')
-            for(const [label,value] of [['Current '+key,item[key]],[revision?'Previous '+key:'Suggested '+key,change[key]]]){
+            const [oldText,newText]=compareWords(item[key],change[key])
+            for(const [label,value] of [['Current '+key,oldText],[revision?'Previous '+key:'Suggested '+key,newText]]){
                 const col=el('div')
-                col.append(el('small',label),el('p',value))
+                col.append(el('small',label),value)
                 pair.append(col)
             }
             if(!owner)continue

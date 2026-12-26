@@ -180,3 +180,27 @@ test('mention survives a reload and failed retry and clears on success',async()=
     assert.deepEqual(f.requests[0],f.requests[1])
     assert.equal(mention.value,'')
 })
+
+test('review marks exact changes with inert text, preserving delimiters and repeated words',()=>{
+    const compare=runInNewContext(source+'\n;compareWords',{
+        document:{getElementById:()=>({}),createElement:tag=>new Element(tag)},
+        sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false})
+    })
+    const plain=p=>p.children.filter(x=>typeof x==='string').join('')
+    const full=p=>p.children.map(x=>typeof x==='string'?x:x.textContent).join('')
+    for(const [old,next] of [
+        ['a b','a c b'],['a c b','a b'],['','船 🎏'],['a\n b a b','b a b a '],
+        ['One <script>\nthree 4','One 🌺\nthree 5'],['a '.repeat(300),'b '.repeat(300)],
+        [' '.repeat(900000),' '.repeat(899999)]
+    ]){
+        const [a,b]=compare(old,next)
+        assert.equal(full(a),old)
+        assert.equal(full(b),next)
+        assert.equal(plain(a),plain(b))
+        assert.ok(a.children.every(x=>typeof x==='string'||x.tag==='del'))
+        assert.ok(b.children.every(x=>typeof x==='string'||x.tag==='ins'))
+    }
+    const [a,b]=compare('one two three four','five two six four')
+    assert.equal(plain(a),'two four')
+    assert.equal(plain(b),'two four')
+})

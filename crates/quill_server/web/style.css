@@ -110,6 +110,8 @@ dialog:has(.note-fields){width:min(94vw,48rem)}
 .speech-word{background:transparent;padding:.15rem 0;border-radius:.2rem}
 .speech-word.uncertain{text-decoration:underline wavy #89c6ff;text-underline-offset:.25em}
 .version-pair { display:grid; gap:1rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)) }
+.version-pair :is(ins,del) { color:inherit; background:#ffda7629; text-decoration-thickness:2px }
+.version-pair ins { text-underline-offset:.18em }
 .version-pair p { white-space:pre-wrap; overflow-wrap:anywhere; max-height:34vh; overflow:auto }
 .access-rules fieldset{margin:1rem 0;min-width:0;border:1px solid var(--edge);border-radius:.65rem}
 .access-rules legend{color:var(--gold);padding:0 .45rem}
