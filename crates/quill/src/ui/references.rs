@@ -71,6 +71,19 @@ impl Desktop {
 
     fn activity_button(&self, document: &Document, cx: &Context<Self>) -> Stateful<Div> {
         let id = document.id;
+        if document.archived() {
+            return control(SharedString::from(format!("archive-{id}")))
+                .tab_stop(false)
+                .cursor_default()
+                .text_color(color(MUTED))
+                .text_size(px(11.))
+                .child(glyph("history.svg", 14., MUTED))
+                .aria_label(tr("Previous edition"))
+                .tooltip(|_, cx| {
+                    cx.new(|_| ReferenceTooltip(tr("Previous edition").into()))
+                        .into()
+                });
+        }
         button(
             SharedString::from(format!("active-{id}")),
             if document.active {
@@ -153,7 +166,7 @@ impl Desktop {
                 })
                 .child(
                     tool_button("import-reference", "import.svg", tr("Import documents"))
-                        .on_click(cx.listener(|v, _, _, cx| v.import_references(cx))),
+                        .on_click(cx.listener(|v, _, _, cx| v.import_references(None, cx))),
                 ),
         );
         if let Some((doc, section, body)) = selected {
@@ -175,10 +188,13 @@ impl Desktop {
                                     .items_center()
                                     .gap_2()
                                     .child(
-                                        label(doc.title.clone())
-                                            .flex_1()
-                                            .min_w_0()
-                                            .whitespace_normal(),
+                                        label(doc.edition().map_or_else(
+                                            || doc.title.clone(),
+                                            |n| format!("{} · v{n}", doc.title),
+                                        ))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .whitespace_normal(),
                                     )
                                     .child(self.activity_button(doc, cx)),
                             )
@@ -272,14 +288,19 @@ impl Desktop {
                             )),
                         )
                         .child(
-                            button(SharedString::from(id.to_string()), title.clone())
-                                .flex_1()
-                                .min_w_0()
-                                .px_1()
-                                .whitespace_normal()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .aria_label(crate::i18n::tr_format!("Rename {title}", [title]))
-                                .on_click(cx.listener(move |v, event: &ClickEvent, window, cx| {
+                            button(
+                                SharedString::from(id.to_string()),
+                                doc.edition()
+                                    .map_or_else(|| title.clone(), |n| format!("{title} · v{n}")),
+                            )
+                            .flex_1()
+                            .min_w_0()
+                            .px_1()
+                            .whitespace_normal()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .aria_label(crate::i18n::tr_format!("Rename {title}", [title]))
+                            .on_click(cx.listener(
+                                move |v, event: &ClickEvent, window, cx| {
                                     if (event.click_count() == 2 || event.is_keyboard())
                                         && !v.importing_references
                                     {
@@ -292,8 +313,23 @@ impl Desktop {
                                         });
                                         cx.notify();
                                     }
-                                })),
+                                },
+                            )),
                         )
+                        .when(doc.replaceable(), |bar| {
+                            bar.child(
+                                tool_button(
+                                    SharedString::from(format!("edition-{id}")),
+                                    "refresh.svg",
+                                    tr("Import a new edition"),
+                                )
+                                .on_click(
+                                    cx.listener(move |v, _, _, cx| {
+                                        v.import_references(Some(id), cx)
+                                    }),
+                                ),
+                            )
+                        })
                         .child(self.activity_button(doc, cx)),
                 )
                 .when(expanded, |panel| {

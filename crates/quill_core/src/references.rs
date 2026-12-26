@@ -1,3 +1,4 @@
+mod editions;
 use crate::{archive, invalid, StorageResult};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -103,6 +104,8 @@ fn number(value: &str) -> Option<u32> {
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    edition: Option<editions::Edition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) vault: Option<crate::vault_refs::Source>,
     /// Whether this document contributes transcript suggestions.
     #[serde(default = "enabled")]
@@ -142,7 +145,7 @@ pub struct Citation {
 }
 
 /// Evidence for a particular reference link, without guessing a probability.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Evidence {
     /// Matching heading text.
     Title,
@@ -186,7 +189,10 @@ impl Library {
         Self::build(self.documents.clone(), true)
     }
 
-    fn build(documents: Vec<Document>, include_inactive: bool) -> Self {
+    fn build(mut documents: Vec<Document>, include_inactive: bool) -> Self {
+        for old in documents.iter_mut().filter(|d| d.archived()) {
+            old.active = false;
+        }
         let mut library = Self {
             documents,
             ..Self::default()
@@ -271,6 +277,7 @@ impl Library {
         let sections: BTreeMap<u32, LegacySection> =
             serde_json::from_value(legacy["articles"].clone())?;
         let mut document = Document {
+            edition: None,
             vault: None,
             active: true,
             id: Uuid::new_v4(),
@@ -341,6 +348,9 @@ impl Library {
             .iter_mut()
             .find(|doc| doc.id == id)
             .ok_or_else(|| invalid("The reference document could not be found."))?;
+        if doc.archived() {
+            return Err(invalid("Earlier editions are read-only."));
+        }
         doc.active = !doc.active;
         Self::save(folder, &documents)?;
         Ok(Self::new(documents))
@@ -590,6 +600,7 @@ impl Document {
             return Err(invalid("The document contains no readable text."));
         }
         Ok(Self {
+            edition: None,
             vault: None,
             active: true,
             id: Uuid::new_v4(),

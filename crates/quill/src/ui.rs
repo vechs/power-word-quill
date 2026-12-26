@@ -3037,7 +3037,7 @@ impl Desktop {
         }).detach();
     }
 
-    fn import_references(&mut self, cx: &mut Context<Self>) {
+    fn import_references(&mut self, replace: Option<Uuid>, cx: &mut Context<Self>) {
         if self.importing_references {
             return;
         }
@@ -3051,8 +3051,15 @@ impl Desktop {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
-            multiple: true,
-            prompt: Some(tr("Import PDF, DOCX or Markdown").into()),
+            multiple: replace.is_none(),
+            prompt: Some(
+                if replace.is_some() {
+                    tr("Import a new edition")
+                } else {
+                    tr("Import PDF, DOCX or Markdown")
+                }
+                .into(),
+            ),
         });
         let runtime = self.runtime.clone();
         cx.spawn(async move |this, cx| {
@@ -3063,7 +3070,7 @@ impl Desktop {
             let result = match selected {
                 Ok(Some(paths)) if !paths.is_empty() => runtime
                     .spawn_blocking(move || {
-                        reference_files::import(&library.folder, paths)
+                        reference_files::import(&library.folder, paths, replace)
                             .map_err(|error| error.to_string())
                     })
                     .await
@@ -3946,12 +3953,12 @@ impl Desktop {
         let (text, links) = self.passages.entry(id).or_insert_with(|| {
             (
                 field(line.text.clone(), cx),
-                self.references.matches_with_evidence(&line.text),
+                self.references.passage_links(line.id, &line.text),
             )
         });
         if text.read(cx).as_str() != line.text {
             text.update(cx, |text, cx| text.emplace(&line.text, cx));
-            *links = self.references.matches_with_evidence(&line.text);
+            *links = self.references.passage_links(line.id, &line.text);
         }
         let reference_links = links.clone();
         let selected_text = text.clone();
@@ -4175,6 +4182,9 @@ impl Desktop {
                                     section.heading,
                                     section.preview()
                                 );
+                                if document.archived() {
+                                    preview = format!("{}\n{preview}", tr("Previous edition"));
+                                }
                                 if self.settings.show_confidence {
                                     let hint = match evidence {
                                         Evidence::Title => tr("Heading match"),
@@ -4185,20 +4195,28 @@ impl Desktop {
                                     preview = format!("{hint}\n{preview}");
                                 }
                                 Some(
-                                    button(id, section.label().to_owned())
-                                        .rounded_full()
-                                        .px_3()
-                                        .py(px(2.))
-                                        .border_1()
-                                        .border_color(color(QUILL).alpha(0.55))
-                                        .bg(reference_fill())
-                                        .text_color(color(DIE))
-                                        .tooltip(move |_, cx| {
-                                            cx.new(|_| ReferenceTooltip(preview.clone())).into()
-                                        })
-                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                    button(
+                                        id,
+                                        document.edition().map_or_else(
+                                            || section.label().to_owned(),
+                                            |n| format!("{} · v{n}", section.label()),
+                                        ),
+                                    )
+                                    .rounded_full()
+                                    .px_3()
+                                    .py(px(2.))
+                                    .border_1()
+                                    .border_color(color(QUILL).alpha(0.55))
+                                    .bg(reference_fill())
+                                    .text_color(color(DIE))
+                                    .tooltip(move |_, cx| {
+                                        cx.new(|_| ReferenceTooltip(preview.clone())).into()
+                                    })
+                                    .on_click(cx.listener(
+                                        move |view, _, window, cx| {
                                             view.open_reference(&citation, window, cx)
-                                        })),
+                                        },
+                                    )),
                                 )
                             }),
                     ),

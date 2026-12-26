@@ -8,7 +8,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn import(folder: &Path, paths: Vec<PathBuf>) -> StorageResult<Library> {
+pub fn import(
+    folder: &Path,
+    paths: Vec<PathBuf>,
+    replace: Option<uuid::Uuid>,
+) -> StorageResult<Library> {
     let mut documents = Vec::new();
     for path in paths {
         let pdf = path
@@ -17,7 +21,14 @@ pub fn import(folder: &Path, paths: Vec<PathBuf>) -> StorageResult<Library> {
         let pages = if pdf { Some(pdf_pages(&path)?) } else { None };
         documents.push(Document::import(&path, pages)?);
     }
-    Library::append(folder, documents)
+    if let Some(id) = replace {
+        if documents.len() != 1 {
+            return Err(io::Error::other(crate::i18n::tr("Choose one document.")).into());
+        }
+        Library::replace(folder, id, documents.remove(0))
+    } else {
+        Library::append(folder, documents)
+    }
 }
 
 fn pdf_pages(path: &Path) -> StorageResult<Vec<String>> {

@@ -1780,5 +1780,8 @@
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID, 제목, 내용이 포함된 최대 1 MiB의 문서 JSON 파일 하나를 선택하세요.",
   "Choose a page exported as Markdown. Only local files are used.": "Markdown으로 내보낸 페이지를 선택하세요. 로컬 파일만 사용합니다.",
   "Import one article JSON file. Only the title and content are copied. No upload.": "문서 JSON 파일 하나를 가져옵니다. 제목과 본문만 복사하며 업로드하지 않습니다.",
-  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "새 Markdown 파일을 저장하고 LegendKeeper에서 가져오세요. 업로드하지 않습니다."
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "새 Markdown 파일을 저장하고 LegendKeeper에서 가져오세요. 업로드하지 않습니다.",
+  "Previous edition": "이전 판",
+  "Import a new edition": "새 판 가져오기",
+  "Choose one document.": "문서 하나를 선택하세요."
 }

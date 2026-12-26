@@ -8,6 +8,12 @@ Open **Sessions → Session tools** for these panels. To write notes or share ha
 2. The transcript shows matching headings, numbered citations and quoted definitions as rounded chips. Hover to preview the source. Click a heading or a transcript citation to read the article in the References sidebar. Use the back arrow or press **Backspace** to return to the expanded list. Backspace still edits the search field while it has focus.
 3. Double-click the document name to rename it. At the right of the document, click **ACTIVE** to switch it to **INACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
 
+### Replace a rulebook
+
+Choose **Import a new edition** (the circular arrow) on a manually imported document. Pick a single PDF, DOCX or Markdown file. PWQ keeps the earlier document and page numbers, and adds the next edition with the same active setting. Existing links in Notebook still open their original pages. If an older edition was active, unchanged transcript passages keep numbered historical chips alongside current matches. Changing the passage text removes its historical chip until the text matches again.
+
+The history icon identifies earlier editions. They stay available for reading and named local searches. Automatic matches for new dialogue, Assistant lookups and `has:reference` use active documents only. Files maintained automatically by a linked vault continue to follow vault refreshes separately.
+
 [![References. Check a mention of the Lantern Guild against the Coastal Almanac.](../images/references.png)](../images/references.png)
 
 ## Annotate a passage

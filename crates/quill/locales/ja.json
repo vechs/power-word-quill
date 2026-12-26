@@ -1780,5 +1780,8 @@
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID、タイトル、本文を含む 1 MiB 以下の記事 JSON ファイルを 1 つ選択してください。",
   "Choose a page exported as Markdown. Only local files are used.": "Markdown でエクスポートしたページを選択してください。ローカルファイルのみ使用します。",
   "Import one article JSON file. Only the title and content are copied. No upload.": "記事の JSON ファイルを 1 つインポートします。タイトルと本文のみコピーし、アップロードは行いません。",
-  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "新しい Markdown ファイルを保存してから LegendKeeper でインポートしてください。アップロードは行いません。"
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "新しい Markdown ファイルを保存してから LegendKeeper でインポートしてください。アップロードは行いません。",
+  "Previous edition": "旧版",
+  "Import a new edition": "新版をインポート",
+  "Choose one document.": "文書を1件選択してください。"
 }

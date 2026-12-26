@@ -1780,5 +1780,8 @@
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "请选择一个包含 ID、标题和内容且不超过 1 MiB 的文章 JSON 文件。",
   "Choose a page exported as Markdown. Only local files are used.": "请选择导出为 Markdown 的页面。仅使用本地文件。",
   "Import one article JSON file. Only the title and content are copied. No upload.": "导入一篇文章的 JSON 文件。仅复制标题和内容，不会上传。",
-  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "保存新的 Markdown 文件，然后在 LegendKeeper 中导入。不会上传。"
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "保存新的 Markdown 文件，然后在 LegendKeeper 中导入。不会上传。",
+  "Previous edition": "旧版本",
+  "Import a new edition": "导入新版本",
+  "Choose one document.": "请选择一个文档。"
 }

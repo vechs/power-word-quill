@@ -333,6 +333,9 @@ pub fn export_with_encoder(
         .stages
         .retain(|id, _| index.sessions.contains_key(id));
     index.reviewed.retain(|id, _| lines.contains(id));
+    for doc in &mut index.references {
+        doc.retain_citations(|id| lines.contains(id));
+    }
     let scratch = tempfile::tempdir_in(
         destination
             .parent()
@@ -1000,6 +1003,9 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
     store(&folder, "ReviewedEntries.json", &index.reviewed)?;
     for doc in &mut index.references {
         doc.vault = None;
+    }
+    for doc in &mut index.references {
+        doc.retain_citations(|id| seen.contains(id));
     }
     references::Library::save(&folder, &index.references)?;
     let campaign = campaigns::install_import(root, stage.path(), index.campaign)?;

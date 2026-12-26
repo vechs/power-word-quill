@@ -1780,5 +1780,8 @@
   "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Elige un archivo JSON de artículo de hasta 1 MiB con ID, título y contenido.",
   "Choose a page exported as Markdown. Only local files are used.": "Elige una página exportada como Markdown. Solo se usan archivos locales.",
   "Import one article JSON file. Only the title and content are copied. No upload.": "Importa un archivo JSON de artículo. Solo se copian el título y el contenido. No se sube nada.",
-  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Guarda un archivo Markdown nuevo e impórtalo en LegendKeeper. No se sube nada."
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Guarda un archivo Markdown nuevo e impórtalo en LegendKeeper. No se sube nada.",
+  "Previous edition": "Edición anterior",
+  "Import a new edition": "Importar una nueva edición",
+  "Choose one document.": "Elige un solo documento."
 }
