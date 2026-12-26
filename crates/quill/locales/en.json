@@ -1688,5 +1688,13 @@
   "New linked event": "New linked event",
   "End date (YYYY-MM-DD, optional)": "End date (YYYY-MM-DD, optional)",
   "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Use YYYY-MM-DD for both dates. The end cannot precede the start.",
-  "Share another campaign": "Share another campaign"
+  "Share another campaign": "Share another campaign",
+  "To do": "To do",
+  "In progress": "In progress",
+  "Completed": "Completed",
+  "Blocked": "Blocked",
+  "Investigation": "Investigation",
+  "Investigations": "Investigations",
+  "Track investigation": "Track investigation",
+  "Prerequisites": "Prerequisites"
 }

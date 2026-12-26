@@ -105,6 +105,8 @@ pub(super) struct Material {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "profile::Profile::empty")]
     pub profile: profile::Profile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<board::Progress>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -156,6 +158,7 @@ impl Material {
             relations: BTreeMap::new(),
             tags: vec![],
             profile: profile::Profile::default(),
+            progress: None,
             related: vec![],
             secrets: vec![],
             sources: vec![],
@@ -266,6 +269,7 @@ impl Material {
             self.profile = profile::Profile::default();
             self.event_date = None;
             self.event_end = None;
+            self.progress = None;
             self.source_version = None;
             self.version = 0;
             self.changed_at = None;

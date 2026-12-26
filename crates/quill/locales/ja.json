@@ -1688,5 +1688,13 @@
   "New linked event": "リンクしたイベントを新規作成",
   "End date (YYYY-MM-DD, optional)": "終了日（YYYY-MM-DD、任意）",
   "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "両方の日付をYYYY-MM-DDで入力してください。終了日は開始日以降にしてください。",
-  "Share another campaign": "別のキャンペーンを共有"
+  "Share another campaign": "別のキャンペーンを共有",
+  "To do": "未着手",
+  "In progress": "進行中",
+  "Completed": "完了",
+  "Blocked": "保留",
+  "Investigation": "調査",
+  "Investigations": "調査一覧",
+  "Track investigation": "調査として追跡",
+  "Prerequisites": "前提条件"
 }

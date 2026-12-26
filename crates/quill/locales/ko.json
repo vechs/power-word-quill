@@ -1688,5 +1688,13 @@
   "New linked event": "새 연결 이벤트",
   "End date (YYYY-MM-DD, optional)": "종료일(YYYY-MM-DD, 선택 사항)",
   "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "두 날짜 모두 YYYY-MM-DD 형식이어야 합니다. 종료일은 시작일보다 빠를 수 없습니다.",
-  "Share another campaign": "다른 캠페인 공유"
+  "Share another campaign": "다른 캠페인 공유",
+  "To do": "할 일",
+  "In progress": "진행 중",
+  "Completed": "완료",
+  "Blocked": "차단됨",
+  "Investigation": "조사",
+  "Investigations": "조사 목록",
+  "Track investigation": "조사 추적",
+  "Prerequisites": "선행 조건"
 }

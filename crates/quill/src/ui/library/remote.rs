@@ -141,6 +141,7 @@ impl Snapshot {
             item.sources.clear();
             item.event_date = None;
             item.event_end = None;
+            item.progress = None;
             item.created = None;
             item.digest = None;
         }

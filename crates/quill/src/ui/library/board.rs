@@ -1,17 +1,23 @@
 //! Knowledge collections share visual identity and cards across views.
 use super::*;
+mod work;
 use chrono::{DateTime, Local, NaiveDate};
 use quill_sync::knowledge as rules;
 use std::cell::RefCell;
 use view::{row, stack};
+pub(super) use work::Progress;
+use work::{Group, Tasks};
 
 #[derive(Default)]
 pub(super) struct Board {
-    by_collection: bool,
+    group: Group,
     pages: [usize; 10],
     covers: RefCell<BTreeMap<Uuid, Arc<gpui::Image>>>,
 }
 impl Board {
+    pub(super) fn new_task(&self) -> Option<Material> {
+        self.group.task(0)
+    }
     pub(super) fn reset_pages(&mut self) {
         self.pages.fill(0);
     }
@@ -92,19 +98,23 @@ fn caption(item: &Material) -> String {
 
 impl Desktop {
     pub(in crate::ui) fn board_choices(&self) -> Vec<pickers::Choice> {
-        [tr("Group by status"), tr("Group by collection")]
-            .into_iter()
-            .enumerate()
-            .map(|(i, title)| {
-                pickers::Choice::new(title, move |app, _, cx| {
-                    let state = &mut app.materials.board;
-                    state.by_collection = i == 1;
-                    state.reset_pages();
-                    cx.notify();
-                })
-                .current(self.materials.board.by_collection == (i == 1))
+        [
+            Group::Status,
+            Group::Collection,
+            Group::Quests,
+            Group::Investigations,
+        ]
+        .into_iter()
+        .map(|group| {
+            pickers::Choice::new(group.label(), move |app, _, cx| {
+                let state = &mut app.materials.board;
+                state.group = group;
+                state.reset_pages();
+                cx.notify();
             })
-            .collect()
+            .current(self.materials.board.group == group)
+        })
+        .collect()
     }
 
     pub(super) fn knowledge_cover(&self, item: &Material, height: f32) -> Option<AnyElement> {
@@ -209,24 +219,32 @@ impl Desktop {
     pub(super) fn knowledge_board(&self, cx: &Context<Self>) -> AnyElement {
         let board = &self.materials.board;
         let query = self.campaign_query(cx);
-        let by_category = board.by_collection;
+        let group = board.group;
+        let by_category = group == Group::Collection;
         let name = self
             .current_campaign()
             .map_or_else(|| tr("Board").to_owned(), |c| c.name.clone());
-        let mut columns: Vec<Vec<&Material>> = vec![Vec::new(); if by_category { 10 } else { 3 }];
-        for item in self.materials.all().filter(|v| v.matches(&query)) {
-            let i = if by_category {
-                collection_index(item)
+        let mut columns: Vec<Vec<&Material>> = vec![
+            Vec::new();
+            if by_category {
+                10
+            } else if group.tracks() {
+                4
             } else {
-                item.status.lane()
-            };
-            columns[i].push(item);
-        }
-        let grouping = if by_category {
-            tr("Group by collection")
+                3
+            }
+        ];
+        let tasks = Tasks::new(if group.tracks() {
+            &self.materials.book.items
         } else {
-            tr("Group by status")
-        };
+            &[]
+        });
+        for item in self.materials.all().filter(|v| v.matches(&query)) {
+            if let Some(i) = tasks.lane(group, item) {
+                columns[i].push(item);
+            }
+        }
+        let grouping = group.label();
         let header = row()
             .flex_none()
             .child(
@@ -250,7 +268,18 @@ impl Desktop {
             .gap_5()
             .overflow_x_scroll()
             .children(columns.into_iter().enumerate().map(|(i, items)| {
-                let (name, tint, status) = if by_category {
+                let (name, tint, status) = if group.tracks() {
+                    (
+                        [
+                            Progress::Ready.label(),
+                            Progress::Active.label(),
+                            tr("Blocked"),
+                            Progress::Done.label(),
+                        ][i],
+                        collection([0, 7, 2, 5][i]).2,
+                        Status::Unverified,
+                    )
+                } else if by_category {
                     let (name, _, tint) = collection(i);
                     (name, tint, Status::Unverified)
                 } else {
@@ -267,7 +296,9 @@ impl Desktop {
                 };
                 let add = tool_button(("board-new", i), "add.svg", tr("New entry")).on_click(
                     cx.listener(move |v, _, _, cx| {
-                        if by_category && category.is_none() {
+                        if let Some(draft) = group.task(i) {
+                            v.new_material(draft, cx);
+                        } else if by_category && category.is_none() {
                             v.new_material(
                                 Material::new(Kind::Note, String::new(), String::new()),
                                 cx,
@@ -284,7 +315,7 @@ impl Desktop {
                     .child(div().font_weight(gpui::FontWeight::BOLD).child(name))
                     .child(label(items.len().to_string()))
                     .child(div().flex_1())
-                    .child(add);
+                    .when(!group.tracks() || i != 2, |h| h.child(add));
                 // Ten collection columns must fit in the bounded cover cache.
                 let per_page = if by_category { 8 } else { 16 };
                 let last = items.len().saturating_sub(1) / per_page;
@@ -323,7 +354,7 @@ impl Desktop {
                                     .enumerate()
                                     .map(|(j, item)| {
                                         let key = item.key();
-                                        control(("board-entry", i * per_page + j))
+                                        let card = control(("board-entry", i * per_page + j))
                                             .flex_none()
                                             .p_0()
                                             .bg(color(BACKGROUND))
@@ -331,7 +362,18 @@ impl Desktop {
                                             .child(self.knowledge_card(item, j, cx))
                                             .on_click(cx.listener(move |v, _, _, cx| {
                                                 v.knowledge_read(key, cx)
-                                            }))
+                                            }));
+                                        stack().flex_none().gap_1().child(card).when(
+                                            group.tracks(),
+                                            |e| {
+                                                e.child(self.task_actions(
+                                                    item,
+                                                    i * per_page + j,
+                                                    i == 2,
+                                                    cx,
+                                                ))
+                                            },
+                                        )
                                     }),
                             ),
                     );

@@ -309,6 +309,12 @@ impl Desktop {
                             .child(glyph("add.svg", 16., BACKGROUND))
                             .child(tr("New entry"))
                             .on_click(cx.listener(|app, _, _, cx| {
+                                if matches!(app.materials.explore.tab, Tab::Board)
+                                    && let Some(draft) = app.materials.board.new_task()
+                                {
+                                    app.new_material(draft, cx);
+                                    return;
+                                }
                                 let category = app.materials.filters[1].category;
                                 app.begin_knowledge_entry(category, Status::Unverified, cx);
                             })),

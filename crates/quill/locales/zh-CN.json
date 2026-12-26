@@ -1688,5 +1688,13 @@
   "New linked event": "新建关联事件",
   "End date (YYYY-MM-DD, optional)": "结束日期（YYYY-MM-DD，可选）",
   "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "请使用 YYYY-MM-DD 格式，结束日期不能早于开始日期。",
-  "Share another campaign": "共享另一个战役"
+  "Share another campaign": "共享另一个战役",
+  "To do": "待办",
+  "In progress": "进行中",
+  "Completed": "已完成",
+  "Blocked": "受阻",
+  "Investigation": "调查",
+  "Investigations": "调查列表",
+  "Track investigation": "跟踪调查",
+  "Prerequisites": "前置条件"
 }

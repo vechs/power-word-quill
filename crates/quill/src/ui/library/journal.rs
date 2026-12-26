@@ -393,6 +393,17 @@ impl Desktop {
                     .py_1(),
             );
         }
+        if let Some(progress) = item.tracked() {
+            meta = meta.child(label(format!(
+                "{} · {}",
+                if item.category == "Quest" {
+                    tr("Quest")
+                } else {
+                    tr("Investigation")
+                },
+                progress.label()
+            )));
+        }
         if let Some(date) = item.date_range() {
             meta = meta.child(label(date));
         }

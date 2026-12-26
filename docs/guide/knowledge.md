@@ -77,6 +77,10 @@ In a local draft, open **Link sources**. Cite a transcript line or link private 
 
 **Board** groups cards under **Confirmed**, **Open questions** and **Player theories**. Open questions include unverified claims, character statements and contradictions. Switch to **Group by collection** to compare entries by subject. Open a card to read it in Journal or use **+** on a column to start a draft there.
 
+On desktop, the grouping menu also opens **Quests** and **Investigations**. A private Quest automatically appears under Quests. For any other private Knowledge entry, choose **Track investigation** in the editor and save it. The two boards track **To do**, **In progress**, **Blocked** and **Completed** independently of whether a claim is true.
+
+Choose the arrow below a card to stage its next step, review and save. You can also select the progress directly while editing. The **Blocked** lane collects unfinished work with unmet **Depends on** links. A prerequisite quest or investigation must be completed. Other Knowledge prerequisites must be confirmed. A missing record stays unresolved until you repair or remove that link. Select **Prerequisites** below a card to inspect the dependency graph.
+
 [![Board comparing confirmed accounts with open questions and theories](../images/knowledge-board.png)](../images/knowledge-board.png)
 
 ### Explore connections

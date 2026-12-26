@@ -18,6 +18,16 @@ pub(in crate::ui::library) struct GraphView {
     pub(super) expanded: bool,
 }
 
+impl State {
+    pub(in crate::ui::library) fn prerequisites(&mut self) {
+        self.graph = GraphView {
+            direction: Direction::Outgoing,
+            relation: Some(Relation::DependsOn),
+            expanded: true,
+        };
+        self.filters = true;
+    }
+}
 impl GraphView {
     pub(super) fn allows(self, source: &Material, target: Uuid) -> bool {
         self.relation

@@ -105,23 +105,33 @@ impl Desktop {
             }
         }));
         row().child(picker).when(active, |r| {
-            r.children(Relation::ALL.into_iter().enumerate().map(|(i, kind)| {
-                choice(("choose-relation", i), kind.label(), kind == selected).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        if let Some(edit) = &mut app.materials.edit
-                            && edit.item.links.contains(&id)
-                        {
-                            edit.relation = None;
-                            if kind == Relation::Link {
-                                edit.item.relations.remove(&id);
-                            } else {
-                                edit.item.relations.insert(id, kind);
-                            }
-                            app.material_changed(cx);
-                        }
+            let can_depend = self
+                .materials
+                .find((false, id))
+                .is_some_and(|item| item.kind == Kind::Knowledge);
+            r.children(
+                Relation::ALL
+                    .into_iter()
+                    .filter(|&kind| kind != Relation::DependsOn || can_depend)
+                    .enumerate()
+                    .map(|(i, kind)| {
+                        choice(("choose-relation", i), kind.label(), kind == selected).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                if let Some(edit) = &mut app.materials.edit
+                                    && edit.item.links.contains(&id)
+                                {
+                                    edit.relation = None;
+                                    if kind == Relation::Link {
+                                        edit.item.relations.remove(&id);
+                                    } else {
+                                        edit.item.relations.insert(id, kind);
+                                    }
+                                    app.material_changed(cx);
+                                }
+                            }),
+                        )
                     }),
-                )
-            }))
+            )
         })
     }
 }

@@ -1688,5 +1688,13 @@
   "New linked event": "Neues verknüpftes Ereignis",
   "End date (YYYY-MM-DD, optional)": "Enddatum (JJJJ-MM-TT, optional)",
   "Use YYYY-MM-DD for both dates. The end cannot precede the start.": "Verwende JJJJ-MM-TT für beide Daten. Das Ende darf nicht vor dem Anfang liegen.",
-  "Share another campaign": "Weitere Kampagne teilen"
+  "Share another campaign": "Weitere Kampagne teilen",
+  "To do": "Offen",
+  "In progress": "In Bearbeitung",
+  "Completed": "Abgeschlossen",
+  "Blocked": "Blockiert",
+  "Investigation": "Ermittlung",
+  "Investigations": "Ermittlungen",
+  "Track investigation": "Ermittlung verfolgen",
+  "Prerequisites": "Voraussetzungen"
 }
