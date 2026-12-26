@@ -138,6 +138,7 @@ pub(super) fn visual_bounds(
 impl Desktop {
     pub(super) fn highlight_selected(
         &mut self,
+        local_only: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -162,7 +163,7 @@ impl Desktop {
         else {
             return false;
         };
-        self.save_highlight(id, range, false, window, cx);
+        self.save_highlight(id, range, local_only, window, cx);
         true
     }
 

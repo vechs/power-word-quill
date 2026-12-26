@@ -61,6 +61,7 @@ Tab navigation, text editing and selection commands stay contextual. Linux and W
 | Toggle Assistant | ⌘⇧A | Ctrl+Shift+A |
 | Start Multi-Select | ⌘⇧M | Ctrl+Shift+M |
 | Highlight selected transcript text | H | H |
+| [Highlight privately](notebook.md#annotate-a-passage) | Shift+H | Shift+H |
 | Undo a table edit | ⌘Z | Ctrl+Z |
 | Redo a table edit | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
 | Play or pause | Space | Space |

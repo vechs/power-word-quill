@@ -54,6 +54,7 @@ shortcuts! {
         Jump: "Jump to playback position", "j cmd-shift-j", "j ctrl-shift-j";
         Assistant: "Toggle Assistant", "cmd-shift-a", "ctrl-shift-a";
         Highlight: "Highlight selection", "h", "h";
+        PrivateHighlight: "Highlight privately", "shift-h", "shift-h";
         Select: "Start Multi-Select", "cmd-shift-m", "ctrl-shift-m";
         SessionsTab: "Sessions", "cmd-1", "ctrl-1";
         NotebookTab: "Notebook", "cmd-2", "ctrl-2";
@@ -909,8 +910,9 @@ impl Desktop {
             return false;
         };
         let command = binding.command;
-        if command == Command::Highlight {
-            return !event.is_held && self.highlight_selected(window, cx);
+        if matches!(command, Command::Highlight | Command::PrivateHighlight) {
+            return !event.is_held
+                && self.highlight_selected(command == Command::PrivateHighlight, window, cx);
         }
         let m = k.modifiers;
         if in_input
@@ -967,7 +969,7 @@ impl Desktop {
             | Command::ClearActor
             | Command::PauseRecording
             | Command::ResumeRecording => return false,
-            Command::Help | Command::Highlight => unreachable!(),
+            Command::Help | Command::Highlight | Command::PrivateHighlight => unreachable!(),
             // Routed before the campaign search field and transcript.
             Command::SessionsTab
             | Command::NotebookTab
@@ -1180,6 +1182,30 @@ mod tests {
             &["Ctrl+Shift+F".into(), "Ctrl+H".into()]
         ));
         assert!(!guide_matches("f4", "Workspace", "Next match", &keys));
+    }
+
+    #[test]
+    fn private_highlight_has_an_independent_binding_and_respects_prior_assignments() {
+        let mut settings = Settings::default();
+        let private = resolve(&settings, "shift-h").expect("private highlight");
+        assert_eq!(private.command, Command::PrivateHighlight);
+        assert_eq!(
+            resolve(&settings, "h").expect("highlight").command,
+            Command::Highlight
+        );
+        assert!(private.set(&mut settings, 0, Some("h")).is_err());
+        private
+            .set(&mut settings, 1, Some("f8"))
+            .expect("alternate");
+        assert_eq!(
+            resolve(&settings, "f8").expect("alternate").command,
+            Command::PrivateHighlight
+        );
+        settings.hotkeys.insert("Faster".into(), "shift-h".into());
+        assert_eq!(
+            resolve(&settings, "shift-h").expect("custom").command,
+            Command::Faster
+        );
     }
 
     #[test]
