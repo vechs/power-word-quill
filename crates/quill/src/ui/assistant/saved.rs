@@ -20,6 +20,7 @@ pub(super) struct History {
     items: Vec<Saved>,
     week: bool,
     sources: Option<Uuid>,
+    references: Vec<Option<(String, bool)>>,
 }
 
 fn update(
@@ -56,6 +57,7 @@ enum Action {
     Note,
     Knowledge,
     ReadMaterial(usize),
+    ReadReference { index: usize, copy: bool },
     Locate { index: usize, copy: bool },
 }
 
@@ -161,6 +163,19 @@ impl Desktop {
                         Action::Note | Action::Knowledge => {
                             app.draft_answer(&answer, matches!(action, Action::Knowledge), cx)
                         }
+                        Action::ReadReference { index, copy } => {
+                            if let Some(citation) = answer.reference(&app.references, index) {
+                                if copy {
+                                    app.copy_reference_link(&citation, cx);
+                                } else {
+                                    app.open_knowledge(cx);
+                                    app.knowledge_references();
+                                    app.show_reference(&citation, cx);
+                                }
+                            } else {
+                                app.error = Some(tr("Source unavailable").into());
+                            }
+                        }
                         Action::ReadMaterial(index) => {
                             app.visit_answer_material(answer.material_citations.get(index), cx)
                         }
@@ -206,6 +221,29 @@ impl Desktop {
         }
         let name = data.sessions.iter().find(|s| s.id == session)?.label();
         Some(format!("{} · {name}", store::clock(row.time)))
+    }
+
+    fn toggle_answer_sources(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if self.assistant.saved.sources == Some(id) {
+            self.assistant.saved.sources = None;
+            self.assistant.saved.references.clear();
+        } else if let Some(answer) = self.assistant.saved.current.as_ref().filter(|a| a.id == id) {
+            // Resolve each section once on expansion, never on each frame.
+            // Opening, copying or drafting still requires a full current check.
+            let labels = (0..answer.reference_count())
+                .map(|i| {
+                    let citation = answer.reference(&self.references, i)?;
+                    let (doc, section) = self.references.get(&citation)?;
+                    Some((
+                        format!("{} · {}", doc.title, section.heading),
+                        self.reference_linkable(&citation),
+                    ))
+                })
+                .collect();
+            self.assistant.saved.references = labels;
+            self.assistant.saved.sources = Some(id);
+        }
+        cx.notify();
     }
 
     pub(super) fn saved_button(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -352,7 +390,8 @@ impl Desktop {
         body = body
             .child(row)
             .child(label(current.question.clone()).whitespace_normal());
-        let count = current.citations.len() + current.material_citations.len();
+        let count =
+            current.citations.len() + current.material_citations.len() + current.reference_count();
         if count > 0 {
             let open = state.sources == Some(id);
             body = body.child(
@@ -363,11 +402,56 @@ impl Desktop {
                 .aria_expanded(open)
                 .self_start()
                 .on_click(cx.listener(move |app, _, _, cx| {
-                    app.assistant.saved.sources = (!open).then_some(id);
-                    cx.notify();
+                    app.toggle_answer_sources(id, cx);
                 })),
             );
             if open {
+                for (index, source) in state.references.iter().enumerate() {
+                    let n = index + 1;
+                    let Some((title, copyable)) = source else {
+                        body = body.child(label(format!("[R{n}] {}", tr("Source unavailable"))));
+                        continue;
+                    };
+                    let title = format!("[R{n}] {title}");
+                    body = body.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                button(("answer-reference", index), title.clone())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .aria_label(title)
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        app.use_bookmark(
+                                            id,
+                                            Action::ReadReference { index, copy: false },
+                                            cx,
+                                        )
+                                    })),
+                            )
+                            .when(*copyable, |r| {
+                                r.child(
+                                    tool_button(
+                                        ("reference-copy", index),
+                                        "link.svg",
+                                        tr("Copy link"),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |app, _, _, cx| {
+                                            app.use_bookmark(
+                                                id,
+                                                Action::ReadReference { index, copy: true },
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                )
+                            }),
+                    );
+                }
                 for index in 0..current.material_citations.len() {
                     body = body.child(
                         button(

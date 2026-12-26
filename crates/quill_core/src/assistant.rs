@@ -261,7 +261,11 @@ struct ReferencePart<'a> {
 
 fn reference_parts(library: &references::Library) -> Vec<ReferencePart<'_>> {
     let mut parts = Vec::new();
-    for doc in library.documents.iter().filter(|d| d.active) {
+    for doc in library
+        .documents
+        .iter()
+        .filter(|d| d.active && !d.archived())
+    {
         for (section, entry) in doc.sections.iter().enumerate() {
             let mut rest = entry.body.as_str();
             loop {
@@ -296,7 +300,18 @@ fn excerpts(library: &references::Library, query: &str) -> Vec<Value> {
                 + score(part.text, &terms),
         )
     });
-    parts.into_iter().take(10).map(|part| json!(part)).collect()
+    parts
+        .into_iter()
+        .take(10)
+        .map(|part| {
+            let mut result = json!(part);
+            result["refId"] = json!(answers::reference_key(
+                part.citation.document,
+                part.citation.section
+            ));
+            result
+        })
+        .collect()
 }
 
 // A paid review can span many network calls. Cancellation takes effect at the
@@ -538,7 +553,7 @@ fn ask_with_receipt(
     if local_request(input) {
         ollama::compact(&mut body);
     }
-    answers::finish(folder, input, body, complete)
+    answers::finish(folder, input, body, &references, complete)
 }
 
 #[cfg(test)]

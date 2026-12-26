@@ -22,7 +22,9 @@ Choose **Save answer** to keep a question and answer on this device. The button 
 
 Expand **Sources** to see the session and time for each numbered citation. Select a citation to jump to the transcript or use the link icon to copy a private entry link. Opening a link still requires the local campaign.
 
-Use the note icon to create a private Notebook draft or the Knowledge icon to start an unverified Knowledge draft. PWQ links numbered transcript citations to entries supplied with the question or returned by transcript, marker or Foundry event tools. An unknown or ambiguous line ID cannot create a link. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
+When **Include active references** is enabled, ask the Assistant to cite the relevant sections. A label like **[R1]** points to a section supplied in that answer’s context or reference search. Expand **Sources** and select its title to open the document. Imported editions with stable section numbers have a copy-link button. PWQ checks the section and its active status before opening or reusing the answer. A changed section or retired edition can make an earlier answer unavailable.
+
+Use the note icon to create a private Notebook draft or the Knowledge icon to start an unverified Knowledge draft. PWQ keeps cited reference sections and links numbered transcript citations to entries supplied with the question or returned by transcript, marker or Foundry event tools. An unknown or ambiguous line ID cannot create a link. Check that the quoted lines support the answer before sharing it. Deleting a saved answer leaves separately created drafts intact.
 
 ## Explore participation and events
 

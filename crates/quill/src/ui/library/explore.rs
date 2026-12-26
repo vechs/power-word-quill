@@ -1578,6 +1578,7 @@ mod tests {
                 document: id,
                 section: 0,
                 heading: "Dock".into(),
+                digest: None,
             }),
         ];
         let mut line = Material::new(Kind::Note, "A".into(), "Clue".into());
@@ -1600,6 +1601,7 @@ mod tests {
                 document: id,
                 section: 1,
                 heading: "Dock".into(),
+                digest: None,
             }),
         ];
         let items = [entry, line, highlight, reference, unrelated];

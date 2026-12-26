@@ -176,6 +176,7 @@ impl Desktop {
                                             document: doc.id,
                                             section,
                                             heading: s.heading.clone(),
+                                            digest: None,
                                         },
                                     }),
                                 )
@@ -259,13 +260,19 @@ impl Desktop {
                 document,
                 section,
                 heading,
+                digest,
             }) => self
                 .references
                 .get(&Citation {
                     document: *document,
                     section: *section,
                 })
-                .filter(|(_, s)| &s.heading == heading)
+                .filter(|(_, s)| {
+                    &s.heading == heading
+                        && digest
+                            .as_ref()
+                            .is_none_or(|v| v == &quill_sync::digest(s.body.as_bytes()))
+                })
                 .map(|(_, s)| s.body.clone()),
             Some(SourceTarget::Highlight { session, id }) => self
                 .transcript
@@ -535,16 +542,18 @@ impl Desktop {
                             document,
                             section,
                             heading,
+                            digest,
                         } => {
                             let cite = Citation {
                                 document: *document,
                                 section: *section,
                             };
-                            if app
-                                .references
-                                .get(&cite)
-                                .is_some_and(|(_, s)| &s.heading == heading)
-                            {
+                            if app.references.get(&cite).is_some_and(|(_, s)| {
+                                &s.heading == heading
+                                    && digest
+                                        .as_ref()
+                                        .is_none_or(|v| v == &quill_sync::digest(s.body.as_bytes()))
+                            }) {
                                 app.open_knowledge(cx);
                                 app.knowledge_references();
                                 app.open_reference(&cite, window, cx);

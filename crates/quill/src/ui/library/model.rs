@@ -66,6 +66,8 @@ pub(super) enum SourceTarget {
         document: Uuid,
         section: usize,
         heading: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<String>,
     },
     Highlight {
         session: Uuid,

@@ -305,6 +305,28 @@ impl Desktop {
             cx.notify();
             return;
         };
+        for index in 0..answer.reference_count() {
+            let Some(citation) = answer.reference(&self.references, index) else {
+                self.error = Some(tr("Source unavailable").into());
+                cx.notify();
+                return;
+            };
+            let Some((doc, section)) = self.references.get(&citation) else {
+                self.error = Some(tr("Source unavailable").into());
+                cx.notify();
+                return;
+            };
+            item.sources.push(Source {
+                label: format!("[R{}] {} · {}", index + 1, doc.title, section.heading),
+                target: SourceTarget::Reference {
+                    document: doc.id,
+                    section: citation.section,
+                    heading: section.heading.clone(),
+                    digest: (!doc.replaceable())
+                        .then(|| quill_sync::digest(section.body.as_bytes())),
+                },
+            });
+        }
         if !answer.material_citations.is_empty() {
             if !self.prepare_local_book(cx)
                 || answer
