@@ -237,7 +237,7 @@ Multiple readers may keep the same file open. Journal first in `feed-journal.jso
 
 ## Editing, lookup and review
 
-- Treat offline correction files as untrusted, unsigned single-entry suggestions. Read at most 64 files of 128 KiB each. Compare session, line and original content again against the current archive at approval. Only text, speaker, actor and classification belong in the patch. Never apply to Foundry events or locked or binned content. Preserve normal revision history and feed sequence.
+- Treat offline correction files as untrusted, unsigned single-entry suggestions. Read at most 64 files of 128 KiB each. Compare session, line and original content again against the current archive at approval. Only text, speaker, actor and classification belong in the patch. Validate every field before applying the selected subset. Bind each approval to the current file and field selection. Never apply to Foundry events or locked or binned content. Preserve normal revision history and feed sequence.
 
 - Share the session statistics calculation between desktop, Assistant and MCP. Use replayed, visible entries for one session. Keep missing timing distinct from zero, exclude Foundry from speech and avoid inferring interruptions from overlapping speakers.
 

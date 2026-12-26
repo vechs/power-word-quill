@@ -12,7 +12,7 @@ const MAX_BYTES: u64 = 128 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Proposal {
+struct Proposal {
     format: String,
     session: Uuid,
     entry: Uuid,
@@ -121,16 +121,58 @@ impl Proposal {
         }
         Ok(serde_json::from_slice(&bytes)?)
     }
+}
 
-    fn apply(&self, library: &Library) -> StorageResult<store::Revision> {
-        let _guard = archive::session_edit(&library.folder, self.session)?;
-        let view = library.load_session_view(self.session)?;
+// The sender cannot choose which fields will be accepted or supply an action
+// token. Bind each rendered action to this specific file and field selection.
+pub(super) struct Review {
+    proposal: Proposal,
+    key: Uuid,
+    skipped: BTreeSet<&'static str>,
+}
+
+impl Review {
+    fn new(proposal: Proposal) -> Self {
+        Self {
+            proposal,
+            key: Uuid::new_v4(),
+            skipped: BTreeSet::new(),
+        }
+    }
+
+    fn toggle(&mut self, key: Uuid, field: &'static str) {
+        if self.key == key && self.proposal.fields.get(field).is_some() {
+            if !self.skipped.remove(field) {
+                self.skipped.insert(field);
+            }
+            self.key = Uuid::new_v4();
+        }
+    }
+
+    fn any_selected(&self) -> bool {
+        self.proposal
+            .fields
+            .as_object()
+            .is_some_and(|fields| fields.len() > self.skipped.len())
+    }
+
+    fn apply(&self, key: Uuid, library: &Library) -> StorageResult<store::Revision> {
+        if self.key != key || !self.any_selected() {
+            return Err(invalid().into());
+        }
+        let proposal = &self.proposal;
+        let _guard = archive::session_edit(&library.folder, proposal.session)?;
+        let view = library.load_session_view(proposal.session)?;
         let line = view
-            .lookup(self.entry)
+            .lookup(proposal.entry)
             .filter(|line| !view.binned.contains(&line.id))
             .ok_or_else(invalid)?;
-        self.check(&line)?;
-        let mut patch = self.fields.clone();
+        proposal.check(&line)?;
+        let mut patch = proposal.fields.clone();
+        let fields = patch.as_object_mut().ok_or_else(invalid)?;
+        for &field in &self.skipped {
+            fields.remove(field);
+        }
         patch["edit_source"] = json!("Offline correction");
         library
             .correct_entry(&line, patch)?
@@ -225,7 +267,7 @@ impl Desktop {
                 paths
                     .iter()
                     .rev()
-                    .map(|path| Proposal::load(path).ok())
+                    .map(|path| Proposal::load(path).ok().map(Review::new))
                     .collect::<Option<Vec<_>>>()
             });
             let result = job.await.ok().flatten();
@@ -244,14 +286,14 @@ impl Desktop {
         .detach();
     }
 
-    fn resolve_file(&mut self, id: Uuid, accept: bool, cx: &mut Context<Self>) {
+    fn resolve_file(&mut self, key: Uuid, accept: bool, cx: &mut Context<Self>) {
         let Some(Dialog::Corrections(list)) = &self.dialog else {
             return;
         };
-        let Some(proposal) = list.last().filter(|p| p.entry == id) else {
+        let Some(review) = list.last().filter(|item| item.key == key) else {
             return;
         };
-        let session = proposal.session;
+        let session = review.proposal.session;
         if accept {
             if self.live.is_some()
                 || !self.feeds_idle()
@@ -265,7 +307,7 @@ impl Desktop {
             let Some(library) = self.library() else {
                 return;
             };
-            let result = proposal.apply(&library);
+            let result = review.apply(key, &library);
             let Some(edit) = self.result(result, cx) else {
                 return;
             };
@@ -281,10 +323,12 @@ impl Desktop {
         cx.notify();
     }
 
-    pub(super) fn proposal_review(&self, pending: &[Proposal], cx: &Context<Self>) -> Div {
-        let Some(proposal) = pending.last() else {
+    pub(super) fn proposal_review(&self, pending: &[Review], cx: &Context<Self>) -> Div {
+        let Some(review) = pending.last() else {
             return div();
         };
+        let proposal = &review.proposal;
+        let token = review.key;
         let id = proposal.entry;
         let mut body = div().flex().flex_col().gap_2().child(label(format!(
             "{} · {}",
@@ -292,7 +336,7 @@ impl Desktop {
             pending.len()
         )));
         let reject = button("reject-file", tr("Reject"))
-            .on_click(cx.listener(move |app, _, _, cx| app.resolve_file(id, false, cx)));
+            .on_click(cx.listener(move |app, _, _, cx| app.resolve_file(token, false, cx)));
         let Some(line) = self.line(id).filter(|line| {
             self.transcript
                 .as_ref()
@@ -318,6 +362,10 @@ impl Desktop {
                     store::clock(line.time)
                 ))),
         );
+        if proposal.fields.get("text").is_none() {
+            body = body.child(label(line.text.clone()).whitespace_normal());
+        }
+        body = body.child(label(tr("Turn off any changes you want to skip.")).whitespace_normal());
         let before = json!(EntryContent::for_line(&line, line.text.clone()));
         for (key, title) in [
             ("speaker", tr("Speaker")),
@@ -331,8 +379,19 @@ impl Desktop {
                     Some(text) => text.to_owned(),
                     None => tr("None").into(),
                 };
+                let included = !review.skipped.contains(key);
+                let switch = settings::option_switch(key, title, included).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        if let Some(Dialog::Corrections(files)) = &mut app.dialog
+                            && let Some(active) = files.last_mut()
+                        {
+                            active.toggle(token, key);
+                            cx.notify();
+                        }
+                    },
+                ));
                 body = body
-                    .child(heading(title))
+                    .child(switch)
                     .child(
                         label(display(&before[key]))
                             .text_color(color(MUTED))
@@ -340,15 +399,18 @@ impl Desktop {
                     )
                     .child(
                         label(display(new))
-                            .text_color(color(ACCENT))
+                            .text_color(color(if included { ACCENT } else { MUTED }))
                             .whitespace_normal(),
                     );
             }
         }
+        if !review.any_selected() {
+            return body.child(reject);
+        }
         body.child(
             div().flex().justify_end().gap_2().child(reject).child(
                 button("accept-file", tr("Accept"))
-                    .on_click(cx.listener(move |app, _, _, cx| app.resolve_file(id, true, cx))),
+                    .on_click(cx.listener(move |app, _, _, cx| app.resolve_file(token, true, cx))),
             ),
         )
     }
@@ -388,18 +450,64 @@ mod tests {
         proposal.save(&file)?;
         assert!(proposal.save(&file).is_err());
         assert!(!fs::read_to_string(&file)?.contains("Lantern"));
-        let received = Proposal::load(&file)?;
+        let received = Review::new(Proposal::load(&file)?);
         library.set_line_bin(&line, true)?;
-        assert!(received.apply(&library).is_err());
+        assert!(received.apply(received.key, &library).is_err());
         library.set_line_bin(&line, false)?;
-        let _undo = received.apply(&library)?;
+        let _undo = received.apply(received.key, &library)?;
         let saved = library.load_session_view(line.session)?;
         let actual = saved.lookup(line.id).ok_or_else(invalid)?;
         assert_eq!(actual.speaker, "Riley");
         assert_eq!(actual.actor, None);
         assert_eq!(actual.tag, "table");
         assert_eq!(actual.text, "Lighthouse 🌊");
-        assert!(received.apply(&library).is_err());
+        assert!(received.apply(received.key, &library).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn approve_only_the_reviewed_fields_once_even_when_files_target_the_same_entry()
+    -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = Library {
+            folder: dir.path().join("Game/.callnotes"),
+        };
+        let line = sample()?;
+        let mut feed = store::Feed::open(&library, line.session)?;
+        feed.speech(&line, 0.)?;
+        feed.publish_due(store::now())?;
+        drop(feed);
+        let mut edit = EntryContent::for_line(&line, "Correction".into());
+        edit.actor = None;
+        edit.tag = "ic".into();
+        let mut first = Review::new(Proposal::new(&line, &edit)?);
+        let next = Review::new(Proposal::new(&line, &edit)?);
+        let stale = first.key;
+        first.toggle(stale, "text");
+        first.toggle(stale, "actor");
+        assert!(first.apply(stale, &library).is_err());
+        assert!(next.apply(first.key, &library).is_err());
+        first.toggle(first.key, "actor");
+        first.toggle(first.key, "tag");
+        assert!(!first.any_selected());
+        assert!(first.apply(first.key, &library).is_err());
+        first.toggle(first.key, "actor");
+        archive::set_session_locked(&library.folder, line.session, true)?;
+        assert!(first.apply(first.key, &library).is_err());
+        archive::set_session_locked(&library.folder, line.session, false)?;
+        let campaign = Uuid::new_v4();
+        let mut undo = store::RevisionStack::default();
+        undo.record(campaign, first.apply(first.key, &library)?);
+        assert!(next.apply(next.key, &library).is_err());
+        let saved = library.load_session_view(line.session)?;
+        assert_eq!(saved.lines[0].actor, None);
+        assert_eq!(saved.lines[0].tag, line.tag);
+        assert_eq!(saved.lines[0].text, line.text);
+        undo.step(campaign, None, &library, &saved, false)?;
+        assert_eq!(
+            library.load_session_view(line.session)?.lines[0].actor,
+            line.actor
+        );
         Ok(())
     }
 

@@ -1932,5 +1932,6 @@
   "Natural 1": "1 natural",
   "Natural 20": "20 natural",
   "All rolls": "Todas las tiradas",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Solo se cuentan los resultados registrados y conservados de d20, sin modificadores. Se agrupan los nombres visibles idénticos de Foundry."
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Solo se cuentan los resultados registrados y conservados de d20, sin modificadores. Se agrupan los nombres visibles idénticos de Foundry.",
+  "Turn off any changes you want to skip.": "Desactiva los cambios que quieras omitir."
 }

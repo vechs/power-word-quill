@@ -190,7 +190,7 @@ enum Dialog {
     },
     Statistics(Box<statistics::View>),
     Storage(Box<storage::View>),
-    Corrections(Vec<exchange::Proposal>),
+    Corrections(Vec<exchange::Review>),
     Quick {
         folder: PathBuf,
         session: Uuid,

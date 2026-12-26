@@ -1932,5 +1932,6 @@
   "Natural 1": "Natural 1",
   "Natural 20": "Natural 20",
   "All rolls": "All rolls",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined."
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.",
+  "Turn off any changes you want to skip.": "Turn off any changes you want to skip."
 }

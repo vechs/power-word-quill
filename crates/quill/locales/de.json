@@ -1932,5 +1932,6 @@
   "Natural 1": "Natürliche 1",
   "Natural 20": "Natürliche 20",
   "All rolls": "Alle Würfe",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Nur aufgezeichnete, gewertete W20-Würfe ohne Modifikatoren zählen. Gleiche Foundry-Anzeigenamen werden zusammengefasst."
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Nur aufgezeichnete, gewertete W20-Würfe ohne Modifikatoren zählen. Gleiche Foundry-Anzeigenamen werden zusammengefasst.",
+  "Turn off any changes you want to skip.": "Deaktiviere die Änderungen, die du überspringen möchtest."
 }

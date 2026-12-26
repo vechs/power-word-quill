@@ -1932,5 +1932,6 @@
   "Natural 1": "出目 1",
   "Natural 20": "出目 20",
   "All rolls": "すべての出目",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "記録され、採用された D20 の出目のみを数えます。修正値は含まれません。Foundry の表示名が同じ場合は集計をまとめます。"
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "記録され、採用された D20 の出目のみを数えます。修正値は含まれません。Foundry の表示名が同じ場合は集計をまとめます。",
+  "Turn off any changes you want to skip.": "適用しない変更をオフにしてください。"
 }

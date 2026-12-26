@@ -1932,5 +1932,6 @@
   "Natural 1": "1 naturel",
   "Natural 20": "20 naturel",
   "All rolls": "Tous les jets",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Seuls les résultats retenus et enregistrés sur un d20 comptent, sans modificateur. Les noms affichés identiques dans Foundry sont regroupés."
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "Seuls les résultats retenus et enregistrés sur un d20 comptent, sans modificateur. Les noms affichés identiques dans Foundry sont regroupés.",
+  "Turn off any changes you want to skip.": "Désactivez les modifications à ignorer."
 }

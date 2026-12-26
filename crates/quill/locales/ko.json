@@ -1932,5 +1932,6 @@
   "Natural 1": "순수 1",
   "Natural 20": "순수 20",
   "All rolls": "모든 굴림",
-  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "기록된 D20 중 채택된 눈만 계산합니다. 보정치는 제외하며 Foundry 표시 이름이 같으면 합산합니다."
+  "Only recorded, kept d20 faces count. Modifiers are excluded. Matching Foundry display names are combined.": "기록된 D20 중 채택된 눈만 계산합니다. 보정치는 제외하며 Foundry 표시 이름이 같으면 합산합니다.",
+  "Turn off any changes you want to skip.": "적용하지 않을 변경 사항은 끄세요."
 }
