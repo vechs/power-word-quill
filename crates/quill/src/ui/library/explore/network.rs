@@ -40,20 +40,15 @@ fn ranks(out: &[Vec<usize>], levels: &mut [usize]) {
     }
 }
 
-impl<'a> Network<'a> {
-    pub(super) fn build(
-        view: GraphView,
-        links: &Links<'a>,
-        center: &'a Material,
-        first: &[&'a Material],
-    ) -> Self {
+impl<'a> Links<'a> {
+    pub(super) fn adjacency(&self, view: GraphView) -> BTreeMap<Uuid, Vec<&'a Material>> {
         let mut adjacency = BTreeMap::<Uuid, Vec<&Material>>::new();
-        for &source in links.nodes.values() {
+        for &source in self.nodes.values() {
             for &id in &source.links {
                 if id == source.id || !view.allows(source, id) {
                     continue;
                 }
-                if let Some(&target) = links.nodes.get(&id) {
+                if let Some(&target) = self.nodes.get(&id) {
                     if view.outbound() {
                         adjacency.entry(source.id).or_default().push(target);
                     }
@@ -63,6 +58,18 @@ impl<'a> Network<'a> {
                 }
             }
         }
+        adjacency
+    }
+}
+
+impl<'a> Network<'a> {
+    pub(super) fn build(
+        view: GraphView,
+        links: &Links<'a>,
+        center: &'a Material,
+        first: &[&'a Material],
+    ) -> Self {
+        let adjacency = links.adjacency(view);
         let mut nodes = vec![center];
         let mut seen = BTreeMap::from([(center.id, 0usize)]);
         let mut levels = vec![0];

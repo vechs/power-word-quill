@@ -8,6 +8,7 @@ pub(super) use saved::SavedView;
 mod graph;
 mod network;
 mod ranges;
+mod routes;
 use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 pub(super) use graph::GraphView;
 
@@ -29,6 +30,7 @@ pub(super) struct State {
     graph: GraphView,
     viewport: GraphViewport,
     arrange: Option<arrange::Draft>,
+    routes: Option<routes::Routes>,
     saved_open: bool,
     saved_name: Option<Field>,
     trail: Vec<(Uuid, GraphView, usize)>,
@@ -50,6 +52,7 @@ impl State {
         }
     }
     fn center(&mut self, id: Uuid) {
+        self.routes = None;
         self.arrange = None;
         self.focus = Some(id);
         self.pages[0..2].fill(0);
@@ -285,6 +288,7 @@ impl Desktop {
                                 {
                                     m.explore.center(id);
                                 }
+                                m.explore.routes = None;
                                 m.explore.arrange = None;
                                 m.explore.saved_name = None;
                                 m.explore.tab = next;
@@ -377,7 +381,7 @@ impl Desktop {
             let m = &mut app.materials;
             m.explore.pages.fill(0);
             m.explore.arrange = None;
-            m.explore.focus = None;
+            m.explore.focus = m.explore.routes.as_ref().map(|r| r.root);
             m.explore.moment = None;
             m.explore.calendar.reset();
             m.board.reset_pages();
@@ -472,6 +476,11 @@ impl Desktop {
             })
             .collect::<Vec<_>>();
         choices.sort_by_cached_key(|item| item.title.to_lowercase());
+        if let Some(routes) = state.routes.as_ref()
+            && let Some(panel) = self.route_panel(routes, &links, &choices, cx)
+        {
+            return panel;
+        }
         let mut stage = div()
             .relative()
             .size_full()
@@ -488,11 +497,12 @@ impl Desktop {
                 })
             })
             .or_else(|| {
-                self.materials
-                    .book
-                    .items
-                    .iter()
-                    .find(|m| m.author.is_none() && !m.links.is_empty() && m.matches(&query))
+                self.materials.book.items.iter().find(|m| {
+                    m.author.is_none()
+                        && links.nodes.contains_key(&m.id)
+                        && !m.links.is_empty()
+                        && m.matches(&query)
+                })
             })
             .or_else(|| choices.first().copied())
         {
@@ -576,6 +586,7 @@ impl Desktop {
                         }),
                     ),
                 )
+                .child(self.find_path_button(center.id, cx))
                 .child(self.knowledge_tools_button(cx))
                 .when(view.depth() == 0, |s| s.child(ring.pager(0, cx)));
             let key = center.key();
@@ -1430,13 +1441,20 @@ impl<'a> Links<'a> {
     fn new(items: &'a [Material]) -> Self {
         // A remote copy may have the same UUID as a private entry. Never
         // resolve server-supplied links against this computer's local book.
-        Self {
-            nodes: items
-                .iter()
-                .filter(|m| m.author.is_none())
-                .map(|m| (m.id, m))
-                .collect(),
+        let mut nodes = BTreeMap::new();
+        let mut duplicate = BTreeSet::new();
+        for item in items
+            .iter()
+            .filter(|m| m.author.is_none() && !m.id.is_nil())
+        {
+            if nodes.insert(item.id, item).is_some() {
+                duplicate.insert(item.id);
+            }
         }
+        for id in duplicate {
+            nodes.remove(&id);
+        }
+        Self { nodes }
     }
     fn neighbors(&self, id: Uuid) -> (Vec<&'a Material>, Vec<&'a Material>) {
         let mut incoming = vec![];

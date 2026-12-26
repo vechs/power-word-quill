@@ -161,6 +161,8 @@ Open **Graph** to follow incoming and outgoing links. Scroll across the diagram 
 
 On desktop, **Relationships** filters by direction and type. Choose **Outgoing → Depends on** to see prerequisites, or **Incoming → Depends on** for what they unlock. **Two hops** draws up to four direct neighbours per page and up to three additional neighbours through each of those. Select a neighbour to explore its connections in full.
 
+Choose **Find path** to trace a private connection across up to eight links. Set **Relationships** first to limit direction or type. The destination list shows the nearest entries first and includes entries beyond the visible diagram. **Search campaign** filters the destinations while keeping intermediate records available. Select a destination to see one shortest path. Each arrow shows which record references the other. Read a step in Journal with the book icon or choose its graph icon to continue exploring from there. **Back** returns to the original diagram. Shared citations alone do not create a path.
+
 Choose **Layers** for a scrollable diagram. Adjust the depth from one to eight links and use the percentage controls to widen or narrow the cards. **Outgoing** with **Depends on** traces prerequisites, with each step to the right. Choose **Incoming** to trace what the central entry unlocks. Arrows always point from an entry to the one it references.
 
 Page through direct neighbours twelve at a time. Each diagram shows up to 64 entries. Choose any neighbour to continue exploring from there, then use **Back** to retrace your steps.

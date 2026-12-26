@@ -125,6 +125,18 @@ impl GraphView {
         }
     }
 
+    pub(super) fn path_filter(self) -> String {
+        let direction = match self.direction {
+            Direction::Both => tr("Both directions"),
+            Direction::Incoming => tr("Incoming"),
+            Direction::Outgoing => tr("Outgoing"),
+        };
+        format!(
+            "{direction} · {}",
+            self.relation.map_or_else(|| tr("All"), Relation::label)
+        )
+    }
+
     pub(super) fn neighbors<'a>(
         self,
         links: &Links<'a>,
