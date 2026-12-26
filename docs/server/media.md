@@ -47,6 +47,22 @@ Allow object reads and writes under `audio/`. The audit command also needs permi
 
 Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
 
+## Workspace recording limits
+
+Owners can open **Settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit.
+
+The operator can set a separate ceiling with the matching server binary and database configuration. Copy the workspace UUID from **Workspace usage**. For example, this sets a 10 GiB ceiling using Compose.
+
+```sh
+docker compose run --rm --no-deps server --set-recording-limit WORKSPACE_UUID 10737418240
+```
+
+Replace the number with `unlimited` to remove the operator ceiling. The lower limit applies immediately across all replicas. The operator and workspace limits are independent.
+
+- Starting an upload reserves the whole declared recording size once, even if the first chunk is small. Competing uploads cannot both reserve the last available space. HTTP 507 indicates the new upload would exceed the limit.
+- Existing reservations can finish after the limit is lowered. Retries with the original upload ID reuse the reservation. A replacement needs room for the complete new version alongside the old recording. Lowering the cap never deletes data.
+- Retained older versions and partial bytes in retired uploads count toward usage. [Audit and clean up](#audit-and-clean-up-recordings) stale reservations during maintenance. Account separately for temporary staging files, untracked objects, database storage, backups and bucket version history. The quota controls logical recording uploads and cannot prevent a disk from filling.
+
 ## Upload and play a track
 
 The following routes are relative to `/api/v1/workspaces/{workspace}/sessions/{campaign}/{session}`. Use a user bearer token with edit access to upload. Use a new random UUID for each upload, including replacements. Track names use up to 80 ASCII letters, digits, underscores or hyphens.

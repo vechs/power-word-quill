@@ -1,7 +1,7 @@
 //! Administrative changes share the workspace lock with campaign departures.
 use super::*;
 
-pub(super) async fn audit(
+pub(crate) async fn audit(
     tx: &mut Tx,
     wid: Uuid,
     actor: Uuid,
@@ -38,9 +38,9 @@ pub(super) async fn history(
 ) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.owner(&state.pool, wid).await?;
     let events = sqlx::query_scalar(
-        "SELECT jsonb_build_object('id',a.seq::text,'at',a.at,'actor',u.username,'action',a.action,
+        "SELECT jsonb_build_object('id',a.seq::text,'at',a.at,'actor',coalesce(u.username,'Server operator'),'action',a.action,
             'subject',m.username,'previous',a.previous_role,'next',a.next_role)
-         FROM workspace_audit a JOIN users u ON a.actor=u.id LEFT JOIN users m ON a.subject=m.id
+         FROM workspace_audit a LEFT JOIN users u ON a.actor=u.id LEFT JOIN users m ON a.subject=m.id
          WHERE a.workspace_id=$1 AND ($2::bigint IS NULL OR a.seq<$2)
          ORDER BY a.seq DESC LIMIT 50",
     )

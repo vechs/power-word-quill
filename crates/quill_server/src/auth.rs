@@ -1,5 +1,5 @@
 //! Local accounts, revocable sessions and invitation-only membership.
-mod admin;
+pub(crate) mod admin;
 mod departures;
 mod password;
 pub(super) use password::recover;

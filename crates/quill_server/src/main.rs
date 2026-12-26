@@ -168,6 +168,7 @@ async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
         (11, include_str!("../migrations/0011_job_plans.sql")),
         (12, include_str!("../migrations/0012_job_progress.sql")),
         (13, include_str!("../migrations/0013_administration.sql")),
+        (14, include_str!("../migrations/0014_recording_limits.sql")),
     ] {
         if sqlx::query("INSERT INTO schema_versions VALUES ($1) ON CONFLICT DO NOTHING")
             .bind(version)
@@ -188,11 +189,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
     if let Some(arg) = env::args().nth(1) {
+        if arg == "--set-recording-limit" && env::args().len() == 4 {
+            return media::quota::operator(
+                &pool,
+                &env::args().nth(2).ok_or("Specify workspace ID")?,
+                &env::args().nth(3).ok_or("Specify bytes or unlimited")?,
+            )
+            .await;
+        }
         if arg == "--reset-password" && env::args().len() == 3 {
             return auth::recover(&pool, &env::args().nth(2).ok_or("Specify the username")?).await;
         }
         if !matches!(arg.as_str(), "--audit-media" | "--clean-media") || env::args().len() != 2 {
-            return Err("Expected --audit-media, --clean-media or --reset-password USER".into());
+            return Err("Expected --audit-media, --clean-media, --reset-password USER or --set-recording-limit WORKSPACE BYTES".into());
         }
         media::configure().map_err(|e| e.1)?;
         media::maintain(&pool, arg == "--clean-media")

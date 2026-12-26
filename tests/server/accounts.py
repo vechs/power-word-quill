@@ -113,8 +113,60 @@ def administration(env):
     print("Scoped grants, ownership transfer race and private workspace activity passed")
 
 
+def reservations(env):
+    with server(env) as first, server(env) as second:
+        login = {"username": "admin", "password": env["PWQ_ADMIN_PASSWORD"]}
+        admin = api(first, "/login", body=login)["token"]
+        wid = api(first, "/workspaces", admin)[0]["id"]
+        ws = "/workspaces/" + wid
+        path = ws + "/usage"
+        cid, sid = uid(), uid()
+        api(first, ws+"/publish", admin, dict(campaign_id=cid, id=sid, campaign="Port", name="One",
+            live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+        device = api(first, "/devices", admin, {"label":"test"})["token"]
+        api(first, path, device, status=403)
+        api(first, path, device, dict(expected=None, bytes=100), "PUT", 403)
+        api(first, path, admin, dict(expected=None, bytes=-1), "PUT", 400)
+        api(first, path, admin, dict(expected=None, bytes=100), "PUT", 204)
+        api(second, path, admin, dict(expected=None, bytes=100), "PUT", 409)
+        subprocess.run(["quill_server", "--set-recording-limit", wid, "64"], env=env, check=True)
+        urls = [base + "/api/v1" + ws + "/sessions/" + cid + "/" + sid + "/audio/test" + str(n)
+                for n, base in enumerate([first, second])]
+        uploads = [uid(), uid()]
+
+        def chunk(i, offset=0):
+            request = urllib.request.Request(urls[i], bytes(32), method="PUT", headers={
+                "Content-Type":"audio/wav", "Upload-Id": uploads[i], "Authorization":"Bearer "+device,
+                "Content-Range": f"bytes {offset}-{offset+31}/64"})
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status
+            except urllib.error.HTTPError as exc:
+                return exc.code
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(chunk, range(2)))
+        assert sorted(results) == [200, 507], results
+        i = results.index(200)
+        assert chunk(i) == 200
+        data = api(second, path, admin)
+        assert data["operator_limit"] == 64 and data["owner_limit"] == 100
+        assert data["reserved"] == 64 and data["received"] == 32 and data["pending"] == 1
+        api(first, path, admin, dict(expected=100, bytes=0), "PUT", 204)
+        assert chunk(i, 32) == 200
+        assert api(second, path, admin)["tracks"] == 1
+        api(second, path, admin, dict(expected=0, bytes=None), "PUT", 204)
+        assert chunk(1-i) == 507
+        subprocess.run(["quill_server", "--set-recording-limit", wid, "unlimited"], env=env, check=True)
+        assert chunk(1-i) == 200
+        assert api(first, path, admin)["reserved"] == 128
+        assert api(first, ws+"/audit", admin)[0]["actor"] == "Server operator"
+    print("Concurrent replica reservations, retries, zero cap and operator limits passed")
+
+
 if __name__ == "__main__":
     with database() as instance:
         passwords(instance)
     with database() as instance:
         administration(instance)
+    with database() as instance:
+        reservations(instance)

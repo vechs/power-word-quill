@@ -1063,6 +1063,37 @@ async function workspaceActivity(space){
     }
     await load()
 }
+function recordingUsage(view,space,data){
+    const size=n=>n===null?'Unlimited':n<1048576?n.toLocaleString()+' bytes':(n/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+' MiB'
+    const limits=[data.owner_limit,data.operator_limit].filter(n=>n!==null)
+    const ceiling=limits.length?Math.min(...limits):null
+    view.append(el('h3','Workspace usage'))
+    const card=block(view,'card')
+    card.append(el('strong',data.members+' members · '+data.sessions+' sessions · '+data.tracks+' tracks'),
+        el('p',size(data.received)+' stored · '+size(data.reserved)+' reserved including '+data.pending+' unfinished uploads'),
+        el('p','Recording limit · '+size(ceiling)+(ceiling===null?'':' · '+size(Math.max(0,ceiling-data.reserved))+' available')),
+        el('small','Workspace ID · '+space.id))
+    if(ceiling>0){
+        const used=el('progress')
+        used.max=ceiling
+        used.value=Math.min(data.reserved,ceiling)
+        used.setAttribute('aria-label','Recording storage reserved')
+        card.append(used)
+    }
+    const actions=block(card,'actions')
+    actions.append(button('Recording limit…',()=>{
+        const add=modal('Workspace recording limit','Save limit',async()=>{
+            if(space!==workspace)throw Error('Your workspace changed.')
+            const bytes=field.value===''?null:Math.round(Number(field.value)*1048576)
+            if(bytes!==null && (!Number.isSafeInteger(bytes)||bytes<0))throw Error('Enter a valid size in MiB.')
+            await request('/workspaces/'+space.id+'/usage','PUT',{expected:data.owner_limit,bytes})
+            if(space===workspace)await settings()
+        })
+        const field=add('Limit in MiB',data.owner_limit===null?'':data.owner_limit/1048576)
+        Object.assign(field,{type:'number',min:0,step:'any'})
+        field.parentElement.after(el('p','Server limit · '+size(data.operator_limit)+'. The lower limit applies. Clear to remove the workspace limit or enter zero to stop new uploads. Existing recordings and reservations stay available.'))
+    }),button('Refresh usage',settings))
+}
 async function settings(){
     tab='Settings'
     const epoch=++generation
@@ -1159,6 +1190,7 @@ async function settings(){
                 await request(path+'/members/'+m.user_id,'DELETE');await settings()
             }}))
         }
+        recordingUsage(view,space,await request(path+'/usage'))
         view.append(el('h3','Workers'),button('Register worker',()=>{
             const add=modal('Register worker','Create token',async()=>{
                 const result=await request(path+'/workers','POST',{name:name.value,capabilities:kind.value==='all'?['whisper','rewhisper','llm']:kind.value.split(',')})

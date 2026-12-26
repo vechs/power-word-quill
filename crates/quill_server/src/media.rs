@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 mod jobs;
 mod maintenance;
+pub(crate) mod quota;
 mod storage;
 pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
 
@@ -46,6 +47,7 @@ fn checksum(data: &[u8]) -> String {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/workspaces/{wid}/usage", get(quota::usage).put(quota::set))
         .route("/workspaces/{wid}/sessions/{cid}/{sid}/audio", get(tracks))
         .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}",
@@ -236,9 +238,12 @@ async fn upload(
         .bind(w).bind(c).bind(t).fetch_one(&mut *tx).await?;
     let head = current(&mut tx, (w, c, t), &track).await?;
     if start == 0 {
-        sqlx::query("INSERT INTO audio_uploads(id,workspace_id,campaign_id,session_id,track,uploader,content_type,size,base_upload)
+        let inserted = sqlx::query("INSERT INTO audio_uploads(id,workspace_id,campaign_id,session_id,track,uploader,content_type,size,base_upload)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING")
             .bind(id).bind(w).bind(c).bind(t).bind(&track).bind(user.id).bind(mime).bind(total).bind(expected).execute(&mut *tx).await?;
+        if inserted.rows_affected() == 1 {
+            quota::check(&mut tx, w).await?;
+        }
     }
     let (received,count,base):(i64,i32,Option<Uuid>)=sqlx::query_as(
         "SELECT received,parts,base_upload FROM audio_uploads WHERE id=$1 AND workspace_id=$2 AND campaign_id=$3
