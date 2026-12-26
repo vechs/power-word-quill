@@ -816,7 +816,9 @@ impl Desktop {
                 false,
             )));
         }
-        if !knowledge {
+        if knowledge && !online {
+            page = page.child(edit.record_editor(cx));
+        } else if !knowledge {
             page = page.child(self.notebook_fields(edit, cx));
         }
         if !knowledge || !online {
@@ -1040,6 +1042,9 @@ impl Desktop {
                     .child(chip(item.status.label()))
             })
             .when_some(self.material_source(item, 0, cx), |p, s| p.child(s));
+        if !item.profile.empty() {
+            page = page.child(label(tr("Private details stay on this device.")));
+        }
         if !item.sources.is_empty() || !item.links.is_empty() || item.event_date.is_some() {
             page = page.child(
                 label(tr(

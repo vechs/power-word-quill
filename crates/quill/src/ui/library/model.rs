@@ -99,6 +99,8 @@ pub(super) struct Material {
     pub links: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "profile::Profile::empty")]
+    pub profile: profile::Profile,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -146,6 +148,7 @@ impl Material {
             digest: None,
             links: vec![],
             tags: vec![],
+            profile: profile::Profile::default(),
             related: vec![],
             secrets: vec![],
             sources: vec![],
@@ -168,6 +171,7 @@ impl Material {
     pub fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
+            && self.profile.valid()
             && self.tags.len() <= 32
             && self
                 .tags
@@ -209,7 +213,10 @@ impl Material {
                 .tags
                 .iter()
                 .any(|tag| tag.to_lowercase().contains(query))
-            || [&self.title[..], &self.text, self.kind.label()]
+            || self
+                .names()
+                .any(|value| value.to_lowercase().contains(query))
+            || [&self.profile.fields, &self.text, self.kind.label()]
                 .iter()
                 .any(|s| s.to_lowercase().contains(query))
             || (self.kind == Kind::Knowledge
@@ -230,6 +237,7 @@ impl Material {
             self.id = Uuid::new_v4();
             self.secrets.clear();
             self.related.clear();
+            self.profile = profile::Profile::default();
             self.source_version = None;
             self.version = 0;
             self.changed_at = None;

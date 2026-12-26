@@ -316,7 +316,7 @@ impl Desktop {
             .items
             .iter()
             .filter(|m| m.author.is_none())
-            .map(|m| (m.title.clone(), m.id))
+            .flat_map(|m| m.names().map(move |name| (name.to_owned(), m.id)))
             .collect();
         edit.suggestions = None;
         edit.link_scan = Some(cx.spawn(async move |this, cx| {

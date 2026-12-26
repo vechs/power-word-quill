@@ -136,6 +136,7 @@ impl Snapshot {
         for item in &mut items {
             item.author?;
             item.links.clear();
+            item.profile = profile::Profile::default();
             item.sources.clear();
             item.event_date = None;
             item.created = None;

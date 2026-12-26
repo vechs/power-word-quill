@@ -15,6 +15,7 @@ mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
 mod preview;
+mod profile;
 mod publication;
 mod remote;
 mod sources;
@@ -28,9 +29,12 @@ struct Editor {
     body: Field,
     date: Field,
     tags: Field,
+    aliases: Field,
+    fields: Field,
+    details: bool,
     secrets: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
-    _changes: [Subscription; 4],
+    _changes: [Subscription; 6],
     dirty: bool,
     timer: Option<Task<()>>,
     suggestions: Option<Vec<Uuid>>,
@@ -118,6 +122,10 @@ impl Materials {
         item.title = edit.title.read(cx).as_str().trim().into();
         item.text = edit.body.read(cx).as_str().into();
         item.tags = notebook::tags(edit.tags.read(cx).as_str());
+        if item.kind == Kind::Knowledge && item.author.is_none() {
+            item.profile.aliases = notebook::tags(edit.aliases.read(cx).as_str());
+            item.profile.fields = edit.fields.read(cx).as_str().into();
+        }
         item.secrets = edit
             .secrets
             .iter()
@@ -286,12 +294,15 @@ impl Desktop {
             cx.notify();
         });
         let tags = field(item.tags.join(", "), cx);
+        let aliases = field(item.profile.aliases.join(", "), cx);
+        let fields = field(item.profile.fields.clone(), cx);
+        let details = !item.profile.empty();
         let secrets = item
             .secrets
             .iter()
             .map(|s| notebook::secret_field(s.id, &s.text, cx))
             .collect();
-        let changes = [&title, &body, &date, &tags].map(|f| {
+        let changes = [&title, &body, &date, &tags, &aliases, &fields].map(|f| {
             cx.subscribe(f, |app, _, _: &TextChanged, cx| {
                 if let Some(edit) = &mut app.materials.edit {
                     edit.link_scan = None;
@@ -309,6 +320,9 @@ impl Desktop {
             _search: subscription,
             source_tab: sources::Tab::default(),
             tags,
+            aliases,
+            fields,
+            details,
             secrets,
             preview: false,
             _changes: changes,
@@ -375,6 +389,11 @@ impl Desktop {
             return;
         };
         let result = if save {
+            if !item.profile.valid() {
+                self.error = Some(tr("Use up to 32 short aliases and one name: value per line in Private details (16 KB max).").into());
+                cx.notify();
+                return;
+            }
             if !item.valid() {
                 self.error = Some(
                     tr("Enter a short title and text. Use YYYY-MM-DD for an optional date.").into(),

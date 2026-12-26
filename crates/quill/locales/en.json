@@ -1621,5 +1621,10 @@
   "Keep desktop order, entries and timing": "Keep desktop order, entries and timing",
   "Desktop": "Desktop",
   "Apply choices": "Apply choices",
-  "Select all desktop values": "Select all desktop values"
+  "Select all desktop values": "Select all desktop values",
+  "Private details": "Private details",
+  "Aliases (comma-separated)": "Aliases (comma-separated)",
+  "One field per line, for example Owner: Mira or Reward: 30 gold.": "One field per line, for example Owner: Mira or Reward: 30 gold.",
+  "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).",
+  "Private details stay on this device.": "Private details stay on this device."
 }

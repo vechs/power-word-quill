@@ -1621,5 +1621,10 @@
   "Keep desktop order, entries and timing": "데스크톱 순서, 항목 및 시간 유지",
   "Desktop": "데스크톱",
   "Apply choices": "선택 적용",
-  "Select all desktop values": "데스크톱 값 모두 선택"
+  "Select all desktop values": "데스크톱 값 모두 선택",
+  "Private details": "비공개 세부 정보",
+  "Aliases (comma-separated)": "별칭(쉼표로 구분)",
+  "One field per line, for example Owner: Mira or Reward: 30 gold.": "한 줄에 한 필드씩 입력하세요. 예시 소유자: 미라 또는 보상: 금화 30개.",
+  "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "비공개 세부 정보에 짧은 별칭 최대 32개와 줄마다 이름: 값을 하나씩 입력하세요(최대 16KB).",
+  "Private details stay on this device.": "비공개 세부 정보는 이 기기에만 저장됩니다."
 }

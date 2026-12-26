@@ -46,6 +46,21 @@ In **Journal**, choose a collection or use the status filter beside **Collection
 
 [![Journal with a lighthouse cover, linked entries and a private conversation](../images/workspace-knowledge.png)](../images/workspace-knowledge.png)
 
+### Build a private record on desktop
+
+Open a private Knowledge entry in the editor and expand **Private details**. Enter up to 32 aliases separated by commas. Add a detail per line with a colon between its label and value. Choose your own labels and repeat them as often as you need.
+
+```text
+Leader: Mira
+Member: The boatwright
+Member: Rowan
+First appearance: The lighthouse
+```
+
+**Search campaign** finds these details and aliases. **Find links** also recognises aliases in the body of a draft. Choose a suggested record to link it by ID. Renaming the record keeps that connection intact. Keep a former name as an alias if you want it to stay clickable in the prose.
+
+Each account keeps its own details and review status. For a change of ownership, add a new dated account and link to the original. Sharing or transferring an entry leaves its private details on this device.
+
 ### Follow a thread
 
 In a local draft, open **Link sources**. Cite a transcript line or link private Notebook and Knowledge entries, highlights and reference sections. Selecting a link again removes it. **Insert excerpt** also copies the selected text into the draft. Check that text before sharing.

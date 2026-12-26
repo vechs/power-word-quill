@@ -417,6 +417,7 @@ impl Desktop {
             );
         }
         page = page
+            .children(item.record_details())
             .child(self.journal_prose(item, cx))
             .when(!knowledge, |p| {
                 p.child(self.notebook_extras(item, false, cx))
@@ -481,7 +482,7 @@ impl Desktop {
             .iter()
             .filter_map(|&id| self.materials.find((false, id)))
             .filter(|v| !v.title.is_empty())
-            .map(|v| (v.title.as_str(), v.key()))
+            .flat_map(|v| v.names().map(move |name| (name, v.key())))
             .collect();
         links.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
         let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));

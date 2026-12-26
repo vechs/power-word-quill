@@ -1621,5 +1621,10 @@
   "Keep desktop order, entries and timing": "Mantener el orden, las entradas y los tiempos del ordenador",
   "Desktop": "Ordenador",
   "Apply choices": "Aplicar selección",
-  "Select all desktop values": "Seleccionar todos los valores del ordenador"
+  "Select all desktop values": "Seleccionar todos los valores del ordenador",
+  "Private details": "Detalles privados",
+  "Aliases (comma-separated)": "Alias (separados por comas)",
+  "One field per line, for example Owner: Mira or Reward: 30 gold.": "Un campo por línea, por ejemplo Propietaria: Mira o Recompensa: 30 monedas.",
+  "Use up to 32 short aliases and one name: value per line in Private details (16 KB max).": "Usa hasta 32 alias cortos y un nombre: valor por línea en Detalles privados (máx. 16 KB).",
+  "Private details stay on this device.": "Los detalles privados permanecen en este dispositivo."
 }
