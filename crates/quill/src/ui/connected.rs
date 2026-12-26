@@ -346,7 +346,13 @@ impl Desktop {
             })
             .when(enabled && self.connected.host.is_none(), |d| d.child(
                  button("retry-sharing", tr("Retry sharing")).on_click(cx.listener(|v, _, _, cx| v.toggle_sharing(true, cx)))));
-        form.child(sharing).child(self.server_settings(cx)).child(setting_group(tr("Paired devices"))
+        let server = self.server_settings(cx);
+        let form = if self.server.signed_in() {
+            form.child(server).child(sharing)
+        } else {
+            form.child(sharing).child(server)
+        };
+        form.child(setting_group(tr("Paired devices"))
             .when(self.connected.trusted.is_empty(), |d| d.child(label(tr("No devices paired"))))
             .children(self.connected.trusted.iter().enumerate().map(|(index, device)| {
                 let key = device.id.clone();

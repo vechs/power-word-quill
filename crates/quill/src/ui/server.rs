@@ -1067,6 +1067,36 @@ impl Desktop {
                     .text_color(color(ACCENT)),
             );
         }
+        // Keep the recovery action above publication controls and distinct
+        // from removing the account, including on narrow translated layouts.
+        if let Some(url) = &panel.account
+            && (panel.client.is_none()
+                || (panel.current.profile.is_none() && panel.choices.is_none()))
+        {
+            return group
+                .child(label(url.clone()).whitespace_normal())
+                .when(!panel.busy, |g| {
+                    g.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                button("retry-login", tr("Recheck"))
+                                    .bg(color(ACCENT))
+                                    .text_color(color(BACKGROUND))
+                                    .on_click(
+                                        cx.listener(|v, _, _, cx| v.restore_server(true, cx)),
+                                    ),
+                            )
+                            .child(
+                                button("sign-out-account", tr("Sign out"))
+                                    .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
+                            ),
+                    )
+                });
+        }
         if let Some(profile) = &panel.current.profile {
             let campaign = self
                 .campaigns
@@ -1097,12 +1127,6 @@ impl Desktop {
                 return self.add_campaign_form(group, profile, cx);
             }
             group = self.publication_settings(group, profile, cx);
-            if panel.client.is_none() && !panel.busy {
-                group = group.child(
-                    button("retry-publishing-login", tr("Recheck"))
-                        .on_click(cx.listener(|v, _, _, cx| v.restore_server(true, cx))),
-                );
-            }
             if let Some(review) = &panel.current.review {
                 if review.checking {
                     return group.child(label(tr("Synchronising…")));
@@ -1148,10 +1172,7 @@ impl Desktop {
             );
             group = self.recovery_form(group, cx);
             let Some(choices) = &panel.choices else {
-                return group.child(
-                    button("retry-login", tr("Recheck"))
-                        .on_click(cx.listener(|v, _, _, cx| v.restore_server(true, cx))),
-                );
+                return group;
             };
             if !choices.workspaces.iter().any(|w| {
                 self.active.map_or_else(
