@@ -167,3 +167,81 @@ fn switching_library_clears_selected_session_and_navigation() {
     reader.goto(Page::Sync);
     assert_eq!(reader.connection(), Page::Sync);
 }
+
+/// Fixed synthetic workload. Snapshot construction and disposal are intentionally
+/// outside the UI measurement. The host cannot report Android frame times.
+#[test]
+#[ignore = "explicit synthetic mobile performance run"]
+fn mobile_reader_benchmark() {
+    use std::time::Instant;
+    fn report(name: &str, rows: usize, mut samples: Vec<u128>) {
+        samples.sort_unstable();
+        let percentile = |p: usize| samples[(samples.len() * p).div_ceil(100) - 1];
+        println!(
+            "{}",
+            serde_json::json!({"task":name,"rows":rows,"samples":samples.len(),
+            "debug_assertions":cfg!(debug_assertions),"median_ns":percentile(50),"p95_ns":percentile(95)})
+        );
+    }
+    for rows in [1_000, 10_000] {
+        let mut reader = live();
+        let mut snapshot = reader.state.as_ref().clone();
+        snapshot.lines = Arc::new(
+            (0..rows)
+                .map(|i| Line {
+                    id: i.to_string(),
+                    speaker: format!("Speaker {}", i % 6),
+                    text: format!("The harbour light flickers under the stars. Line {i}."),
+                    actor: Some(format!("Actor {}", i % 16)),
+                    tag: "ic".into(),
+                    time: "11:42".into(),
+                    notes: if i % 20 == 0 {
+                        vec![Note {
+                            id: format!("note-{i}"),
+                            text: "Clue".into(),
+                            colour: 2,
+                        }]
+                    } else {
+                        vec![]
+                    },
+                })
+                .collect(),
+        );
+        reader.apply(Arc::new(snapshot));
+        let mut jumps = Vec::new();
+        let mut edits = Vec::new();
+        let mut appends = Vec::new();
+        for i in 0..40 {
+            let index = (i * 131 + rows / 2) % rows;
+            let start = Instant::now();
+            reader.reveal(index);
+            jumps.push(start.elapsed().as_nanos());
+            assert_eq!(reader.transcript.logical_scroll_top().item_ix, index);
+            for append in [false, true] {
+                let old = Arc::clone(&reader.state);
+                let mut next = old.as_ref().clone();
+                let lines = Arc::make_mut(&mut next.lines);
+                if append {
+                    lines.push(line(&format!("tail-{i}")));
+                } else {
+                    lines[index / 2].text.push('!');
+                }
+                let next = Arc::new(next);
+                let start = Instant::now();
+                reader.apply(next);
+                let elapsed = start.elapsed().as_nanos();
+                if append {
+                    appends.push(elapsed);
+                } else {
+                    edits.push(elapsed);
+                }
+                assert_eq!(reader.transcript.logical_scroll_top().item_ix, index);
+                assert_eq!(reader.transcript.item_count(), reader.state.lines.len());
+                drop(old);
+            }
+        }
+        report("jump", rows, jumps);
+        report("correct_before_anchor", rows, edits);
+        report("append", rows, appends);
+    }
+}

@@ -40,6 +40,26 @@ cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml
 cargo test --locked -p quill_sync --features server-client
 ```
 
+## Measuring reader performance
+
+Run the synthetic reader benchmark twice on the same host and profile. Compare the JSON lines by task, row count and percentile. The benchmark applies 40 corrections before the visible row, appends 40 new rows and jumps to 40 positions. It checks that the list length and reading position remain correct.
+
+```sh
+cargo test --locked --manifest-path crates/quill_mobile/Cargo.toml mobile_reader_benchmark -- --ignored --nocapture
+python3 -B -m unittest discover -s tests/android
+```
+
+The Rust timings measure GPUI list updates on the host. They exclude preparing and dropping the snapshots, network activity, layout and GPU rendering. Add `--release` before `mobile_reader_benchmark` to compare optimised builds.
+
+For device measurements, put PWQ in the foreground on a synthetic session. Keep the same device, screen refresh setting and build profile between runs. Use the serial shown by `adb devices`. Leave the phone still for the first command, then scroll continuously through the same transcript for the second.
+
+```sh
+python3 tests/android/performance.py --serial SERIAL --scenario idle
+python3 tests/android/performance.py --serial SERIAL --scenario scroll
+```
+
+The script uses read-only ADB diagnostics for 15 seconds plus sampling overhead. It reports process memory (PSS in KiB) and intervals between native surface presentations. A long gap while idle can mean that no redraw was needed. The script reports unavailable metrics as `null` when Android does not expose timing data or PWQ has multiple matching surfaces. No screenshots, text or device identifiers appear in the report.
+
 ## Sync architecture
 
 The shared `quill_sync` crate separates the library interface from its desktop implementation in `crates/quill/src/sync_archive.rs`. The [PWQ Server reader](../server/readers.md) uses HTTPS and a revocable device token with separate encrypted storage. The following pairing protocol applies only to Local Sync. The desktop advertises `_pwq._tcp.local.` and the phone uses Android network service discovery. Only the invitation pins the server identity. An approved client reconnects with its own certificate over mutual TLS. The versioned WebSocket endpoint at `/v1` sends a catalogue and chunks of the selected transcript, followed by changes to that session. Android Keystore protects the key for local storage.
