@@ -476,7 +476,12 @@ impl Render for Reader {
                         if self.page == Page::Transcript {
                             root.child(self.transcript_panel(cx))
                         } else if self.page == Page::Knowledge {
-                            root.child(self.knowledge_panel(cx))
+                            let viewport = window.viewport_size();
+                            let scroll_header = knowledge::scroll_header(
+                                viewport.width - safe.left - safe.right,
+                                viewport.height - safe.top - safe.bottom,
+                            );
+                            root.child(self.knowledge_panel(scroll_header, cx))
                         } else {
                             root.child(
                                 div()

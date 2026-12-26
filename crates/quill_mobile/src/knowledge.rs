@@ -168,6 +168,12 @@ pub(super) struct Knowledge {
     pending_line: Option<(String, String)>,
 }
 
+// Reserve enough room for a row of wrapped controls and a readable entry.
+// On short or narrow windows the entire Journal must scroll together.
+pub(super) fn scroll_header(width: gpui::Pixels, height: gpui::Pixels) -> bool {
+    width < px(360.) || height < px(540.)
+}
+
 fn stack() -> Div {
     div().flex().flex_col().gap_2().flex_none().min_w_0()
 }
@@ -532,7 +538,7 @@ impl Reader {
             self.knowledge.transfer = Transfer::from_entry(self.selected_entry());
         }
     }
-    pub(super) fn knowledge_panel(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn knowledge_panel(&self, scroll_header: bool, cx: &Context<Self>) -> Div {
         let k = &self.knowledge;
         if k.failed {
             return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
@@ -599,11 +605,9 @@ impl Reader {
                         action("clear-query", format!("×   {}", k.query), false, cx, |r| {
                             r.search_book(String::new())
                         })
-                        .aria_label(format!(
-                            "{} · {}",
-                            tr("Clear search"),
-                            k.query
-                        )),
+                        .aria_label(format!("{} · {}", tr("Clear search"), k.query))
+                        .max_w_full()
+                        .line_clamp(2),
                     )
                 })
             });
@@ -627,31 +631,50 @@ impl Reader {
         } else {
             k.tab as usize
         };
-        stack()
-            .flex_1()
-            .min_h_0()
-            .child(top)
+        let controls = top
             .when(!k.notice.is_empty(), |v| {
-                v.child(label(k.notice.clone()).text_color(rgb(GOLD)).px_3())
+                v.child(
+                    label(k.notice.clone())
+                        .text_color(rgb(GOLD))
+                        .id("journal-notice")
+                        .role(Role::Status)
+                        .aria_label(k.notice.clone()),
+                )
             })
             .when_some(
                 self.state.shared.message.as_ref().filter(|_| {
                     self.remote && self.campaign.as_ref() == Some(&self.state.shared.campaign)
                 }),
-                |v, s| v.child(label(s.clone()).px_3()),
-            )
-            .child(
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "knowledge-{scroll}-{:?}-{}-{}",
-                        k.selected, k.offset, k.body_page
-                    )))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_3()
-                    .pb_4()
-                    .child(panel),
-            )
+                |v, s| {
+                    v.child(
+                        label(s.clone())
+                            .id("server-notice")
+                            .role(Role::Status)
+                            .aria_label(s.clone()),
+                    )
+                },
+            );
+        let body = div().px_3().pb_4().child(panel);
+        let scroller = div()
+            .id(gpui::SharedString::from(format!(
+                "knowledge-{scroll}-{scroll_header}-{:?}-{}-{}",
+                k.selected, k.offset, k.body_page
+            )))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll();
+        let column = stack().flex_1().min_h_0();
+        if scroll_header {
+            column.child(scroller.child(stack().child(controls).child(body)))
+        } else {
+            column.child(controls).child(scroller.child(body))
+        }
     }
+}
+
+#[test]
+fn compact_windows_can_scroll_the_knowledge_controls_out_of_the_way() {
+    assert!(scroll_header(px(320.), px(800.)));
+    assert!(scroll_header(px(600.), px(245.)));
+    assert!(!scroll_header(px(420.), px(812.)));
 }
