@@ -490,7 +490,8 @@ pub struct Desktop {
     _device_monitor: Task<()>,
     live: Option<ActiveRecording>,
     writer: store::LiveWriter,
-    feeds: BTreeMap<Uuid, Library>,
+    feeds: BTreeSet<(PathBuf, Uuid)>,
+    publishing_feeds: bool,
     feed_scans: BTreeSet<PathBuf>,
     player: Option<media::Player>,
     mixer: media::Mixer,
@@ -772,7 +773,8 @@ impl Desktop {
             _device_monitor: Self::monitor_devices(cx),
             live: None,
             writer: Default::default(),
-            feeds: BTreeMap::new(),
+            feeds: BTreeSet::new(),
+            publishing_feeds: false,
             feed_scans: BTreeSet::new(),
             player: None,
             mixer: Default::default(),
@@ -1523,7 +1525,7 @@ impl Desktop {
                     if deferred {
                         self.result(media::deferred::acknowledge(&library, id, line.id), cx);
                     }
-                    self.feeds.insert(id, library);
+                    self.feeds.insert((library.folder, id));
                     if self.archive_load.is_some()
                         || !self
                             .transcript
@@ -1591,31 +1593,6 @@ impl Desktop {
             }
         }
         cx.notify();
-    }
-
-    fn publish_feeds(&mut self, cx: &mut Context<Self>) {
-        let feeds = std::mem::take(&mut self.feeds);
-        for (session, library) in feeds {
-            let publish = |feed: &mut Feed| {
-                feed.publish_due(store::now())?;
-                Ok(feed.pending())
-            };
-            let result = if self.live.as_ref().is_some_and(|live| live.id == session) {
-                self.writer.update(&library, session, publish)
-            } else {
-                Feed::open(&library, session).and_then(|mut feed| publish(&mut feed))
-            };
-            match result {
-                Ok(true) => {
-                    self.feeds.insert(session, library);
-                }
-                Ok(false) => {}
-                Err(error) => {
-                    self.error = Some(error.to_string());
-                    cx.notify();
-                }
-            }
-        }
     }
 
     fn campaign_dialog(&mut self, id: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
@@ -2439,12 +2416,12 @@ impl Desktop {
                 // Pending records remain in the journal while the feed is in the Bin.
                 if binned {
                     self.chapters.drop_review(&library, id);
-                    self.feeds.remove(&id);
+                    self.feeds.remove(&(library.folder.clone(), id));
                 } else if archive::package(&library.folder, id)
                     .join("feed-journal.jsonl")
                     .is_file()
                 {
-                    self.feeds.insert(id, library);
+                    self.feeds.insert((library.folder, id));
                 }
                 self.session = None;
                 self.reload(cx);
@@ -4076,7 +4053,7 @@ impl Desktop {
         })();
         if let Some(pending) = self.result(result, cx) {
             if pending {
-                self.feeds.insert(line.session, library);
+                self.feeds.insert((library.folder, line.session));
             }
             self.refresh_sessions([line.session], cx);
             if self.session.is_some_and(|session| session != line.session) {

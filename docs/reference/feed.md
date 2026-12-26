@@ -2,6 +2,8 @@
 
 Power Word Quill creates `<Transcript_Path>/<Campaign_Name>/<session-UUID>.jsonl` when a session starts. Use **Transcript actions → Show JSONL in Finder** to reveal the selected or active file. The feed is UTF-8 with one JSON object and a newline per record. Readers can open it simultaneously and process each complete line as it arrives.
 
+When you reopen a campaign, PWQ checks for missing or interrupted feeds in the background. Recovery preserves an existing matching prefix and finishes a partial last record only when its bytes agree with the journal. A conflicting feed stays untouched. If recovery reports a conflict, back up both files before investigating. Live publication continues independently while earlier sessions recover.
+
 ## Speech and corrections
 
 ```json

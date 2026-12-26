@@ -1,6 +1,8 @@
 mod cuts;
 pub(crate) mod exports;
 mod history;
+mod publication;
+pub(crate) use publication::Publication;
 pub(crate) mod pages;
 mod refresh;
 mod view;
@@ -1466,12 +1468,23 @@ impl Feed {
         Ok(feed)
     }
 
+    fn decode(bytes: &[u8]) -> StorageResult<Vec<JournalEntry>> {
+        let mut entries = Vec::new();
+        for chunk in bytes.split_inclusive(|&b| b == b'\n') {
+            if chunk.len() > 1 && chunk.ends_with(b"\n") {
+                entries.push(serde_json::from_slice(chunk)?);
+            }
+        }
+        Ok(entries)
+    }
+
     fn read(library: &Library, id: Uuid, journal: PathBuf) -> StorageResult<Self> {
         let output = library.feed_path(id);
-        let entries: Vec<JournalEntry> = archive::read_complete_lines(&journal)?
-            .iter()
-            .map(|entry| serde_json::from_str(entry))
-            .collect::<Result<_, _>>()?;
+        let entries = match fs::read(&journal) {
+            Ok(bytes) => Self::decode(&bytes)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.into()),
+        };
         let mut references = BTreeMap::new();
         let mut manual_ids = BTreeMap::new();
         for (index, entry) in entries.iter().enumerate() {
@@ -1637,10 +1650,14 @@ impl Feed {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, 0)),
             Err(error) => return Err(error.into()),
         };
+        Self::cursor_for(&self.entries, &bytes)
+    }
+
+    fn cursor_for(entries: &[JournalEntry], bytes: &[u8]) -> StorageResult<(usize, usize)> {
         let mut chunks = bytes.split_inclusive(|byte| *byte == b'\n');
         let mut seen = 0;
         for chunk in chunks.by_ref() {
-            let entry = self.entries.get(seen).ok_or_else(|| {
+            let entry = entries.get(seen).ok_or_else(|| {
                 io::Error::other(crate::i18n::tr("JSONL contains unexpected records"))
             })?;
             if chunk.ends_with(b"\n") {
@@ -1673,23 +1690,28 @@ impl Feed {
             Some(cursor) => cursor,
             None => self.read_cursor()?,
         };
-        let mut next = first;
-        let mut bytes = Vec::new();
-        while let Some(entry) = self
-            .entries
-            .get(next)
-            .filter(|entry| entry.publish_at <= at)
-        {
-            let line = encoded(&entry.record)?;
-            bytes.extend_from_slice(&line[if next == first { partial } else { 0 }..]);
-            next += 1;
-        }
+        let (bytes, next) = Self::suffix(&self.entries, (first, partial), at)?;
         if !bytes.is_empty() {
             self.cursor = None;
             archive::append(&self.output, &bytes, false)?;
         }
-        self.cursor = Some((next, if next == first { partial } else { 0 }));
+        self.cursor = Some(next);
         Ok(())
+    }
+
+    fn suffix(
+        entries: &[JournalEntry],
+        (first, partial): (usize, usize),
+        at: f64,
+    ) -> StorageResult<(Vec<u8>, (usize, usize))> {
+        let mut next = first;
+        let mut bytes = Vec::new();
+        while let Some(entry) = entries.get(next).filter(|entry| entry.publish_at <= at) {
+            let line = encoded(&entry.record)?;
+            bytes.extend_from_slice(&line[if next == first { partial } else { 0 }..]);
+            next += 1;
+        }
+        Ok((bytes, (next, if next == first { partial } else { 0 })))
     }
 }
 
@@ -2139,6 +2161,81 @@ mod tests {
         archive::set_session_locked(&lib.folder, id, true)?;
         assert!(archive::empty_bin(&lib.folder).is_err());
         assert!(lib.load_session_view(id)?.binned.contains(&row.id));
+        Ok(())
+    }
+
+    #[test]
+    fn staged_publication_rechecks_partial_prefix_and_journal_before_append() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        let first = line(session);
+        let second = line(session);
+        let output = library.feed_path(session);
+        let journal = archive::package(&library.folder, session).join("feed-journal.jsonl");
+        let prepare = |at| -> StorageResult<Publication> {
+            Publication::prepare(&library, session, at)?
+                .ok_or_else(|| io::Error::other("missing plan").into())
+        };
+        {
+            let mut writer = Feed::open(&library, session)?;
+            writer.speech(&first, 7.)?;
+            writer.speech(&second, 3.)?;
+        }
+        let early = prepare(5.)?;
+        assert!(early.publish(&library, session)?);
+        assert!(!output.exists());
+        let planned = prepare(8.)?;
+        let original = fs::read(&journal)?;
+        let mut altered = original.clone();
+        let i = altered
+            .iter()
+            .position(|b| *b == b'A')
+            .expect("synthetic record");
+        altered[i] = b'B';
+        fs::write(&journal, altered)?;
+        assert!(planned.publish(&library, session)?);
+        assert!(!output.exists());
+        fs::write(&journal, original)?;
+        let bytes = encoded(&speech_record(1, &first))?;
+        let initial = prepare(8.)?;
+        fs::write(&output, &bytes[..10])?;
+        assert!(initial.publish(&library, session)?);
+        let partial = prepare(8.)?;
+        fs::write(&output, b"xxxxxxxxxx")?;
+        assert!(partial.publish(&library, session)?);
+        assert!(Publication::prepare(&library, session, 8.).is_err());
+        assert_eq!(fs::read(&output)?, b"xxxxxxxxxx");
+        fs::write(&output, &bytes[..10])?;
+        let valid = prepare(8.)?;
+        assert!(!valid.publish(&library, session)?);
+        assert_eq!(
+            fs::read(&output)?,
+            [bytes, encoded(&speech_record(2, &second))?].concat()
+        );
+        assert!(library.recover_feeds()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn staged_publication_respects_a_later_lock_or_bin_move() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let library = Library {
+            folder: tmp.path().join("Game/.callnotes"),
+        };
+        let session = Uuid::new_v4();
+        Feed::open(&library, session)?.speech(&line(session), 0.)?;
+        let before_lock = Publication::prepare(&library, session, 1.)?.expect("plan");
+        let before_bin = Publication::prepare(&library, session, 1.)?.expect("plan");
+        archive::set_session_locked(&library.folder, session, true)?;
+        assert!(before_lock.publish(&library, session).is_err());
+        archive::set_session_locked(&library.folder, session, false)?;
+        archive::move_session(&library.folder, session, true)?;
+        assert!(!before_bin.publish(&library, session)?);
+        assert!(!library.feed_path(session).exists());
+        assert!(!archive::package(&library.folder, session).exists());
         Ok(())
     }
 

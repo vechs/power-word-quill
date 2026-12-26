@@ -47,7 +47,7 @@ impl Desktop {
     }
 
     pub(super) fn feeds_idle(&self) -> bool {
-        self.feeds.is_empty() && self.feed_scans.is_empty()
+        !self.publishing_feeds && self.feeds.is_empty() && self.feed_scans.is_empty()
     }
 
     /// Discovery is read-only. Re-open pending journals on the usual serialized
@@ -74,7 +74,7 @@ impl Desktop {
                                 .join("feed-journal.jsonl")
                                 .is_file()
                             {
-                                view.feeds.entry(id).or_insert_with(|| library.clone());
+                                view.feeds.insert((library.folder.clone(), id));
                             }
                         }
                     }
@@ -82,6 +82,85 @@ impl Desktop {
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    pub(super) fn publish_feeds(&mut self, cx: &mut Context<Self>) {
+        // Never queue live captions behind a large interrupted archive.
+        if let Some(live) = &self.live {
+            let key = (live.library.folder.clone(), live.id);
+            if self.feeds.remove(&key) {
+                match self.writer.update(&live.library, live.id, |feed| {
+                    feed.publish_due(store::now())?;
+                    Ok(feed.pending())
+                }) {
+                    Ok(true) => {
+                        self.feeds.insert(key);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.error = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            }
+        }
+        if self.publishing_feeds || self.feeds.is_empty() {
+            return;
+        }
+        let waiting = std::mem::take(&mut self.feeds);
+        self.publishing_feeds = true;
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            for (folder, id) in waiting {
+                let library = Library { folder };
+                let reader = library.clone();
+                let prepared = runtime
+                    .spawn_blocking(move || {
+                        store::Publication::prepare(&reader, id, store::now())
+                            .map_err(|e| e.to_string())
+                    })
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r);
+                if this
+                    .update(cx, |view, cx| {
+                        if !archive::package(&library.folder, id)
+                            .join("feed-journal.jsonl")
+                            .is_file()
+                        {
+                            return;
+                        }
+                        let key = (library.folder.clone(), id);
+                        if view.feeds.contains(&key)
+                            || view.live.as_ref().is_some_and(|live| {
+                                live.id == id && live.library.folder == library.folder
+                            })
+                        {
+                            view.feeds.insert(key);
+                            return;
+                        }
+                        match prepared.and_then(|plan| match plan {
+                            Some(plan) => plan.publish(&library, id).map_err(|e| e.to_string()),
+                            None => Ok(false),
+                        }) {
+                            Ok(true) => {
+                                view.feeds.insert(key);
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                view.error = Some(error);
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |view, _| view.publishing_feeds = false);
         })
         .detach();
     }
