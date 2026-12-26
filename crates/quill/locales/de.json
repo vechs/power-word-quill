@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "Schließe vor der Wiederherstellung alle laufenden Aufgaben ab.",
   "Campaign recovered. Some sessions use the recovery date.": "Kampagne wiederhergestellt. Einige Sitzungen verwenden das Wiederherstellungsdatum.",
   "Campaign recovered. Choose it from Campaigns.": "Kampagne wiederhergestellt. Wähle sie unter Kampagnen aus.",
-  "Could not recover the campaign. Check access, storage and session versions.": "Wiederherstellung fehlgeschlagen. Prüfe Zugriffsrechte, Speicher und Sitzungsversionen."
+  "Could not recover the campaign. Check access, storage and session versions.": "Wiederherstellung fehlgeschlagen. Prüfe Zugriffsrechte, Speicher und Sitzungsversionen.",
+  "Storage Manager": "Speicherverwaltung",
+  "Clear waveform previews?": "Wellenformvorschauen löschen?",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "Vorschauen werden bei der Wiedergabe neu erstellt. Aufnahmen, Transkripte und Suchindex bleiben erhalten.",
+  "Clear previews": "Vorschauen löschen",
+  "Previews cleared.": "Vorschauen gelöscht.",
+  "Retained audio": "Aufbewahrte Audiodaten",
+  "Search index": "Suchindex",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "Sicherungen enthalten den privaten Verlauf, Referenzen und verfügbare Aufnahmen. Bewahre die ZIP-Datei geschützt auf.",
+  "Total": "Gesamt",
+  "Retry recovery": "Erneut retten",
+  "Back up ZIP": "ZIP sichern",
+  "Backup verified.": "Sicherung geprüft.",
+  "Refresh Storage Manager and try again.": "Aktualisiere die Speicherverwaltung und versuche es erneut."
 }

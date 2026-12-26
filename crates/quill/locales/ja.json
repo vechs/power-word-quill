@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "進行中の作業を完了してからキャンペーンを復元してください。",
   "Campaign recovered. Some sessions use the recovery date.": "キャンペーンを復元しました。一部のセッションには復元日が使われています。",
   "Campaign recovered. Choose it from Campaigns.": "キャンペーンを復元しました。キャンペーン一覧から選んでください。",
-  "Could not recover the campaign. Check access, storage and session versions.": "復元できませんでした。アクセス権、空き容量、セッションのバージョンを確認してください。"
+  "Could not recover the campaign. Check access, storage and session versions.": "復元できませんでした。アクセス権、空き容量、セッションのバージョンを確認してください。",
+  "Storage Manager": "ストレージ管理",
+  "Clear waveform previews?": "波形プレビューを削除しますか？",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "再生時にプレビューが再生成されます。録音、文字起こし、検索インデックスは保持されます。",
+  "Clear previews": "プレビューを削除",
+  "Previews cleared.": "プレビューを削除しました。",
+  "Retained audio": "保持された音声",
+  "Search index": "検索インデックス",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "バックアップには非公開の履歴、参考資料、利用可能な録音が含まれます。ZIP は安全な場所に保管してください。",
+  "Total": "合計",
+  "Retry recovery": "復旧を再試行",
+  "Back up ZIP": "ZIP に保存",
+  "Backup verified.": "バックアップを検証しました。",
+  "Refresh Storage Manager and try again.": "ストレージ管理を更新して再試行してください。"
 }

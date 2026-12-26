@@ -521,6 +521,41 @@ fn text(zip: &mut ZipArchive<File>, name: &str) -> StorageResult<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
+/// Stream-check all ZIP checksums and expected member names before publishing
+/// a freshly staged, single-session recovery copy. Nothing is extracted.
+///
+/// # Errors
+/// Rejects invalid ZIP data, missing expected files and mismatched session IDs.
+pub fn verify_session_copy(path: &Path, session: Uuid) -> StorageResult<()> {
+    let mut zip = ZipArchive::new(File::open(path)?)?;
+    let names = inspect(&mut zip)?;
+    let index: Index = serde_json::from_str(&text(&mut zip, INDEX)?)?;
+    let expected = index
+        .sessions
+        .get(&session)
+        .filter(|_| index.version == VERSION && index.sessions.len() == 1)
+        .ok_or_else(|| invalid("Invalid session backup."))?;
+    if !names.contains(&expected.feed) {
+        return Err(invalid("Missing transcript in ZIP."));
+    }
+    for (id, audio) in index.recordings {
+        let prefix = id.to_string().to_uppercase();
+        if !names.contains(&audio.name)
+            || (audio.separated || audio.solo)
+                && !names.contains(&format!("{prefix}/recording.microphone.wav"))
+            || audio.separated && !names.contains(&format!("{prefix}/recording.discord.wav"))
+        {
+            return Err(invalid("Missing recording in ZIP."));
+        }
+    }
+    for name in names {
+        if name != INDEX {
+            copy(&mut zip, &name, MAX_TOTAL, io::sink())?;
+        }
+    }
+    Ok(())
+}
+
 fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
     let mut sessions = BTreeMap::new();
     let mut recordings = BTreeMap::new();

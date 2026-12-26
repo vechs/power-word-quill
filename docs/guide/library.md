@@ -33,6 +33,15 @@ The local lock protects transcript and waveform edits, review status, highlights
 
 The lock stays on this computer. It does not restrict access to the files, change server permissions or lock exported copies. Other users may still propose changes on the server. Unlock the session to accept them into your local archive.
 
+### Review storage and back up a session
+
+Open **… → Storage Manager** to see the current campaign’s sessions, largest first. **Total** includes the local package and public feed. **Audio** and **Preview** are portions of that total. Sizes reflect file lengths, so available disk space may differ. The Bin, audio retained for merged sessions and SQLite search index are listed separately. Campaign-wide notes, models and vaults are outside these totals.
+
+- **Clear previews** asks for confirmation and removes only recognised waveform PNGs that match their recordings. They regenerate when you next load the waveform. Unknown files, audio, interrupted captures and the search index remain untouched.
+- **Retry recovery** retries local recovery for an interrupted recording, including captures without transcript entries. Finish recording first. If recovery fails, keep the original session folder and its recording segments.
+- **Back up ZIP** creates a [transfer archive](#transfer-sessions-between-computers) for one session, including private history, campaign references and available recordings. Choose a new filename on a private disk. PWQ checks the session ID and reads every ZIP member to verify its checksum before saving. Existing files are never replaced.
+- Restore with **… → Import from ZIP**. For a complete machine backup, also keep a separate copy of your transcript root and any linked vaults. Transfer archives omit local locks, private spatial tracks and machine settings.
+
 ## Export transcripts and audio
 
 Choose a session or **All sessions**. Open **Export** (the up arrow between **…** and **Bin**) and choose a format. Standard transcript exports include the current text of all non-binned entries in that scope, even if you have a search open. Clear the search to check what you’re sharing.

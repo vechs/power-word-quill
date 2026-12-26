@@ -2,6 +2,7 @@
 //! proportional to playback time, never the size of the decoded recording.
 mod cache;
 use crate::media;
+pub(in crate::ui) use cache::preview_bytes;
 use quill_core::recording;
 use std::{
     fs::File,

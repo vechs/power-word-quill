@@ -73,6 +73,17 @@ impl Peaks {
     }
 }
 
+/// Only count or clear our own recognised preview for this exact source.
+pub(in crate::ui) fn preview_bytes(path: &Path) -> io::Result<u64> {
+    let file = path.with_file_name(NAME);
+    let meta = file.symlink_metadata()?;
+    if !meta.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    read(path, &source(path)?)?;
+    Ok(meta.len())
+}
+
 fn write(path: &Path, key: &str, peaks: &Peaks) -> io::Result<()> {
     let Some((level, data)) = peaks
         .levels

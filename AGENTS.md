@@ -114,6 +114,8 @@ Keep the desktop navigation directory independent of transcript text. Use a five
 
 - Keep the completed-session lock local in `read-only.json`. Hold `archive::session_edit` or `session_edits` through the last mutation, including accepting server changes and purging binned entries. Preflight every affected session before bulk writes. Leave reading, playback, search and export available. Never transfer locks as server permissions.
 
+- Storage Manager scans file sizes off the UI thread. Never follow links for cleanup. Recheck the waveform PNG and source before deleting a preview, keep the SQLite index and all source audio, and retry interrupted recording recovery through the existing recorder. Verify a staged transfer backup before publishing to a new filename. Test a synthetic restore.
+
 Keep these three kinds of ordering distinct.
 
 | Purpose | Rule |

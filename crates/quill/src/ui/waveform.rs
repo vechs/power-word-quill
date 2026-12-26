@@ -4,7 +4,14 @@ mod peaks;
 use super::*;
 use gpui::{Bounds, Pixels, point, size};
 use peaks::Peaks;
+pub(super) use peaks::preview_bytes;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(test)]
+pub(super) fn generate_test_preview(source: &std::path::Path) -> io::Result<()> {
+    Peaks::load_with_preview(source, &AtomicBool::new(false), |_| {})?;
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Segment {

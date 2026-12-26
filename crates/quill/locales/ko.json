@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "진행 중인 작업을 완료한 후 캠페인을 복구하세요.",
   "Campaign recovered. Some sessions use the recovery date.": "캠페인을 복구했습니다. 일부 세션에는 복구 날짜가 사용됩니다.",
   "Campaign recovered. Choose it from Campaigns.": "캠페인을 복구했습니다. 캠페인 목록에서 선택하세요.",
-  "Could not recover the campaign. Check access, storage and session versions.": "캠페인을 복구할 수 없습니다. 권한, 저장 공간 및 세션 버전을 확인하세요."
+  "Could not recover the campaign. Check access, storage and session versions.": "캠페인을 복구할 수 없습니다. 권한, 저장 공간 및 세션 버전을 확인하세요.",
+  "Storage Manager": "저장 공간 관리",
+  "Clear waveform previews?": "파형 미리보기를 지울까요?",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "재생 시 미리보기를 다시 생성합니다. 녹음, 대화록 및 검색 색인은 유지됩니다.",
+  "Clear previews": "미리보기 지우기",
+  "Previews cleared.": "미리보기를 지웠습니다.",
+  "Retained audio": "보관된 오디오",
+  "Search index": "검색 색인",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "백업에는 비공개 기록, 참고 자료와 사용 가능한 녹음이 포함됩니다. ZIP 파일을 안전한 곳에 보관하세요.",
+  "Total": "합계",
+  "Retry recovery": "복구 재시도",
+  "Back up ZIP": "ZIP 백업",
+  "Backup verified.": "백업을 검증했습니다.",
+  "Refresh Storage Manager and try again.": "저장 공간 관리를 새로 고친 후 다시 시도하세요."
 }

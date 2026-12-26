@@ -1410,6 +1410,11 @@ impl Desktop {
                         }
                     }));
                 }
+                if self.active.is_some() {
+                    choices.push(Choice::new(tr("Storage Manager"), |v, _, cx| {
+                        v.open_storage(cx)
+                    }));
+                }
                 choices.push(Choice::new(tr("Import from ZIP…"), |v, _, cx| {
                     v.import_zip(cx)
                 }));

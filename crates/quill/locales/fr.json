@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "Terminez les tâches en cours avant de restaurer une campagne.",
   "Campaign recovered. Some sessions use the recovery date.": "Campagne restaurée. Certaines sessions utilisent la date de restauration.",
   "Campaign recovered. Choose it from Campaigns.": "Campagne restaurée. Sélectionnez-la dans Campagnes.",
-  "Could not recover the campaign. Check access, storage and session versions.": "Impossible de restaurer la campagne. Vérifiez l’accès, le stockage et les versions des sessions."
+  "Could not recover the campaign. Check access, storage and session versions.": "Impossible de restaurer la campagne. Vérifiez l’accès, le stockage et les versions des sessions.",
+  "Storage Manager": "Gestion du stockage",
+  "Clear waveform previews?": "Supprimer les aperçus des formes d’onde ?",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "Les aperçus seront recréés à la lecture. Les enregistrements, transcriptions et l’index de recherche restent intacts.",
+  "Clear previews": "Effacer les aperçus",
+  "Previews cleared.": "Aperçus supprimés.",
+  "Retained audio": "Audio conservé",
+  "Search index": "Index de recherche",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "Les sauvegardes contiennent l’historique privé, les références et les enregistrements disponibles. Conservez le ZIP en lieu sûr.",
+  "Total": "Total",
+  "Retry recovery": "Récupérer",
+  "Back up ZIP": "Créer un ZIP",
+  "Backup verified.": "Sauvegarde vérifiée.",
+  "Refresh Storage Manager and try again.": "Actualisez la gestion du stockage et réessayez."
 }

@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "请在恢复战役前完成待处理任务。",
   "Campaign recovered. Some sessions use the recovery date.": "战役已恢复。部分会话使用恢复日期。",
   "Campaign recovered. Choose it from Campaigns.": "战役已恢复。请从战役列表中选择。",
-  "Could not recover the campaign. Check access, storage and session versions.": "无法恢复战役。请检查访问权限、存储空间和会话版本。"
+  "Could not recover the campaign. Check access, storage and session versions.": "无法恢复战役。请检查访问权限、存储空间和会话版本。",
+  "Storage Manager": "存储管理",
+  "Clear waveform previews?": "清除波形预览？",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "播放时会重新生成预览。录音、转录和搜索索引均会保留。",
+  "Clear previews": "清除预览",
+  "Previews cleared.": "预览已清除。",
+  "Retained audio": "保留的音频",
+  "Search index": "搜索索引",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "备份包含私人历史记录、参考资料和可用录音。请将 ZIP 妥善保存在私密位置。",
+  "Total": "总计",
+  "Retry recovery": "重试恢复",
+  "Back up ZIP": "备份 ZIP",
+  "Backup verified.": "备份已验证。",
+  "Refresh Storage Manager and try again.": "请刷新存储管理后重试。"
 }

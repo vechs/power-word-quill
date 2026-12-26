@@ -1718,5 +1718,18 @@
   "Finish pending tasks before recovering a campaign.": "Finish pending tasks before recovering a campaign.",
   "Campaign recovered. Some sessions use the recovery date.": "Campaign recovered. Some sessions use the recovery date.",
   "Campaign recovered. Choose it from Campaigns.": "Campaign recovered. Choose it from Campaigns.",
-  "Could not recover the campaign. Check access, storage and session versions.": "Could not recover the campaign. Check access, storage and session versions."
+  "Could not recover the campaign. Check access, storage and session versions.": "Could not recover the campaign. Check access, storage and session versions.",
+  "Storage Manager": "Storage Manager",
+  "Clear waveform previews?": "Clear waveform previews?",
+  "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.": "Previews regenerate during playback. Recordings, transcripts and the search index stay intact.",
+  "Clear previews": "Clear previews",
+  "Previews cleared.": "Previews cleared.",
+  "Retained audio": "Retained audio",
+  "Search index": "Search index",
+  "Backups include private history, references and available recordings. Keep the ZIP somewhere private.": "Backups include private history, references and available recordings. Keep the ZIP somewhere private.",
+  "Total": "Total",
+  "Retry recovery": "Retry recovery",
+  "Back up ZIP": "Back up ZIP",
+  "Backup verified.": "Backup verified.",
+  "Refresh Storage Manager and try again.": "Refresh Storage Manager and try again."
 }
