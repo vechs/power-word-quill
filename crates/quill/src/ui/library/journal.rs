@@ -503,10 +503,15 @@ impl Desktop {
     }
 
     pub(super) fn journal_prose(&self, item: &Material, cx: &Context<Self>) -> Div {
-        self.render_prose(&item.text, &item.links, cx)
+        self.illustrated_prose(item, &item.links, cx)
     }
 
-    pub(super) fn render_prose(&self, text: &str, linked: &[Uuid], cx: &Context<Self>) -> Div {
+    pub(super) fn illustrated_prose(
+        &self,
+        item: &Material,
+        linked: &[Uuid],
+        cx: &Context<Self>,
+    ) -> Div {
         let mut links: Vec<_> = linked
             .iter()
             .filter_map(|&id| self.materials.find((false, id)))
@@ -515,7 +520,16 @@ impl Desktop {
             .collect();
         links.sort_by_key(|v| std::cmp::Reverse(v.0.len()));
         let mut body = stack().gap_3().text_size(px(16.)).line_height(px(27.));
-        for (i, line) in text.lines().enumerate() {
+        let mut shown = BTreeSet::new();
+        for (i, line) in item.text.lines().enumerate() {
+            if let Some(id) = gallery::marker(line)
+                && let Some(image) = item.images.iter().find(|p| p.id == id)
+            {
+                if shown.insert(id) {
+                    body = body.child(self.illustration(item, image, cx));
+                }
+                continue;
+            }
             if line.trim().is_empty() {
                 continue;
             }
@@ -569,6 +583,11 @@ impl Desktop {
                     }),
                 ),
             ));
+        }
+        for image in &item.images {
+            if shown.insert(image.id) {
+                body = body.child(self.illustration(item, image, cx));
+            }
         }
         body
     }

@@ -135,6 +135,12 @@ impl Snapshot {
         // impersonate a private item, including when copied into a local draft.
         for item in &mut items {
             item.author?;
+            if !item.valid_images()
+                || item.images.iter().any(|image| image.png.is_some())
+                || item.png.is_some()
+            {
+                return None;
+            }
             item.links.clear();
             item.relations.clear();
             item.pins.clear();
@@ -184,7 +190,7 @@ pub(super) enum Action {
     Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
     Unshare(Uuid, u64),
-    Image(Uuid, u64),
+    Image(Uuid, u64, Option<Uuid>),
 }
 
 impl Action {
@@ -243,6 +249,7 @@ impl Action {
                     "png": if item.kind!=Kind::Knowledge {item.png.as_deref()} else {None}
                 });
                 if item.kind != Kind::Knowledge {
+                    data["images"] = json!(item.images);
                     data["tags"] = json!(item.tags);
                     data["related"] = json!(item.related);
                     if *gm {
@@ -252,7 +259,12 @@ impl Action {
                 if item.kind == Kind::Knowledge && !item.category.is_empty() {
                     data["category"] = json!(item.category);
                 }
-                api.put(&format!("{path}/{}", item.id), &data)?;
+                let suffix = if item.images.is_empty() {
+                    ""
+                } else {
+                    "/illustrated"
+                };
+                api.put(&format!("{path}/{}{suffix}", item.id), &data)?;
             }
             Self::Remove(id, version) => {
                 api.remove_material(&format!("{path}/{id}?base={version}"))?
@@ -260,7 +272,12 @@ impl Action {
             Self::Unshare(id, version) => {
                 api.put(&format!("{path}/{id}/unshare"), &json!({"base":version}))?;
             }
-            Self::Image(id, version) => {
+            Self::Image(id, version, Some(image)) => {
+                return Ok(Some(
+                    api.get(&format!("{path}/{id}/images/{image}?base={version}"))?,
+                ));
+            }
+            Self::Image(id, version, None) => {
                 return Ok(Some(api.get(&format!("{path}/{id}/image?base={version}"))?));
             }
         }
@@ -286,6 +303,7 @@ impl Desktop {
                 {
                     self.materials.edit = None;
                 }
+                self.materials.gallery.retain_visible(None);
                 self.materials.image = None;
             }
             *remote = target.map(|target| Remote {
@@ -403,16 +421,22 @@ impl Desktop {
             }
             m.share = None;
             m.secret_confirmation = None;
+            m.gallery.retain_visible(None);
             remote.data = None;
             m.discussion.receive(None, None);
             m.image = None;
             return;
         };
-        if let Action::Image(id, version) = action
+        if let Action::Image(id, version, illustration) = action
             && ok
         {
-            m.image = image.map(|image| ((true, id), version, image));
-            if m.image.is_none() {
+            if let Some(image) = image {
+                if let Some(picture) = illustration {
+                    m.gallery.put((true, id), version, picture, image);
+                } else {
+                    m.image = Some(((true, id), version, image));
+                }
+            } else {
                 self.error = Some(tr("Could not open this image.").into());
             }
             return;
@@ -454,6 +478,7 @@ impl Desktop {
             m.discussion.disconnect();
         }
         m.discussion.receive(data.as_ref(), discussion);
+        m.gallery.retain_visible(data.as_ref());
         remote.data = data;
         if let Some(((true, id), version, _)) = &m.image
             && !remote

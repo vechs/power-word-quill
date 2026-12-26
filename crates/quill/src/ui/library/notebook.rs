@@ -12,7 +12,7 @@ pub(super) fn tags(value: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn secret_field(
+pub(super) fn watched_field(
     id: Uuid,
     text: &str,
     cx: &mut Context<Desktop>,
@@ -237,7 +237,7 @@ impl Desktop {
                     button("note-secret", tr("Add secret block")).on_click(cx.listener(
                         |app, _, _, cx| {
                             if let Some(e) = &mut app.materials.edit {
-                                e.secrets.push(secret_field(Uuid::new_v4(), "", cx));
+                                e.secrets.push(watched_field(Uuid::new_v4(), "", cx));
                                 app.material_changed(cx);
                             }
                         },

@@ -103,7 +103,7 @@ impl Desktop {
         }
         // No local book links, source labels, secret blocks or image data may
         // enter the ordinary prose renderer through this preview.
-        pane = pane.child(self.render_prose(&item.text, &[], cx));
+        pane = pane.child(self.illustrated_prose(item, &[], cx));
         if item.kind != Kind::Knowledge {
             for block in visible_secrets(item, saved) {
                 pane = pane.child(card().p_3().child(block.text.clone()));

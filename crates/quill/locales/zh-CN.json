@@ -1869,5 +1869,10 @@
   "Copy campaign link": "复制战役链接",
   "Copy session link": "复制场次链接",
   "Copy audio link": "复制音频链接",
-  "Open copied link": "打开已复制的链接"
+  "Open copied link": "打开已复制的链接",
+  "Image description": "图片描述",
+  "Add inline PNG": "添加内嵌 PNG",
+  "Place after paragraph": "放在段落后",
+  "Describe each image in up to 240 UTF-8 bytes.": "每张图片的描述不得超过 240 个 UTF-8 字节。",
+  "All readers can see every attached image.": "所有读者都能看到全部附图。"
 }

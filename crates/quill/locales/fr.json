@@ -1869,5 +1869,10 @@
   "Copy campaign link": "Copier le lien de la campagne",
   "Copy session link": "Copier le lien de la session",
   "Copy audio link": "Copier le lien audio",
-  "Open copied link": "Ouvrir le lien copié"
+  "Open copied link": "Ouvrir le lien copié",
+  "Image description": "Description de l’image",
+  "Add inline PNG": "Insérer un PNG dans le texte",
+  "Place after paragraph": "Placer après le paragraphe",
+  "Describe each image in up to 240 UTF-8 bytes.": "Décrivez chaque image en 240 octets UTF-8 maximum.",
+  "All readers can see every attached image.": "Tous les lecteurs peuvent voir toutes les images jointes."
 }

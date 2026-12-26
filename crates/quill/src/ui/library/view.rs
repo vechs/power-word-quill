@@ -726,7 +726,7 @@ impl Desktop {
                         app.error = Some(tr("Could not open this image.").into());
                     }
                 } else if key.0 {
-                    app.request_materials(Action::Image(key.1, version), cx);
+                    app.request_materials(Action::Image(key.1, version, None), cx);
                 }
                 cx.notify();
             }))
@@ -827,7 +827,9 @@ impl Desktop {
                 .child(edit.task_controls(cx))
                 .child(edit.record_editor(cx));
         } else if !knowledge {
-            page = page.child(self.notebook_fields(edit, cx));
+            page = page
+                .child(self.notebook_fields(edit, cx))
+                .child(self.illustration_editor(edit, cx));
         }
         if !knowledge || !online {
             page =
@@ -842,7 +844,7 @@ impl Desktop {
                                     tr("Choose a PNG handout")
                                 },
                             )
-                            .on_click(cx.listener(|app, _, _, cx| app.attach_handout(cx))),
+                            .on_click(cx.listener(|app, _, _, cx| app.attach_handout(false, cx))),
                         )
                         .when(item.has_image, |r| {
                             r.child(button("detach-image", tr("Remove image")).on_click(
@@ -1065,7 +1067,10 @@ impl Desktop {
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(item.title.clone()),
             )
-            .child(item.text.clone())
+            .child(self.illustrated_prose(item, &[], cx))
+            .when(!item.images.is_empty(), |p| {
+                p.child(label(tr("All readers can see every attached image.")).whitespace_normal())
+            })
             .when(item.kind == Kind::Knowledge, |v| {
                 v.child(chip(tr(&item.category).to_owned()))
                     .child(chip(item.status.label()))

@@ -1869,5 +1869,10 @@
   "Copy campaign link": "Copy campaign link",
   "Copy session link": "Copy session link",
   "Copy audio link": "Copy audio link",
-  "Open copied link": "Open copied link"
+  "Open copied link": "Open copied link",
+  "Image description": "Image description",
+  "Add inline PNG": "Add inline PNG",
+  "Place after paragraph": "Place after paragraph",
+  "Describe each image in up to 240 UTF-8 bytes.": "Describe each image in up to 240 UTF-8 bytes.",
+  "All readers can see every attached image.": "All readers can see every attached image."
 }

@@ -65,7 +65,7 @@ impl<'a> Plan<'a> {
         let private = self.origin.is_some();
         let dates = usize::from(item.event_date.is_some()) + usize::from(item.event_end.is_some());
         let citations = item.sources.len() + usize::from(item.session.is_some());
-        let media = usize::from(item.png.is_some() || item.has_image);
+        let media = usize::from(item.png.is_some() || item.has_image) + item.images.len();
         let keep = |n| if private { n } else { 0 };
         let counts = [
             (tr("Links"), self.links.len(), item.links.len()),

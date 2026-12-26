@@ -133,6 +133,8 @@ pub(super) struct Material {
     pub event_end: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<gallery::Illustration>,
     pub png: Option<String>,
     #[serde(default)]
     pub has_image: bool,
@@ -182,6 +184,7 @@ impl Material {
             event_end: None,
             created: Some(chrono::Utc::now().timestamp()),
             png: None,
+            images: Vec::new(),
             has_image: false,
             changed_at: None,
             version: 0,
@@ -215,6 +218,7 @@ impl Material {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
             && self.valid_range()
+            && self.valid_images()
             && self.profile.valid()
             && self.tags.len() <= 32
             && self

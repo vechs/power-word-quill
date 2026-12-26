@@ -8,6 +8,7 @@ mod curation;
 pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
 mod claims;
+mod gallery;
 mod journal;
 mod lookup;
 mod tool_review;
@@ -45,6 +46,7 @@ struct Editor {
     pin_target: Option<Uuid>,
     cover: Option<Arc<gpui::Image>>,
     secrets: Vec<(Uuid, Field, Subscription)>,
+    descriptions: Vec<(Uuid, Field, Subscription)>,
     preview: bool,
     _changes: [Subscription; 7],
     dirty: bool,
@@ -87,6 +89,7 @@ pub(super) struct Materials {
     selection: Option<Uuid>,
     remote: Option<Remote>,
     image: Option<(Key, u64, Arc<gpui::Image>)>,
+    gallery: gallery::Gallery,
     refresh: Option<Task<()>>,
     discussion: discussion::Panel,
 }
@@ -97,6 +100,7 @@ impl Materials {
         self.selection = None;
         self.remote = None;
         self.image = None;
+        self.gallery = gallery::Gallery::default();
         self.discussion.disconnect();
         self.share = None;
         if self.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
@@ -133,6 +137,9 @@ impl Materials {
         let mut item = edit.item.clone();
         item.title = edit.title.read(cx).as_str().trim().into();
         item.text = edit.body.read(cx).as_str().into();
+        for (picture, (_, field, _)) in item.images.iter_mut().zip(&edit.descriptions) {
+            picture.alt = field.read(cx).as_str().trim().to_owned();
+        }
         item.tags = notebook::tags(edit.tags.read(cx).as_str());
         if item.kind == Kind::Knowledge && item.author.is_none() {
             item.profile.aliases = notebook::tags(edit.aliases.read(cx).as_str());
@@ -358,7 +365,7 @@ impl Desktop {
         let secrets = item
             .secrets
             .iter()
-            .map(|s| notebook::secret_field(s.id, &s.text, cx))
+            .map(|s| notebook::watched_field(s.id, &s.text, cx))
             .collect();
         let changes = [&title, &body, &date, &end, &tags, &aliases, &fields].map(|f| {
             cx.subscribe(f, |app, _, _: &TextChanged, cx| {
@@ -375,6 +382,11 @@ impl Desktop {
             None
         };
         self.materials.edit = Some(Editor {
+            descriptions: item
+                .images
+                .iter()
+                .map(|img| notebook::watched_field(img.id, &img.alt, cx))
+                .collect(),
             pin_target: None,
             cover,
             item,
@@ -476,10 +488,20 @@ impl Desktop {
                 cx.notify();
                 return;
             }
+            if !item.valid_images() {
+                self.error = Some(tr("Describe each image in up to 240 UTF-8 bytes.").into());
+                cx.notify();
+                return;
+            }
             if !item.valid() {
                 self.error = Some(
                     tr("Enter a short title and text. Use YYYY-MM-DD for an optional date.").into(),
                 );
+                cx.notify();
+                return;
+            }
+            if !m.gallery.copy_into(&mut item) {
+                self.error = Some(tr("Open the image before saving a private copy.").into());
                 cx.notify();
                 return;
             }
@@ -559,7 +581,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn attach_handout(&self, cx: &Context<Self>) {
+    fn attach_handout(&self, inline: bool, cx: &Context<Self>) {
         let Some(edit) = &self.materials.edit else {
             return;
         };
@@ -607,6 +629,23 @@ impl Desktop {
                     return;
                 }
                 if let Some(image) = result {
+                    if inline {
+                        if edit.item.kind == Kind::Knowledge || edit.item.images.len() >= 4 {
+                            return;
+                        }
+                        let id = Uuid::new_v4();
+                        edit.descriptions.push(notebook::watched_field(id, "", cx));
+                        edit.item.images.push(gallery::Illustration {
+                            id,
+                            alt: String::new(),
+                            png: Some(STANDARD.encode(&image.bytes).into()),
+                        });
+                        app.materials
+                            .gallery
+                            .put(edit.item.key(), edit.item.version, id, image);
+                        app.material_changed(cx);
+                        return;
+                    }
                     edit.item.png = Some(STANDARD.encode(&image.bytes));
                     edit.item.has_image = true;
                     if edit.item.kind == Kind::Knowledge {

@@ -54,13 +54,19 @@ To return, request a new invitation for that campaign and choose **Join workspac
 
 ## Write in the desktop app
 
-Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Notes and handouts can include one static PNG up to 2048 × 2048 pixels and 512 KiB after processing. The desktop strips image metadata and file names. Browser uploads send the original PNG bytes, so remove any private metadata before uploading. Check what is visible in the picture itself before sharing.
+Choose a campaign and open **Notebook → New**. Write a **Note** or change its type to **Handout**. Notes and handouts can include a cover and four inline PNGs. Each must be static, up to 2048 × 2048 pixels and 512 KiB after processing. The desktop strips image metadata and file names. Browser uploads send the original PNG bytes, so remove any private metadata before uploading. Check what is visible in the picture itself before sharing.
 
 - **Save** keeps the material private in this campaign on this computer. Local drafts are saved as you type. Choose **Keep draft** to set one aside, then **Resume draft** to finish it. **Discard draft** leaves any earlier saved version intact.
 - **Link sources** lets you cite a transcript line or connect local notes, Knowledge, highlights and reference sections. **View in transcript** opens the original line if it is still available.
 - In **Knowledge**, give an entry a subject and category and choose its status. The default is **Unverified**. Sources are optional. Filter by category or status to compare different accounts of the same event.
 
 These tools work without a server or an Obsidian vault. Private materials and unfinished local drafts are in the campaign’s `.callnotes/Notebook.json`. Include it when backing up the campaign. Sharing a session or sending it to a paired phone does not publish these notes.
+
+### Illustrate a desktop note
+
+Choose **Add inline PNG**, give the picture a short description, then put the cursor in the paragraph it belongs to and choose **Place after paragraph**. Repeat to move the same picture. **Preview** shows the layout. Use **View image** to load a picture. Unplaced images appear at the end. Deleting a placement line returns the image to the end. Use **Remove image** to detach it.
+
+Everyone with access to the document can see all attachments. Keep concealed maps in separate restricted notes. When saving a private copy of a server note, open every image first. Use an up-to-date server to publish illustrated notes.
 
 ## Format and connect notes
 

@@ -1869,5 +1869,10 @@
   "Copy campaign link": "キャンペーンのリンクをコピー",
   "Copy session link": "セッションのリンクをコピー",
   "Copy audio link": "音声リンクをコピー",
-  "Open copied link": "コピーしたリンクを開く"
+  "Open copied link": "コピーしたリンクを開く",
+  "Image description": "画像の説明",
+  "Add inline PNG": "本文に PNG を追加",
+  "Place after paragraph": "段落の後に配置",
+  "Describe each image in up to 240 UTF-8 bytes.": "画像ごとに UTF-8 で 240 バイト以内の説明を入力してください。",
+  "All readers can see every attached image.": "添付したすべての画像が全読者に表示されます。"
 }
