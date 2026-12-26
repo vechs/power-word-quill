@@ -10,6 +10,7 @@ const OFFSET: &str = "Enter an offset in milliseconds between −3600000 and 360
 struct Row {
     track: Track,
     assignment: Assignment,
+    guest: Field,
     offset: Field,
 }
 
@@ -52,6 +53,7 @@ impl Draft {
                 .enumerate()
                 .map(|(i, track)| Row {
                     offset: field(track.offset_ms.to_string(), cx),
+                    guest: field("", cx),
                     track,
                     assignment: if i == 0 {
                         Assignment::Mix
@@ -88,7 +90,13 @@ impl Draft {
                         .trim()
                         .parse()
                         .map_err(|_| io::Error::other(tr(OFFSET)))?;
-                    Ok((track, row.assignment.clone()))
+                    let assignment = match &row.assignment {
+                        Assignment::Guest(_) => {
+                            Assignment::Guest(row.guest.read(cx).as_str().trim().to_owned())
+                        }
+                        other => other.clone(),
+                    };
+                    Ok((track, assignment))
                 })
                 .collect::<io::Result<_>>()?,
         };
@@ -190,37 +198,41 @@ impl Desktop {
             return Vec::new();
         };
         let id = draft.id;
-        [Assignment::Skip, Assignment::Mix]
-            .into_iter()
-            .chain(
-                draft
-                    .campaign
-                    .channel_members
-                    .iter()
-                    .filter(|name| {
-                        !self
-                            .settings
-                            .ignored
-                            .iter()
-                            .any(|s| s.trim().eq_ignore_ascii_case(name))
-                    })
-                    .cloned()
-                    .map(Assignment::Speaker),
-            )
-            .map(|assignment| {
-                let current = assignment == row.assignment;
-                pickers::Choice::new(assignment.label().to_owned(), move |v, _, cx| {
-                    if let Some(Dialog::ImportRecording(draft)) = &mut v.dialog
-                        && draft.id == id
-                        && draft.running.is_none()
-                    {
-                        draft.rows[index].assignment = assignment;
-                        cx.notify();
-                    }
+        [
+            Assignment::Skip,
+            Assignment::Mix,
+            Assignment::Guest(String::new()),
+        ]
+        .into_iter()
+        .chain(
+            draft
+                .campaign
+                .channel_members
+                .iter()
+                .filter(|name| {
+                    !self
+                        .settings
+                        .ignored
+                        .iter()
+                        .any(|s| s.trim().eq_ignore_ascii_case(name))
                 })
-                .current(current)
+                .cloned()
+                .map(Assignment::Speaker),
+        )
+        .map(|assignment| {
+            let current = assignment == row.assignment;
+            pickers::Choice::new(assignment.label().to_owned(), move |v, _, cx| {
+                if let Some(Dialog::ImportRecording(draft)) = &mut v.dialog
+                    && draft.id == id
+                    && draft.running.is_none()
+                {
+                    draft.rows[index].assignment = assignment;
+                    cx.notify();
+                }
             })
-            .collect()
+            .current(current)
+        })
+        .collect()
     }
 
     fn listen_to_import(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -484,6 +496,13 @@ impl Desktop {
                     .gap_2()
                     .child(control)
                     .child(assign)
+                    .when(matches!(row.assignment, Assignment::Guest(_)), |el| {
+                        el.child(div().w(px(154.)).child(input(
+                            ("guest-name", i),
+                            &row.guest,
+                            tr("Guest name"),
+                        )))
+                    })
                     .when(row.assignment != Assignment::Skip, |el| {
                         el.child(label(tr("Offset (ms)")))
                             .child(div().w(px(112.)).child(input(

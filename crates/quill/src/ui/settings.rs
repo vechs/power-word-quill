@@ -172,6 +172,9 @@ impl Desktop {
             // unsaved preferences but do not let them roll that mapping back.
             if let Dialog::Settings { draft, .. } = &mut *parent {
                 draft
+                    .speaker_bindings
+                    .clone_from(&self.settings.speaker_bindings);
+                draft
                     .whisper_vaults
                     .clone_from(&self.settings.whisper_vaults);
             }

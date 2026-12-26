@@ -234,6 +234,8 @@ enum Dialog {
         vault: Field,
         member: Field,
         members: Vec<rename::Member>,
+        next_guests: Field,
+        guests: Vec<String>,
         gm: Option<String>,
     },
     Edit {
@@ -286,6 +288,7 @@ enum Dialog {
 }
 
 struct ActiveRecording {
+    guests: Vec<String>,
     roles: media::deferred::Roles,
     global_keys: Option<Task<()>>,
     mode: store::TranscriptionMode,
@@ -414,6 +417,7 @@ pub struct Desktop {
     dialog_scope: navigation::FocusScope,
     review_scope: navigation::FocusScope,
     focus_layer: (bool, bool),
+    next_guests: BTreeMap<Uuid, Vec<String>>,
     template: Option<templates::Active>,
     settings: Settings,
     web_share: Option<exports::WebShare>,
@@ -696,6 +700,7 @@ impl Desktop {
             dialog_scope: navigation::FocusScope::new(cx),
             review_scope: navigation::FocusScope::new(cx),
             focus_layer: (false, false),
+            next_guests: Default::default(),
             template: None,
             settings,
             web_share: None,
@@ -900,10 +905,21 @@ impl Desktop {
 
     fn update_vision_configuration(&self) {
         if let Ok(mut configuration) = self.vision_configuration.lock() {
+            let mut campaigns = self.campaigns.clone();
+            if let Some(live) = &self.live
+                && let Some(campaign) = campaigns.iter_mut().find(|c| Some(c.id) == self.active)
+            {
+                campaign.channel_members.extend(live.guests.iter().cloned());
+            }
             *configuration = visual::Configuration {
-                campaigns: self.campaigns.clone(),
+                campaigns,
                 ignored: self.settings.ignored.clone(),
                 selected: self.active,
+                bindings: self
+                    .active
+                    .and_then(|id| self.settings.speaker_bindings.get(&id))
+                    .cloned()
+                    .unwrap_or_default(),
             };
         }
     }
@@ -1324,6 +1340,7 @@ impl Desktop {
         };
         self.health_count = 0;
         self.live = Some(ActiveRecording {
+            guests: Vec::new(),
             roles,
             global_keys: None,
             timer: Default::default(),
@@ -1406,6 +1423,20 @@ impl Desktop {
                 };
                 if registered {
                     live.foundry.started(start, anchor, live.control.paused);
+                }
+                if !live.control.solo
+                    && live.table_input.is_none()
+                    && let Some(active) = self.active
+                    && let Some(guests) = self.next_guests.remove(&active)
+                {
+                    live.guests = guests;
+                    let package = archive::package(&live.library.folder, id);
+                    if let Err(error) =
+                        store::write(&package.join("session-guests.json"), &live.guests)
+                    {
+                        self.error = Some(error.to_string());
+                    }
+                    self.update_vision_configuration();
                 }
                 self.load_cast(previous, cx);
                 if self
@@ -1512,6 +1543,7 @@ impl Desktop {
                     live.disconnect_foundry();
                 }
                 self.live = None;
+                self.update_vision_configuration();
                 self.connected.recording(None);
                 self.writer = Default::default();
                 self.mic_error = None;
@@ -1607,6 +1639,17 @@ impl Desktop {
         );
         let member = field("", cx);
         let gm = existing.and_then(|c| c.gm.clone());
+        let guests = id
+            .filter(|id| Some(*id) == self.active)
+            .and_then(|_| self.library().zip(self.session))
+            .and_then(|(library, session)| {
+                store::read::<Vec<String>>(
+                    &archive::package(&library.folder, session).join("session-guests.json"),
+                )
+                .ok()
+                .flatten()
+            })
+            .unwrap_or_default();
         let members = existing
             .map(|campaign| {
                 campaign
@@ -1615,6 +1658,15 @@ impl Desktop {
                     .map(|speaker| {
                         let actor = field(campaign.default_actor(speaker).unwrap_or_default(), cx);
                         rename::Member {
+                            aliases: field(
+                                self.settings
+                                    .speaker_bindings
+                                    .get(&campaign.id)
+                                    .and_then(|map| map.get(speaker))
+                                    .map(|items| items.join(", "))
+                                    .unwrap_or_default(),
+                                cx,
+                            ),
                             original: speaker.clone(),
                             speaker: field(speaker, cx),
                             actor,
@@ -1646,6 +1698,13 @@ impl Desktop {
             .filter(|d| matches!(d, Dialog::Settings { .. }))
             .map(Box::new);
         self.dialog = Some(Dialog::Campaign {
+            next_guests: field(
+                id.and_then(|id| self.next_guests.get(&id))
+                    .map(|items| items.join(", "))
+                    .unwrap_or_default(),
+                cx,
+            ),
+            guests,
             parent,
             foundry,
             learning,
@@ -1676,6 +1735,7 @@ impl Desktop {
             return;
         }
         let Some(Dialog::Campaign {
+            next_guests,
             foundry,
             learning,
             existing,
@@ -1709,6 +1769,7 @@ impl Desktop {
             return;
         }
         let mut names = Vec::new();
+        let mut bindings = crate::identity::Bindings::default();
         let mut default_actors = BTreeMap::new();
         let mut renamed = Vec::new();
         let mut new_gm = None;
@@ -1730,6 +1791,18 @@ impl Desktop {
                 speaker.clone(),
                 row.actor.read(cx).as_str().trim().to_owned(),
             );
+            let aliases: Vec<String> = row
+                .aliases
+                .read(cx)
+                .as_str()
+                .split(',')
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .map(str::to_owned)
+                .collect();
+            if !aliases.is_empty() {
+                bindings.insert(speaker.clone(), aliases);
+            }
             names.push(speaker);
         }
         let remaining = member.read(cx).as_str().trim();
@@ -1739,6 +1812,27 @@ impl Desktop {
                 .all(|name| !name.eq_ignore_ascii_case(remaining))
         {
             names.push(remaining.to_owned());
+        }
+        if let Err(error) = crate::identity::validate(&names, &bindings) {
+            self.error = Some(error.to_string());
+            cx.notify();
+            return;
+        }
+        let guests: Vec<String> = next_guests
+            .read(cx)
+            .as_str()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if guests.iter().any(|name| {
+            !crate::identity::guest(name, &names, Some(&bindings), &self.settings.ignored)
+                || !seen.insert(crate::identity::key(name))
+        }) {
+            self.error = Some(tr("Enter a unique name for each speaker.").into());
+            cx.notify();
+            return;
         }
         let has_members = !names.is_empty();
         let root = &self.settings.root;
@@ -1804,6 +1898,16 @@ impl Desktop {
                 return;
             }
             self.error = None;
+            if guests.is_empty() {
+                self.next_guests.remove(&campaign.id);
+            } else {
+                self.next_guests.insert(campaign.id, guests);
+            }
+            if bindings.is_empty() {
+                self.settings.speaker_bindings.remove(&campaign.id);
+            } else {
+                self.settings.speaker_bindings.insert(campaign.id, bindings);
+            }
             self.settings.set_vault(campaign.id, vault);
             self.dismiss_dialog();
             self.load_campaigns(cx);
@@ -4796,6 +4900,8 @@ impl Desktop {
                 }))),
             ),
             Dialog::Campaign {
+                next_guests,
+                guests,
                 foundry,
                 learning,
                 existing,
@@ -4841,7 +4947,7 @@ impl Desktop {
                             .children(members.iter().enumerate().map(|(index, row)| {
                                 let member = &row.original;
                                 let actor = &row.actor;
-                                div()
+                                div().flex().flex_col().flex_none().gap_1().child(div()
                                     .flex()
                                     .flex_none()
                                     .justify_between()
@@ -4895,6 +5001,7 @@ impl Desktop {
                                                 cx.notify();
                                             })),
                                     )
+                                ).child(input(("campaign-aliases",index), &row.aliases,tr("Aliases, discord:ID · local to this device")).aria_label(format!("{} · {member}",tr("Aliases, discord:ID · local to this device"))))
                             }))
                     ))
                     .child(
@@ -4916,7 +5023,7 @@ impl Desktop {
                                                     !row.original.eq_ignore_ascii_case(&name) && !row.speaker.read(cx).as_str().trim().eq_ignore_ascii_case(&name)
                                                 })
                                             {
-                                                members.push(rename::Member{speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
+                                                members.push(rename::Member{aliases:field("",cx),speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
                                                 member
                                                     .update(cx, |field, cx| field.emplace("", cx));
                                             }
@@ -4925,6 +5032,18 @@ impl Desktop {
                                     })),
                             ),
                     )
+                    .child(label(tr("Guests for the next Discord recording only")).whitespace_normal())
+                    .child(input("next-guests",next_guests,tr("Guest names, separated by commas")))
+                    .children(guests.iter().enumerate().filter(|(_,guest)|!members.iter().any(|row| row.speaker.read(cx).as_str().trim().eq_ignore_ascii_case(guest))).map(|(index,guest)|{
+                        let guest=guest.clone();
+                        button(("promote-guest",index),format!("{} · {guest}",tr("Add guest to roster")))
+                            .on_click(cx.listener(move |v,_,_,cx| {
+                                if let Some(Dialog::Campaign{members,..})=&mut v.dialog {
+                                    members.push(rename::Member{aliases:field("",cx),speaker:field(&guest,cx),original:guest.clone(),actor:field("",cx),existing:false});
+                                    cx.notify();
+                                }
+                            }))
+                    }))
                     .children(learning.as_ref().map(|draft| draft.form(cx)));
                 (
                     if existing.is_some() {

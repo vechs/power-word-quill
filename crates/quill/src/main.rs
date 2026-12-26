@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod i18n;
+mod identity;
 #[cfg(target_os = "macos")]
 mod mac_capture;
 mod media;

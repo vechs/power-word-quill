@@ -8,9 +8,17 @@ Use **Campaigns → New Campaign** to enter the campaign name and Discord server
 
 Use the pencil beside the campaign or **Settings → General → Edit campaign…** to update a campaign. Use the **Speaker** column to manage Discord display names. Check **GM** beside a speaker to designate the game master. Checking another speaker moves the selection. Uncheck the current GM to leave the role empty. Power Word Quill uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
-With a member list, automatic detection only assigns names from that list. Add guests before the call. Sharing a covered window can still provide frames with clipped labels or badges next to a speaking ring. If the name cannot be matched, the entry uses **Discord speaker** or is skipped under **Skip unidentified Discord audio**. Without a roster, macOS can use the name read from the screen directly.
+With a member list, automatic detection only assigns names from that list. Add one-time guests before the call as described below. Sharing a covered window can still provide frames with clipped labels or badges next to a speaking ring. If the name cannot be matched, the entry uses **Discord speaker** or is skipped under **Skip unidentified Discord audio**. Without a roster, macOS can use the name read from the screen directly.
 
 [![Campaign settings. Robin is marked as GM. Five other speakers have default characters.](../images/campaign.png)](../images/campaign.png)
+
+## Aliases and session guests
+
+In the campaign editor, add a speaker with **+** to reveal their aliases field. Enter comma-separated alternate names, for example `Finch, River Scout`. An exact alias beside a speaking ring resolves to the campaign speaker. Add `discord:123456789012345678` with the correct numeric user ID when available for matching provider data. Aliases and IDs stay in local preferences for that campaign. The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
+
+For someone visiting once, enter their display name under **Guests for the next Discord recording only** and save. Separate guests with commas. This list stays in memory until the next Discord recording starts or the app quits. Guests count as temporary roster members, so add the regular players first. A cancelled start or a microphone-only test leaves the list intact. Use [ignore settings](settings.md) to omit someone from attribution.
+
+For an [imported recording](library.md#import-an-existing-recording), assign the isolated stream to an existing speaker, choose **Session guest** and enter a unique name, or choose **Skip track** to omit it entirely. To promote someone, select the original session, open the campaign pencil, choose **Add guest to roster** beside the name and save. The transcript retains the original searchable speaker label. Guest labels in the transcript are visible in ordinary exports. The private list used for promotion stays on this device.
 
 ## Switch the GM’s character
 

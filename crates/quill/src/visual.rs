@@ -19,6 +19,7 @@ pub(crate) const HEIGHT: usize = 900;
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Configuration {
+    pub bindings: crate::identity::Bindings,
     pub campaigns: Vec<Campaign>,
     pub ignored: Vec<String>,
     pub selected: Option<Uuid>,
@@ -442,7 +443,29 @@ impl Detector {
                 name.clone()
             } else {
                 let recognized = read_region(pixels, rect, "7", 2, true)?;
-                let result = roster_name(&recognized, &members);
+                let result = self
+                    .configuration
+                    .campaigns
+                    .iter()
+                    .find(|c| Some(c.id) == self.configuration.selected)
+                    .filter(|_| {
+                        !self.configuration.bindings.is_empty()
+                            && !self
+                                .configuration
+                                .ignored
+                                .iter()
+                                .any(|name| normalized(name) == normalized(&recognized))
+                    })
+                    .and_then(|campaign| {
+                        crate::identity::resolve(
+                            &campaign.channel_members,
+                            &self.configuration.bindings,
+                            None,
+                            &recognized,
+                        )
+                    })
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| roster_name(&recognized, &members));
                 if self.names.len() >= 80 {
                     self.names.remove(0);
                 }

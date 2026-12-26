@@ -225,6 +225,7 @@ pub(crate) enum Assignment {
     Skip,
     Mix,
     Speaker(String),
+    Guest(String),
 }
 
 impl Assignment {
@@ -233,6 +234,7 @@ impl Assignment {
             Self::Skip => tr("Skip track"),
             Self::Mix => tr("Shared mix"),
             Self::Speaker(name) => name,
+            Self::Guest(_) => tr("Session guest"),
         }
     }
 }
@@ -259,12 +261,19 @@ impl Plan {
             }
             match assign {
                 Assignment::Mix if self.tracks.len() == 1 => (),
-                Assignment::Speaker(name)
-                    if self.campaign.channel_members.contains(name)
-                        && !settings
-                            .ignored
-                            .iter()
-                            .any(|n| n.trim().eq_ignore_ascii_case(name))
+                Assignment::Speaker(name) | Assignment::Guest(name)
+                    if match assign {
+                        Assignment::Speaker(_) => self.campaign.channel_members.contains(name),
+                        _ => crate::identity::guest(
+                            name,
+                            &self.campaign.channel_members,
+                            settings.speaker_bindings.get(&self.campaign.id),
+                            &settings.ignored,
+                        ),
+                    } && !settings
+                        .ignored
+                        .iter()
+                        .any(|n| n.trim().eq_ignore_ascii_case(name))
                         && names.insert(name.to_lowercase()) => {}
                 _ => return Err(invalid()),
             }
@@ -321,7 +330,9 @@ impl Lane {
     fn open((track, assign): &(Track, Assignment)) -> StorageResult<Self> {
         let source = match assign {
             Assignment::Mix => Source::Discord,
-            Assignment::Speaker(name) => Source::Speaker(Uuid::new_v4(), name.as_str().into()),
+            Assignment::Speaker(name) | Assignment::Guest(name) => {
+                Source::Speaker(Uuid::new_v4(), name.as_str().into())
+            }
             Assignment::Skip => return Err(io::Error::from(io::ErrorKind::InvalidInput).into()),
         };
         let mut decoder = track
@@ -442,6 +453,17 @@ fn transcribe(
     archive::rename_session(&output.folder, id, &plan.name)?;
     store::write(&package.join("recording-start.json"), &plan.start)?;
     store::write(&package.join("recording-format.json"), &settings.codec)?;
+    let guests: Vec<_> = plan
+        .tracks
+        .iter()
+        .filter_map(|(_, assignment)| match assignment {
+            Assignment::Guest(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    if !guests.is_empty() {
+        store::write(&package.join("session-guests.json"), &guests)?;
+    }
     let mut feed = Feed::open(&output, id)?;
     let mut recorder = Recorder::new(package.join("recording.wav"), 0.)?;
     let mut lanes = plan
@@ -592,6 +614,19 @@ mod tests {
             },
             library,
         ))
+    }
+
+    #[test]
+    fn guests_are_local_and_cannot_shadow_members_or_ignored_people() -> StorageResult<()> {
+        let (_dir, mut settings, mut plan, _) = fixture()?;
+        plan.tracks[0].1 = Assignment::Guest("Guest Robin".into());
+        plan.validate(&settings)?;
+        settings.ignored.push("Guest Robin".into());
+        assert!(plan.validate(&settings).is_err());
+        plan.tracks[0].1 = Assignment::Guest("TIDE".into());
+        assert!(plan.validate(&settings).is_err());
+        assert_eq!(plan.campaign.channel_members, ["Tide", "Reed"]);
+        Ok(())
     }
 
     #[test]
