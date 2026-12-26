@@ -7,7 +7,13 @@ use quill_core::{
     archive,
     campaigns::{self, Campaign},
 };
-use std::{fs, io::BufReader, process::ChildStdout, sync::atomic::AtomicU64, time::SystemTime};
+use std::{
+    fs,
+    io::{BufReader, Seek},
+    process::ChildStdout,
+    sync::atomic::AtomicU64,
+    time::SystemTime,
+};
 
 const MAX_TRACKS: usize = 16;
 const INVALID: &str =
@@ -178,6 +184,17 @@ pub(crate) fn inspect(paths: &[PathBuf]) -> StorageResult<Vec<Track>> {
     Ok(tracks)
 }
 
+const OFFSET: &str = "Enter an offset in milliseconds between −3600000 and 3600000.";
+
+pub(crate) fn offset_ms(value: &str) -> io::Result<i64> {
+    value
+        .trim()
+        .parse()
+        .ok()
+        .filter(|n| (-3_600_000..=3_600_000).contains(n))
+        .ok_or_else(|| io::Error::other(tr(OFFSET)))
+}
+
 impl Track {
     fn check(&self) -> io::Result<()> {
         if let Some(hint) = &self.craig {
@@ -226,6 +243,94 @@ impl Track {
     }
 }
 
+/// Snapshot the selected lanes and audition a ten-second window on the *import* clock.
+/// Keep solo identification previews independent of the edited offsets.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Alignment {
+    pub(crate) start: u32,
+    pub(crate) lanes: Vec<(usize, i64)>,
+}
+
+impl Alignment {
+    pub(crate) fn preview(
+        &self,
+        tracks: &[Track],
+        stop: &AtomicBool,
+    ) -> StorageResult<(tempfile::TempDir, PathBuf)> {
+        const SAMPLES: usize = 160_000;
+        let mut mix = vec![0i32; SAMPLES];
+        let mut end = 0;
+        for &(index, offset) in &self.lanes {
+            if stop.load(Ordering::Relaxed) {
+                return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+            }
+            let track = tracks
+                .get(index)
+                .ok_or_else(|| io::Error::other(tr(CHANGED)))?;
+            let delta = (i64::from(self.start) * 1000 - offset) * 16;
+            let delay = (-delta).clamp(0, SAMPLES as i64) as usize;
+            if delay == SAMPLES {
+                continue;
+            }
+            let skip = delta.max(0);
+            // Count samples after resampling exactly as Lane::next does. Seeking by
+            // container timestamps instead would apply OBS stream delays twice.
+            let filter = format!(
+                "aresample=16000,atrim=start_sample={skip}:end_sample={},asetpts=N/SR/TB",
+                skip + (SAMPLES - delay) as i64
+            );
+            // A late preview may need to decode a long prefix. Keep the output
+            // bounded and stop the running FFmpeg process on cancellation.
+            let mut pcm = tempfile::tempfile()?;
+            let mut decoder = track
+                .decode()?
+                .args(["-af", &filter, "-f", "s16le", "pipe:1"])
+                .stdout(Stdio::from(pcm.try_clone()?))
+                .spawn()
+                .map_err(|_| io::Error::other(tr(DECODE)))?;
+            let status = loop {
+                if stop.load(Ordering::Relaxed) {
+                    let _ = decoder.kill();
+                    let _ = decoder.wait();
+                    return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+                }
+                if let Some(result) = decoder.try_wait()? {
+                    break result;
+                }
+                thread::sleep(Duration::from_millis(15));
+            };
+            pcm.rewind()?;
+            let mut bytes = Vec::new();
+            pcm.take((SAMPLES * 2 + 1) as u64).read_to_end(&mut bytes)?;
+            if !status.success()
+                || !bytes.len().is_multiple_of(2)
+                || bytes.len() > (SAMPLES - delay) * 2
+            {
+                return Err(io::Error::other(tr(DECODE)).into());
+            }
+            for (out, sample) in mix[delay..].iter_mut().zip(bytes.as_chunks::<2>().0) {
+                *out += i32::from(i16::from_le_bytes(*sample));
+            }
+            if !bytes.is_empty() {
+                end = end.max(delay + bytes.len() / 2);
+            }
+            track.check()?;
+        }
+        if end == 0 {
+            return Err(io::Error::other(tr("No selected track has audio at this time.")).into());
+        }
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("alignment.wav");
+        let mut wav = quill_core::recording::wav_header((end * 2) as u64);
+        for sample in &mix[..end] {
+            let peak = i32::from(i16::MAX);
+            wav.extend(((*sample).clamp(-peak, peak) as i16).to_le_bytes());
+        }
+        fs::write(&path, wav)?;
+        Ok((dir, path))
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Assignment {
     Skip,
@@ -261,9 +366,7 @@ impl Plan {
         }
         for (track, assign) in &self.tracks {
             if !(-3_600_000..=3_600_000).contains(&track.offset_ms) {
-                return Err(io::Error::other(tr(
-                    "Enter an offset in milliseconds between −3600000 and 3600000.",
-                )));
+                return Err(io::Error::other(tr(OFFSET)));
             }
             match assign {
                 Assignment::Mix if self.tracks.len() == 1 => (),
@@ -768,6 +871,48 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires FFmpeg"]
+    fn preview_uses_only_selected_streams_on_the_import_clock() -> StorageResult<()> {
+        let (_dir, _, plan, _) = fixture()?;
+        let tracks = plan
+            .tracks
+            .into_iter()
+            .map(|(track, _)| track)
+            .collect::<Vec<_>>();
+        let stop = AtomicBool::default();
+        let mut preview = Alignment {
+            start: 0,
+            lanes: vec![(0, 125), (1, -100)],
+        };
+        let read = |preview: &Alignment| -> StorageResult<Vec<i16>> {
+            let (_tmp, path) = preview.preview(&tracks, &stop)?;
+            Ok(fs::read(path)?[44..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(i16::from_le_bytes)
+                .collect())
+        };
+        let mix = read(&preview)?;
+        assert_eq!(mix.len(), 18000);
+        assert_eq!(mix[1999], 2000);
+        assert_eq!(mix[2000], 6000);
+        assert_eq!(mix[14400], 4000);
+        preview.lanes.pop();
+        assert_eq!(read(&preview)?[1999], 0);
+        preview.start = 1;
+        assert_eq!(read(&preview)?, vec![4000; 2000]);
+        preview.start = 2;
+        assert!(read(&preview).is_err());
+        preview.start = 0;
+        stop.store(true, Ordering::Relaxed);
+        assert!(read(&preview).is_err());
+        assert!(offset_ms("-3600001").is_err());
+        Ok(())
+    }
+
+    #[test]
     #[ignore = "requires host FFmpeg with Matroska and FFprobe"]
     fn multistream_preview_uses_the_selected_stream() -> StorageResult<()> {
         let (dir, _, plan, _) = fixture()?;
@@ -775,7 +920,7 @@ mod tests {
         let status = command("ffmpeg")
             .args(["-nostdin", "-v", "error", "-i"])
             .arg(&plan.tracks[0].0.path)
-            .arg("-i")
+            .args(["-itsoffset", "0.125", "-i"])
             .arg(&plan.tracks[1].0.path)
             .args([
                 "-map",
@@ -793,6 +938,15 @@ mod tests {
         let tracks = inspect(&[path])?;
         assert_eq!(tracks.len(), 2);
         assert!(tracks[1].description.contains("Second"));
+        assert_eq!(tracks[1].offset_ms, 125);
+        let mix = Alignment {
+            start: 0,
+            lanes: vec![(0, 0), (1, tracks[1].offset_ms)],
+        };
+        let (_mixed, file) = mix.preview(&tracks, &AtomicBool::default())?;
+        let wav = fs::read(file)?;
+        assert_eq!(&wav[44 + 3998..44 + 4000], &4000i16.to_le_bytes());
+        assert_eq!(&wav[44 + 4000..44 + 4002], &6000i16.to_le_bytes());
         let (_dir, path) = tracks[1].preview()?;
         assert!(fs::read(path)?.ends_with(&2000i16.to_le_bytes().repeat(1024)));
         Ok(())

@@ -1,11 +1,11 @@
 //! Pick, audition and map local recordings before creating a historical session.
 use super::*;
 use chrono::{Local, NaiveDateTime};
-use media::import::{self, Assignment, Plan, Progress, Track};
-use std::sync::atomic::Ordering;
+use media::import::{self, Alignment, Assignment, Plan, Progress, Track};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const DATE: &str = "%Y-%m-%d %H:%M";
-const OFFSET: &str = "Enter an offset in milliseconds between −3600000 and 3600000.";
+const START: &str = "Enter a whole number of seconds from 0 to 86400.";
 
 struct Row {
     track: Track,
@@ -20,13 +20,16 @@ pub(super) struct Draft {
     name: Field,
     date: Field,
     rows: Vec<Row>,
-    preview: Option<(Uuid, usize)>,
+    at: Field,
+    preview: Option<(Uuid, Option<usize>)>,
+    stop: Arc<AtomicBool>,
     player: Option<(media::Player, tempfile::TempDir)>,
     running: Option<Arc<Progress>>,
 }
 
 impl Drop for Draft {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         if let Some(job) = &self.running {
             job.cancelled.store(true, Ordering::Relaxed);
         }
@@ -74,10 +77,43 @@ impl Draft {
                     track,
                 })
                 .collect(),
+            at: field("0", cx),
             preview: None,
+            stop: Arc::default(),
             player: None,
             running: None,
         }
+    }
+
+    fn stop_preview(&mut self) {
+        self.preview = None;
+        self.player = None;
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn alignment(&self, cx: &Context<Desktop>) -> io::Result<Alignment> {
+        let start = self
+            .at
+            .read(cx)
+            .as_str()
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|t| *t <= 86_400)
+            .ok_or_else(|| io::Error::other(tr(START)))?;
+        let lanes = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.assignment != Assignment::Skip)
+            .map(|(index, row)| Ok((index, import::offset_ms(row.offset.read(cx).as_str())?)))
+            .collect::<io::Result<Vec<_>>>()?;
+        if lanes.is_empty() {
+            return Err(io::Error::other(tr(
+                "Choose one shared mix or assign each included track to a different campaign speaker.",
+            )));
+        }
+        Ok(Alignment { start, lanes })
     }
 
     fn plan(&self, settings: &Settings, cx: &Context<Desktop>) -> io::Result<Plan> {
@@ -95,13 +131,7 @@ impl Draft {
                 .filter(|r| r.assignment != Assignment::Skip)
                 .map(|row| {
                     let mut track = row.track.clone();
-                    track.offset_ms = row
-                        .offset
-                        .read(cx)
-                        .as_str()
-                        .trim()
-                        .parse()
-                        .map_err(|_| io::Error::other(tr(OFFSET)))?;
+                    track.offset_ms = import::offset_ms(row.offset.read(cx).as_str())?;
                     let assignment = match &row.assignment {
                         Assignment::Guest(_) => {
                             Assignment::Guest(row.guest.read(cx).as_str().trim().to_owned())
@@ -261,21 +291,47 @@ impl Desktop {
         .collect()
     }
 
-    fn listen_to_import(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn listen_to_import(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let Some(Dialog::ImportRecording(draft)) = &mut self.dialog else {
             return;
         };
-        draft.player = None;
-        if draft.preview.take().is_some_and(|(_, i)| i == index) {
+        let was_playing = draft.preview.is_some_and(|(_, i)| i == index);
+        draft.stop_preview();
+        if was_playing || draft.running.is_some() {
             cx.notify();
             return;
         }
+        let alignment = if index.is_none() {
+            match draft.alignment(cx) {
+                Ok(a) => Some(a),
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        self.error = None;
         let token = (Uuid::new_v4(), index);
         draft.preview = Some(token);
-        let track = draft.rows[index].track.clone();
-        let job = self
-            .runtime
-            .spawn_blocking(move || track.preview().map_err(|e| e.to_string()));
+        draft.stop = Arc::default();
+        let stop = Arc::clone(&draft.stop);
+        let tracks = draft
+            .rows
+            .iter()
+            .map(|r| r.track.clone())
+            .collect::<Vec<_>>();
+        let selected = alignment.clone();
+        let job = self.runtime.spawn_blocking(move || {
+            match (index, selected) {
+                (Some(i), _) => tracks[i].preview(),
+                (_, Some(a)) => a.preview(&tracks, &stop),
+                _ => unreachable!(),
+            }
+            .map_err(|e| e.to_string())
+        });
         cx.notify();
         cx.spawn(async move |this, cx| {
             let preview = job.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -285,11 +341,16 @@ impl Desktop {
                 let Some(Dialog::ImportRecording(draft)) = v.import_dialog() else {
                     return;
                 };
-                if !visible && draft.preview == Some(token) {
-                    draft.preview = None;
+                if draft.preview != Some(token) {
                     return;
                 }
-                if draft.preview != Some(token) {
+                if !visible
+                    || alignment
+                        .as_ref()
+                        .is_some_and(|old| draft.alignment(cx).as_ref().ok() != Some(old))
+                {
+                    draft.stop_preview();
+                    cx.notify();
                     return;
                 }
                 match preview.and_then(|(dir, path)| {
@@ -322,6 +383,14 @@ impl Desktop {
                             return false;
                         };
                         if draft.preview != Some(token) {
+                            return false;
+                        }
+                        if alignment
+                            .as_ref()
+                            .is_some_and(|old| draft.alignment(cx).as_ref().ok() != Some(old))
+                        {
+                            draft.stop_preview();
+                            cx.notify();
                             return false;
                         }
                         let Some((player, _)) = &mut draft.player else {
@@ -375,8 +444,7 @@ impl Desktop {
         let campaign = plan.campaign.id;
         let progress = Arc::new(Progress::default());
         draft.running = Some(Arc::clone(&progress));
-        draft.preview = None;
-        draft.player = None;
+        draft.stop_preview();
         self.importing_zip = true;
         self.error = None;
         self.status = tr("Importing recording…").into();
@@ -485,6 +553,30 @@ impl Desktop {
                 ))
                 .whitespace_normal(),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(label(tr("Preview from (s)")))
+                    .child(
+                        div()
+                            .w(px(90.))
+                            .child(input("alignment-preview-time", &draft.at, "0")),
+                    )
+                    .child(
+                        button(
+                            "alignment-preview",
+                            if draft.preview.is_some_and(|(_, i)| i.is_none()) {
+                                tr("Stop")
+                            } else {
+                                tr("Preview aligned mix · 10 s")
+                            },
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.listen_to_import(None, cx))),
+                    ),
+            )
             .when(suppress_mix, |form| {
                 form.child(
                     label(tr(
@@ -495,7 +587,7 @@ impl Desktop {
                 )
             })
             .children(draft.rows.iter().enumerate().map(|(i, row)| {
-                let listening = draft.preview.is_some_and(|(_, index)| index == i);
+                let listening = draft.preview.is_some_and(|(_, index)| index == Some(i));
                 let title = if listening {
                     tr("Stop")
                 } else {
@@ -503,7 +595,7 @@ impl Desktop {
                 };
                 let control = button(("listen-track", i), title)
                     .aria_label(format!("{} · {}", title, row.track.description))
-                    .on_click(cx.listener(move |v, _, _, cx| v.listen_to_import(i, cx)));
+                    .on_click(cx.listener(move |v, _, _, cx| v.listen_to_import(Some(i), cx)));
                 let assign = self.picker(
                     Menu::ImportTrack(i),
                     picker_button(("map-track", i), row.assignment.label().to_owned())
