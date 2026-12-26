@@ -26,6 +26,12 @@ Each desktop build runs on a [GitHub-hosted runner](https://docs.github.com/en/a
 
 Each desktop runner verifies its archive and starts the unpacked app with `--version` before uploading the archive and its `.sha256` file. This checks the native loader without opening a window or requesting capture permissions. A separate Ubuntu job downloads the five desktop archives and signed Android APK and verifies all six checksums together.
 
+The desktop job summary separates estimated scheduling time, runner startup, native tests and build/packaging using [GitHub’s job timestamps](https://docs.github.com/en/rest/actions/workflow-jobs). “Ready to start” begins at the later of job creation and the last recorded prerequisite finishing. “Start to first step” captures additional delay before the first step starts. Neither identifies why a runner was unavailable. A dash means missing timing data. A job that never starts cannot report its own summary. To inspect an attempt independently with GitHub CLI, substitute its run ID and attempt number.
+
+```sh
+gh api 'repos/vechs/power-word-quill/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?per_page=100' | python3 .github/scripts/release-times.py
+```
+
 CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the workflow and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
 
 After the server images publish and all six checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with five archives, one signed APK and six SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.

@@ -180,6 +180,9 @@ jobs:
     needs: [preflight, web]
     if: needs.preflight.outputs.version != ''
     runs-on: ${{ matrix.runner }}
+    permissions:
+      actions: read
+      contents: read
     defaults:
       run:
         shell: bash
@@ -296,6 +299,17 @@ jobs:
         run: |
           bash tests/build/check.sh dist "$TARGET"
           cat dist/power-word-quill-"$TARGET".*.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - name: Separate runner wait, tests and packaging
+        if: always() && steps.plan.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            "$python" .github/scripts/release-times.py "$TARGET" >> "$GITHUB_STEP_SUMMARY"
       - name: Report cache hits
         if: always() && steps.plan.outcome == 'success' && vars.PWQ_CLEAN_BUILD != 'true'
         env:

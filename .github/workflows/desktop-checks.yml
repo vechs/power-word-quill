@@ -34,6 +34,7 @@ jobs:
           bash tests/build/hosts.sh
           bash tests/build/ci.sh
           bash tests/build/distribution.sh
+          python3 tests/build/test_release_times.py
       - name: Test browser editing, search and streaming snapshots
         run: node --test tests/web/*.test.mjs
       - name: Install the pinned Rust tools and Linux development headers
