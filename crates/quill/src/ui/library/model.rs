@@ -82,11 +82,13 @@ pub(super) enum SourceTarget {
 }
 
 // Kept only on the receiving private record. A digest, never a path or a
-// document-supplied identifier, identifies a user-selected Markdown file.
+// document-supplied identifier, identifies a user-selected file.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub(super) enum TransferOrigin {
     Local(Uuid),
     Markdown(String),
+    LegendKeeper(String),
+    WorldAnvil(String),
 }
 
 #[derive(Clone, Deserialize, Serialize)]

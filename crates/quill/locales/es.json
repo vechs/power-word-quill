@@ -1768,5 +1768,11 @@
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Busca por nombre de archivo. Elige hasta 24 notas para revisar. La carpeta queda intacta.",
   "Mapped wikilinks and embeds": "Enlaces wiki y elementos incrustados vinculados",
   "Choose one optional PNG cover. Only links to notes you save are mapped.": "Elige una portada PNG opcional. Solo se vinculan las notas que guardes.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Revisa cada nota. Las copias nuevas quedan sin verificar. Solo se vinculan las notas guardadas."
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Revisa cada nota. Las copias nuevas quedan sin verificar. Solo se vinculan las notas guardadas.",
+  "Article (.json)": "Artículo (.json)",
+  "Import article": "Importar artículo",
+  "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Elige un archivo JSON de artículo de hasta 1 MiB con ID, título y contenido.",
+  "Choose a page exported as Markdown. Only local files are used.": "Elige una página exportada como Markdown. Solo se usan archivos locales.",
+  "Import one article JSON file. Only the title and content are copied. No upload.": "Importa un archivo JSON de artículo. Solo se copian el título y el contenido. No se sube nada.",
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Guarda un archivo Markdown nuevo e impórtalo en LegendKeeper. No se sube nada."
 }

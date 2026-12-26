@@ -1,22 +1,32 @@
 //! Single transfers use the private draft editor. Folder imports stage a
 //! generation-checked batch. Files and Foundry keep their existing save and approval boundaries.
 mod plan;
+mod providers;
 mod vault;
 use super::view::{row, stack};
 use super::*;
 use plan::Plan;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Endpoint {
+pub(super) enum Endpoint {
     Journal,
     Notebook,
     Obsidian,
     Foundry,
+    LegendKeeper,
+    WorldAnvil,
 }
 use Endpoint::*;
 
 impl Endpoint {
-    const ALL: [Self; 4] = [Journal, Notebook, Obsidian, Foundry];
+    const ALL: [Self; 6] = [
+        Journal,
+        Notebook,
+        Obsidian,
+        Foundry,
+        LegendKeeper,
+        WorldAnvil,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -24,6 +34,8 @@ impl Endpoint {
             Notebook => tr("Notebook"),
             Obsidian => "Obsidian",
             Foundry => tr("Foundry VTT"),
+            LegendKeeper => "LegendKeeper",
+            WorldAnvil => "World Anvil",
         }
     }
 
@@ -31,15 +43,16 @@ impl Endpoint {
         match self {
             Journal => tr("Campaign journal"),
             Notebook => tr("Notebook"),
-            Obsidian => tr("Markdown (.md)"),
+            Obsidian | LegendKeeper => tr("Markdown (.md)"),
+            WorldAnvil => tr("Article (.json)"),
             Foundry => tr("Journals"),
         }
     }
 
     fn supports(self, to: Self) -> bool {
         match self {
-            Journal | Notebook => true,
-            Obsidian => matches!(to, Journal | Notebook),
+            Journal | Notebook => to != WorldAnvil,
+            Obsidian | LegendKeeper | WorldAnvil => matches!(to, Journal | Notebook),
             // Foundry only imports GM-reviewed pages into Notebook.
             Foundry => to == Notebook,
         }
@@ -65,7 +78,7 @@ impl Default for Route {
 pub(super) struct Transfer {
     route: Route,
     entry: Option<Key>,
-    pub(super) markdown: Option<Material>,
+    pub(super) imported: Option<Material>,
     pub(super) pending: Option<Uuid>,
     folder: Option<vault::Folder>,
     choosing: bool,
@@ -116,7 +129,7 @@ impl Materials {
                 Notebook => item.kind != Kind::Knowledge,
                 _ => false,
             }) && (item.author.is_none()
-                || (route.to != Obsidian
+                || (!route.to.is_file()
                     && self.server().is_some_and(|server| server.may_edit(item))))
                 && (item.matches(query)
                     || item
@@ -129,7 +142,7 @@ impl Materials {
     fn transfer_item(&self, query: &str) -> Option<&Material> {
         let state = &self.transfer;
         match state.route.from {
-            Obsidian => state.markdown.as_ref(),
+            Obsidian | LegendKeeper | WorldAnvil => state.imported.as_ref(),
             Foundry => None,
             _ => {
                 let mut entries = self.transferable(query);
@@ -268,6 +281,15 @@ impl Desktop {
                 ))
                 .child(self.transfer_world_button(cx));
         }
+        if from == LegendKeeper {
+            pane = pane.child(tr(
+                "Choose a page exported as Markdown. Only local files are used.",
+            ));
+        } else if from == WorldAnvil {
+            pane = pane.child(tr(
+                "Import one article JSON file. Only the title and content are copied. No upload.",
+            ));
+        }
         if state.choosing {
             let list = div()
                 .id("transfer-entries")
@@ -306,18 +328,18 @@ impl Desktop {
                     .p(px(18.))
                     .bg(color(BACKGROUND)),
             );
-        } else if from != Obsidian {
+        } else if !from.is_file() {
             pane = pane.child(label(tr("No matching materials.")));
         }
         let caption = if state.choosing {
             tr("Cancel")
-        } else if from == Obsidian && item.is_none() {
-            tr("Import Markdown")
+        } else if from.is_file() && item.is_none() {
+            from.file_prompt()
         } else {
             tr("Choose another entry")
         };
         pane.when(
-            item.is_some() || from == Obsidian || state.choosing || state.entry.is_some(),
+            item.is_some() || from.is_file() || state.choosing || state.entry.is_some(),
             |p| {
                 p.child(
                     transfer_button("choose-transfer-entry", "folder.svg", caption, false)
@@ -325,10 +347,10 @@ impl Desktop {
                         .on_click(cx.listener(move |app, _, _, cx| {
                             let state = &mut app.materials.transfer;
                             state.reviewing = None;
-                            if from == Obsidian {
+                            if from.is_file() {
                                 let token = Uuid::new_v4();
                                 state.pending = Some(token);
-                                app.pick_markdown(Kind::Knowledge, Some(token), cx);
+                                app.pick_document(Kind::Knowledge, Some((token, from)), cx);
                             } else {
                                 state.choosing = !state.choosing;
                             }
@@ -367,7 +389,7 @@ impl Desktop {
         let route = self.materials.transfer.route;
         let to = route.to;
         if let Some(item) = item
-            && to == Obsidian
+            && matches!(to, Obsidian | LegendKeeper)
             && self.materials.transfer.reviewing == Some(item.key())
         {
             let key = item.key();
@@ -406,8 +428,10 @@ impl Desktop {
                             )
                             .on_click(cx.listener(
                                 move |app, _, _, cx| {
-                                    if app.materials.transfer.reviewing == Some(key) {
-                                        app.export_markdown(key, cx);
+                                    if app.materials.transfer.reviewing == Some(key)
+                                        && app.materials.transfer.route == route
+                                    {
+                                        app.export_text_file(key, to == Obsidian, cx);
                                     }
                                 },
                             )),
@@ -437,7 +461,8 @@ impl Desktop {
             let (name, icon) = match to {
                 Journal => (category_name, category_icon),
                 Notebook => (tr("Note"), "note.svg"),
-                Obsidian => (tr("Markdown"), "book.svg"),
+                Obsidian | LegendKeeper => (tr("Markdown"), "book.svg"),
+                WorldAnvil => return pane,
                 Foundry => (tr("Foundry VTT"), "fort.svg"),
             };
             let review = if to == Foundry {
@@ -490,6 +515,9 @@ impl Desktop {
                 "Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.",
             ),
             Obsidian => tr("Choose a new .md file. Existing files are never overwritten."),
+            LegendKeeper => {
+                tr("Save a new Markdown file, then import it in LegendKeeper. No upload.")
+            }
             _ => tr("Private draft"),
         };
         pane = pane.child(
@@ -576,7 +604,8 @@ impl Desktop {
                             app.new_material(copy, cx);
                         }
                     }
-                    Obsidian => {
+                    WorldAnvil => {}
+                    Obsidian | LegendKeeper => {
                         app.materials.transfer.reviewing = Some(key);
                         cx.notify();
                     }
@@ -648,7 +677,7 @@ impl Desktop {
                             .items_stretch()
                             .gap(px(11.))
                             .child(self.transfer_source(item, &query, cx))
-                            .child(swap)
+                            .when(state.route.to.supports(state.route.from), |d| d.child(swap))
                             .child(self.transfer_destination(item, cx)),
                     ),
             )

@@ -583,10 +583,16 @@ impl Desktop {
     }
 
     pub(super) fn import_markdown(&self, kind: Kind, cx: &Context<Self>) {
-        self.pick_markdown(kind, None, cx);
+        self.pick_document(kind, None, cx);
     }
 
-    pub(super) fn pick_markdown(&self, kind: Kind, preview: Option<Uuid>, cx: &Context<Self>) {
+    pub(super) fn pick_document(
+        &self,
+        kind: Kind,
+        preview: Option<(Uuid, transfer::Endpoint)>,
+        cx: &Context<Self>,
+    ) {
+        let format = preview.map_or(transfer::Endpoint::Obsidian, |(_, from)| from);
         let campaign = self.active;
         let path = self.materials.path.clone();
         let runtime = self.runtime.clone();
@@ -594,7 +600,7 @@ impl Desktop {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(tr("Import Markdown").into()),
+            prompt: Some(format.file_prompt().into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(files))) = prompt.await else {
@@ -604,7 +610,7 @@ impl Desktop {
                 return;
             };
             let result = runtime
-                .spawn_blocking(move || read_markdown(&file, kind))
+                .spawn_blocking(move || format.read_file(&file, kind))
                 .await
                 .ok()
                 .flatten();
@@ -612,7 +618,7 @@ impl Desktop {
                 if app.active != campaign || app.materials.path != path {
                     return;
                 }
-                if let Some(token) = preview {
+                if let Some((token, _)) = preview {
                     let transfer = &mut app.materials.transfer;
                     if transfer.pending != Some(token) {
                         return;
@@ -621,14 +627,13 @@ impl Desktop {
                 }
                 if let Some(item) = result {
                     if preview.is_some() {
-                        app.materials.transfer.markdown = Some(item);
+                        app.materials.transfer.imported = Some(item);
                         cx.notify();
                     } else {
                         app.new_material(item, cx);
                     }
                 } else {
-                    app.error =
-                        Some(tr("Choose a non-empty UTF-8 Markdown file up to 1 MiB.").into());
+                    app.error = Some(format.file_error().into());
                     cx.notify();
                 }
             });
@@ -637,12 +642,17 @@ impl Desktop {
     }
 
     pub(super) fn export_markdown(&self, key: Key, cx: &Context<Self>) {
+        self.export_text_file(key, true, cx);
+    }
+
+    pub(super) fn export_text_file(&self, key: Key, suggest_vault: bool, cx: &Context<Self>) {
         let Some(item) = self.materials.find(key).filter(|m| m.author.is_none()) else {
             return;
         };
         let campaign = self.active;
         let path = self.materials.path.clone();
         let folder = campaign
+            .filter(|_| suggest_vault)
             .and_then(|id| self.settings.whisper_vaults.get(&id))
             .unwrap_or(&self.settings.root);
         let text = markdown(item);

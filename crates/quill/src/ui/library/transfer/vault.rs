@@ -137,7 +137,7 @@ impl Desktop {
                 if app.active != campaign || state.pending != Some(token) || state.route != route { return; }
                 state.pending = None;
                 if let Some(index) = result {
-                    state.markdown = None;
+                    state.imported = None;
                     state.folder = Some(Folder::new(index));
                 } else {
                     app.error = Some(tr("Choose a readable folder with Markdown files and at most 10,000 entries.").into());

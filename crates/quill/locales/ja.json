@@ -1768,5 +1768,11 @@
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "ファイル名で検索し、確認するノートを最大 24 件まで選択します。フォルダは変更されません。",
   "Mapped wikilinks and embeds": "対応付けたウィキリンクと埋め込み",
   "Choose one optional PNG cover. Only links to notes you save are mapped.": "任意で PNG の表紙を 1 枚選択します。保存するノートへのリンクのみ対応付けられます。",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "各ノートを確認してください。新しいコピーは未確認です。保存するノート間のリンクのみ対応付けられます。"
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "各ノートを確認してください。新しいコピーは未確認です。保存するノート間のリンクのみ対応付けられます。",
+  "Article (.json)": "記事 (.json)",
+  "Import article": "記事をインポート",
+  "Choose one article JSON file up to 1 MiB with an ID, title and content.": "ID、タイトル、本文を含む 1 MiB 以下の記事 JSON ファイルを 1 つ選択してください。",
+  "Choose a page exported as Markdown. Only local files are used.": "Markdown でエクスポートしたページを選択してください。ローカルファイルのみ使用します。",
+  "Import one article JSON file. Only the title and content are copied. No upload.": "記事の JSON ファイルを 1 つインポートします。タイトルと本文のみコピーし、アップロードは行いません。",
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "新しい Markdown ファイルを保存してから LegendKeeper でインポートしてください。アップロードは行いません。"
 }

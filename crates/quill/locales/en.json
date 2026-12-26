@@ -1768,5 +1768,11 @@
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "Search by filename. Choose up to 24 notes to review. The folder stays untouched.",
   "Mapped wikilinks and embeds": "Mapped wikilinks and embeds",
   "Choose one optional PNG cover. Only links to notes you save are mapped.": "Choose one optional PNG cover. Only links to notes you save are mapped.",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Review each note. New copies are unverified. Only links between saved notes are mapped."
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "Review each note. New copies are unverified. Only links between saved notes are mapped.",
+  "Article (.json)": "Article (.json)",
+  "Import article": "Import article",
+  "Choose one article JSON file up to 1 MiB with an ID, title and content.": "Choose one article JSON file up to 1 MiB with an ID, title and content.",
+  "Choose a page exported as Markdown. Only local files are used.": "Choose a page exported as Markdown. Only local files are used.",
+  "Import one article JSON file. Only the title and content are copied. No upload.": "Import one article JSON file. Only the title and content are copied. No upload.",
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "Save a new Markdown file, then import it in LegendKeeper. No upload."
 }

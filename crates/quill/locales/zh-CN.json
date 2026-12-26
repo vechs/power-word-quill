@@ -1768,5 +1768,11 @@
   "Search by filename. Choose up to 24 notes to review. The folder stays untouched.": "按文件名搜索。最多选择 24 条笔记进行审核。文件夹将保持不变。",
   "Mapped wikilinks and embeds": "已映射的维基链接和嵌入项",
   "Choose one optional PNG cover. Only links to notes you save are mapped.": "可选择一张 PNG 封面。只映射指向所保存笔记的链接。",
-  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "请逐条审核笔记。新副本标记为未验证。只映射所保存笔记之间的链接。"
+  "Review each note. New copies are unverified. Only links between saved notes are mapped.": "请逐条审核笔记。新副本标记为未验证。只映射所保存笔记之间的链接。",
+  "Article (.json)": "文章 (.json)",
+  "Import article": "导入文章",
+  "Choose one article JSON file up to 1 MiB with an ID, title and content.": "请选择一个包含 ID、标题和内容且不超过 1 MiB 的文章 JSON 文件。",
+  "Choose a page exported as Markdown. Only local files are used.": "请选择导出为 Markdown 的页面。仅使用本地文件。",
+  "Import one article JSON file. Only the title and content are copied. No upload.": "导入一篇文章的 JSON 文件。仅复制标题和内容，不会上传。",
+  "Save a new Markdown file, then import it in LegendKeeper. No upload.": "保存新的 Markdown 文件，然后在 LegendKeeper 中导入。不会上传。"
 }

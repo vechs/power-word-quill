@@ -17,11 +17,11 @@ impl<'a> Plan<'a> {
         let kind = match route.to {
             Journal => Some(Kind::Knowledge),
             Notebook => Some(Kind::Note),
-            Obsidian | Foundry => None,
+            Obsidian | Foundry | LegendKeeper | WorldAnvil => None,
         };
         let origin = if item.author.is_some() || kind.is_none() {
             None
-        } else if route.from == Obsidian {
+        } else if route.from.is_file() {
             item.transfer_origin.clone()
         } else {
             Some(TransferOrigin::Local(item.id))
