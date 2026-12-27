@@ -174,6 +174,7 @@ pub(crate) struct Api {
     token: Arc<zeroize::Zeroizing<String>>,
     rejected: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    publication_stop: Arc<AtomicBool>,
 }
 
 fn invalid() -> io::Error {
@@ -199,6 +200,7 @@ impl Api {
             token: Arc::new(token),
             rejected: Arc::default(),
             stop,
+            publication_stop: Arc::default(),
             agent: ureq::Agent::config_builder()
                 .max_redirects(0)
                 .timeout_global(Some(Duration::from_secs(45)))
@@ -234,10 +236,18 @@ impl Api {
         quill_sync::signin::logout(&self.url, &self.token)
     }
 
-    fn request(&self, path: &str) -> io::Result<String> {
-        if self.rejected() || self.stop.load(Ordering::Acquire) {
+    fn check_active(&self) -> io::Result<()> {
+        if self.rejected()
+            || self.stop.load(Ordering::Acquire)
+            || self.publication_stop.load(Ordering::Acquire)
+        {
             return Err(invalid());
         }
+        Ok(())
+    }
+
+    fn request(&self, path: &str) -> io::Result<String> {
+        self.check_active()?;
         Ok(format!("{}/api/v1/{path}", self.url))
     }
 
@@ -286,11 +296,13 @@ impl Api {
         if payload.len() > 64 * 1024 * 1024 {
             return Err(invalid().into());
         }
-        let response = self
+        let request = self
             .agent
             .put(self.request(path)?)
             .header("Authorization", self.bearer()?)
-            .header("Content-Type", "application/json")
+            .header("Content-Type", "application/json");
+        self.check_active()?;
+        let response = request
             .send(&payload)
             .inspect_err(|e| self.observe_error(e))?;
         Self::decode(response)
@@ -310,12 +322,12 @@ impl Api {
     }
 
     fn delete(&self, path: &str) -> StorageResult<u64> {
-        let response = self
+        let request = self
             .agent
             .delete(self.request(path)?)
-            .header("Authorization", self.bearer()?)
-            .call()
-            .inspect_err(|e| self.observe_error(e))?;
+            .header("Authorization", self.bearer()?);
+        self.check_active()?;
+        let response = request.call().inspect_err(|e| self.observe_error(e))?;
         Ok(Self::decode::<Committed>(response)?.version)
     }
 }
@@ -447,9 +459,14 @@ impl Engine {
         })
     }
 
-    pub fn apply_scope(&mut self, profile: &Profile) {
+    pub fn apply_scope(&mut self, profile: &Profile, publication_stop: Arc<AtomicBool>) {
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
+        self.api.publication_stop = publication_stop;
+    }
+
+    pub fn scope_changed(&self) -> bool {
+        self.api.publication_stop.load(Ordering::Acquire)
     }
 
     pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>) -> StorageResult<Update> {

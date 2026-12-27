@@ -74,6 +74,7 @@ struct Publication {
     progress: Option<String>,
     next: Instant,
     engine: Option<Engine>,
+    publication_stop: Arc<AtomicBool>,
     review: Option<Box<Review>>,
     status: &'static str,
 }
@@ -86,6 +87,7 @@ impl Default for Publication {
             progress: None,
             next: Instant::now(),
             engine: None,
+            publication_stop: Arc::default(),
             review: None,
             status: "",
         }
@@ -814,7 +816,13 @@ impl Desktop {
                 };
                 let old = link.status;
                 if let Some((engine, update)) = response {
+                    let scope_changed = engine.scope_changed();
                     link.engine = Some(engine);
+                    // Keep checkpoints for requests already sent, but do not
+                    // install progress, reviews or delays from the old scope.
+                    if scope_changed {
+                        return;
+                    }
                     let prior_progress = link.progress.take();
                     let (message, delay) = match update {
                         Some(Update::Audio(track, sent, size)) => {

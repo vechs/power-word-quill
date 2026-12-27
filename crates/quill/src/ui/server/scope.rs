@@ -110,6 +110,10 @@ impl Desktop {
         {
             return;
         }
+        // Invalidate the worker's snapshot before exposing the saved choices.
+        // A fresh token distinguishes this scope even after a pause and resume.
+        let stop = std::mem::take(&mut self.server.current.publication_stop);
+        stop.store(true, Ordering::Release);
         self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
         self.server.current.progress = None;

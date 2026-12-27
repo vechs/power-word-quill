@@ -918,6 +918,26 @@ fn live_server_credentials_are_scoped_to_origin_and_login_generation() {
 }
 
 #[test]
+fn superseded_publication_cannot_admit_requests_on_an_active_login() {
+    let url = "https://example.org";
+    let login_stop = Arc::default();
+    let api = Api::new(url, "ab".repeat(32), Arc::clone(&login_stop)).expect("synthetic token");
+    let mut publication = api.clone();
+    let mut scope = Arc::<AtomicBool>::default();
+    publication.publication_stop = Arc::clone(&scope);
+    let old = publication.clone();
+    assert!(old.check_active().is_ok());
+
+    std::mem::take(&mut scope).store(true, Ordering::Release);
+    publication.publication_stop = scope;
+
+    assert!(old.check_active().is_err());
+    assert!(publication.check_active().is_ok());
+    assert!(api.check_active().is_ok());
+    assert!(api.active_for(url, &login_stop));
+}
+
+#[test]
 fn only_a_rejected_login_stops_all_cached_clients() {
     let url = "https://quill.example.org";
     let stop = Arc::default();
