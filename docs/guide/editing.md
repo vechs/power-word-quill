@@ -75,6 +75,14 @@ A speaker, actor or classification cascade counts as **one undo step**, whether 
 
 Power Word Quill remembers the shortcut history in memory while you work in a campaign. Switching campaigns or quitting clears that history. The session journal preserves earlier revisions, including undo and redo corrections.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:726bcd1ffaf40f6076cfa31475dc9036059508b0b81e378103fd5234c60612b1 -->
+
 Open **Revision History** on the resulting entry and choose **Undo** to bring the fragments back. You can also redo the change or restore a specific saved version. For grouped speaker, actor and classification changes, **Undo group in session** applies within the session and checks for later edits first. History reflects the versions saved in the session journal.
+
+If an entry's revision history is too large to load, actions that need to replay it, such as restoring a version or merging lines, show an error. The saved journal stays intact.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 See [Find and Replace](shortcuts.md) for recurring spelling mistakes. To combine entire recordings, use [Merge sessions](library.md).
