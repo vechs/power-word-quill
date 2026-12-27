@@ -655,7 +655,7 @@ mod tests {
             assert_eq!(copy["originLineID"], json!(expected.map(Uuid::from_u128)));
         }
         assert_eq!(
-            rows.last().unwrap()["originLineID"],
+            rows.last().expect("the pre-linked row was appended")["originLineID"],
             json!(Uuid::from_u128(77))
         );
     }
