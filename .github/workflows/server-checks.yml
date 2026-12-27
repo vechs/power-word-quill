@@ -88,27 +88,8 @@ jobs:
           python3 scripts/server-locales.py --check
       - name: Test disposable workspaces, publication, recordings and workers
         run: |
-          export PATH="$CARGO_TARGET_DIR/debug:$PATH"
-          /usr/bin/python3 tests/server/signin.py
-          /usr/bin/python3 tests/server/lifecycle.py
-          /usr/bin/python3 tests/server/smoke.py
-          python3 tests/server/library.py
-          python3 tests/server/accounts.py
-          python3 tests/server/invitations.py
-          python3 tests/server/operations.py
-          python3 tests/server/access.py
-          python3 tests/server/replicas.py
-          PATH="$RUNNER_TEMP/monitor/usr/bin:$PATH" python3 tests/server/cluster_metrics.py --lint
-          python3 tests/server/failover.py
-          /usr/bin/python3 tests/server/deployment.py
-          python3 tests/server/media.py
-          python3 tests/server/worker.py
-          python3 tests/server/microphone.py
-          python3 tests/server/consistency.py
-          python3 tests/server/shared_media.py
-          python3 tests/server/recovery.py
-          python3 tests/server/opaque_backup.py
-          python3 tests/server/upgrade.py
+          export PATH="$CARGO_TARGET_DIR/debug:$RUNNER_TEMP/monitor/usr/bin:$PATH"
+          /usr/bin/python3 tests/server/integration.py
           node --test tests/server/*.test.mjs
       - name: Test the server UI with synthetic accounts, notes and microphone input
         timeout-minutes: 2
