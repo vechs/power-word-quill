@@ -98,7 +98,7 @@ pub(super) struct Panel {
     address: Field,
     username: Field,
     password: Field,
-    pub(super) custom: bool,
+    pub(super) location: Option<&'static signin::Location>,
     qr: Option<(Rc<qrcode::QrCode>, String)>,
     account: Option<String>,
     login_changed: bool,
@@ -147,7 +147,7 @@ impl Panel {
             address: field("", cx),
             username: field("", cx),
             password: fields::password_field(cx),
-            custom: false,
+            location: signin::locations().first(),
             qr: None,
             account: None,
             login_changed: false,
@@ -164,15 +164,20 @@ impl Panel {
     }
 
     fn origin(&self, cx: &Context<Desktop>) -> Option<String> {
-        if self.custom {
-            origin(self.address.read(cx).as_str())
-        } else {
-            Some(signin::CLOUD.to_owned())
+        match self.location {
+            Some(entry) if entry.kind == signin::Kind::Server => origin(&entry.url),
+            Some(_) => None,
+            None => origin(self.address.read(cx).as_str()),
         }
     }
-    pub(super) fn destination(&mut self, custom: bool, cx: &mut Context<Desktop>) {
-        if !self.busy && self.account.is_none() && self.custom != custom {
-            self.custom = custom;
+
+    pub(super) fn destination(
+        &mut self,
+        location: Option<&'static signin::Location>,
+        cx: &mut Context<Desktop>,
+    ) {
+        if !self.busy && self.account.is_none() && self.location != location {
+            self.location = location;
             self.username = field("", cx);
             self.password = fields::password_field(cx);
             self.current.status = "";
@@ -426,7 +431,7 @@ impl Desktop {
             return;
         }
         let Some(url) = self.server.origin(cx) else {
-            self.error = Some(tr("Enter an HTTPS server URL without a path.").into());
+            self.error = Some(tr("Enter a valid HTTPS server URL.").into());
             cx.notify();
             return;
         };
@@ -1327,11 +1332,10 @@ impl Desktop {
                 )
                 .children(targets);
         }
-        let destination = if panel.custom {
-            tr("Self-hosted").to_string()
-        } else {
-            format!("PWQ Cloud · {}", signin::CLOUD)
-        };
+        let destination = panel.location.map_or_else(
+            || tr("Self-hosted").to_owned(),
+            |entry| format!("{} · {}", entry.name, entry.url),
+        );
         let server = self.picker(
             Menu::ServerDestination,
             picker_button("server-type", destination)
@@ -1339,6 +1343,18 @@ impl Desktop {
                 .justify_between(),
             cx,
         );
+        let group = group.child(setting_row(tr("Server"), server));
+        if let Some(entry) = panel
+            .location
+            .filter(|entry| entry.kind == signin::Kind::Browser)
+        {
+            return group.child(
+                button("open-login-page", tr("Open in Browser"))
+                    .bg(color(ACCENT))
+                    .text_color(color(BACKGROUND))
+                    .on_click(move |_, _, cx| cx.open_url(&entry.url)),
+            );
+        }
         let actions = div().flex().gap_2().flex_wrap().children(
             [
                 ("password-login", "Sign in", Method::Password),
@@ -1354,8 +1370,7 @@ impl Desktop {
             }),
         );
         group
-            .child(setting_row(tr("Server"), server))
-            .when(panel.custom, |g| {
+            .when(panel.location.is_none(), |g| {
                 g.child(setting_row(
                     tr("Server URL"),
                     input("hosted-url", &panel.address, "https://quill.example.org"),

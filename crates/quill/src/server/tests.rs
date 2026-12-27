@@ -11,7 +11,26 @@ fn reordered_jsonb_keys_are_not_user_edits() -> StorageResult<()> {
 }
 
 #[test]
-fn only_a_clean_server_origin_can_receive_the_token() {
+fn native_requests_and_credentials_stay_under_the_selected_prefix() {
+    let api = Api::new(
+        "https://example.org/games/pwq/",
+        "1".repeat(64),
+        Arc::default(),
+    )
+    .expect("valid server");
+    assert_eq!(
+        api.request("workspaces").expect("request"),
+        "https://example.org/games/pwq/api/v1/workspaces"
+    );
+    assert_ne!(credential(&api.url), credential("https://example.org"));
+    assert_ne!(
+        credential(&api.url),
+        credential("https://example.org/games/other")
+    );
+}
+
+#[test]
+fn only_a_clean_server_base_can_receive_the_token() {
     assert!(
         Api::new(
             "https://quill.example.org",
@@ -32,7 +51,7 @@ fn only_a_clean_server_origin_can_receive_the_token() {
         "http://192.168.0.20",
         "http://public.example.org",
         "https://user@pwq.invalid",
-        "https://example.org/api",
+        "https://example.org/api/..",
         "https://example.org/?token=1",
         "https://example.org/#x",
         "file:///tmp",

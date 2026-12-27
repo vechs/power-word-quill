@@ -225,14 +225,33 @@ public final class QuillActivity extends GpuiInputActivity {
         });
     }
 
-    public void enterServer(String cloud) {
+    public void enterServer(String locations) {
         runOnUiThread(() -> {
             if (!active || isFinishing()) return;
             LinearLayout form = new LinearLayout(this);
             form.setOrientation(LinearLayout.VERTICAL);
             int inset = (int) (20 * getResources().getDisplayMetrics().density);
             form.setPadding(inset, inset/2, inset, 0);
-            android.widget.Spinner server = choices("PWQ Cloud · " + cloud, "Self-hosted");
+            // Rust has validated the bundled presets. Self-hosted is always last.
+            final String[] labels, urls;
+            final boolean[] browserOnly;
+            try {
+                org.json.JSONArray entries = new org.json.JSONArray(locations);
+                labels = new String[entries.length() + 1];
+                urls = new String[labels.length];
+                browserOnly = new boolean[labels.length];
+                for (int i = 0; i < entries.length(); i++) {
+                    org.json.JSONObject entry = entries.getJSONObject(i);
+                    urls[i] = entry.getString("url");
+                    labels[i] = entry.getString("name") + " · " + urls[i];
+                    browserOnly[i] = entry.getString("kind").equals("browser");
+                }
+                labels[entries.length()] = "Self-hosted";
+            } catch (org.json.JSONException invalid) {
+                Toast.makeText(this, "Could not load sign-in locations.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            android.widget.Spinner server = choices(labels);
             android.widget.Spinner method = choices("Username and password", "Sign in with browser", "Device token");
             EditText url = serverInput("https://quill.example.org", InputType.TYPE_TEXT_VARIATION_URI);
             EditText user = serverInput("Username", InputType.TYPE_TEXT_VARIATION_NORMAL);
@@ -242,17 +261,6 @@ public final class QuillActivity extends GpuiInputActivity {
             form.addView(method);
             form.addView(user);
             form.addView(password);
-            Runnable update = () -> {
-                int index = method.getSelectedItemPosition();
-                url.setVisibility(server.getSelectedItemPosition()==1 ? View.VISIBLE : View.GONE);
-                user.setVisibility(index==0 ? View.VISIBLE : View.GONE);
-                password.setVisibility(index==1 ? View.GONE : View.VISIBLE);
-                password.setHint(index==2 ? "Device token" : "Password");
-                password.getText().clear();
-            };
-            changed(server, () -> { user.getText().clear(); update.run(); });
-            changed(method, update);
-            update.run();
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle("Sign in to PWQ Server")
                     .setView(form)
@@ -260,13 +268,33 @@ public final class QuillActivity extends GpuiInputActivity {
                     .setPositiveButton("Sign in", (d, button) -> {
                         if (!active || isFinishing()) return;
                         int index = method.getSelectedItemPosition();
-                        String base = server.getSelectedItemPosition()==1 ? url.getText().toString().trim() : cloud;
+                        int selected = server.getSelectedItemPosition();
+                        if (browserOnly[selected]) {
+                            openSignIn(urls[selected]);
+                            return;
+                        }
+                        String base = urls[selected] == null ? url.getText().toString().trim() : urls[selected];
                         nativeSignIn(base, user.getText().toString().trim(), password.getText().toString(),
                             index==0 ? "password" : index==1 ? "browser" : "token");
                     }).create();
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             dialog.setOnDismissListener(d -> password.getText().clear());
             dialog.show();
+            Runnable update = () -> {
+                int selected = server.getSelectedItemPosition();
+                int index = method.getSelectedItemPosition();
+                boolean web = browserOnly[selected];
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(web ? "Open in Browser" : "Sign in");
+                url.setVisibility(urls[selected] == null ? View.VISIBLE : View.GONE);
+                method.setVisibility(web ? View.GONE : View.VISIBLE);
+                user.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);
+                password.setVisibility(web || index == 1 ? View.GONE : View.VISIBLE);
+                password.setHint(index == 2 ? "Device token" : "Password");
+                password.getText().clear();
+            };
+            changed(server, () -> { user.getText().clear(); update.run(); });
+            changed(method, update);
+            update.run();
         });
     }
 
@@ -311,7 +339,7 @@ public final class QuillActivity extends GpuiInputActivity {
         desktopScan = false;
         String[] fields = code.split("[|]", -1);
         if (fields.length != 3 || !fields[0].equals("pwq-desktop-v1")
-                || !fields[1].matches("https://[a-zA-Z0-9.:\\[\\]-]+")
+                || !fields[1].matches("https://[a-zA-Z0-9.:\\[\\]-]+(?:/[a-zA-Z0-9._~-]+)*")
                 || !fields[2].matches("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
             Toast.makeText(this, "Scan a desktop sign-in QR from PWQ Server.", Toast.LENGTH_LONG).show();
             return;

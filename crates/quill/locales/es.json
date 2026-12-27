@@ -1427,7 +1427,7 @@
   "Discard": "Descartar",
   "PWQ Server": "PWQ Server",
   "Campaign unavailable": "Campaña no disponible",
-  "Enter an HTTPS server URL without a path.": "Introduce una URL HTTPS sin ruta.",
+  "Enter a valid HTTPS server URL.": "Introduce una URL HTTPS válida del servidor.",
   "Connecting…": "Conectando…",
   "Check the URL, token and workspace access.": "Comprueba la URL, el token y el acceso al espacio de trabajo.",
   "Recording changed on server": "Grabación modificada en el servidor",

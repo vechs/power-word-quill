@@ -1427,7 +1427,7 @@
   "Discard": "破棄",
   "PWQ Server": "PWQ サーバー",
   "Campaign unavailable": "キャンペーンが利用できません",
-  "Enter an HTTPS server URL without a path.": "パスを含めず HTTPS サーバー URL を入力してください。",
+  "Enter a valid HTTPS server URL.": "有効な HTTPS サーバー URL を入力してください。",
   "Connecting…": "接続中…",
   "Check the URL, token and workspace access.": "URL、トークン、ワークスペースの権限を確認してください。",
   "Recording changed on server": "サーバー上で録音が変更されました",

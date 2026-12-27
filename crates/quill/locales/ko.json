@@ -1427,7 +1427,7 @@
   "Discard": "버리기",
   "PWQ Server": "PWQ 서버",
   "Campaign unavailable": "캠페인을 사용할 수 없음",
-  "Enter an HTTPS server URL without a path.": "경로 없이 HTTPS 서버 URL을 입력하세요.",
+  "Enter a valid HTTPS server URL.": "유효한 HTTPS 서버 URL을 입력하세요.",
   "Connecting…": "연결 중…",
   "Check the URL, token and workspace access.": "URL, 토큰 및 작업 공간 접근 권한을 확인하세요.",
   "Recording changed on server": "서버에서 녹음이 변경되었습니다",

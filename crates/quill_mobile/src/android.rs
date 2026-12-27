@@ -192,14 +192,14 @@ pub(super) fn scan_desktop() -> bool {
 pub(super) fn server_login() -> bool {
     bridge::with_env(|env| {
         let activity = bridge::activity(env)?;
-        let cloud = env
-            .new_string(quill_sync::signin::CLOUD)
-            .map_err(|e| e.to_string())?;
+        let config =
+            serde_json::to_string(quill_sync::signin::locations()).map_err(|e| e.to_string())?;
+        let locations = env.new_string(config).map_err(|e| e.to_string())?;
         let result = env.call_method(
             &activity,
             jni_str!("enterServer"),
             jni_sig!("(Ljava/lang/String;)V"),
-            &[JValue::Object(&cloud)],
+            &[JValue::Object(&locations)],
         );
         env.exception_clear();
         result.map(|_| ()).map_err(|e| e.to_string())

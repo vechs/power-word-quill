@@ -1,0 +1,4 @@
+[
+  { "name": "PWQ Cloud", "kind": "server", "url": "https://cloud.pwq.app" },
+  { "name": "PWQ Demo", "kind": "browser", "url": "https://pwq.app/demo" }
+]

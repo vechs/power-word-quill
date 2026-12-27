@@ -13,29 +13,106 @@ use std::{
 use url::Url;
 use uuid::Uuid;
 
-/// Default destination. No requests are made until the user signs in.
-pub const CLOUD: &str = "https://cloud.pwq.app";
+/// How a configured login location is opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// A PWQ API base that supports native authentication.
+    Server,
+    /// Open the exact page in the system browser, without app credentials.
+    Browser,
+}
+
+/// One build-time choice shared by the desktop and Android pickers.
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    /// Display name from the distribution's configuration.
+    pub name: String,
+    /// Absolute HTTPS destination.
+    pub url: String,
+    /// This controls whether the native login form is available.
+    pub kind: Kind,
+}
+
+const CONFIG: &str = include_str!("../login-locations.json");
+
+fn parse_locations(input: &str) -> Option<Vec<Location>> {
+    let entries: Vec<Location> = serde_json::from_str(input).ok()?;
+    let mut names = std::collections::HashSet::new();
+    for entry in &entries {
+        if entry.name.trim().is_empty()
+            || entry.name.chars().any(char::is_control)
+            || !names.insert(entry.name.to_lowercase())
+            || !clean_base(&entry.url)?.starts_with("https://")
+        {
+            return None;
+        }
+    }
+    Some(entries)
+}
+
+/// Ordered build-time presets. A broken configuration leaves only Self-hosted.
+pub fn locations() -> &'static [Location] {
+    static ENTRIES: std::sync::LazyLock<Vec<Location>> =
+        std::sync::LazyLock::new(|| parse_locations(CONFIG).unwrap_or_default());
+    &ENTRIES
+}
 
 fn failure() -> io::Error {
     io::Error::other("Sign-in unsuccessful")
 }
 
-/// Accept HTTPS origins. Cleartext is restricted to local desktop testing.
+/// Canonical base for native API calls and credential storage. Retain a reverse
+/// proxy prefix in the credential scope, including during QR approval.
 pub fn origin(input: &str) -> Option<String> {
-    let url = Url::parse(input.trim()).ok()?;
+    let base = clean_base(input)?;
+    if locations()
+        .iter()
+        .any(|entry| entry.kind == Kind::Browser && clean_base(&entry.url).as_ref() == Some(&base))
+    {
+        return None;
+    }
+    Some(base)
+}
+
+fn clean_base(input: &str) -> Option<String> {
+    let raw = input.trim();
+    // Inspect the original path before the URL parser resolves dot segments.
+    let (_, rest) = raw.split_once("://")?;
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if authority.is_empty()
+        || authority.contains('@')
+        || raw.contains('\\')
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+        || path.starts_with('/')
+    {
+        return None;
+    }
+    let prefix = path.strip_suffix('/').unwrap_or(path);
+    if !prefix.is_empty()
+        && prefix.split('/').any(|segment| {
+            matches!(segment, "" | "." | "..")
+                || !segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+        })
+    {
+        return None;
+    }
+    let url = Url::parse(raw).ok()?;
     let local = !cfg!(target_os = "android")
         && matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
     if !(url.scheme() == "https" || (local && url.scheme() == "http"))
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.path() != "/"
         || url.query().is_some()
         || url.fragment().is_some()
         || url.host().is_none()
     {
         return None;
     }
-    Some(url.origin().ascii_serialization())
+    Some(url.as_str().trim_end_matches('/').to_owned())
 }
 
 /// Mark native device authentication as sensitive before passing it to HTTP.
@@ -342,19 +419,62 @@ mod tests {
 
     use super::*;
     #[test]
+    fn configured_locations_distinguish_web_pages_and_native_servers() {
+        let entries = parse_locations(CONFIG).expect("valid login-locations.json");
+        assert_eq!(locations(), entries);
+        for entry in &entries {
+            assert_eq!(origin(&entry.url).is_some(), entry.kind == Kind::Server);
+        }
+        assert_eq!(parse_locations("[]"), Some(vec![]));
+        for invalid in [
+            "http://localhost",
+            "file:///private",
+            "https://user@host",
+            "https://example.org/../other",
+            "https://example.org/?token=private",
+            "https://example.org/#x",
+        ] {
+            let config = json!([{"name":"Test","kind":"browser","url":invalid}]);
+            assert!(parse_locations(&config.to_string()).is_none());
+        }
+    }
+
+    #[test]
+    fn prefixes_are_canonical_and_never_resolved_as_relative_paths() {
+        assert_eq!(
+            origin("https://EXAMPLE.org:443/tools/pwq-1/").as_deref(),
+            Some("https://example.org/tools/pwq-1")
+        );
+        for suffix in [
+            "/../x",
+            "/a/./b",
+            "/%2e%2e/x",
+            "/a%2fb",
+            "//other",
+            "/a//b",
+            "/a?b",
+            "/x#y",
+            "/a|b",
+            r"/a\b",
+        ] {
+            assert!(origin(&format!("https://example.org{suffix}")).is_none());
+        }
+    }
+
+    #[test]
     fn rejects_another_servers_qr_before_connecting() {
         let code = format!(
-            "pwq-desktop-v1|https://cloud.pwq.app.example.org|{}",
+            "pwq-desktop-v1|https://example.org/other|{}",
             Uuid::new_v4()
         );
-        assert!(approve(CLOUD, "synthetic", &code).is_err());
-        assert!(approve(CLOUD, "synthetic", "pwq-lan-v1").is_err());
+        assert!(approve("https://example.org/pwq", "synthetic", &code).is_err());
+        assert!(approve("https://example.org/pwq", "synthetic", "pwq-lan-v1").is_err());
     }
 
     #[test]
     fn callback_is_loopback_only_and_scoped_to_the_attempt() -> io::Result<()> {
-        let (browser, link) = Browser::new(CLOUD)?;
-        assert!(link.starts_with("https://cloud.pwq.app/api/v1/oauth/choose?"));
+        let (browser, link) = Browser::new("https://example.org/pwq/")?;
+        assert!(link.starts_with("https://example.org/pwq/api/v1/oauth/choose?"));
         assert!(!link.contains(&browser.verifier));
         let addr = browser.listener.local_addr()?;
         assert!(addr.ip().is_loopback());

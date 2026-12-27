@@ -30,18 +30,9 @@ fn uuid(id: &str) -> bool {
 }
 
 fn origin(input: &str) -> io::Result<String> {
-    let url = Url::parse(input.trim()).map_err(|_| invalid())?;
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.host().is_none()
-    {
-        return Err(invalid());
-    }
-    Ok(url.origin().ascii_serialization())
+    crate::signin::origin(input)
+        .filter(|base| base.starts_with("https://"))
+        .ok_or_else(invalid)
 }
 
 fn agent() -> ureq::Agent {
@@ -544,15 +535,15 @@ mod tests {
     mod shared;
 
     #[test]
-    fn requires_a_bare_https_origin() {
+    fn requires_an_https_base() {
         assert_eq!(
-            origin("https://EXAMPLE.org:8443/").expect("origin"),
-            "https://example.org:8443"
+            origin("https://EXAMPLE.org:8443/library/").expect("origin"),
+            "https://example.org:8443/library"
         );
         for url in [
             "http://example.org",
             "https://token@example.org",
-            "https://example.org/private",
+            "https://example.org/private/..",
             "https://example.org?x",
             "https://example.org#x",
         ] {

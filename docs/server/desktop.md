@@ -5,7 +5,7 @@ Use the desktop as the source for one or more campaigns in a single PWQ Server w
 ## Link a campaign
 
 1. Select the campaign on the desktop. Check the workspace membership on the server and agree with participants about what to share.
-2. Open **Settings → Connected Devices → PWQ Server**. Choose **Self-hosted** and enter your server's HTTPS origin, or use **PWQ Cloud**. HTTP is accepted only on loopback for desktop development.
+2. Open **Settings → Connected Devices → PWQ Server**. Choose **Self-hosted** and enter your server's HTTPS base URL, or use **PWQ Cloud**. HTTP is accepted only on loopback for desktop development.
 3. [Sign in](signin.md) using your password, browser or phone. Existing device tokens still work via **Load workspaces with clipboard token**. Check the server first and clear the clipboard afterwards. Authorise keyring access when prompted.
 4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Leave **Upload completed recordings** off for transcript-only sharing. To share [selected recordings](#choose-recordings), enable it and choose the sessions and tracks.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.

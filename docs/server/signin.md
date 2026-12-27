@@ -1,6 +1,12 @@
 # Sign in to PWQ Server
 
-Choose **PWQ Cloud** or **Self-hosted** in the app. Cloud defaults to `https://cloud.pwq.app`. This is a planned service address. Use **Self-hosted** for a running preview. Enter the server's HTTPS origin, including a nonstandard port if necessary. Leave out paths and trailing query parameters. Verify the destination before entering credentials.
+Choose a location before entering credentials. The desktop and Android apps offer the same choices.
+
+- **PWQ Cloud** connects to `https://cloud.pwq.app`.
+- **PWQ Demo** offers **Open in Browser** for [the interactive demo](https://pwq.app/demo). Use `demo` for both fields. The demo uses synthetic data and resets every 30 minutes. It stays separate from your connected account and campaigns.
+- **Self-hosted** accepts your own HTTPS server URL at any time. You can include a port and a path such as `https://games.example.org:8443/tools/pwq`. Leave out `/api/v1`, credentials, query parameters and fragments.
+
+## Where to sign in
 
 - **Desktop** — Open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
 - **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
@@ -113,3 +119,19 @@ Replace the example UUID and group names. Use identical settings on each replica
 3. Check the proposed role and member scope. **Save role** applies the change and records it in workspace activity. Dismissing the dialog leaves access unchanged.
 
 This workflow never creates an account, accepts an invitation or grants access automatically. Approved roles persist until changed manually. Leaving an external group does not end password sessions, revoke device tokens or remove membership. Revoke workspace access directly when offboarding a member. Continuous group enforcement would require a separate process for deprovisioning and refreshing permissions across all sign-in methods.
+
+
+## Configuring a distribution
+
+Desktop and Android embed `crates/quill_sync/login-locations.json` when built. Edit this file before compiling to change the presets. Each entry needs a unique display name, an HTTPS URL and a kind. The first entry is selected by default. The apps append **Self-hosted** automatically. Use an empty array for a self-hosted-only build.
+
+```json
+[
+  { "name": "Campaign server", "kind": "server", "url": "https://games.example.org/pwq" },
+  { "name": "Public tour", "kind": "browser", "url": "https://example.org/demo" }
+]
+```
+
+A `browser` entry opens its page in the system browser without passing app credentials. A `server` entry uses the native sign-in form. Test changes with `cargo test -p quill_sync --features server-client signin::`. Invalid configuration leaves only **Self-hosted**.
+
+The native apps preserve a server path when appending `/api/v1` and keep saved logins separate for each base URL. Path segments may contain ASCII letters, digits, dots, underscores, hyphens and tildes. For a prefixed API, configure the reverse proxy to strip the prefix before forwarding requests, including WebSocket upgrades. The server's own browser interface and identity provider callbacks still use root-relative routes. Use a dedicated hostname for those routes unless the proxy handles them separately.

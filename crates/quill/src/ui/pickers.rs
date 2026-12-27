@@ -1632,12 +1632,18 @@ impl Desktop {
             Menu::KnowledgeOrder => return self.order_choices(),
             Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
             Menu::ServerDestination => {
-                for (custom, name) in [(false, "PWQ Cloud"), (true, tr("Self-hosted"))] {
+                for entry in quill_sync::signin::locations() {
                     choices.push(
-                        Choice::new(name, move |v, _, cx| v.server.destination(custom, cx))
-                            .current(self.server.custom == custom),
+                        Choice::new(&entry.name, move |v, _, cx| {
+                            v.server.destination(Some(entry), cx)
+                        })
+                        .current(self.server.location == Some(entry)),
                     );
                 }
+                choices.push(
+                    Choice::new(tr("Self-hosted"), |v, _, cx| v.server.destination(None, cx))
+                        .current(self.server.location.is_none()),
+                );
             }
             Menu::Language => {
                 let Some(Dialog::Settings { draft, .. }) = &self.dialog else {

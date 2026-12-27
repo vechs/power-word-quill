@@ -397,14 +397,38 @@ impl Reader {
                     },
                 ));
         }
-        body.child(card().child("Read your campaigns from anywhere")
-            .child(label("Sign in to PWQ Cloud or your own server. Your Local Sync pairing stays separate.")))
-            .when(self.invitation_error || state.status==Status::PairingFailed, |s|s.child(label("Could not sign in. Check your server, credentials and workspace membership.")))
-            .when(state.status==Status::StorageError, |s|s.child(label("Could not save securely. Check available space and restart.")))
-            .child(Self::button("server-login","Connect to server",true,cx,|_s|{
-                #[cfg(target_os="android")]
-                { _s.invitation_error = !android::server_login(); }
-            }))
+        body.child(
+            card()
+                .child("Read your campaigns from anywhere")
+                .child(label(
+                    "Choose a sign-in location. Your Local Sync pairing stays separate.",
+                )),
+        )
+        .when(
+            self.invitation_error || state.status == Status::PairingFailed,
+            |s| {
+                s.child(label(
+                    "Could not sign in. Check your server, credentials and workspace membership.",
+                ))
+            },
+        )
+        .when(state.status == Status::StorageError, |s| {
+            s.child(label(
+                "Could not save securely. Check available space and restart.",
+            ))
+        })
+        .child(Self::button(
+            "server-login",
+            "Connect to server",
+            true,
+            cx,
+            |_s| {
+                #[cfg(target_os = "android")]
+                {
+                    _s.invitation_error = !android::server_login();
+                }
+            },
+        ))
     }
 
     pub(super) fn sync_page(&self, cx: &Context<Self>) -> Div {
