@@ -293,6 +293,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         include_str!("../web/account.js"),
                         include_str!("../web/players.js"),
                         include_str!("../web/collections.js"),
+                        include_str!("../web/turns.js"),
                         include_str!("../web/knowledge.js"),
                         include_str!("../web/emoji.js"),
                         include_str!("../web/app.js"),

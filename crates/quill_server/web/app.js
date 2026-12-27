@@ -84,6 +84,7 @@ function block(parent, cls = 'row') {
     return div
 }
 function reset() {
+    if(!demo && typeof turnControls==='function')lastTurn=null
     stopJobCheck()
     microphoneModule?.leave()
     refreshNumber++
@@ -245,6 +246,7 @@ async function start(preferred) {
     }
 }
 async function switchTo(space,openAccount=false) {
+    if(!demo && typeof turnControls==='function')lastTurn=null
     stopJobCheck()
     microphoneModule?.leave()
     refreshNumber++
@@ -326,6 +328,7 @@ async function refresh(){
         catalog.sessions.find(s=>s.campaign_id===old?.campaign_id)||catalog.sessions[0]
     const changedAccess=!!old && (old.id!==selected?.id ||
         ['revision','audio','transcript','copy','edit'].some(key=>old.access?.[key]!==selected?.access?.[key]))
+    if((changedAccess||changedRole) && typeof turnControls==='function')lastTurn=null
     if((changedAccess || (tab==='Jobs' && oldRole!==effectiveRole())) && tab!=='Settings'){
         generation++
         $('popup').close()
@@ -498,6 +501,7 @@ function transcript(page,data,path,focusLine){
     search.setAttribute('aria-label',search.placeholder)
     const list=el('div')
     page.append(search)
+    const cascade=!demo&&typeof turnControls==='function'&&Number.isInteger(data.version)&&turnControls(page,data,path)
     const timed=line=>Number.isSafeInteger(line.recording_offset_ms)&&line.recording_offset_ms>=0
     const available=!demo && selected?.access?.audio!==false && data.lines.some(timed)
     const audio=el('audio')
@@ -559,6 +563,7 @@ function transcript(page,data,path,focusLine){
             const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
                 head.append(button(tr('Edit'),()=>editLine(l,path,data.version)))
+                if(cascade)head.append(cascade(l))
                 if(l.text.trim())head.append(button(tr('Highlight'),()=>highlight(l,path,data.version)))
             }
             if(effectiveRole()!=='viewer' && selected.access?.copy!==false)head.append(button(tr('Add note'),()=>materialForm(data,undefined,l)))

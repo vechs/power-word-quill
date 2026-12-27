@@ -39,6 +39,42 @@ async function probe(){
     await cue.onclick()
     check(plays===1 && audio.src.endsWith('speaker?upload_id=clip') && audio.currentTime===1.25,'Recording offset')
     stopAudio()
+    const turn=[line,{...line,id:uid(),text:'second',tag:'table'},{...line,id:uid(),source:'Foundry'},
+        {...line,id:uid(),actor:'Captain'},{...line,id:uid(),speaker:'Bob'}]
+    check(turnRows(turn,turn[1],false).length===1 && turnRows(turn,turn[1],true).length===2,'turn boundaries')
+    check(!turnRows(turn,turn[2],true).length&&turnRows(turn,turn[3],true).length===1,'event or changed actor')
+    check(sessionFile(turn,'srt')[0].includes('00:00:01,250 --> 00:00:03,250'),'subtitle uses recording time')
+    check(sessionFile([{...line,text:'=1+1'}],'csv')[0].includes("'=1+1"),'formula cell')
+    check(sessionFile(turn,'txt')[0].includes('Robin: second'),'text export')
+    page.replaceChildren()
+    const snap={lines:turn,version:1}
+    transcript(page,snap,path)
+    check(![...page.querySelectorAll('button')].some(b=>b.textContent==='Export'),'no copy grant')
+    const beforeRefresh=refresh,beforeAsk=ask
+    const changes=[]
+    ask=async()=>true
+    refresh=async()=>{page.replaceChildren();transcript(page,snap,path)}
+    request=async(url,verb,body)=>{
+        if(url!==path+'/edit'||verb!=='POST'||body.base!==snap.version)throw Error('Invalid edit request')
+        changes.push(body.changes)
+        return {version:++snap.version}
+    }
+    const cascade=[...page.querySelectorAll('button')].find(b=>b.textContent==='Cascade…')
+    await cascade.onclick()
+    const [turnField,tag]=$('draft').querySelectorAll('select')
+    turnField.value='tag'
+    turnField.onchange()
+    tag.value='rules'
+    tag.onchange()
+    check($('draft').querySelector('output').textContent.startsWith('2'),'cascade preview count')
+    await $('draft').onsubmit({preventDefault(){}})
+    check(changes[0].length===2&&changes[0].every(x=>x.tag==='rules' && !x.text),'tag-only cascade')
+    await page.querySelector('[data-undo-turn]').onclick()
+    check(changes[1].map(x=>x.tag).join(',')==='ic,table','one click restores each original tag')
+    await cascade.onclick()
+    check(!$('popup').open,'stale turn control')
+    ask=beforeAsk
+    refresh=beforeRefresh
     // A two-second mono PCM fixture exercises the actual browser media element.
     const wav=new DataView(new ArrayBuffer(32044))
     for(const [offset,str] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])

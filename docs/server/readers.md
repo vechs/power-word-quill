@@ -90,6 +90,14 @@ Use the play button to pause or resume, drag the seek bar to move, or use the ar
 
 Confirmation dialogs open inside the app. Cancel or press Escape to return to your draft. The browser may still ask for microphone access when recording or warn you before leaving a tab with unsaved changes.
 
+## Change a turn or export a session
+
+In the signed-in transcript, **Edit** always changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.
+
+**Undo cascade** restores each original label from the last batch while this browser retains the same session revision. Another edit, a change of access, a reload or signing out can invalidate this in-memory action.
+
+With permission to copy the session, choose **Export** for the complete transcript as plain text, CSV or SRT subtitles. SRT uses recording offsets and skips untimed lines. A cue with no duration lasts two seconds. Search filters do not limit the export. Check for private material before sharing a file.
+
 ## Browser editor
 
 Sign in to the server, open a session and choose **Open editor** in the same tab. The editor uses your tab's sign-in. The URL identifies a workspace, campaign and session. Sharing it does not grant access.
