@@ -12,7 +12,7 @@ git push origin refs/tags/0.5.3
 
 Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the shared app and core version, root lockfile, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **PWQ release** workflow.
 
-The release workflow builds the [WebAssembly editor](browser.md) once from the verified commit. All five native jobs download the same internal `web-editor` artifact and require it when compiling the desktop app. It contains no session data.
+The release workflow builds the [WebAssembly editor](browser.md) once from the verified commit. In parallel, the five desktop jobs prepare their toolchains and compile or restore their native libraries. Each waits for the same run's successful `web-editor` upload before compiling the app, which embeds the editor. The artifact contains no session data. A failed editor job stops packaging. A retry of failed jobs can reuse the successful editor from the same run. If its three-day retention has expired, rerun all jobs.
 
 Each desktop build runs on a [GitHub-hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) matching the target OS and CPU.
 
@@ -32,9 +32,28 @@ The desktop job summary separates estimated scheduling time, runner startup, nat
 gh api 'repos/vechs/power-word-quill/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?per_page=100' | python3 .github/scripts/release-times.py
 ```
 
-CI caches verified Whisper downloads, native libraries, Linux SDK downloads and compiled Cargo dependencies. Each target reports cache hits. To bypass cache reads and writes, set the Actions repository variable `PWQ_CLEAN_BUILD` to `true` before rerunning the workflow and remove it afterwards. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
-
 After the server images publish and all six checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with five archives, one signed APK and six SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
+
+## Build caches and timing
+
+[GitHub separates caches by tag](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache). Release jobs can reuse compatible caches from `main`. **Warm release caches** runs on `main` when the workspace manifests, root lockfile, toolchain or web cache setup change. It prepares the browser dependencies and the exact `wasm-bindgen` executable separately. The executable key includes the CLI version, OS, CPU and Rust toolchain. The release still stamps and builds its own editor.
+
+Before a release, you can run **Actions → Warm release caches → Run workflow** on `main`. Select the native option to also prepare Whisper downloads, native libraries and platform inputs on all five desktop runners. This consumes additional runner time and cache storage. It neither packages nor signs applications. A cache miss simply builds the required inputs. A damaged download fails checksum validation.
+
+Each release target reports cache hits, native preparation and time spent waiting for the editor. The repository variable `PWQ_CLEAN_BUILD=true` bypasses cache reads and writes and disables warming. Remove it after a clean run. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
+
+Set `PWQ_SCCACHE=true` to trial compiler caching on the desktop matrix. This wraps Rust on all five targets and CMake C/C++ compilations on macOS and Linux. Windows uses Visual Studio for Whisper. The job summary reports compiler cache statistics. Leave the variable unset for the default build. Compare both a first run and a repeat, since fetching and storing objects costs time.
+
+To compare a completed release against [0.6.3](https://github.com/vechs/power-word-quill/actions/runs/52098185723), set `RUN_ID` to the new workflow run ID and run the following from the repository root. Use full attempts for wall-clock comparisons. Missing or failed jobs have no duration. Negative changes are faster.
+
+```sh
+mkdir -p .build
+gh api 'repos/vechs/power-word-quill/actions/runs/52098185723/attempts/1/jobs?per_page=100' > .build/release-0.6.3.json
+gh api "repos/vechs/power-word-quill/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" |
+  python3 .github/scripts/release-times.py --baseline .build/release-0.6.3.json
+```
+
+Server checks run up to three independent Python suites concurrently after the binaries build. The job summary includes each suite's result and duration. For a serial comparison in the same prepared test environment, run `python3 tests/server/integration.py --jobs 1` with the test binaries, PostgreSQL and `promtool` on `PATH`. The browser tests and deployment checks retain their own steps.
 
 The [documentation workflow](docs.md) publishes the manual independently of application releases.
 
