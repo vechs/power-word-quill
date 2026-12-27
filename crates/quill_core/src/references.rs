@@ -3,7 +3,7 @@ use crate::{archive, invalid, StorageResult};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{btree_map::Entry, BTreeMap, BTreeSet},
     fs::File,
     io::Read,
     path::Path,
@@ -320,21 +320,44 @@ impl Library {
     pub fn append(folder: &Path, documents: Vec<Document>) -> StorageResult<Self> {
         let _guard = writer()?;
         let mut all = Self::load(folder)?.documents;
-        for document in documents {
-            Self::push_unique(&mut all, document);
-        }
+        Self::extend_unique(&mut all, documents);
         Self::save(folder, &all)?;
         Ok(Self::new(all))
     }
 
-    pub(crate) fn push_unique(all: &mut Vec<Document>, mut document: Document) {
-        let original = document.title.clone();
-        let mut copy = 2;
-        while all.iter().any(|other| other.title == document.title) {
-            document.title = format!("{original} ({copy})");
-            copy += 1;
+    pub(crate) fn extend_unique(
+        all: &mut Vec<Document>,
+        additions: impl IntoIterator<Item = Document>,
+    ) {
+        let mut additions = additions.into_iter().peekable();
+        if additions.peek().is_none() {
+            return;
         }
-        all.push(document);
+        // Each occupied title stores the next suffix to try if reused as a base.
+        let mut titles: BTreeMap<_, usize> = all.iter().map(|doc| (doc.title.clone(), 2)).collect();
+        for mut document in additions {
+            match titles.entry(document.title.clone()) {
+                Entry::Vacant(slot) => {
+                    slot.insert(2);
+                }
+                Entry::Occupied(slot) => {
+                    let original = document.title;
+                    let mut next = *slot.get();
+                    loop {
+                        let candidate = format!("{original} ({next})");
+                        next += 1;
+                        if !titles.contains_key(&candidate) {
+                            titles.insert(candidate.clone(), 2);
+                            document.title = candidate;
+                            break;
+                        }
+                    }
+                    // Titles only accumulate during this batch, so no skipped suffix can free up.
+                    titles.insert(original, next);
+                }
+            }
+            all.push(document);
+        }
     }
 
     /// Switch citation suggestions for a document on or off.
@@ -882,6 +905,45 @@ fn with_clauses(sections: Vec<Section>) -> Vec<Section> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn append_preserves_first_available_titles() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let document = |title: &str| {
+            Document::import(
+                &folder.path().join(format!("{title}.pdf")),
+                Some(vec!["# Rules\nUse permits.".into()]),
+            )
+        };
+        Library::append(folder.path(), vec![document("Rules (3)")?])?;
+        let library = Library::append(
+            folder.path(),
+            vec![
+                document("Rules")?,
+                document("Rules")?,
+                document("Rules (2)")?,
+                document("Rules")?,
+                document("rules")?,
+            ],
+        )?;
+        let titles: Vec<_> = library
+            .documents
+            .iter()
+            .map(|doc| doc.title.as_str())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Rules (3)",
+                "Rules",
+                "Rules (2)",
+                "Rules (2) (2)",
+                "Rules (4)",
+                "rules"
+            ]
+        );
+        Ok(())
+    }
 
     #[test]
     fn imported_documents_keep_separate_sections_and_citations() -> StorageResult<()> {

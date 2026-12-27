@@ -206,7 +206,7 @@ impl Library {
             successor: Some(replacement.id),
             pinned,
         });
-        Self::push_unique(&mut library.documents, replacement);
+        Self::extend_unique(&mut library.documents, [replacement]);
         Self::save(folder, &library.documents)?;
         Ok(Self::new(library.documents))
     }
