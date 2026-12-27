@@ -37,3 +37,14 @@ test('Campaign view resets when the signed-in account or campaign changes',()=>{
     context.scope='campaign2'
     assert.equal(state().mode,'journal')
 })
+
+test('A visible neighbour can combine reciprocal links and a secondary citation',()=>{
+    const {graphNeighbours,graphPositions}=runInNewContext(script+'\n;({graphNeighbours,graphPositions})')
+    const focus={id:1,related:[2,3],session:5,line:1,citations:[{line:4}]}
+    const other={id:2,related:[1],session:5,line:7,citations:[{line:4}]}
+    const nodes=graphNeighbours([focus,other],focus)
+    assert.equal(nodes.length,1)
+    assert.ok(nodes[0].incoming&&nodes[0].outgoing&&nodes[0].evidence)
+    assert.equal(graphNeighbours([focus],focus).length,0)
+    for(let i=0;i<=8;i++)assert.equal(new Set(graphPositions(i).map(p=>p.join(','))).size,i)
+})

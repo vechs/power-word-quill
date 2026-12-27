@@ -31,7 +31,7 @@ Select a campaign, open **Knowledge**, then choose **New entry**. Give the entry
 
 - **Journal** shows server entries you can read, including shared notes and handouts. Device-only notes stay in **Notebook**.
 - **Board** groups entries by claim status or collection. Choose **Quests** to group objectives by progress.
-- **Graph** follows incoming and outgoing links and groups entries citing the same transcript line. Select a neighbour to follow its links or **Open entry** to read it.
+- **Graph** centres on one entry. Arrows show the direction of links. Dotted lines connect entries that share a transcript citation without a direct link. Choose a neighbour to centre it, the back arrow to retrace a step, or **Open entry** to read it. Use the page arrows for more than eight neighbours. Search narrows the visible entries and links. **List** offers the same navigation without the diagram and opens automatically on narrow screens.
 - **Timeline** orders entries by story date. Use the sort arrow beside search to switch between **Newest first** and **Oldest first**. Undated entries stay at the end in either direction.
 - **Transfer** opens the campaign library for reuse.
 

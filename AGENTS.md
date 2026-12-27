@@ -154,6 +154,7 @@ Keep these three kinds of ordering distinct.
 - Apply sharing defaults to the author's inheriting pages only. Check the closest override, version and permissions in the write transaction. Keep promotions one tier downward with a versioned source link. Require explicit cloning and applicable copy rights for independent copies. Test revocation, stale drafts and redaction with synthetic users. Run the [phase checks](docs/development/server-roadmap.md) as each server feature lands.
 
 - Campaign intelligence starts with all six classifications enabled. Apply classification and search to the same chronological evidence as the preview, worker request and citations. Never silently drop matches to satisfy the 128-line or 128 KiB limits. Require an explicit range if they would be exceeded. Exclude Foundry events and private annotations. Recheck access and revision before submission and review.
+- Draw the signed-in Knowledge graph from the same authorised, filtered entries as the Journal. Drop invisible endpoints and clear history on refresh. Keep graph navigation available as a keyboard-accessible list on narrow screens.
 - Bound server highlight quote reconstruction across all rows of a session before copying quotes. Review must also check the total retained quote size before saving.
 
 <!-- /coderabbit-ai-generated:v1 -->

@@ -31,13 +31,53 @@ function storyTimeline(items,reverse){
 function storyEdges(items,focus){
     const incoming=[], outgoing=[], evidence=[]
     const links=new Set(focus.related)
+    const sources=new Set([focus.line,...(focus.citations||[]).map(c=>c.line)].filter(Boolean))
     for(const entry of items){
         if(entry.id===focus.id)continue
         if(entry.related?.includes(focus.id))incoming.push(entry)
         if(links.has(entry.id))outgoing.push(entry)
-        if(focus.session && focus.line && entry.session===focus.session && entry.line===focus.line)evidence.push(entry)
+        if(focus.session && focus.session===entry.session &&
+            (sources.has(entry.line)||entry.citations?.some(c=>sources.has(c.line))))evidence.push(entry)
     }
     return {incoming,outgoing,evidence}
+}
+// Only merge edges after both endpoints have passed the current view's filters.
+function graphNeighbours(items,focus){
+    const edges=storyEdges(items,focus)
+    const nodes=new Map()
+    for(const [edge,entries] of Object.entries(edges)){
+        for(const entry of entries){
+            if(!nodes.has(entry.id))nodes.set(entry.id,{entry})
+            nodes.get(entry.id)[edge]=true
+        }
+    }
+    return [...nodes.values()]
+}
+
+// A bounded ring keeps labels apart at any zoom level. The same native buttons
+// become a list on narrow screens, retaining their names and keyboard order.
+function graphPositions(count){
+    const corner=12,outer=15
+    const slots=[[88,50],[85,outer],[50,outer],[corner,outer],
+        [corner,50],[corner,85],[50,85],[85,85]]
+    return Array.from({length:count},(_,i)=>slots[Math.round(i*slots.length/count)])
+}
+function graphLine(svg,x,y,{incoming,outgoing}){
+    const group=document.createElementNS(svg.namespaceURI,'g')
+    const path=document.createElementNS(svg.namespaceURI,'path')
+    path.setAttribute('d','M 500 260 L '+x*10+' '+y*5.2)
+    if(!incoming&&!outgoing)path.classList.add('evidence-link')
+    group.append(path)
+    if(incoming||outgoing){
+        const arrow=document.createElementNS(svg.namespaceURI,'path')
+        const angle=Math.atan2((y-50)*5.2,(x-50)*10)*180/Math.PI
+        arrow.setAttribute('transform','translate('+(250+x*5)+' '+(130+y*2.6)+') rotate('+angle+')')
+        arrow.setAttribute('d',(incoming?'M 0 -6 L -8 0 L 0 6 ':'')+(outgoing?'M 0 -6 L 8 0 L 0 6':''))
+        arrow.classList.add('link-arrow')
+        group.append(arrow)
+    }
+    svg.append(group)
+    return group
 }
 function knowledgePanels(reader,filter,inbox){
     const state=campaignViewState()
@@ -104,26 +144,89 @@ function knowledgePanels(reader,filter,inbox){
         }
     }
     function graph(items){
-        const current=items.find(i=>openEntry?.path===state.scope && openEntry.id===i.id)||items[0]
+        const byId=new Map(items.map(item=>[item.id,item]))
+        let current=byId.get(openEntry?.path===state.scope?openEntry.id:null)||items[0]
+        const history=[]
+        const tools=block(panel,'actions graph-tools')
         const picker=el('select')
         picker.setAttribute('aria-label',tr('Choose another entry'))
         for(const item of items)picker.add(new Option(item.title,item.id))
-        picker.value=current.id
-        picker.onchange=()=>visit(items[picker.selectedIndex],'graph')
-        panel.append(picker)
-        const {incoming,outgoing,evidence}=storyEdges(items,current)
-        const links=block(panel,'knowledge-graph')
-        function column(parent,label,neighbours){
-            const section=block(parent,'knowledge-lane')
-            section.append(el('h3',label+' · '+neighbours.length))
-            if(!neighbours.length)section.append(el('p',tr('No further visible links.'),'muted'))
-            for(const target of neighbours)section.append(tile(target,'graph'))
+        const open=()=>visit(current)
+        const back=actionIcon('previous',tr('Back'),()=>focus(byId.get(history.pop()),false))
+        const graph=block(panel,'knowledge-graph')
+        const pager=block(panel,'actions graph-pages')
+        const position=el('output')
+        let neighbours=[],offset=0
+        const previous=actionIcon('previous',tr('Previous page'),()=>render(offset-8))
+        const next=actionIcon('next',tr('Next page'),()=>render(offset+8))
+        pager.append(previous,position,next)
+        const list=button(tr('List'),()=>{
+            state.list=!state.list
+            display()
+        },'graph-layout')
+        function display(){
+            graph.classList.toggle('as-list',!!state.list)
+            list.setAttribute('aria-pressed',String(!!state.list))
         }
-        column(links,tr('Incoming links')+' →',incoming)
-        const centre=block(links,'knowledge-centre')
-        centre.append(tile(current),button(tr('Open entry'),()=>visit(current),'primary'))
-        column(links,'→ '+tr('Outgoing links'),outgoing)
-        if(evidence.length)column(panel,tr('Shared evidence'),evidence)
+        tools.append(back,picker,button(tr('Open entry'),open,'primary'),el('div',null,'spacer'),list)
+        picker.onchange=()=>focus(byId.get(picker.value))
+        function focus(item,remember=true){
+            if(!item||item===current)return
+            if(remember){
+                history.push(current.id)
+                if(history.length>32)history.shift()
+            }
+            current=item
+            render(0)
+            picker.focus({preventScroll:true})
+        }
+        function render(start){
+            if(start<0||(start>0&&start>=neighbours.length))return
+            if(start===0){
+                openEntry={path:state.scope,id:current.id}
+                picker.value=current.id
+                back.disabled=!history.length
+                neighbours=graphNeighbours(items,current)
+            }
+            offset=start
+            const page=neighbours.slice(start,start+8)
+            pager.hidden=neighbours.length<=8
+            previous.disabled=start===0
+            next.disabled=start+page.length>=neighbours.length
+            position.textContent=(start+1)+'–'+(start+page.length)+' / '+neighbours.length
+            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+            svg.setAttribute('viewBox','0 0 1000 520')
+            svg.setAttribute('preserveAspectRatio','none')
+            svg.setAttribute('aria-hidden','true')
+            graph.replaceChildren(svg)
+            function node(item,x,y,label,run,hub){
+                const b=button('',run,hub?'graph-node graph-hub':'graph-node')
+                b.style.left=x+'%'
+                b.style.top=y+'%'
+                b.title=item.title+' · '+label
+                const kind=item.category?tr(item.category):item.kind==='handout'?tr('Handout'):tr('Note')
+                b.append(el('small',kind),el('strong',item.title),el('span',label))
+                graph.append(b)
+                return b
+            }
+            const hub=node(current,50,50,tr('Links')+' · '+neighbours.length,open,true)
+            hub.setAttribute('aria-label',tr('Open entry')+' · '+current.title)
+            if(!page.length)graph.append(el('p',tr('No further visible links.'),'graph-empty'))
+            const points=graphPositions(page.length)
+            for(const [index,edge] of page.entries()){
+                const [x,y]=points[index]
+                const line=graphLine(svg,x,y,edge)
+                const labels=[]
+                if(edge.incoming)labels.push(tr('Incoming links'))
+                if(edge.outgoing)labels.push(tr('Outgoing links'))
+                if(edge.evidence)labels.push(tr('Shared evidence'))
+                const b=node(edge.entry,x,y,labels.join(' · '),()=>focus(edge.entry))
+                b.onfocus=b.onpointerenter=()=>line.classList.add('active')
+                b.onblur=b.onpointerleave=()=>line.classList.remove('active')
+            }
+        }
+        display()
+        render(0)
     }
     function timeline(items){
         for(const item of storyTimeline(items,state.reverse)){
