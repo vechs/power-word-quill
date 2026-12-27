@@ -423,3 +423,41 @@ jobs:
           retention-days: 1
           compression-level: 1
           if-no-files-found: error
+
+  compiler:
+    name: Compiler trial on Linux amd64
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: '3'
+      SCCACHE_GHA_ENABLED: 'on'
+      SCCACHE_GHA_VERSION: trial-${{ github.run_id }}
+      SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.23.0
+      - name: Prepare identical source and dependencies
+        run: |
+          python3 scripts/release-version.py --stamp "$TRIAL_VERSION"
+          cargo tree --locked -p quill_core --features whisper > /dev/null
+          sccache --version
+      - name: Compile without compiler cache
+        run: cargo build --locked --offline -p quill_core --features whisper --release --target-dir "$RUNNER_TEMP/plain"
+      - name: Compile with empty compiler cache
+        env:
+          RUSTC_WRAPPER: sccache
+        run: |
+          cargo build --locked --offline -p quill_core --features whisper --release --target-dir "$RUNNER_TEMP/cold"
+          sccache --show-stats
+          sccache --stop-server
+      - name: Compile with populated compiler cache
+        env:
+          RUSTC_WRAPPER: sccache
+        run: |
+          cargo build --locked --offline -p quill_core --features whisper --release --target-dir "$RUNNER_TEMP/warm"
+          sccache --show-stats
