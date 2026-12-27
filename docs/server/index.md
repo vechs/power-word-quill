@@ -2,6 +2,8 @@
 
 PWQ Server is an optional self-hosted campaign library in early preview. Publish a campaign once and the group can read sessions while the recording computer is offline. The server comes with its own browser interface. Players can keep private notes, discuss a claim with the party or follow a handout back to the conversation that inspired it.
 
+See the [server roadmap](../development/server-roadmap.md) for proposed work and the differences between the signed-in library, the demo and the desktop app.
+
 ## Choose how to share
 
 | Goal | Use |

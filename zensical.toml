@@ -61,6 +61,7 @@ nav = [
     { "Android and browser" = "server/readers.md" },
     { "Recordings and workers" = "server/media.md" },
     { "API and tests" = "server/api.md" },
+    { "Server roadmap" = "development/server-roadmap.md" },
   ] },
   { "Technical reference" = [
     { "Acknowledgements" = "reference/acknowledgements.md" },

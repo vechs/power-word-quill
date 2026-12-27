@@ -115,6 +115,20 @@ Connect to `/api/v1/events` over WSS. Send a first JSON message containing `toke
 
 For a correction based on a timed speech job, send the normal edit fields (`operation_id`, `base` and `changes`) plus `job_id`, `track` and `upload_id` to `/edit/speech`. The caller must own the job and still have access to the transcript and track. The same transaction checks the original recording and session version before writing. HTTP 412 means the job or its source is unavailable. On a stale version (409), fetch the current session and review again. Never retry a failed speech save through the ordinary edit endpoint. Older servers do not support this route.
 
+### Choosing an invitation scope
+
+Always set `campaign_id` explicitly when creating an invitation. The browser defaults to **Workspace only**. Existing API clients that omit the field request the broadest scope.
+
+| POST body field | Access when redeemed by a new member |
+| --- | --- |
+| `"campaign_id":"00000000-0000-0000-0000-000000000000"` | Workspace library only. Invite the member to each campaign separately. |
+| `"campaign_id":"<campaign UUID>"` | That campaign only. Set `hold_sessions` to `true` to withhold session access until configured. |
+| `"campaign_id":null` or omitted | Workspace library and all current and future campaigns, subject to role and session grants. |
+
+Check `library_access` on the workspace returned by `GET /workspaces`. Use the campaign list to discover the caller’s accessible campaigns. A member can accept separate campaign invitations before or after joining the workspace library.
+
+### Session publication
+
 Publish and edit requests include a base version and a fresh operation UUID. Retry an identical request with its original ID. On HTTP 409, fetch the latest state before reconciling. A publish can provide `prefix` and `suffix` counts of unchanged rows plus replacement `lines`. Server revisions retain operations. The desktop still owns the local journal, public feed ordering and playback offsets. The executable examples in `tests/server/library.py` cover retries, competing writes, invitations and isolation.
 
 

@@ -150,6 +150,9 @@ Keep these three kinds of ordering distinct.
 
 - Across server phases 1–10 and companion views, use the shared icon buttons for familiar, repeated actions. Match the visible state (closed eye for hidden, open eye for revealed), give each control a translated action name and a tooltip where available, and preserve keyboard focus and touch targets. Name the audience and consequence in confirmation text. Check accessible names in UI tests.
 
+- Keep workspace library membership, campaign grants, player characters and session permissions separate. Use workspace-only invitations by default in new interfaces. Account registration must never grant membership by itself. Test both invitation orders and removal on a second replica.
+- Apply sharing defaults to the author's inheriting pages only. Check the closest override, version and permissions in the write transaction. Keep promotions one tier downward with a versioned source link. Require explicit cloning and applicable copy rights for independent copies. Test revocation, stale drafts and redaction with synthetic users. Run the [phase checks](docs/development/server-roadmap.md) as each server feature lands.
+
 - Bound server highlight quote reconstruction across all rows of a session before copying quotes. Review must also check the total retained quote size before saving.
 
 <!-- /coderabbit-ai-generated:v1 -->
