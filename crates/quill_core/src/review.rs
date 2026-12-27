@@ -192,8 +192,7 @@ fn name_key(text: &str) -> String {
     tokens(text).collect::<Vec<_>>().join(" ")
 }
 
-// A bounded edit distance identifies likely spelling or phonetic substitutions
-// near campaign-specific names, without treating unfamiliar dialogue as incorrect.
+// Full edit distance for callers that need more than a one-edit comparison.
 pub(crate) fn distance(first: &str, second: &str) -> usize {
     let second: Vec<_> = second.chars().collect();
     let mut row: Vec<_> = (0..=second.len()).collect();
@@ -211,6 +210,29 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
     row[second.len()]
 }
 
+// Bound both the cost of a candidate visit and the number of visits per scan.
+const MAX_SPELLING_BYTES: usize = 96;
+const SPELLING_CANDIDATES: usize = 1_000_000;
+
+/// Test for exactly one insertion, deletion or substitution of a Unicode scalar.
+fn one_edit(first: &str, second: &str) -> bool {
+    let mut first = first.chars();
+    let mut second = second.chars();
+    loop {
+        match (first.next(), second.next()) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) => {
+                return first.clone().eq(second.clone())
+                    || first.clone().eq(std::iter::once(b).chain(second.clone()))
+                    || std::iter::once(a).chain(first).eq(second);
+            }
+            (Some(_), None) => return first.next().is_none(),
+            (None, Some(_)) => return second.next().is_none(),
+            (None, None) => return false,
+        }
+    }
+}
+
 /// Find unreviewed entries that warrant a second look.
 ///
 /// # Errors
@@ -221,6 +243,24 @@ pub fn scan(
     roster: &[String],
     actors: &[String],
     references: &Library,
+) -> StorageResult<Vec<Finding>> {
+    scan_with_spelling_budget(
+        folder,
+        entries,
+        roster,
+        actors,
+        references,
+        SPELLING_CANDIDATES,
+    )
+}
+
+fn scan_with_spelling_budget(
+    folder: &Path,
+    entries: &[Entry],
+    roster: &[String],
+    actors: &[String],
+    references: &Library,
+    mut spelling_budget: usize,
 ) -> StorageResult<Vec<Finding>> {
     let reviewed = reviewed(folder)?;
     let names: HashSet<_> = roster.iter().map(|name| name_key(name)).collect();
@@ -417,11 +457,11 @@ pub fn scan(
             &mut reasons,
         );
         for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {
-            if suggestion.is_some() {
+            if suggestion.is_some() || spelling_budget == 0 {
                 break;
             }
-            let length = word.chars().count();
-            if length < 5
+            if word.len() > MAX_SPELLING_BYTES
+                || word.chars().count() < 5
                 || learned.blocked(word)
                 || vocabulary.contains_key(word)
                 || reference_words.contains(word)
@@ -430,6 +470,16 @@ pub fn scan(
             {
                 continue;
             }
+            // Reserve enough to establish uniqueness before accepting any match.
+            // Count even rejected candidates so a large vocabulary or nearby
+            // dialogue cannot bypass the budget. Reserving up front also keeps
+            // results independent of the order of the nearby hash set.
+            let visits = vocabulary.len().saturating_add(nearby_words.len());
+            let Some(remaining) = spelling_budget.checked_sub(visits) else {
+                spelling_budget = 0;
+                break;
+            };
+            spelling_budget = remaining;
             let Some(first) = word.chars().next() else {
                 continue;
             };
@@ -437,12 +487,13 @@ pub fn scan(
                 .keys()
                 .map(String::as_str)
                 .chain(nearby_words.iter().copied().filter(|term| {
-                    reference_words.contains(*term) || reference_names.contains(*term)
+                    term.len() <= MAX_SPELLING_BYTES
+                        && (reference_words.contains(*term) || reference_names.contains(*term))
                 }))
                 .filter(|term| {
-                    term.starts_with(first)
-                        && term.chars().count().abs_diff(length) <= 1
-                        && distance(term, word) == 1
+                    term.len() <= MAX_SPELLING_BYTES
+                        && term.starts_with(first)
+                        && one_edit(term, word)
                 });
             if let Some(alternative) = alternatives.next() {
                 if alternatives.all(|other| other == alternative) {
@@ -498,6 +549,76 @@ pub fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_edit_matches_full_distance_for_short_unicode_spellings() {
+        let mut words = vec![String::new()];
+        for _ in 0..3 {
+            words = words
+                .iter()
+                .flat_map(|prefix| ["", "a", "é", "界"].map(|ch| format!("{prefix}{ch}")))
+                .collect();
+        }
+        for a in &words {
+            for b in &words {
+                assert_eq!(one_edit(a, b), distance(a, b) == 1, "{a:?}, {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn spelling_limits_preserve_other_review_findings() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let mut entry = Entry {
+            id: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            time: 0.,
+            table_overlap: false,
+            multiple_speakers: false,
+            confidence: Some(0.4),
+            speaker: "You".into(),
+            actor: None,
+            text: "Cameros".into(),
+            duration_ms: None,
+        };
+        let references = Library::default();
+        let actors = ["Cameron".into(), "Evelyn".into()];
+        let scan_one = |entry: &Entry, actors: &[String], budget| {
+            scan_with_spelling_budget(
+                folder.path(),
+                std::slice::from_ref(entry),
+                &[],
+                actors,
+                &references,
+                budget,
+            )
+        };
+        assert!(scan_one(&entry, &actors, 2)?[0].suggestion.is_some());
+        let mut later = entry.clone();
+        later.id = Uuid::new_v4();
+        later.time = 61.;
+        let findings = scan_with_spelling_budget(
+            folder.path(),
+            &[entry.clone(), later],
+            &[],
+            &actors,
+            &references,
+            2,
+        )?;
+        assert!(findings[0].suggestion.is_some());
+        assert!(findings[1].suggestion.is_none());
+        assert_eq!(findings[1].issues, [Issue::Confidence]);
+        let findings = scan_one(&entry, &actors, 1)?;
+        assert!(findings[0].suggestion.is_none());
+        assert_eq!(findings[0].issues, [Issue::Confidence]);
+
+        let prefix = "é".repeat(MAX_SPELLING_BYTES / 2);
+        entry.text = format!("{prefix}s");
+        let findings = scan_one(&entry, &[format!("{prefix}n")], SPELLING_CANDIDATES)?;
+        assert!(findings[0].suggestion.is_none());
+        assert_eq!(findings[0].issues, [Issue::Confidence]);
+        Ok(())
+    }
 
     #[test]
     fn uncertain_attribution_and_decoding_have_independent_evidence() -> StorageResult<()> {
