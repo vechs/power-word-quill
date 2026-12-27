@@ -35,6 +35,9 @@ INSERT INTO transcript_search
     SELECT s.workspace_id,s.campaign_id,s.id,p.ordinal,p.entry
     FROM sessions s CROSS JOIN LATERAL pwq_project_lines(s.body->'lines') p
     WHERE NOT s.deleted;
+-- Match the speaker filter and keyset order without sorting every match.
+CREATE INDEX transcript_speaker ON transcript_search
+    (workspace_id,campaign_id,lower(entry->>'speaker'),session_id,ordinal);
 CREATE INDEX transcript_words ON transcript_search USING gin(to_tsvector('simple',entry->>'text'));
 
 -- Synchronise in the same transaction as every snapshot, splice, edit and

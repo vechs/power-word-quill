@@ -134,7 +134,9 @@ async fn find(
     let f = parse(&req.query)?;
     let (sid, pos) = req.after.unwrap_or((Uuid::nil(), 0));
     let mut tx = authorised(&state.pool, &user, (w, c)).await?;
-    sqlx::query("SET LOCAL statement_timeout='4s'")
+    // Optional filters have very different selectivities. Keep the plan local
+    // to this search, so a pooled connection cannot settle on a generic scan.
+    sqlx::query("SELECT set_config('statement_timeout','4s',true),set_config('plan_cache_mode','force_custom_plan',true)")
         .execute(&mut *tx)
         .await?;
     let mut rows: Vec<Value> = sqlx::query_scalar(
