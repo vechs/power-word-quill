@@ -37,6 +37,8 @@ Keep the five first-party Rust packages under `crates/` in the root Cargo worksp
 | Linux | `crates/wayland/src/` provides the portal library and probe. `platform/linux/pipewire/` contains the PipeWire frame helper. |
 | Windows | `crates/quill/src/windows_media.rs` handles process-scoped WASAPI capture, playback, endpoint selection and Discord window frames. Keep the worker isolated from GPUI startup. Never substitute whole-system audio. Keep `windows.rc` and `PowerWordQuill.ico` together in `platform/windows/` so both resource compilers resolve the icon. |
 
+Keep the private compatibility packages in `crates/compat` and `crates/quill_mobile/compat` limited to upstream dependency requirements. Recheck both lockfiles and compile the Android and WebAssembly renderers after font changes. Remove each adapter once its upstream caller migrates.
+
 Use the unmodified upstream GPUI workspace in `vendor/gpui/` at `a923622dad256b17ee2b95f64d7d847f510754cd`. See `vendor/README.md`. Keep GPUI Kit's `gpui-base` and the desktop on a single runtime. The shared assistant lives in `crates/quill/src/ui/assistant.rs`. Keep high-frequency meter, preview and playback updates independent of transcript grouping. Invalidate cached rows and session lists on edits, Bin changes, campaign/session switches, search, date boundaries and new lines as relevant. Preserve the shared GPUI feed writer’s ability to observe external edits.
 
 For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. Test visibility, timestamps and recording identity across merge and export. Keep heavy inference, OCR, conversion and review scans off the UI thread. Recheck campaign, session and entry identity before applying delayed results.
@@ -139,6 +141,10 @@ Keep these three kinds of ordering distinct.
 | Playback | Resolve the recording identity and explicit recording offset first. For ordinary older rows derive the offset from recording start. Display times and sequence numbers are insufficient for seeking. |
 
 ## Connected devices and PWQ Server
+
+- Keep the library and standalone demo behind the shared HTTP controls in `crates/quill_server/src/security.rs`. Bind SQL values and use compile-time query strings. Keep extractor diagnostics private. Validate uploads before storage and exercise the real browser, desktop sync, recording and backup fixtures with synthetic data. See [server security](docs/server/security.md).
+- Keep OIDC discovery bound to the configured HTTPS issuer and signed ID tokens bound to the application, one-use state and nonce. Use the AWS-LC backend for JWT verification. Exercise key rotation, client secret basic and post, and invalid claims with the synthetic issuer in `tests/server/signin.py`.
+- Run the four first-party RustSec audits in ordinary pull request and main checks only. Keep tag-triggered release workflows independent of the audit. Use Jiff for application dates and preserve the archive epoch, local calendar dates and explicit recording offsets.
 
 - Keep the server and demo header SVG identical to `crates/quill/assets/power-word-quill.svg` inside the standalone server build context. Keep the tour at `/demo` static and public. `PWQ_DEMO=1` adds it to the normal authenticated server. `--demo-only` must bypass database and media setup entirely and expose only the demo assets and health probes. Use only synthetic Lantern Coast fixtures in `crates/quill_server/web/demo/`. Never create a demo database user, read the regular session token or forward demo actions to the API. Reset tab-local edits and drafts at each half-hour boundary and on sign-out. Run `python3 tests/server/demo.py` with the compiled server and PostgreSQL tools on PATH before changing demo or shared browser code.
 

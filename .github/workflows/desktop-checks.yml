@@ -14,6 +14,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    name: Rust dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit
+        run: cargo +stable install cargo-audit --version 0.23.0 --locked
+      - name: Check all first-party lockfiles against RustSec
+        run: |
+          result=0
+          for lock in Cargo.lock crates/{quill_server,quill_worker,quill_mobile}/Cargo.lock; do
+            echo "::group::$lock"
+            cargo +stable audit --file "$lock" || result=1
+            echo "::endgroup::"
+          done
+          exit "$result"
+
   checks:
     name: Rust and build configuration
     runs-on: ubuntu-24.04

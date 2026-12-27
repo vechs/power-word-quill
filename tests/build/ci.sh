@@ -149,6 +149,14 @@ def workflow(name):
 def hosts(text):
     return sorted(re.findall(r"- target: ([\w-]+)\s+runner: ([\w-]+)", text))
 
+# Audit before tagging, never in a release or its reusable server checks.
+checks = workflow("desktop-checks")
+events = checks.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
+assert re.findall(r"^  ([\w-]+):", events, re.M) == ["pull_request", "push"]
+assert "branches: [main]" in events and "tags:" not in events
+assert "cargo-audit" in checks and "audit --file" in checks
+for release in ("desktop-release", "server-checks", "server-images"):
+    assert "cargo-audit" not in workflow(release) and "audit --file" not in workflow(release)
 manual = workflow("archive-benchmarks")
 assert hosts(manual) == hosts(workflow("desktop-release"))
 assert len(hosts(manual)) == 5
