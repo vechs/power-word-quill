@@ -13,6 +13,7 @@ Save the files you need in one new directory on the host. If you already have a 
 | Server and PostgreSQL | [compose.yaml](examples/compose.yaml){ download="compose.yaml" } | Generate `.env` below or copy [server.env.example](examples/server.env.example){ download="server.env.example" } to `.env` |
 | Optional [inference worker](#optional-inference-worker) | [worker.yaml](examples/worker.yaml){ download="worker.yaml" } | Copy [worker.env.example](examples/worker.env.example){ download="worker.env.example" } to `worker.env` and set the worker token and model settings |
 | Optional [private Prometheus collector](monitoring.md#use-the-compose-collector) | [monitoring.yaml](examples/monitoring.yaml){ download="monitoring.yaml" } | Pin the collector image and provide its configuration and rules |
+| [Standalone demo](#optional-lantern-coast-demo) | [demo.yaml](examples/demo.yaml){ download="demo.yaml" } | Run as a separate project without PostgreSQL, an admin account or a worker |
 | Optional [GPUI editor](#optional-gpui-editor) | [editor.yaml](examples/editor.yaml){ download="editor.yaml" } | Set the host directory containing the built editor |
 
 The base file includes the browser library, collaboration, recording uploads and playback. Only `POSTGRES_PASSWORD` and a first-run `PWQ_ADMIN_PASSWORD` are needed in `.env`. Compose constructs `PWQ_DATABASE_URL` for the server. Set `PWQ_PUBLIC_ORIGIN` only for [provider sign-in](signin.md), using a root HTTPS address such as `https://quill.example.org`. See [audio storage](media.md#choose-where-to-store-audio) for optional S3 configuration. Add the [worker](media.md#when-do-i-need-a-worker) only to process jobs submitted through the browser or API.
@@ -78,13 +79,34 @@ Use the same files for subsequent Compose operations. For both options, pass `-f
 
 ### Optional Lantern Coast demo
 
-To let visitors explore the [sample campaign](../gallery.md), use a server build that includes the demo and set `PWQ_DEMO=1` in the Compose `.env` file. Recreate the server with `docker compose up -d server`. For other deployments, set the same environment variable on every server replica. Keep the proxy routing both `/demo` and `/demo/*` to PWQ Server. The demo is off by default.
+There are two ways to serve the [sample campaign](../gallery.md). Both use the same browser assets.
+
+**Dedicated demo host or container.** Save [demo.yaml](examples/demo.yaml){ download="demo.yaml" } in a separate directory. This standalone Compose file runs the server image with `--demo-only`. It needs no `.env`, PostgreSQL, password, media volume or worker. It serves only `/demo`, its assets and the `/health` and `/ready` probes. The normal library, API, metrics and sign-in routes are absent. Use a build that lists `--demo-only` in `quill_server --help`. The example defaults to the `main` image.
+
+```sh
+podman compose -p pwq-demo -f demo.yaml pull
+podman compose -p pwq-demo -f demo.yaml up -d
+curl -fsS http://127.0.0.1:8701/demo -o /dev/null
+```
+
+The mapping `127.0.0.1:8701:8700` leaves the regular server on host port 8700. If Caddy can reach the host loopback interface, put this handler inside its existing site block. Preserve your existing socket activation bindings and other site handlers. The upstream expects the full path, including `/demo`.
+
+```caddyfile
+@demo path /demo /demo/*
+handle @demo {
+    reverse_proxy 127.0.0.1:8701
+}
+```
+
+If Caddy shares a private container network with the demo, use `demo:8700` on that network instead. Keep the standalone Compose project separate from the full stack. Adding the flag to the full Compose file would still start its database dependency and require its environment variables.
+
+**Existing full server.** Set `PWQ_DEMO=1` in its Compose `.env` and recreate the server with `docker compose up -d server`. For other deployments set the variable on every replica. This adds the demo routes to the regular server on its usual port, which defaults to 8700. It still requires PostgreSQL and a first administrator on a new database. An existing database with users needs no bootstrap password. The demo is off by default on the full server.
 
 Open `/demo` on your server’s HTTPS origin, for example `https://cloud.pwq.app/demo`. Enter **demo** for both fields. This public sign-in opens a synthetic campaign inside the tab. **Do not create a demo account** or set any administrator passwords to these values. The tour uses no account token, database writes, worker, external services or microphone. Anyone who can reach the route can read the sample content.
 
 Try editing Finch’s line in **Transcript**, following a source from **Notebook** or opening **The harbour chart**. Choose a card in **Board** to inspect its evidence. Follow incoming and outgoing links in **Graph** or change an event date and check **Timeline**. Sharing and discussion are simulated inside the tab.
 
-Changes survive a refresh in the same tab. The browser clock resets the campaign on the hour and half hour, including open drafts. A suspended tab checks again on return. **Reset now** restores the original immediately. **Sign out** clears the demo copy without ending a regular PWQ login. Use synthetic data only. To remove the route, unset `PWQ_DEMO` and recreate the server.
+Changes survive a refresh in the same tab. The browser clock resets the campaign on the hour and half hour, including open drafts. A suspended tab checks again on return. **Reset now** restores the original immediately. **Sign out** clears the demo copy without ending a regular PWQ login. Use synthetic data only. To remove the route on the full server, unset `PWQ_DEMO` and recreate the server. To stop the standalone demo, run `podman compose -p pwq-demo -f demo.yaml stop`.
 
 ## Public hostname and port
 

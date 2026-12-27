@@ -126,6 +126,7 @@ jobs:
         run: |
           cp worker.env.example worker.env
           docker compose config --quiet
+          docker compose -p pwq-demo -f demo.yaml config --quiet
           PWQ_PROMETHEUS_IMAGE=prom/prometheus:synthetic docker compose -f compose.yaml -f monitoring.yaml config --quiet
           docker compose -f compose.yaml -f editor.yaml -f worker.yaml config --quiet
           PWQ_IMAGE_TAG=1.2.3 docker compose -f compose.yaml -f worker.yaml config --images > "$RUNNER_TEMP/images"

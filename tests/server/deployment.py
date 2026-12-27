@@ -13,6 +13,18 @@ for template in [*kube.glob("*.yaml"), *(deploy / "quadlet").glob("*.container")
     assert (downloads / template.name).resolve(strict=True) == template.resolve()
     assert f"examples/{template.name}" in (downloads.parent / "replicas.md").read_text()
 
+# The public demo can run in a separate project with no persistent services.
+demo_file = deploy / "compose/demo.yaml"
+assert (downloads / "demo.yaml").resolve(strict=True) == demo_file.resolve()
+assert "examples/demo.yaml" in (downloads.parent / "deploy.md").read_text()
+services = yaml.safe_load(demo_file.read_text())["services"]
+assert set(services) == {"demo"}
+demo = services["demo"]
+assert demo["command"] == ["--demo-only"]
+assert demo["environment"] == {"PWQ_LISTEN": "0.0.0.0:8700"}
+assert demo["ports"] == ["127.0.0.1:8701:8700"]
+assert not {"env_file", "volumes", "depends_on", "secrets"} & demo.keys()
+
 # The optional collector shares only a network namespace. It must never
 # inherit the server environment, recordings, credentials or published port.
 template = deploy / "compose/monitoring.yaml"

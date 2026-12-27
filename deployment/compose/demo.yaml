@@ -1,0 +1,14 @@
+# Standalone project, not an override for the server and database stack.
+# podman compose -p pwq-demo -f demo.yaml up -d
+services:
+  demo:
+    image: ${PWQ_IMAGE_PREFIX:-ghcr.io/vechs}/pwq-server:${PWQ_IMAGE_TAG:-main}
+    command: ["--demo-only"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PWQ_LISTEN: "0.0.0.0:8700"
+    ports:
+      - "127.0.0.1:8701:8700"
