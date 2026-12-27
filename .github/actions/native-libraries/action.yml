@@ -1,0 +1,102 @@
+name: Prepare desktop libraries
+description: Build or restore the verified native inputs independently of the browser editor
+inputs:
+  image:
+    description: Native runner image
+    required: true
+  clean:
+    description: Bypass caches
+    required: true
+  compiler:
+    description: Enable the optional sccache trial
+    required: true
+outputs:
+  tools:
+    description: Platform toolchain fingerprint
+    value: ${{ steps.plan.outputs.tools }}
+  gpui:
+    description: GPUI tree
+    value: ${{ steps.plan.outputs.gpui }}
+  workspaces:
+    description: Cargo cache paths
+    value: ${{ steps.plan.outputs.workspaces }}
+  model-hit:
+    description: Whisper download cache hit
+    value: ${{ steps.whisper.outputs.cache-hit }}
+  native-hit:
+    description: Native cache hit
+    value: ${{ steps.native.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Prepare native compiler and platform dependencies
+      shell: bash
+      run: bash .github/scripts/prepare-runner.sh "$TARGET"
+    - name: Identify compiler, SDK and target directories
+      id: plan
+      shell: bash
+      run: |
+        bash .github/scripts/cache-plan.sh "$TARGET" >> "$GITHUB_OUTPUT"
+        source scripts/downloads.sh
+        tools=$(bash .github/scripts/toolchain-id.sh)
+        printf '%s\n' "$tools"
+        digest=$(printf '%s\n' "$tools" | "${sha256[@]}")
+        echo "tools=${digest%% *}" >> "$GITHUB_OUTPUT"
+        echo "gpui=$(git rev-parse HEAD:vendor/gpui)" >> "$GITHUB_OUTPUT"
+    - name: Cache the pinned Whisper source and model
+      id: whisper
+      if: inputs.clean != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: pwq-model-v2-${{ runner.os }}-${{ hashFiles('crates/quill_core/src/models.json', 'scripts/whisper-models.py', 'scripts/whisper-source.sh', 'scripts/build-windows.ps1') }}
+        path: ${{ steps.plan.outputs.model }}
+    - name: Cache native libraries and toolchain downloads
+      id: native
+      if: inputs.clean != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: pwq-native-v2-${{ inputs.image }}-${{ env.TARGET }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'adapters/whisper/CallWhisper.*', 'adapters/whisper/CMakeLists.txt', 'adapters/whisper/split-shaders.py') }}
+        path: ${{ steps.plan.outputs.native }}
+    # Separate trial from the existing dependency, native and incremental
+    # caches. The pinned action verifies the archive checksum and includes
+    # cache hits, misses, errors and I/O timings in the job summary.
+    - name: Install sccache for the compiler cache trial
+      id: compiler
+      if: inputs.compiler == 'true' && inputs.clean != 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: v0.23.0
+    - name: Enable Rust and native compiler caching
+      if: steps.compiler.outcome == 'success'
+      env:
+        TOOLS: ${{ steps.plan.outputs.tools }}
+      shell: bash
+      run: |
+        {
+          echo 'SCCACHE_GHA_ENABLED=on'
+          echo "SCCACHE_GHA_VERSION=pwq-v1-$TARGET-$TOOLS"
+          echo 'SCCACHE_IGNORE_SERVER_IO_ERROR=1'
+          echo 'RUSTC_WRAPPER=sccache'
+          # CMake launchers work with Ninja and Makefiles. Keep Visual
+          # Studio on Windows and only wrap rustc there.
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            echo 'CMAKE_C_COMPILER_LAUNCHER=sccache'
+            echo 'CMAKE_CXX_COMPILER_LAUNCHER=sccache'
+          fi
+        } >> "$GITHUB_ENV"
+    # The desktop embeds the editor at compile time. Build the native
+    # libraries concurrently, then synchronise before the first app build.
+    - name: Prepare native libraries
+      env:
+        PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
+        PWQ_PREPARE_NATIVE: '1'
+      shell: bash
+      run: |
+        case "$TARGET" in
+          macos-*)
+            bash scripts/build-mac-whisper.sh
+            bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg-stage"
+            ;;
+          linux-*) ./scripts/build.sh "$TARGET" ;;
+          windows-*) pwsh -NoProfile -File scripts/build-windows.ps1 -Arch "${TARGET#windows-}" ;;
+        esac

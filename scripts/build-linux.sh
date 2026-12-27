@@ -27,6 +27,8 @@ for component in sdk whisper; do
     bash "scripts/linux/$component.sh"
 done
 
+if [[ ${PWQ_PREPARE_NATIVE:-} == 1 ]]; then exit 0; fi
+
 key=${RUST_TARGET//-/_}
 cargo_key=$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')
 export "CC_$key=$CC" "CXX_$key=$CXX" "AR_$key=$AR" "RANLIB_$key=$RANLIB"

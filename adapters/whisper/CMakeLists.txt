@@ -7,6 +7,11 @@ set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+# CI chooses compiler launchers explicitly. Otherwise ggml automatically
+# enables whichever ccache or sccache it finds, even on a clean build.
+if(DEFINED ENV{GITHUB_ACTIONS})
+    set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+endif()
 
 if(APPLE)
     set(GGML_METAL ON CACHE BOOL "" FORCE)

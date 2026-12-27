@@ -1,0 +1,86 @@
+name: Warm release caches
+
+on:
+  # Tags can read caches from main, but cannot share caches with other tags.
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - crates/quill_web/Cargo.toml
+      - rust-toolchain.toml
+      - .github/actions/web-tools/action.yml
+      - .github/scripts/wasm-cli.sh
+      - .github/workflows/warm-caches.yml
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Also prepare native libraries on all five desktop runners
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-release-caches-${{ github.event_name }}
+  cancel-in-progress: true
+
+# rust-cache fingerprints the CARGO_* and RUST_* environment. Match the
+# release job even though this workflow never stamps or publishes a version.
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_NET_RETRY: '5'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  RUST_BACKTRACE: '1'
+
+jobs:
+  web:
+    if: github.ref == 'refs/heads/main' && vars.PWQ_CLEAN_BUILD != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/web-tools
+        id: tools
+        with:
+          clean: ${{ vars.PWQ_CLEAN_BUILD }}
+      - name: Populate browser dependencies without packaging the editor
+        if: steps.tools.outputs.dependencies-hit != 'true'
+        run: cargo build --locked --release --target wasm32-unknown-unknown -p quill_web
+
+  native:
+    if: github.ref == 'refs/heads/main' && inputs.native && vars.PWQ_CLEAN_BUILD != 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-26
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: windows-amd64
+            runner: windows-2025
+          - target: windows-arm64
+            runner: windows-11-arm
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      BUILD_JOBS: '3'
+      CARGO_BUILD_JOBS: '3'
+      PWQ_REQUIRE_WEB: '1'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-libraries
+        with:
+          image: ${{ matrix.runner }}
+          clean: ${{ vars.PWQ_CLEAN_BUILD }}
+          compiler: ${{ vars.PWQ_SCCACHE }}

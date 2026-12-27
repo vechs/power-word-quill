@@ -125,13 +125,13 @@ echo "$2"
 STUB
 cp "$scratch/bin/cmake" "$scratch/tool/bin/rust-objcopy"
 chmod +x "$scratch"/bin/* "$scratch/tool/bin/rust-objcopy"
-check_runner() (
-    export PATH="$scratch/bin:$PATH" TEST_ROOT="$scratch" TEST_HOST="$4"
-    export GITHUB_ENV="$scratch/env" GITHUB_PATH="$scratch/path"
-    export RUNNER_OS="$2" RUNNER_ARCH="$3"
-    bash .github/scripts/prepare-runner.sh "$1" >/dev/null
-    grep -Fq -- "-$4" "$GITHUB_ENV"
-)
+check_runner() {
+    PATH="$scratch/bin:$PATH" TEST_ROOT="$scratch" TEST_HOST="$4" \
+        GITHUB_ENV="$scratch/env" GITHUB_PATH="$scratch/path" \
+        RUNNER_OS="$2" RUNNER_ARCH="$3" \
+        bash .github/scripts/prepare-runner.sh "$1" >/dev/null
+    grep -Fq -- "-$4" "$scratch/env"
+}
 check_runner macos-arm64 macOS ARM64 aarch64-apple-darwin
 check_runner linux-amd64 Linux X64 x86_64-unknown-linux-gnu
 check_runner linux-arm64 Linux ARM64 aarch64-unknown-linux-gnu
@@ -162,14 +162,63 @@ assert hosts(manual) == hosts(workflow("desktop-release"))
 assert len(hosts(manual)) == 5
 assert re.findall(r"^  ([\w-]+):", manual.split("on:\n", 1)[1].split("\npermissions:", 1)[0], re.M) == ["workflow_dispatch"]
 assert "contents: read" in manual and ": write" not in manual and "secrets." not in manual
+
+warm = workflow("warm-caches")
+release = workflow("desktop-release")
+assert hosts(warm) == hosts(release)
+assert warm.split("\nenv:\n")[1].split("\n\n")[0] == release.split("\nenv:\n")[1].split("\n\n")[0]
+assert "branches: [main]" in warm and "pull_request" not in warm
+assert warm.count("github.ref == 'refs/heads/main'") == 2
+assert "inputs.native" in warm
+for forbidden in (": write", "secrets.", "upload-artifact", "release-version.py", "dist/"):
+    assert forbidden not in warm
+for action in ("web-tools", "native-libraries"):
+    for text in (warm, release):
+        assert "uses: ./.github/actions/" + action in text
+    steps = Path(".github/actions", action, "action.yml").read_text()
+    for step in steps.split("\n    - "):
+        if any(name in step for name in ("actions/cache@", "Swatinem/rust-cache@", "mozilla-actions/sccache-action@")):
+            assert "inputs.clean != 'true'" in step
+web = release.split("\n  web:\n")[1].split("\n  build:\n")[0]
+assert web.index("actions/web-tools") < web.index("--stamp") < web.index("build.sh web")
+build = release.split("\n  build:\n")[1].split("\n  verify:\n")[0]
+assert "needs: preflight" in build and "actions: read" in build
+assert build.index("actions/native-libraries") < build.index("wait-web.sh") < build.index("name: web-editor")
+assert build.index("name: web-editor") < build.index("cargo test")
+assert "needs: [build, sign-android, web]" in release
 PY
+
+# Exercise a cold install, exact hit, version change and bad install without
+# relying on a global wasm-bindgen or downloading anything.
+(
+    export GITHUB_WORKSPACE="$scratch/web" GITHUB_PATH="$scratch/web-path"
+    mkdir -p "$scratch/cli"
+    export PATH="$scratch/cli:$PATH"
+    cat > "$scratch/cli/cargo" <<'STUB'
+#!/bin/bash
+set -eu
+[[ $1 == install && $2 == --locked && $3 == --root && $5 == --bin && $6 == wasm-bindgen ]]
+[[ $7 == --force && $8 == wasm-bindgen-cli && $9 == --version && ${10} == =* ]]
+mkdir -p "$4/bin"
+echo "${10}" >> "$4/installs"
+printf '#!/bin/bash\necho wasm-bindgen %s\n' "${WRONG_VERSION:-${10#=}}" > "$4/bin/wasm-bindgen"
+chmod +x "$4/bin/wasm-bindgen"
+STUB
+    chmod +x "$scratch/cli/cargo"
+    for version in 0.2.1 0.2.1 0.2.2; do bash .github/scripts/wasm-cli.sh "$version"; done
+    cli="$GITHUB_WORKSPACE/.build/wasm-cli"
+    [[ $(cat "$cli/installs") == $'=0.2.1\n=0.2.2' ]]
+    [[ $(tail -1 "$GITHUB_PATH") == "$cli/bin" ]]
+    if WRONG_VERSION=0.2.0 bash .github/scripts/wasm-cli.sh 0.2.3; then exit 1; fi
+)
 if RUNNER_OS=macOS RUNNER_ARCH=ARM64 bash .github/scripts/prepare-runner.sh windows-arm64 2>/dev/null; then exit 1; fi
 if RUNNER_OS=Windows RUNNER_ARCH=X64 bash .github/scripts/prepare-runner.sh windows-arm64 2>/dev/null; then exit 1; fi
 
 for target in macos-arm64 linux-{amd64,arm64} windows-{amd64,arm64}; do
     plan=$(bash .github/scripts/cache-plan.sh "$target")
     case "$target" in
-        macos-*) cargo=gpui-desktop; library=whisper-adapter/libCallWhisper.dylib ;;
+        macos-*) cargo=gpui-desktop; library=whisper-adapter/libCallWhisper.dylib
+                 grep -Fxq '.build/ffmpeg/*/ffmpeg-*/ffprobe' <<< "$plan" ;;
         linux-*) cargo="$target/desktop-target"; library="$target/whisper-adapter/libCallWhisper.so" ;;
         windows-*) cargo="$target/rust"; library="$target/whisper-adapter/Release/CallWhisper.dll"
                    grep -Fxq ".build/$target/whisper-adapter/Release/CallWhisper.lib" <<< "$plan"

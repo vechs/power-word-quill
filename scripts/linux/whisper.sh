@@ -23,6 +23,7 @@ if [[ ${PWQ_NATIVE_CACHE_HIT:-} != true || ! -s "$WORK/whisper-adapter/libCallWh
     "$CMAKE" --build "$WORK/whisper-adapter" --target CallWhisper --parallel "$BUILD_JOBS"
 fi
 
+if [[ ${PWQ_PREPARE_NATIVE:-} == 1 ]]; then exit 0; fi
 cp "$WORK/whisper-adapter/libCallWhisper.so" "$PKG/lib/"
 cp "$WHISPER_SOURCE/LICENSE" "$PKG/licenses/whisper-cpp.txt"
 cat "$WORK/$spirv"/{LICENSE,LICENSES/*.txt} > "$PKG/licenses/spirv-headers.txt"
