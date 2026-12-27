@@ -5,7 +5,7 @@ pub mod learning;
 use crate::{archive, references::Library, StorageResult};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     ops::Range,
     path::Path,
 };
@@ -216,12 +216,33 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
 struct SceneContext<'a> {
     words: HashMap<&'a str, Vec<usize>>,
     actors: HashMap<String, Vec<usize>>,
+    references: VecDeque<(usize, &'a str, &'a str)>,
+    active: BTreeMap<&'a str, VecDeque<(usize, &'a str)>>,
+    eviction_order: VecDeque<(usize, &'a str)>,
 }
 
-#[derive(Default)]
-struct SessionContext<'a> {
-    scenes: HashMap<Option<Uuid>, SceneContext<'a>>,
-    spellings: HashMap<&'a str, Vec<(usize, &'a str)>>,
+impl SceneContext<'_> {
+    // Rows arrive in chronological order, even with interleaved sessions.
+    // Visit each reference occurrence twice instead of scanning the library
+    // for every unfamiliar word. Keep the original case within this scene.
+    fn advance(&mut self, window: &Range<usize>) {
+        while let Some((row, word, text)) = self.references.pop_front_if(|item| item.0 < window.end)
+        {
+            self.active.entry(word).or_default().push_back((row, text));
+            self.eviction_order.push_back((row, word));
+        }
+        while let Some((_, word)) = self
+            .eviction_order
+            .pop_front_if(|item| item.0 < window.start)
+        {
+            if let Some(hits) = self.active.get_mut(word) {
+                hits.pop_front();
+                if hits.is_empty() {
+                    self.active.remove(word);
+                }
+            }
+        }
+    }
 }
 
 fn occurs(positions: &[usize], window: &Range<usize>, exclude: Option<usize>) -> bool {
@@ -315,7 +336,9 @@ pub fn scan(
                     .map(String::as_str),
             ),
     );
-    learned.index_scenes(folder, &sessions, entries);
+    if learned.active() || !reference_words.is_empty() || !reference_names.is_empty() {
+        learned.index_scenes(folder, &sessions, entries);
+    }
     let is_reference =
         |word: &str| reference_words.contains(word) || reference_names.contains(word);
     // Index each occurrence once. Dense windows then need only range lookups,
@@ -324,7 +347,7 @@ pub fn scan(
     let mut positions = vec![0; entries.len()];
     let mut duplicates = vec![false; entries.len()];
     for (&session, indices) in &sessions {
-        let mut context = SessionContext::default();
+        let mut scenes = HashMap::<_, SceneContext>::new();
         let mut previous = HashMap::new();
         for (position, &index) in indices.iter().enumerate() {
             positions[index] = position;
@@ -342,7 +365,7 @@ pub fn scan(
             if !learned.active() && !current.iter().any(|word| is_reference(word)) {
                 continue;
             }
-            let scene = context.scenes.entry(learned.scene(entry.id)).or_default();
+            let scene = scenes.entry(learned.scene(entry.id)).or_default();
             if learned.active() {
                 for word in entry.actor.as_deref().into_iter().flat_map(tokens) {
                     add_occurrence(&mut scene.actors, word, position);
@@ -350,17 +373,14 @@ pub fn scan(
             }
             for (word, (_, spelling)) in current.iter().zip(terms(&entry.text)) {
                 if is_reference(word) {
-                    let spellings = context.spellings.entry(word).or_default();
-                    if spellings.last().is_none_or(|&(row, _)| row != position) {
-                        spellings.push((position, spelling));
-                    }
-                } else if !learned.active() {
-                    continue;
+                    scene.references.push_back((position, word, spelling));
                 }
-                add_occurrence(&mut scene.words, word.as_str(), position);
+                if learned.active() {
+                    add_occurrence(&mut scene.words, word.as_str(), position);
+                }
             }
         }
-        contexts.insert(session, context);
+        contexts.insert(session, scenes);
     }
     let mut guests = HashMap::<Uuid, HashSet<String>>::new();
     let mut findings = Vec::new();
@@ -472,19 +492,26 @@ pub fn scan(
         let upper = nearby.partition_point(|&i| entries[i].time <= entry.time + 60.);
         let window = lower..upper;
         let position = positions[index];
-        let context = &contexts[&entry.session];
         if duplicates[index] {
             reasons.push("Duplicate wording in nearby entries".into());
         }
-        let scene = context.scenes.get(&learned.scene(entry.id));
+        let scene = contexts
+            .get_mut(&entry.session)
+            .expect("sessions are indexed before review")
+            .entry(learned.scene(entry.id))
+            .or_default();
+        scene.advance(&window);
+        let nearby_words = &scene.active;
         let nearby_word = |word: &str| {
             scene
-                .and_then(|scene| scene.words.get(word))
+                .words
+                .get(word)
                 .is_some_and(|rows| occurs(rows, &window, Some(position)))
         };
         let nearby_actor = |word: &str| {
             scene
-                .and_then(|scene| scene.actors.get(word))
+                .actors
+                .get(word)
                 .is_some_and(|rows| occurs(rows, &window, None))
         };
         let mut suggestion = learned.suggest(entry, nearby_word, nearby_actor, &mut reasons);
@@ -505,24 +532,12 @@ pub fn scan(
             let Some(first) = word.chars().next() else {
                 continue;
             };
-            let first = &word[..first.len_utf8()];
             let mut alternatives = vocabulary
                 .keys()
                 .map(String::as_str)
-                .chain(
-                    [&reference_words, &reference_names]
-                        .into_iter()
-                        .flat_map(|terms| {
-                            terms
-                                .range::<str, _>((
-                                    std::ops::Bound::Included(first),
-                                    std::ops::Bound::Unbounded,
-                                ))
-                                .take_while(|term| term.starts_with(first))
-                                .map(String::as_str)
-                                .filter(|term| nearby_word(term))
-                        }),
-                )
+                .chain(nearby_words.iter().filter_map(|(&term, hits)| {
+                    hits.iter().any(|&(row, _)| row != position).then_some(term)
+                }))
                 .filter(|term| {
                     term.starts_with(first)
                         && term.chars().count().abs_diff(length) <= 1
@@ -536,11 +551,9 @@ pub fn scan(
                         .get(alternative)
                         .copied()
                         .or_else(|| {
-                            let spellings = context.spellings.get(alternative)?;
-                            let start = spellings.partition_point(|&(row, _)| row < lower);
-                            spellings[start..]
+                            nearby_words
+                                .get(alternative)?
                                 .iter()
-                                .take_while(|&&(row, _)| row < upper)
                                 .find_map(|&(row, spelling)| (row != position).then_some(spelling))
                         })
                         .unwrap_or(alternative);
@@ -714,6 +727,39 @@ mod tests {
         support.time = target.time;
         support.session = Uuid::new_v4();
         assert!(check(&support)?.is_empty());
+
+        // No learned rules are enabled. Scene markers must still separate
+        // spellings, including the original capitalization used in the offer.
+        support.session = target.session;
+        support.time = target.time - 1.;
+        let package = archive::prepare_package(tmp.path(), target.session)?;
+        archive::write_json(
+            &package.join("chapters.json"),
+            &serde_json::json!({
+                "markers": [{"id":Uuid::new_v4(), "lineID":target.id, "kind":"scene", "title":"Arrival"}]
+            }),
+        )?;
+        assert!(check(&support)?.is_empty());
+        let local = Entry {
+            id: Uuid::new_v4(),
+            text: "Silvershore".into(),
+            time: target.time + 1.,
+            ..support.clone()
+        };
+        let findings = scan(
+            tmp.path(),
+            &[support, target.clone(), local],
+            &[],
+            &[],
+            &references,
+        )?;
+        assert_eq!(
+            findings[0]
+                .suggestion
+                .as_ref()
+                .and_then(|s| s.replacement_for(&target)),
+            Some("Silvershore.")
+        );
         Ok(())
     }
 

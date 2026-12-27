@@ -419,9 +419,7 @@ impl Matcher {
         sessions: &HashMap<Uuid, Vec<usize>>,
         entries: &[Entry],
     ) {
-        if self.exact.is_empty() {
-            return;
-        }
+        // Reference evidence also needs scene boundaries when learning is off.
         for (&session, indices) in sessions {
             let Ok(notes) = crate::chapters::Notes::read(&archive::package(folder, session)) else {
                 continue;
