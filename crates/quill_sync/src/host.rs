@@ -139,16 +139,38 @@ impl Access {
 struct Shared {
     access: Mutex<Access>,
     stopped: AtomicBool,
-    sockets: Mutex<Vec<(usize, Option<String>, TcpStream)>>,
+    sockets: Mutex<Vec<Connection>>,
     library: Arc<dyn Library>,
 }
+const ADMISSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+struct Connection {
+    key: usize,
+    device: Option<String>,
+    socket: TcpStream,
+    deadline: Option<Instant>,
+}
+
 impl Shared {
     fn disconnect(&self, id: Option<&str>) {
-        for (_, device, socket) in self.sockets.lock().expect("sockets").iter() {
-            if id.is_none() || device.as_deref() == id {
-                let _ = socket.shutdown(Shutdown::Both);
+        for connection in self.sockets.lock().expect("sockets").iter() {
+            if id.is_none() || connection.device.as_deref() == id {
+                let _ = connection.socket.shutdown(Shutdown::Both);
             }
         }
+    }
+    fn finish_admission(&self, key: usize, device: Option<String>) -> io::Result<()> {
+        let mut sockets = self.sockets.lock().expect("sockets");
+        let connection = sockets
+            .iter_mut()
+            .find(|s| s.key == key)
+            .ok_or_else(invalid)?;
+        if !self.running() || connection.deadline.is_some_and(|end| end <= Instant::now()) {
+            return Err(invalid());
+        }
+        connection.deadline = None;
+        connection.device = device;
+        Ok(())
     }
     fn running(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
@@ -352,10 +374,22 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
     let mdns = announce(addr);
     let counter = AtomicUsize::new(0);
     while shared.running() {
+        // Shut down expired sockets even when a worker is blocked inside TLS or
+        // WebSocket I/O. The worker removes its reservation when it exits.
+        {
+            let sockets = shared.sockets.lock().expect("sockets");
+            let now = Instant::now();
+            for connection in sockets.iter() {
+                if connection.deadline.is_some_and(|end| end <= now) {
+                    let _ = connection.socket.shutdown(Shutdown::Both);
+                }
+            }
+        }
         let Ok((stream, remote)) = listener.accept() else {
             thread::sleep(Duration::from_millis(80));
             continue;
         };
+        let deadline = Instant::now() + ADMISSION_TIMEOUT;
         if !matches!(remote.ip(),std::net::IpAddr::V4(ip) if ip.is_private()||ip.is_loopback()) {
             continue;
         }
@@ -368,7 +402,12 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
             continue;
         };
         let key = counter.fetch_add(1, Ordering::Relaxed);
-        sockets.push((key, None, handle));
+        sockets.push(Connection {
+            key,
+            device: None,
+            socket: handle,
+            deadline: Some(deadline),
+        });
         if thread::Builder::new()
             .name("pwq-reader".into())
             .spawn(move || {
@@ -377,7 +416,7 @@ fn serve(shared: &Arc<Shared>, listener: &TcpListener, addr: SocketAddr) {
                     .sockets
                     .lock()
                     .expect("sockets")
-                    .retain(|s| s.0 != key);
+                    .retain(|s| s.key != key);
             })
             .is_err()
         {
@@ -424,25 +463,20 @@ fn connection(shared: &Shared, stream: TcpStream, key: usize) -> io::Result<()> 
         .peer_certificates()
         .and_then(|chain| chain.first())
     else {
-        return enroll(shared, &mut ws);
+        return enroll(shared, &mut ws, key);
     };
     let id = digest(cert);
     {
         let access = shared.access.lock().expect("trust");
-        if !access.approved(&id) || !shared.running() {
+        if !access.approved(&id) {
             return Err(invalid());
         }
-        let mut sockets = shared.sockets.lock().expect("sockets");
-        sockets
-            .iter_mut()
-            .find(|s| s.0 == key)
-            .ok_or_else(invalid)?
-            .1 = Some(id);
+        shared.finish_admission(key, Some(id))?;
     }
     ws.get_mut().sock.set_read_timeout(Some(TICK))?;
     watch(shared, &mut ws)
 }
-fn enroll(shared: &Shared, ws: &mut Socket) -> io::Result<()> {
+fn enroll(shared: &Shared, ws: &mut Socket, key: usize) -> io::Result<()> {
     let Received::Data(Request::Pair { token, name, cert }) = read(ws)? else {
         return Err(invalid());
     };
@@ -461,6 +495,7 @@ fn enroll(shared: &Shared, ws: &mut Socket) -> io::Result<()> {
             .add(cert.clone().into())
             .map_err(|_| invalid())?;
         let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+        shared.finish_admission(key, None)?;
         invitation.token = None;
         invitation.pending = Some(Reader { name, cert });
     }
