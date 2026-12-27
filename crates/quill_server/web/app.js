@@ -1070,8 +1070,8 @@ async function materialForm(data,item,line,copy){
     const account=accountNumber, previous=$('draft').onsubmit, wasOpen=$('popup').open
     const scope=localScope()
     const [members,entries,preferences,policy]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path),
-        item?null:request('/account/settings').catch(()=>null),
-        item||demo?null:request('/collections/defaults?'+new URLSearchParams({workspace:workspace.id,campaign:data.campaign_id})).catch(()=>null)])
+        item||demo?null:request('/account/settings'),
+        item||demo?null:request('/collections/defaults?'+new URLSearchParams({workspace:workspace.id,campaign:data.campaign_id}))])
     if(account!==accountNumber || !selected || path!==materialsPath() ||
         previous!==$('draft').onsubmit || wasOpen!==$('popup').open)return
     if(item && !item.local && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))

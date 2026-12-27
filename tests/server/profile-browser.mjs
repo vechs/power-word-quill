@@ -11,7 +11,7 @@ async function probe(){
     const data={...selected,lines:[],references:[]}
     const writes=[]
     let profile={username:'robin',display_name:'',default_visibility:'private',version:0}
-    let signouts=0,approve=true
+    let signouts=0,approve=true,defaultsAvailable=false
     answerDialogs(()=>approve)
     draw=async()=>{}
     request=async(path,method='GET',body)=>{
@@ -22,6 +22,10 @@ async function probe(){
                 profile={...profile,...body,version:body.base+1}
             }
             return {...profile}
+        }
+        if(path==='/collections/defaults?workspace='+workspace.id+'&campaign='+selected.campaign_id){
+            if(!defaultsAvailable)throw Error('Policy unreachable')
+            return {visibility:'private',clone:false,version:0,inherited:true}
         }
         if(path.includes('/members?'))return [{name:'Taylor',user_id:reader}]
         if(path===materialsPath() && method==='GET')return []
@@ -40,6 +44,10 @@ async function probe(){
     await menu.children[1].onclick()
     form.querySelector('select').value='selected'
     await submit()
+    let denied=false
+    try{await materialForm(data)}catch(e){denied=e.message==='Policy unreachable'}
+    check(denied&&!$('popup').open&&!writes.length,'Missing sharing policy opened a new draft')
+    defaultsAvailable=true
     await materialForm(data)
     const selector=()=>form.querySelector('.note-destination select')
     const toggle=()=>form.querySelector('.note-destination button')

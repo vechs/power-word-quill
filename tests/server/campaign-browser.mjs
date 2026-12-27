@@ -29,6 +29,7 @@ await checkBrowser('Campaign',async()=>{
         if(path===materialsPath())return items
         if(path.startsWith(root()+'/members?'))return []
         if(path==='/account/settings')return {}
+        if(path.startsWith('/collections/defaults?'))return {visibility:'private',clone:false,version:0,inherited:true}
         throw Error('Unexpected request')
     }
     tab='Knowledge'
