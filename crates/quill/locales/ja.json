@@ -2460,5 +2460,6 @@
   "Only the reviewed title, category and text are sent to your account when you confirm.": "確認後、確認済みのタイトル、カテゴリ、本文のみがアカウントに送信されます。",
   "Choose a valid UTF-8 Markdown or JSON file.": "UTF-8 の有効な Markdown または JSON ファイルを選択してください。",
   "Hide this block again? Readers may have already saved a copy.": "このブロックを再び非表示にしますか？ 閲覧者がすでにコピーを保存している可能性があります。",
-  "Reveal this block to everyone who can read the note?": "ノートを閲覧できる全員にこのブロックを公開しますか？"
+  "Reveal this block to everyone who can read the note?": "ノートを閲覧できる全員にこのブロックを公開しますか？",
+  "Select a range to send": "送信する範囲を選択"
 }

@@ -2460,5 +2460,6 @@
   "Only the reviewed title, category and text are sent to your account when you confirm.": "Seuls le titre, la catégorie et le texte vérifiés sont envoyés à votre compte après confirmation.",
   "Choose a valid UTF-8 Markdown or JSON file.": "Choisissez un fichier Markdown ou JSON valide en UTF-8.",
   "Hide this block again? Readers may have already saved a copy.": "Masquer à nouveau ce bloc ? Les lecteurs en ont peut-être déjà enregistré une copie.",
-  "Reveal this block to everyone who can read the note?": "Révéler ce bloc à toutes les personnes pouvant lire la note ?"
+  "Reveal this block to everyone who can read the note?": "Révéler ce bloc à toutes les personnes pouvant lire la note ?",
+  "Select a range to send": "Choisir la plage à envoyer"
 }

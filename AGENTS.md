@@ -153,6 +153,7 @@ Keep these three kinds of ordering distinct.
 - Keep workspace library membership, campaign grants, player characters and session permissions separate. Use workspace-only invitations by default in new interfaces. Account registration must never grant membership by itself. Test both invitation orders and removal on a second replica.
 - Apply sharing defaults to the author's inheriting pages only. Check the closest override, version and permissions in the write transaction. Keep promotions one tier downward with a versioned source link. Require explicit cloning and applicable copy rights for independent copies. Test revocation, stale drafts and redaction with synthetic users. Run the [phase checks](docs/development/server-roadmap.md) as each server feature lands.
 
+- Campaign intelligence starts with all six classifications enabled. Apply classification and search to the same chronological evidence as the preview, worker request and citations. Never silently drop matches to satisfy the 128-line or 128 KiB limits. Require an explicit range if they would be exceeded. Exclude Foundry events and private annotations. Recheck access and revision before submission and review.
 - Bound server highlight quote reconstruction across all rows of a session before copying quotes. Review must also check the total retained quote size before saving.
 
 <!-- /coderabbit-ai-generated:v1 -->

@@ -231,3 +231,23 @@ nav .campaign-shortcut{background:transparent;color:var(--gold);font-weight:700;
 .home-link small{font-size:.8rem}
 .home-recap .home-link strong{color:var(--gold);font-size:1.18rem}
 .home-recap .home-link span{margin-top:.42rem;line-height:1.55}
+
+/* Campaign intelligence keeps the exact worker input available for inspection. */
+dialog:has(.classification-filter){width:min(94vw,46rem)}
+.evidence-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}
+.evidence-settings label{margin-bottom:0}
+.classification-filter summary,.evidence-prompt summary{cursor:pointer;color:var(--gold);padding:.55rem 0}
+.classification-filter{background:var(--bg);border:1px solid var(--edge);border-radius:.55rem;padding:0 .8rem}
+.classification-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:0 .75rem;padding:.25rem 0 .55rem}
+.classification-options .row{grid-column:1/-1}
+.classification-options label{display:flex;align-items:center;margin:0;gap:.6rem;cursor:pointer;min-height:2.8rem}
+.classification-options input{accent-color:var(--gold);width:1.2rem;height:1.2rem}
+.classification-options small{margin-left:auto}
+.evidence-settings~output{display:block;font-weight:600;margin:.8rem 0 .4rem}
+.evidence-rows{max-height:min(32vh,20rem);overflow:auto;border:1px solid var(--edge);border-radius:.5rem;background:var(--bg)}
+.evidence-row{padding:.6rem .85rem}
+.evidence-row+.evidence-row{border-top:1px solid var(--edge)}
+.evidence-row small{color:var(--gold)}
+.evidence-row p{white-space:pre-wrap}
+.evidence-prompt{margin:.4rem 0 .75rem}
+@media(max-width:480px){.evidence-settings{grid-template-columns:1fr;gap:0}}

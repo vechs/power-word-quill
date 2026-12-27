@@ -2460,5 +2460,6 @@
   "Only the reviewed title, category and text are sent to your account when you confirm.": "确认后，只有审阅过的标题、分类和正文会发送到你的账户。",
   "Choose a valid UTF-8 Markdown or JSON file.": "请选择有效的 UTF-8 Markdown 或 JSON 文件。",
   "Hide this block again? Readers may have already saved a copy.": "再次隐藏此区块？读者可能已保存副本。",
-  "Reveal this block to everyone who can read the note?": "向所有能阅读此笔记的人显示此区块？"
+  "Reveal this block to everyone who can read the note?": "向所有能阅读此笔记的人显示此区块？",
+  "Select a range to send": "选择要发送的范围"
 }

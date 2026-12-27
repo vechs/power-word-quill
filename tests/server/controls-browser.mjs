@@ -75,18 +75,48 @@ async function probe(){
     check(!$('popup').open,'stale turn control')
     // The language-model flow uses only dialogue explicitly selected by the editor.
     const evidence={id:id.split('/')[1],campaign_id:campaign,version:3,live:false,lines:[
-        {...line,notes:[{text:'private note'}]},turn[1],turn[2],{...line,id:uid(),text:'ignored dialogue'}]}
+        {...line,notes:[{text:'private note'}]},turn[1],turn[2],{...line,id:uid(),text:'ignored dialogue',tag:'rules'}]}
     selected.revision='3'
     page.replaceChildren()
     intelligenceButton(page,evidence,path)
     check(!page.querySelector('button'),'Intelligence requires copy access')
     selected.access.copy=true
+    const many=Array.from({length:129},(_,i)=>({...line,id:uid(),text:'Line '+i}))
+    intelligenceButton(page,{...evidence,lines:many},path)
+    await page.querySelector('button').onclick()
+    const longForm=$('draft'), range=longForm.querySelectorAll('select')[2]
+    check(range.options.length===3 && longForm.lastElementChild.disabled,'Long session silently truncated')
+    range.selectedIndex=2
+    range.onchange()
+    check(longForm.querySelector('.evidence-row p').textContent==='Line 128' &&
+        longForm.querySelectorAll('.evidence-row').length===1 && !longForm.lastElementChild.disabled,'Wrong time range')
+    longForm.querySelector('input[value=rules]').click()
+    check(longForm.lastElementChild.disabled && !longForm.querySelector('textarea').value,'Range authorisation survived filter change')
+    $('popup').close()
+    page.replaceChildren()
     intelligenceButton(page,evidence,path)
     await page.querySelector('button').onclick()
     const rows=$('draft').querySelectorAll('input[type=checkbox]')
-    check(rows.length===3,'Foundry events are excluded')
-    rows[0].click()
-    rows[1].click()
+    const draftForm=$('draft'), menu=draftForm.querySelector('.classification-filter')
+    const input=draftForm.querySelector('input[type=search]')
+    const preview=()=>draftForm.querySelector('textarea').value
+    const included=()=>draftForm.querySelectorAll('.evidence-row').length
+    check(rows.length===6 && [...rows].every(b=>b.checked) && included()===3,'Default classifications or Foundry exclusion')
+    menu.open=true
+    check(menu.scrollWidth<=menu.clientWidth+1,'Filter overflows mobile screen')
+    menu.querySelector('button:last-child').click()
+    await until(()=>!preview(),'Clearing all classifications')
+    check(draftForm.lastElementChild.disabled && !included(),'Empty filter can send')
+    await menu.querySelector('button').onclick()
+    menu.querySelector('input[value=rules]').click()
+    check(included()===2 && !preview().includes('ignored dialogue'),'Exclude rules')
+    input.value='SECOND'
+    input.oninput()
+    check(included()===1 && !preview().includes('The ferry.'),'Search failed to limit evidence')
+    input.value=''
+    input.oninput()
+    check(!menu.querySelector('input[value=rules]').checked,'Search reset the filter')
+    menu.open=false
     const sample=$('draft').querySelector('textarea').value
     check(sample.includes('second')&&!sample.includes(line.id)&&!sample.includes(line.time)&&!sample.includes('private note')&&
         !sample.includes('ignored dialogue'),'Sent extra context')
