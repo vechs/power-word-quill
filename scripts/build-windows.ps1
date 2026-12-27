@@ -68,6 +68,7 @@ foreach ($symbol in (Get-Content adapters/whisper/CallWhisper.def | Select-Objec
     $symbol = $symbol.Trim()
     if ($symbol -and !($exports -cmatch "\s$symbol(\s|$)")) { throw "Missing Whisper export $symbol" }
 }
+if ($env:PWQ_PREPARE_NATIVE -eq '1') { return }
 $env:POWER_WORD_QUILL_WINDOWS_RESOURCE = "$work/quill.res"
 Push-Location platform/windows
 try {

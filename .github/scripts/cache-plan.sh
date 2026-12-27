@@ -11,6 +11,7 @@ native<<END
 .build/ffmpeg-sources
 .build/ffmpeg/*/config.sha256
 .build/ffmpeg/*/ffmpeg-*/ffmpeg
+.build/ffmpeg/*/ffmpeg-*/ffprobe
 .build/ffmpeg/*/ffmpeg-*/COPYING.LGPLv2.1
 .build/ffmpeg/*/lame-*/COPYING
 .build/ffmpeg/*/lame-*/LICENSE

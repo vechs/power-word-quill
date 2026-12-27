@@ -59,6 +59,7 @@ fetch "Vulkan-Headers-$vk.tar.gz" "https://codeload.github.com/KhronosGroup/Vulk
     8876aad926b2e72bdefddc34885472d5332e2d20aa3ed57313466f0bc982cf3f
 unpack "Vulkan-Headers-$vk.tar.gz" "$sdk/Vulkan-Headers-$vk"
 ln -sfn "$sdk/Vulkan-Headers-$vk/include" "$WORK/vulkan-include"
+if [[ ${PWQ_PREPARE_NATIVE:-} == 1 ]]; then exit 0; fi
 cat "$sdk/Vulkan-Headers-$vk"/{LICENSE.md,LICENSES/*.txt} > "$PKG/licenses/vulkan-headers.txt"
 
 pw_dev=libpipewire-0.3-dev_1.4.2-1_${ARCH}.deb

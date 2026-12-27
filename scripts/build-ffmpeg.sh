@@ -79,6 +79,7 @@ fi
 "$build/$ffmpeg/ffmpeg" -hide_banner -protocols | grep -Eq '^[[:space:]]+pipe$'
 "$build/$ffmpeg/ffmpeg" -hide_banner -filters | grep -E "[[:space:]]atempo[[:space:]]" >/dev/null
 
+if [[ ${PWQ_PREPARE_NATIVE:-} == 1 ]]; then exit 0; fi
 resources="$app/Contents/Resources/FFmpeg"
 mkdir -p "$app/Contents/MacOS" "$resources"
 cp "$build/$ffmpeg/"{ffmpeg,ffprobe} "$app/Contents/MacOS/"

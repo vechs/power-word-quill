@@ -48,7 +48,7 @@ if [[ -z ${PWQ_REQUIRE_WEB:-} && -f scripts/package-web.py ]] && command -v wasm
         export PWQ_REQUIRE_WEB=1
     fi
 fi
-if [[ ! -f dist/pwq-web.zip && -f scripts/package-web.py ]]; then
+if [[ ${PWQ_PREPARE_NATIVE:-} != 1 && ! -f dist/pwq-web.zip && -f scripts/package-web.py ]]; then
     echo "WebAssembly hosting unavailable. To include it, build ./scripts/build.sh web first." >&2
 fi
 
