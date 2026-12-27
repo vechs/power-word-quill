@@ -23,6 +23,7 @@ function review(current_audio=true,grant=Promise.resolve()){
         request=send
         ;({reviewSpeech,speechTime})
     `,{
+        playbackBar:audio=>audio,
         document:{getElementById:()=>({}),createElement:node},
         sessionStorage:{getItem:()=>null},
         URL,fetch:()=>Promise.resolve({ok:false}),
@@ -104,6 +105,7 @@ function comparison(send){
         request=send
         ;({comparableSpeech,reviewSpeech,speechDifferences})
     `,{
+        playbackBar:audio=>audio,
         document:{getElementById:()=>({}),createElement:node},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
         URL,send
@@ -193,6 +195,7 @@ function results(deliver){
         workspace={role:'editor'}
         ;({jobs,fullResult,jobHint})
     `,{
+        playbackBar:audio=>audio,
         document:{getElementById:()=>({}),createElement:node},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
         AbortController,deliver

@@ -20,6 +20,17 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
                         ";\n",
                         include_str!("../web/demo/demo.js"),
                         "\n",
+                        include_str!("../web/confirm.js"),
+                        include_str!("../web/player.js"),
+                        "const pwqIcons = [`",
+                        include_str!("../web/emoji-add.svg"),
+                        "`,`",
+                        include_str!("../web/home.svg"),
+                        "`,`",
+                        include_str!("../web/globe.svg"),
+                        "`];\n",
+                        include_str!("../web/account.js"),
+                        include_str!("../web/emoji.js"),
                         include_str!("../web/app.js"),
                     ),
                 )
@@ -33,7 +44,8 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
                     concat!(
                         include_str!("../web/style.css"),
                         "\n",
-                        include_str!("../web/demo/style.css")
+                        include_str!("../web/demo/style.css"),
+                        include_str!("../web/controls.css")
                     ),
                 )
             }),

@@ -24,7 +24,7 @@ async function probe(){
         visibility:'private',recipients:[],images:[{id,alt:'The pier'}],has_image:true}
     const uploads=[],loads=[],warnings=[]
     let allow=false, rejectGallery=false
-    window.confirm=message=>{warnings.push(message);return allow}
+    answerDialogs(message=>{warnings.push(message);return allow})
     request=async(path,method,body)=>{
         if(method==='PUT'){
             check(path===materialsPath()+'/'+entry.id+(body.images.length?'/illustrated':''),'Wrong image write route')
@@ -66,7 +66,7 @@ async function probe(){
     key(body,'Enter',{ctrlKey:true})
     $('popup').dispatchEvent(new Event('cancel',{cancelable:true}))
     check(preview.hidden && document.activeElement===body,'Escape returns to editing')
-    $('close').click()
+    await $('close').onclick()
     check($('popup').open && warnings.pop()?.includes('Discard'),'cancel unsaved close')
     const gallery=form.querySelector('.illustrations')
     await click('Add illustration')

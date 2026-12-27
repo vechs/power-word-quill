@@ -11,6 +11,9 @@
 !web/*.css
 !web/messages.json
 !web/power-word-quill.svg
+!web/emoji-add.svg
+!web/home.svg
+!web/globe.svg
 !web/demo/
 !web/demo/*.html
 !web/demo/*.css

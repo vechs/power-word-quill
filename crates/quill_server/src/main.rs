@@ -267,6 +267,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "const pwqMessages = ",
                         include_str!("../web/messages.json"),
                         ";\n",
+                        include_str!("../web/confirm.js"),
+                        include_str!("../web/player.js"),
+                        "const pwqIcons = [`",
+                        include_str!("../web/emoji-add.svg"),
+                        "`,`",
+                        include_str!("../web/home.svg"),
+                        "`,`",
+                        include_str!("../web/globe.svg"),
+                        "`];\n",
+                        include_str!("../web/account.js"),
+                        include_str!("../web/emoji.js"),
                         include_str!("../web/app.js"),
                     ),
                 )
@@ -277,7 +288,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("../web/style.css"),
+                    concat!(
+                        include_str!("../web/style.css"),
+                        include_str!("../web/controls.css")
+                    ),
                 )
             }),
         )

@@ -12,7 +12,7 @@ async function probe(){
     workspace={id:uid(),role:'owner'}
     const campaign={id:uid(),name:'Port'}
     let permit=false, revoked=0
-    window.confirm=()=>permit
+    answerDialogs(()=>permit)
     const base=root()+'/invitations'
     const scope='?campaign_id='+campaign.id
     request=async(path,method)=>{

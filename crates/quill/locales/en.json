@@ -2391,5 +2391,21 @@
   "Name": "Name",
   "Remove this emoji and its reactions from the campaign?": "Remove this emoji and its reactions from the campaign?",
   "Type or paste an emoji": "Type or paste an emoji",
-  "Upload emoji": "Upload emoji"
+  "Upload emoji": "Upload emoji",
+  "Contact email": "Contact email",
+  "Default sharing": "Default sharing",
+  "Display name": "Display name",
+  "For contact only. This does not change your login or password recovery.": "For contact only. This does not change your login or password recovery.",
+  "GM only falls back to Only me outside your GM campaigns.": "GM only falls back to Only me outside your GM campaigns.",
+  "Individual members": "Individual members",
+  "Preferences": "Preferences",
+  "Profile": "Profile",
+  "Remove this private note from this browser?": "Remove this private note from this browser?",
+  "Reopen this entry before saving.": "Reopen this entry before saving.",
+  "Security": "Security",
+  "Security settings are unavailable in the demo.": "Security settings are unavailable in the demo.",
+  "Sign out of PWQ Server?": "Sign out of PWQ Server?",
+  "Who can read this?": "Who can read this?",
+  "Your server session ended. Sign in again.": "Your server session ended. Sign in again.",
+  "Reopen account settings to review the latest changes.": "Reopen account settings to review the latest changes."
 }

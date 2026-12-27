@@ -2391,5 +2391,21 @@
   "Name": "名前",
   "Remove this emoji and its reactions from the campaign?": "この絵文字とそのリアクションをキャンペーンから削除しますか？",
   "Type or paste an emoji": "絵文字を入力または貼り付け",
-  "Upload emoji": "絵文字をアップロード"
+  "Upload emoji": "絵文字をアップロード",
+  "Contact email": "連絡先メールアドレス",
+  "Default sharing": "共有の初期設定",
+  "Display name": "表示名",
+  "For contact only. This does not change your login or password recovery.": "連絡専用です。ログインやパスワードの復旧には影響しません。",
+  "GM only falls back to Only me outside your GM campaigns.": "GM を担当していないキャンペーンでは「GM のみ」の代わりに「自分のみ」が適用されます。",
+  "Individual members": "個別のメンバー",
+  "Preferences": "環境設定",
+  "Profile": "プロフィール",
+  "Remove this private note from this browser?": "このブラウザーから非公開メモを削除しますか？",
+  "Reopen this entry before saving.": "保存する前にこの項目を開き直してください。",
+  "Security": "セキュリティ",
+  "Security settings are unavailable in the demo.": "デモではセキュリティ設定は利用できません。",
+  "Sign out of PWQ Server?": "PWQ サーバーからサインアウトしますか？",
+  "Who can read this?": "誰が読めますか？",
+  "Your server session ended. Sign in again.": "サーバーのセッションが終了しました。もう一度サインインしてください。",
+  "Reopen account settings to review the latest changes.": "アカウント設定を開き直して最新の変更を確認してください。"
 }

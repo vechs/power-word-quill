@@ -26,6 +26,8 @@ python3 tests/server/media.py  # Includes the editor client, requires Node.js 24
 python3 tests/server/worker.py --slow  # Stalled transfers and lease cancellation
 python3 tests/server/microphone.py
 node tests/server/accounts-browser.mjs
+node tests/server/profile-browser.mjs
+node tests/server/controls-browser.mjs
 node tests/server/jobs-browser.mjs --locales  # Queue, controls and revoked grants in all seven languages
 node tests/server/notebook-browser.mjs  # Disposable Chrome profile, synthetic drafts
 node tests/server/microphone-browser.mjs  # Disposable Chrome profile, mocked microphone
@@ -70,10 +72,11 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/oauth/choose`, `/oauth/start/{provider}`, `/oauth/callback/{provider}` | System browser sign-in and provider callbacks |
 | `/devices`, `/devices/{id}` | List or create a token, revoke a device. The browser list includes `kind` (browser, device or qr), `created`, `expires`, `current` and the approving device ID in `approved_by` for QR sessions. |
 | `GET /account` | Authenticated account name and ID, plus only this session’s display reference (first eight UUID characters), expiry and QR delegation flag. The display reference does not authorise requests. |
+| `GET /account/settings`, `PUT /account/settings` | Read the username, display name, default sharing and version. Submit `base`, `display_name` and `default_visibility` (`private`, `selected`, `campaign` or `gm`). A stale version returns 409. Document permissions are checked separately. |
+| `GET /account/email`, `POST /account/email` | Browser login only. Read your contact address or submit `current` (password) and `email` (empty to clear). Success returns 204. |
 | `GET /account/activity` | Browser login only. Up to 50 completed security events for this account in reverse order, with only `at` and `action`. |
 | `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
-| `GET /account` | Username and user ID, including for accounts that have left their last workspace |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation. A new workspace response includes the assigned `operator_limit` in bytes or `null`. |
 | `/workspaces/{w}/invitations` | POST returns the one-time code and an independent management ID. GET returns up to 50 unused workspace codes by ID without secrets. Pass `campaign_id` to list only that campaign and `after` with the last ID to page. DELETE expires all scopes for a workspace owner. |
 | `DELETE /workspaces/{w}/invitations/{id}` | Revoke one pending invitation. Include `campaign_id` for a campaign invitation. The caller must own that exact scope. Already used or expired invitations return 404. |
@@ -97,7 +100,10 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/comments/{comment_id}` | Post a comment or a reply with a client-generated UUID |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/preferences` | Follow a thread or acknowledge your unread comments |
-| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove one of your emoji reactions |
+| `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove a material or comment reaction |
+| `GET /workspaces/{w}/campaigns/{c}/emojis` | List campaign emoji as name and base64 PNG pairs |
+| `PUT /workspaces/{w}/campaigns/{c}/emojis/{name}` | Add a campaign emoji as a GM or owner |
+| `DELETE /workspaces/{w}/campaigns/{c}/emojis/{name}` | Remove the emoji and its reactions as a GM or owner |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 | `/workspaces/{w}/sessions/{c}/{s}/job-receipts/{operation_id}` | [Check one submission after an interrupted request](media.md#recover-a-submission-across-replicas) |
 
@@ -185,7 +191,9 @@ An optional `mention` on a comment identifies one member by UUID. Use the same m
 
 Readers can send `{"base":3,"following":true}` to the preferences endpoint to follow future posts. Use `false` to unfollow. An optional `through` comment UUID acknowledges all alerts for this account and material through that comment. Send at least one preference. The discussion response includes `following` and each comment has `unread` and `mentioned` flags for pending notifications. The material list includes the caller’s `unread` count and up to twelve oldest `alerts`, each with a comment `id`, `seq` and `mention` flag. Recheck the version and comment ID before navigating.
 
-Send a reaction with `{"base":3,"emoji":"👍","active":true}`. Use `false` to withdraw it. The supported emoji are 👍 ❤️ 😂 😮 😢 🎉 👀 🔥. Each account can react once per emoji on a material.
+Send a reaction with `{"base":3,"emoji":"👍","active":true}`. Use `false` to withdraw it. Include `comment_id` to target a specific post in that discussion. Each account can react once per emoji on each target, with up to 64 distinct emoji per target. Send a single Unicode emoji or a registered campaign name wrapped in colons, such as `:lantern:`. Each comment contains its own `reactions` list. Top-level `reactions` preserves the original eight choices for older clients. Merge it with optional `extra_reactions` to show every material reaction.
+
+When `has_campaign_emojis` is true, fetch the campaign emoji list to resolve names to images. Upload with `{"png":"<base64>"}` and a name matching `[a-z0-9_-]{1,24}`. Send a static PNG of at most 96 × 96 pixels. PWQ re-encodes it and accepts up to 24 KiB of image data. Each campaign holds up to 32 names. A duplicate name or a full collection returns HTTP 409.
 
 Discussion writes return `{"ok":true,"version":3}` for a material at version 3. Discussion activity leaves this version unchanged. Visibility changes, changes to the selected recipient set and deletion clear the discussion. Reordering the same recipients or editing the material text preserves it. Warn authors about losing discussions before changing audiences.
 

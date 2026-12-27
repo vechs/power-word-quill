@@ -25,6 +25,7 @@ function lanternDemo() {
         slot=period()
         save(previous?.slot===slot ? previous.data : structuredClone(lanternCoast))
         workspace={id:'sample',user_id:'demo',role:'gm'}
+        avatarLabel(state.profile?.display_name||'demo')
         selected={campaign_id:'coast',id:'coast/'+state.id,campaign:state.campaign,name:state.name}
         catalog={sessions:[selected]}
         $('account').hidden=$('library').hidden=false
@@ -64,7 +65,7 @@ function lanternDemo() {
             try { return enter() } catch(error){report(error)}
         }
         $('logout').onclick=()=>restart(true)
-        $('restart').onclick=()=>{if(confirm('Discard your demo changes and start again?'))restart()}
+        $('restart').onclick=async()=>{if(await ask('Discard your demo changes and start again?'))restart()}
         window.addEventListener('pageshow',tick)
         document.addEventListener('visibilitychange',tick)
         try { restore() } catch(error){report(error)}
@@ -72,15 +73,18 @@ function lanternDemo() {
 
     function thread(data,id,route,body,after){
         const discussion=data.discussions[id]??={comments:[],reactions:[],total:0}
-        const {comments,reactions}=discussion
+        const {comments}=discussion
         if(!route)return {...discussion,comments:comments.slice(after,after+50),more:comments.length>after+50}
         if(route==='preferences')discussion.following=body.following
         else if(route==='reactions'){
+            const target=body.comment_id?comments.find(c=>c.id===body.comment_id):discussion
+            const reactions=target.reactions??=[]
             const reaction=reactions.find(r=>r.emoji===body.emoji)
             if(!reaction)reactions.push({emoji:body.emoji,count:1,mine:true})
             else if(reaction.mine!==body.active){
                 reaction.mine=body.active
                 reaction.count+=body.active?1:-1
+                if(!reaction.count)reactions.splice(reactions.indexOf(reaction),1)
             }
         }else if(route.startsWith('comments/')){
             comments.push({id:route.split('/')[1],author:'demo',seq:++discussion.total,text:body.text,
@@ -132,10 +136,32 @@ function lanternDemo() {
         if(!state||slot!==period()){tick();throw Error('This demo has expired.')}
         const [route,query]=path.split('?')
         const data=structuredClone(state)
+        if(route==='/account/settings'){
+            if(method==='GET')return data.profile||{username:'demo',display_name:'',default_visibility:'private',version:0}
+            data.profile={...body,username:'demo',version:body.base+1}
+            save(data)
+            return data.profile
+        }
         if(method==='GET'&&route===root()+'/members')return members
         if(method==='GET'&&route===materialsPath())return data.items
         let result
-        if(route===sessionPath()+'/edit'&&method==='POST'){
+        const emojiPath=root()+'/campaigns/'+selected.campaign_id+'/emojis'
+        if(route===emojiPath && method==='GET')return data.emojis||[]
+        if(route.startsWith(emojiPath+'/')){
+            const name=route.slice(emojiPath.length+1)
+            const list=data.emojis??=[]
+            if(method==='PUT'){
+                if(list.length>=32 || list.some(i=>i.name===name))throw Error('Name already in use or campaign emoji limit reached.')
+                list.push({name,png:body.png})
+            }else if(method==='DELETE'){
+                data.emojis=list.filter(i=>i.name!==name)
+                for(const thread of Object.values(data.discussions)){
+                    for(const target of [thread,...thread.comments]){
+                        target.reactions=(target.reactions||[]).filter(r=>r.emoji!==':'+name+':')
+                    }
+                }
+            }
+        }else if(route===sessionPath()+'/edit'&&method==='POST'){
             if(body.base!==data.version)throw Error('Reopen the transcript to edit it.')
             for(const change of body.changes){
                 const line=data.lines.find(l=>l.id===change.id)
@@ -267,5 +293,13 @@ function lanternDemo() {
         if(focusLine)$('line-'+focusLine)?.scrollIntoView({block:'center'})
         else window.scrollTo(0,0)
     }
-    return {mount,request,draw:paint}
+    function localNotes(change){
+        const data=structuredClone(state)
+        const notes=data.localNotes??=[]
+        if(!change)return notes
+        data.localNotes=notes.filter(n=>n.id!==change.id)
+        if(change.item)data.localNotes.unshift(change.item)
+        save(data)
+    }
+    return {mount,request,draw:paint,localNotes}
 }

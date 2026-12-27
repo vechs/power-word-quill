@@ -122,7 +122,7 @@ export async function* chunks(source){
 
 let dismiss
 export function leave(){dismiss?.()}
-export async function show({path,title,request,button,el,expected,valid,refresh}){
+export async function show({path,title,request,button,el,ask,expected,valid,refresh}){
     leave()
     if(!valid())return
     const base=path+'/microphone'
@@ -229,7 +229,7 @@ export async function show({path,title,request,button,el,expected,valid,refresh}
     }
     async function upload(take,meta){
         const {id,track}=take
-        if(!confirm('Upload this microphone recording, including nearby voices, to this session? Members with track access can play it.'))return
+        if(!await ask('Upload this microphone recording, including nearby voices, to this session? Members with track access can play it.'))return
         const key=await cryptoKey((await call('stop',{id})).key)
         await call('approve',{id})
         const url=path+'/audio/'+track,total=44+meta.end*2
@@ -281,7 +281,8 @@ export async function show({path,title,request,button,el,expected,valid,refresh}
             controls.append(el('p','Invite editors with recording access. This link grants no access.'),link,
                 action('Copy link',()=>navigator.clipboard.writeText(link.value)),
                 action('Revoke room',async()=>{
-                    if(!confirm('End the room for everyone? Unfinished drafts will be unrecoverable. Shared recordings remain.'))return
+                    if(!await ask('End the room for everyone? Unfinished drafts will be unrecoverable. Shared recordings remain.'))return
+                    ensure()
                     await request(base+'/'+room,'DELETE')
                     dialog.close()
                 }))
@@ -313,7 +314,7 @@ export async function show({path,title,request,button,el,expected,valid,refresh}
             action('Upload saved audio',()=>upload(take,meta),'primary'))
         else controls.append(el('p','No audio saved here. Return to the original browser to stop recording or recover a draft.'))
         controls.append(action('Discard take',async()=>{
-            if(!confirm('Discard this take, including any draft on another device?'))return
+            if(!await ask('Discard this take, including any draft on another device?'))return
             await call('discard',{id:take.id})
             await erase(db,take.id)
         }))

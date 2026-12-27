@@ -2391,5 +2391,21 @@
   "Name": "이름",
   "Remove this emoji and its reactions from the campaign?": "이 이모지와 관련 반응을 캠페인에서 삭제할까요?",
   "Type or paste an emoji": "이모지 입력 또는 붙여넣기",
-  "Upload emoji": "이모지 업로드"
+  "Upload emoji": "이모지 업로드",
+  "Contact email": "연락용 이메일",
+  "Default sharing": "기본 공유 설정",
+  "Display name": "표시 이름",
+  "For contact only. This does not change your login or password recovery.": "연락용으로만 사용합니다. 로그인 또는 비밀번호 복구 방법은 변경되지 않습니다.",
+  "GM only falls back to Only me outside your GM campaigns.": "GM이 아닌 캠페인에서는 ‘GM만’ 대신 ‘나만’이 적용됩니다.",
+  "Individual members": "개별 멤버",
+  "Preferences": "환경설정",
+  "Profile": "프로필",
+  "Remove this private note from this browser?": "이 브라우저에서 이 비공개 메모를 삭제할까요?",
+  "Reopen this entry before saving.": "저장하기 전에 이 항목을 다시 여세요.",
+  "Security": "보안",
+  "Security settings are unavailable in the demo.": "데모에서는 보안 설정을 사용할 수 없습니다.",
+  "Sign out of PWQ Server?": "PWQ 서버에서 로그아웃할까요?",
+  "Who can read this?": "누가 읽을 수 있나요?",
+  "Your server session ended. Sign in again.": "서버 세션이 종료되었습니다. 다시 로그인하세요.",
+  "Reopen account settings to review the latest changes.": "계정 설정을 다시 열어 최근 변경 사항을 확인하세요."
 }

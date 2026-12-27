@@ -94,6 +94,7 @@ function reset() {
     socket = null
     generation++
     workspace = catalog = selected = null
+    document.querySelector('.pwq-confirm[open]')?.close()
     $('popup').close()
     for (const id of ['view','workspace','draft','sessions']) $(id).replaceChildren()
     $('library').hidden = $('account').hidden = true
@@ -114,7 +115,12 @@ async function request(path, method='GET', body, options={}) {
     }
     const response=await fetch('/api/v1'+path,{method,body,headers,signal:options.signal,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'})
     if(secret!==token()) throw Error('Your session changed.')
-    if(response.status===401 && secret) reset()
+    if(response.status===401 && secret){
+        reset()
+        const message=tr('Your server session ended. Sign in again.')
+        notice(message)
+        throw Object.assign(Error(message),{status:401})
+    }
     if(!response.ok) throw Object.assign(Error((await response.json().catch(()=>({}))).error || 'Request failed ('+response.status+')'),{status:response.status})
     if(options.blob) return response.blob()
     return response.status===204 ? null : response.json()
@@ -133,12 +139,20 @@ if(!demo){
     }
     $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 }
-function mayClose(){
-    if(materialEditor?.tools && !materialEditor.tools.editing())return false
-    return !materialEditor?.revision || materialEditor.saved || confirm('Discard your unsaved changes?')
+async function ask(message) {
+    const epoch=accountNumber, space=workspace, session=selected?.id, view=generation
+    const owner=materialEditor, form=$('draft').onsubmit, secret=token()
+    return await confirmAction(message,tr) && epoch===accountNumber && space===workspace &&
+        session===selected?.id && view===generation && owner===materialEditor &&
+        form===$('draft').onsubmit && secret===token()
 }
-$('close').onclick=()=>{if(mayClose())$('popup').close()}
-$('popup').oncancel=event=>{if(!mayClose())event.preventDefault()}
+async function closePopup(){
+    if(materialEditor?.tools && !materialEditor.tools.editing())return
+    if(materialEditor?.revision && !materialEditor.saved && !await ask('Discard your unsaved changes?'))return
+    $('popup').close()
+}
+$('close').onclick=closePopup
+$('popup').oncancel=event=>{event.preventDefault();void closePopup()}
 $('popup').onclose=()=>{
     if($('popup').open)return
     discussion=materialEditor=null
@@ -192,18 +206,15 @@ async function microphone(path,expected){
     microphoneModule??=await import('/microphone.js')
     if(valid()){
         stopAudio()
-        await microphoneModule.show({path,title,request,button,el,expected,valid,refresh:()=>draw()})
+        await microphoneModule.show({path,title,request,button,el,ask,expected,valid,refresh:()=>draw()})
     }
 }
 async function start(preferred) {
     const epoch=++accountNumber
     const spaces=await request('/workspaces')
-    const {username}=spaces[0] || await request('/account')
+    const profile=spaces[0] || await request('/account/settings')
     if(epoch!==accountNumber)return
-    const avatar=$('manage')
-    avatar.textContent=initials(username)
-    avatar.title=username+' · '+tr('Account settings')
-    avatar.setAttribute('aria-label',avatar.title)
+    avatarLabel(profile.display_name||profile.username)
     $('workspace').hidden=!spaces.length
     $('gate').hidden=true
     $('library').hidden=$('account').hidden=false
@@ -356,7 +367,7 @@ function renderSessions(){
 }
 if(!demo){
     $('filter').oninput=()=>{if(catalog)renderSessions()}
-    $('manage').onclick=()=>settings().catch(report)
+
 }
 function stopAudio(){
     if(playing){playing.pause();URL.revokeObjectURL(playing.src);playing.removeAttribute('src');playing=null}
@@ -425,7 +436,40 @@ function transcript(page,data,path,focusLine){
     search.type='search'
     search.setAttribute('aria-label',search.placeholder)
     const list=el('div')
-    page.append(search,list)
+    page.append(search)
+    const timed=line=>Number.isSafeInteger(line.recording_offset_ms)&&line.recording_offset_ms>=0
+    const available=!demo && selected?.access?.audio!==false && data.lines.some(timed)
+    const audio=el('audio')
+    if(available){
+        audio.hidden=true
+        const bar=playbackBar(audio,tr)
+        bar.classList.add('transcript-player')
+        page.append(bar)
+    }
+    page.append(list)
+    let ticket=0, tracks
+    async function jump(line){
+        const attempt=++ticket, current=()=>ticket===attempt && audio.isConnected && path===sessionPath()
+        // Listing and listening are explicit actions. Never guess a time from the wall clock.
+        tracks??=request(path+'/audio').catch(error=>{tracks=null;throw error})
+        const options=await tracks
+        if(!current())return
+        const source={Microphone:'microphone',microphone:'microphone',Discord:'speaker',speaker:'speaker'}[line.source]
+        const match=options.find(t=>t.track===source)??options.find(t=>t.track==='mixed')
+        if(!match)throw Error(tr('No audio recording is available for this entry.'))
+        const route=path+'/audio/'+encodeURIComponent(match.track)
+        const src='/api/v1'+route+'?upload_id='+encodeURIComponent(match.upload_id)
+        if(playing!==audio || audio.error || audio.getAttribute('src')!==src){
+            await request(route+'/listen','POST')
+            if(!current())return
+            stopAudio()
+            playing=audio
+            audio.hidden=false
+            audio.src=src
+        }
+        audio.currentTime=line.recording_offset_ms/1000
+        await audio.play()
+    }
     let visible=focusLine ? Math.max(100, data.lines.findIndex(l=>l.id===focusLine)+1) : 100
     function render(){
         const q=search.value.toLowerCase()
@@ -444,7 +488,13 @@ function transcript(page,data,path,focusLine){
             row.id='line-'+l.id
             if(demo&&l.source==='Foundry')row.className='roll'
             const head=block(row)
-            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',l.time+' · '+(demo&&l.source==='Foundry'?'Foundry VTT':l.tag)))
+            if(available && timed(l)){
+                const cue=button('▶ '+l.time,()=>jump(l),'cue')
+                cue.title=tr('Play recording')
+                cue.setAttribute('aria-label',cue.title+' · '+l.time)
+                head.append(cue)
+            }
+            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',(available && timed(l)?'':l.time+' · ')+(demo&&l.source==='Foundry'?'Foundry VTT':l.tag)))
             const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
                 head.append(button(tr('Edit'),()=>editLine(l,path,data.version)))
@@ -483,7 +533,7 @@ function highlight(line,path,version,existing){
     const options=Array.from({length:11},(_,n)=>[swatch(n),String(n)])
     const colour=add(tr('Sticky note colour'),existing?.colour||0,'select',options)
     if(existing)$('draft').append(button(tr('Remove highlight'),async()=>{
-        if(confirm(tr('Remove this shared highlight?'))){
+        if(await ask(tr('Remove this shared highlight?'))){
             await save(line.notes.filter(n=>n!==existing))
             $('popup').close()
         }
@@ -503,7 +553,10 @@ function editLine(line,path,version){
 async function materials(page,data) {
     const path=materialsPath()
     const epoch=generation
-    const items=await request(path)
+    const scope=localScope()
+    const items=[...await request(path)]
+    if(epoch!==generation)return
+    if(selected.access?.copy!==false)items.unshift(...await privateNotes(scope).catch(()=>[]))
     if(epoch!==generation)return
     if(materialEditor && $('popup').open){
         const edit=materialEditor
@@ -551,7 +604,7 @@ async function materials(page,data) {
     const cards=[]
     for(const item of items){
         const tab=button(item.title,()=>show(item))
-        tab.append(el('small',[item.kind,item.visibility,item.unread&&item.unread+' unread',item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
+        tab.append(el('small',[item.kind,item.local?tr('Private on this device'):item.visibility,item.unread&&item.unread+' unread',item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
         sidebar.append(tab)
         cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[]),...(item.images||[]).map(image=>image.alt)].join(' ').toLowerCase(),item])
     }
@@ -560,7 +613,7 @@ async function materials(page,data) {
         for(const [tab,,entry] of cards)tab.setAttribute('aria-pressed',String(entry===item))
         const card=el('article')
         detail.replaceChildren(card)
-        card.append(el('p',[item.kind,item.category,item.visibility,item.status].filter(Boolean).join(' · '),'kicker'),el('h1',item.title))
+        card.append(el('p',[item.kind,item.category,item.local?tr('Private on this device'):item.visibility,item.status].filter(Boolean).join(' · '),'kicker'),el('h1',item.title))
         if(item.alerts?.length){
             const alerts=block(card,'actions')
             alerts.append(el('small',item.unread+' unread'))
@@ -577,9 +630,9 @@ async function materials(page,data) {
             const box=block(card,'note-secret')
             const head=block(box)
             head.append(el('strong',tr('Secret block')),el('small',secret.revealed?'Visible to readers':'Hidden from players'))
-            if(effectiveRole()==='gm' && item.author===workspace.user_id){
+            if(!item.local && effectiveRole()==='gm' && item.author===workspace.user_id){
                 head.append(button(secret.revealed?'Hide':'Reveal',async()=>{
-                    if(!confirm(secret.revealed?'Hide this block again? Readers may have already saved a copy.':'Reveal this block to everyone who can read the note?'))return
+                    if(!await ask(secret.revealed?'Hide this block again? Readers may have already saved a copy.':'Reveal this block to everyone who can read the note?'))return
                     await request(path+'/'+item.id+'/secrets/'+secret.id,'PUT',{base:item.version,revealed:!secret.revealed})
                     await draw()
                 }))
@@ -596,6 +649,14 @@ async function materials(page,data) {
             for(const other of others)row.append(button('↗ '+other.title,()=>{filter.value=''; unreadPath=null; filter.oninput(); show(other)}))
         }
         const actions=block(card,'actions')
+        if(item.local){
+            actions.append(button(tr('Edit'),()=>materialForm(data,item)),button(tr('Remove'),async()=>{
+                if(!await ask(tr('Remove this private note from this browser?')) || !visible())return
+                await privateNotes(scope,{id:item.id,base:item.version})
+                if(visible())await draw()
+            }))
+            return
+        }
         actions.append(button(tr('Discussion'),()=>openDiscussion(path,item)))
         if(!demo && effectiveRole()!=='viewer'){
             actions.append(button(item.author===workspace.user_id?tr('Review & history'):tr('Suggest changes'),()=>materialReview(path,item)))
@@ -613,13 +674,13 @@ async function materials(page,data) {
         }))
         if(item.author===workspace.user_id&&effectiveRole()!=='viewer'){
             if(item.visibility!=='private')actions.append(button(tr('Stop sharing'),async()=>{
-                if(confirm('Make this material private again? This clears all comments and reactions.')){
+                if(await ask('Make this material private again? This clears all comments and reactions.')){
                     await request(path+'/'+item.id+'/unshare','PUT',{base:item.version})
                     await draw()
                 }
             }))
             actions.append(button(tr('Edit'),()=>materialForm(data,item)),button(tr('Remove'),async()=>{
-                if(confirm('Remove this material, its comments and reactions for everyone who can see it?')){
+                if(await ask('Remove this material, its comments and reactions for everyone who can see it?')){
                     await request(path+'/'+item.id+'?base='+item.version,'DELETE')
                     await draw()
                 }
@@ -660,6 +721,8 @@ function audienceChanged(item,visibility,recipients) {
 function openDiscussion(path,item,target){
     if(!selected || path!==materialsPath())return
     const endpoint=path+'/'+item.id+'/discussion'
+    const emojiPath=root()+'/campaigns/'+selected.campaign_id+'/emojis'
+    let picker
     const base=item.version
     const canWrite=effectiveRole()!=='viewer'
     const popup=$('popup'), form=$('draft')
@@ -667,6 +730,7 @@ function openDiscussion(path,item,target){
     let after=commentPage(target?.seq||1), ticket=0, sending=false, stale=false, parent=null, retry, recipient=null
     const session={id:item.id,path,version:base,refresh:()=>load(after),stale:()=>{
         stale=true
+        picker?.close()
         ticket++
         follow.replaceChildren()
         mention.replaceChildren()
@@ -694,7 +758,24 @@ function openDiscussion(path,item,target){
         field.required=true
         field.maxLength=4096
         label.append(field)
-        form.append(label,mention,submit)
+        let shift=false
+        try {shift=globalThis.localStorage?.getItem('pwq.shiftSubmits')==='1'} catch {}
+        const chord=el('select')
+        chord.setAttribute('aria-label',tr('Post comment'))
+        chord.append(el('option',tr('Enter submits · Shift+Enter adds a newline')),
+            el('option',tr('Shift+Enter submits · Enter adds a newline')))
+        chord.selectedIndex=Number(shift)
+        chord.onchange=()=>{
+            shift=chord.selectedIndex===1
+            try {globalThis.localStorage?.setItem('pwq.shiftSubmits',shift?'1':'0')} catch {}
+        }
+        field.onkeydown=e=>{
+            if(e.key!=='Enter' || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey!==shift)return
+            e.preventDefault()
+            if(!e.repeat && !stale && !sending)form.requestSubmit(submit)
+        }
+        form.append(label)
+        block(form,'comment-actions').append(mention,chord,submit)
     }
     function setParent(comment){
         parent=comment?.id || null
@@ -778,17 +859,40 @@ function openDiscussion(path,item,target){
             if(last && data.comments.some(c=>c.unread)){
                 follow.append(button('Mark read through #'+last.seq,()=>write('/preferences',{through:last.id})))
             }
-            reactions.replaceChildren()
-            for(const emoji of emojis){
-                const reaction=data.reactions.find(r=>r.emoji===emoji)
-                if(!reaction && !canWrite)continue
-                const active=!!reaction?.mine
-                const b=button(emoji+' '+(reaction?.count||0),()=>write('/reactions',{emoji,active:!active}),active?'active':'')
-                b.disabled=!canWrite
-                b.setAttribute('aria-pressed',String(active))
-                b.title=(active?'Remove reaction ':'React with ')+emoji
-                reactions.append(b)
+            const totals=[...data.reactions,...(data.extra_reactions||[])]
+            const needsImages=[...totals,...data.comments.flatMap(c=>c.reactions||[])].some(r=>r.emoji.startsWith(':'))
+            const images=needsImages ? await request(emojiPath) : []
+            if(!valid() || epoch!==ticket)return
+            function renderReactions(host,counts,comment_id){
+                host.className='reaction-row'
+                const select=emoji=>write('/reactions',{emoji,active:!counts.find(r=>r.emoji===emoji)?.mine,
+                    ...(comment_id?{comment_id}:{})})
+                const choices=new Set([...(comment_id?[]:emojis),...counts.map(r=>r.emoji)])
+                for(const emoji of choices){
+                    const reaction=counts.find(r=>r.emoji===emoji)
+                    if(!reaction && !canWrite)continue
+                    const active=!!reaction?.mine
+                    const b=button(reaction?emoji+' '+reaction.count:emoji,()=>select(emoji),active?'active':'')
+                    const image=images.find(i=>':'+i.name+':'===emoji)
+                    if(image && reaction)b.replaceChildren(emojiImage(emoji,image.png),String(reaction.count))
+                    b.disabled=!canWrite
+                    b.setAttribute('aria-pressed',String(active))
+                    b.title=(active?'Remove reaction ':'React with ')+emoji
+                    host.append(b)
+                }
+                if(canWrite){
+                    const add=button('',()=>{
+                        if(valid() && !stale && !sending && !picker?.open)
+                            picker=emojiPicker(popup,emojiPath,()=>valid() && !stale,select,()=>load(after))
+                    })
+                    if(typeof pwqIcons!=='undefined')add.append(appIcon(0))
+                    add.title=tr('Add reaction')
+                    add.setAttribute('aria-label',add.title+(comment_id?' · #'+data.comments.find(c=>c.id===comment_id).seq:''))
+                    host.append(add)
+                }
             }
+            reactions.replaceChildren()
+            renderReactions(reactions,totals)
             const position=comments.scrollTop
             comments.replaceChildren()
             if(!data.total)comments.append(el('p','No comments yet.','muted'))
@@ -800,6 +904,7 @@ function openDiscussion(path,item,target){
                 if(canWrite)top.append(button(tr('Reply'),()=>setParent(c)))
                 if(c.reply_to_seq)row.append(button('In reply to #'+c.reply_to_seq,()=>load(commentPage(c.reply_to_seq),false,c.reply_to_seq)))
                 row.append(el('p',c.text))
+                renderReactions(block(row),c.reactions||[],c.id)
                 comments.append(row)
                 if(c.seq===focus || latest && c.seq===data.total){
                     row.tabIndex=-1
@@ -829,18 +934,21 @@ async function materialForm(data,item,line,copy){
     const path=materialsPath()
     if(data.campaign_id!==selected.campaign_id)return
     const account=accountNumber, previous=$('draft').onsubmit, wasOpen=$('popup').open
-    const [members,entries]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path)])
+    const scope=localScope()
+    const [members,entries,preferences]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path),
+        item?null:request('/account/settings').catch(()=>null)])
     if(account!==accountNumber || !selected || path!==materialsPath() ||
         previous!==$('draft').onsubmit || wasOpen!==$('popup').open)return
-    if(item && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))
+    if(item && !item.local && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))
         throw Error('This entry changed. Reload the Notebook.')
     const add=modal(item?'Edit material':'New material','Save material',async()=>{
         if(!editing.tools.editing())return false
+        const home=destination.home
         const selectedIds=[...people.querySelectorAll('input:checked')].map(box=>box.value)
         const quote=source.value
         const recipients=audience.value==='selected'?selectedIds:[]
         if(!valid() || editing.saved || editing.stale)throw Error('This entry changed. Copy your draft and reopen it.')
-        if(audience.value==='selected'&&!recipients.length)throw Error('Select at least one member.')
+        if(!home && audience.value==='selected'&&!recipients.length)throw Error('Select at least one member.')
         const id=item?.id||editing.idForCreate
         const draft={
             title:title.value,text:text.value,kind:kind.value,visibility:audience.value,base:item?.version||0,
@@ -852,6 +960,20 @@ async function materialForm(data,item,line,copy){
         const revision=editing.revision
         const extra=kind.value==='knowledge'?{}:await notebook.value()
         if(!valid() || editing.stale || editing.revision!==revision)throw Error('Check the latest draft and audience before saving.')
+        if(home){
+            if(selected.access?.copy===false || scope!==localScope())throw Error(tr('Read only'))
+            const png=extra.png??item?.png
+            const images=(extra.images||[]).map(i=>({...i,png:i.png??item?.images?.find(old=>old.id===i.id)?.png}))
+            const saved={...draft,...extra,id,local:true,png,images,has_image:!!png,author:workspace.user_id,
+                visibility:'private',recipients:[],version:draft.base+1}
+            await privateNotes(scope,{id,base:draft.base,item:saved})
+            if(!valid())return false
+            editing.saved=true
+            openEntry={path,id}
+            tab='Materials'
+            await draw()
+            return
+        }
         const changed=audienceChanged(item,draft.visibility,recipients)
         const cover=extra.png===undefined?item?.has_image:!!extra.png
         const count=(extra.images?.length||0)+Number(!!cover)
@@ -860,7 +982,8 @@ async function materialForm(data,item,line,copy){
             const warning=['Save for '+target+'?']
             if(count)warning.push('Every reader can see all attached images ('+count+'), including images without markers.')
             if(changed)warning.push('Changing the audience clears all comments and reactions.')
-            if(!confirm(warning.join('\n\n')))return false
+            if(!await ask(warning.join('\n\n')))return false
+            if(!valid() || editing.stale || editing.revision!==revision)throw Error('Check the latest draft and audience before saving.')
         }
         const fields=Array.from($('draft').children)
         for(const field of fields)field.inert=true
@@ -913,9 +1036,8 @@ async function materialForm(data,item,line,copy){
         status.parentElement.hidden=category.parentElement.hidden=!knowledge
     }
     kind.onchange()
-    const choices=[['Only me','private'],['Campaign members','campaign'],['Selected members','selected']]
-    if(effectiveRole()==='gm')choices.push(['GMs','gm'])
-    const audience=add('Who can read this?',item?.visibility||'private','select',choices)
+    const choices=sharingOptions(effectiveRole()==='gm')
+    const audience=add(tr('Who can read this?'),item?.visibility||preferences?.default_visibility||'private','select',choices)
     const people=el('fieldset')
     people.append(el('legend',tr('Selected members')))
     for(const m of members.filter(m=>m.user_id!==workspace.user_id&&(!m.campaign_id||m.campaign_id===data.campaign_id))){
@@ -927,9 +1049,7 @@ async function materialForm(data,item,line,copy){
         label.prepend(box)
         people.append(label)
     }
-    audience.parentElement.after(people)
-    audience.onchange=()=>people.hidden=audience.value!=='selected'
-    audience.onchange()
+    const destination=noteDestination(item,audience,people,selected.access?.copy!==false)
 }
 async function recordings(page,path){
     const tracks=await request(path+'/audio')
@@ -946,7 +1066,7 @@ async function recordings(page,path){
             const audio=file.files[0], track=name.value.trim()
             if(!audio||!audio.size||!/^[a-zA-Z0-9_-]{1,80}$/.test(track))throw Error('Choose audio and a track name using letters, digits, underscores or hyphens.')
             const previous=tracks.find(t=>t.track===track)
-            if(previous&&!confirm('Replace this track?'))return
+            if(previous&&!await ask('Replace this track?'))return
             const type=audio.type.replace('x-wav','wav').replace('x-aiff','aiff')
             const upload=uid()
             send.disabled=true
@@ -967,18 +1087,18 @@ async function recordings(page,path){
         form.append(name,file,send,progress)
     }
     const audio=el('audio')
-    audio.controls=true
     if(selected?.access?.copy===false)audio.setAttribute('controlslist','nodownload')
-    page.append(audio)
+    if(tracks.length)page.append(playbackBar(audio,tr))
+    let ticket=0
     for(const t of tracks){
         const row=block(page,'row card')
         row.append(el('strong',t.track),el('small',(t.size/1048576).toFixed(1)+' MB'),button(tr('Play'),async()=>{
-            const url=path+'/audio/'+encodeURIComponent(t.track)
+            const attempt=++ticket, url=path+'/audio/'+encodeURIComponent(t.track)
             await request(url+'/listen','POST')
-            if(!audio.isConnected)return
+            if(!audio.isConnected || ticket!==attempt)return
             stopAudio()
             playing=audio
-            audio.src='/api/v1'+url
+            audio.src='/api/v1'+url+'?upload_id='+encodeURIComponent(t.upload_id)
             await audio.play()
         }))
     }
@@ -1110,12 +1230,11 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
     const {segments,upload_id,current_audio}=detail
     const source=path+'/audio/'+encodeURIComponent(detail.track)
     const audio=el('audio')
-    audio.controls=true
     audio.setAttribute('aria-label',tr('Recording'))
     const status=el('p',null,'muted')
     status.setAttribute('role','status')
     if(current_audio){
-        panel.append(audio)
+        panel.append(playbackBar(audio,tr))
         audio.onerror=()=>status.textContent=tr('Could not play the original recording. Check access and refresh this session.')
     }else panel.append(el('p',tr('This track was replaced. The timings below refer to the previous recording.')))
     let seekNumber=0
@@ -1498,7 +1617,7 @@ function jobCard(path,version,job,history,update,review){
         const messages={cancel:tr('Cancel this job? The worker may have received its input already.'),
             retry:tr('Queue this job now with its original recording and settings?'),
             remove:tr('Remove this job and its result?')}
-        if(!confirm(messages[action]))return
+        if(!await ask(messages[action]))return
         const url=path+'/jobs/'+job.id
         if(action==='remove')await request(url,'DELETE')
         else await request(url+'/'+action,'POST')
@@ -1572,7 +1691,7 @@ async function campaignAccess(id,name){
         if(space!==workspace || !ownsCampaign(id) || member.user_id!==user.value)throw Error('Reopen campaign access.')
         const access=fields()
         if(access.publish && !member.policy?.publish &&
-            !confirm('Allow '+member.name+' to replace complete transcripts for the selected sessions?'))return false
+            !await ask('Allow '+member.name+' to replace complete transcripts for the selected sessions?'))return false
         await request(path+'/'+member.user_id,'PUT',access)
         if(space===workspace)notice('Saved session access for '+member.name+'.')
     })
@@ -1672,7 +1791,7 @@ async function pendingInvitations(space,campaign=null){
                 const label='#'+item.id.slice(0,8)+' · '+item.role
                 const scopeText=item.hold_sessions?'Notebook only until configured':'Role defaults'
                 const revoke=button(tr('Revoke'),async()=>{
-                    if(!current()||!confirm('Revoke invitation '+label+' for '+title+'?'))return
+                    if(!current()||!await ask('Revoke invitation '+label+' for '+title+'?'))return
                     revoke.disabled=true
                     try{
                         await request(base+'/'+item.id+scope,'DELETE')
@@ -1856,18 +1975,7 @@ async function settings(){
     const view=el('div')
     const path=workspace&&root()
     view.append(el('p',workspace?.username || 'Account','kicker'),el('h1',tr('Settings')))
-    const campaigns=[...new Map((catalog?.sessions||[]).map(s=>[s.campaign_id,s.campaign])).entries()].map(([id,name])=>[name,id])
-    if(campaigns.length)view.append(el('h3',tr('Campaigns')))
-    for(const [name,id] of campaigns){
-        const row=block(view,'row card')
-        const owned=ownsCampaign(id)
-        row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
-        const actions=block(row,'row')
-        if(owned)actions.append(button('Session access…',()=>campaignAccess(id,name)),
-            button('Invite',()=>inviteCampaign(path,[[name,id]])),
-            button('Pending invitations',()=>pendingInvitations(workspace,{name,id})))
-        actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
-    }
+    view.append(el('h3',tr('Security')),button(tr('Contact email'),changeEmail))
     view.append(el('h3',tr('Password')),button('Change password…',()=>{
         const add=modal('Sign out all devices','Change password and sign out',async()=>{
             if(next.value!==again.value)throw Error('New passwords must match.')
@@ -1883,6 +1991,19 @@ async function settings(){
         }
         again.parentElement.after(el('p','All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.','muted'))
     }))
+    const campaigns=[...new Map((catalog?.sessions||[]).map(s=>[s.campaign_id,s.campaign])).entries()].map(([id,name])=>[name,id])
+    if(campaigns.length)view.append(el('h3',tr('Campaigns')))
+    for(const [name,id] of campaigns){
+        const row=block(view,'row card')
+        const owned=ownsCampaign(id)
+        row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
+        const actions=block(row,'row')
+        if(owned)actions.append(button('Session access…',()=>campaignAccess(id,name)),
+            button('Invite',()=>inviteCampaign(path,[[name,id]])),
+            button('Pending invitations',()=>pendingInvitations(workspace,{name,id})))
+        actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
+    }
+
     view.append(el('h3',tr('Devices')))
     const devices=await request('/devices')
     if(epoch!==generation)return
@@ -1917,7 +2038,7 @@ async function settings(){
             const name=({discord:'Discord',google:'Google',facebook:'Facebook',oidc:'Single sign-on'})[key]
             const active=linked.includes(key)
             block(view,'row card').append(el('strong',name),button(active?'Unlink':'Link',async()=>{
-                if(!confirm((active?'Unlink ':'Link ')+name+' for this account?'))return
+                if(!await ask((active?'Unlink ':'Link ')+name+' for this account?'))return
                 const path='/oauth/link/'+key
                 if(active){await request(path,'DELETE'); await settings()}
                 else {const {url}=await request(path,'POST');location.assign(url)}
@@ -1951,7 +2072,7 @@ async function settings(){
         users.append(button('Workspace activity',()=>workspaceActivity(space)),button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
             button('Pending workspace invitations',()=>pendingInvitations(space)),
             button('Expire all invitations',async()=>{
-                if(workspace!==space||!confirm('Expire all unused invitations for '+space.name+', including campaign invitations?'))return
+                if(workspace!==space||!await ask('Expire all unused invitations for '+space.name+', including campaign invitations?'))return
                 await request(path+'/invitations','DELETE')
                 if(workspace===space)notice('Unused invitations expired.')
             }))
@@ -1964,7 +2085,7 @@ async function settings(){
                 row.append(button('Change role…',()=>changeMember(space,m,false)))
                 if(!m.campaign_id)row.append(button('Transfer ownership…',()=>changeMember(space,m,true)))
             }
-            if(!m.protected)row.append(button(tr('Remove'),async()=>{if(confirm('Remove this member from the workspace?')){
+            if(!m.protected)row.append(button(tr('Remove'),async()=>{if(await ask('Remove this member from the workspace?')){
                 await request(path+'/members/'+m.user_id,'DELETE');await settings()
             }}))
         }
@@ -1989,7 +2110,8 @@ async function settings(){
     if(epoch===generation)$('view').replaceChildren(view)
 }
 if(demo)demo.mount()
-else if(token())start().catch(report)
+if(typeof accountMenu==='function')accountMenu()
+if(!demo && token())start().catch(report)
 
 // Build only trusted DOM nodes. User text is never parsed as HTML.
 // Decode only bounded, static PNGs. Drop metadata before both display and
@@ -2049,7 +2171,7 @@ function picture(path,item,illustration,valid,file){
         try {
             if(illustration && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(illustration.id))throw Error('Invalid illustration ID.')
             const route=illustration?'images/'+encodeURIComponent(illustration.id):'image'
-            const value=file||await request(path+'/'+item.id+'/'+route+'?base='+item.version)
+            const value=file||(item.local?(illustration?item.images.find(v=>v.id===illustration.id)?.png:item.png):await request(path+'/'+item.id+'/'+route+'?base='+item.version))
             if(!valid())return
             let image
             if(demo && (value==='chart'||value==='beacon')){
@@ -2724,8 +2846,8 @@ async function materialReview(path,item){
             form.append(button('Withdraw suggestion',()=>send({action:'withdraw',proposal},ticket)))
         }else if(second){
             form.append(el('p','Both suggestions will be published together. Other pending suggestions expire.','muted'))
-            form.append(button(tr('Publish together'),()=>{
-                if(confirm('Publish these combined changes to the current audience and clear all pending suggestions?')){
+            form.append(button(tr('Publish together'),async()=>{
+                if(await ask('Publish these combined changes to the current audience and clear all pending suggestions?')){
                     return send({action:'combine',pair:[proposal,second]},ticket)
                 }
             },'primary'))
@@ -2733,10 +2855,10 @@ async function materialReview(path,item){
             form.append(el('p','The title and text match.'))
         }else{
             form.append(el('p',revision?'Restoring creates a new version. The audience and attachments stay unchanged.':'Unchecked changes will be rejected. Publishing expires all other pending suggestions.','muted'))
-            form.append(button(revision?'Restore selected fields':'Review decision',()=>{
+            form.append(button(revision?'Restore selected fields':'Review decision',async()=>{
                 const selected=fields.filter(([,flag])=>flag.checked).map(([key])=>key)
                 if(revision && !selected.length)throw Error('Select a field first.')
-                if(!confirm(selected.length?'Publish '+selected.join(' and ')+' to the current audience? All pending suggestions expire.':'Reject this suggestion?'))return
+                if(!await ask(selected.length?'Publish '+selected.join(' and ')+' to the current audience? All pending suggestions expire.':'Reject this suggestion?'))return
                 return send({...(revision?{action:'restore',revision}:{action:'decide',proposal}),title:selected.includes('title'),text:selected.includes('text')},ticket)
             },'primary'))
         }

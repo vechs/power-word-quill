@@ -117,6 +117,8 @@ jobs:
           node tests/server/accounts-browser.mjs
           node tests/server/locale-browser.mjs
           node tests/server/jobs-browser.mjs
+          node tests/server/controls-browser.mjs
+          node tests/server/profile-browser.mjs
           node tests/server/notebook-browser.mjs
           node tests/server/microphone-browser.mjs
       - name: Validate deployment configuration

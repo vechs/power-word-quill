@@ -82,6 +82,14 @@ The server token, catalogue, opened sessions and local colour choices are encryp
 
 Sign-out clears server downloads. Private entries stay encrypted on the phone, scoped to that server, account, workspace and campaign. Return to the same campaign with the same account to reopen them.
 
+## Browser playback
+
+In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after you select a timestamp. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
+
+Use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
+
+Confirmation dialogs open inside the app. Cancel or press Escape to return to your draft. The browser may still ask for microphone access when recording or warn you before leaving a tab with unsaved changes.
+
 ## Browser editor
 
 Sign in to the server, open a session and choose **Open editor** in the same tab. The editor uses your tab's sign-in. The URL identifies a workspace, campaign and session. Sharing it does not grant access.

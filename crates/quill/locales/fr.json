@@ -2391,5 +2391,21 @@
   "Name": "Nom",
   "Remove this emoji and its reactions from the campaign?": "Retirer cet émoji et ses réactions de la campagne ?",
   "Type or paste an emoji": "Saisir ou coller un émoji",
-  "Upload emoji": "Importer un émoji"
+  "Upload emoji": "Importer un émoji",
+  "Contact email": "Adresse e-mail de contact",
+  "Default sharing": "Partage par défaut",
+  "Display name": "Nom affiché",
+  "For contact only. This does not change your login or password recovery.": "Pour vous contacter uniquement. Votre connexion et la récupération du mot de passe restent inchangées.",
+  "GM only falls back to Only me outside your GM campaigns.": "Si vous ne dirigez pas la campagne, « Moi uniquement » remplace « MJ uniquement ».",
+  "Individual members": "Membres individuels",
+  "Preferences": "Préférences",
+  "Profile": "Profil",
+  "Remove this private note from this browser?": "Supprimer cette note privée de ce navigateur ?",
+  "Reopen this entry before saving.": "Rouvrez cette entrée avant de l’enregistrer.",
+  "Security": "Sécurité",
+  "Security settings are unavailable in the demo.": "Les paramètres de sécurité sont indisponibles dans la démo.",
+  "Sign out of PWQ Server?": "Se déconnecter du serveur PWQ ?",
+  "Who can read this?": "Qui peut lire ceci ?",
+  "Your server session ended. Sign in again.": "Votre session sur le serveur est terminée. Reconnectez-vous.",
+  "Reopen account settings to review the latest changes.": "Rouvrez les paramètres du compte pour vérifier les derniers changements."
 }

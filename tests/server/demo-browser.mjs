@@ -51,6 +51,11 @@ async function probe(){
         $('draft').querySelector('textarea').value='Check the log'
         $('draft').requestSubmit()
         await wait(()=>document.querySelectorAll('.comments article').length===4,'Posting failed')
+        await document.querySelector('.comments article:last-child .reaction-row button:last-child').onclick()
+        const picker=document.querySelector('.emoji-picker[open]')
+        picker.querySelector('input').value='🧭'
+        await picker.querySelector('.primary').onclick()
+        await wait(()=>document.querySelector('.comments article:last-child').textContent.includes('🧭 1'),'Post reaction failed')
         $('popup').close()
         await click('The harbour chart',document.querySelector('.note-index'))
         await wait(()=>document.querySelector('figure img')?.naturalWidth>0,'Missing illustration')
@@ -68,7 +73,7 @@ async function probe(){
         await click('Notebook')
         await click('New material')
         const draft=$('draft')
-        draft.querySelector('input').value='Test material'
+        draft.querySelector('input:not([type])').value='Test material'
         draft.querySelector('textarea').value='Local draft'
         draft.querySelector('[type=date]').value='2026-09-04'
         draft.requestSubmit()
@@ -94,6 +99,7 @@ async function probe(){
         untouched()
         advance('done')
         $('logout').click()
+        document.querySelector('.pwq-confirm button.primary').click()
     }else{
         check(!$('popup').open&&$('clock').textContent==='30:00','Reset failed')
         check($('view').textContent.includes('The last ferry slips')&&!$('view').textContent.includes('Changed in this tab'),'Stale transcript')
@@ -104,8 +110,10 @@ async function probe(){
         $('popup').close()
         untouched()
         advance('manual')
-        window.confirm=()=>true
         $('restart').click()
+        const confirm=document.querySelector('.pwq-confirm[open]')
+        check(confirm && document.activeElement===confirm.querySelector('button'),'Expected safe default focus')
+        confirm.querySelector('.primary').click()
     }
     return 'pending'
 }

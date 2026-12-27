@@ -2391,5 +2391,21 @@
   "Name": "名称",
   "Remove this emoji and its reactions from the campaign?": "从战役中移除此表情及其所有回应？",
   "Type or paste an emoji": "输入或粘贴表情",
-  "Upload emoji": "上传表情"
+  "Upload emoji": "上传表情",
+  "Contact email": "联系邮箱",
+  "Default sharing": "默认共享设置",
+  "Display name": "显示名称",
+  "For contact only. This does not change your login or password recovery.": "仅用于联系，不会更改登录或密码找回方式。",
+  "GM only falls back to Only me outside your GM campaigns.": "如果你不是该战役的 GM，“仅 GM”将改为“仅自己”。",
+  "Individual members": "指定成员",
+  "Preferences": "偏好设置",
+  "Profile": "个人资料",
+  "Remove this private note from this browser?": "从此浏览器中删除这条私人笔记？",
+  "Reopen this entry before saving.": "请先重新打开此条目再保存。",
+  "Security": "安全",
+  "Security settings are unavailable in the demo.": "演示版不提供安全设置。",
+  "Sign out of PWQ Server?": "退出 PWQ 服务器？",
+  "Who can read this?": "谁可以阅读？",
+  "Your server session ended. Sign in again.": "服务器会话已结束，请重新登录。",
+  "Reopen account settings to review the latest changes.": "请重新打开账户设置以查看最新更改。"
 }

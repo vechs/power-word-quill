@@ -58,7 +58,7 @@ async function probe(){
         throw Error('unexpected request')
     }
     const mic=await import('/microphone.js')
-    const open=()=>mic.show({path,title:'Synthetic room',request:mock,button,el,expected:room,valid:()=>true,refresh:async()=>{}})
+    const open=()=>mic.show({path,title:'Synthetic room',request:mock,button,el,ask,expected:room,valid:()=>true,refresh:async()=>{}})
     await open()
     check(dialog().querySelector('[readonly]').value===invite,'invitation contains more than room coordinates')
     await click('Start microphone')
@@ -70,7 +70,7 @@ async function probe(){
     await click('Stop microphone')
     check(calls===1&&stream.getTracks().every(t=>t.readyState==='ended'),'input still active')
     check(!uploads,'automatic upload')
-    window.confirm=()=>true
+    answerDialogs(()=>true)
     await click('Upload saved audio')
     check(uploads===1&&dialog().textContent.includes('Simulated outage'),'failure was hidden')
     await click('Close')

@@ -8,6 +8,17 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
+// Exercise actual in-page controls rather than stubbing browser prompts.
+function answerDialogs(decide) {
+    const observer=new MutationObserver(()=>{
+        const dialog=document.querySelector('.pwq-confirm[open]')
+        if (!dialog) return
+        const yes=decide(dialog.querySelector('p').textContent)
+        dialog.querySelector(yes?'button.primary':'button:not(.primary)').click()
+    })
+    observer.observe(document.body,{childList:true})
+}
+
 export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',editor=false,demoOrigin}={}){
     const web=new URL('../../crates/quill_server/web/',import.meta.url)
     const assets=new Map()
@@ -15,8 +26,12 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
         const body=await readFile(new URL(name,web),'utf8')
         assets.set('/'+name,body)
     }
+    const shared=async name=>readFile(new URL(name,web),'utf8')
+    const icons=await Promise.all(['emoji-add.svg','home.svg','globe.svg'].map(shared))
+    assets.set('/app.js','const pwqIcons='+JSON.stringify(icons)+';\n'+await shared('account.js')+await shared('confirm.js')+await shared('player.js')+await shared('emoji.js')+assets.get('/app.js'))
+    assets.set('/style.css',assets.get('/style.css')+await shared('controls.css'))
     const messages=await readFile(new URL('messages.json',web),'utf8')
-    const prefix="Object.defineProperty(navigator,'languages',{value:["+JSON.stringify(locale)+"]});\nconst pwqMessages = "+messages+";\n"
+    const prefix=answerDialogs.toString()+'\n'+"Object.defineProperty(navigator,'languages',{value:["+JSON.stringify(locale)+"]});\nconst pwqMessages = "+messages+";\n"
     if(demoOrigin){
         // Exercise the compiled bundle with the real page policy. The test
         // reports via a same-origin image since connect-src is disabled.
