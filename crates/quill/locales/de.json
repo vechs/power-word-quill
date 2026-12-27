@@ -2445,5 +2445,14 @@
   "Cascade…": "Weitergeben…",
   "Whole turn": "Gesamter Redebeitrag",
   "Includes matching entries hidden by search.": "Enthält auch durch die Suche ausgeblendete Einträge.",
-  "Undo cascade": "Weitergabe rückgängig machen"
+  "Undo cascade": "Weitergabe rückgängig machen",
+  "Campaign intelligence": "Kampagnenanalyse",
+  "Clues and quests": "Hinweise und Quests",
+  "GM preparation": "Spielleitung vorbereiten",
+  "Save as unverified Knowledge for only me?": "Als ungeprüften Wissenseintrag nur für mich speichern?",
+  "Save material": "Material speichern",
+  "Saved": "Gespeichert",
+  "Send the displayed prompt and selected dialogue to a registered worker?": "Die angezeigte Anfrage und den ausgewählten Dialog an einen registrierten Worker senden?",
+  "Session recap": "Sitzungsrückblick",
+  "Verify the claims and citations. Source IDs and times will be included.": "Prüfe die Aussagen und Belege. Quell-IDs und Zeiten werden mitgespeichert."
 }

@@ -2445,5 +2445,14 @@
   "Cascade…": "Propager…",
   "Whole turn": "Tour de parole complet",
   "Includes matching entries hidden by search.": "Inclut les entrées concernées masquées par la recherche.",
-  "Undo cascade": "Annuler la propagation"
+  "Undo cascade": "Annuler la propagation",
+  "Campaign intelligence": "Analyse de campagne",
+  "Clues and quests": "Indices et quêtes",
+  "GM preparation": "Préparation du MJ",
+  "Save as unverified Knowledge for only me?": "Enregistrer une fiche non vérifiée visible par moi uniquement ?",
+  "Save material": "Enregistrer le document",
+  "Saved": "Enregistré",
+  "Send the displayed prompt and selected dialogue to a registered worker?": "Envoyer la consigne affichée et les dialogues sélectionnés à un agent de calcul enregistré ?",
+  "Session recap": "Résumé de session",
+  "Verify the claims and citations. Source IDs and times will be included.": "Vérifiez les affirmations et les citations. Les identifiants et les heures des sources seront inclus."
 }

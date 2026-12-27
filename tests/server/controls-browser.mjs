@@ -73,6 +73,54 @@ async function probe(){
     check(changes[1].map(x=>x.tag).join(',')==='ic,table','one click restores each original tag')
     await cascade.onclick()
     check(!$('popup').open,'stale turn control')
+    // The language-model flow uses only dialogue explicitly selected by the editor.
+    const evidence={id:id.split('/')[1],campaign_id:campaign,version:3,live:false,lines:[
+        {...line,notes:[{text:'private note'}]},turn[1],turn[2],{...line,id:uid(),text:'ignored dialogue'}]}
+    selected.revision='3'
+    page.replaceChildren()
+    intelligenceButton(page,evidence,path)
+    check(!page.querySelector('button'),'Intelligence requires copy access')
+    selected.access.copy=true
+    intelligenceButton(page,evidence,path)
+    await page.querySelector('button').onclick()
+    const rows=$('draft').querySelectorAll('input[type=checkbox]')
+    check(rows.length===3,'Foundry events are excluded')
+    rows[0].click()
+    rows[1].click()
+    const sample=$('draft').querySelector('textarea').value
+    check(sample.includes(line.id)&&sample.includes(turn[1].id)&&!sample.includes('private note')&&
+        !sample.includes('ignored dialogue'),'Sent extra context')
+    const receipt={id:uid(),version:3,status:'completed'}
+    let inference=0,approved
+    request=async(url,verb,body)=>{
+        if(url===path)return evidence
+        if(url===path+'/jobs'){
+            check(body.prompt===sample&&body.version===3&&body.operation_id&&body.kind==='llm','Prompt mismatch')
+            inference++
+            return {...receipt,status:'queued'}
+        }
+        if(url.startsWith(path+'/job-receipts/'))return receipt
+        if(url===path+'/jobs/'+receipt.id+'?result=true')return {...receipt,result:'<b>Draft</b> [1]'}
+        if(url.startsWith(materialsPath()+'/')&&verb==='PUT'){approved=body;return {}}
+        throw Error('Wrong intelligence route')
+    }
+    const submit=()=>$('draft').onsubmit({preventDefault(){}})
+    await submit()
+    selected.access.copy=false
+    await submit()
+    check(!$('draft').querySelector('textarea').value.includes('<b>'),'Result after revocation')
+    selected.access.copy=true
+    await submit()
+    check(inference===1&&!approved&&!$('draft').querySelector('b')&&$('draft').querySelector('textarea').value==='<b>Draft</b> [1]','Unexpected job or auto-save')
+    $('draft').querySelector('textarea').value='Reviewed [2]'
+    $('draft').querySelectorAll('select')[1].value=turn[1].id
+    selected.revision='4'
+    await submit()
+    check(!approved,'Stale proposal')
+    selected.revision='3'
+    await submit()
+    check(approved?.text.startsWith('Reviewed [2]')&&approved.line===turn[1].id&&approved.text.includes(line.id)&&approved.source_version===3&&
+        approved.visibility==='private'&&approved.status==='unverified'&&approved.kind==='knowledge','Draft authority or citations')
     ask=beforeAsk
     refresh=beforeRefresh
     // A two-second mono PCM fixture exercises the actual browser media element.

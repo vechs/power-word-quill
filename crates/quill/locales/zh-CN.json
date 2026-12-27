@@ -2445,5 +2445,14 @@
   "Cascade…": "批量更改…",
   "Whole turn": "整段发言",
   "Includes matching entries hidden by search.": "包括搜索隐藏的匹配条目。",
-  "Undo cascade": "撤销批量更改"
+  "Undo cascade": "撤销批量更改",
+  "Campaign intelligence": "战役分析",
+  "Clues and quests": "线索与任务",
+  "GM preparation": "主持人准备",
+  "Save as unverified Knowledge for only me?": "保存为仅自己可见的未验证知识吗？",
+  "Save material": "保存资料",
+  "Saved": "已保存",
+  "Send the displayed prompt and selected dialogue to a registered worker?": "将显示的提示词和选中的对话发送给已注册的工作节点吗？",
+  "Session recap": "场次回顾",
+  "Verify the claims and citations. Source IDs and times will be included.": "请核实内容和引文。系统将一并保存来源编号和时间。"
 }

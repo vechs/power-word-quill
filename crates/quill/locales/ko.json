@@ -2445,5 +2445,14 @@
   "Cascade…": "일괄 변경…",
   "Whole turn": "발언 전체",
   "Includes matching entries hidden by search.": "검색으로 숨겨진 항목도 포함됩니다.",
-  "Undo cascade": "일괄 변경 실행 취소"
+  "Undo cascade": "일괄 변경 실행 취소",
+  "Campaign intelligence": "캠페인 분석",
+  "Clues and quests": "단서 및 퀘스트",
+  "GM preparation": "GM 준비",
+  "Save as unverified Knowledge for only me?": "나만 볼 수 있는 미확인 지식으로 저장할까요?",
+  "Save material": "자료 저장",
+  "Saved": "저장됨",
+  "Send the displayed prompt and selected dialogue to a registered worker?": "표시된 프롬프트와 선택한 대화를 등록된 작업자에게 보낼까요?",
+  "Session recap": "세션 요약",
+  "Verify the claims and citations. Source IDs and times will be included.": "내용과 인용을 확인하세요. 출처 ID와 시간이 포함됩니다."
 }

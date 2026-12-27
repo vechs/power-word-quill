@@ -507,6 +507,7 @@ function transcript(page,data,path,focusLine){
     search.setAttribute('aria-label',search.placeholder)
     const list=el('div')
     page.append(search)
+    if(!demo&&typeof intelligenceButton==='function')intelligenceButton(page,data,path)
     const cascade=!demo&&typeof turnControls==='function'&&Number.isInteger(data.version)&&turnControls(page,data,path)
     const timed=line=>Number.isSafeInteger(line.recording_offset_ms)&&line.recording_offset_ms>=0
     const available=!demo && selected?.access?.audio!==false && data.lines.some(timed)

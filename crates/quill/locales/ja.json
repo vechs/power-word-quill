@@ -2445,5 +2445,14 @@
   "Cascade…": "一括変更…",
   "Whole turn": "発言全体",
   "Includes matching entries hidden by search.": "検索で非表示の対象も含みます。",
-  "Undo cascade": "一括変更を元に戻す"
+  "Undo cascade": "一括変更を元に戻す",
+  "Campaign intelligence": "キャンペーン分析",
+  "Clues and quests": "手がかりとクエスト",
+  "GM preparation": "GM の準備",
+  "Save as unverified Knowledge for only me?": "未確認のナレッジとして自分だけに保存しますか？",
+  "Save material": "資料を保存",
+  "Saved": "保存しました",
+  "Send the displayed prompt and selected dialogue to a registered worker?": "表示された指示と選んだ会話を登録済みのワーカーに送信しますか？",
+  "Session recap": "セッションの要約",
+  "Verify the claims and citations. Source IDs and times will be included.": "内容と引用を確認してください。参照元の ID と時刻も保存されます。"
 }

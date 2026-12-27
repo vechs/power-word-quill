@@ -306,6 +306,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ";\n",
                         include_str!("../web/search.js"),
                         ";\n",
+                        include_str!("../web/intelligence.js"),
+                        ";\n",
                         include_str!("../web/app.js"),
                     ),
                 )
