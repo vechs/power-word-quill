@@ -12,6 +12,51 @@ fn fixture(path: &Path, files: &[(&str, &str)]) -> StorageResult<()> {
 }
 
 #[test]
+fn recording_import_checks_total_space_and_stops_if_capacity_falls() -> StorageResult<()> {
+    use std::cell::Cell;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("target");
+    let original = campaigns::create(&root, "Local", "Server")?;
+    let path = dir.path().join("old.zip");
+    let first = Uuid::from_u128(1);
+    let second = Uuid::from_u128(2);
+    fixture(
+        &path,
+        &[
+            (&format!("{first}/Transcript.jsonl"), ""),
+            (&format!("{first}/recording.wav"), "audio"),
+            (&format!("{second}/Transcript.jsonl"), ""),
+            (&format!("{second}/recording.wav"), "audio"),
+        ],
+    )?;
+    let read_root = || -> io::Result<BTreeSet<_>> {
+        fs::read_dir(&root)?
+            .map(|item| item.map(|entry| entry.file_name()))
+            .collect()
+    };
+    let before = read_root()?;
+
+    for (free, checks) in [(IMPORT_RESERVE + 9, 1), (IMPORT_RESERVE + 10, 3)] {
+        let calls = Cell::new(0);
+        let result = import_with_space(&root, &path, |stage| {
+            assert_eq!(stage.parent(), Some(root.as_path()));
+            let call = calls.get();
+            calls.set(call + 1);
+            // Leave room for the first recording, then simulate another writer
+            // consuming space before the second recording can be written.
+            Ok(if call < 2 { free } else { IMPORT_RESERVE })
+        });
+        let error = result.expect_err("ZIP import must stop before using the reserve");
+        assert!(error.to_string().contains("Not enough free space"));
+        assert_eq!(calls.get(), checks);
+        assert_eq!(read_root()?, before);
+        assert_eq!(campaigns::load(&root)?, std::slice::from_ref(&original));
+    }
+    Ok(())
+}
+
+#[test]
 fn both_legacy_layouts_recover_nested_corrections_and_recordings() -> StorageResult<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("old.zip");

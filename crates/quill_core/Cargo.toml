@@ -33,6 +33,12 @@ ring = "0.17"
 jiff.workspace = true
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 

@@ -28,6 +28,7 @@ const VERSION: u32 = 1;
 const MAX_FILES: usize = 32768;
 const MAX_TEXT: u64 = 128 << 20;
 const MAX_TOTAL: u64 = 128 << 30;
+const IMPORT_RESERVE: u64 = 64 << 20;
 const CODECS: [&str; 7] = ["wav", "aiff", "mp3", "m4a", "aac", "ogg", "flac"];
 
 /// Portable archive request for selected sessions in one campaign.
@@ -553,6 +554,82 @@ fn text(zip: &mut ZipArchive<File>, name: &str) -> StorageResult<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
+#[cfg(unix)]
+fn available_space(path: &Path) -> io::Result<u64> {
+    let stat = rustix::fs::statvfs(path)?;
+    let block_size = if stat.f_frsize == 0 {
+        stat.f_bsize
+    } else {
+        stat.f_frsize
+    };
+    Ok(stat.f_bavail.saturating_mul(block_size))
+}
+
+#[cfg(windows)]
+fn available_space(path: &Path) -> io::Result<u64> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    // The staging path ends in a directory name. Windows requires a trailing
+    // separator for UNC paths.
+    let directory: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain([u16::from(b'\\'), 0])
+        .collect();
+    let mut available = 0;
+    // SAFETY: directory is NUL terminated and available is writable for this call.
+    #[expect(unsafe_code)]
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(directory.as_ptr(), &mut available, null_mut(), null_mut()) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(available)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn available_space(_path: &Path) -> io::Result<u64> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+fn require_space(available: io::Result<u64>, bytes: u64) -> StorageResult<()> {
+    let available = available.map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("Could not check free space for ZIP import: {error}"),
+        )
+    })?;
+    if available < IMPORT_RESERVE || bytes > available - IMPORT_RESERVE {
+        return Err(io::Error::other("Not enough free space to import the ZIP recordings.").into());
+    }
+    Ok(())
+}
+
+fn copy_recording(
+    input: impl Read,
+    size: u64,
+    mut output: impl Write,
+    buffer: &mut [u8],
+    available: impl Fn() -> io::Result<u64>,
+) -> StorageResult<()> {
+    let mut input = input.take(size + 1);
+    let mut remaining = size;
+    loop {
+        // Read through EOF to verify the ZIP CRC, without writing any excess bytes.
+        let bytes = input.read(buffer)?;
+        if bytes == 0 && remaining == 0 {
+            return Ok(());
+        }
+        if bytes == 0 || bytes as u64 > remaining {
+            return Err(invalid("Invalid recording size in ZIP."));
+        }
+        require_space(available(), bytes as u64)?;
+        output.write_all(&buffer[..bytes])?;
+        remaining -= bytes as u64;
+    }
+}
+
 /// Stream-check all ZIP checksums and expected member names before publishing
 /// a freshly staged, single-session recovery copy. Nothing is extracted.
 ///
@@ -852,8 +929,17 @@ fn store(package: &Path, name: &str, value: &impl Serialize) -> StorageResult<()
 ///
 /// # Errors
 /// Rejects malformed, unsafe or conflicting archive contents. Extracting files or
-/// registering the imported campaign can also fail.
+/// registering the imported campaign can also fail. Recording extraction requires
+/// enough free space on the transcript volume to preserve an import reserve.
 pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
+    import_with_space(root, path, available_space)
+}
+
+fn import_with_space(
+    root: &Path,
+    path: &Path,
+    available: impl Fn(&Path) -> io::Result<u64>,
+) -> StorageResult<Imported> {
     let file = File::open(path)?;
     let fallback_start = file
         .metadata()?
@@ -946,6 +1032,8 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
             store(&package, "merged-session.json", merged)?;
         }
     }
+    let mut recordings = Vec::new();
+    let mut isolated = Vec::new();
     for (id, recording) in index.recordings {
         if !sources.contains(&id)
             || !used.insert(recording.name.clone())
@@ -975,12 +1063,7 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
             if recording.solo {
                 return Err(invalid("Invalid solo recording."));
             }
-            copy(
-                &mut zip,
-                &recording.name,
-                MAX_TOTAL,
-                File::create_new(&mix)?,
-            )?;
+            recordings.push((recording.name.clone(), mix.clone()));
         }
         if recording.separated || recording.solo {
             if recording.solo {
@@ -1000,9 +1083,9 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
                 if !used.insert(name.clone()) {
                     return Err(invalid("Duplicate isolated recording."));
                 }
-                copy(&mut zip, &name, MAX_TOTAL, File::create_new(path)?)?;
+                recordings.push((name, path));
             }
-            crate::recording::open_tracks(&mix)?;
+            isolated.push(mix);
         }
         store(&package, "recording-start.json", &recording.start)?;
         store(&package, "recording-format.json", &codec)?;
@@ -1039,6 +1122,28 @@ pub fn import(root: &Path, path: &Path) -> StorageResult<Imported> {
         doc.retain_citations(|id| seen.contains(id));
     }
     references::Library::save(&folder, &index.references)?;
+    if !recordings.is_empty() {
+        // Budget only recordings we will actually write, after staging metadata.
+        let mut total = 0u64;
+        for (name, _) in &recordings {
+            total = total.saturating_add(zip.by_name(name)?.size());
+        }
+        if total > MAX_TOTAL {
+            return Err(invalid("The ZIP exceeds 128 GiB."));
+        }
+        require_space(available(stage.path()), total)?;
+        let mut buffer = vec![0; 256 << 10];
+        for (name, path) in recordings {
+            let input = zip.by_name(&name)?;
+            let size = input.size();
+            copy_recording(input, size, File::create_new(path)?, &mut buffer, || {
+                available(stage.path())
+            })?;
+        }
+    }
+    for mix in isolated {
+        crate::recording::open_tracks(&mix)?;
+    }
     let campaign = campaigns::install_import(root, stage.path(), index.campaign)?;
     Ok(Imported {
         campaign,

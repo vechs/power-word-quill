@@ -179,7 +179,13 @@ The editor shows a snapshot of the session when sharing began. It includes curre
 2. Choose **Export → Export to ZIP**.
 3. Send the intact ZIP to the other computer. On that computer, choose **Transcript actions (…) → Import from ZIP** and select the file. No existing campaign is required.
 
-Power Word Quill opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:02b7c429cdc38a9c04cc65dd6abe822f7ad4a5c596fba4e8bc515435e3cb9618 -->
+
+Power Word Quill opens a new campaign under the configured transcript folder. If the name is taken, the new copy gets a suffix such as ` (2)`. Importing again keeps both copies, including edits made on the destination computer. For ZIPs with recordings, the transcript volume must have room for the expanded audio plus a 64 MiB reserve. If free space drops too low during extraction, import stops and removes the staged copy.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 To listen without Power Word Quill, unzip the archive and open the mixed recording in the session’s audio folder. When available, the same folder contains `recording.microphone.wav` and `recording.discord.wav` for independent playback or editing. Both tracks start on the same timeline. Import restores the source tracks and omits the temporary export mix. Previously saved mixes are preserved. Capture warnings, vault paths and AI spending and progress records stay on the original computer.
 
