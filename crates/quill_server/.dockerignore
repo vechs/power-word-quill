@@ -10,6 +10,7 @@
 !web/*.html
 !web/*.css
 !web/messages.json
+!web/power-word-quill.svg
 !web/demo/
 !web/demo/*.html
 !web/demo/*.css

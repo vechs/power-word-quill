@@ -6,6 +6,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route("/demo", index.clone())
         .route("/demo/", index)
+        .route("/demo/power-word-quill.svg", get(super::app_logo))
         .route(
             "/demo/app.js",
             get(|| async {

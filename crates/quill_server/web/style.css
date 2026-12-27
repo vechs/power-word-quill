@@ -4,7 +4,7 @@
 body,h1,h2,h3,p{margin:0}
 header,.row,#account,.actions{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 header{padding:.85rem 1.5rem;border-bottom:1px solid var(--edge)}
-header svg{width:2.4rem;color:var(--gold)}
+header .app-logo{width:2.4rem;height:2.4rem;flex:none}
 header strong,h1,h2{font:bold 1.5rem Georgia,serif}
 h1{font-size:clamp(1.6rem,4vw,2.2rem)}
 h3,.kicker{color:var(--gold);margin:1.25rem 0 .55rem}

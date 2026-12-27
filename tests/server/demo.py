@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -20,6 +21,7 @@ def expect(request, code):
 # Start before creating even the disposable database. No inherited PWQ settings.
 standalone = {k: v for k, v in os.environ.items() if not k.startswith("PWQ_")}
 standalone["PWQ_LISTEN"] = "127.0.0.1:0"
+logo = Path("crates/quill/assets/power-word-quill.svg").read_bytes()
 with server(standalone, "--demo-only") as base:
     for path in ("/health", "/ready"):
         expect(base + path, 204)
@@ -30,6 +32,9 @@ with server(standalone, "--demo-only") as base:
         assert response.headers["Cache-Control"] == "no-store"
         assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
         standalone_html = response.read()
+    assert b'src="/demo/power-word-quill.svg"' in standalone_html
+    assert expect(base + "/demo/power-word-quill.svg", 200) == logo
+    expect(base + "/power-word-quill.svg", 404)
     subprocess.run(["node", "tests/server/demo-browser.mjs", base], check=True)
 
 with database() as env:
@@ -38,7 +43,9 @@ with database() as env:
     first = subprocess.run(["quill_server"], env=demo_on_server, capture_output=True, timeout=20)
     assert first.returncode and b"PWQ_ADMIN_PASSWORD" in first.stderr and b"--demo-only" in first.stderr
     with server(env) as base:
-        for path in ("/demo", "/demo/app.js", "/demo/chart.png"):
+        assert b'src="/power-word-quill.svg"' in expect(base + "/", 200)
+        assert expect(base + "/power-word-quill.svg", 200) == logo
+        for path in ("/demo/power-word-quill.svg", "/demo", "/demo/app.js", "/demo/chart.png"):
             expect(base + path, 404)
     # Existing accounts do not require the bootstrap password again.
     with server(demo_on_server) as base:

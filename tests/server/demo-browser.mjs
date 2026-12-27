@@ -14,6 +14,9 @@ async function probe(){
         check(control&&!control.disabled,'Missing '+label)
         await control.onclick()
     }
+    const logo=document.querySelector('header img.app-logo')
+    await logo.decode()
+    check(logo.naturalWidth===512&&logo.naturalHeight===512,'Header logo did not load')
     const stage=sessionStorage.getItem('test.stage')
     function advance(next){sessionStorage.setItem('test.stage',next)}
     const untouched=()=>{

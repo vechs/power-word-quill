@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1">
+      <stop stop-color="#ffda6d"/><stop offset=".27" stop-color="#fff9bf"/><stop offset=".49" stop-color="#f8c454"/><stop offset=".71" stop-color="#ffe593"/><stop offset="1" stop-color="#e4a53b"/>
+    </linearGradient>
+    <linearGradient id="vellum" x2=".5" y2="1">
+      <stop stop-color="#422339"/><stop offset="1" stop-color="#241520"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#vellum)"/>
+  <g transform="translate(31 29) scale(.9)">
+<g fill="none" stroke="url(#gold)" stroke-width="9" stroke-linejoin="miter">
+  <path d="M31 165 15 155V63L103 8l53 33 M186 68l6-3v90l-89 55-57-36"/>
+  <path d="m15 63 42 11 46-66 36 51M15 155l42-81h65M15 155l25-4M57 74l13 27"/>
+  <path d="m63 155 40 55 38-60 51 5-29-57m-92 54 70-2 22-52"/>
+</g>
+<g fill="url(#gold)">
+  <path d="M48 139C62 82 110 79 143 62C152 30 202 36 211 10C210 43 194 61 174 76L186 72C177 92 161 104 139 104L153 109C142 124 125 131 105 132L117 137C106 147 72 139 47 163C57 144 90 118 113 107C81 115 55 138 38 171L29 167C54 119 98 95 143 82C163 77 172 64 190 43C156 69 82 79 48 139Z"/>
+  <path d="M25 173Q27 163 41 175L40 180Q31 175 25 173ZM25 177 38 183Q34 191 36 197Q24 203 14 216L24 196A3.4 3.4 0 1 0 21 195L11 216 14 190Q22 183 25 177Z"/>
+</g>
+  </g>
+</svg>

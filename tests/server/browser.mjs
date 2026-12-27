@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',editor=false,demoOrigin}={}){
     const web=new URL('../../crates/quill_server/web/',import.meta.url)
     const assets=new Map()
-    for(const name of ['index.html','app.js','style.css',...extra]){
+    for(const name of ['index.html','app.js','style.css','power-word-quill.svg',...extra]){
         const body=await readFile(new URL(name,web),'utf8')
         assets.set('/'+name,body)
     }
@@ -21,7 +21,7 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
         // Exercise the compiled bundle with the real page policy. The test
         // reports via a same-origin image since connect-src is disabled.
         assets.clear()
-        for(const path of ['/demo','/demo/app.js','/demo/style.css','/demo/chart.png','/demo/beacon.png']){
+        for(const path of ['/demo','/demo/app.js','/demo/style.css','/demo/power-word-quill.svg','/demo/chart.png','/demo/beacon.png']){
             const response=await fetch(demoOrigin+path)
             if(!response.ok)throw Error(path+' missing')
             assets.set(path,Buffer.from(await response.arrayBuffer()))
@@ -57,7 +57,7 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
                 }else if(editor && req.url==='/editor/index.html' && req.method==='HEAD'){
                     res.writeHead(200).end()
                 }else if(assets.has(req.url)){
-                    const mime=req.url==='/demo'?'text/html':{png:'image/png',js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
+                    const mime=req.url==='/demo'?'text/html':{svg:'image/svg+xml',png:'image/png',js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
                     res.setHeader('Content-Type',mime+';charset=utf-8')
                     res.end(assets.get(req.url))
                 }else res.writeHead(404).end()

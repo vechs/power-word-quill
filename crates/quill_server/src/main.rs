@@ -76,6 +76,13 @@ impl IntoResponse for ApiError {
     }
 }
 
+async fn app_logo() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/svg+xml")],
+        include_str!("../web/power-word-quill.svg"),
+    )
+}
+
 async fn events(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
     if *state.draining.borrow() {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -242,6 +249,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(library::routes())
         .merge(media::routes());
     let mut app = Router::new()
+        .route("/power-word-quill.svg", get(app_logo))
         .route("/ready", get(operations::ready))
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
         .route(
