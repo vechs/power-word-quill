@@ -34,6 +34,24 @@ Use **Campaigns** in Notebook to reopen navigation. The search field checks camp
 
 Desktop publication also creates campaigns automatically. Campaign identity comes from its ID, so choosing the same name on desktop and in the browser creates two independent campaigns.
 
+## Reuse Knowledge across campaigns
+
+Open **Libraries** while signed in. A single account can create or join multiple workspaces. Choose a workspace and campaign first if you want to see those libraries alongside **My knowledge**.
+
+1. Write a page in **My knowledge**. This library belongs to your account. Only you can read these originals, even when your default for shared libraries is **Members**.
+2. Choose **Promote to** and review the destination workspace and audience. This creates a separate version that you can adapt to this group.
+3. In the workspace library, promote the page to the selected campaign. Repeat for another campaign to reuse the same world. The resulting Knowledge entry starts unverified. Open **Source** to revisit the parent. The version number identifies the revision used at promotion. Editing or removing a parent does not rewrite its descendants.
+
+Promotion is for your own writing and goes down one tier at a time. A reader needs explicit cloning rights and, in a campaign, copy access to take a page back into **My knowledge**. That independent copy starts private with inheritance and further cloning off. It includes text, title and category. [File transfers](api.md#reviewed-knowledge-transfers) use the same checks.
+
+### Inheritance and exceptions
+
+Use **My sharing defaults** to choose **Only me** or **Members**, and decide whether readers can clone text. Your choices affect your own inheriting documents. A campaign uses your closest override, looking first at that campaign, then the workspace, then your account. Without a choice the defaults are private and cloning off.
+
+For example, share a world guide with workspace members but give one campaign a private default while you prepare a surprise. The workspace guide stays shared. Pages inheriting from that campaign become private. A change applies immediately to existing inheriting pages as well as future ones. A change of audience clears the existing discussion and reactions. Downloaded copies cannot be withdrawn.
+
+Open a page's **Permissions** and clear **Inherit permissions** to keep an exception. Set **Individual members** or **GM only** in Notebook. Changing cloning rights alone keeps those recipients. Enable inheritance again to replace the exception with your current defaults. A private note stored on a device is outside this hierarchy.
+
 ## Invite someone
 
 In the server's browser interface choose a workspace and choose your initials in the top right, then **Security**. Choose **Invite member**. Pick a role and scope. Create or publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.

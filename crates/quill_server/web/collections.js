@@ -107,8 +107,10 @@ async function openCollection(tier='personal',focusId){
         inherit.type='checkbox'
         inherit.checked=!rootDefault&&initial.inherited
         inherit.parentElement.hidden=rootDefault
-        const access=add(tr('Readers'),initial.access==='members'?'members':'private','select',
-            [[tr('Only me'),'private'],[tr('Members'),'members']])
+        const audiences=[[tr('Only me'),'private'],[tr('Members'),'members']]
+        if(item&&leaf&&['selected','gm'].includes(initial.access))
+            audiences.push([audience(initial.access),initial.access])
+        const access=add(tr('Readers'),initial.access,'select',audiences)
         const copy=add(tr('Allow readers to clone a text copy'))
         copy.type='checkbox'
         copy.checked=initial.clone
@@ -131,7 +133,9 @@ async function openCollection(tier='personal',focusId){
         const next=clone?'personal':personal?'workspace':'campaign'
         const target=next==='workspace'?space.id:next==='campaign'?campaign:undefined
         const destination=personal?{workspace:target}:{workspace:space.id,campaign:target}
-        const policy=clone?null:(await request('/collections?'+new URLSearchParams(destination))).defaults
+        // Preview the target audience without fetching the entire destination library.
+        const defaults=clone?null:await request('/collections/defaults?'+new URLSearchParams(destination))
+        const policy=defaults && {...defaults,access:defaults.visibility==='campaign'?'members':'private'}
         if(!valid()||current!==item.id)return
         const prompt=clone?tr('Create an independent text copy in My knowledge without links or attachments?'):
             tr('Promote to')+' '+tiers[next]+'? '+item.title+' · '+description(policy)

@@ -102,12 +102,13 @@ async fn current(
     user: User,
     Query(s): Query<Scope>,
 ) -> ApiResult<Json<Value>> {
+    user.account()?;
     let mut tx = user.begin(&state.pool).await?;
     s.authorise(&mut tx, &user, false).await?;
-    let (shared,clone,epoch):(bool,bool,i64)=sqlx::query_as("SELECT shared,allow_clone,coalesce((SELECT version FROM document_epochs WHERE author=$1),0) FROM document_policy($1,$2,$3)")
+    let (shared,clone,inherited,epoch):(bool,bool,bool,i64)=sqlx::query_as("SELECT shared,allow_clone,inherited,coalesce((SELECT version FROM document_epochs WHERE author=$1),0) FROM document_policy($1,$2,$3)")
       .bind(user.id).bind(s.workspace).bind(s.campaign).fetch_one(&mut *tx).await?;
     Ok(Json(
-        json!({"visibility":visibility(shared),"clone":clone,"version":epoch}),
+        json!({"visibility":visibility(shared),"clone":clone,"version":epoch,"inherited":inherited}),
     ))
 }
 
@@ -142,6 +143,7 @@ async fn list(
     user: User,
     Query(s): Query<Scope>,
 ) -> ApiResult<Json<Value>> {
+    user.account()?;
     let mut tx = user.begin(&state.pool).await?;
     let role = s.authorise(&mut tx, &user, false).await?;
     let epoch: i64 = sqlx::query_scalar(
@@ -270,6 +272,28 @@ async fn defaults(tx: &mut Tx, author: Uuid, e: &Edit, epoch: i64) -> ApiResult<
 async fn permissions(tx: &mut Tx, author: Uuid, e: &Edit) -> ApiResult<(Uuid, i64)> {
     let id = e.id.ok_or(INVALID)?;
     let inherit = e.inherited.ok_or(INVALID)?;
+    // Notebook selects individual recipients and GM-only audiences. A
+    // cloning-only change here must never replace or broaden that selection.
+    if let (Some(c), Some(access @ ("selected" | "gm"))) = (e.campaign, e.access.as_deref())
+        && !inherit
+    {
+        let version = sqlx::query_scalar(
+            "UPDATE materials SET inherit_access=false,
+             allow_clone=$6,version=version+1 WHERE workspace_id=$1 AND campaign_id=$2
+             AND id=$3 AND author=$4 AND version=$5 AND visibility=$7 RETURNING version",
+        )
+        .bind(e.workspace)
+        .bind(c)
+        .bind(id)
+        .bind(author)
+        .bind(e.base)
+        .bind(e.clone.ok_or(INVALID)?)
+        .bind(access)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(STALE)?;
+        return Ok((id, version));
+    }
     let (shared, clone) = if inherit {
         let (s, c, _) = policy(tx, author, e.scope()).await?;
         (s, c)

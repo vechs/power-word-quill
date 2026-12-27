@@ -152,6 +152,8 @@ async function probe(){
             }
             return {id:leaf,version:2}
         }
+        if(path==='/collections/defaults?workspace='+wid+'&campaign='+cid)
+            return {visibility:'private',clone:false,version:1,inherited:false}
         if(path==='/collections')return {defaults,pages}
         if(path==='/collections?workspace='+wid)return {defaults,pages:[{...pages[0],id:parentID,source:{id:personal,version:1}}]}
         check(path==='/collections?workspace='+wid+'&campaign='+cid,'Unexpected scope')

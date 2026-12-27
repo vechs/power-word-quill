@@ -132,6 +132,24 @@ Send one of the following JSON bodies to the leave endpoint using a browser logi
 
 Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
 
+## Library permissions and promotion
+
+Use an account login for these endpoints. A device token cannot manage or browse personal libraries.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /account/players` and `POST /account/players` | List your private characters or create one with a name. Delete an unassigned character at `/account/players/{id}`. |
+| `GET /workspaces/{w}/campaigns/{c}/players` and `POST /workspaces/{w}/campaigns/{c}/players` | List the campaign roster or assign your own `player_id`. Remove an assignment with DELETE on the assignment ID. |
+| `GET /collections` | Your personal pages and defaults. Add `?workspace={w}` for workspace pages, or `?workspace={w}&campaign={c}` for campaign documents. |
+| `GET /collections/defaults` | Same scopes, returning just the effective visibility, cloning choice, inheritance and policy version. |
+| `POST /collections` | Include the same scope fields in JSON, an action and a base version. |
+
+Use `write` for personal and workspace pages. Creation needs `base: 0`, `title`, `text`, optional `category` and the current defaults version as `policy_epoch`. Updates and `delete` require the page ID and version. Use the materials API for campaign content. A new campaign material can opt into inheritance by sending `inherit_epoch` and matching visibility. Omitting the epoch pins the supplied audience.
+
+Use `promote` with the source scope, `id`, `base`, `policy_epoch` and the next workspace or campaign UUID as `target`. The author's copy links to the original ID and revision. Use `clone` without a target to request a detached personal text copy. See [library behaviour](collaboration.md#reuse-knowledge-across-campaigns).
+
+For `defaults`, use the defaults version as `base`. For `permissions`, send the document ID, document version as `base` and the current `policy_epoch`. Set `inherited` to true to resume inheritance, or false with `access` set to `private` or `members` and a boolean `clone`. For an existing selected or GM-only audience, sending the unchanged `selected` or `gm` access value updates cloning without replacing the audience. A stale edit returns HTTP 409. Reload the document and review the new defaults before retrying.
+
 ## Reviewed knowledge transfers
 
 Under **Libraries → My knowledge**, **Import documents** reads one UTF-8 Markdown, Obsidian Markdown or JSON document at a time in this browser. Check the title, category and body before confirming. Confirmation sends the reviewed text to the server as a new personal page. Nothing changes in the source vault. The file limit is 2 MiB, with a 240-byte title and a 1 MiB body.

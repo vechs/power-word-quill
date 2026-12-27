@@ -27,6 +27,10 @@ def check(env, west, east):
     def change(scope, action, base, token=admin, status=200, **fields):
         return api(west, "/collections", token, dict(scope, action=action, base=base, **fields), status=status)
 
+    device = api(west, "/devices", admin, dict(label="Publisher"))["token"]
+    read({}, device, 403)
+    api(east, "/collections/defaults", device, status=403)
+    change({}, "write", 0, device, 403, policy_epoch=0, title="No", text="No")
     read(campaign, player, 404)
     api(east, "/join", player, api(west, invitation, admin, dict(role="player", campaign_id=cid)))
     assert api(west, campaigns, player) == [dict(name="Summer", id=cid)]
@@ -89,9 +93,32 @@ def check(env, west, east):
     assert not read(campaign, player)["pages"]
     change(campaign, "defaults", 4, inherited=True)
     assert read(campaign, player)["pages"][0]["id"] == leaf
+    # A stale composer cannot share a draft using defaults the author
+    # has since replaced from a second client.
+    policy = api(east, "/collections/defaults?" + urlencode(campaign), admin)
+    assert policy == dict(version=5, inherited=True, visibility="campaign", clone=False)
+    generated = materials + "/" + uid()
+    draft = dict(kind="note", visibility="campaign", title="Crew", text="Watch list", base=0, inherit_epoch=5)
+    api(west, generated, admin, dict(draft, inherit_epoch=4), "PUT", 409)
+    api(east, generated, admin, draft, "PUT")
+    assert "Crew" in [item["title"] for item in api(west, materials, player)]
+
+    # Restricted Notebook audiences cannot be manufactured or lost
+    # through library permissions. Preserve exactly the chosen recipients.
+    guest = api(west, "/workspaces", player)[0]["user_id"]
+    note = uid()
+    api(east, materials + "/" + note, admin, dict(kind="note", title="Private briefing", text="An invitation",
+        base=0, visibility="selected", recipients=[guest]), "PUT")
+    change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="gm", clone=True, status=409)
+    change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="selected", clone=True)
+    briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
+    assert briefing["visibility"] == "selected" and briefing["recipients"] == [guest]
+    assert change(campaign, "clone", 2, player, id=note)["version"] == 1
+    change(campaign, "defaults", 5, access="private", inherited=False, clone=False)
+    assert [item["id"] for item in api(west, materials, player)] == [note]
     api(east, campaigns + "/" + cid + "/leave", player, dict(action="leave"), status=204)
     read(campaign, player, 404)
-    assert read({}, player)["pages"] == [detached]
+    assert detached in read({}, player)["pages"]
     print("Cross-replica invitation scope, inheritance, provenance and clone restrictions passed")
 
 
