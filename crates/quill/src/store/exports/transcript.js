@@ -21,6 +21,10 @@ search();
 
 const player = document.querySelector("audio");
 if (player) {
+    const messages = new Map(JSON.parse(player.dataset.labels));
+    const header = player.parentElement;
+    const bar = playbackBar(player, key => messages.get(key) ?? key);
+    header.append(bar);
     let current, cues, active, url;
     function load(track) {
         if (current === track) return;
@@ -43,7 +47,7 @@ if (player) {
         if (!cue) return;
         load(cue.dataset.source);
         player.currentTime = Number(cue.dataset.ms) / 1000;
-        player.play().catch(() => player.focus());
+        player.play().catch(() => bar.querySelector(".pwq-play").focus());
     });
     player.addEventListener("timeupdate", () => {
         let lo = 0, hi = cues.length;

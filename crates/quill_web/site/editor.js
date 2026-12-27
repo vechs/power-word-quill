@@ -1,7 +1,7 @@
 // The editor is mounted on the first edit. Reading and playback don't need it.
 import { edit } from "./quill_web.js"
 
-export function createEditor(tr, names, changed) {
+export function createEditor(tr, names, changed, ask) {
     const fragment = document.getElementById("editor").content.cloneNode(true)
     const dialog = fragment.querySelector("dialog")
     const field = id => dialog.querySelector("#" + id)
@@ -13,9 +13,11 @@ export function createEditor(tr, names, changed) {
     let original
     const values = () => [current, field("speaker").value, field("actor").value, input.value, field("tag").value]
     const dirty = () => dialog.open && values().some((value,index) => value !== original[index])
-    const discard = () => !dirty() || confirm(tr("Discard unsaved changes?"))
-    field("cancel").onclick = () => { if (discard()) dialog.close() }
-    dialog.oncancel = event => { if (!discard()) event.preventDefault() }
+    const cancel = async () => {
+        if (!dirty() || await ask(tr("Discard unsaved changes?"))) dialog.close()
+    }
+    field("cancel").onclick = cancel
+    dialog.oncancel = event => { event.preventDefault(); void cancel() }
     let current
     field("edit").onsubmit = event => {
         event.preventDefault()

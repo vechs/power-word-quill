@@ -20,7 +20,13 @@ async function probe(id) {
     const path='/api/v1/workspaces/'+id+'/sessions/'+id+'/'+id
     const sent=[]
     let version=4,connected=false,confirmations=0,replace=false
-    window.confirm=()=>{confirmations++;return replace}
+    const respond=new MutationObserver(()=>{
+        const decision=$('.pwq-confirm[open]')
+        if (!decision) return
+        confirmations++
+        decision.querySelector(replace?'button.primary':'button:not(.primary)').click()
+    })
+    respond.observe(document.documentElement,{childList:true,subtree:true})
     Object.defineProperty(navigator,'onLine',{get:()=>connected})
     const lines=[{id,speaker:'Robin',actor:'Mayor',tag:'ic',text:'Water',time:'12:00:00',start_ms:0}]
     const assets=window.fetch

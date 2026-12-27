@@ -18,6 +18,10 @@ mkdir -p "$out/locales"
 wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
     --out-dir "$out" "$CARGO_TARGET_DIR/$target/release/quill_web.wasm"
 cp crates/quill_web/site/* crates/quill/assets/power-word-quill.svg LICENSE.md "$out/"
+# Bundle the same in-page controls as the server without extra startup requests.
+shared=crates/quill_server/web
+cat "$shared/confirm.js" "$shared/player.js" crates/quill_web/site/reader.js > "$out/reader.js"
+cat crates/quill_web/site/reader.css "$shared/controls.css" > "$out/reader.css"
 cp crates/quill/locales/*.json "$out/locales/"
 python3 scripts/package-rust-licenses.py "$out/licenses" "$target"
 cp vendor/gpui/assets/fonts/ibm-plex-sans/license.txt "$out/licenses/IBM-Plex-Sans.txt"

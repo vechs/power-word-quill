@@ -34,7 +34,7 @@
     <button id="open" disabled class="primary" data-tr>Open JSONL</button>
     <button id="attach" disabled data-tr>Open audio</button>
     <button id="download" disabled data-tr>Save copy</button>
-    <a href="./licences.zip" download target="_blank" rel="noopener" data-tr>Acknowledgements</a>
+    <a href="./licences.zip" download data-tr>Acknowledgements</a>
   </header>
   <section>
     <h2 data-tr>Transcript</h2>
@@ -52,7 +52,7 @@
     <label><input type="checkbox" id="confidence" disabled> <span data-tr>Confidence</span></label>
     <label><input type="checkbox" id="readable" disabled> <span data-tr>Text view</span></label>
     <select hidden id="track"></select>
-    <audio hidden id="player" controls preload="none"></audio>
+    <audio hidden id="player" preload="none"></audio>
   </section>
   <p role="status" id="status"></p>
   <div id="preview" hidden></div>

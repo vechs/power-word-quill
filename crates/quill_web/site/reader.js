@@ -32,6 +32,9 @@ const compiled = hosted && typeof WebAssembly.compileStreaming === "function"
     : null
 const words = await fetch("./locales/" + locale + ".json").then(r => r.json()).catch(() => ({}))
 const tr = key => words[key] || key
+const ask = message => confirmAction(message,tr)
+const container = player.parentElement
+container.append(playbackBar(player,tr))
 const status = key => { byId("status").textContent = key ? tr(key) : "" }
 document.documentElement.lang = locale
 const mode = byId("mode")
@@ -311,7 +314,7 @@ reload.onclick = async () => {
     status("Loading…")
     try {
         const next = await remote.reload()
-        if ((!dirty && !pausedReview) || confirm(tr("Discard this draft and load the latest server copy?"))) {
+        if ((!dirty && !pausedReview) || await ask(tr("Discard this draft and load the latest server copy?"))) {
             mountRemote(next)
         }
         status("")
@@ -344,7 +347,7 @@ async function showProposals(requested) {
             if (remote!==snapshot || saving || dirty) throw Error("Session changed")
             mountRemote(next)
             status("Review before sharing")
-        },holdReview,requested)
+        },holdReview,requested,ask,playbackBar)
     } catch { status("Review failed. Check access and compare the latest version.") }
 }
 publish.onclick = async () => {
@@ -403,7 +406,7 @@ window.pwq_editor = async (...args) => {
             markDirty(remote ? remote.edit(...change) : true)
             if (remote) status("")
             refresh(false,change[0])
-        })
+        },ask)
         editor.open(...args)
     } catch {
         status("Could not load the editor. Check the server and try again.")
@@ -416,7 +419,7 @@ session.onchange = async () => {
     session.value = ""
     if (!file || loading || hosted || server) return
     if (file.size > 32 * 1024 * 1024) return status("Choose a session feed up to 32 MiB.")
-    if (dirty && !confirm(tr("Discard unsaved changes?"))) return
+    if (dirty && !await ask(tr("Discard unsaved changes?"))) return
     ++editRequest
     loading = true
     byId("open").disabled = true
@@ -494,7 +497,7 @@ async function withConfidence() {
 }
 download.onclick = async () => {
     if (loading) return
-    if (!server && !await withConfidence() && !confirm(tr("Save a copy without word confidence data?"))) return
+    if (!server && !await withConfidence() && !await ask(tr("Save a copy without word confidence data?"))) return
     const a = document.createElement("a")
     a.href = URL.createObjectURL(new Blob([save_copy()], {type:"application/x-ndjson"}))
     a.download = "transcript-copy.jsonl"
@@ -509,7 +512,7 @@ confidence.onchange = async () => {
 }
 tags.onchange = () => refresh()
 window.addEventListener("keydown", event => {
-    if (event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !byId("speech") && !find.disabled) {
+    if (!document.querySelector(".pwq-confirm[open]") && event.key === "f" && (event.ctrlKey || event.metaKey) && !byId("entry")?.open && !byId("review").open && !byId("speech") && !find.disabled) {
         event.preventDefault()
         find.select()
     }

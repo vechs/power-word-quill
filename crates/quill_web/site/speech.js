@@ -76,7 +76,7 @@ export function compareSpeech(changes, lines, track, segments) {
 
 const uncertain = word=>Number.isFinite(word.confidence) && word.confidence<0.65
 
-export function reviewSpeech(remote, tr, stage, pause, requested) {
+export function reviewSpeech(remote, tr, stage, pause, requested, ask, playbackBar) {
     const el = (tag,text)=>{
         const node = document.createElement(tag)
         if (text!=null) node.textContent = text
@@ -147,7 +147,6 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     const message = el("p",tr("Loading…"))
     message.setAttribute("role","status")
     const audio = el("audio")
-    audio.controls = true
     audio.hidden = true
     const row = el("article")
     const actions = el("div")
@@ -183,9 +182,9 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
         render()
     }
     const pauseButton = button("Pause review",()=>dialog.close("pause"))
-    const apply = button("Update draft",()=>{
+    const apply = button("Update draft",async()=>{
         if ([...edited].some(c=>!c.keep) &&
-            !confirm(tr("Discard edits to unchecked suggestions?"))) return
+            !await ask(tr("Discard edits to unchecked suggestions?"))) return
         try {
             stage(result.stage())
             dialog.close()
@@ -206,9 +205,10 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     // of segments. The final staging pass still checks every chosen value.
     const chosen = new Set(), edited = new Set(), invalid = new Set()
     const pending = ()=>edited.size>0 || chosen.size>0
-    const discard = ()=>!pending() || confirm(tr("Discard unsaved changes?"))
-    const cancel = button("Cancel",()=>{ if (discard()) dialog.close() })
-    dialog.oncancel = event=>{ if(!discard())event.preventDefault() }
+    const discard = ()=>!pending() || ask(tr("Discard unsaved changes?"))
+    const close = async()=>{ if (await discard()) dialog.close() }
+    const cancel = button("Cancel",close)
+    dialog.oncancel = event=>{ event.preventDefault(); void close() }
     const unload = event=>{
         if (pending()) {
             event.preventDefault()
@@ -241,7 +241,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     }
     navigation.append(back,progress,next,jump,low,difference)
     actions.append(pauseButton,fix,apply,cancel)
-    dialog.append(el("h2",title),job,other,message,retry,navigation,row,audio,actions)
+    dialog.append(el("h2",title),job,other,message,retry,navigation,row,playbackBar(audio,tr),actions)
     open()
     const failure = ()=>{ message.textContent=tr("Review failed. Check access and compare the latest version.") }
     const update = change=>{
@@ -315,7 +315,7 @@ export function reviewSpeech(remote, tr, stage, pause, requested) {
     }
     let selected = 0
     job.onchange = async()=>{
-        if (!discard()) { job.selectedIndex=selected; return }
+        if (!await discard()) { job.selectedIndex=selected; return }
         clearComparison()
         other.hidden=true
         other.replaceChildren(new Option(tr("Compare another result…"),""))

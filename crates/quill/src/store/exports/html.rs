@@ -30,11 +30,31 @@ pub(super) fn write(
 <body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
 <div><input type="search" id="query" aria-label="{2}" placeholder="{2}"><output id="count" aria-live="polite"></output></div>"#,
         crate::i18n::language(),
-        include_str!("transcript.css"),
+        concat!(
+            include_str!("transcript.css"),
+            include_str!("../../../../quill_server/web/controls.css")
+        ),
         escape(tr("Search transcript"))
     )?;
     if !sources.is_empty() {
-        writeln!(out, r#"<audio controls preload="none"></audio>"#)?;
+        let labels = [
+            "Recording",
+            "Play recording",
+            "Pause recording",
+            "Recording position",
+            "Slower",
+            "Reset playback speed",
+            "Faster",
+            "Muted",
+            "{name} volume",
+            "No audio recording is available for this entry.",
+        ]
+        .map(|key| (key, tr(key)));
+        let labels = escape(&serde_json::to_string(&labels)?);
+        writeln!(
+            out,
+            r#"<audio preload="none" data-labels="{labels}"></audio>"#
+        )?;
     }
     writeln!(
         out,
@@ -73,7 +93,10 @@ pub(super) fn write(
     writeln!(
         out,
         "<script>{}</script></body></html>",
-        include_str!("transcript.js")
+        concat!(
+            include_str!("../../../../quill_server/web/player.js"),
+            include_str!("transcript.js")
+        )
     )?;
     Ok(())
 }

@@ -34,7 +34,7 @@ button:hover:not(:disabled) { border-color:var(--gold); filter:brightness(1.1) }
 #search-status { color:var(--gold); padding:.45rem .72rem }
 #status { color:var(--gold); margin:.5rem 1.2rem }
 #status:empty { display:none }
-audio { height:2.5rem; max-width:100% }
+section .pwq-player { margin:0; padding:.35rem .6rem }
 dialog { width:min(28rem,85%); color:inherit; background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:1.5rem }
 dialog::backdrop { background:#100511aa }
 dialog label { display:grid; gap:.4rem; margin:1rem 0 }
