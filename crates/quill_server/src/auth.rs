@@ -370,13 +370,14 @@ pub(super) async fn bootstrap(pool: &PgPool) -> ApiResult<()> {
         let password = if let Ok(file) = env::var("PWQ_ADMIN_PASSWORD_FILE") {
             std::fs::read_to_string(file)?.trim_end().to_owned()
         } else {
-            env::var("PWQ_ADMIN_PASSWORD").map_err(|_| {
-                ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Set PWQ_ADMIN_PASSWORD_FILE or PWQ_ADMIN_PASSWORD on first launch",
-                )
-            })?
+            env::var("PWQ_ADMIN_PASSWORD").unwrap_or_default()
         };
+        if password.is_empty() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Set PWQ_ADMIN_PASSWORD_FILE or PWQ_ADMIN_PASSWORD on first launch, or use --demo-only for the standalone demo",
+            ));
+        }
         let name = username(&env::var("PWQ_ADMIN_USER").unwrap_or_else(|_| "admin".into()))?;
         let (uid, wid) = (Uuid::new_v4(), Uuid::new_v4());
         sqlx::query("INSERT INTO users(id,username,password_hash) VALUES ($1,$2,$3)")

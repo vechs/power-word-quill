@@ -200,6 +200,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", operator::HELP);
         return Ok(());
     }
+    // The standalone tour exposes no account, media or administration routes.
+    // Select it explicitly, before any database or storage initialisation.
+    if matches!(args.as_slice(), ["--demo-only"]) {
+        let app = demo::routes()
+            .route("/health", get(|| async { StatusCode::NO_CONTENT }))
+            .route("/ready", get(|| async { StatusCode::NO_CONTENT }));
+        axum::serve(listen().await?, with_browser_headers(app))
+            .with_graceful_shutdown(shutdown())
+            .await?;
+        return Ok(());
+    }
     let database = env::var("PWQ_DATABASE_URL")
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
@@ -286,19 +297,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         app = app.nest_service("/editor", ServeDir::new(dir));
     }
     let monitor = operations::serve(state.clone()).await?;
-    let app=app.with_state(state)
-        .layer(axum::middleware::from_fn_with_state(metrics, operations::Metrics::count))
-        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
-        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss: ws:; frame-ancestors 'none'; object-src 'none'; form-action 'self'; base-uri 'none'")));
-    let addr = env::var("PWQ_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    println!("Power Word Quill listening on {}", listener.local_addr()?);
+    let app = app
+        .with_state(state)
+        .layer(axum::middleware::from_fn_with_state(
+            metrics,
+            operations::Metrics::count,
+        ));
+    let listener = listen().await?;
     if let Some(addr) = monitor {
         println!("Metrics listening on {addr}");
     }
-    axum::serve(listener, app)
+    axum::serve(listener, with_browser_headers(app))
         .with_graceful_shutdown(async move {
             shutdown().await;
             // Fail readiness and ask sockets to reconnect before the proxy
@@ -312,6 +321,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     operations::replica_event("lifecycle", "stopped");
     Ok(())
+}
+
+async fn listen() -> io::Result<tokio::net::TcpListener> {
+    let addr = env::var("PWQ_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    println!("Power Word Quill listening on {}", listener.local_addr()?);
+    Ok(listener)
+}
+
+fn with_browser_headers(app: Router) -> Router {
+    app
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
+        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
+        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
+        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss: ws:; frame-ancestors 'none'; object-src 'none'; form-action 'self'; base-uri 'none'")))
 }
 
 async fn shutdown() {

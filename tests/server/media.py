@@ -391,8 +391,8 @@ def database():
 
 
 @contextlib.contextmanager
-def server(env):
-    with subprocess.Popen(["quill_server"], env=env, stdout=subprocess.PIPE, text=True) as host:
+def server(env, *args):
+    with subprocess.Popen(["quill_server", *args], env=env, stdout=subprocess.PIPE, text=True) as host:
         try:
             address = host.stdout.readline().strip().split()[-1]
             assert address.startswith("127.0.0.1:")

@@ -1,5 +1,6 @@
 """Check the compiled public tour against a disposable PWQ server."""
 import json
+import os
 import subprocess
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -16,12 +17,33 @@ def expect(request, code):
         assert error.code == code, (error.url, error.code, code)
 
 
+# Start before creating even the disposable database. No inherited PWQ settings.
+standalone = {k: v for k, v in os.environ.items() if not k.startswith("PWQ_")}
+standalone["PWQ_LISTEN"] = "127.0.0.1:0"
+with server(standalone, "--demo-only") as base:
+    for path in ("/health", "/ready"):
+        expect(base + path, 204)
+    for path in ("/", "/api/v1/workspaces", "/api/v1/events", "/app.js", "/editor/", "/metrics"):
+        expect(base + path, 404)
+    expect(Request(base + "/api/v1/login", data=b"{}"), 404)
+    with urlopen(base + "/demo", timeout=10) as response:
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+        standalone_html = response.read()
+    subprocess.run(["node", "tests/server/demo-browser.mjs", base], check=True)
+
 with database() as env:
+    # A full deployment must still fail closed on an empty initial password.
+    demo_on_server = dict(env, PWQ_DEMO="1", PWQ_ADMIN_PASSWORD="")
+    first = subprocess.run(["quill_server"], env=demo_on_server, capture_output=True, timeout=20)
+    assert first.returncode and b"PWQ_ADMIN_PASSWORD" in first.stderr and b"--demo-only" in first.stderr
     with server(env) as base:
         for path in ("/demo", "/demo/app.js", "/demo/chart.png"):
             expect(base + path, 404)
-    with server(dict(env, PWQ_DEMO="1")) as base:
+    # Existing accounts do not require the bootstrap password again.
+    with server(demo_on_server) as base:
         html = expect(base + "/demo", 200)
+        assert html == standalone_html
         assert b"connect-src 'none'" in html and b"form-action 'none'" in html
         assert expect(base + "/demo/", 200) == html
         assert b"const lanternCoast =" not in expect(base + "/app.js", 200)

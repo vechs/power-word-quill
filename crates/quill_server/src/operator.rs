@@ -6,6 +6,7 @@ use sqlx::PgPool;
 pub(super) const HELP: &str = "\
 Usage
   quill_server                             Start the HTTP service
+  quill_server --demo-only                 Serve /demo without a database or accounts
   quill_server --help                      Show this help without a database
 
 Read-only checks
