@@ -140,7 +140,15 @@ Keep these three kinds of ordering distinct.
 | Publication order | Each session has its own increasing `seq`. Corrections and manual insertions append to the end of the file. |
 | Playback | Resolve the recording identity and explicit recording offset first. For ordinary older rows derive the offset from recording start. Display times and sequence numbers are insufficient for seeking. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:780628b3fc0eeceeb499499d729bd75859dc1e5e4750bb384f92515f9085f1b6 -->
+
 ## Connected devices and PWQ Server
+
+- Bound server highlight quote reconstruction across all rows of a session before copying quotes. Review must also check the total retained quote size before saving.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - Keep the library and standalone demo behind the shared HTTP controls in `crates/quill_server/src/security.rs`. Bind SQL values and use compile-time query strings. Keep extractor diagnostics private. Validate uploads before storage and exercise the real browser, desktop sync, recording and backup fixtures with synthetic data. See [server security](docs/server/security.md).
 - Keep OIDC discovery bound to the configured HTTPS issuer and signed ID tokens bound to the application, one-use state and nonce. Use the AWS-LC backend for JWT verification. Exercise key rotation, client secret basic and post, and invalid claims with the synthetic issuer in `tests/server/signin.py`.

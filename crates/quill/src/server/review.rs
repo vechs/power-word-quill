@@ -597,6 +597,7 @@ impl Review {
             None
         } else {
             let mut values: Vec<store::Highlight> = store::read(&file)?.unwrap_or_default();
+            let mut quotes = QuoteBudget::default();
             for (id, changes) in annotations {
                 let selected = changes
                     .iter()
@@ -615,7 +616,14 @@ impl Review {
                     changes.iter().map(|c| &c.value).filter(|v| !v.is_null()),
                     changes[0].note_source.as_deref().unwrap_or(text),
                     Some(&selected),
+                    &mut quotes,
                 )?;
+            }
+            // Include retained quotes so successive reviews cannot grow the
+            // same file past the limit, even when each change fits on its own.
+            let mut retained = QuoteBudget::default();
+            for quote in values.iter().filter_map(|mark| mark.quote.as_deref()) {
+                retained.charge(quote.len())?;
             }
             Some(values)
         };
@@ -652,11 +660,30 @@ impl Change {
     }
 }
 
+/// Limits the UTF-8 quote bytes reconstructed from one server session.
+pub(super) struct QuoteBudget(usize);
+
+impl Default for QuoteBudget {
+    fn default() -> Self {
+        // Match the JSON response limit. A compact response can refer to
+        // the same passage in many notes, so the wire limit alone is not enough.
+        Self(64 * 1024 * 1024)
+    }
+}
+
+impl QuoteBudget {
+    fn charge(&mut self, bytes: usize) -> StorageResult<()> {
+        self.0 = self.0.checked_sub(bytes).ok_or_else(invalid)?;
+        Ok(())
+    }
+}
+
 pub(super) fn merge_notes(
     values: &mut Vec<store::Highlight>,
     line: Uuid,
     notes: &Value,
     text: &str,
+    quotes: &mut QuoteBudget,
 ) -> StorageResult<()> {
     patch_notes(
         values,
@@ -664,6 +691,7 @@ pub(super) fn merge_notes(
         notes.as_array().ok_or_else(invalid)?,
         text,
         None,
+        quotes,
     )
 }
 
@@ -673,6 +701,7 @@ fn patch_notes<'a>(
     notes: impl IntoIterator<Item = &'a Value>,
     text: &str,
     selected: Option<&BTreeSet<Uuid>>,
+    quotes: &mut QuoteBudget,
 ) -> StorageResult<()> {
     let mut incoming = Vec::new();
     let units = text.encode_utf16().collect::<Vec<_>>();
@@ -694,18 +723,24 @@ fn patch_notes<'a>(
         }
         let (location, length, quote) =
             if let (Some(start), Some(end)) = (item["start"].as_u64(), item["end"].as_u64()) {
-                let range = start as usize..end as usize;
-                let quote = String::from_utf16(units.get(range.clone()).ok_or_else(invalid)?)?;
+                let range = usize::try_from(start)?..usize::try_from(end)?;
+                let slice = units.get(range.clone()).ok_or_else(invalid)?;
+                let bytes = char::decode_utf16(slice.iter().copied())
+                    .try_fold(0, |bytes, c| c.map(|c| bytes + c.len_utf8()))?;
+                quotes.charge(bytes)?;
+                let quote = String::from_utf16(slice)?;
                 if quote.trim().is_empty() {
                     return Err(invalid().into());
                 }
                 (range.start, range.len(), Some(quote))
             } else if let Some(old) = values.iter().find(|v| v.id == id && v.line == line) {
+                quotes.charge(old.quote.as_ref().map_or(0, String::len))?;
                 (old.location, old.length, old.quote.clone())
             } else {
                 if units.is_empty() {
                     return Err(invalid().into());
                 }
+                quotes.charge(text.len())?;
                 (0, units.len(), Some(text.to_owned()))
             };
         let note = (quote.as_deref() != Some(&data.text)).then_some(data.text);
@@ -744,4 +779,34 @@ fn patch_notes<'a>(
     });
     values.extend(incoming);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quote_budget_counts_utf8_bytes_across_rows() -> StorageResult<()> {
+        let mut quotes = QuoteBudget(7);
+        let mut marks = Vec::new();
+        merge_notes(
+            &mut marks,
+            Uuid::new_v4(),
+            &json!([{"id": Uuid::new_v4(), "text": "Note", "colour": 0, "start": 1, "end": 3}]),
+            "a🌱b",
+            &mut quotes,
+        )?;
+        assert_eq!(marks[0].quote.as_deref(), Some("🌱"));
+        assert_eq!((marks[0].location, marks[0].length), (1, 2));
+
+        let line = Uuid::new_v4();
+        let notes = json!([{"id": Uuid::new_v4(), "text": "Note", "colour": 0}]);
+        assert!(merge_notes(&mut marks, line, &notes, "éé", &mut quotes).is_err());
+        assert_eq!(marks.len(), 1);
+        merge_notes(&mut marks, line, &notes, "éa", &mut quotes)?;
+        assert_eq!(marks[1].quote.as_deref(), Some("éa"));
+        assert_eq!((marks[1].location, marks[1].length), (0, 2));
+        assert_eq!(marks[1].shared_note.as_deref(), Some("Note"));
+        Ok(())
+    }
 }

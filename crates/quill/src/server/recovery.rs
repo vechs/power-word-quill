@@ -345,13 +345,14 @@ impl Published {
         let mut seen = BTreeSet::new();
         let mut highlights = Vec::new();
         let mut marks = BTreeSet::new();
+        let mut quotes = review::QuoteBudget::default();
         let lines = self.lines.iter().map(|row| -> StorageResult<store::Line> {
             let line = recover_line(self.id, start, row)?;
             if !seen.insert(line.id) {
                 return Err(invalid().into());
             }
             let mut local = Vec::new();
-            review::merge_notes(&mut local, line.id, &row["notes"], &line.text)?;
+            review::merge_notes(&mut local, line.id, &row["notes"], &line.text, &mut quotes)?;
             for mark in local {
                 if !marks.insert(mark.id) {
                     return Err(invalid().into());
