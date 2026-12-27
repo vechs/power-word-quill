@@ -22,6 +22,9 @@ pub(super) fn start(window: &Window, cx: &Context<Desktop>) {
     if std::env::var_os("PWQ_REVIEW_FRAMES").is_some() {
         return review::start(window, cx);
     }
+    if std::env::var_os("PWQ_UPDATE_HANDOFF_TEST").is_some() {
+        return update_handoff(window, cx);
+    }
     let begin = Instant::now();
     cx.spawn_in(window, async move |weak, cx| {
         let mut preview = None;
@@ -93,6 +96,87 @@ pub(super) fn start(window: &Window, cx: &Context<Desktop>) {
                 }
             } else if count > 0 {
                 first_rows = Some(elapsed);
+            }
+        }
+    })
+    .detach();
+}
+
+// Exercise the real Settings save and quit path without contacting GitHub
+// or touching an installation. Only the final approval pipe is simulated.
+fn update_handoff(window: &Window, cx: &Context<Desktop>) {
+    cx.spawn_in(window, async move |weak, cx| {
+        let mut step = 0;
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(10))
+                .await;
+            let done = weak
+                .update(cx, |view, cx| {
+                    if !view.feeds_idle() || view.archive_load.is_some() {
+                        return false;
+                    }
+                    assert!(view.library().is_some() && view.error.is_none());
+                    let open = |view: &mut Desktop, cx: &mut Context<Desktop>| {
+                        view.open_settings(cx);
+                        let Some(Dialog::Settings { root, .. }) = &view.dialog else {
+                            panic!("Settings should be open");
+                        };
+                        root.entity_id()
+                    };
+                    let id = open(view, cx);
+                    match step {
+                        0 => {
+                            view.save_settings(cx);
+                            assert!(view.dialog.is_none() && !view.feeds_idle());
+                        }
+                        1 => {
+                            let current = open(view, cx);
+                            let unexpected = || panic!("Unexpected approval");
+                            assert!(matches!(
+                                view.finish_install(id, unexpected, cx),
+                                Err(updates::Installation::Busy)
+                            ));
+                            view.publishing_feeds = true;
+                            assert!(matches!(
+                                view.finish_install(current, unexpected, cx),
+                                Err(updates::Installation::Busy)
+                            ));
+                            view.publishing_feeds = false;
+                            assert!(matches!(
+                                view.finish_install(
+                                    current,
+                                    || Err(io::ErrorKind::BrokenPipe.into()),
+                                    cx
+                                ),
+                                Err(updates::Installation::Failed)
+                            ));
+                            assert!(view.dialog.is_some());
+                        }
+                        _ => {
+                            let mut approved = false;
+                            assert!(
+                                view.finish_install(
+                                    id,
+                                    || {
+                                        approved = true;
+                                        Ok(())
+                                    },
+                                    cx
+                                )
+                                .is_ok()
+                            );
+                            assert!(approved && view.feeds_idle() && view.dialog.is_some());
+                            println!("PWQ_HANDOFF approved");
+                            return true;
+                        }
+                    }
+                    step += 1;
+                    false
+                })
+                .expect("update test desktop");
+            if done {
+                break;
             }
         }
     })

@@ -2051,8 +2051,17 @@ impl Desktop {
             self.save_template_editor(cx);
             return;
         }
+        if self.persist_settings(cx) {
+            self.dialog = None;
+            self.load_campaigns(cx);
+        }
+    }
+
+    // An update also needs to save the draft, but only an ordinary Save
+    // should dismiss Settings and start a fresh campaign feed scan.
+    fn persist_settings(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.flush_material_draft(cx) {
-            return;
+            return false;
         }
         self.connected.cancel();
         if let Some(Dialog::Settings {
@@ -2068,7 +2077,7 @@ impl Desktop {
             draft.light_mode = light;
             custom_fields.show_validation = true;
             cx.notify();
-            return;
+            return false;
         }
         let Some(Dialog::Settings {
             root,
@@ -2084,14 +2093,14 @@ impl Desktop {
             ..
         }) = &self.dialog
         else {
-            return;
+            return false;
         };
         let mut settings = Settings::clone(draft);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         if model.busy() || review_model.busy() {
             self.error = Some(tr("Wait for the model download or cancel it before saving.").into());
             cx.notify();
-            return;
+            return false;
         }
         (settings.model, settings.model_preset) = model.selection(cx);
         (settings.review_model, settings.review_model_preset) = review_model.selection(cx);
@@ -2204,9 +2213,10 @@ impl Desktop {
                 self.toggle_playback(cx);
             }
             self.menu = None;
-            self.dialog = None;
             self.error = None;
-            self.load_campaigns(cx);
+            true
+        } else {
+            false
         }
     }
 

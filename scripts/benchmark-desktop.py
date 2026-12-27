@@ -76,7 +76,7 @@ def draw(binary, root, sessions):
     return f"ready {first:.1f} ms{detail}  draw {median:.2f} ms median  {p95:.2f} ms p95  feeds {feeds:.1f} ms  slowest wake {delay:.1f} ms{rss}"
 
 
-def benchmark_frames(binary, stress, recover, review=False):
+def benchmark_frames(binary, stress, recover, review=False, update_handoff=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         folder = root / "Transcripts" / "Synthetic" / ".callnotes"
@@ -87,6 +87,14 @@ def benchmark_frames(binary, stress, recover, review=False):
                         channelMembers=["Alex", "Sam"], gm="Sam")
         (root / "Transcripts" / ".call-notes-campaigns.json").write_text(
             json.dumps({"campaigns": [campaign]}), encoding="utf-8")
+        if update_handoff:
+            ARCHIVE["synthetic"](folder, 0, 60, public=True)
+            env = dict(os.environ, CALL_NOTES_PREVIEW_HOME=str(root), PWQ_UPDATE_HANDOFF_TEST="1")
+            run = subprocess.run([binary], env=env, timeout=60, capture_output=True, text=True)
+            if run.returncode or "PWQ_HANDOFF approved" not in run.stdout or not (root / "settings.json").is_file():
+                sys.exit("Update handoff failed. " + run.stdout + run.stderr)
+            print("Update handoff passed")
+            return
         if review:
             ARCHIVE["synthetic"](folder, 0, 1000, public=True)
             env = dict(os.environ, CALL_NOTES_PREVIEW_HOME=str(root), PWQ_REVIEW_FRAMES="1")
@@ -131,13 +139,15 @@ if __name__ == "__main__":
     parser.add_argument("--frames", action="store_true", help="Measure hidden GPUI draws in a graphical session")
     parser.add_argument("--stress", action="store_true", help="Include 50 and 200 sessions for --frames")
     parser.add_argument("--recover", action="store_true", help="Also recover missing public feeds on first open")
-    parser.add_argument("--review", action="store_true", help="With --frames, exercise Rewhisper cards and the paced mixer")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--update-handoff", action="store_true", help="Check Settings and restart with a simulated updater")
+    scenario.add_argument("--review", action="store_true", help="With --frames, exercise Rewhisper cards and the paced mixer")
     options = parser.parse_args()
-    if options.review and (not options.frames or options.recover or options.stress):
-        parser.error("--review requires --frames without --recover or --stress")
+    if (options.review or options.update_handoff) and (not options.frames or options.recover or options.stress):
+        parser.error("This scenario requires --frames without --recover or --stress")
     if options.frames:
         benchmark_frames(options.binary.resolve() if options.binary else frames_binary(options.release),
-                         options.stress, options.recover, options.review)
+                         options.stress, options.recover, options.review, options.update_handoff)
     elif options.stress or options.recover:
         parser.error("--stress and --recover require --frames")
     else:

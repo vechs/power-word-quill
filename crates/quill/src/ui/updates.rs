@@ -99,6 +99,7 @@ impl Desktop {
             && !self.settings.demo
             && self.idle_for_exit()
             && !self.closing
+            && !self.importing_references
             && !self.assistant.busy
             && matches!(self.capture, CaptureState::Ready)
             && matches!(&self.dialog, Some(Dialog::Settings {model,review_model,template:None,..})
@@ -118,6 +119,10 @@ impl Desktop {
             cx.notify();
             return;
         }
+        let Some(Dialog::Settings { root, .. }) = &self.dialog else {
+            return;
+        };
+        let settings_id = root.entity_id();
         *state = Installation::Preparing;
         let release = release.clone();
         let job = self
@@ -126,30 +131,46 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let prepared = job.await.ok().and_then(Result::ok);
             let _ = this.update(cx, |v, cx| {
-                // Closing Settings, starting capture or an unfinished edit cancels the handoff.
-                let result = if !v.ready_for_transition() {
-                    Installation::Busy
-                } else if let Some(pending) = prepared {
-                    v.save_settings(cx);
-                    if v.dialog.is_some() || !v.idle_for_exit() {
-                        Installation::Busy
-                    } else if pending.approve().is_ok() {
-                        cx.quit();
-                        return;
-                    } else {
-                        Installation::Failed
-                    }
-                } else {
-                    Installation::Failed
-                };
-                if let Status::Available(_, state) = &mut v.updates {
-                    *state = result;
+                let result = prepared
+                    .ok_or(Installation::Failed)
+                    .and_then(|pending| v.finish_install(settings_id, || pending.approve(), cx));
+                if let Err(reason) = result
+                    && let Status::Available(_, state) = &mut v.updates
+                {
+                    *state = reason;
+                    cx.notify();
                 }
-                cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    pub(super) fn finish_install(
+        &mut self,
+        settings_id: gpui::EntityId,
+        approve: impl FnOnce() -> io::Result<()>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Installation> {
+        // A new Settings dialog must not approve an older download.
+        if !self.ready_for_transition()
+            || !matches!(&self.dialog, Some(Dialog::Settings { root, .. }) if root.entity_id() == settings_id)
+            || !self.persist_settings(cx)
+        {
+            return Err(Installation::Busy);
+        }
+        // Keep Settings visible until the helper accepts the handoff. Reload
+        // the saved campaign only if we are staying in this process.
+        if !self.idle_for_exit() {
+            self.load_campaigns(cx);
+            return Err(Installation::Busy);
+        }
+        if approve().is_err() {
+            self.load_campaigns(cx);
+            return Err(Installation::Failed);
+        }
+        cx.quit();
+        Ok(())
     }
 
     pub(super) fn release_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {

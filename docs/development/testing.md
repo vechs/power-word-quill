@@ -185,6 +185,10 @@ Each run opens five new sessions and then reopens them with a warm index. **Read
 
 **Feeds** measures when background discovery and queued JSONL publication finish. **Slowest wake** measures the longest observed wait for a 5 ms timer on the UI thread, including scheduling delays. Use `--recover` to omit public feeds for new sessions and exercise journal recovery. The warm pass reuses the recovered files. Use `--stress` to add 45 sessions and then 150 more in the same temporary campaign. Growth results include indexing the new sessions. Compare the same profile, window scale and machine. Use `--release` for optimised code or `--binary` with the dedicated benchmark executable.
 
+### Check the desktop update handoff
+
+Run `python3 scripts/benchmark-desktop.py --frames --update-handoff` in a graphical session. The hidden window opens a disposable campaign. Ordinary **Save** should reload the campaign. **Download & Install** must save without starting another feed scan. The check exercises a stale Settings dialog, pending publication, a broken approval pipe and successful application exit. It simulates the helper’s approval pipe and leaves installed applications untouched.
+
 ## Evaluate Discord speaking events
 
 The desktop continues to read visible speaking rings. The [Discord Social SDK Client reference](https://discord.com/developers/docs/social-sdk/classdiscordpp_1_1Client.html) documents a separate **desktop guild voice** path. `SubscribeDiscordClientGuildVoiceChannel` requires full social access. Both `SetDiscordClientGuildVoiceSpeakingStartedCallback` and `SetDiscordClientGuildVoiceSpeakingStoppedCallback` receive a channel ID and a user ID. Their signatures include no audio or capture timestamp. The [C++ setup guide](https://docs.discord.com/developers/discord-social-sdk/getting-started/using-c%2B%2B) describes enabling the SDK and communication scopes. Presence alone is insufficient.
