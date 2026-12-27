@@ -15,6 +15,13 @@ pub const CONTEXT_SECONDS: f64 = 60.;
 #[cfg(any(feature = "whisper", test))]
 const CONTEXT_CHARACTERS: usize = 4_096;
 
+// Captured phrases normally top out around seven seconds. Allow longer
+// imported entries without buffering an arbitrary recording span for review.
+#[cfg(any(feature = "whisper", test))]
+const MAX_WINDOW_MS: u64 = 30_000;
+#[cfg(any(feature = "whisper", test))]
+const MAX_PCM_BYTES: u64 = MAX_WINDOW_MS / 1_000 * 16_000 * 2;
+
 /// Recording segment and context for a second transcription.
 #[derive(Deserialize)]
 pub struct Clip {
@@ -75,15 +82,18 @@ pub struct GapDraft {
 debug_summary!(GapDraft, "offset_after_entry" => offset_after_entry);
 
 #[cfg(any(feature = "whisper", test))]
-fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> f64 {
+fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> StorageResult<f64> {
     if let Some(ms) = duration_ms.filter(|&ms| ms > 0) {
-        return ms as f64 / 1_000.;
+        if ms > MAX_WINDOW_MS {
+            return Err(invalid("An internal Rewhisper window exceeds 30 seconds."));
+        }
+        return Ok(ms as f64 / 1_000.);
     }
     // Older archives have a start time only. Stop at the next entry if it arrives
     // within the legacy six-second capture window.
-    seconds_to_next
+    Ok(seconds_to_next
         .filter(|value| value.is_finite() && *value > 0.)
-        .map_or(6., |value| value.min(6.))
+        .map_or(6., |value| value.min(6.)))
 }
 
 #[cfg(any(feature = "whisper", test))]
@@ -230,6 +240,11 @@ fn read_samples(
     if !offset.is_finite() || offset < 0. {
         return Err(invalid("This entry has an invalid recording offset."));
     }
+    use std::io::Read;
+
+    // Leave room to detect an oversized decode without stopping FFmpeg at
+    // the exact limit of a valid clip. FFmpeg's file size limit can overshoot.
+    let probe_bytes = MAX_PCM_BYTES + 1;
     let staging = tempfile::tempdir()?;
     let pcm = staging.path().join("clip.pcm");
     let decode = ffmpeg
@@ -255,6 +270,8 @@ fn read_samples(
             "16000",
             "-f",
             "s16le",
+            "-fs",
+            &probe_bytes.to_string(),
         ])
         .arg(&pcm)
         .output()
@@ -265,14 +282,23 @@ fn read_samples(
             String::from_utf8_lossy(&decode.stderr).trim()
         )));
     }
-    Ok(decode_pcm(&std::fs::read(pcm)?))
+    let mut bytes = Vec::new();
+    std::fs::File::open(pcm)?
+        .take(probe_bytes)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PCM_BYTES {
+        return Err(invalid(
+            "The decoded recording exceeds the Rewhisper audio limit.",
+        ));
+    }
+    Ok(decode_pcm(&bytes))
 }
 
 /// Evaluate repeated transcription passes and return candidates for review.
 ///
 /// # Errors
-/// Returns an error if the clip cannot be decoded or the requested Whisper model cannot be
-/// loaded for review.
+/// Returns an error if the clip cannot be decoded or the requested
+/// Whisper model cannot be loaded for review.
 #[cfg(feature = "whisper")]
 pub fn review(
     ffmpeg: impl FnMut() -> Command,
@@ -318,10 +344,10 @@ fn remote_stem(clip: &Clip, duration: f64) -> Option<Vec<f32>> {
 fn review_audio(
     mut ffmpeg: impl FnMut() -> Command,
     clip: &Clip,
-    duration: f64,
     review_gap: bool,
     processing: crate::processing::Channels,
 ) -> StorageResult<(Vec<f32>, Vec<f32>)> {
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next)?;
     if !clip.offset.is_finite() || clip.offset < 0. {
         return Err(invalid("This entry has an invalid recording offset."));
     }
@@ -396,11 +422,6 @@ fn review_audio(
     } else {
         Vec::new()
     };
-    if !audio.iter().chain(&gap_audio).any(|sample| *sample != 0.) {
-        return Err(invalid(
-            "There is no audible recording at this entry’s timestamp.",
-        ));
-    }
     Ok((audio, gap_audio))
 }
 
@@ -408,7 +429,7 @@ fn review_audio(
 // from the compatibility mix or silently substitute another person's audio.
 #[cfg(any(feature = "whisper", test))]
 fn isolated_audio(
-    mut file: std::fs::File,
+    file: &mut std::fs::File,
     bytes: u64,
     clip: &Clip,
     filters: crate::processing::Filters,
@@ -416,11 +437,8 @@ fn isolated_audio(
     if clip.microphone != Some(false) || !clip.offset.is_finite() || clip.offset < 0. {
         return Err(invalid("Invalid isolated recording target."));
     }
-    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
-    let mut samples = read_track(&mut file, bytes, clip.offset, duration)?;
-    if !samples.iter().any(|s| *s != 0.) {
-        return Err(invalid("The selected speaker track is silent here."));
-    }
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next)?;
+    let mut samples = read_track(file, bytes, clip.offset, duration)?;
     filters.apply(&mut samples);
     Ok(samples)
 }
@@ -429,7 +447,8 @@ fn isolated_audio(
 /// The source uses the session sample clock. A gap never switches to the mix.
 ///
 /// # Errors
-/// Returns an error on invalid offsets, unreadable audio, silence or an unreliable result.
+/// Returns an error on invalid offsets, unreadable audio,
+/// silence or an unreliable result.
 #[cfg(feature = "whisper")]
 pub fn review_isolated(
     whisper: &mut Whisper,
@@ -438,22 +457,40 @@ pub fn review_isolated(
     bytes: u64,
     filters: crate::processing::Filters,
 ) -> StorageResult<Review> {
-    let samples = isolated_audio(file, bytes, clip, filters)?;
-    let pass = transcribe(whisper, &samples, &clip.context)?
-        .ok_or_else(|| invalid("Whisper could not find a reliable replacement."))?;
-    Ok(Review {
-        text: Some(pass.text),
-        words: pass.words,
-        gap: None,
+    review_solo(clip, file, bytes, filters, |audio, context| {
+        transcribe(whisper, audio, context)
     })
+}
+
+#[cfg(any(feature = "whisper", test))]
+fn review_solo(
+    clip: &Clip,
+    mut file: std::fs::File,
+    bytes: u64,
+    filters: crate::processing::Filters,
+    decode: impl FnMut(&[f32], &[ContextLine]) -> StorageResult<Option<Pass>>,
+) -> StorageResult<Review> {
+    use std::io::{Seek, SeekFrom};
+    let payload = file.stream_position()?;
+    review_windows(
+        clip,
+        false,
+        |part, _| {
+            // read_track seeks relative to the PCM payload, not the previous read.
+            file.seek(SeekFrom::Start(payload))?;
+            let samples = isolated_audio(&mut file, bytes, part, filters)?;
+            Ok((samples, Vec::new()))
+        },
+        decode,
+    )
 }
 
 /// Reuse an already-loaded model across multiple review clips. Each pass
 /// still receives only the context associated with its own clip.
 ///
 /// # Errors
-/// Returns an error when the target recording cannot be decoded or none of
-/// the passes produces reliable speech.
+/// Returns an error when the target recording cannot be
+/// decoded or none of the passes produces reliable speech.
 #[cfg(feature = "whisper")]
 pub fn review_with(
     ffmpeg: impl FnMut() -> Command,
@@ -462,14 +499,86 @@ pub fn review_with(
     review_gap: bool,
     processing: crate::processing::Channels,
 ) -> StorageResult<Review> {
-    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
-    let (audio, gap_audio) = review_audio(ffmpeg, clip, duration, review_gap, processing)?;
-    let (text, words) = transcribe(whisper, &audio, &clip.context)?
-        .map(|pass| (Some(pass.text), pass.words))
-        .unwrap_or_default();
+    let mut ffmpeg = ffmpeg;
+    review_windows(
+        clip,
+        review_gap,
+        |part, gap| review_audio(&mut ffmpeg, part, gap, processing),
+        |audio, context| transcribe(whisper, audio, context),
+    )
+}
+
+// Balance the windows so a clip just over 30 seconds never ends with a
+// tiny, undecodable tail. All offsets are relative to the original entry.
+#[cfg(any(feature = "whisper", test))]
+fn review_windows(
+    clip: &Clip,
+    review_gap: bool,
+    mut load: impl FnMut(&Clip, bool) -> StorageResult<(Vec<f32>, Vec<f32>)>,
+    mut decode: impl FnMut(&[f32], &[ContextLine]) -> StorageResult<Option<Pass>>,
+) -> StorageResult<Review> {
+    let total = clip.duration_ms.unwrap_or_default();
+    // Reject spans that cannot even be represented on the 16 kHz clock.
+    if total.checked_mul(16).is_none() || !clip.offset.is_finite() || clip.offset < 0. {
+        return Err(invalid("Invalid Rewhisper recording interval."));
+    }
+    let count = total.div_ceil(MAX_WINDOW_MS).max(1);
+    let mut part = Clip {
+        speaker: clip.speaker.clone(),
+        recording: clip.recording.clone(),
+        microphone: clip.microphone,
+        offset: clip.offset,
+        duration_ms: clip.duration_ms,
+        seconds_to_next: clip.seconds_to_next,
+        context: Vec::new(),
+    };
+    let mut text = String::new();
+    let mut words = Vec::new();
+    let mut gap_audio = Vec::new();
+    let mut start = 0;
+    let mut audible = false;
+    for index in 0..count {
+        let span = total / count + u64::from(index < total % count);
+        let offset = start as f64 / 1000.;
+        part.offset = clip.offset + offset;
+        part.duration_ms = clip.duration_ms.map(|_| span);
+        part.seconds_to_next = clip.seconds_to_next.map(|s| s - offset);
+        let (audio, following) = load(&part, review_gap && index + 1 == count)?;
+        if count > 1 && audio.len() < (span * 16) as usize {
+            return Err(invalid("The recording ends before the requested passage."));
+        }
+        if audio.iter().any(|sample| *sample != 0.) {
+            audible = true;
+            if let Some(pass) = decode(&audio, &clip.context)? {
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(pass.text.trim());
+                for mut word in pass.words {
+                    word.start_ms += start;
+                    word.end_ms += start;
+                    words.push(word);
+                }
+            } else if count > 1 {
+                // A partial proposal would erase part of a merged entry.
+                return Err(invalid(
+                    "Whisper could not reliably transcribe the entire passage.",
+                ));
+            }
+        }
+        start += span;
+        gap_audio = following;
+    }
+    if !audible && !gap_audio.iter().any(|sample| *sample != 0.) {
+        return Err(invalid(
+            "There is no audible recording at this entry’s timestamp.",
+        ));
+    }
+    let text = (!text.is_empty()).then_some(text);
+    let duration = total as f64 / 1000.;
     let gap = if let Some(range) = crate::speech::recovery_window(&gap_audio) {
         let offset_after_entry = duration + range.start as f64 / 16_000.;
-        transcribe(whisper, &gap_audio[range], &[])?
+        decode(&gap_audio[range], &[])?
             .filter(|pass| text.as_deref().and_then(spoken_text) != spoken_text(&pass.text))
             .map(|pass| GapDraft {
                 text: pass.text,
@@ -754,7 +863,6 @@ mod tests {
             review_audio(
                 || panic!("native tracks require no FFmpeg"),
                 target,
-                0.1,
                 true,
                 Default::default(),
             )
@@ -770,8 +878,8 @@ mod tests {
                 .into_iter()
                 .find(|t| t.id == river)
                 .expect("source UUID");
-            let (file, bytes) = crate::recording::open_mono(&track.path)?;
-            isolated_audio(file, bytes, clip, Default::default())
+            let (mut file, bytes) = crate::recording::open_mono(&track.path)?;
+            isolated_audio(&mut file, bytes, clip, Default::default())
         };
         check(&isolated(&clip)?, 1600, 0.25);
         let (target, gap) = read(&clip)?;
@@ -786,7 +894,7 @@ mod tests {
         check(&read(&clip)?.0, 1_600, 0.7 * (0.125 + 0.375));
         clip.microphone = Some(false);
         clip.offset = 0.;
-        assert!(isolated(&clip).is_err());
+        assert!(isolated(&clip)?.iter().all(|s| *s == 0.));
         check(&read(&clip)?.0, 1_600, 0.125); // Silent stem at this offset.
         clip.offset = 0.1;
         for name in ["Sky", "river", "Renamed", ""] {
@@ -799,6 +907,160 @@ mod tests {
         check(&read(&clip)?.0, 1_600, 0.375);
         std::fs::remove_file(path)?;
         check(&read(&clip)?.0, 1_600, 0.375);
+        clip.duration_ms = Some(MAX_WINDOW_MS);
+        assert!(read(&clip).is_ok());
+        clip.duration_ms = Some(MAX_WINDOW_MS + 1);
+        let error = read(&clip).expect_err("oversized native clip");
+        assert!(error.to_string().contains("exceeds 30 seconds"));
+        Ok(())
+    }
+
+    fn untimed_entry() -> Clip {
+        Clip {
+            speaker: "River".into(),
+            recording: PathBuf::new(),
+            microphone: Some(false),
+            offset: 1.,
+            duration_ms: Some(45_000),
+            seconds_to_next: Some(46.),
+            context: vec![],
+        }
+    }
+
+    fn sample_pass(text: &str) -> Pass {
+        Pass {
+            text: text.into(),
+            confidence: 0.9,
+            words: vec![crate::timing::Word {
+                text: text.into(),
+                start_ms: 20,
+                end_ms: 400,
+                confidence: 0.9,
+                alternatives: vec![],
+                corrected: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn long_entry_makes_one_proposal_and_only_reviews_the_final_gap() -> StorageResult<()> {
+        let clip = untimed_entry();
+        let mut reads = Vec::new();
+        let result = review_windows(
+            &clip,
+            true,
+            |part, gap| {
+                reads.push((part.offset, part.duration_ms, part.seconds_to_next, gap));
+                let level = if reads.len() == 1 { 0.25 } else { 0.5 };
+                Ok((vec![level; 22_500 * 16], vec![]))
+            },
+            |samples, _| {
+                Ok(Some(sample_pass(if samples[0] < 0.4 {
+                    "First"
+                } else {
+                    "second."
+                })))
+            },
+        )?;
+        assert_eq!(
+            reads,
+            [
+                (1., Some(22_500), Some(46.), false),
+                (23.5, Some(22_500), Some(23.5), true)
+            ]
+        );
+        assert_joined(&result);
+        Ok(())
+    }
+
+    fn assert_joined(result: &Review) {
+        assert_eq!(result.text.as_deref(), Some("First second."));
+        assert_eq!(result.words.len(), 2);
+        assert_eq!(result.words[0].start_ms, 20);
+        assert_eq!(result.words[1].start_ms, 22_520);
+        assert_eq!(result.words[1].end_ms, 22_900);
+        assert!(result.gap.is_none());
+    }
+
+    #[test]
+    fn long_solo_seeks_from_the_same_payload_for_each_window() -> StorageResult<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = tempfile::tempfile()?;
+        file.write_all(&[0; 44])?;
+        file.write_all(&vec![0; 32_000])?;
+        file.write_all(&8192_i16.to_le_bytes().repeat(22_500 * 16))?;
+        file.write_all(&16384_i16.to_le_bytes().repeat(22_500 * 16))?;
+        file.seek(SeekFrom::Start(44))?;
+        let result = review_solo(
+            &untimed_entry(),
+            file,
+            46 * 32_000,
+            Default::default(),
+            |audio, _| {
+                assert_eq!(audio.len(), 22_500 * 16);
+                Ok(Some(sample_pass(if audio[0] < 0.4 {
+                    "First"
+                } else {
+                    "second."
+                })))
+            },
+        )?;
+        assert_joined(&result);
+        Ok(())
+    }
+
+    #[test]
+    fn long_review_never_offers_a_partial_replacement() {
+        let mut clip = untimed_entry();
+        for truncated in [true, false] {
+            let result = review_windows(
+                &clip,
+                false,
+                |part, _| {
+                    let first = part.offset < 2.;
+                    let frames = if !first && truncated { 1 } else { 22_500 * 16 };
+                    Ok((vec![if first { 0.25 } else { 0.5 }; frames], vec![]))
+                },
+                |audio, _| Ok((audio[0] < 0.4).then(|| sample_pass("First"))),
+            );
+            assert!(result.is_err());
+        }
+        clip.duration_ms = Some(u64::MAX);
+        assert!(review_windows(
+            &clip,
+            false,
+            |_, _| panic!("invalid sample clock"),
+            |_, _| panic!("invalid sample clock")
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn oversized_raw_reads_are_rejected_before_opening_or_decoding_audio() -> StorageResult<()> {
+        let clip = Clip {
+            speaker: String::new(),
+            recording: PathBuf::from("recording.flac"),
+            microphone: Some(false),
+            offset: 0.,
+            duration_ms: Some(u64::MAX),
+            seconds_to_next: None,
+            context: vec![],
+        };
+        let result = review_audio(
+            || panic!("oversized clips must not reach FFmpeg"),
+            &clip,
+            true,
+            Default::default(),
+        );
+        assert!(result
+            .expect_err("oversized clip")
+            .to_string()
+            .contains("exceeds 30 seconds"));
+        let result = isolated_audio(&mut tempfile::tempfile()?, 0, &clip, Default::default());
+        assert!(result
+            .expect_err("oversized clip")
+            .to_string()
+            .contains("exceeds 30 seconds"));
         Ok(())
     }
 
@@ -892,7 +1154,7 @@ mod tests {
     }
 
     #[test]
-    fn context_is_chronological_and_legacy_clips_stop_before_the_next_entry() {
+    fn context_is_chronological_and_legacy_clips_stop_before_the_next_entry() -> StorageResult<()> {
         let line = |relative_seconds, text: &str| ContextLine {
             relative_seconds,
             text: text.into(),
@@ -909,8 +1171,9 @@ mod tests {
             surrounding_text(&lines),
             ("first\njust before".into(), "just after\nlast".into())
         );
-        assert_eq!(clip_duration(Some(3_250), Some(1.)), 3.25);
-        assert_eq!(clip_duration(None, Some(2.5)), 2.5);
-        assert_eq!(clip_duration(Some(0), Some(20.)), 6.);
+        assert_eq!(clip_duration(Some(3_250), Some(1.))?, 3.25);
+        assert_eq!(clip_duration(None, Some(2.5))?, 2.5);
+        assert_eq!(clip_duration(Some(0), Some(20.))?, 6.);
+        Ok(())
     }
 }
