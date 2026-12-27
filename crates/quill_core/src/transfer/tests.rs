@@ -96,7 +96,7 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
 }
 
 #[test]
-fn session_zip_requires_one_active_merge_parent_per_fragment() -> StorageResult<()> {
+fn replay_and_zip_require_an_acyclic_final_merge_forest() -> StorageResult<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("session.zip");
     let root = dir.path().join("import");
@@ -107,12 +107,18 @@ fn session_zip_requires_one_active_merge_parent_per_fragment() -> StorageResult<
         json!({"seq":2,"type":"speech","start_ms":10,"end_ms":20,"speaker":"A","text":"Two"}),
         json!({"seq":3,"type":"speech","start_ms":20,"end_ms":30,"speaker":"A","text":"Three"}),
         json!({"seq":4,"type":"correction","ref":1,"merged_refs":[3],"merged_duration_ms":30}),
-        json!({"seq":5,"type":"correction","ref":2,"merged_refs":[3],"merged_duration_ms":20}),
     ];
     let mut index = legacy_index(std::slice::from_ref(&name), 50.)?;
     index.version = VERSION;
-    for released in [false, true] {
-        if released {
+    for (parent, child, failure) in [
+        (2, 3, Some("more than one active merge")),
+        (3, 1, Some("cycle")),
+        (2, 3, None),
+    ] {
+        records.truncate(4);
+        records.push(json!({"seq":5,"type":"correction","ref":parent,"merged_refs":[child],"merged_duration_ms":20}));
+        if failure.is_none() {
+            // Even a transient conflict is valid when later edits release it.
             records.push(json!({"seq":6,"type":"correction","ref":1,"merged_refs":[]}));
             records.push(json!({"seq":7,"type":"correction","ref":1,"merged_refs":[2],"merged_duration_ms":30}));
         }
@@ -143,7 +149,15 @@ fn session_zip_requires_one_active_merge_parent_per_fragment() -> StorageResult<
         fs::write(package.join("feed-journal.jsonl"), bytes)?;
         let replay = archive::load_scope(&replay_folder, Some(id));
         let imported = import(&root, &path);
-        if released {
+        if let Some(reason) = failure {
+            for error in [
+                replay.expect_err("invalid replay"),
+                imported.expect_err("invalid ZIP"),
+            ] {
+                assert!(error.to_string().contains(reason), "{error}");
+            }
+            assert_eq!(fs::read_dir(&root)?.count(), 0);
+        } else {
             let imported = imported?;
             for rows in [
                 replay?,
@@ -152,14 +166,6 @@ fn session_zip_requires_one_active_merge_parent_per_fragment() -> StorageResult<
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0]["absorbedIDs"], expected);
             }
-        } else {
-            for error in [
-                replay.expect_err("replay must reject conflicting active merge parents"),
-                imported.expect_err("import must reject conflicting active merge parents"),
-            ] {
-                assert!(error.to_string().contains("more than one active merge"));
-            }
-            assert_eq!(fs::read_dir(&root)?.count(), 0);
         }
     }
     Ok(())

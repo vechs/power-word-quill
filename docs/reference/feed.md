@@ -47,13 +47,7 @@ When a public roll has one kept d20, `foundry.d20` is its face and `foundry.tota
 
 ## Merges and manual entries
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:52a82070ee5384650776fd6cc0a2f96c79218141da2258518f94acb096347dfc -->
-
-A transcript merge appends one correction to the first entry with the joined text, `merged_refs` (the other entries’ original sequence numbers) and `merged_duration_ms`. Keep the original entries for replay. Apply manual insertions before hiding merged children. Each new list replaces the previous list for that anchor. An empty list restores the original timing and releases its children. Corrections can include an `edit_source` label. Nested merges are supported, but after applying all corrections each fragment can belong directly to only one merge. ZIP import and archive replay reject conflicting active groups.
-
-<!-- /coderabbit-ai-generated:v1 -->
+A transcript merge appends one correction to the first entry with the joined text, `merged_refs` (the other entries’ original sequence numbers) and `merged_duration_ms`. Keep the original entries for replay. Apply manual insertions before hiding merged children. Each new list replaces the previous list for that anchor. An empty list restores the original timing and releases its children. Corrections can include an `edit_source` label. Nested merges are supported, but after applying all corrections each fragment can belong directly to only one merge. ZIP import and archive replay reject conflicting active groups and cycles, including indirect cycles through nested merges.
 
 Editing an older session creates its feed on demand. For entries captured before durations were stored, the end and start timestamps are the same. The JSONL feed is a separate output file from the transcript archive managed by the Bin.
 

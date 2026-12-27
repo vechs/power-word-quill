@@ -188,6 +188,27 @@ pub(crate) fn merge_parents(
             }
         }
     }
+    // A cycle has no root, so root-only replay would silently hide every
+    // member. Mark each chain by its starting fragment. Earlier walks have
+    // already reached a root, and each edge is followed at most once.
+    let mut visited = HashMap::new();
+    for &start in parents.keys() {
+        let mut node = start;
+        while let Some(&parent) = parents.get(&node) {
+            match visited.entry(node) {
+                std::collections::hash_map::Entry::Occupied(mark) => {
+                    if *mark.get() == start {
+                        return Err(invalid("A transcript merge contains a cycle."));
+                    }
+                    break;
+                }
+                std::collections::hash_map::Entry::Vacant(mark) => {
+                    mark.insert(start);
+                }
+            }
+            node = parent;
+        }
+    }
     Ok(parents)
 }
 
