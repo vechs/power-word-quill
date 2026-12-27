@@ -81,7 +81,8 @@ tower = { version = "0.5", features = ["timeout", "util"] }
 tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
 tower-http = { version = "0.6", features = ["fs","set-header","limit","timeout","cors","catch-panic"] }
 uuid.workspace = true
-openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+subtle = "2.6"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }

@@ -95,6 +95,8 @@ Keep each secret in the server's private environment. With Compose, edit the pri
 
 For [Authelia](https://www.authelia.com/integration/openid-connect/introduction/), [Authentik](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/) or another compatible provider, enable authorization code flow, PKCE S256, the `openid` scope and a signed ID token. Configure a confidential client with client secret basic or post authentication. Use the issuer exactly as it appears in the discovery document, including its path and trailing slash if present.
 
+Register PWQ as the sole audience for its ID tokens. The server checks the issuer, audience, authorized party when present, timestamps, nonce and signature before using the subject or group claims. Use RS256 for broad compatibility. PWQ also accepts RS384, RS512, PS256, PS384, PS512, ES256, ES384 and Ed25519 via EdDSA when the issuer advertises them. Publish a unique matching signing key in the issuer’s HTTPS key set. PWQ fetches the current keys on each code exchange, so key rotation requires no server restart.
+
 ```dotenv
 PWQ_PUBLIC_ORIGIN=https://quill.example.org
 PWQ_OIDC_ISSUER=https://identity.example.org/application/o/quill/

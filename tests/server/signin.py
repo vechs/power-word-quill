@@ -46,13 +46,16 @@ class Identity(BaseHTTPRequestHandler):
         origin = self.server.issuer
         if self.path == '/.well-known/openid-configuration':
             self.reply(dict(issuer=origin, authorization_endpoint=origin+'/authorize',
+                            **self.server.metadata,
                             token_endpoint=origin+'/token', jwks_uri=origin+'/keys',
                             id_token_signing_alg_values_supported=['RS256'],
                             subject_types_supported=['public'], response_types_supported=['code']))
         elif self.path == '/keys':
             key = self.server.key.public_key().public_numbers()
-            self.reply(dict(keys=[dict(kty='RSA', kid='fixture', use='sig', alg='RS256',
-                                       n=b64(key.n.to_bytes(256, 'big')), e='AQAB')]))
+            jwk = dict(kty='RSA', kid='fixture', use='sig', alg='RS256',
+                       n=b64(key.n.to_bytes(256, 'big')), e='AQAB')
+            jwk.update(self.server.key_metadata)
+            self.reply(dict(keys=[jwk]))
         else:
             self.send_error(404)
 
@@ -61,7 +64,13 @@ class Identity(BaseHTTPRequestHandler):
         body = parse_qs(self.rfile.read(int(self.headers['content-length'])).decode())
         query = self.server.flow
         assert challenge(body['code_verifier'][0]) == query['code_challenge'][0]
-        assert self.headers["Authorization"].startswith("Basic ")
+        if self.server.metadata.get("token_endpoint_auth_methods_supported") == ["client_secret_post"]:
+            assert "Authorization" not in self.headers
+            assert body["client_id"] == ["synthetic"] and body["client_secret"] == [self.server.secret]
+        else:
+            credentials = base64.b64encode(("synthetic:"+self.server.secret).encode()).decode()
+            assert self.headers["Authorization"] == "Basic "+credentials
+            assert "client_secret" not in body
         assert body['redirect_uri'] == query['redirect_uri']
         claims = dict(iss=self.server.issuer, aud='synthetic', sub='member-a', iat=int(time.time()),
                       exp=int(time.time())+60, nonce=query['nonce'][0])
@@ -69,11 +78,27 @@ class Identity(BaseHTTPRequestHandler):
             claims['groups'] = ['maps', 'stories']
         else:
             claims['groups'] = ['maps', 'unrelated']
-        if body['code'] == ['wrong-nonce']:
-            claims['nonce'] = 'different'
-        header = dict(alg='RS256', kid='fixture')
+        variant = body['code'][0]
+        changes = {
+            'wrong-nonce': dict(nonce='different'),
+            'wrong-issuer': dict(iss='https://other.invalid'),
+            'wrong-client': dict(aud='other'),
+            'extra-client': dict(aud=['synthetic', 'other'], azp='synthetic'),
+            'wrong-party': dict(azp='other'),
+            'expired': dict(exp=int(time.time())-1),
+            'future': dict(nbf=int(time.time())+120),
+            'array': dict(aud=['synthetic'], azp='synthetic'),
+        }
+        claims.update(changes.get(variant, {}))
+        header = dict(alg='RS256', kid='another' if variant == 'wrong-key' else 'fixture')
+        if variant == 'access-token':
+            header['typ'] = 'at+jwt'
+        elif variant == 'array':
+            header['typ'] = 'JWT'
         signing = '.'.join(b64(json.dumps(x).encode()) for x in (header, claims))
         signature = self.server.key.sign(signing.encode(), padding.PKCS1v15(), hashes.SHA256())
+        if variant == 'invalid-signature':
+            signature = bytes(len(signature))
         self.reply(dict(access_token='fixture', token_type='Bearer', id_token=signing+'.'+b64(signature)))
 
 
@@ -177,8 +202,15 @@ def check(base, password, issuer, roles):
     assert 'Account linked' in request(callback+'test', cookie=cookie)
     request(callback+'test', cookie=cookie, expect=403)
     assert request('/oauth/providers', token=web)['linked'] == ['oidc']
-    callback, cookie, _ = start()
-    request(callback+'wrong-nonce', cookie=cookie, expect=401)
+    for variant in ('wrong-nonce', 'wrong-issuer', 'wrong-client', 'extra-client',
+                    'wrong-party', 'expired', 'future', 'wrong-key', 'invalid-signature', 'access-token'):
+        callback, cookie, _ = start()
+        request(callback+variant, cookie=cookie, expect=401)
+    for override in (dict(use='enc'), dict(alg='RS512'), dict(key_ops=['encrypt'])):
+        issuer.key_metadata = override
+        callback, cookie, _ = start()
+        request(callback+'test', cookie=cookie, expect=401)
+    issuer.key_metadata = {}
     ws, owner, subject = roles
     suggestions = ws + '/role-hints'
     assert request(suggestions, token=owner) == []
@@ -211,7 +243,10 @@ def check(base, password, issuer, roles):
     assert request(suggestions, token=owner) == []
     request(change, dict(expected_role='editor',role='viewer'), token=owner, method='PATCH', expect=204)
     callback, cookie, params = start()
-    url, _ = request(callback+'test', cookie=cookie, expect=303)
+    # The signing key can rotate while the browser is at the provider.
+    issuer.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    issuer.metadata = dict(token_endpoint_auth_methods_supported=['client_secret_post'])
+    url, _ = request(callback+'array', cookie=cookie, expect=303)
     pending = dict(redeem,code=parse_qs(urlparse(url).query)['code'][0])
     assert len(request(suggestions, token=owner)) == 1
     request('/account/logout-others', dict(current=password), token=web, expect=204)
@@ -261,11 +296,14 @@ def run():
         ca = enable_test_tls(tmp, server)
         server.issuer = 'https://127.0.0.1:'+str(server.server_port)
         server.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        server.metadata = {}
+        server.key_metadata = {}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         config = {'SSL_CERT_FILE':str(ca), 'PWQ_PUBLIC_ORIGIN':'https://pwq.invalid', 'PWQ_OIDC_ISSUER':server.issuer}
         for key in ('GOOGLE','DISCORD','FACEBOOK','OIDC'):
             config['PWQ_'+key+'_CLIENT_ID'] = 'synthetic'
             config['PWQ_'+key+'_CLIENT_SECRET'] = secrets.token_hex(24)
+        server.secret = config['PWQ_OIDC_CLIENT_SECRET']
         try:
             with media.database() as env:
                 password = env['PWQ_ADMIN_PASSWORD']

@@ -115,7 +115,7 @@ async fn exchange(State(s): State<AppState>, Json(req): Json<Exchange>) -> ApiRe
 mod providers;
 use providers::{PROVIDERS, Provider};
 
-async fn read_json(req: reqwest::RequestBuilder) -> ApiResult<Value> {
+async fn read_json<T: serde::de::DeserializeOwned>(req: reqwest::RequestBuilder) -> ApiResult<T> {
     let mut res = req.send().await.map_err(|_| BUSY)?;
     if !res.status().is_success() {
         return Err(UNAUTH);

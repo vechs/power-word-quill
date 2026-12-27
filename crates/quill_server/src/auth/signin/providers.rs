@@ -1,48 +1,6 @@
 //! Provider credentials and upstream access tokens never leave PWQ Server.
 use super::*;
-use openidconnect::{
-    AuthType, AuthorizationCode, ClientId, ClientSecret, IssuerUrl, Nonce, PkceCodeVerifier,
-    RedirectUrl, TokenResponse, core::*,
-};
-
-#[derive(Clone, Deserialize, Serialize)]
-struct GroupClaims {
-    #[serde(default)]
-    groups: Value,
-}
-impl std::fmt::Debug for GroupClaims {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("GroupClaims(redacted)")
-    }
-}
-impl openidconnect::AdditionalClaims for GroupClaims {}
-
-type Fields = openidconnect::IdTokenFields<
-    GroupClaims,
-    openidconnect::EmptyExtraTokenFields,
-    CoreGenderClaim,
-    CoreJweContentEncryptionAlgorithm,
-    CoreJwsSigningAlgorithm,
->;
-type Client = openidconnect::Client<
-    GroupClaims,
-    CoreAuthDisplay,
-    CoreGenderClaim,
-    CoreJweContentEncryptionAlgorithm,
-    CoreJsonWebKey,
-    CoreAuthPrompt,
-    openidconnect::StandardErrorResponse<CoreErrorResponseType>,
-    openidconnect::StandardTokenResponse<Fields, CoreTokenType>,
-    CoreTokenIntrospectionResponse,
-    CoreRevocableToken,
-    CoreRevocationErrorResponse,
-    openidconnect::EndpointSet,
-    openidconnect::EndpointNotSet,
-    openidconnect::EndpointNotSet,
-    openidconnect::EndpointNotSet,
-    openidconnect::EndpointMaybeSet,
-    openidconnect::EndpointMaybeSet,
->;
+mod oidc;
 
 pub(super) struct Identity {
     pub subject: String,
@@ -125,15 +83,6 @@ impl Provider {
         ))
     }
 
-    async fn discover(&self) -> ApiResult<CoreProviderMetadata> {
-        CoreProviderMetadata::discover_async(
-            IssuerUrl::new(self.issuer.clone()).map_err(|_| INVALID)?,
-            &http()?,
-        )
-        .await
-        .map_err(|_| BUSY)
-    }
-
     pub(super) async fn authorize(&self, state: &str, verifier: &str) -> ApiResult<Url> {
         let (mut url, scope) = match self.name {
             "discord" => (
@@ -144,14 +93,7 @@ impl Provider {
                 Url::parse("https://www.facebook.com/dialog/oauth").map_err(|_| INVALID)?,
                 "public_profile",
             ),
-            _ => (
-                self.discover()
-                    .await?
-                    .authorization_endpoint()
-                    .url()
-                    .clone(),
-                "openid",
-            ),
+            _ => (self.authorization_endpoint().await?, "openid"),
         };
         if url.scheme() != "https" {
             return Err(INVALID);
@@ -196,48 +138,6 @@ impl Provider {
         })
     }
 
-    async fn openid(
-        &self,
-        code: &str,
-        verifier: &str,
-        state: &str,
-    ) -> ApiResult<(String, Value, i64)> {
-        let metadata = self.discover().await?;
-        let post = metadata
-            .token_endpoint_auth_methods_supported()
-            .is_some_and(|methods| {
-                use openidconnect::core::CoreClientAuthMethod::*;
-                !methods.contains(&ClientSecretBasic) && methods.contains(&ClientSecretPost)
-            });
-        let client = Client::from_provider_metadata(
-            metadata,
-            ClientId::new(self.client.clone()),
-            Some(ClientSecret::new(self.secret.clone())),
-        )
-        .set_auth_type(if post {
-            AuthType::RequestBody
-        } else {
-            AuthType::BasicAuth
-        })
-        .set_redirect_uri(RedirectUrl::new(self.redirect.clone()).map_err(|_| INVALID)?);
-        let result = client
-            .exchange_code(AuthorizationCode::new(code.to_owned()))
-            .map_err(|_| INVALID)?
-            .set_pkce_verifier(PkceCodeVerifier::new(verifier.to_owned()))
-            .request_async(&http()?)
-            .await
-            .map_err(|_| UNAUTH)?;
-        let token = result.id_token().ok_or(UNAUTH)?;
-        let claims = token
-            .claims(&client.id_token_verifier(), &Nonce::new(nonce(state)))
-            .map_err(|_| UNAUTH)?;
-        Ok((
-            claims.subject().as_str().to_owned(),
-            claims.additional_claims().groups.clone(),
-            claims.expiration().timestamp(),
-        ))
-    }
-
     async fn social(&self, code: &str, verifier: &str) -> ApiResult<String> {
         let (endpoint, profile) = if self.name == "discord" {
             (
@@ -261,7 +161,7 @@ impl Provider {
         if self.name == "discord" {
             fields.push(("code_verifier", verifier));
         }
-        let data = read_json(
+        let data: Value = read_json(
             http.post(endpoint)
                 .header("Accept", "application/json")
                 .form(&fields),
@@ -271,7 +171,7 @@ impl Provider {
             .as_str()
             .filter(|t| !t.is_empty())
             .ok_or(UNAUTH)?;
-        let record = read_json(http.get(profile).bearer_auth(token)).await?;
+        let record: Value = read_json(http.get(profile).bearer_auth(token)).await?;
         record["id"]
             .as_str()
             .filter(|id| id.bytes().all(|b| b.is_ascii_digit()))
