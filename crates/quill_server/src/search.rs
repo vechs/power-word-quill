@@ -57,6 +57,11 @@ struct Filters<'a> {
     session: Option<&'a str>,
     has: Option<&'a str>,
     colour: Option<i32>,
+    source: Option<&'a str>,
+    chapter: Option<&'a str>,
+    scene: Option<&'a str>,
+    flagged: bool,
+    excluded: Vec<&'a str>,
 }
 
 // Structured filters are conjunctive. Preserve quotes in free text for
@@ -76,7 +81,8 @@ fn parse(input: &str) -> ApiResult<Filters<'_>> {
         })
         .filter(|s| !s.is_empty())
     {
-        if let Some((key, v)) = part
+        let filter = part.strip_prefix('-').unwrap_or(part);
+        if let Some((key, v)) = filter
             .split_once(':')
             .filter(|(k, _)| k.chars().all(|c| c.is_ascii_alphabetic()))
         {
@@ -84,7 +90,16 @@ fn parse(input: &str) -> ApiResult<Filters<'_>> {
             if val.is_empty() {
                 return Err(INVALID);
             }
+            if part.starts_with('-') {
+                f.excluded.push(key);
+            }
             match key {
+                "source" if f.source.is_none() && matches!(val, "microphone" | "speaker") => {
+                    f.source = Some(val)
+                }
+                "chapter" if f.chapter.is_none() => f.chapter = Some(val),
+                "scene" if f.scene.is_none() => f.scene = Some(val),
+                "is" if !f.flagged && val == "flagged" => f.flagged = true,
                 "speaker" if f.speaker.is_none() => f.speaker = Some(val),
                 "actor" if f.actor.is_none() => f.actor = Some(val),
                 "session" if f.session.is_none() => f.session = Some(val),
@@ -139,42 +154,26 @@ async fn find(
     sqlx::query("SELECT set_config('statement_timeout','4s',true),set_config('plan_cache_mode','force_custom_plan',true)")
         .execute(&mut *tx)
         .await?;
-    let mut rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT jsonb_build_object('session',t.session_id,'ordinal',t.ordinal,
-            'line',entry->>'id','time',entry->>'time','speaker',entry->>'speaker',
-            'text',left(entry->>'text',240))
-         FROM transcript_search t JOIN sessions s
-            ON (s.workspace_id,s.campaign_id,s.id)=(t.workspace_id,t.campaign_id,t.session_id)
-         LEFT JOIN campaign_access p
-            ON (p.workspace_id,p.campaign_id,p.user_id)=(t.workspace_id,t.campaign_id,$3)
-         WHERE t.workspace_id=$1 AND t.campaign_id=$2 AND NOT s.deleted
-           AND coalesce(p.transcript,true) AND (p.sessions IS NULL OR t.session_id=ANY(p.sessions))
-           AND (t.session_id,t.ordinal)>($4,$5)
-           AND ($6='' OR to_tsvector('simple',entry->>'text') @@ websearch_to_tsquery('simple',$6))
-           AND ($7::text IS NULL OR lower(entry->>'speaker')=lower($7))
-           AND ($8::text IS NULL OR lower(entry->>'actor')=lower($8))
-           AND ($9::text IS NULL OR lower(s.summary->>'name')=lower($9))
-           AND ($10::text IS NULL OR entry->>'tag'=$10)
-           AND ($11::int IS NULL OR entry->'colours' @> jsonb_build_array($11::int))
-           AND CASE $12::text WHEN 'highlight' THEN jsonb_array_length(entry->'colours')>0
-             WHEN 'tag' THEN entry->>'tag'<>'unclassified'
-             WHEN 'actor' THEN coalesce(entry->>'actor','')<>'' ELSE true END
-         ORDER BY t.session_id,t.ordinal LIMIT 51",
-    )
-    .bind(w)
-    .bind(c)
-    .bind(user.id)
-    .bind(sid)
-    .bind(pos)
-    .bind(f.text)
-    .bind(f.speaker)
-    .bind(f.actor)
-    .bind(f.session)
-    .bind(f.tag)
-    .bind(f.colour)
-    .bind(f.has)
-    .fetch_all(&mut *tx)
-    .await?;
+    let mut rows: Vec<Value> = sqlx::query_scalar(include_str!("search.sql"))
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .bind(sid)
+        .bind(pos)
+        .bind(f.text)
+        .bind(f.speaker)
+        .bind(f.actor)
+        .bind(f.session)
+        .bind(f.tag)
+        .bind(f.colour)
+        .bind(f.has)
+        .bind(f.source)
+        .bind(f.chapter)
+        .bind(f.scene)
+        .bind(f.flagged)
+        .bind(f.excluded)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     let more = rows.len() > 50;
     rows.truncate(50);
@@ -244,8 +243,16 @@ mod tests {
         assert_eq!(f.speaker, Some("River Stone"));
         assert_eq!(f.text, "\"the ship\"");
         assert_eq!(f.colour, Some(10));
+        let f=parse(r#"-speaker:"Adra Brook" source:speaker chapter:"The Pier" -scene:Flight -is:flagged -depart"#).expect("context");
+        assert_eq!(f.chapter, Some("The Pier"));
+        assert_eq!(f.excluded, ["speaker", "scene", "is"]);
+        assert_eq!(f.text, "-depart");
         for query in [
             "",
+            "source:discord",
+            "-is:unknown",
+            "-scene:",
+            "chapter:x -chapter:y",
             "colour:11",
             "tag:unknown",
             "actor:",

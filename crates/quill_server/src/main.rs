@@ -211,6 +211,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (33, include_str!("../migrations/0033_collections.sql")),
     (34, include_str!("../migrations/0034_searches.sql")),
     (35, include_str!("../migrations/0035_annotations.sql")),
+    (36, include_str!("../migrations/0036_search_context.sql")),
 ];
 
 #[tokio::main]

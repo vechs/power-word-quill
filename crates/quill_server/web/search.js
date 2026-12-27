@@ -85,7 +85,7 @@ function campaignSearch(page){
         await request(path+'/searches','POST',{query})
         await reload()
     }))
-    fields.after(el('small','"…" · OR · -… · speaker:"…" · actor:"…" · session:"…" · tag:ic · has:highlight · colour:1'))
+    fields.after(el('small','"…" · OR · -… · -speaker:"…" · actor:"…" · session:"…" · chapter:"…" · scene:"…" · source:microphone · is:flagged · tag:ic · has:highlight · colour:1'))
     input.oninput=()=>{choices.value='';clear()}
     input.onkeydown=e=>{
         if(e.key==='Enter'&&!e.isComposing){

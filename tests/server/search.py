@@ -19,13 +19,17 @@ def exercise(env, base):
         lines = [dict(id=uid(), speaker="River Stone", actor="Skipper", tag="ic",
                       time="12:02", text=text, notes=[dict(id=uid(), text="Private marker", colour=3)])
                  for _ in range(count)]
+        lines[0]["source"] = "Microphone"
+        if count > 2:
+            lines[1]["source"] = "Discord"
+            lines[2]["source"] = "Foundry"
         call(workspace + "/publish", owner, dict(campaign_id=cid, id=key, live=False,
              name=title, campaign="Harbour", lines=lines, references=[], base=version,
              revision=str(version + 1), operation_id=uid()), "PUT")
         return lines
 
     lines = publish(sid, "Ferry Ride", "We found the token under the pier", 51)
-    publish(hidden, "Unseen", "The other token", 1)
+    restricted = publish(hidden, "Unseen", "The other token", 1)
     invite = call(workspace + "/invitations", owner, dict(role="player"))
     account = call("/register", body=dict(username="visitor", password=password, **invite))
     player = account["token"]
@@ -49,12 +53,43 @@ def exercise(env, base):
     assert len(call(path, owner, dict(query="other"))["rows"]) == 1
     assert not call(path, player, dict(query="other"))["rows"]
     assert not call(path, owner, dict(query="Private marker"))["rows"]
+
+    def mark(index, kind, title, session=sid, rows=lines, revision=None, resolved=False):
+        route = workspace + "/sessions/" + cid + "/" + session + "/annotations"
+        value = dict(base=1, line=rows[index]["id"], kind=kind, title=title, revision=revision, resolved=resolved)
+        return call(route, owner, value, "PUT")["revision"]
+
+    def positions(query):
+        return [row["ordinal"] for row in call(path, player, dict(query=query))["rows"]]
+
+    mark(1, "chapter", "The Pier")
+    mark(2, "scene", "Boarding")
+    mark(5, "chapter", "Open Water")
+    mark(8, "chapter", "Landing")
+    mark(8, "scene", "Arrival")
+    mark(10, "scene", "Lighthouse")
+    flag = mark(2, "flag", "Revisit")
+    mark(0, "flag", "Hidden", hidden, restricted)
+    mark(0, "chapter", "Hidden", hidden, restricted)
+    assert positions('chapter:"the pier"') == [2, 3, 4, 5]
+    assert positions('chapter:"Hidden"') == []
+    assert positions('chapter:"The Pier" -scene:Boarding') == [2]
+    assert positions('scene:boarding') == [3, 4, 5]
+    assert positions('scene:arrival') == [9, 10]
+    assert positions('source:microphone') == [1]
+    assert positions('source:speaker -actor:Robin') == [2]
+    assert positions('source:speaker -speaker:"River Stone"') == []
+    assert positions('is:flagged') == [3]
+    assert positions('scene:boarding -is:flagged') == [4, 5]
+    mark(2, "flag", "Revisit", revision=flag, resolved=True)
+    assert positions('is:flagged') == []
     identifier = call(saved, player, dict(query=query))["id"]
     assert call(saved, player, dict(query=query))["id"] == identifier
     assert not call(saved, owner)
     call(saved + "/" + identifier, owner, method="DELETE", status=404)
     assert call(saved, player) == [dict(id=identifier, query=query)]
     publish(sid, "Ferry Ride", "A different passage", 1, 1)
+    assert not positions('chapter:"The Pier"')
     assert not call(path, player, dict(query="token"))["rows"]
     assert len(call(path, player, dict(query="passage"))["rows"]) == 1
     call(saved + "/" + identifier, player, method="DELETE")
