@@ -2,8 +2,13 @@
 //! maps, so readers can search and copy text without installing our fonts.
 //! User strings never enter the PDF syntax directly.
 use super::*;
+use skrifa::{
+    FontRef, MetadataProvider,
+    instance::{LocationRef, Size},
+    outline::{DrawSettings, OutlinePen},
+    raw::TableProvider,
+};
 use std::fmt::Write as _;
-use ttf_parser::{Face, OutlineBuilder, Permissions};
 
 const PLEX: &[u8] =
     include_bytes!("../../../../../vendor/gpui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf");
@@ -16,7 +21,7 @@ struct Outline {
     x: f32,
     y: f32,
 }
-impl OutlineBuilder for Outline {
+impl OutlinePen for Outline {
     fn move_to(&mut self, x: f32, y: f32) {
         writeln!(self.path, "{x} {y} m").expect("String");
         (self.x, self.y) = (x, y);
@@ -49,21 +54,36 @@ struct Glyph {
     shape: String,
 }
 
-fn collect(face: &Face<'_>, missing: &mut BTreeSet<char>, found: &mut BTreeMap<char, Glyph>) {
-    let scale = 1000. / face.units_per_em() as f32;
+fn collect(face: &FontRef<'_>, missing: &mut BTreeSet<char>, found: &mut BTreeMap<char, Glyph>) {
+    let size = Size::unscaled();
+    let location = LocationRef::default();
+    let units = face.metrics(size, location).units_per_em;
+    if units == 0 {
+        return;
+    }
+    let units = f32::from(units);
+    let scale = 1000. / units;
+    let cmap = face.charmap();
+    let metrics = face.glyph_metrics(size, location);
+    let outlines = face.outline_glyphs();
     missing.retain(|&ch| {
-        let Some(id) = face.glyph_index(ch) else {
+        let Some(id) = cmap.map(ch) else {
             return true;
         };
         let mut outline = Outline::default();
-        if face.outline_glyph(id, &mut outline).is_none() && !ch.is_whitespace() {
-            return true;
+        if !ch.is_whitespace() {
+            let Some(glyph) = outlines.get(id) else {
+                return true;
+            };
+            if glyph
+                .draw(DrawSettings::unhinted(size, location), &mut outline)
+                .is_err()
+                || outline.path.is_empty()
+            {
+                return true;
+            }
         }
-        let width = (face
-            .glyph_hor_advance(id)
-            .unwrap_or_else(|| face.units_per_em()) as f32
-            * scale)
-            .round() as u16;
+        let width = (metrics.advance_width(id).unwrap_or(units) * scale).round() as u16;
         let shape = format!(
             "{width} 0 d0\n{scale:.6} 0 0 {scale:.6} 0 0 cm\n{}f",
             outline.path
@@ -121,10 +141,16 @@ struct Font {
     resource: usize,
 }
 
+// OS/2 fsType. Only embed subsets of installable, preview/print or editable
+// fonts. Reject restricted, no-subsetting, bitmap-only and unknown flags.
+fn allows_embedding(fs_type: u16) -> bool {
+    matches!(fs_type, 0 | 0x04 | 0x08)
+}
+
 fn fonts(doc: &mut Document, mut missing: BTreeSet<char>) -> Font {
     let mut glyphs = BTreeMap::new();
     collect(
-        &Face::parse(PLEX, 0).expect("bundled Plex"),
+        &FontRef::new(PLEX).expect("bundled Plex"),
         &mut missing,
         &mut glyphs,
     );
@@ -136,17 +162,8 @@ fn fonts(doc: &mut Document, mut missing: BTreeSet<char>) -> Font {
             .filter(|f| f.style == fontdb::Style::Normal && f.weight == fontdb::Weight::NORMAL)
         {
             fonts.with_face_data(item.id, |bytes, index| {
-                if let Ok(face) = Face::parse(bytes, index)
-                    && matches!(
-                        face.permissions(),
-                        Some(
-                            Permissions::Installable
-                                | Permissions::Editable
-                                | Permissions::PreviewAndPrint
-                        )
-                    )
-                    && face.is_subsetting_allowed()
-                    && face.is_outline_embedding_allowed()
+                if let Ok(face) = FontRef::from_index(bytes, index)
+                    && face.os2().is_ok_and(|os2| allows_embedding(os2.fs_type()))
                 {
                     collect(&face, &mut missing, &mut glyphs);
                 }
@@ -346,4 +363,35 @@ fn render(
     layout.finish_page();
     let pages = layout.pages;
     doc.finish(out, &pages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_subsets_only_permitted_outlines() {
+        for flags in [0, 4, 8] {
+            assert!(allows_embedding(flags));
+            for denied in [2, 0x100, 0x200] {
+                assert!(!allows_embedding(flags | denied));
+            }
+        }
+    }
+
+    #[test]
+    fn plex_outlines_have_advances_and_leave_missing_glyphs_for_fallback() {
+        let mut missing = BTreeSet::from(['Q', ' ', 'é', char::MAX]);
+        let mut found = BTreeMap::new();
+        collect(
+            &FontRef::new(PLEX).expect("bundled Plex"),
+            &mut missing,
+            &mut found,
+        );
+        assert_eq!(missing, BTreeSet::from([char::MAX]));
+        assert!(found[&'Q'].shape.contains(" m\n"));
+        assert!(found[&'é'].shape.contains(" c\n"));
+        assert!(!found[&' '].shape.contains(" m\n"));
+        assert!(found[&'Q'].width > found[&' '].width && found[&' '].width > 0);
+    }
 }

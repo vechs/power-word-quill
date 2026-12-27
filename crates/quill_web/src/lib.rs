@@ -15,4 +15,4 @@ mod search;
 
 // Native builds exercise the feed reader through the test harness.
 #[cfg(not(any(test, target_family = "wasm")))]
-use {chrono as _, serde as _, serde_json as _};
+use {jiff as _, serde as _, serde_json as _};

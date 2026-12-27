@@ -28,10 +28,12 @@ struct Comment {
 
 impl Comment {
     fn header(&self, author: &str) -> Div {
-        let date = chrono::DateTime::parse_from_rfc3339(&self.created_at)
+        let date = self
+            .created_at
+            .parse::<jiff::Timestamp>()
             .map(|d| {
-                d.with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M")
+                d.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M")
                     .to_string()
             })
             .unwrap_or_default();
@@ -279,7 +281,7 @@ impl Thread {
                     text: text.clone(),
                     reply_to: *reply_to,
                     reply_to_seq,
-                    created_at: chrono::Utc::now().to_rfc3339(),
+                    created_at: jiff::Timestamp::now().to_string(),
                     unread: false,
                     mentioned: false,
                     reactions: Vec::new(),

@@ -1,6 +1,6 @@
 //! Create-only player embeds and explicitly reviewed, sourced Obsidian exports.
 use crate::{archive, chapters, invalid, StorageResult};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use ring::digest::{digest, SHA256};
 use serde::Deserialize;
 use serde_json::Value;

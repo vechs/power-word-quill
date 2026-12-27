@@ -74,9 +74,19 @@ Build the [WebAssembly editor](browser.md) with `nix develop . --command ./scrip
 
 The desktop package is `power-word-quill`. Its portable library is `quill_core`, which also provides the `quill-migrate` utility for legacy archives. The `quill-wayland` probe and the `quill-pipewire-frames` helper run separately from the desktop. Existing settings, campaign catalogues, keyring entries, ZIP archives and relay connections keep their original identifiers for compatibility.
 
-The five root workspace crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor, sync library and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
+The root crates share a [Cargo workspace](https://github.com/vechs/power-word-quill/blob/main/Cargo.toml) and one [lockfile](https://github.com/vechs/power-word-quill/blob/main/Cargo.lock). The desktop, browser editor, sync library and core inherit the workspace version. The Wayland probe keeps its own version. Windows capture and playback live in [windows_media.rs](https://github.com/vechs/power-word-quill/blob/main/crates/quill/src/windows_media.rs). The pinned [GPUI source](https://github.com/vechs/power-word-quill/blob/main/vendor/README.md) remains a separate workspace with its own upstream lockfile.
 
 [Signing on macOS](signing.md) · [Run tests](testing.md) · [Release process](release.md) · [Maintain this site](docs.md)
+
+### Dependency compatibility
+
+The PDF exporter uses Skrifa to draw searchable text and checks font embedding permissions before subsetting system fonts. The desktop and Android lockfiles also contain private compatibility packages. Their versions contain `+pwq` and their source lives in this repository.
+
+- `crates/compat/paste` forwards the macros requested by rav1e to pastey. Remove this patch from both workspaces once the AV1 encoder uses pastey directly.
+- `crates/compat/fontdb` forwards cosmic-text 0.19's font database calls to fontdb 0.24. Remove it once GPUI supports a release that uses the updated database.
+- `crates/quill_mobile/compat/ttf-parser` implements the two font queries used by Android GPUI 0.3 with Skrifa. Check SVG glyph coverage and colour emoji when updating the mobile renderer.
+
+The desktop and Wayland probe share ashpd 0.14 and zbus 6. Linux screen reader support still uses zbus 5 through AccessKit and AT-SPI. Check both paths with `cargo tree --target x86_64-unknown-linux-gnu --duplicates` after upgrades. Run the [four dependency audits](../server/security.md) and check both the WebAssembly and Android targets as well as the native build.
 
 ### Check translated labels
 

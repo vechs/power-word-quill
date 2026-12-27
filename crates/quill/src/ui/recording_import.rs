@@ -1,7 +1,7 @@
 //! Pick, audition and map local recordings before creating a historical session.
 use super::*;
 use crate::identity::Reviewed;
-use chrono::{DateTime, Local, NaiveDateTime};
+use jiff::{Timestamp, ZonedDateTime, civil::DateTime, tz::TimeZone};
 use media::import::{self, Alignment, Assignment, Plan, Progress, Track};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -82,23 +82,31 @@ fn peak_label(peak: Option<i32>, clips: bool) -> Div {
     })
 }
 
-fn precise_start(time: DateTime<Local>) -> String {
-    time.format("%Y-%m-%d %H:%M:%S%.3f %:z").to_string()
+fn precise_start(time: &ZonedDateTime) -> String {
+    time.strftime("%Y-%m-%d %H:%M:%S%.3f %:z").to_string()
 }
 
 fn local_start(value: &str) -> Option<f64> {
     let value = value.trim();
     // A Craig instant can be in either occurrence of a repeated local hour.
     // Keep its offset visible, and never guess when it is removed.
-    let millis = if let Ok(instant) = DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f %:z") {
-        instant.timestamp_millis()
+    let millis = if let Ok(instant) = Timestamp::strptime("%Y-%m-%d %H:%M:%S%.f %:z", value) {
+        // Jiff accepts timezone offsets up to 25:59. Preserve the input
+        // contract for civil clock offsets from recording providers.
+        let offset = value.rsplit_once(' ')?.1;
+        if offset.get(1..3)?.parse::<u8>().ok()? > 23 {
+            return None;
+        }
+        instant.as_millisecond()
     } else {
-        NaiveDateTime::parse_from_str(value, DATE)
-            .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f"))
+        let local = DateTime::strptime(DATE, value)
+            .or_else(|_| DateTime::strptime("%Y-%m-%d %H:%M:%S%.f", value))
+            .ok()?;
+        TimeZone::system()
+            .to_ambiguous_timestamp(local)
+            .unambiguous()
             .ok()?
-            .and_local_timezone(Local)
-            .single()?
-            .timestamp_millis()
+            .as_millisecond()
     };
     Some((millis - 978_307_200_000) as f64 / 1000.)
 }
@@ -122,8 +130,9 @@ impl Draft {
             .first()
             .and_then(|track| track.craig.as_ref())
             .and_then(import::craig::Hint::start)
+            .as_ref()
             .map(precise_start)
-            .unwrap_or_else(|| Local::now().format(DATE).to_string());
+            .unwrap_or_else(|| ZonedDateTime::now().strftime(DATE).to_string());
         Self {
             id,
             campaign,
@@ -867,10 +876,11 @@ mod tests {
             ("2000-12-31T18:59:59.875-05:00", -0.125),
             ("2001-01-01T05:30:12.250+05:30", 12.25),
         ] {
-            let local = DateTime::parse_from_rfc3339(iso)
+            let local = iso
+                .parse::<jiff::Timestamp>()
                 .expect("provider instant")
-                .with_timezone(&Local);
-            assert_eq!(local_start(&precise_start(local)), Some(expected));
+                .to_zoned_datetime(jiff::tz::TimeZone::system());
+            assert_eq!(local_start(&precise_start(&local)), Some(expected));
         }
         let early = local_start("2025-11-02 01:30:15.125 -04:00").expect("early");
         let late = local_start("2025-11-02 01:30:15.125 -05:00").expect("late");

@@ -2,7 +2,19 @@
 //! Keep campaign content in escaped text nodes and timings in numeric attributes.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
 use std::io::Read;
+
+const TRANSCRIPT_SCRIPT: &str = concat!(
+    include_str!("../../../../quill_server/web/player.js"),
+    include_str!("transcript.js")
+);
+const MUTED_SCRIPT: &str = include_str!("muted_player.js");
+
+// Browsers normalise line endings before checking inline script hashes.
+fn script_hash(script: &str) -> String {
+    STANDARD.encode(Sha256::digest(script.replace("\r\n", "\n").as_bytes()))
+}
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -19,12 +31,13 @@ pub(super) fn write(
     sources: &[PathBuf],
 ) -> StorageResult<()> {
     let title = escape(title);
+    let hash = script_hash(TRANSCRIPT_SCRIPT);
     writeln!(
         out,
         r#"<!doctype html>
 <html lang="{}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{hash}'; media-src blob:; base-uri 'none'; form-action 'none'">
 <title>{title} · Power Word Quill</title>
 <style>{}</style></head>
 <body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
@@ -90,14 +103,7 @@ pub(super) fn write(
     }
     writeln!(out, "</section></main>")?;
     embed_tracks(out, sources)?;
-    writeln!(
-        out,
-        "<script>{}</script></body></html>",
-        concat!(
-            include_str!("../../../../quill_server/web/player.js"),
-            include_str!("transcript.js")
-        )
-    )?;
+    writeln!(out, "<script>{}</script></body></html>", TRANSCRIPT_SCRIPT)?;
     Ok(())
 }
 
@@ -140,12 +146,13 @@ fn embedded_chunks(
 // has no access to the private archive or ordinary export rows.
 pub(super) fn muted_player(out: &mut impl Write, wav: &mut impl Read) -> io::Result<()> {
     let title = escape(tr("Muted recording"));
+    let hash = script_hash(MUTED_SCRIPT);
     writeln!(
         out,
         r#"<!doctype html>
 <html lang="{}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{hash}'; media-src blob:; base-uri 'none'; form-action 'none'">
 <title>{title} · Power Word Quill</title>
 <style>{}</style></head>
 <body><header><small>POWER WORD QUILL</small><h1>{title}</h1>
@@ -158,11 +165,7 @@ pub(super) fn muted_player(out: &mut impl Write, wav: &mut impl Read) -> io::Res
         escape(tr("No recording is available for this selection.")),
     )?;
     embedded_chunks(out, wav, &mut vec![0; 3 * 512 * 1024], 0)?;
-    writeln!(
-        out,
-        "<script>{}</script></body></html>",
-        include_str!("muted_player.js")
-    )
+    writeln!(out, "<script>{}</script></body></html>", MUTED_SCRIPT)
 }
 
 // The hosted player needs no scripts. The server accepts exactly this

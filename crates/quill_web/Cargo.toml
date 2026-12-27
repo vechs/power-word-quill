@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 serde_json.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 serde.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]

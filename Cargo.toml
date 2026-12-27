@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/quill", "crates/quill_core", "crates/wayland", "crates/quill_web", "crates/quill_sync"]
+members = ["crates/quill", "crates/quill_core", "crates/wayland", "crates/quill_web", "crates/quill_sync", "crates/compat/paste", "crates/compat/fontdb"]
 # Keep the Unix-only portal probe out of default Windows builds.
 default-members = ["crates/quill", "crates/quill_core"]
 exclude = ["vendor/gpui", "crates/quill_mobile", "crates/quill_server", "crates/quill_worker"]
@@ -11,7 +11,9 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-chrono = { version = "0.4", default-features = false }
+ashpd = { version = "0.14", default-features = false, features = ["async-io"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+zip = { version = "9.0.5", default-features = false }
 dirs = "6"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
@@ -50,6 +52,10 @@ broken_intra_doc_links = "deny"
 
 # Keep GPUI Kit and the desktop on one copy of the vendored runtime.
 [patch.crates-io]
+# Until rav1e releases its pastey migration, supply its legacy macro imports.
+paste = { path = "crates/compat/paste" }
+# Keep the GPUI-compatible cosmic-text API while moving it to fontdb 0.24.
+fontdb = { path = "crates/compat/fontdb" }
 gpui = { path = "vendor/gpui/crates/gpui" }
 gpui_sum_tree = { path = "vendor/gpui/crates/sum_tree" }
 

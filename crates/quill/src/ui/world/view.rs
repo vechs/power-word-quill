@@ -3,10 +3,10 @@ use super::*;
 pub(super) const PAGE: usize = 100;
 
 fn expiry(end: i64) -> String {
-    chrono::DateTime::from_timestamp(end, 0)
+    jiff::Timestamp::from_second(end)
         .map(|t| {
-            t.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M %Z")
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M %Z")
                 .to_string()
         })
         .unwrap_or_default()
@@ -960,7 +960,7 @@ impl Desktop {
             if let Some(end) = self
                 .world
                 .saved_until
-                .filter(|end| *end > chrono::Utc::now().timestamp())
+                .filter(|end| *end > jiff::Timestamp::now().as_second())
             {
                 strip = strip.child(label(format!("{} {}", tr("Saved until"), expiry(end))));
             } else if self.world.confirming.is_none() && self.world.pending.is_none() {

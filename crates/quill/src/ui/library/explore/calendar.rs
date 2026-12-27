@@ -1,7 +1,6 @@
 //! A campaign month is a view of dated records, independent of recordings.
 //! Work in ranges so a long-lived event costs no more than a single day.
 use super::*;
-use chrono::{Datelike, Months};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Clock {
@@ -23,7 +22,7 @@ impl Clock {
 
 impl Moment {
     pub(super) fn story(item: &Material) -> Option<Self> {
-        let start = item.event_date.as_deref()?.parse::<NaiveDate>().ok()?;
+        let start = item.event_date.as_deref()?.parse::<Date>().ok()?;
         let end = item
             .event_end
             .as_deref()
@@ -42,14 +41,14 @@ impl Moment {
             anchors: Vec::new(),
             day: Some(store::day(source)),
             end: None,
-            time: NaiveTime::parse_from_str(&store::clock(source), "%H:%M:%S").ok(),
+            time: Time::strptime("%H:%M:%S", store::clock(source)).ok(),
             label: tr("Source transcript"),
         })
     }
-    fn span(&self) -> Option<(NaiveDate, NaiveDate)> {
+    fn span(&self) -> Option<(Date, Date)> {
         Some((self.day?, self.end.or(self.day)?))
     }
-    fn overlaps(&self, start: NaiveDate, end: NaiveDate) -> bool {
+    fn overlaps(&self, start: Date, end: Date) -> bool {
         self.span().is_some_and(|(a, b)| a <= end && b >= start)
     }
 }
@@ -61,13 +60,13 @@ pub(super) struct Calendar {
     pub(super) open: bool,
     pub(super) bars: bool,
     #[serde(with = "date")]
-    month: Option<NaiveDate>,
+    month: Option<Date>,
     #[serde(with = "date")]
-    day: Option<NaiveDate>,
+    day: Option<Date>,
     #[serde(with = "date")]
-    from: Option<NaiveDate>,
+    from: Option<Date>,
     #[serde(with = "date")]
-    through: Option<NaiveDate>,
+    through: Option<Date>,
 }
 
 pub(super) struct PeriodEditor {
@@ -76,7 +75,7 @@ pub(super) struct PeriodEditor {
     invalid: bool,
 }
 
-fn parse_period(from: &str, through: &str) -> Option<(NaiveDate, NaiveDate)> {
+fn parse_period(from: &str, through: &str) -> Option<(Date, Date)> {
     let (a, b) = (from.trim(), through.trim());
     if !quill_sync::knowledge::valid_date(a) || !quill_sync::knowledge::valid_date(b) {
         return None;
@@ -137,35 +136,30 @@ impl PeriodEditor {
 }
 
 mod date {
-    use chrono::NaiveDate;
+    use jiff::civil::Date;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    pub(super) fn serialize<S: Serializer>(
-        date: &Option<NaiveDate>,
-        s: S,
-    ) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(date: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {
         date.map(|d| d.to_string()).serialize(s)
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        d: D,
-    ) -> Result<Option<NaiveDate>, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Date>, D::Error> {
         Ok(Option::<String>::deserialize(d)?.and_then(|s| s.parse().ok()))
     }
 }
 
 #[derive(Default)]
 struct Month {
-    first: NaiveDate,
-    last: NaiveDate,
-    before: Option<NaiveDate>,
-    after: Option<NaiveDate>,
+    first: Date,
+    last: Date,
+    before: Option<Date>,
+    after: Option<Date>,
     counts: [usize; 31],
 }
 impl Month {
-    fn containing(day: NaiveDate, events: &[(Moment, &Material)]) -> Option<Self> {
-        let first = day.with_day(1)?;
-        let last = first.checked_add_months(Months::new(1))?.pred_opt()?;
+    fn containing(day: Date, events: &[(Moment, &Material)]) -> Option<Self> {
+        let first = day.first_of_month();
+        let last = first.last_of_month();
         let mut month = Self {
             first,
             last,
@@ -173,16 +167,16 @@ impl Month {
         };
         for (start, end) in events.iter().filter_map(|(moment, _)| moment.span()) {
             if start < first {
-                let candidate = end.min(first.pred_opt()?);
+                let candidate = end.min(first.yesterday().ok()?);
                 month.before = month.before.max(Some(candidate));
             }
             if end > last {
-                let candidate = start.max(last.succ_opt()?);
+                let candidate = start.max(last.tomorrow().ok()?);
                 month.after = Some(month.after.map_or(candidate, |old| old.min(candidate)));
             }
             if start <= last && end >= first {
                 for count in &mut month.counts
-                    [start.max(first).day0() as usize..end.min(last).day() as usize]
+                    [start.max(first).day() as usize - 1..end.min(last).day() as usize]
                 {
                     *count += 1;
                 }
@@ -193,7 +187,7 @@ impl Month {
 }
 
 impl Calendar {
-    fn period(self) -> Option<(NaiveDate, NaiveDate)> {
+    fn period(self) -> Option<(Date, Date)> {
         self.from
             .zip(self.through)
             .filter(|(a, b)| !self.open && a <= b)
@@ -213,7 +207,7 @@ impl Calendar {
     ) {
         // Recording evidence on separate dates is not one continuous story event.
         if self.clock == Clock::Recording {
-            let mut days = BTreeMap::<NaiveDate, Moment>::new();
+            let mut days = BTreeMap::<Date, Moment>::new();
             for (source, session, id) in sources {
                 let Some(moment) = Moment::recording(source) else {
                     continue;
@@ -240,7 +234,7 @@ impl Calendar {
         events: &mut Vec<(Moment, &Material)>,
         editor: Option<&PeriodEditor>,
         cx: &Context<Desktop>,
-    ) -> (Div, Option<(NaiveDate, NaiveDate)>) {
+    ) -> (Div, Option<(Date, Date)>) {
         let clock_buttons = view::row()
             .children(
                 [
@@ -344,9 +338,9 @@ impl Calendar {
             return (pane, None);
         };
         let selected = self.day.filter(|&day| {
-            day >= month.first && day <= month.last && month.counts[day.day0() as usize] > 0
+            day >= month.first && day <= month.last && month.counts[day.day() as usize - 1] > 0
         });
-        let goto = |target: NaiveDate| {
+        let goto = |target: Date| {
             cx.listener(move |app, _: &ClickEvent, _, cx| {
                 let state = &mut app.materials.explore;
                 state.reset_calendar();
@@ -372,18 +366,18 @@ impl Calendar {
         grid = grid.child(div().flex().gap_1().children(
             weekdays.map(|name| label(tr(name)).flex_1().min_w_0().text_center().truncate()),
         ));
-        let offset = month.first.weekday().num_days_from_monday();
-        for week in 0..(offset + month.last.day()).div_ceil(7) {
+        let offset = month.first.weekday().to_monday_zero_offset() as u32;
+        for week in 0..(offset + month.last.day() as u32).div_ceil(7) {
             let mut row = div().flex().gap_1();
             for column in 0..7 {
                 let date = (week * 7 + column)
                     .checked_sub(offset)
-                    .and_then(|n| month.first.with_day0(n));
+                    .and_then(|n| month.first.with().day((n + 1) as i8).build().ok());
                 let Some(day) = date else {
                     row = row.child(div().flex_1());
                     continue;
                 };
-                let count = month.counts[day.day0() as usize];
+                let count = month.counts[day.day() as usize - 1];
                 let current = selected == Some(day);
                 let cell = div()
                     .flex()
@@ -434,7 +428,7 @@ impl Calendar {
 }
 
 impl State {
-    fn set_period(&mut self, range: Option<(NaiveDate, NaiveDate)>) {
+    fn set_period(&mut self, range: Option<(Date, Date)>) {
         self.period_editor = None;
         self.calendar.open = false;
         (self.calendar.from, self.calendar.through) = range.unzip();
@@ -585,7 +579,7 @@ mod citation_tests {
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].0.anchors.len(), 2);
         let (a, b) = events[0].0.dates().expect("recording");
-        assert_eq!((b - a).num_seconds(), 1);
+        assert_eq!(b.duration_since(a).as_secs(), 1);
         assert_eq!(events[1].0.anchors.len(), 1);
         assert!(
             !events

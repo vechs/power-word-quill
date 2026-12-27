@@ -177,11 +177,12 @@ pub(super) fn page(
             .filter_map(|mark| mark.excerpt(&row).map(|quote| (quote, mark.colour)))
             .collect();
         if query.is_some() {
-            let day = chrono::DateTime::from_timestamp_millis(
+            let day = jiff::Timestamp::from_millisecond(
                 ((row.time + 978_307_200.) * 1000.).round() as i64,
             )
-            .ok_or_else(|| invalid("Invalid transcript date."))?
-            .date_naive();
+            .map_err(|_| invalid("Invalid transcript date."))?
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .date();
             let title = chapter.as_deref().map(str::to_lowercase);
             let scene_title = scene.as_deref().map(str::to_lowercase);
             let fields = search::Row {

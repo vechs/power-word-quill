@@ -1,14 +1,14 @@
 //! Display a single chronological scale per page, independent of list order.
 use super::*;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 
 pub(super) struct Scale {
-    first: NaiveDateTime,
-    last: NaiveDateTime,
+    first: DateTime,
+    last: DateTime,
 }
 
 impl Moment {
-    pub(super) fn times(&self, start: NaiveTime) -> String {
+    pub(super) fn times(&self, start: Time) -> String {
         if let Some(&(last, _, _)) = self.anchors.last()
             && last > start
         {
@@ -16,12 +16,12 @@ impl Moment {
         }
         start.to_string()
     }
-    pub(super) fn dates(&self) -> Option<(NaiveDateTime, NaiveDateTime)> {
+    pub(super) fn dates(&self) -> Option<(DateTime, DateTime)> {
         let day = self.day?;
-        let first = day.and_time(self.time.unwrap_or_default());
+        let first = day.to_datetime(self.time.unwrap_or_default());
         let last = match self.time {
-            Some(t) => day.and_time(self.anchors.last().map_or(t, |v| v.0)),
-            None => self.end.unwrap_or(day).and_hms_opt(23, 59, 59)?,
+            Some(t) => day.to_datetime(self.anchors.last().map_or(t, |v| v.0)),
+            None => self.end.unwrap_or(day).at(23, 59, 59, 0),
         };
         Some((first, last))
     }
@@ -42,24 +42,24 @@ impl Moment {
 impl Scale {
     pub(super) fn new(
         events: &[(Moment, &Material)],
-        window: Option<(NaiveDate, NaiveDate)>,
+        window: Option<(Date, Date)>,
     ) -> Option<Self> {
         let mut dates = events.iter().filter_map(|(m, _)| m.dates());
         let (first, last) = dates.next()?;
         let (mut first, mut last) =
             dates.fold((first, last), |(a, b), (x, y)| (a.min(x), b.max(y)));
         if let Some((start, end)) = window {
-            first = first.max(start.and_time(NaiveTime::default()));
-            last = last.min(end.and_hms_opt(23, 59, 59)?);
+            first = first.max(start.to_datetime(Time::default()));
+            last = last.min(end.at(23, 59, 59, 0));
         }
         (first <= last).then_some(Self { first, last })
     }
-    fn position(&self, date: NaiveDateTime) -> f32 {
+    fn position(&self, date: DateTime) -> f32 {
         if self.first == self.last {
             return 0.5;
         }
-        let offset = (date - self.first).num_seconds();
-        (offset as f32 / (self.last - self.first).num_seconds() as f32).clamp(0., 1.)
+        let offset = date.duration_since(self.first).as_secs();
+        (offset as f32 / self.last.duration_since(self.first).as_secs() as f32).clamp(0., 1.)
     }
     pub(super) fn heading(&self) -> Div {
         let format = if self.first.date() == self.last.date() {
@@ -71,8 +71,8 @@ impl Scale {
             .flex_none()
             .justify_between()
             .mb_2()
-            .child(label(self.first.format(format).to_string()))
-            .child(label(self.last.format(format).to_string()))
+            .child(label(self.first.strftime(format).to_string()))
+            .child(label(self.last.strftime(format).to_string()))
     }
     pub(super) fn row(
         &self,
@@ -118,7 +118,7 @@ impl Scale {
                         .when(!moment.anchors.is_empty(), |d| d.opacity(0.45)),
                 )
                 .children(moment.anchors.iter().map(|(t, _, _)| {
-                    let pos = self.position(a.date().and_time(*t));
+                    let pos = self.position(a.date().to_datetime(*t));
                     div()
                         .absolute()
                         .left(gpui::relative(pos))

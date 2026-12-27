@@ -16,7 +16,9 @@ impl FoundryItem {
             || tr("World item").to_owned(),
             |actor| format!("{} · {actor}", tr("Carried by")),
         );
-        let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z");
+        let now = jiff::ZonedDateTime::now()
+            .strftime("%Y-%m-%d %H:%M:%S %:z")
+            .to_string();
         let mut draft = Material::new(
             Kind::Knowledge,
             self.name.clone(),

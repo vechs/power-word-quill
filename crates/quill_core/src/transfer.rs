@@ -503,7 +503,7 @@ fn inspect(zip: &mut ZipArchive<File>) -> StorageResult<Vec<String>> {
     }
     for i in 0..zip.len() {
         let file = zip.by_index_raw(i)?;
-        let name = file.name();
+        let name = file.name()?;
         if file.enclosed_name().is_none()
             || name.contains(['\\', ':', '\0'])
             || file.is_symlink()
@@ -526,7 +526,7 @@ fn inspect(zip: &mut ZipArchive<File>) -> StorageResult<Vec<String>> {
                 .checked_sub(file.size())
                 .ok_or_else(|| invalid("Too much transcript data in this ZIP."))?;
         }
-        names.push(name.to_owned());
+        names.push(name.into_owned());
     }
     Ok(names)
 }

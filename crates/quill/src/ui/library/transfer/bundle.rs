@@ -476,7 +476,7 @@ mod tests {
             .enumerate()
         {
             let mut page = archive.by_index(i)?;
-            assert_eq!(page.name(), format!("0{}-Beacon 港.md", i + 1));
+            assert_eq!(page.name()?, format!("0{}-Beacon 港.md", i + 1));
             let mut text = String::new();
             page.read_to_string(&mut text)?;
             assert_eq!(text, format!("# ../Beacon/港\n\n{expected}\n"));

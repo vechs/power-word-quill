@@ -1,0 +1,21 @@
+# cosmic-text 0.19 requests fontdb ^0.23. Forward its features to 0.24,
+# which preserves the public interface and drops the ttf-parser dependency.
+[package]
+name = "fontdb"
+version = "0.23.0+pwq.fontdb"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lints]
+workspace = true
+
+[features]
+default = ["std", "fs", "memmap", "fontconfig"]
+std = ["upstream/std"]
+fs = ["upstream/fs"]
+memmap = ["upstream/memmap"]
+fontconfig = ["upstream/fontconfig"]
+
+[dependencies]
+upstream = { package = "fontdb", version = "0.24", default-features = false }

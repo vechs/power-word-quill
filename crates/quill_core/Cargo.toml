@@ -23,14 +23,14 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile.workspace = true
 uuid.workspace = true
-zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+zip = { workspace = true, features = ["deflate"] }
 regex = "1"
 rustfft = "6.4.1"
 roxmltree = "0.21"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tiny_http = "0.12"
 ring = "0.17"
-chrono = { workspace = true, features = ["std"] }
+jiff.workspace = true
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]

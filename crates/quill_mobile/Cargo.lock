@@ -594,7 +594,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
 dependencies = [
  "bitflags",
- "fontdb 0.23.0",
+ "fontdb 0.23.0+pwq.fontdb",
  "harfrust 0.5.2",
  "linebender_resource_handle",
  "log",
@@ -1043,16 +1043,9 @@ dependencies = [
 
 [[package]]
 name = "fontdb"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"
+version = "0.23.0+pwq.fontdb"
 dependencies = [
- "fontconfig-parser",
- "log",
- "memmap2",
- "slotmap",
- "tinyvec",
- "ttf-parser",
+ "fontdb 0.24.0",
 ]
 
 [[package]]
@@ -2657,9 +2650,10 @@ dependencies = [
 
 [[package]]
 name = "paste"
-version = "1.0.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+version = "1.0.15+pwq.pastey"
+dependencies = [
+ "pastey 0.2.4",
+]
 
 [[package]]
 name = "pastey"
@@ -4037,11 +4031,9 @@ dependencies = [
 
 [[package]]
 name = "ttf-parser"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+version = "0.25.1+pwq.skrifa"
 dependencies = [
- "core_maths",
+ "skrifa 0.50.0",
 ]
 
 [[package]]

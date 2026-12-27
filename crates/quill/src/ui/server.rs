@@ -833,8 +833,11 @@ impl Desktop {
                         Some(Update::Missing) => ("Session missing on server", 5),
                         Some(Update::Idle) => {
                             if link.status != "Up to date" {
-                                link.last_synced =
-                                    Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
+                                link.last_synced = Some(
+                                    jiff::ZonedDateTime::now()
+                                        .strftime("%Y-%m-%d %H:%M")
+                                        .to_string(),
+                                );
                             }
                             ("Up to date", 3)
                         }

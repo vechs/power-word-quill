@@ -229,9 +229,13 @@ fn generated_mix_only_lives_in_zip_and_sources_survive_roundtrip() -> StorageRes
         let prefix = id.to_string().to_uppercase();
         assert!(!path.exists());
         let mut files = ZipArchive::new(File::open(&zip)?)?;
-        assert!(!files.file_names().any(|n| n.contains("recording.spatial")
-            || n.contains("recording.speaker")
-            || n.contains("room-layout")));
+        assert!(!files
+            .file_names()
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .any(|n| n.contains("recording.spatial")
+                || n.contains("recording.speaker")
+                || n.contains("room-layout")));
         let mut bytes = Vec::new();
         files
             .by_name(&format!("{prefix}/recording.wav"))?

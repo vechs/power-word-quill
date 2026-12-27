@@ -201,7 +201,7 @@ impl Material {
             sources: vec![],
             event_date: None,
             event_end: None,
-            created: Some(chrono::Utc::now().timestamp()),
+            created: Some(jiff::Timestamp::now().as_second()),
             png: None,
             images: Vec::new(),
             local_files: Vec::new(),

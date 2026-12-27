@@ -9,6 +9,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "screencast"] }
+ashpd = { workspace = true, features = ["screencast"] }
 futures-lite = "2.6"
 tokio = { workspace = true, features = ["macros", "rt"] }

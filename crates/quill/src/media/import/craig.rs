@@ -13,7 +13,7 @@ struct SourceFile {
     files: tempfile::TempDir,
     path: PathBuf,
     stamp: (u64, SystemTime),
-    start: Option<chrono::DateTime<chrono::FixedOffset>>,
+    start: Option<jiff::Timestamp>,
 }
 
 #[derive(Clone)]
@@ -32,10 +32,10 @@ impl Hint {
         Ok(())
     }
 
-    pub(crate) fn start(&self) -> Option<chrono::DateTime<chrono::Local>> {
+    pub(crate) fn start(&self) -> Option<jiff::ZonedDateTime> {
         self.source
             .start
-            .map(|time| time.with_timezone(&chrono::Local))
+            .map(|time| time.to_zoned_datetime(jiff::tz::TimeZone::system()))
     }
 
     pub(crate) fn binding<'a>(
@@ -202,7 +202,7 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
     let mut total = 0;
     for index in 0..zip.len() {
         let file = zip.by_index_raw(index)?;
-        let name = file.name().to_lowercase();
+        let name = file.name()?.to_lowercase();
         if file.is_symlink()
             || file.enclosed_name().is_none()
             || name.contains([':', '\\', '\0'])
@@ -283,7 +283,7 @@ pub(crate) fn inspect(path: &Path) -> StorageResult<Vec<Track>> {
         files,
         start: info
             .start_time
-            .and_then(|s| chrono::DateTime::parse_from_rfc3339(&s).ok()),
+            .and_then(|s| s.parse::<jiff::Timestamp>().ok()),
     });
     let mut accounts = BTreeSet::new();
     let mut ambiguous = BTreeSet::new();
@@ -425,7 +425,12 @@ binary"#;
         let first = tracks[0].craig.as_ref().expect("Craig hint");
         assert_eq!(first.display, "Harbour");
         assert_eq!(
-            first.start().expect("original time").timestamp_millis() % 60_000,
+            first
+                .start()
+                .expect("original time")
+                .timestamp()
+                .as_millisecond()
+                % 60_000,
             26_875
         );
         let mut settings = Settings::default();

@@ -4,7 +4,7 @@ use super::feed::{Entry, Feed, TAGS};
 use super::query::{
     COLOURS, Candidate, Expression, Filter, KEYWORDS, NameList, Query, SyntaxError,
 };
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
@@ -44,7 +44,7 @@ struct Annotation {
 pub(super) struct Fields {
     pub mean: Option<f32>,
     pub revised: bool,
-    day: Option<NaiveDate>,
+    day: Option<Date>,
     microphone: Option<bool>,
     event_kind: Option<String>,
 }

@@ -67,13 +67,12 @@ pub(crate) enum DateLabel {
     DayAndYear,
 }
 
-pub(crate) fn date_label(date: chrono::NaiveDate, style: DateLabel) -> String {
+pub(crate) fn date_label(date: jiff::civil::Date, style: DateLabel) -> String {
     localized_date(language(), date, style)
 }
 
-fn localized_date(locale: &str, date: chrono::NaiveDate, style: DateLabel) -> String {
+fn localized_date(locale: &str, date: jiff::civil::Date, style: DateLabel) -> String {
     use DateLabel::{Day, DayAndYear, Month};
-    use chrono::Datelike;
     let pattern = match (locale, style) {
         ("ja" | "zh-CN", Day) => "%-m月%-d日",
         ("ja" | "zh-CN", DayAndYear) => "%Y年%-m月%-d日",
@@ -86,7 +85,7 @@ fn localized_date(locale: &str, date: chrono::NaiveDate, style: DateLabel) -> St
         (_, Day) => "%d %b",
         (_, DayAndYear) => "%-d %b %Y",
         (_, Month) => {
-            let key = date.format("%B").to_string();
+            let key = date.strftime("%B").to_string();
             let month = translate(index(locale), &key);
             let year = date.year();
             let template = "{month} {year}";
@@ -98,7 +97,7 @@ fn localized_date(locale: &str, date: chrono::NaiveDate, style: DateLabel) -> St
             .unwrap_or_else(|| format!("{month} {year}"));
         }
     };
-    date.format(pattern).to_string()
+    date.strftime(pattern).to_string()
 }
 
 // Treat interpolation values as opaque. A value containing braces cannot
@@ -210,7 +209,7 @@ mod tests {
     #[test]
     fn knowledge_date_labels_follow_the_application_language() {
         use DateLabel::{Day, DayAndYear, Month};
-        let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 2).expect("sample");
+        let date = jiff::civil::Date::new(2026, 10, 2).expect("sample");
         for (code, month, day, full) in [
             ("en", "October 2026", "02 Oct", "2 Oct 2026"),
             ("de", "Oktober 2026", "02.10.", "02.10.2026"),

@@ -577,7 +577,7 @@ impl Desktop {
         if self.world.catalog.as_ref().is_some_and(|c| {
             c.offline
                 && c.expires
-                    .is_none_or(|end| end <= chrono::Utc::now().timestamp())
+                    .is_none_or(|end| end <= jiff::Timestamp::now().as_second())
         }) {
             self.world.disconnect(Some(tr("Offline copies expired.")));
             cx.notify();
@@ -672,7 +672,7 @@ impl Desktop {
                 if catalog.offline {
                     if catalog
                         .expires
-                        .is_none_or(|end| end <= chrono::Utc::now().timestamp())
+                        .is_none_or(|end| end <= jiff::Timestamp::now().as_second())
                     {
                         return false;
                     }
@@ -1187,7 +1187,7 @@ impl World {
                 && (!catalog.offline
                     || catalog
                         .expires
-                        .is_some_and(|end| end > chrono::Utc::now().timestamp()))
+                        .is_some_and(|end| end > jiff::Timestamp::now().as_second()))
         })
     }
 

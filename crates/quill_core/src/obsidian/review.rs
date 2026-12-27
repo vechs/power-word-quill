@@ -83,9 +83,9 @@ impl Scope {
             .ok_or_else(|| invalid("Choose an Obsidian vault in Campaign Settings."))
     }
 
-    fn time(&self) -> StorageResult<DateTime<Utc>> {
-        DateTime::from_timestamp((self.start + 978307200.) as i64, 0)
-            .ok_or_else(|| invalid("Invalid session start."))
+    fn time(&self) -> StorageResult<Timestamp> {
+        Timestamp::from_second((self.start + 978307200.) as i64)
+            .map_err(|_| invalid("Invalid session start."))
     }
 
     fn title(&self, layout: &Layout) -> StorageResult<String> {
@@ -99,7 +99,7 @@ impl Scope {
             format!(
                 "Session {:03} - {}",
                 self.number,
-                self.date.parse::<chrono::NaiveDate>()?
+                self.date.parse::<jiff::civil::Date>()?
             ),
             &self.prefix(layout),
         )
@@ -119,7 +119,7 @@ impl Scope {
         let fallback = format!(
             "{} · {}",
             self.campaign,
-            self.time()?.format("%Y-%m-%d %H:%M UTC")
+            self.time()?.strftime("%Y-%m-%d %H:%M UTC")
         );
         let label = label
             .as_str()
@@ -155,7 +155,7 @@ impl Scope {
             "{}campaign: {}\nstarted: {}\ntags: [{}/player-notes]\n---\n\n# {title}\n\n![[{source}#Session summary]]\n\n---\n\n## Player notes\n\n",
             self.prefix(layout),
             serde_json::to_string(&self.campaign)?,
-            self.time()?.to_rfc3339(),
+            self.time()?,
             layout.namespace
         );
         changes.push(Change {
@@ -273,7 +273,7 @@ pub(crate) fn bootstrap(input: Value) -> StorageResult<PathBuf> {
             "{}campaign: {}\nstarted: {}\ntags: [{}/session]\n---\n\n# Session summary\n\n[[Player Notes/Sessions/{title}|Open player notes]]\n",
             scope.prefix(&layout),
             serde_json::to_string(&scope.campaign)?,
-            scope.time()?.to_rfc3339(),
+            scope.time()?,
             layout.namespace
         );
         changes.push(Change {
@@ -458,7 +458,7 @@ fn session_content(
         scope.prefix(layout),
         serde_json::to_string(&scope.campaign)?,
         serde_json::to_string(&[&snapshot.label])?,
-        scope.time()?.to_rfc3339(),
+        scope.time()?,
         serde_json::to_string(&actors)?,
         serde_json::to_string(&speakers)?,
         layout.namespace,

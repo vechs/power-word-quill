@@ -25,8 +25,8 @@ pub enum CaptureSource {
 impl CaptureSource {
     fn portal_type(self) -> SourceType {
         match self {
-            Self::DiscordWindow => SourceType::Window,
-            Self::Display => SourceType::Monitor,
+            Self::DiscordWindow => SourceType::WINDOW,
+            Self::Display => SourceType::MONITOR,
         }
     }
 

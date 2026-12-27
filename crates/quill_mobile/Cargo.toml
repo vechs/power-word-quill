@@ -2,6 +2,7 @@
 # patches GPUI to a revision with different Platform and AccessKit interfaces.
 [workspace]
 resolver = "3"
+members = ["compat/ttf-parser"]
 
 [package]
 name = "quill_mobile"
@@ -29,6 +30,14 @@ gpui = { version = "=0.3.0", default-features = false }
 jni = "0.22.5"
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false }
+
+[patch.crates-io]
+# Published GPUI 0.3 only needs glyph lookup and colour table detection.
+ttf-parser = { path = "compat/ttf-parser" }
+# Until rav1e releases its pastey migration, supply its legacy macro imports.
+paste = { path = "../compat/paste" }
+# Keep the GPUI-compatible cosmic-text API while moving it to fontdb 0.24.
+fontdb = { path = "../compat/fontdb" }
 
 [lints.rust]
 unsafe_code = "deny"

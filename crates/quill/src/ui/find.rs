@@ -226,7 +226,7 @@ impl Desktop {
                 }
             }
             "before" | "after" => {
-                let today = chrono::Local::now().date_naive().to_string();
+                let today = jiff::ZonedDateTime::now().date().to_string();
                 add(&today, "YYYY-MM-DD");
             }
             "chapter" | "scene" => {

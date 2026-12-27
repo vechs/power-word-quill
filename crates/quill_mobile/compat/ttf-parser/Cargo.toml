@@ -1,0 +1,10 @@
+# Only GPUI 0.3's glyph lookup and colour table checks are supported.
+[package]
+name = "ttf-parser"
+version = "0.25.1+pwq.skrifa"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+skrifa = { version = "0.50", default-features = false, features = ["std"] }

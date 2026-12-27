@@ -1,0 +1,14 @@
+# rav1e 0.8.1 still requests paste ^1.0. This private adapter contains no
+# implementation from paste. Remove with the two patches when rav1e migrates.
+[package]
+name = "paste"
+version = "1.0.15+pwq.pastey"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+pastey = "0.2.4"

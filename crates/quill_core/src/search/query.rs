@@ -6,7 +6,7 @@ pub(super) mod concepts;
 mod parser;
 
 use super::TAGS;
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 /// Canonical field names shown in Find. The alias `color` is also accepted.
 pub const KEYWORDS: &[&str] = &[
@@ -61,8 +61,8 @@ pub(super) enum Filter {
     Tagged,
     Reference(Option<String>),
     Flagged,
-    After(NaiveDate),
-    Before(NaiveDate),
+    After(Date),
+    Before(Date),
     Highlight,
     Colour(Option<u8>),
     Reviewed(bool),
@@ -288,7 +288,7 @@ pub(super) struct Candidate<'a> {
     pub speaker: &'a str,
     pub actor: Option<&'a str>,
     pub tag: Option<&'a str>,
-    pub day: Option<NaiveDate>,
+    pub day: Option<Date>,
     pub microphone: Option<bool>,
     pub chapter: Option<&'a str>,
     pub scene: Option<&'a str>,

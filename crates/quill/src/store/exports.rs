@@ -260,7 +260,9 @@ fn csv(out: &mut impl Write, rows: &[Row]) -> io::Result<()> {
             l.session.to_string(),
             row.session.into(),
             l.id.to_string(),
-            local(l.time).to_rfc3339(),
+            local(l.time)
+                .strftime("%Y-%m-%dT%H:%M:%S%.f%:z")
+                .to_string(),
             l.audio_session_id.unwrap_or(l.session).to_string(),
             row.offset.to_string(),
             l.duration_ms.map(|n| n.to_string()).unwrap_or_default(),

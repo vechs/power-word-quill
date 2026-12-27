@@ -47,9 +47,14 @@ fn web_assets(path: &std::path::Path) {
             zip::CompressionMethod::Stored,
             "Rebuild the uncompressed editor with ./scripts/build.sh web"
         );
-        let start = file.data_start();
-        let end = start + file.size();
-        writeln!(code, "{:?} => Some(&EDITOR[{start}..{end}]),", file.name()).expect("asset table");
+        let start = file.data_start().expect("asset data offset");
+        let end = start.checked_add(file.size()).expect("valid asset size");
+        writeln!(
+            code,
+            "{:?} => Some(&EDITOR[{start}..{end}]),",
+            file.name().expect("asset name")
+        )
+        .expect("asset table");
     }
     code.push_str("_ => None,\n}");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("build directory"));

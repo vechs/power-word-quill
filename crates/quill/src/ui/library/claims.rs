@@ -102,7 +102,7 @@ impl Book {
         if claim != Claim::capture(item) {
             self.claims.entry(item.id).or_default().push(Revision {
                 id: Some(Uuid::new_v4()),
-                replaced: chrono::Utc::now().timestamp(),
+                replaced: jiff::Timestamp::now().as_second(),
                 claim,
             });
         }
@@ -185,11 +185,12 @@ impl Desktop {
                 }
             }
             let mut date = format!("{} / {}", pos + 1, versions.len());
-            if let Some(t) = chrono::DateTime::from_timestamp(revision.replaced, 0) {
+            if let Ok(t) = jiff::Timestamp::from_second(revision.replaced) {
                 date.push_str(&format!(
                     " · {} {}",
                     tr("Replaced"),
-                    t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                    t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                        .strftime("%Y-%m-%d %H:%M")
                 ));
             }
             let campaign = self.materials.campaign;

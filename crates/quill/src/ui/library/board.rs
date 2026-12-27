@@ -2,7 +2,7 @@
 use super::*;
 mod editorial;
 mod work;
-use chrono::{DateTime, Local, NaiveDate};
+use jiff::civil::Date;
 use quill_sync::knowledge as rules;
 use std::cell::RefCell;
 use view::{row, stack};
@@ -129,11 +129,11 @@ fn caption(item: &Material) -> String {
     let day = item
         .event_date
         .as_deref()
-        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+        .and_then(|s| Date::strptime("%Y-%m-%d", s).ok())
         .or_else(|| {
             item.created
-                .and_then(|t| DateTime::from_timestamp(t, 0))
-                .map(|s| s.with_timezone(&Local).date_naive())
+                .and_then(|t| jiff::Timestamp::from_second(t).ok())
+                .map(|s| s.to_zoned_datetime(jiff::tz::TimeZone::system()).date())
         });
     day.map_or_else(
         || tr("Undated").into(),

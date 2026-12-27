@@ -9,19 +9,20 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+sha2 = "0.11"
+zip = { workspace = true, features = ["deflate"] }
 quill_core = { path = "../quill_core" }
 quill_sync = { path = "../quill_sync", features = ["host", "server-client"] }
 qrcode = { version = "0.14", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"
 
-chrono = { workspace = true, features = ["clock"] }
+jiff = { workspace = true, features = ["default"] }
 base64 = "0.23"
 httparse = "1"
 dirs.workspace = true
-fontdb = "0.23"
-ttf-parser = "0.25"
+fontdb = "0.24"
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
@@ -35,7 +36,7 @@ uuid.workspace = true
 zeroize = "1"
 
 [build-dependencies]
-zip = { version = "2.4.2", default-features = false }
+zip.workspace = true
 
 [features]
 live-whisper = ["quill_core/whisper"]
@@ -46,7 +47,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWork
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 oo7 = { version = "0.7.3", default-features = false, features = ["async-std", "native_crypto"] }
-ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings", "global_shortcuts"] }
+ashpd = { workspace = true, features = ["settings", "global_shortcuts"] }
 futures-util = "0.3"
 quill-wayland = { path = "../wayland" }
 wayland-sys = { version = "0.31.11", default-features = false, features = ["client", "dlopen"] }

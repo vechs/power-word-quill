@@ -35,7 +35,7 @@ pub(super) struct Timeline {
     interface_zoom: u16,
     pub targets: tags::Metrics,
     pub notes: HashMap<Uuid, Vec<usize>>,
-    day: Option<chrono::NaiveDate>,
+    day: Option<jiff::civil::Date>,
     source_len: usize,
     previous: Option<usize>,
     turn_break: bool,
@@ -144,7 +144,7 @@ impl Timeline {
         &mut self,
         position: usize,
         line: &Line,
-        date: Option<chrono::NaiveDate>,
+        date: Option<jiff::civil::Date>,
         data: &Transcript,
         references: &ReferenceLibrary,
     ) -> bool {
@@ -300,7 +300,7 @@ impl Timeline {
         self.push_row(index, line.id, date);
     }
 
-    fn push_row(&mut self, index: usize, id: Uuid, date: Option<chrono::NaiveDate>) {
+    fn push_row(&mut self, index: usize, id: Uuid, date: Option<jiff::civil::Date>) {
         let first = std::mem::take(&mut self.turn_break);
         if !first && let Some(previous) = self.rows.last_mut() {
             previous.last = false;

@@ -11,8 +11,8 @@ mod graph;
 mod network;
 mod ranges;
 mod routes;
-use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 pub(super) use graph::GraphView;
+use jiff::civil::{Date, Time};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
@@ -44,7 +44,7 @@ pub(super) struct State {
     subject_search: Option<(Field, Subscription)>,
     tools: bool,
     newest_first: bool,
-    moment: Option<(Key, Option<NaiveDate>)>,
+    moment: Option<(Key, Option<Date>)>,
     calendar: calendar::Calendar,
     period_editor: Option<calendar::PeriodEditor>,
 }
@@ -1685,21 +1685,24 @@ impl<'a> Links<'a> {
 }
 
 struct Moment {
-    anchors: Vec<(NaiveTime, Uuid, Uuid)>,
-    day: Option<NaiveDate>,
-    end: Option<NaiveDate>,
-    time: Option<NaiveTime>,
+    anchors: Vec<(Time, Uuid, Uuid)>,
+    day: Option<Date>,
+    end: Option<Date>,
+    time: Option<Time>,
     label: &'static str,
 }
 impl Moment {
     fn new(item: &Material, source: Option<f64>) -> Self {
         if let Some(moment) = Self::story(item).or_else(|| source.and_then(Self::recording)) {
             moment
-        } else if let Some(t) = item.created.and_then(|s| DateTime::from_timestamp(s, 0)) {
-            let local = t.with_timezone(&Local);
+        } else if let Some(t) = item
+            .created
+            .and_then(|s| jiff::Timestamp::from_second(s).ok())
+        {
+            let local = t.to_zoned_datetime(jiff::tz::TimeZone::system());
             Self {
                 anchors: Vec::new(),
-                day: Some(local.date_naive()),
+                day: Some(local.date()),
                 end: None,
                 time: Some(local.time()),
                 label: tr("Created"),
@@ -1888,7 +1891,7 @@ mod tests {
         let source = 1000.;
         assert_eq!(
             Moment::new(&item, Some(source)).day,
-            NaiveDate::from_ymd_opt(1910, 7, 2)
+            Date::new(1910, 7, 2).ok()
         );
         item.event_date = Some("Invalid".into());
         assert_eq!(

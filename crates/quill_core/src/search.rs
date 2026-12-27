@@ -12,7 +12,7 @@ mod plan;
 pub use plan::Plan;
 
 use crate::{archive, chapters, review, timing::Word, StorageResult};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
@@ -280,7 +280,7 @@ pub struct Row<'a> {
     /// Canonical classification, absent for events.
     pub tag: Option<&'a str>,
     /// Local date of this entry.
-    pub day: NaiveDate,
+    pub day: Date,
     /// Active lower-case chapter title.
     pub chapter: Option<&'a str>,
     /// Active lower-case scene title.

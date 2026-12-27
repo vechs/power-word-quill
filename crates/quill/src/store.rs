@@ -6,8 +6,8 @@ pub(crate) use publication::{Publication, PublicationStatus};
 pub(crate) mod pages;
 mod refresh;
 mod view;
-use chrono::{DateTime, Local};
 pub use history::{Revision, RevisionStack};
+use jiff::{Timestamp, ZonedDateTime};
 use quill_core::{
     StorageResult, archive, campaigns,
     transfer::{self, Export, Note},
@@ -34,23 +34,23 @@ pub fn now() -> f64 {
         - SWIFT_EPOCH
 }
 
-fn local(time: f64) -> DateTime<Local> {
-    DateTime::from_timestamp_millis(((time + SWIFT_EPOCH) * 1000.0).round() as i64)
-        .unwrap_or(DateTime::UNIX_EPOCH)
-        .with_timezone(&Local)
+fn local(time: f64) -> ZonedDateTime {
+    Timestamp::from_millisecond(((time + SWIFT_EPOCH) * 1000.0).round() as i64)
+        .unwrap_or(Timestamp::UNIX_EPOCH)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
 }
 
 pub fn clock(time: f64) -> String {
-    local(time).format("%H:%M:%S").to_string()
+    local(time).strftime("%H:%M:%S").to_string()
 }
 
-pub fn day(time: f64) -> chrono::NaiveDate {
-    local(time).date_naive()
+pub fn day(time: f64) -> jiff::civil::Date {
+    local(time).date()
 }
 
 pub fn day_label(time: f64) -> String {
     local(time)
-        .format(match crate::i18n::language() {
+        .strftime(match crate::i18n::language() {
             "de" => "%d.%m.%Y",
             "fr" | "es" => "%d/%m/%Y",
             "ja" | "zh-CN" => "%Y年%m月%d日",
@@ -569,7 +569,7 @@ pub struct Session {
 }
 
 impl Session {
-    fn sort_key(&self) -> std::cmp::Reverse<(chrono::NaiveDate, bool, i64, Uuid)> {
+    fn sort_key(&self) -> std::cmp::Reverse<(jiff::civil::Date, bool, i64, Uuid)> {
         std::cmp::Reverse((
             day(self.latest),
             self.merged_name.is_some(),
@@ -610,7 +610,7 @@ impl Session {
             .or_else(|| self.merged_name.clone())
             .unwrap_or_else(|| {
                 local(self.start)
-                    .format(if crate::i18n::language() == "en" {
+                    .strftime(if crate::i18n::language() == "en" {
                         "%e %b %Y · %H:%M:%S"
                     } else {
                         "%Y-%m-%d · %H:%M:%S"
@@ -1302,7 +1302,7 @@ pub fn markdown(
         if session != Some(line.session) {
             result.push_str(&format!(
                 "## {}\n\n",
-                local(line.session_start).format("%e %b %Y · %H:%M:%S")
+                local(line.session_start).strftime("%e %b %Y · %H:%M:%S")
             ));
             session = Some(line.session);
         }

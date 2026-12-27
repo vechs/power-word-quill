@@ -116,11 +116,12 @@ impl Material {
         if let Some(at) = self
             .changed_at
             .as_ref()
-            .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
+            .and_then(|stamp| stamp.parse::<jiff::Timestamp>().ok())
         {
             summary.push_str(&format!(
                 " · {}",
-                at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                at.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M")
             ));
         }
         summary
