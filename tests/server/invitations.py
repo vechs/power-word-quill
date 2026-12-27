@@ -71,6 +71,37 @@ def check(env, west, east):
     print("Scoped invitations, secret-free review, racing revocation, delegation and paging passed")
 
 
+def registration(env):
+    credentials = dict(username="mariner", password=env["PWQ_ADMIN_PASSWORD"])
+    with server(env) as closed:
+        assert api(closed, "/registration") == {"require_invitation": True}
+        for extra in [{}, {"invitation": "  "}]:
+            api(closed, "/register", body=dict(credentials, **extra), status=403)
+    with server(dict(env, PWQ_REQUIRE_INVITATION="false")) as opened:
+        assert api(opened, "/registration") == {"require_invitation": False}
+        owner = api(opened, "/login", body=dict(credentials, username="admin"))["token"]
+        original = "/workspaces/" + api(opened, "/workspaces", owner)[0]["id"]
+        # Invalid codes must never silently create an uninvited account.
+        api(opened, "/register", body=dict(credentials, invitation="invalid"), status=403)
+        token = api(opened, "/register", body=credentials)["token"]
+        assert not api(opened, "/workspaces", token)
+        api(opened, original + "/catalog", token, status=404)
+        fresh = api(opened, "/workspaces", token, dict(name="My charts"))["id"]
+        assert [w["id"] for w in api(opened, "/workspaces", token)] == [fresh]
+        code = api(opened, original + "/invitations", owner, dict(role="viewer"))
+        member = api(opened, "/register", body=dict(credentials, username="helmsman", **code))
+        space, = api(opened, "/workspaces", member["token"])
+        assert original.endswith(space["id"]) and space["role"] == "viewer"
+        api(opened, "/register", body=dict(credentials, username="deckhand", **code), status=403)
+        blank = api(opened, "/register", body=dict(credentials, username="deckhand", invitation=" "))
+        assert not api(opened, "/workspaces", blank["token"])
+    with server(dict(env, PWQ_REQUIRE_INVITATION="true")) as closed:
+        api(closed, "/register", body=dict(credentials, username="newcomer"), status=403)
+        assert api(closed, "/login", body=credentials)["token"]
+
+
 if __name__ == "__main__":
-    with database() as fixture, server(fixture) as first, server(fixture) as second:
-        check(fixture, first, second)
+    with database() as fixture:
+        with server(fixture) as first, server(fixture) as second:
+            check(fixture, first, second)
+        registration(fixture)

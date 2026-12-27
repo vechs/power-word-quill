@@ -126,6 +126,11 @@ async function request(path, method='GET', body, options={}) {
     return response.status===204 ? null : response.json()
 }
 if(!demo){
+    // Older servers require invitations. Keep sign-in usable if discovery fails.
+    const policy=$('registration-policy')
+    if(policy?.dataset?.message && !token())request('/registration').then(config=>{
+        if(config.require_invitation===false)policy.textContent=tr('Optional for new accounts')
+    }).catch(()=>{})
     $('login').onsubmit = async event => {
         event.preventDefault()
         notice('')

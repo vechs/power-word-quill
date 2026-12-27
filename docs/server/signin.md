@@ -19,7 +19,9 @@ The demo resets on each hour and half hour. Edits stay in your temporary copy. T
 
 ## Username and password
 
-Use the same account as in the server library. If you have an invitation, create your account in the browser first. Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
+Use the same account as in the server library. To register, open the server in a browser and choose **Create account** with your username and a password of 12–512 bytes. Enter the invitation code if you have one. When the server [allows open registration](deploy.md#registration-policy), leave the code blank to start without a workspace. In **Settings → Workspaces**, choose **Create workspace** or **Join workspace** with a code. An invalid code cancels registration.
+
+Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
 
 ## Account menu
 

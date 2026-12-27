@@ -53,6 +53,12 @@ A healthy server returns HTTP 204. Open the server in a browser and choose **Sig
 
 The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. To use a mounted secret instead of `PWQ_ADMIN_PASSWORD`, add the mount to the `server` service and set `PWQ_ADMIN_PASSWORD_FILE` in its `environment` block to the path inside the container. Restrict the mount to the server's UID 10001.
 
+### Registration policy
+
+By default, new accounts require a valid invitation. For public sign-up, set `PWQ_REQUIRE_INVITATION=false` in the Compose `.env` and run `docker compose up -d server`. With other deployments set the same variable on **every replica** and restart each one. Values are `true` or `1` for invitation-only and `false` or `0` for open registration. Invalid values prevent startup. To close registration again, restore `true` and recreate the service. Existing accounts remain active.
+
+[New accounts without a code](signin.md#username-and-password) start without access to any workspace. They can create workspaces and consume server resources. Consider [recording limits](operations.md#default-recording-limit-for-new-workspaces) and proxy rate limiting before opening sign-up. Bootstrap credentials and the disposable demo are independent of this setting.
+
 ### Optional inference worker
 
 Set up HTTPS first. [Register a worker](media.md#register-a-worker) with the tasks it can run. In your Compose directory, copy `worker.env.example` to `worker.env` with mode 600. Set `PWQ_SERVER_URL` to the externally reachable HTTPS origin and `PWQ_WORKER_TOKEN` to that worker's own token. Keep worker credentials separate from database and administrator credentials.

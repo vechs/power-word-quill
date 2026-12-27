@@ -65,7 +65,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 
 | Routes relative to the prefix | Purpose |
 | --- | --- |
-| `POST /login`, `POST /register`, `POST /logout` | Password login, invited registration and revocation of the current login |
+| `GET /registration` | Public `require_invitation` flag. Assume true on older servers. |
+| `POST /login`, `POST /register`, `POST /logout` | Password login, [registration](deploy.md#registration-policy) and current login revocation. Registration without a code creates no membership. A supplied code must be valid and is redeemed in the same transaction. |
 | `POST /native/password` | Exchange username, password and platform for an app credential |
 | `POST /native/qr`, `/native/approve`, `/native/exchange` | Create a short-lived request, approve with a device, redeem QR or browser grants with the original verifier |
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |

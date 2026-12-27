@@ -120,6 +120,18 @@ async function probe(){
     history.replaceState(null,'','#account-extra')
     await start()
     check(opened===2 && tab==='Transcript','Unexpected fragment opened settings')
+    // An independent signup has an account, but no workspace yet.
+    settings=restore
+    request=async path=>{
+        if(path==='/workspaces'||path==='/devices')return []
+        if(path==='/account/settings')return {username:'mariner'}
+        if(path==='/oauth/providers')return {enabled:[],linked:[]}
+        throw Error('Unexpected workspace request after signup')
+    }
+    await start()
+    check(!workspace && $('workspace').hidden && tab==='Settings','Fresh account entered a workspace')
+    const choices=[...$('view').querySelectorAll('button')].map(b=>b.textContent)
+    check(choices.includes('Create workspace')&&choices.includes('Join workspace'),'Missing onboarding options')
 }
 
 await checkBrowser('Accounts',probe)

@@ -33,6 +33,7 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
     let app = Router::new()
         .merge(crate::security::limit(passwords, 1000, 30)?)
         .merge(signin::routes())
+        .route("/registration", get(registration))
         .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}/listen",
             post(listen),
@@ -554,11 +555,32 @@ async fn consume(
     }
     Ok(wid)
 }
+pub(super) fn invitation_policy(
+    value: Result<String, env::VarError>,
+) -> Result<bool, &'static str> {
+    match value.as_deref() {
+        Err(env::VarError::NotPresent) | Ok("1" | "true") => Ok(true),
+        Ok("0" | "false") => Ok(false),
+        _ => Err("Set PWQ_REQUIRE_INVITATION to true or false"),
+    }
+}
+
+async fn registration(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({"require_invitation": state.require_invitation}))
+}
+
 async fn register(
     State(state): State<AppState>,
     Json(body): Json<Credentials>,
 ) -> ApiResult<Json<Value>> {
-    let code = body.invitation.ok_or(DENIED)?;
+    let code = body
+        .invitation
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if state.require_invitation && code.is_none() {
+        return Err(DENIED);
+    }
     let name = username(&body.username)?;
     let permit = Arc::clone(&state.login)
         .try_acquire_owned()
@@ -577,10 +599,14 @@ async fn register(
         .bind(encoded)
         .execute(&mut *tx)
         .await?;
-    let wid = consume(&mut tx, uid, &code).await?;
-    crate::changes::workspace(&mut tx, wid).await?;
+    // Open registration creates an account without membership. If a code
+    // was submitted, redeem it atomically or roll back the whole signup.
+    if let Some(code) = code {
+        let wid = consume(&mut tx, uid, code).await?;
+        crate::changes::workspace(&mut tx, wid).await?;
+        admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
+    }
     let device = make_device(&mut tx, uid, "Browser", true).await?;
-    admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
     activity::record(&mut tx, uid, "Account registered").await?;
     tx.commit().await?;
     Ok(device)
@@ -811,7 +837,22 @@ async fn remove(
 }
 
 #[cfg(test)]
-mod hash_tests {
+mod account_tests {
+    #[test]
+    fn signups_require_an_invitation_unless_explicitly_open() {
+        use super::invitation_policy;
+        assert_eq!(
+            invitation_policy(Err(std::env::VarError::NotPresent)),
+            Ok(true)
+        );
+        for (s, required) in [("0", false), ("1", true), ("false", false), ("true", true)] {
+            assert_eq!(invitation_policy(Ok(s.to_owned())), Ok(required));
+        }
+        for invalid in ["", "no", "FALSE ", "off"] {
+            assert!(invitation_policy(Ok(invalid.to_owned())).is_err());
+        }
+    }
+
     #[test]
     fn passwords_use_salted_argon2id() {
         let a = super::hash("synthetic-test-only").expect("hash");

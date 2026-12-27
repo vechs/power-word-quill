@@ -38,6 +38,7 @@ struct AppState {
     pool: PgPool,
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
+    require_invitation: bool,
     metrics: Arc<operations::Metrics>,
     draining: watch::Receiver<bool>,
 }
@@ -232,6 +233,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !args.is_empty() {
         return operator::run(&pool, &args).await;
     }
+    let require_invitation = auth::invitation_policy(env::var("PWQ_REQUIRE_INVITATION"))?;
     auth::hints::validate()?;
     schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
@@ -248,6 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         metrics: Arc::clone(&metrics),
         pool,
         login: Arc::new(Semaphore::new(4)),
+        require_invitation,
     };
     let api = Router::new()
         .merge(auth::routes()?)
