@@ -96,6 +96,76 @@ fn bad_archives_leave_no_campaign_or_partial_files() -> StorageResult<()> {
 }
 
 #[test]
+fn session_zip_requires_one_active_merge_parent_per_fragment() -> StorageResult<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("session.zip");
+    let root = dir.path().join("import");
+    let id = Uuid::new_v4();
+    let name = format!("{id}/Transcript.jsonl");
+    let mut records = vec![
+        json!({"seq":1,"type":"speech","start_ms":0,"end_ms":10,"speaker":"A","text":"One"}),
+        json!({"seq":2,"type":"speech","start_ms":10,"end_ms":20,"speaker":"A","text":"Two"}),
+        json!({"seq":3,"type":"speech","start_ms":20,"end_ms":30,"speaker":"A","text":"Three"}),
+        json!({"seq":4,"type":"correction","ref":1,"merged_refs":[3],"merged_duration_ms":30}),
+        json!({"seq":5,"type":"correction","ref":2,"merged_refs":[3],"merged_duration_ms":20}),
+    ];
+    let mut index = legacy_index(std::slice::from_ref(&name), 50.)?;
+    index.version = VERSION;
+    for released in [false, true] {
+        if released {
+            records.push(json!({"seq":6,"type":"correction","ref":1,"merged_refs":[]}));
+            records.push(json!({"seq":7,"type":"correction","ref":1,"merged_refs":[2],"merged_duration_ms":30}));
+        }
+        let raw: Vec<_> = records.iter().map(Value::to_string).collect();
+        let bytes = campaigns::recover_records(id, 50., raw.clone())?;
+        let events = serde_json::Deserializer::from_slice(&bytes)
+            .into_iter::<Event>()
+            .collect::<Result<Vec<_>, _>>()?;
+        let expected = json!([events[1].line_id, events[2].line_id]);
+        index.sessions.insert(
+            id,
+            to_raw_value(&Session {
+                feed: name.clone(),
+                events,
+                ..Default::default()
+            })?,
+        );
+        fixture(
+            &path,
+            &[
+                (&name, &format!("{}\n", raw.join("\n"))),
+                (INDEX, &serde_json::to_string(&index)?),
+            ],
+        )?;
+
+        let replay_folder = dir.path().join("replay");
+        let package = archive::prepare_package(&replay_folder, id)?;
+        fs::write(package.join("feed-journal.jsonl"), bytes)?;
+        let replay = archive::load_scope(&replay_folder, Some(id));
+        let imported = import(&root, &path);
+        if released {
+            let imported = imported?;
+            for rows in [
+                replay?,
+                archive::load(&root.join(imported.campaign.name).join(".callnotes"))?,
+            ] {
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0]["absorbedIDs"], expected);
+            }
+        } else {
+            for error in [
+                replay.expect_err("replay must reject conflicting active merge parents"),
+                imported.expect_err("import must reject conflicting active merge parents"),
+            ] {
+                assert!(error.to_string().contains("more than one active merge"));
+            }
+            assert_eq!(fs::read_dir(&root)?.count(), 0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn transfer_only_publishes_complete_events_and_preserves_exclusions() -> StorageResult<()> {
     let dir = tempfile::tempdir()?;
     let campaign = campaigns::create(dir.path(), "Table", "Table")?;

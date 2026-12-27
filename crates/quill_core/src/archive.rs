@@ -174,6 +174,23 @@ pub fn load_scope(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Val
     replay(&children(folder)?, session, &mut HashMap::new())
 }
 
+// Replay and highlight lookup both rely on each fragment having one owner.
+pub(crate) fn merge_parents(
+    folds: &HashMap<Uuid, Vec<Uuid>>,
+) -> StorageResult<HashMap<Uuid, Uuid>> {
+    let mut parents = HashMap::new();
+    for (&parent, children) in folds {
+        for &child in children {
+            if *parents.entry(child).or_insert(parent) != parent {
+                return Err(invalid(
+                    "A transcript fragment belongs to more than one active merge.",
+                ));
+            }
+        }
+    }
+    Ok(parents)
+}
+
 pub(crate) fn replay(
     items: &[PathBuf],
     session: Option<Uuid>,
@@ -314,9 +331,11 @@ pub(crate) fn replay(
                 apply_fields(line, correction);
             }
         }
-        let children: HashSet<_> = folds.values().flatten().copied().collect();
+        // Validate the final grouping before expanding any root. With one
+        // parent per fragment, root traversals cannot share descendants.
+        let parents = merge_parents(&folds)?;
         for (&root, ids) in &folds {
-            if children.contains(&root) {
+            if parents.contains_key(&root) {
                 continue;
             }
             let mut members = Vec::new();
@@ -334,7 +353,7 @@ pub(crate) fn replay(
                 line["absorbedIDs"] = serde_json::to_value(members)?;
             }
         }
-        removed.extend(children);
+        removed.extend(parents.into_keys());
     }
     let mut ordered: Vec<Value> = lines.into_values().collect();
     if session.is_none() && !merged.is_empty() {
