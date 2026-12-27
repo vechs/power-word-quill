@@ -18,7 +18,11 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 
 Under **General → Updates**, **Check now** looks for a newer stable desktop release on GitHub. Official desktop archives enable **Check GitHub daily at launch** by default. Disable it and save to stop future automatic checks. Local and distribution builds default to manual checks. Each check requests public release metadata from GitHub over HTTPS. GitHub sees the connection address and an application identifier. No campaign, server address or account details are sent.
 
-When an update is available, read the **Release notes**, then choose **Download** to open the matching OS and CPU archive in your browser. Before extracting, use **Verify archive…** to compare the downloaded file’s size and SHA-256 with the [GitHub release asset metadata](https://docs.github.com/en/rest/releases/assets). This checks the selected bytes against GitHub’s copy. It does not independently verify the publisher. Skip installation if verification fails. PWQ never installs an update for you.
+When PWQ finds a newer release, choose **Download & Install** and leave Settings open. Finish any recording, import or Rewhisper job first. PWQ downloads the matching OS and CPU archive, checks its size and SHA-256 against [GitHub’s asset metadata](https://docs.github.com/en/rest/releases/assets), then checks the unpacked version before saving settings and restarting. The digest checks the bytes against GitHub’s copy. It does not independently authenticate the publisher.
+
+The download uses temporary memory-backed storage. PWQ stages the replacement beside the installed application so it needs write access to that folder and enough disk space for a second copy. On macOS it checks the bundle identifier, signature and version. An Apple team-signed installation requires the same signing team. A change from a local signing identity to an ad hoc release may prompt for microphone access again.
+
+Keep the original package layout on Linux and Windows. For a package manager installation or a read-only folder, update through the package manager or install a [release](https://github.com/vechs/power-word-quill/releases) manually. Keep personal files outside the application folder.
 
 ## Audio and transcription
 

@@ -3,7 +3,6 @@ use super::*;
 use quill_core::releases::Release;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const API: &str = "https://api.github.com/repos/vechs/power-word-quill/releases/latest";
 const DAY: u64 = 86_400;
 
 #[derive(Default)]
@@ -13,63 +12,26 @@ pub(super) enum Status {
     Checking,
     Failed,
     Current,
-    Available(Release, Verification),
+    Available(Release, Installation),
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Verification {
+pub(super) enum Installation {
     Initial,
-    Reading,
-    Valid,
-    Invalid,
+    Preparing,
+    Failed,
+    Busy,
 }
 
 fn due(last: u64, now: u64) -> bool {
     last > now || now - last >= DAY
 }
 
-fn check() -> StorageResult<Option<Release>> {
-    let mut response = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(10)))
-        .build()
-        .new_agent()
-        .get(API)
-        .header("User-Agent", "Power-Word-Quill")
-        .header("Accept", "application/vnd.github+json")
-        .call()?;
-    if !response.status().is_success() {
-        return Err(io::Error::other("Release check unavailable").into());
-    }
-    let data = response
-        .body_mut()
-        .with_config()
-        .limit(1024 * 1024)
-        .read_to_vec()?;
-    Ok(Release::newer(
-        &serde_json::from_slice(&data)?,
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-    )?)
-}
-
 impl Desktop {
-    pub(super) fn ready_for_transition(&self) -> bool {
-        self.demo.is_none()
-            && !self.settings.demo
-            && self.idle_for_exit()
-            && !self.closing
-            && !self.assistant.busy
-            && matches!(self.capture, CaptureState::Ready)
-            && matches!(&self.dialog, Some(Dialog::Settings {model,review_model,template:None,..})
-                if !model.busy() && !review_model.busy())
-    }
-
     pub(super) fn check_release(&mut self, automatic: bool, cx: &mut Context<Self>) {
         if matches!(
             self.updates,
-            Status::Checking | Status::Available(_, Verification::Reading)
+            Status::Checking | Status::Available(_, Installation::Preparing)
         ) || std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some()
         {
             return;
@@ -92,7 +54,9 @@ impl Desktop {
             let _ = store::write(&last_check, &now);
         }
         self.updates = Status::Checking;
-        let task = self.runtime.spawn_blocking(|| check().map_err(|_| ()));
+        let task = self
+            .runtime
+            .spawn_blocking(|| crate::installer::check().map_err(|_| ()));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |v, cx| {
@@ -114,7 +78,7 @@ impl Desktop {
                                 cx,
                             );
                         }
-                        Status::Available(release, Verification::Initial)
+                        Status::Available(release, Installation::Initial)
                     }
                     Ok(Ok(None)) => Status::Current,
                     _ => Status::Failed,
@@ -126,43 +90,62 @@ impl Desktop {
         cx.notify();
     }
 
-    fn verify_release(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn installing_release(&self) -> bool {
+        matches!(self.updates, Status::Available(_, Installation::Preparing))
+    }
+
+    pub(super) fn ready_for_transition(&self) -> bool {
+        self.demo.is_none()
+            && !self.settings.demo
+            && self.idle_for_exit()
+            && !self.closing
+            && !self.assistant.busy
+            && matches!(self.capture, CaptureState::Ready)
+            && matches!(&self.dialog, Some(Dialog::Settings {model,review_model,template:None,..})
+                if !model.busy() && !review_model.busy())
+    }
+
+    fn install_release(&mut self, cx: &mut Context<Self>) {
+        let safe = self.ready_for_transition();
         let Status::Available(release, state) = &mut self.updates else {
             return;
         };
-        if *state == Verification::Reading {
+        if *state == Installation::Preparing {
             return;
         }
-        *state = Verification::Reading;
+        if !safe {
+            *state = Installation::Busy;
+            cx.notify();
+            return;
+        }
+        *state = Installation::Preparing;
         let release = release.clone();
-        let runtime = self.runtime.clone();
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(tr("Verify archive…").into()),
-        });
+        let job = self
+            .runtime
+            .spawn_blocking(move || crate::installer::Pending::prepare(&release));
         cx.spawn(async move |this, cx| {
-            let result = if let Ok(Ok(Some(paths))) = prompt.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                if runtime
-                    .spawn_blocking(move || release.verify(&path))
-                    .await
-                    .is_ok_and(|r| matches!(r, Ok(true)))
-                {
-                    Verification::Valid
-                } else {
-                    Verification::Invalid
-                }
-            } else {
-                Verification::Initial
-            };
+            let prepared = job.await.ok().and_then(Result::ok);
             let _ = this.update(cx, |v, cx| {
+                // Closing Settings, starting capture or an unfinished edit cancels the handoff.
+                let result = if !v.ready_for_transition() {
+                    Installation::Busy
+                } else if let Some(pending) = prepared {
+                    v.save_settings(cx);
+                    if v.dialog.is_some() || !v.idle_for_exit() {
+                        Installation::Busy
+                    } else if pending.approve().is_ok() {
+                        cx.quit();
+                        return;
+                    } else {
+                        Installation::Failed
+                    }
+                } else {
+                    Installation::Failed
+                };
                 if let Status::Available(_, state) = &mut v.updates {
                     *state = result;
-                    cx.notify();
                 }
+                cx.notify();
             });
         })
         .detach();
@@ -172,7 +155,7 @@ impl Desktop {
     pub(super) fn release_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
         let busy = matches!(
             self.updates,
-            Status::Checking | Status::Available(_, Verification::Reading)
+            Status::Checking | Status::Available(_, Installation::Preparing)
         );
         let text = match &self.updates {
             Status::Idle => tr("Checks GitHub for stable desktop releases.").into(),
@@ -180,17 +163,22 @@ impl Desktop {
             Status::Checking => tr("Checking for updates…").into(),
             Status::Current => tr("No newer release found.").into(),
             Status::Available(release, status) => match status {
-                Verification::Initial => format!(
+                Installation::Initial => format!(
                     "{} {} · {} {}",
                     tr("Update available"),
                     release.version(),
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ),
-                Verification::Reading => tr("Verifying archive…").into(),
-                Verification::Valid => tr("SHA-256 matches the release archive.").into(),
-                Verification::Invalid => {
-                    tr("Could not verify this archive. Do not install it.").into()
+                Installation::Preparing => {
+                    tr("Downloading and verifying… Keep Settings open.").into()
+                }
+                Installation::Failed => tr(
+                    "Update failed. Check your connection and whether the app folder is writable.",
+                )
+                .into(),
+                Installation::Busy => {
+                    tr("Finish active work and keep Settings open to install the update.").into()
                 }
             },
         };
@@ -211,29 +199,20 @@ impl Desktop {
             .child(label(text).whitespace_normal());
         let mut row = div().flex().flex_wrap().gap_2();
         if !busy {
-            row = row.child(
-                button("check-release", tr("Check now"))
-                    .on_click(cx.listener(|v, _, _, cx| v.check_release(false, cx))),
-            );
-        }
-        if let Status::Available(release, _) = &self.updates {
-            let notes = release.notes();
-            let download = release.download();
-            row = row
-                .child(
-                    button("release-notes", tr("Release notes"))
-                        .on_click(move |_, _, cx| cx.open_url(&notes)),
+            row = if matches!(self.updates, Status::Available(..)) {
+                row.child(
+                    button("install-release", tr("Download & Install"))
+                        .bg(color(ACCENT))
+                        .text_color(color(BACKGROUND))
+                        .on_click(cx.listener(|v, _, _, cx| v.install_release(cx))),
                 )
-                .child(
-                    button("release-download", tr("Download"))
-                        .on_click(move |_, _, cx| cx.open_url(&download)),
-                );
-            if !busy {
-                row = row.child(
-                    button("verify-release", tr("Verify archive…"))
-                        .on_click(cx.listener(|v, _, _, cx| v.verify_release(cx))),
-                );
-            }
+                .child(label(tr("Saves settings and restarts Power Word Quill.")))
+            } else {
+                row.child(
+                    button("check-release", tr("Check now"))
+                        .on_click(cx.listener(|v, _, _, cx| v.check_release(false, cx))),
+                )
+            };
         }
         group.child(row)
     }

@@ -71,6 +71,7 @@ impl Desktop {
     ) {
         if self.demo.is_some()
             || self.settings.demo
+            || self.installing_release()
             || !self.ready_for_transition()
             || !self.flush_material_draft(cx)
         {

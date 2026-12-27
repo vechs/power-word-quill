@@ -1,0 +1,543 @@
+//! Run the installed binary in helper mode, before GPUI or capture starts.
+//! Only the helper owns the staging directory. EOF before approval cancels it.
+use quill_core::releases::Release;
+#[cfg(any(target_os = "macos", windows))]
+use std::io::Seek;
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::{ChildStdin, Command, Stdio},
+    time::Duration,
+};
+
+const API: &str = "https://api.github.com/repos/vechs/power-word-quill/releases/latest";
+const MAX_ARCHIVE: u64 = 1024 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+fn invalid() -> io::Error {
+    io::Error::other("Cannot install this update")
+}
+
+pub(crate) fn check() -> io::Result<Option<Release>> {
+    let mut response = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(10)))
+        .build()
+        .new_agent()
+        .get(API)
+        .header("User-Agent", "Power-Word-Quill")
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(io::Error::other)?;
+    if !response.status().is_success() {
+        return Err(invalid());
+    }
+    let data = response
+        .body_mut()
+        .with_config()
+        .limit(1024 * 1024)
+        .read_to_vec()
+        .map_err(io::Error::other)?;
+    Release::newer(
+        &serde_json::from_slice(&data)?,
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )
+}
+
+// Keep a writable pipe until the UI has flushed drafts and checked for active work.
+pub(crate) struct Pending(ChildStdin);
+impl Pending {
+    pub(crate) fn prepare(release: &Release) -> io::Result<Self> {
+        let mut child = Command::new(std::env::current_exe()?)
+            .args(["--prepare-update", release.version()])
+            .arg(std::process::id().to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut ready = [0; 1];
+        if child
+            .stdout
+            .take()
+            .ok_or_else(invalid)?
+            .read_exact(&mut ready)
+            .is_err()
+            || ready != [1]
+        {
+            drop(child.stdin.take());
+            child.wait()?;
+            return Err(invalid());
+        }
+        let permission = child.stdin.take().ok_or_else(invalid)?;
+        // Dropping the pending update closes the pipe. Reap the cancelled
+        // helper off the UI thread, including when Settings has closed.
+        std::thread::Builder::new().spawn(move || {
+            let _ = child.wait();
+        })?;
+        Ok(Self(permission))
+    }
+
+    pub(crate) fn approve(mut self) -> io::Result<()> {
+        self.0.write_all(&[1])
+    }
+}
+
+#[cfg(target_os = "macos")]
+const EXECUTABLE: &str = "Contents/MacOS/PowerWordQuill";
+#[cfg(target_os = "linux")]
+const EXECUTABLE: &str = "power-word-quill";
+#[cfg(windows)]
+const EXECUTABLE: &str = "power-word-quill.exe";
+
+fn package_name() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        "Power Word Quill.app".into()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let cpu = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "amd64"
+        };
+        format!("power-word-quill-{}-{cpu}", std::env::consts::OS)
+    }
+}
+
+// Never try to replace a Cargo target, Nix store path or arbitrary bin directory.
+fn installation(exe: &Path) -> io::Result<PathBuf> {
+    let root = exe
+        .ancestors()
+        .nth(Path::new(EXECUTABLE).components().count())
+        .ok_or_else(invalid)?;
+    if root.join(EXECUTABLE) != exe || !root.is_absolute() {
+        return Err(invalid());
+    }
+    #[cfg(target_os = "macos")]
+    if root.extension().is_none_or(|v| v != "app") || !root.join("Contents/Info.plist").is_file() {
+        return Err(invalid());
+    }
+    #[cfg(not(target_os = "macos"))]
+    if root.file_name() != Some(std::ffi::OsStr::new(&package_name()))
+        || fs::read_to_string(root.join("VERSION"))?.trim() != env!("CARGO_PKG_VERSION")
+    {
+        return Err(invalid());
+    }
+    Ok(root.to_owned())
+}
+
+fn stage(release: &Release, destination: &Path) -> io::Result<()> {
+    if release.bytes() > MAX_ARCHIVE {
+        return Err(invalid());
+    }
+    let client = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(4)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_per_read(Some(TIMEOUT))
+        .timeout_recv_response(Some(TIMEOUT))
+        .timeout_global(Some(Duration::from_secs(900)))
+        .build()
+        .new_agent();
+    let mut response = client
+        .get(release.download())
+        .header("User-Agent", "Power-Word-Quill")
+        .header("Accept-Encoding", "identity")
+        .call()
+        .map_err(io::Error::other)?;
+    if response.status() != 200 {
+        return Err(invalid());
+    }
+    let source = response.body_mut().as_reader();
+    // Never require elevated mount privileges or put the archive on persistent storage.
+    #[cfg(target_os = "linux")]
+    if let Ok(mut file) = tempfile::tempfile_in("/dev/shm") {
+        release.copy_verified(source, &mut file)?;
+        io::Seek::rewind(&mut file)?;
+        return unpack(file, destination);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(volume) = RamVolume::mount(release.bytes()) {
+        let mut file = tempfile::tempfile_in(volume.0.path())?;
+        release.copy_verified(source, &mut file)?;
+        io::Seek::rewind(&mut file)?;
+        return unpack(file, destination);
+    }
+    // Ordinary macOS accounts cannot always mount tmpfs. Use the helper's own
+    // bounded memory in that case, and on Windows where tmpfs is unavailable.
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(release.bytes() as usize)
+        .map_err(io::Error::other)?;
+    release.copy_verified(source, &mut bytes)?;
+    unpack(io::Cursor::new(bytes), destination)
+}
+
+#[cfg(target_os = "macos")]
+struct RamVolume(tempfile::TempDir);
+
+#[cfg(target_os = "macos")]
+impl RamVolume {
+    fn mount(bytes: u64) -> Option<Self> {
+        let volume = tempfile::tempdir().ok()?;
+        Command::new("/sbin/mount_tmpfs")
+            .args([
+                "-o",
+                "nobrowse,nosuid,nodev,noexec",
+                "-s",
+                &(bytes + 8 * 1024 * 1024).to_string(),
+            ])
+            .arg(volume.path())
+            .status()
+            .ok()?
+            .success()
+            .then(|| Self(volume))
+    }
+}
+#[cfg(target_os = "macos")]
+impl Drop for RamVolume {
+    fn drop(&mut self) {
+        let _ = Command::new("/sbin/umount").arg(self.0.path()).status();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn unpack(input: impl Read + Seek, destination: &Path) -> io::Result<()> {
+    let mut zip = zip::ZipArchive::new(input)?;
+    if zip.len() > 32_768 {
+        return Err(invalid());
+    }
+    let mut remaining = 4 * MAX_ARCHIVE;
+    let package = package_name();
+    for i in 0..zip.len() {
+        let mut item = zip.by_index(i)?;
+        let name = item.enclosed_name().ok_or_else(invalid)?;
+        if !name.starts_with(&package)
+            || item.is_symlink()
+            || name
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            || item.name()?.contains([':', '\\'])
+        {
+            return Err(invalid());
+        }
+        let path = destination.join(name);
+        if item.is_dir() {
+            fs::create_dir_all(path)?;
+            continue;
+        }
+        let size = item.size();
+        remaining = remaining.checked_sub(size).ok_or_else(invalid)?;
+        fs::create_dir_all(path.parent().ok_or_else(invalid)?)?;
+        let mut out = fs::File::create_new(path)?;
+        if io::copy(&mut item.by_ref().take(size + 1), &mut out)? != size {
+            return Err(invalid());
+        }
+        #[cfg(unix)]
+        if item.unix_mode().unwrap_or(0) & 0o111 != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            out.set_permissions(fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn unpack(mut input: impl Read, destination: &Path) -> io::Result<()> {
+    let mut tar = Command::new("/usr/bin/tar")
+        .args([
+            "--extract",
+            "--gzip",
+            "--no-same-owner",
+            "--no-same-permissions",
+            "--file",
+            "-",
+        ])
+        .arg("--directory")
+        .arg(destination)
+        .arg(package_name())
+        .env_remove("TAR_OPTIONS")
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let result = io::copy(&mut input, &mut tar.stdin.take().ok_or_else(invalid)?);
+    if !tar.wait()?.success() {
+        return Err(invalid());
+    }
+    result?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()> {
+    for (key, expected) in [
+        ("CFBundleIdentifier", "local.powerwordquill"),
+        ("CFBundleExecutable", "PowerWordQuill"),
+        ("CFBundleShortVersionString", version),
+    ] {
+        let field = Command::new("/usr/bin/plutil")
+            .args(["-extract", key, "raw"])
+            .arg(candidate.join("Contents/Info.plist"))
+            .output()?;
+        if !field.status.success() || String::from_utf8_lossy(&field.stdout).trim() != expected {
+            return Err(invalid());
+        }
+    }
+    // GitHub currently publishes ad-hoc builds. Never silently remove an
+    // existing Developer ID signature or change its signing team.
+    let identity = Command::new("/usr/bin/codesign")
+        .args(["-dv"])
+        .arg(installed)
+        .output()?;
+    if !identity.status.success() {
+        return Err(invalid());
+    }
+    let mut verify = Command::new("/usr/bin/codesign");
+    verify.args(["--verify", "--deep", "--strict"]);
+    if let Some(team) = String::from_utf8_lossy(&identity.stderr)
+        .lines()
+        .find_map(|s| s.strip_prefix("TeamIdentifier="))
+        .filter(|s| *s != "not set")
+    {
+        if team.is_empty() || !team.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(invalid());
+        }
+        verify.arg(format!(r#"-R=anchor apple generic and identifier "local.powerwordquill" and certificate leaf[subject.OU] = "{team}""#));
+    }
+    if !verify.arg(candidate).status()?.success() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn validate(_: &Path, candidate: &Path, version: &str) -> io::Result<()> {
+    if !candidate.symlink_metadata()?.is_dir()
+        || !candidate.join(EXECUTABLE).symlink_metadata()?.is_file()
+        || fs::read_to_string(candidate.join("VERSION"))?.trim() != version
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn swap(current: &Path, candidate: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(
+        CWD,
+        current,
+        CWD,
+        candidate,
+        RenameFlags::EXCHANGE,
+    )?)
+}
+
+#[cfg(unix)]
+fn launch(current: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if !Command::new("/usr/bin/open")
+        .arg(current)
+        .status()?
+        .success()
+    {
+        return Err(invalid());
+    }
+    #[cfg(target_os = "linux")]
+    Command::new(current.join(EXECUTABLE)).spawn()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn replace(
+    current: &Path,
+    candidate: &Path,
+    restart: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    swap(current, candidate)?;
+    if let Err(err) = restart(current) {
+        swap(current, candidate)?;
+        return Err(err);
+    }
+    Ok(())
+}
+
+pub(crate) fn run() -> io::Result<()> {
+    let installed = installation(&std::env::current_exe()?)?;
+    let parent = installed.parent().ok_or_else(invalid)?;
+    #[cfg(unix)]
+    let owner = rustix::process::getppid().ok_or_else(invalid)?;
+    let original = fs::File::open(installed.join(EXECUTABLE))?;
+    #[cfg(unix)]
+    original.try_lock().map_err(io::Error::other)?;
+    // Re-resolve the stable asset ourselves. No command line can supply an
+    // arbitrary archive, hash, target path or script for this process to run.
+    let release = check()?.ok_or_else(invalid)?;
+    if std::env::args().nth(2).as_deref() != Some(release.version()) {
+        return Err(invalid());
+    }
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let temp = builder.prefix(".pwq-install-").tempdir_in(parent)?;
+    let candidate = temp.path().join(package_name());
+    stage(&release, temp.path())?;
+    validate(&installed, &candidate, release.version())?;
+    // Check the loader and compiled version without starting capture or the UI.
+    let probe = Command::new(candidate.join(EXECUTABLE))
+        .arg("--version")
+        .output()?;
+    if !probe.status.success()
+        || String::from_utf8_lossy(&probe.stdout).trim()
+            != format!("Power Word Quill {}", release.version())
+    {
+        return Err(invalid());
+    }
+    io::stdout().write_all(&[1])?;
+    io::stdout().flush()?;
+    let mut decision = [0; 1];
+    io::stdin().read_exact(&mut decision)?;
+    if decision != [1] {
+        return Err(invalid());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let start = std::time::Instant::now();
+        while rustix::process::getppid() == Some(owner) {
+            if start.elapsed() >= TIMEOUT {
+                return Err(invalid());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let result = (|| {
+            let live = installed.join(EXECUTABLE).metadata()?;
+            let prior = original.metadata()?;
+            if (live.dev(), live.ino()) != (prior.dev(), prior.ino()) {
+                return Err(invalid());
+            }
+            replace(&installed, &candidate, launch)
+        })();
+        if result.is_err() {
+            // If rollback itself failed, the old package is still in staging.
+            if candidate
+                .join(EXECUTABLE)
+                .metadata()
+                .is_ok_and(|m| Some(m.ino()) == original.metadata().ok().map(|o| o.ino()))
+            {
+                let _backup = temp.keep();
+            }
+            launch(&installed)?;
+        }
+        result
+    }
+    #[cfg(windows)]
+    {
+        // Windows locks running executables. A system process must finish the
+        // swap after both PWQ processes have released their DLLs.
+        drop(original);
+        let shell = PathBuf::from(std::env::var_os("SystemRoot").ok_or_else(invalid)?)
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        Command::new(shell)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                include_str!("../../../platform/windows/install-update.ps1"),
+            ])
+            .current_dir(parent)
+            .env("PWQ_INSTALL", &installed)
+            .env("PWQ_STAGE", temp.path())
+            .env("PWQ_CANDIDATE", &candidate)
+            .env("PWQ_HELPER", std::process::id().to_string())
+            .env("PWQ_PARENT", std::env::args().nth(3).ok_or_else(invalid)?)
+            .spawn()?;
+        let _backup = temp.keep();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_and_unrelated_installations_are_never_replaced() {
+        assert!(installation(Path::new("target/debug/power-word-quill")).is_err());
+        assert!(installation(Path::new("/usr/bin/power-word-quill")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_reverts_a_failed_restart_and_cleans_the_old_package() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let current = dir.path().join("Power Word Quill.app");
+        fs::create_dir(&current)?;
+        fs::write(current.join("version"), "old")?;
+        let temp = tempfile::tempdir_in(dir.path())?;
+        let candidate = temp.path().join(package_name());
+        fs::create_dir(&candidate)?;
+        fs::write(candidate.join("version"), "new")?;
+        assert!(
+            replace(&current, &candidate, |path| {
+                assert_eq!(fs::read(path.join("version"))?, b"new");
+                Err(invalid())
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read(current.join("version"))?, b"old");
+        replace(&current, &candidate, |_| Ok(()))?;
+        assert_eq!(fs::read(current.join("version"))?, b"new");
+        drop(temp);
+        assert!(!candidate.exists());
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn only_the_expected_zip_root_is_extracted() -> io::Result<()> {
+        use zip::write::SimpleFileOptions;
+        for (name, ok) in [
+            (format!("{}/{}", package_name(), EXECUTABLE), true),
+            ("another-package/app".into(), false),
+            (format!("{}/../other", package_name()), false),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+            zip.start_file(
+                name,
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+            )?;
+            zip.write_all(b"example")?;
+            assert_eq!(unpack(zip.finish()?, dir.path()).is_ok(), ok);
+            assert!(!dir.path().join("other").exists());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a locally built PWQ_TEST_MAC_ARCHIVE"]
+    fn verify_local_mac_package_without_installing_it() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let archive =
+            fs::File::open(std::env::var_os("PWQ_TEST_MAC_ARCHIVE").ok_or_else(invalid)?)?;
+        unpack(archive, temp.path())?;
+        let app = temp.path().join(package_name());
+        let exe = app.join(EXECUTABLE);
+        assert_eq!(installation(&exe)?, app);
+        let original = fs::File::open(&exe)?;
+        original.try_lock().map_err(io::Error::other)?;
+        validate(&app, &app, env!("CARGO_PKG_VERSION"))?;
+        assert!(validate(&app, &app, "123.123.123").is_err());
+        assert!(Command::new(exe).arg("--version").status()?.success());
+        Ok(())
+    }
+}

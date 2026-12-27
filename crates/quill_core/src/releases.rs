@@ -1,4 +1,4 @@
-//! Stable desktop update metadata. Never execute assets or trust remote URLs.
+//! Stable desktop update metadata and verification. Never trust remote asset URLs.
 use ring::digest::{Context, SHA256};
 use serde_json::Value;
 use std::{
@@ -117,6 +117,39 @@ impl Release {
         )
     }
 
+    /// Download size reported by GitHub for the exact platform archive.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Copy a bounded response and check its SHA-256 before it may be unpacked.
+    ///
+    /// # Errors
+    /// Returns an error for a truncated, oversized or mismatched response or failed I/O.
+    pub fn copy_verified(
+        &self,
+        mut input: impl Read,
+        mut output: impl io::Write,
+    ) -> io::Result<()> {
+        let mut digest = Context::new(&SHA256);
+        let mut buffer = vec![0; 128 * 1024];
+        let mut remaining = self.bytes;
+        while remaining > 0 {
+            let limit = remaining.min(buffer.len() as u64) as usize;
+            let n = input.read(&mut buffer[..limit])?;
+            if n == 0 {
+                return Err(invalid());
+            }
+            digest.update(&buffer[..n]);
+            output.write_all(&buffer[..n])?;
+            remaining -= n as u64;
+        }
+        if input.read(&mut buffer[..1])? != 0 || digest.finish().as_ref() != self.digest {
+            return Err(invalid());
+        }
+        output.flush()
+    }
+
     /// Match the bytes of a manually selected archive without extracting it.
     ///
     /// # Errors
@@ -125,25 +158,12 @@ impl Release {
         if !path.symlink_metadata()?.is_file() {
             return Ok(false);
         }
-        let mut file = fs::File::open(path)?;
-        if file.metadata()?.len() != self.bytes {
-            return Ok(false);
+        let file = fs::File::open(path)?;
+        match self.copy_verified(file, io::sink()) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => Ok(false),
+            Err(e) => Err(e),
         }
-        let mut digest = Context::new(&SHA256);
-        let mut buffer = vec![0; 128 * 1024];
-        let mut remaining = self.bytes;
-        loop {
-            let n = file.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            let Some(left) = remaining.checked_sub(n as u64) else {
-                return Ok(false);
-            };
-            remaining = left;
-            digest.update(&buffer[..n]);
-        }
-        Ok(remaining == 0 && digest.finish().as_ref() == self.digest)
     }
 }
 
@@ -168,6 +188,14 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("archive.tar.gz");
         for (content, matches) in [("abc", true), ("abd", false), ("abcd", false), ("", false)] {
+            let mut copied = Vec::new();
+            assert_eq!(
+                release
+                    .copy_verified(content.as_bytes(), &mut copied)
+                    .is_ok(),
+                matches
+            );
+            assert!(copied.len() <= release.bytes() as usize);
             fs::write(&path, content)?;
             assert_eq!(release.verify(&path)?, matches);
         }

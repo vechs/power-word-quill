@@ -4,6 +4,7 @@
 
 mod i18n;
 mod identity;
+mod installer;
 #[cfg(target_os = "macos")]
 mod mac_capture;
 mod media;
@@ -36,6 +37,9 @@ actions!(
 );
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--prepare-update")) {
+        return Ok(installer::run()?);
+    }
     // Package checks must exercise the native loader before UI or capture startup.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--version")) {
         println!("Power Word Quill {}", env!("CARGO_PKG_VERSION"));
