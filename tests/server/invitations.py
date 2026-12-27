@@ -6,6 +6,48 @@ from accounts import api
 from media import database, server, uid
 
 
+def campaign_lifecycle(owner, password, west, east):
+    # Two replicas must agree on an empty campaign without a fake session.
+    ws = "/workspaces/" + api(west, "/workspaces", owner, dict(name="Journeys"))["id"]
+    path = ws + "/campaigns"
+    for invalid in ("  ", "é" * 81, "one\ntwo"):
+        api(west, path, owner, dict(name=invalid), status=400)
+    device = api(west, "/devices", owner, dict(label="Device"))["token"]
+    api(west, path, device, dict(name="Denied"), status=403)
+    page = api(west, path, owner, dict(name="  First story  "))
+    cid = page["id"]
+    camp = path + "/" + cid
+    assert page["name"] == "First story"
+    api(west, path, owner, dict(name="Hidden"))
+    assert len(api(east, path, device)) == 2
+    assert api(east, camp + "/access", owner)["sessions"] == []
+    note = dict(base=0, title="Opening", kind="handout", text="At the pier", visibility="campaign")
+    api(west, camp + "/materials/" + uid(), owner, note, "PUT")
+    invite = api(west, ws + "/invitations", owner, dict(role="player", campaign_id=cid, hold_sessions=True))
+    member = api(east, "/register", body=dict(invite, username="firstmate", password=password))
+    player = member["token"]
+    assert api(east, path, player) == [page]
+    api(west, path, player, dict(name="Denied"), status=403)
+    assert api(east, camp + "/materials", player)[0]["title"] == note["title"]
+    access = api(east, camp + "/access", owner)["members"][0]
+    rights = dict(role="player", revision=access["policy"]["revision"], sessions=[], tracks=[],
+                  edit=False, audio=False, copy=False, transcript=False, publish=False)
+    api(west, camp + "/access/" + member["user_id"], owner, rights, "PUT", 204)
+    assert api(east, ws + "/catalog?view=true", player)["notebooks"][0]["campaign_id"] == cid
+    publish = dict(campaign_id=cid, id=uid(), campaign="First story", name="One", live=False,
+                   revision="1", operation_id=uid(), base=0, references=[], lines=[])
+    api(west, ws + "/publish", owner, dict(publish, campaign_id="00000000-0000-0000-0000-000000000000"), "PUT", 400)
+    api(west, ws + "/publish", owner, publish, "PUT")
+    assert not api(east, ws + "/catalog?view=true", player)["sessions"]
+    api(west, ws + "/sessions/" + cid + "/" + publish["id"] + "?base=1", owner, method="DELETE")
+    assert api(east, camp + "/materials", player)[0]["title"] == note["title"]
+    api(west, camp + "/leave", owner, dict(action="transfer", successor=member["user_id"]), status=204)
+    assert page not in api(east, path, owner)
+    api(east, camp + "/leave", player, dict(action="delete", confirmation="DELETE"), status=204)
+    assert [item["name"] for item in api(west, path, owner)] == ["Hidden"]
+    api(west, camp + "/materials", owner, status=404)
+
+
 def check(env, west, east):
     password = env["PWQ_ADMIN_PASSWORD"]
     owner = api(west, "/login", body=dict(username="admin", password=password))["token"]
@@ -68,6 +110,7 @@ def check(env, west, east):
     api(west, path + "/" + page[-1]["id"], owner, method="DELETE", status=204)
     rest = api(east, path + "?after=" + page[-1]["id"], owner)
     assert len(rest) == 1 and issued == {x["id"] for x in page + rest}
+    campaign_lifecycle(owner, password, west, east)
     print("Scoped invitations, secret-free review, racing revocation, delegation and paging passed")
 
 
@@ -100,8 +143,49 @@ def registration(env):
         assert api(closed, "/login", body=credentials)["token"]
 
 
+def check_players(env, west, east):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    admin = api(west, "/login", body=dict(username="admin", password=password))["token"]
+    ws = "/workspaces/" + api(west, "/workspaces", admin, dict(name="Maps"))["id"]
+    invite = ws + "/invitations"
+    first, second, excluded = [uid() for _ in range(3)]
+    for cid in (first, second, excluded):
+        api(west, ws + "/publish", admin, dict(campaign_id=cid, id=uid(), campaign="Map",
+            name="One", live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+    account = api(west, "/register", body=dict(username="morgan", password=password,
+        **api(west, invite, admin, dict(role="player", campaign_id=first))))
+    token = account["token"]
+    people = "/account/players"
+    a, b = [api(west, people, token, dict(name=name))["id"] for name in ("Fern", "Willow")]
+    assert len(api(east, people, token)) == 2 and not api(east, people, admin)
+    path = ws + "/campaigns/"
+    roster = path + second + "/players"
+    api(west, roster, token, status=404)
+    code = api(west, invite, admin, dict(role="player", campaign_id=second))
+    api(east, "/join", token, code)
+    assert {s["campaign_id"] for s in api(west, ws + "/catalog", token)["sessions"]} == {first, second}
+    api(west, path + excluded + "/players", token, dict(player_id=a), status=404)
+    api(west, roster, admin, dict(player_id=a), status=404)
+    api(west, roster, token, dict(player_id=a))
+    row, = api(east, roster, admin)
+    assert row["mine"] is None and row["name"] == "Fern" and a not in json.dumps(row)
+    assert api(west, roster, token)[0]["mine"] == a
+    api(west, people + "/" + a, token, method="DELETE", status=409)
+    api(east, path + first + "/players", token, dict(player_id=b))
+    api(west, path + first + "/leave", token, dict(action="leave"), status=204)
+    assert {s["campaign_id"] for s in api(east, ws + "/catalog", token)["sessions"]} == {second}
+    assert not api(west, path + first + "/players", admin)
+    api(west, people + "/" + b, token, method="DELETE", status=204)
+    assert len(api(east, roster, token)) == 1
+    api(west, ws + "/members/" + account["user_id"], admin, method="DELETE", status=204)
+    assert not api(east, roster, admin)
+    api(west, roster, token, status=404)
+    api(west, people + "/" + a, token, method="DELETE", status=204)
+    print("Private players, scoped campaign joins and cross-replica revocation passed")
+
 if __name__ == "__main__":
     with database() as fixture:
         with server(fixture) as first, server(fixture) as second:
             check(fixture, first, second)
+            check_players(fixture, first, second)
         registration(fixture)

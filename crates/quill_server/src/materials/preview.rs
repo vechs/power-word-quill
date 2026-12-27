@@ -24,7 +24,8 @@ pub(super) async fn citation(
     // changes acquire the workspace or affected membership exclusively.
     sqlx::query(
         "SELECT user_id FROM memberships
-         WHERE workspace_id=$1 AND user_id=$2 AND (campaign_id IS NULL OR campaign_id=$3)
+         WHERE workspace_id=$1 AND user_id=$2 AND (campaign_id IS NULL OR campaign_id=$3 OR EXISTS(
+          SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$3) AND d.rejoined_as IS NOT NULL))
          FOR SHARE",
     )
     .bind(wid)

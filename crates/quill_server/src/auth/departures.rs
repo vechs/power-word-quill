@@ -25,7 +25,7 @@ pub(super) async fn leave(
         .await?;
     let m = user.lock_workspace(&mut tx, wid).await?;
     m.check(cid, false)?;
-    sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 LIMIT 1")
+    sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2")
         .bind(wid)
         .bind(cid)
         .fetch_one(&mut *tx)
@@ -47,7 +47,8 @@ pub(super) async fn leave(
             sqlx::query(
                 "INSERT INTO campaign_owners(workspace_id,campaign_id,user_id)
                  SELECT $1,$2,$3 FROM memberships
-                 WHERE workspace_id=$1 AND user_id=$3 AND (campaign_id IS NULL OR campaign_id=$2)
+                 WHERE workspace_id=$1 AND user_id=$3 AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
+          SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL))
                  AND NOT EXISTS(SELECT FROM campaign_departures WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3 AND rejoined_as IS NULL)
                  ON CONFLICT (workspace_id,campaign_id) DO UPDATE SET user_id=EXCLUDED.user_id
                  RETURNING user_id")
@@ -79,7 +80,7 @@ pub(super) async fn leave(
     if delete {
         delete_campaign(&mut tx, wid, cid).await?;
     } else {
-        depart(&mut tx, wid, cid, user.id, m.campaign.is_some()).await?;
+        depart(&mut tx, wid, cid, user.id, m.campaign == Some(cid)).await?;
     }
     admin::audit(&mut tx, wid, user.id, event, target, None, None).await?;
     crate::changes::workspace(&mut tx, wid).await?;
@@ -116,26 +117,61 @@ async fn depart(tx: &mut Tx, wid: Uuid, cid: Uuid, uid: Uuid, scoped: bool) -> A
     // A new invitation does not restore delegated publication.
     sqlx::query("UPDATE campaign_access SET publish=false, revision=gen_random_uuid() WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3")
         .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
-    // A campaign-only invitation has no remaining scope. Keep broad
-    // memberships intact, subtracting only the campaign the user left.
-    sqlx::query(if scoped {
-        "DELETE FROM memberships WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3"
-    } else {
-        "INSERT INTO campaign_departures(workspace_id,campaign_id,user_id) VALUES($1,$2,$3)
-         ON CONFLICT (workspace_id,user_id,campaign_id) DO UPDATE SET rejoined_as=NULL"
-    })
+    sqlx::query(
+        "DELETE FROM campaign_players WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3",
+    )
     .bind(wid)
     .bind(cid)
     .bind(uid)
     .execute(&mut **tx)
     .await?;
+    if scoped {
+        // Preserve unrelated explicit grants, including ownership, when
+        // the user departs their original single-campaign membership.
+        sqlx::query(KEEP_OTHER_CAMPAIGNS)
+            .bind(wid)
+            .bind(cid)
+            .bind(uid)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM memberships WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(uid)
+        .execute(&mut **tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO campaign_departures(workspace_id,campaign_id,user_id) VALUES($1,$2,$3)
+             ON CONFLICT (workspace_id,user_id,campaign_id) DO UPDATE SET rejoined_as=NULL",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(uid)
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
+
+const KEEP_OTHER_CAMPAIGNS: &str =
+    "UPDATE memberships m SET campaign_id='00000000-0000-0000-0000-000000000000',role='viewer'
+     WHERE m.workspace_id=$1 AND m.campaign_id=$2 AND ($3::uuid IS NULL OR m.user_id=$3)
+       AND EXISTS(SELECT FROM campaign_departures d WHERE d.workspace_id=$1 AND d.user_id=m.user_id
+                  AND d.campaign_id<>$2 AND d.rejoined_as IS NOT NULL)";
 
 async fn delete_campaign(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> {
     // Keep the object keys of completed, superseded and interrupted uploads.
     // Once committed, the cleanup worker takes the normal per-upload lock so
     // an outstanding storage write cannot race removal of its last chunk.
+    sqlx::query(KEEP_OTHER_CAMPAIGNS)
+        .bind(wid)
+        .bind(cid)
+        .bind(None::<Uuid>)
+        .execute(&mut **tx)
+        .await?;
     for statement in [
         "INSERT INTO deleted_campaigns VALUES($1,$2)",
         "INSERT INTO deleted_uploads SELECT id FROM audio_uploads WHERE workspace_id=$1 AND campaign_id=$2",
@@ -155,6 +191,7 @@ async fn delete_campaign(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> {
         "DELETE FROM campaign_departures WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM memberships WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM sessions WHERE workspace_id=$1 AND campaign_id=$2",
+        "DELETE FROM campaigns WHERE workspace_id=$1 AND id=$2",
     ] {
         sqlx::query(statement).bind(wid).bind(cid).execute(&mut **tx).await?;
     }

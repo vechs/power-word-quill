@@ -64,13 +64,11 @@ async fn allowed(
 ) -> ApiResult<(auth::Tx, String)> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
     let role = m.check(cid, false)?;
-    sqlx::query(
-        "SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE",
-    )
-    .bind(wid)
-    .bind(cid)
-    .fetch_one(&mut *tx)
-    .await?;
+    sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR SHARE")
+        .bind(wid)
+        .bind(cid)
+        .fetch_one(&mut *tx)
+        .await?;
     Ok((tx, role.to_owned()))
 }
 async fn list(
@@ -198,7 +196,8 @@ async fn save(
         return Err(INVALID);
     }
     if item.visibility == "selected" {
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2) AND user_id=ANY($3)
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
+          SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL)) AND user_id=ANY($3)
           AND NOT EXISTS (SELECT FROM campaign_departures d WHERE d.rejoined_as IS NULL AND (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2))
           ORDER BY user_id FOR SHARE) AS recipients")
             .bind(wid).bind(cid).bind(&item.recipients).fetch_one(&mut *tx).await?;

@@ -303,6 +303,9 @@ async function refresh(){
         throw e
     }
     if(space!==workspace||ticket!==refreshNumber)return
+    const playerCampaign=$('draft').querySelector?.('[data-players]')?.dataset.players
+    if(playerCampaign && playerCampaign!=='account' &&
+        ![...next.sessions,...(next.notebooks||[])].some(row=>row.campaign_id===playerCampaign))$('popup').close()
     const oldRole=effectiveRole()
     const changedRole=next.role && next.role!==space.role
     if(changedRole){
@@ -314,12 +317,13 @@ async function refresh(){
     // A campaign can consist entirely of shared notes for this reader.
     // Use a local navigation ID only. Never request a fabricated session.
     for(const note of next.notebooks||[]) next.sessions.push({
-        ...note,id:'notebook/'+note.campaign_id,name:'Notebook',notebook:true,
+        ...note,id:'notebook/'+note.campaign_id,name:tr('Notebook'),notebook:true,
         access:{revision:note.revision,transcript:false,audio:false,edit:false,copy:false}})
     const firstCatalog=!catalog
     catalog=next
     const old=selected
-    selected=catalog.sessions.find(s=>s.id===old?.id)||catalog.sessions[0]
+    selected=catalog.sessions.find(s=>s.id===old?.id)||
+        catalog.sessions.find(s=>s.campaign_id===old?.campaign_id)||catalog.sessions[0]
     const changedAccess=!!old && (old.id!==selected?.id ||
         ['revision','audio','transcript','copy','edit'].some(key=>old.access?.[key]!==selected?.access?.[key]))
     if((changedAccess || (tab==='Jobs' && oldRole!==effectiveRole())) && tab!=='Settings'){
@@ -342,26 +346,61 @@ async function refresh(){
         if(discussion || materialEditor)$('popup').close()
         generation++
         stopAudio()
-        $('view').replaceChildren(el('h1','Your library is ready'),el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials')await draw()
+        $('view').replaceChildren(el('h1','Your library is ready'),workspace.role==='owner'?
+            button(tr('New Campaign'),createCampaign,'primary'):el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
+    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Knowledge')await draw()
     else if(tab==='Jobs'){
         const page=$('view').firstElementChild
         if(page?.refreshJobs)await page.refreshJobs()
         else await draw()
     }
 }
-function renderSessions(){
+function createCampaign(){
+    const space=workspace, epoch=accountNumber
+    const valid=()=>space===workspace && epoch===accountNumber && space?.role==='owner'
+    if(!valid())return
+    const add=modal(tr('New Campaign'),tr('Save'),async()=>{
+        if(!valid())throw Error('Your workspace changed.')
+        const {id}=await request(root()+'/campaigns','POST',{name:name.value.trim()})
+        if(!valid()||!name.isConnected)return
+        $('popup').close()
+        $('filter').value=''
+        await refresh()
+        // A concurrent socket refresh may have taken over. Never make
+        // requests against a guessed session or another workspace.
+        if(!valid())return
+        const entry=catalog?.sessions.find(s=>s.campaign_id===id)
+        if(entry){
+            selected=entry
+            tab='Materials'
+            renderSessions()
+            await draw()
+        }
+    })
+    const name=add(tr('Campaign name'))
+    Object.assign(name,{required:true,maxLength:160})
+    name.focus()
+}
+function renderSessions(limit=50){
     if(demo)return
     const nav=$('sessions')
     nav.replaceChildren()
     const filter=$('filter').value.trim().toLowerCase()
+    if(workspace.role==='owner')nav.append(button('+ '+tr('New Campaign'),createCampaign))
     const groups=new Map()
     for(const s of catalog.sessions){
         if(!(s.name+' '+s.campaign).toLowerCase().includes(filter))continue
         if(!groups.has(s.campaign_id))groups.set(s.campaign_id,[])
         groups.get(s.campaign_id).push(s)
     }
+    // Bound initial rendering for busy workspaces. Filtering still scans
+    // every session, including groups outside the first page.
+    let shown=0
     for(const group of groups.values()){
+        if(shown++>=limit){
+            nav.append(button(tr('Show more'),()=>renderSessions(limit+50)))
+            break
+        }
         nav.append(el('h3',group[0].campaign))
         for(const s of group){
             const b=button(s.name,()=>{selected=s;tab='Transcript';renderSessions();return draw()},s.id===selected?.id?'active':'')
@@ -1753,10 +1792,12 @@ function accessFields(panel,member,sessions){
         sessions:selectedIds(),tracks:tracks(),transcript:transcript.checked,audio:audio.checked,
         copy:copy.checked,edit:edit.checked,publish:publish.checked})
 }
+// A reserved scope keeps the legacy null (all campaigns) invitation unambiguous.
+const workspaceOnly='00000000-0000-0000-0000-000000000000'
 function inviteCampaign(path,campaigns){
     const add=modal('New invitation','Create invitation',async()=>{
         const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null,
-            hold_sessions:!!campaign.value && start.value==='hold'})
+            hold_sessions:!!campaign.value && campaign.value!==workspaceOnly && start.value==='hold'})
         if(campaign.isConnected && $('popup').open)showKey('Single-use invitation · 24 hours · #'+result.id.slice(0,8),result.invitation)
         return false
     })
@@ -1767,8 +1808,9 @@ function inviteCampaign(path,campaigns){
     const warning=el('p','','muted')
     start.parentElement.after(warning)
     start.onchange=campaign.onchange=()=>{
-        start.parentElement.hidden=!campaign.value
-        warning.textContent=!campaign.value?'This role applies to all current and future campaigns.':
+        start.parentElement.hidden=!campaign.value || campaign.value===workspaceOnly
+        warning.textContent=campaign.value===workspaceOnly?tr('No campaigns are shared until separately invited.'):
+            !campaign.value?'This role applies to all current and future campaigns.':
             start.value==='hold'?'Visible Notebook entries are available when they join. Use Session access to share transcripts and audio later.':
             'Members can read and copy transcripts and recordings as soon as they join.'
     }
@@ -1981,6 +2023,7 @@ async function settings(){
     const path=workspace&&root()
     view.append(el('p',workspace?.username || 'Account','kicker'),el('h1',tr('Settings')))
     view.append(el('h3',tr('Security')),button(tr('Contact email'),changeEmail))
+    if(typeof playerCharacters==='function')view.append(button(tr('My characters'),()=>playerCharacters()))
     view.append(el('h3',tr('Password')),button('Change password…',()=>{
         const add=modal('Sign out all devices','Change password and sign out',async()=>{
             if(next.value!==again.value)throw Error('New passwords must match.')
@@ -1997,15 +2040,27 @@ async function settings(){
         again.parentElement.after(el('p','All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.','muted'))
     }))
     const campaigns=[...new Map((catalog?.sessions||[]).map(s=>[s.campaign_id,s.campaign])).entries()].map(([id,name])=>[name,id])
-    if(campaigns.length)view.append(el('h3',tr('Campaigns')))
+    if(campaigns.length||workspace?.role==='owner')view.append(el('h3',tr('Campaigns')))
+    if(workspace?.role==='owner')view.append(button(tr('New Campaign'),createCampaign))
+    const campaignSearch=el('input')
+    campaignSearch.type='search'
+    campaignSearch.placeholder=tr('Search campaign')
+    campaignSearch.setAttribute('aria-label',campaignSearch.placeholder)
+    if(campaigns.length>1)view.append(campaignSearch)
+    const cards=block(view,'campaign-list')
+    campaignSearch.oninput=()=>{
+        const query=campaignSearch.value.trim().toLowerCase()
+        for(const row of cards.children)row.hidden=!row.firstElementChild.textContent.toLowerCase().includes(query)
+    }
     for(const [name,id] of campaigns){
-        const row=block(view,'row card')
+        const row=block(cards,'row card')
         const owned=ownsCampaign(id)
         row.append(el('strong',name),el('small',owned?'Campaign owner':'Member'))
         const actions=block(row,'row')
         if(owned)actions.append(button('Session access…',()=>campaignAccess(id,name)),
             button('Invite',()=>inviteCampaign(path,[[name,id]])),
             button('Pending invitations',()=>pendingInvitations(workspace,{name,id})))
+        if(typeof playerCharacters==='function')actions.append(button(tr('Characters'),()=>playerCharacters(id,name)))
         actions.append(button('Leave campaign…',()=>leaveCampaign(id,name)))
     }
 
@@ -2059,6 +2114,14 @@ async function settings(){
                 const result=await request(join?'/join':'/workspaces','POST',{[join?'invitation':'name']:input.value})
                 tab='Transcript'
                 await start(result.id)
+                if(join && result.campaign && workspace?.id===result.id){
+                    const joined=catalog.sessions.find(row=>row.campaign_id===result.campaign)
+                    if(joined && campaignRole(result.campaign)!=='viewer' && typeof playerCharacters==='function'){
+                        $('popup').close()
+                        await playerCharacters(result.campaign,joined.campaign)
+                        return false
+                    }
+                }
                 if(!join && Number.isSafeInteger(result.operator_limit)){
                     notice('Workspace created. Recording limit set by the operator · '+result.operator_limit.toLocaleString()+' bytes.')
                 }
@@ -2074,7 +2137,8 @@ async function settings(){
         view.append(el('h3',workspace.name+' · Members'))
         const users=block(view,'actions')
         const space=workspace
-        users.append(button('Workspace activity',()=>workspaceActivity(space)),button('Invite member',()=>inviteCampaign(path,[...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
+        users.append(button('Workspace activity',()=>workspaceActivity(space)),button('Invite member',()=>inviteCampaign(path,[[tr('Workspace only'),workspaceOnly],...campaigns.filter(([,id])=>ownsCampaign(id)),['All current and future campaigns','']])),
+            button(tr('Pending workspace-only invitations'),()=>pendingInvitations(space,{id:workspaceOnly,name:tr('Workspace only')})),
             button('Pending workspace invitations',()=>pendingInvitations(space)),
             button('Expire all invitations',async()=>{
                 if(workspace!==space||!await ask('Expire all unused invitations for '+space.name+', including campaign invitations?'))return
@@ -2083,7 +2147,7 @@ async function settings(){
             }))
         for(const m of members){
             const row=block(view,'row card')
-            row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
+            row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id===workspaceOnly?tr('Workspace only'):m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
             if(m.role!=='owner'){
                 const hint=proposals.get(m.user_id)
                 if(hint)row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,false,hint),'primary'))

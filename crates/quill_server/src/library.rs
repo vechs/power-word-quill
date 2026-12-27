@@ -12,6 +12,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/workspaces/{wid}/catalog", get(catalog))
         .route(
+            "/workspaces/{wid}/campaigns",
+            get(campaigns).post(create_campaign),
+        )
+        .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}",
             get(session).delete(remove),
         )
@@ -33,6 +37,56 @@ struct View {
     #[serde(default)]
     recordings: bool,
     revisions: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateCampaign {
+    name: String,
+}
+
+async fn create_campaign(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+    Json(request): Json<CreateCampaign>,
+) -> ApiResult<Json<Value>> {
+    let name = request.name.trim();
+    if name.is_empty() || name.len() > 160 || name.chars().any(char::is_control) {
+        return Err(INVALID);
+    }
+    let mut tx = user.owner(&state.pool, wid).await?;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO campaigns(workspace_id,id,name) VALUES($1,$2,$3)")
+        .bind(wid)
+        .bind(id)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
+    auth::admin::audit(&mut tx, wid, user.id, "Created campaign", None, None, None).await?;
+    crate::changes::workspace(&mut tx, wid).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":id,"name":name})))
+}
+
+// List campaign identities without downloading every session, reference or track.
+async fn campaigns(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+) -> ApiResult<Json<Vec<Value>>> {
+    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    let rows = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',id,'name',name) FROM campaigns
+         WHERE workspace_id=$1 AND ($2::uuid[] IS NULL OR id=ANY($2))
+         AND NOT (id=ANY($3)) ORDER BY lower(name),id",
+    )
+    .bind(wid)
+    .bind(m.visible_campaigns())
+    .bind(&m.excluded)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(rows))
 }
 
 async fn catalog(
@@ -78,10 +132,10 @@ async fn catalog(
                   AND (p.user_id IS NULL OR (p.audio AND (p.tracks IS NULL OR a.track=ANY(p.tracks))))
             ),'[]'::jsonb) END
          FROM sessions s LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=(s.workspace_id,s.campaign_id,$4)
-         WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid IS NULL OR s.campaign_id=$2)
+         WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid[] IS NULL OR s.campaign_id=ANY($2))
          AND NOT (s.campaign_id=ANY($3)) AND (p.sessions IS NULL OR s.id=ANY(p.sessions))
          AND ($5 OR p.user_id IS NULL OR (p.copy AND p.transcript))
-         ORDER BY s.updated DESC,s.id").bind(wid).bind(view.revisions.or(m.campaign)).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).bind(view.revisions.is_some()).fetch_all(&mut *tx).await?;
+         ORDER BY s.updated DESC,s.id").bind(wid).bind(view.revisions.map(|id|vec![id]).or_else(|| m.visible_campaigns())).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).bind(view.revisions.is_some()).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
     let mut recordings = serde_json::Map::new();
@@ -108,13 +162,22 @@ async fn catalog(
     if view.view {
         // Notebook audiences are separate. A member with no visible sessions
         // still needs a way to open shared notes or leave the campaign.
-        let notebooks:Vec<Value>=sqlx::query_scalar(
-            "SELECT jsonb_build_object('campaign_id',p.campaign_id,'campaign',max(s.summary->>'campaign'),'revision',p.revision)
-             FROM campaign_access p JOIN sessions s USING(workspace_id,campaign_id)
-             WHERE p.workspace_id=$1 AND p.user_id=$2 AND ($3::uuid IS NULL OR p.campaign_id=$3)
-             AND NOT (p.campaign_id=ANY($4)) AND NOT s.deleted AND p.sessions IS NOT NULL
-             GROUP BY p.campaign_id,p.revision,p.sessions HAVING NOT bool_or(s.id=ANY(p.sessions))")
-             .bind(wid).bind(user.id).bind(m.campaign).bind(&m.excluded).fetch_all(&mut *tx).await?;
+        let notebooks: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object('campaign_id',c.id,'campaign',c.name,'revision',p.revision)
+             FROM campaigns c LEFT JOIN campaign_access p
+               ON (p.workspace_id,p.campaign_id,p.user_id)=(c.workspace_id,c.id,$2)
+             WHERE c.workspace_id=$1 AND ($3::uuid[] IS NULL OR c.id=ANY($3))
+             AND NOT (c.id=ANY($4)) AND NOT EXISTS(
+                 SELECT FROM sessions s WHERE (s.workspace_id,s.campaign_id)=(c.workspace_id,c.id)
+                 AND NOT s.deleted AND (p.sessions IS NULL OR s.id=ANY(p.sessions)))
+             ORDER BY lower(c.name),c.id",
+        )
+        .bind(wid)
+        .bind(user.id)
+        .bind(m.visible_campaigns())
+        .bind(&m.excluded)
+        .fetch_all(&mut *tx)
+        .await?;
         catalog["notebooks"] = Value::Array(notebooks);
     }
     Ok(Json(catalog))
@@ -342,6 +405,9 @@ async fn mutate(
     body: Value,
     action: Action,
 ) -> ApiResult<Response> {
+    if cid.is_nil() {
+        return Err(INVALID);
+    }
     let op = uuid(&body["operation_id"])?;
     let base = body["base"].as_i64().ok_or(INVALID)?;
     let (mut tx, role) = user.workspace(&state.pool, wid).await?;

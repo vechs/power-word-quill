@@ -14,7 +14,7 @@ WITH candidate AS (
             SELECT FROM campaign_owners o
             WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
         AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
-        AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id)
+        AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id OR d.rejoined_as IS NOT NULL)
         AND pwq_job_access(j.workspace_id,j.campaign_id,j.requester,j.session_id,j.track)
         AND (j.upload_id IS NULL OR EXISTS (SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
         AND (j.status='queued' OR (j.status='running' AND j.kind<>'llm' AND j.attempts<3 AND j.expires<now()))

@@ -6,7 +6,7 @@ use axum::extract::Query;
 async fn authorised(user: &User, pool: &PgPool, wid: Uuid, scope: Option<Uuid>) -> ApiResult<Tx> {
     user.account()?;
     let (tx, m) = user.workspace(pool, wid).await?;
-    if let Some(cid) = scope {
+    if let Some(cid) = scope.filter(|id| !id.is_nil()) {
         m.check(cid, false)?;
         if !m.owns(cid) {
             return Err(DENIED);
@@ -94,13 +94,17 @@ pub(super) async fn invite(
     Json(body): Json<Invite>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = authorised(&user, &state.pool, wid, body.campaign_id).await?;
-    if body.hold_sessions && body.campaign_id.is_none()
+    if body.hold_sessions && body.campaign_id.is_none_or(|id| id.is_nil())
         || !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer")
     {
         return Err(INVALID);
     }
-    if let Some(cid) = body.campaign_id {
-        sqlx::query("SELECT 1 FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted LIMIT 1 FOR SHARE").bind(wid).bind(cid).fetch_one(&mut *tx).await?;
+    if let Some(cid) = body.campaign_id.filter(|id| !id.is_nil()) {
+        sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR SHARE")
+            .bind(wid)
+            .bind(cid)
+            .fetch_one(&mut *tx)
+            .await?;
     }
     let code = secret();
     let id:Uuid=sqlx::query_scalar(

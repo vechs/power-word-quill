@@ -6,6 +6,7 @@ mod departures;
 pub(crate) mod hints;
 mod invitations;
 mod password;
+mod players;
 mod provision;
 mod retention;
 pub(super) use password::recover;
@@ -34,6 +35,7 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
         .merge(crate::security::limit(passwords, 1000, 30)?)
         .merge(signin::routes())
         .route("/registration", get(registration))
+        .merge(players::routes())
         .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}/listen",
             post(listen),
@@ -227,11 +229,25 @@ pub(super) struct Membership {
     pub excluded: Vec<Uuid>,
 }
 impl Membership {
+    // A null scope grants the workspace default. Nil means workspace membership
+    // alone. A non-nil legacy scope can coexist with explicit campaign grants.
+    pub fn visible_campaigns(&self) -> Option<Vec<Uuid>> {
+        self.campaign.map(|primary| {
+            std::iter::once(primary)
+                .chain(self.roles.keys().copied())
+                .filter(|id| !id.is_nil() && !self.excluded.contains(id))
+                .collect()
+        })
+    }
+
     pub fn owns(&self, cid: Uuid) -> bool {
         self.owned.contains(&cid) || (self.role == "owner" && !self.roles.contains_key(&cid))
     }
     pub fn check(&self, cid: Uuid, write: bool) -> ApiResult<&str> {
-        if self.campaign.is_some_and(|c| c != cid) || self.excluded.contains(&cid) {
+        if cid.is_nil()
+            || (self.campaign.is_some_and(|c| c != cid) && !self.roles.contains_key(&cid))
+            || self.excluded.contains(&cid)
+        {
             return Err(MISSING);
         }
         // Ownership permits publishing, but does not confer the GM role.
@@ -517,32 +533,40 @@ async fn consume(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     uid: Uuid,
     code: &str,
-) -> ApiResult<Uuid> {
+) -> ApiResult<(Uuid, Option<Uuid>)> {
     sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
         .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
     let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
-    let mut rejoined = false;
-    if let Some(campaign) = cid {
-        // A scoped invitation can restore only a previously left campaign.
-        // Joining again can never upgrade an active membership in place.
-        let restored = sqlx::query(
-            "UPDATE campaign_departures SET rejoined_as=$4 WHERE workspace_id=$1
-             AND user_id=$2 AND campaign_id=$3 AND rejoined_as IS NULL",
-        )
-        .bind(wid)
-        .bind(uid)
-        .bind(campaign)
-        .bind(&role)
-        .execute(&mut **tx)
-        .await?;
-        rejoined = restored.rows_affected() == 1;
-    }
-    if !rejoined {
-        sqlx::query("INSERT INTO memberships VALUES ($1,$2,$3,$4)")
+    // Keep the primary scope intact. A second campaign code grants only
+    // that specific campaign. Never let a code upgrade an active grant.
+    let current: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2 FOR UPDATE",
+    )
+    .bind(wid)
+    .bind(uid)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(primary) = current {
+        let campaign = cid.filter(|id| !id.is_nil()).ok_or(DENIED)?;
+        let added = sqlx::query(
+            "INSERT INTO campaign_departures(workspace_id,user_id,campaign_id,rejoined_as)
+             SELECT $1,$2,$3,$4 WHERE $5 OR EXISTS (
+                 SELECT FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND campaign_id=$3 AND rejoined_as IS NULL)
+             ON CONFLICT (workspace_id,user_id,campaign_id) DO UPDATE SET rejoined_as=$4
+             WHERE campaign_departures.rejoined_as IS NULL")
+            .bind(wid).bind(uid).bind(campaign).bind(&role)
+            .bind(primary.is_some_and(|id| id != campaign))
+            .execute(&mut **tx).await?;
+        if added.rows_affected() != 1 {
+            return Err(DENIED);
+        }
+    } else {
+        sqlx::query("INSERT INTO memberships(workspace_id,user_id,role,campaign_id,library_access) VALUES ($1,$2,$3,$4,$5)")
             .bind(wid)
             .bind(uid)
-            .bind(role)
+            .bind(&role)
             .bind(cid)
+            .bind(cid.is_none_or(|id|id.is_nil()))
             .execute(&mut **tx)
             .await?;
     }
@@ -553,7 +577,7 @@ async fn consume(
             revision=excluded.revision, sessions='{}',tracks='{}',transcript=false,audio=false,copy=false,edit=false,publish=false")
             .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
     }
-    Ok(wid)
+    Ok((wid,cid.filter(|id| !id.is_nil())))
 }
 pub(super) fn invitation_policy(
     value: Result<String, env::VarError>,
@@ -602,7 +626,7 @@ async fn register(
     // Open registration creates an account without membership. If a code
     // was submitted, redeem it atomically or roll back the whole signup.
     if let Some(code) = code {
-        let wid = consume(&mut tx, uid, code).await?;
+        let (wid,_) = consume(&mut tx, uid, code).await?;
         crate::changes::workspace(&mut tx, wid).await?;
         admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
     }
@@ -618,7 +642,7 @@ async fn join(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let mut tx = user.begin(&state.pool).await?;
-    let wid = consume(
+    let (wid,campaign) = consume(
         &mut tx,
         user.id,
         body["invitation"].as_str().ok_or(INVALID)?,
@@ -627,7 +651,7 @@ async fn join(
     crate::changes::workspace(&mut tx, wid).await?;
     admin::audit(&mut tx, wid, user.id, "Joined workspace", None, None, None).await?;
     tx.commit().await?;
-    Ok(Json(json!({"id":wid})))
+    Ok(Json(json!({"id":wid,"campaign":campaign})))
 }
 async fn issue(
     State(state): State<AppState>,
@@ -719,7 +743,7 @@ async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Va
 }
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'user_id',m.user_id,
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'library_access',m.library_access,'user_id',m.user_id,
         'username',u.username,'display_name',s.display_name,'default_visibility',coalesce(s.default_visibility,'private'),'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
           WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
         'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
@@ -776,6 +800,9 @@ async fn members(
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
     let scope = filter.campaign_id.or(m.campaign);
+    if filter.campaign_id.is_none() && scope.is_some_and(|id| id.is_nil()) {
+        return Ok(Json(vec![]));
+    }
     if let Some(cid) = scope {
         m.check(cid, false)?;
     }
@@ -783,14 +810,14 @@ async fn members(
         "SELECT jsonb_build_object('user_id',m.user_id,'name',coalesce(nullif(s.display_name,'') || ' (@' || u.username || ')',u.username),
             'role',CASE WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
               THEN 'owner' ELSE COALESCE(d.rejoined_as,m.role) END,
-            'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',m.campaign_id,
+            'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',CASE WHEN m.campaign_id IS NULL THEN NULL ELSE coalesce($2,m.campaign_id) END,
             'protected',m.role='owner' OR ($2::uuid IS NULL AND EXISTS(SELECT FROM campaign_owners c
                 WHERE c.workspace_id=m.workspace_id AND c.user_id=m.user_id)))
          FROM memberships m JOIN users u ON u.id=m.user_id
          LEFT JOIN account_settings s ON s.user_id=m.user_id
          LEFT JOIN campaign_owners o ON (o.workspace_id,o.user_id,o.campaign_id)=($1,m.user_id,$2)
          LEFT JOIN campaign_departures d ON (d.workspace_id,d.user_id,d.campaign_id)=($1,m.user_id,$2)
-         WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2)
+         WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
          AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
          ORDER BY u.username")
          .bind(wid).bind(scope).fetch_all(&mut *tx).await?;

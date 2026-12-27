@@ -203,6 +203,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (28, include_str!("../migrations/0028_job_submissions.sql")),
     (29, include_str!("../migrations/0029_discussion_emoji.sql")),
     (30, include_str!("../migrations/0030_account_settings.sql")),
+    (31, include_str!("../migrations/0031_campaigns.sql")),
+    (32, include_str!("../migrations/0032_players.sql")),
 ];
 
 #[tokio::main]
@@ -286,6 +288,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         include_str!("../web/globe.svg"),
                         "`];\n",
                         include_str!("../web/account.js"),
+                        include_str!("../web/players.js"),
                         include_str!("../web/emoji.js"),
                         include_str!("../web/app.js"),
                     ),

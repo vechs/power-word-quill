@@ -110,7 +110,7 @@ const MEMBERS:&str="SELECT jsonb_build_object('user_id',m.user_id,'name',u.usern
     FROM memberships m JOIN users u ON u.id=m.user_id
     LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=($1,$2,m.user_id)
     LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,m.user_id)
-    WHERE m.workspace_id=$1 AND (m.campaign_id IS NULL OR m.campaign_id=$2)
+    WHERE m.workspace_id=$1 AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
     AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
     AND coalesce(d.rejoined_as,m.role)<>'owner' AND NOT EXISTS(
         SELECT FROM campaign_owners o WHERE (o.workspace_id,o.campaign_id,o.user_id)=($1,$2,m.user_id))
@@ -136,7 +136,11 @@ pub(super) async fn list(
          FROM sessions s WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted ORDER BY updated DESC,id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
     if sessions.is_empty() {
-        return Err(MISSING);
+        sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2")
+            .bind(wid)
+            .bind(cid)
+            .fetch_one(&mut *tx)
+            .await?;
     }
     Ok(Json(json!({"members":members,"sessions":sessions})))
 }
@@ -177,14 +181,14 @@ pub(super) async fn change(
     {
         return Err(INVALID);
     }
-    let (active,matching):(i64,i64)=sqlx::query_as(
-        "SELECT count(*),count(*) FILTER (WHERE id=ANY($3)) FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted")
+    let matching:i64=sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND NOT deleted AND id=ANY($3))
+         FROM campaigns WHERE workspace_id=$1 AND id=$2")
         .bind(wid).bind(cid).bind(&update.sessions).fetch_one(&mut *tx).await?;
-    if active == 0
-        || update
-            .sessions
-            .as_ref()
-            .is_some_and(|list| list.len() != matching as usize)
+    if update
+        .sessions
+        .as_ref()
+        .is_some_and(|list| list.len() != matching as usize)
     {
         return Err(INVALID);
     }

@@ -67,8 +67,8 @@ header,nav{background:#30212b}
 button.primary.destructive{color:#2e1218;background:#ff9a94}
 @media(max-width:720px){#account select{max-width:none}#manage.avatar{margin-left:auto}.section-tabs button{padding:.6rem .4rem}}
 
-#library:has(.notebook-screen){display:block}
-#library:has(.notebook-screen) nav{display:none}
+#library:has(.notebook-screen:not(.show-campaigns)){display:block}
+#library:has(.notebook-screen:not(.show-campaigns)) nav{display:none}
 #page:has(.notebook-screen){max-width:92rem;padding-top:0}
 .notebook-screen .section-tabs{margin-top:0;min-height:4rem}
 .notebook-screen .section-tabs h2{margin-right:1.5rem}
@@ -187,3 +187,19 @@ dialog[aria-label="Microphone room"] label{display:flex;align-items:baseline;gap
 .note-destination button:disabled{opacity:1;cursor:default}
 .reaction-row svg{width:24px;height:24px}
 #draft .reaction-row button:has(svg){padding:.2rem .48rem}
+
+.knowledge-nav{border-bottom:1px solid var(--edge);padding-bottom:.8rem}
+.knowledge-nav button[aria-pressed=true]{background:#ffda7618;color:var(--gold);border-color:var(--gold)}
+.knowledge-nav input{flex:1 1 13rem;max-width:25rem;margin-left:auto}
+.knowledge-lanes{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr))}
+.knowledge-lane,.knowledge-centre{border-radius:.75rem;background:var(--paper);padding:.9rem;overflow-wrap:anywhere}
+.knowledge-lane h3{margin:0 0 .75rem;font-size:1rem}
+.knowledge-tile{display:grid;width:100%;gap:.3rem;background:var(--bg);border-color:var(--edge);text-align:left;margin-bottom:.6rem;overflow-wrap:anywhere}
+.knowledge-tile span{color:var(--muted);font-size:.9rem}
+.knowledge-graph{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5rem;margin:1rem 0}
+.knowledge-centre{align-self:center;position:relative;text-align:center;outline:1px solid var(--gold)}
+.knowledge-centre::before,.knowledge-centre::after{content:"";position:absolute;background:var(--gold);width:1.5rem;height:1px;top:50%;left:100%}
+.knowledge-centre::before{left:-1.5rem}
+.knowledge-moment{display:grid;grid-template-columns:minmax(9rem,22%) 1fr;gap:1rem;padding:.55rem 0 .55rem 1rem;border-left:2px solid var(--gold);font-variant-numeric:tabular-nums}
+.knowledge-moment>span{color:var(--gold)}
+@media(max-width:750px){.knowledge-graph,.knowledge-moment{grid-template-columns:1fr}.knowledge-centre{grid-row:1}.knowledge-centre::before,.knowledge-centre::after{display:none}}

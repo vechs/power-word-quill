@@ -6,6 +6,7 @@ import {runInNewContext} from 'node:vm'
 const app=readFileSync(new URL('../../crates/quill_server/web/app.js',import.meta.url),'utf8')
 const node = () => ({
     children:[],
+    setAttribute(name,value){this[name]=value},
     append(...children){this.children.push(...children)},
     replaceChildren(...children){this.children=children},
     close(){this.closed=true}
@@ -74,4 +75,34 @@ test('Notebook-only catalogue never opens a session or requests transcript data'
         ;refresh().then(()=>calls)
     `)
     assert.deepEqual(plain(result),['/workspaces/work/catalog?view=true',['Materials','a',0]])
+})
+
+test('campaign filtering searches beyond the first fifty groups',()=>{
+    const count=controller(`
+        workspace={id:'work',role:'owner'}
+        catalog={sessions:Array.from({length:201},(_,i)=>({
+            campaign_id:String(i),campaign:'Tale '+i,id:'notebook/'+i,name:'Notebook'
+        }))}
+        const nav=document.createElement('div'),filter={value:''}
+        document.getElementById=id=>id==='filter'?filter:nav
+        renderSessions()
+        const first=nav.children.length
+        filter.value='Tale 200'
+        renderSessions()
+        ;[first,nav.children[1].textContent,nav.children.length]
+    `)
+    assert.deepEqual(plain(count),[102,'Tale 200',3])
+})
+
+test('first session keeps a notebook reader in the same campaign',async()=>{
+    const result=await controller(`
+        workspace={id:'work',role:'player'}
+        selected={id:'notebook/b',campaign_id:'b',notebook:true}
+        tab='Materials'
+        renderSessions=()=>{}
+        draw=async()=>{}
+        request=async()=>({sessions:[{id:'a/1',campaign_id:'a'},{id:'b/1',campaign_id:'b'}]})
+        ;refresh().then(()=>[tab,selected.id])
+    `)
+    assert.deepEqual(plain(result),['Materials','b/1'])
 })

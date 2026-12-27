@@ -549,7 +549,9 @@ def test(base, password):
     assert all(m["kind"] != "handout" for m in call(materials, player["token"]))
     call(session + "?base=4", pub, method="DELETE")
     call(session, viewer, status=404)
-    call(thread + "?base=5", gm, status=404)
+    # Removing the last session no longer deletes the campaign library.
+    assert call(thread + "?base=5", gm) == after_revocation
+    call(thread + "?base=5", player["token"], status=404)
     assert not call(ws + "/catalog", viewer)["sessions"]
     call("/devices/" + device["id"], admin, method="DELETE", status=204)
     call("/workspaces", pub, status=401)

@@ -86,6 +86,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET` or `PUT /workspaces/{w}/usage` | Owner-only [recording limits](media.md#workspace-recording-limits). Send `expected` and `bytes` as nonnegative integer bytes or null for unlimited |
 | `GET /workspaces/{w}/role-hints` | Owner-only [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on). Include the suggestion ID as `suggestion` on the member update for a checked approval |
 | `GET /workspaces/{w}/audit` | Owner-only recent activity. Use `?before={id}` for the next page of 50 |
+| `GET /workspaces/{w}/campaigns` | List permitted campaign IDs and names, including campaigns without sessions, without loading transcript or track metadata |
+| `POST /workspaces/{w}/campaigns` | Workspace owner with a browser login sends `{"name":"Crossing"}` (1–160 UTF-8 bytes after trimming). Returns `id` and `name`. Use this campaign ID for invitations, materials and publication. |
 | `GET /workspaces/{w}/campaigns/{c}/access` | Campaign owner lists eligible members, policies, published sessions and track names |
 | `PUT /workspaces/{w}/campaigns/{c}/access/{user_id}` | Campaign owner replaces one member’s session access in a browser login |
 | `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
@@ -95,7 +97,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit/speech` | Save explicitly reviewed speech corrections against one completed job and current recording |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
-| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible note or handout’s PNG as a base64 JSON string after checking access and revision |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible material’s cover PNG as a base64 JSON string after checking access and revision |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/images/{image}?base={version}` | Read a single illustration under the same visibility and revision checks as the cover |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/discussion?base={version}&after={seq}` | Read up to 50 comments, reply links and the current reaction counts |

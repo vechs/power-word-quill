@@ -1,14 +1,24 @@
 # Collaborate on a campaign
 
+## Start before your first recording
+
+Choose a workspace you own, or use **Settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. The campaign opens in Notebook. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.
+
+Use **Campaigns** in Notebook to reopen navigation. The search field checks campaign and session names across the entire workspace, even before you choose **Show more**. In Settings, search for a campaign to manage its members. Withdrawing the last session leaves the campaign and its materials available.
+
+Desktop publication also creates campaigns automatically. Campaign identity comes from its ID, so choosing the same name on desktop and in the browser creates two independent campaigns.
+
 ## Invite someone
 
-In the server's browser interface choose a workspace and choose your initials in the top right, then **Security**. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
+In the server's browser interface choose a workspace and choose your initials in the top right, then **Security**. Choose **Invite member**. Pick a role and scope. Create or publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
+
+**Workspace only** is the default. The member joins the workspace library without access to any campaigns. Invite them separately to each campaign, or deliberately choose **All current and future campaigns** for broad membership. A direct campaign invitation alone grants no workspace library access. After accepting a campaign invitation, choose a character to share or dismiss the picker.
 
 For a single campaign the browser starts with **Notebook only until configured**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
 
 Keep the short reference shown beside the code. In **Settings**, use **Pending invitations** beside a campaign you own, or **Pending workspace invitations** for invitations to every campaign. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** requires confirmation and affects every campaign in the workspace.
 
-A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. To change scope, remove the member and issue a fresh invitation.
+A new member fills in their username, password and invitation code on the sign-in page and chooses **Create account**. Existing users sign in and choose **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |
@@ -20,6 +30,14 @@ A new member fills in their username, password and invitation code on the sign-i
 | Withdraw sessions, manage access and invite campaign members | — | — | — | — | Yes |
 
 The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
+
+## Bring a character to a campaign
+
+On the server website, open the account menu and choose **Security → My characters** to create a private character. An account can have several characters. Creating one does not join a campaign or give anyone else access to it.
+
+If you already belong to the workspace, use **Join workspace** with a campaign invitation code to add another campaign to your existing scope. You can be in several campaigns without seeing the other campaigns there. A new code cannot upgrade a campaign you already belong to.
+
+Under **Campaigns**, choose **Characters** beside the campaign. Add one of your characters and confirm the audience. Campaign members see the character name and account username. Viewers can read this roster. You or the campaign owner can remove an assignment. Leaving a campaign removes your assignments there only. Remove all assignments before deleting a character. Roster changes leave transcript labels unchanged.
 
 ## Choose session access
 
