@@ -1,5 +1,13 @@
 # Collaborate on a campaign
 
+## Link a recorded Foundry event
+
+Select a shared session and open **Foundry**. Filter recorded events by type or search for an actor, speaker, title or result. Checks with a verified face display the die and adjustment separately. Rolls that only supplied a total keep that total. **Open in transcript** returns to the original row.
+
+With permission to write Knowledge and copy this transcript, choose **New linked event**. Write the entry in your own words, check its audience and save. The form starts with an unverified Event and an exact citation. Readers see linked titles in **Foundry** only when they can access both the citation and the entry at the cited session revision. A later session edit makes those links stale until an author reviews and saves the citation again.
+
+The server view reads recorded public events from published sessions. The desktop relay and world document catalogue stay separate.
+
 ## Review a shared transcript
 
 In the browser, an editor can use **＋** beside a transcript line to start a **Chapter**, mark a **Scene** or flag it for **Review later**. Give the marker a short title. For review flags, choose an editor with access to this session or leave the flag unassigned. Everyone with access to the transcript can see these markers and titles. Assignment does not grant access.

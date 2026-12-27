@@ -357,7 +357,7 @@ async function refresh(){
         stopAudio()
         $('view').replaceChildren(el('h1','Your library is ready'),workspace.role==='owner'?
             button(tr('New Campaign'),createCampaign,'primary'):el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
-    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Knowledge')await draw()
+    } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Knowledge'||tab==='Foundry')await draw()
     else if(tab==='Transcript'){
         const page=$('view').firstElementChild
         page?.refreshSearch?.()
@@ -446,6 +446,7 @@ async function draw(focusLine){
     const epoch=++generation, path=sessionPath(), access=selected.access
     const views=sessionViews(access,editor())
     views.splice(views.indexOf('Materials')+1,0,'Knowledge')
+    if(views.includes('Transcript'))views.splice(views.indexOf('Knowledge')+1,0,'Foundry')
     if(!views.includes(tab))tab=views[0]
     const libraryView=tab==='Materials'||tab==='Knowledge'
     const page=el('div')
@@ -466,7 +467,7 @@ async function draw(focusLine){
         tabs.append(choose,el('h2',selected.campaign))
     }
     for(const t of views){
-        tabs.append(button(t==='Knowledge'?tr('Knowledge'):t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
+        tabs.append(button(t==='Foundry'?tr('Foundry'):t==='Knowledge'?tr('Knowledge'):t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
     const reader=views.includes('Transcript') && access?.copy!==false && await editorAvailable
@@ -478,6 +479,7 @@ async function draw(focusLine){
         ? await request(path+'?view=true') : {id:null,campaign_id:selected.campaign_id,lines:[],references:[]}
     if(epoch!==generation)return
     if(tab==='Transcript') transcript(page,data,path,focusLine)
+    if(tab==='Foundry')await foundryView(page,data)
     if(libraryView)await materials(page,data)
     if(tab==='Audio')await recordings(page,path)
     if(tab==='Jobs')await jobs(page,path,Number(selected.revision),access,reader)
@@ -560,7 +562,7 @@ function transcript(page,data,path,focusLine){
             if(demo&&l.marker)list.append(el('h3',l.marker))
             const row=el('article')
             row.id='line-'+l.id
-            if(demo&&l.source==='Foundry')row.className='roll'
+            if(l.foundry===true||l.source==='Foundry')row.className='roll'
             const head=block(row)
             if(available && timed(l)){
                 const cue=button('▶ '+l.time,()=>jump(l),'cue')
@@ -568,7 +570,7 @@ function transcript(page,data,path,focusLine){
                 cue.setAttribute('aria-label',cue.title+' · '+l.time)
                 head.append(cue)
             }
-            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',(available && timed(l)?'':l.time+' · ')+(demo&&l.source==='Foundry'?'Foundry VTT':l.tag)))
+            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',(available && timed(l)?'':l.time+' · ')+(l.foundry===true||l.source==='Foundry'?tr('Foundry VTT'):l.tag)))
             const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
                 head.append(button(tr('Edit'),()=>editLine(l,path,data.version)))
@@ -1013,6 +1015,7 @@ function openDiscussion(path,item,target){
     return load(after)
 }
 async function materialForm(data,item,line,copy){
+    const evidence=tab==='Foundry'&&!!line
     const path=materialsPath()
     if(data.campaign_id!==selected.campaign_id)return
     const account=accountNumber, previous=$('draft').onsubmit, wasOpen=$('popup').open
@@ -1085,6 +1088,7 @@ async function materialForm(data,item,line,copy){
         if(!valid())return false
         editing.saved=true
         openEntry={path,id}
+        if(evidence)tab='Knowledge'
         if(tab==='Knowledge')campaignViewState().mode='journal'
         else tab='Materials'
         await draw()
@@ -1099,8 +1103,8 @@ async function materialForm(data,item,line,copy){
     const valid=()=>accountNumber===account && selected && path===materialsPath() && materialEditor===editing && $('popup').open && effectiveRole()===editing.role
     const kinds=['note','knowledge']
     if(editor())kinds.push('handout')
-    const kind=add(tr('Type'),item?.kind||(tab==='Knowledge'&&!copy?'knowledge':'note'),'select',kinds)
-    kind.disabled=!!item
+    const kind=add(tr('Type'),item?.kind||(evidence||tab==='Knowledge'&&!copy?'knowledge':'note'),'select',kinds)
+    kind.disabled=!!item||evidence
     const title=add(tr('Title'),item?.title??copy?.title)
     const text=add(tr('Text'),item?.text??copy?.text,'textarea')
     const notebook=noteFields(item,text,entries,path,valid)
@@ -1111,7 +1115,7 @@ async function materialForm(data,item,line,copy){
     const statuses=['unverified','theory','statement','contradiction']
     if(editor())statuses.push('confirmed')
     const status=add('Claim status',item?.status||'unverified','select',statuses)
-    const category=add(tr('Category'),item?.category||'Lore','select',
+    const category=add(tr('Category'),item?.category||(evidence?'Event':'Lore'),'select',
         ['Session','Character','Monster','Lore','Location','Faction','Item','Quest',['Timeline','Event']])
     const eventDate=add(tr('Event date'),item?.event_date||'')
     eventDate.type='date'
@@ -1134,6 +1138,7 @@ async function materialForm(data,item,line,copy){
     const options=[['No source',''],...data.lines.map(l=>[l.time+' · '+l.speaker+' · '+l.text.slice(0,55),l.id])]
     if(item?.line&&item.session!==data.id)options.push(['Original source · '+item.time,item.line])
     const source=add(tr('Source transcript'),item?.line||line?.id||'','select',options)
+    if(evidence)source.disabled=true
     kind.onchange=()=>{
         storyFields()
         const knowledge=kind.value==='knowledge'

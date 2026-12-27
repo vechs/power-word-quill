@@ -211,3 +211,6 @@ dialog[aria-label="Microphone room"] label{display:flex;align-items:baseline;gap
 .marker-list .cue{flex:1 1 12rem;text-align:left;overflow-wrap:anywhere;white-space:normal}
 .marker-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25rem}
 .marker-controls .cue{white-space:normal;overflow-wrap:anywhere}
+.shared-events .card{border-left:3px solid var(--gold)}
+.shared-events p{white-space:pre-wrap;overflow-wrap:anywhere}
+.shared-events .event-result{color:var(--gold);font-variant-numeric:tabular-nums;margin-left:auto}

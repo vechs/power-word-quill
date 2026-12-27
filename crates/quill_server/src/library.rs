@@ -1,4 +1,5 @@
 //! Atomically advance one session version and record the exact operation for replay.
+mod foundry;
 use super::*;
 use axum::{
     extract::{Path, Query},
@@ -257,6 +258,7 @@ fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
         if !line["foundry"].is_null() && !line["foundry"].is_boolean() {
             return Err(INVALID);
         }
+        foundry::validate(line)?;
         for n in list(&line["notes"])? {
             if !notes.insert(uuid(&n["id"])?) || n["colour"].as_u64().is_none_or(|c| c > 10) {
                 return Err(INVALID);

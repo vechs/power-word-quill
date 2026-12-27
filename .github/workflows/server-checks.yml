@@ -101,6 +101,7 @@ jobs:
           node tests/server/controls-browser.mjs
           node tests/server/profile-browser.mjs
           node tests/server/notebook-browser.mjs
+          node tests/server/campaign-browser.mjs
           node tests/server/microphone-browser.mjs
       - name: Validate deployment configuration
         env:

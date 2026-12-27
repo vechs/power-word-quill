@@ -373,7 +373,11 @@ def test(base, password):
     publish(dict(initial, name="Reused operation"), 409)
     other = uid()
     publish(dict(initial, campaign_id=other, operation_id=uid()))
-    foundry = dict(entry, id=uid(), foundry=True)
+    foundry = dict(entry, id=uid(), foundry=True, source="Foundry",
+                   event_details=dict(kind="check", d20=13, total=43, die_style=dict(body=123456)))
+    for invalid in [dict(d20=21), dict(world_document="private"), dict(die_style=dict(body=0, url="private"))]:
+        malformed = dict(foundry, event_details=dict(foundry["event_details"], **invalid))
+        publish(dict(initial, prefix=1, suffix=0, base=1, lines=[malformed], operation_id=uid()), 400)
     publish(dict(initial, prefix=1, suffix=1, base=1, operation_id=uid()), 400)
     assert publish(dict(initial, prefix=1, suffix=0, base=1, lines=[foundry],
                         operation_id=uid()))["version"] == 2
