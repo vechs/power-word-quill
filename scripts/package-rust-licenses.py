@@ -100,11 +100,12 @@ def collect(metadata, destination, package):
         write_credits(destination)
     packages = []
     for crate in metadata["packages"]:
-        if crate["source"] is None or crate["id"] not in dependencies:
+        root = Path(crate["manifest_path"]).parent
+        vendored_fontdb = root == ROOT / "crates/compat/fontdb-0.24"
+        if (crate["source"] is None and not vendored_fontdb) or crate["id"] not in dependencies:
             continue
         name = f'{crate["name"]}-{crate["version"]}'
         packages.append(f'{name}\t{crate["license"] or ""}\t{crate["repository"] or ""}\n')
-        root = Path(crate["manifest_path"]).parent
         notices = [
             file for file in root.iterdir()
             if file.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE"))

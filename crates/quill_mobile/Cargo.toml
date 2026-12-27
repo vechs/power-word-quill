@@ -38,6 +38,7 @@ ttf-parser = { path = "compat/ttf-parser" }
 paste = { path = "../compat/paste" }
 # Keep the GPUI-compatible cosmic-text API while moving it to fontdb 0.24.
 fontdb = { path = "../compat/fontdb" }
+fontdb_024 = { package = "fontdb", path = "../compat/fontdb-0.24" }
 
 [lints.rust]
 unsafe_code = "deny"
