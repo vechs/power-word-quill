@@ -338,6 +338,12 @@ async function refresh(){
         if(tab==='Materials')$('view').replaceChildren()
     }
     renderSessions()
+    if(tab==='Collections'){
+        const page=$('view').firstElementChild
+        if(page?.refreshCollection)await page.refreshCollection()
+        else await openCollection()
+        return
+    }
     if(tab==='Settings'){
         if(firstCatalog || changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
         return
@@ -979,8 +985,9 @@ async function materialForm(data,item,line,copy){
     if(data.campaign_id!==selected.campaign_id)return
     const account=accountNumber, previous=$('draft').onsubmit, wasOpen=$('popup').open
     const scope=localScope()
-    const [members,entries,preferences]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path),
-        item?null:request('/account/settings').catch(()=>null)])
+    const [members,entries,preferences,policy]=await Promise.all([request(root()+'/members?campaign_id='+data.campaign_id), request(path),
+        item?null:request('/account/settings').catch(()=>null),
+        item||demo?null:request('/collections/defaults?'+new URLSearchParams({workspace:workspace.id,campaign:data.campaign_id})).catch(()=>null)])
     if(account!==accountNumber || !selected || path!==materialsPath() ||
         previous!==$('draft').onsubmit || wasOpen!==$('popup').open)return
     if(item && !item.local && !entries.some(entry=>entry.id===item.id && entry.author===workspace.user_id && entry.version===item.version))
@@ -1018,6 +1025,7 @@ async function materialForm(data,item,line,copy){
             await draw()
             return
         }
+        if(inherit?.checked)draft.inherit_epoch=policy.version
         const changed=audienceChanged(item,draft.visibility,recipients)
         const cover=extra.png===undefined?item?.has_image:!!extra.png
         const count=(extra.images?.length||0)+Number(!!cover)
@@ -1094,6 +1102,20 @@ async function materialForm(data,item,line,copy){
         people.append(label)
     }
     const destination=noteDestination(item,audience,people,selected.access?.copy!==false)
+    const inherit=policy?.visibility?add(tr('Inherit permissions')):null
+    if(inherit){
+        inherit.type='checkbox'
+        inherit.checked=policy.version>0 || !preferences?.default_visibility || preferences.default_visibility==='private'
+        const apply=()=>{
+            if(inherit.checked)audience.value=policy.visibility
+            audience.disabled=inherit.checked
+            audience.onchange()
+        }
+        inherit.onchange=apply
+        apply()
+        audience.parentElement.after(inherit.parentElement)
+        if(policy.clone)inherit.parentElement.append(el('small',tr('Cloning allowed')))
+    }
 }
 async function recordings(page,path){
     const tracks=await request(path+'/audio')
@@ -2179,6 +2201,7 @@ async function settings(){
     if(epoch===generation)$('view').replaceChildren(view)
 }
 if(demo)demo.mount()
+if(!demo && typeof mountCollections==='function')mountCollections()
 if(typeof accountMenu==='function')accountMenu()
 if(!demo && token())start().catch(report)
 

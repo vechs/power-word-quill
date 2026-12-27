@@ -28,7 +28,7 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
     }
     const shared=async name=>readFile(new URL(name,web),'utf8')
     const icons=await Promise.all(['emoji-add.svg','home.svg','globe.svg'].map(shared))
-    assets.set('/app.js','const pwqIcons='+JSON.stringify(icons)+';\n'+await shared('account.js')+await shared('confirm.js')+await shared('player.js')+await shared('emoji.js')+await shared('players.js')+assets.get('/app.js'))
+    assets.set('/app.js','const pwqIcons='+JSON.stringify(icons)+';\n'+await shared('account.js')+await shared('confirm.js')+await shared('player.js')+await shared('emoji.js')+await shared('players.js')+await shared('collections.js')+assets.get('/app.js'))
     assets.set('/style.css',assets.get('/style.css')+await shared('controls.css'))
     const messages=await readFile(new URL('messages.json',web),'utf8')
     const prefix=answerDialogs.toString()+'\n'+"Object.defineProperty(navigator,'languages',{value:["+JSON.stringify(locale)+"]});\nconst pwqMessages = "+messages+";\n"

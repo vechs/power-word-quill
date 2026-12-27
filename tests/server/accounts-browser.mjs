@@ -132,6 +132,70 @@ async function probe(){
     check(!workspace && $('workspace').hidden && tab==='Settings','Fresh account entered a workspace')
     const choices=[...$('view').querySelectorAll('button')].map(b=>b.textContent)
     check(choices.includes('Create workspace')&&choices.includes('Join workspace'),'Missing onboarding options')
+    // Start a personal page without a workspace. Check one-way promotion,
+    // local overrides and revocation using synthetic account values.
+    const action=label=>{
+        const control=[...$('view').querySelectorAll('button')].find(b=>b.textContent===label)
+        check(control&&!control.disabled,'Missing action '+label)
+        return control.onclick()
+    }
+    const personal=uid(), parentID=uid(), leaf=uid(), wid=uid(), cid=uid()
+    const pages=[]
+    const defaults={access:'private',clone:false,inherited:false,version:1}
+    let write
+    request=async(path,method,body)=>{
+        if(method==='POST'){
+            write=body
+            if(body.action==='write'){
+                pages.push({id:personal,...body,own:true,version:1,access:'private',inherited:true})
+                return {id:personal,version:1}
+            }
+            return {id:leaf,version:2}
+        }
+        if(path==='/collections')return {defaults,pages}
+        if(path==='/collections?workspace='+wid)return {defaults,pages:[{...pages[0],id:parentID,source:{id:personal,version:1}}]}
+        check(path==='/collections?workspace='+wid+'&campaign='+cid,'Unexpected scope')
+        return {defaults,pages:[{...pages[0],id:leaf,clone:true,source:{id:parentID,version:1}}]}
+    }
+    const knowledge=[...$('account').querySelectorAll('button')].find(b=>b.textContent==='Libraries')
+    check(knowledge,'Knowledge missing from account')
+    await knowledge.onclick()
+    await action(tr('New entry'))
+    form.querySelector('input').value='<img src=x>'
+    form.querySelector('textarea').value='**Secret**'
+    const dismissed=new Promise(resolve=>$('popup').addEventListener('close',resolve,{once:true}))
+    await form.onsubmit({preventDefault(){}})
+    await dismissed
+    check(write.policy_epoch===1&&write.action==='write'&&!write.workspace&&!$('view').querySelector('img'),'Personal write or HTML injection')
+    workspace={id:wid,name:'Fleet',role:'owner'}
+    selected={id:uid(),campaign_id:cid,campaign:'Voyage'}
+    catalog={sessions:[selected]}
+    await openCollection('workspace')
+    permit=true
+    await action('Promote to Campaign · Voyage')
+    check(write.policy_epoch===1&&write.action==='promote'&&write.id===parentID&&write.workspace===wid&&write.target===cid,'Promotion target')
+    await action('Permissions')
+    const [inherit,clone]=form.querySelectorAll('input[type=checkbox]')
+    check(inherit.checked&&clone.disabled,'Inheriting pages must not edit permission flags')
+    inherit.checked=false
+    inherit.onchange()
+    clone.checked=false
+    const closed=new Promise(resolve=>$('popup').addEventListener('close',resolve,{once:true}))
+    await form.onsubmit({preventDefault(){}})
+    await closed
+    check(write.policy_epoch===1&&write.action==='permissions'&&write.campaign===cid&&!write.inherited&&!write.clone,'Wrong override')
+    await action('Clone to My knowledge')
+    check(write.action==='clone'&&write.id===leaf&&!write.target,'Cloning copied into the wrong scope')
+    workspace.campaign_id=cid
+    await openCollection()
+    check(!$('view').textContent.includes('Fleet'),'Campaign grant revealed workspace library')
+    let deliver
+    request=()=>new Promise(resolve=>{deliver=resolve})
+    const pending=openCollection('campaign')
+    accountNumber++
+    deliver({defaults,pages:[{...pages[0],title:'Hidden title'}]})
+    await pending
+    check(!$('view').textContent.includes('Hidden title'),'Stale account rendered page')
 }
 
 await checkBrowser('Accounts',probe)

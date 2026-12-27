@@ -139,7 +139,7 @@ async fn unshare(
     if role == "viewer" {
         return Err(DENIED);
     }
-    let version:i64 = sqlx::query_scalar("UPDATE materials SET visibility='private', recipients='{}', version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING version")
+    let version:i64 = sqlx::query_scalar("UPDATE materials SET visibility='private', recipients='{}',inherit_access=false,allow_clone=false, version=version+1 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5 RETURNING version")
         .bind(wid).bind(cid).bind(id).bind(user.id).bind(q.base).fetch_one(&mut *tx).await?;
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
@@ -148,6 +148,7 @@ async fn unshare(
 
 #[derive(Deserialize)]
 struct Material {
+    inherit_epoch: Option<i64>,
     base: i64,
     kind: String,
     visibility: String,
@@ -277,6 +278,10 @@ async fn save(
     gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
+        let cloning=match item.inherit_epoch{
+            Some(epoch)=>collections::check_new(&mut tx,user.id,wid,cid,epoch,&item.visibility).await?,
+            None=>false
+        };
         lock_material_id(&mut tx, wid, cid, id).await?;
         let previous: Option<i64> = sqlx::query_scalar(
             "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2
@@ -288,7 +293,7 @@ async fn save(
         .fetch_optional(&mut *tx)
         .await?;
         sqlx::query_scalar(
-            "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1)
+            "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version,inherit_access,allow_clone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1,$10,$11)
              ON CONFLICT DO NOTHING RETURNING version",
         )
         .bind(wid)
@@ -299,7 +304,7 @@ async fn save(
         .bind(item.visibility)
         .bind(item.recipients)
         .bind(body)
-        .bind(previous.unwrap_or_default())
+        .bind(previous.unwrap_or_default()).bind(item.inherit_epoch.is_some()).bind(cloning)
         .fetch_optional(&mut *tx)
         .await?
     } else {
@@ -314,7 +319,9 @@ async fn save(
                 || (CASE WHEN body ? 'tags' THEN jsonb_build_object('tags',body->'tags') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'related' THEN jsonb_build_object('related',body->'related') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'secrets' THEN jsonb_build_object('secrets',body->'secrets') ELSE '{}'::jsonb END)
-                || $8::jsonb, visibility=$6, recipients=$7, version=version+1
+                || $8::jsonb, visibility=$6, recipients=$7, version=version+1,
+             inherit_access=inherit_access AND visibility=$6 AND recipients=$7,
+             allow_clone=allow_clone AND visibility=$6 AND recipients=$7
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
              AND (NOT $11 OR NOT (body ? 'images') OR (visibility=$6 AND recipients=$7))
              AND NOT EXISTS (SELECT FROM campaign_access p WHERE (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,$4)

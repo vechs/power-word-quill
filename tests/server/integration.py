@@ -12,7 +12,7 @@ import time
 SUITES = (
     "cluster_metrics", "replicas", "worker", "media", "shared_media", "operations",
     "consistency", "recovery", "failover", "signin", "lifecycle", "smoke", "library",
-    "accounts", "invitations", "access", "microphone", "upgrade", "opaque_backup",
+    "accounts", "invitations", "hierarchy", "access", "microphone", "upgrade", "opaque_backup",
     "deployment",
 )
 
