@@ -90,7 +90,7 @@ button.primary.destructive{color:#2e1218;background:#ff9a94}
 .note-prose blockquote{border-left:3px solid var(--gold);background:var(--paper)}
 .note-secret{border:1px solid #755887;background:#b58ad510;color:#dec5f7}
 .note-secret p{white-space:pre-wrap;overflow-wrap:anywhere}
-.note-tags,.note-page .actions button{color:var(--gold)}
+.note-tags,.note-page .actions button:not(.primary){color:var(--gold)}
 .note-page .actions{padding-top:1rem;border-top:1px solid var(--edge)}
 .cover button{display:block;width:100%;background:transparent;padding:0;cursor:zoom-in}
 .cover:fullscreen button{height:100%;cursor:zoom-out}

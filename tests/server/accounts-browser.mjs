@@ -174,6 +174,8 @@ async function probe(){
     catalog={sessions:[selected]}
     await openCollection('workspace')
     permit=true
+    const promotion=getComputedStyle($('view').querySelector('.note-page .actions button.primary'))
+    check(promotion.color!==promotion.backgroundColor,'Unreadable promotion label')
     await action('Promote to Campaign · Voyage')
     check(write.policy_epoch===1&&write.action==='promote'&&write.id===parentID&&write.workspace===wid&&write.target===cid,'Promotion target')
     await action('Permissions')
