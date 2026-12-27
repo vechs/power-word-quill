@@ -18,7 +18,7 @@ pub(super) enum Status {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Installation {
     Initial,
-    Preparing,
+    Preparing(u8),
     Failed,
     Busy,
 }
@@ -31,7 +31,7 @@ impl Desktop {
     pub(super) fn check_release(&mut self, automatic: bool, cx: &mut Context<Self>) {
         if matches!(
             self.updates,
-            Status::Checking | Status::Available(_, Installation::Preparing)
+            Status::Checking | Status::Available(_, Installation::Preparing(_))
         ) || std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_some()
         {
             return;
@@ -91,7 +91,10 @@ impl Desktop {
     }
 
     pub(super) fn installing_release(&self) -> bool {
-        matches!(self.updates, Status::Available(_, Installation::Preparing))
+        matches!(
+            self.updates,
+            Status::Available(_, Installation::Preparing(_))
+        )
     }
 
     pub(super) fn ready_for_transition(&self) -> bool {
@@ -111,7 +114,7 @@ impl Desktop {
         let Status::Available(release, state) = &mut self.updates else {
             return;
         };
-        if *state == Installation::Preparing {
+        if matches!(state, Installation::Preparing(_)) {
             return;
         }
         if !safe {
@@ -123,12 +126,24 @@ impl Desktop {
             return;
         };
         let settings_id = root.entity_id();
-        *state = Installation::Preparing;
+        *state = Installation::Preparing(0);
         let release = release.clone();
-        let job = self
-            .runtime
-            .spawn_blocking(move || crate::installer::Pending::prepare(&release));
+        let (send, mut progress) = tokio::sync::watch::channel(0);
+        let job = self.runtime.spawn_blocking(move || {
+            crate::installer::Pending::prepare(&release, move |value| {
+                send.send_replace(value);
+            })
+        });
         cx.spawn(async move |this, cx| {
+            while progress.changed().await.is_ok() {
+                let value = *progress.borrow_and_update();
+                let _ = this.update(cx, |v, cx| {
+                    if let Status::Available(_, Installation::Preparing(percent)) = &mut v.updates {
+                        *percent = value;
+                        cx.notify();
+                    }
+                });
+            }
             let prepared = job.await.ok().and_then(Result::ok);
             let _ = this.update(cx, |v, cx| {
                 let result = prepared
@@ -176,7 +191,7 @@ impl Desktop {
     pub(super) fn release_settings(&self, draft: &Settings, cx: &Context<Self>) -> Div {
         let busy = matches!(
             self.updates,
-            Status::Checking | Status::Available(_, Installation::Preparing)
+            Status::Checking | Status::Available(_, Installation::Preparing(_))
         );
         let text = match &self.updates {
             Status::Idle => tr("Checks GitHub for stable desktop releases.").into(),
@@ -191,9 +206,15 @@ impl Desktop {
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ),
-                Installation::Preparing => {
-                    tr("Downloading and verifying… Keep Settings open.").into()
+                Installation::Preparing(100) => {
+                    tr("Checking the application… Keep Settings open.").into()
                 }
+                Installation::Preparing(percent) => format!(
+                    "{} · {}% · {}",
+                    tr("Downloading"),
+                    percent,
+                    tr("Keep Settings open.")
+                ),
                 Installation::Failed => tr(
                     "Update failed. Check your connection and whether the app folder is writable.",
                 )
@@ -218,6 +239,26 @@ impl Desktop {
                 })),
             )
             .child(label(text).whitespace_normal());
+        if let Status::Available(_, Installation::Preparing(percent)) = &self.updates {
+            return group.child(
+                div()
+                    .id("release-download-progress")
+                    .role(Role::ProgressIndicator)
+                    .aria_label(tr("Download & Install"))
+                    .aria_value(format!("{percent}%"))
+                    .w_full()
+                    .h(ui_px(7.))
+                    .rounded_full()
+                    .bg(color(BORDER))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(gpui::relative(f32::from(*percent) / 100.))
+                            .rounded_full()
+                            .bg(color(ACCENT)),
+                    ),
+            );
+        }
         let mut row = div().flex().flex_wrap().gap_2();
         if !busy {
             row = if matches!(self.updates, Status::Available(..)) {

@@ -136,11 +136,21 @@ impl Release {
     ///
     /// # Errors
     /// Returns an error for a truncated, oversized or mismatched response or failed I/O.
-    pub fn copy_verified(
+    pub fn copy_verified(&self, input: impl Read, output: impl io::Write) -> io::Result<()> {
+        self.copy_verified_with_progress(input, output, |_| Ok(()))
+    }
+
+    /// Report whole percentages once each, reserving 100 for verified, flushed bytes.
+    ///
+    /// # Errors
+    /// Returns a verification, transfer or progress callback error.
+    pub fn copy_verified_with_progress(
         &self,
         mut input: impl Read,
         mut output: impl io::Write,
+        mut report: impl FnMut(u8) -> io::Result<()>,
     ) -> io::Result<()> {
+        let mut previous = 0;
         let mut digest = Context::new(&SHA256);
         let mut buffer = vec![0; 128 * 1024];
         let mut remaining = self.bytes;
@@ -153,11 +163,17 @@ impl Release {
             digest.update(&buffer[..n]);
             output.write_all(&buffer[..n])?;
             remaining -= n as u64;
+            let percent = (u128::from(self.bytes - remaining) * 100 / u128::from(self.bytes)) as u8;
+            if percent > previous && percent < 100 {
+                report(percent)?;
+                previous = percent;
+            }
         }
         if input.read(&mut buffer[..1])? != 0 || digest.finish().as_ref() != self.digest {
             return Err(invalid());
         }
-        output.flush()
+        output.flush()?;
+        report(100)
     }
 
     /// Match the bytes of a manually selected archive without extracting it.
@@ -186,6 +202,33 @@ mod tests {
         json!({"draft":false,"prerelease":false,"tag_name":"0.10.1",
         "assets":[{"name":"power-word-quill-linux-arm64.tar.gz","size":3,"state":"uploaded",
             "browser_download_url":"file:///ignored", "digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}]})
+    }
+
+    #[test]
+    fn progress_only_completes_for_a_verified_download() -> io::Result<()> {
+        let release =
+            Release::newer(&metadata(), "0.9.99", "linux", "aarch64")?.ok_or_else(invalid)?;
+        for (suffix, valid) in [("c", true), ("", false), ("d", false), ("cd", false)] {
+            let mut values = Vec::new();
+            let input = "a"
+                .as_bytes()
+                .chain("b".as_bytes())
+                .chain(suffix.as_bytes());
+            let result = release.copy_verified_with_progress(input, io::sink(), |value| {
+                values.push(value);
+                Ok(())
+            });
+            assert_eq!(result.is_ok(), valid);
+            assert_eq!(
+                values,
+                if valid {
+                    vec![33, 66, 100]
+                } else {
+                    vec![33, 66]
+                }
+            );
+        }
+        Ok(())
     }
 
     #[test]

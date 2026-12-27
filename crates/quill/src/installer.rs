@@ -52,10 +52,43 @@ pub(crate) fn check() -> io::Result<Option<Release>> {
     )
 }
 
+// The helper owns stdout. Increasing percentages describe the archive
+// transfer only. A separate marker follows package and loader validation.
+// Require a start marker so a previous helper's single ready byte (1)
+// cannot be mistaken for progress while both processes wait on their pipes.
+const START: u8 = 0;
+const READY: u8 = 0xff;
+
+fn send_status(value: u8) -> io::Result<()> {
+    let mut pipe = io::stdout().lock();
+    pipe.write_all(&[value])?;
+    pipe.flush()
+}
+
+fn wait_until_ready(mut pipe: impl Read, mut progress: impl FnMut(u8)) -> io::Result<()> {
+    let mut status = [0];
+    pipe.read_exact(&mut status)?;
+    if status[0] != START {
+        return Err(invalid());
+    }
+    let mut previous = 0;
+    loop {
+        pipe.read_exact(&mut status)?;
+        match status[0] {
+            READY if previous == 100 => return Ok(()),
+            value @ 1..=100 if value > previous => {
+                previous = value;
+                progress(value);
+            }
+            _ => return Err(invalid()),
+        }
+    }
+}
+
 // Keep a writable pipe until the UI has flushed drafts and checked for active work.
 pub(crate) struct Pending(ChildStdin);
 impl Pending {
-    pub(crate) fn prepare(release: &Release) -> io::Result<Self> {
+    pub(crate) fn prepare(release: &Release, progress: impl FnMut(u8)) -> io::Result<Self> {
         let mut child = Command::new(std::env::current_exe()?)
             .args(["--prepare-update", release.version()])
             .arg(std::process::id().to_string())
@@ -63,15 +96,8 @@ impl Pending {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let mut ready = [0; 1];
-        if child
-            .stdout
-            .take()
-            .ok_or_else(invalid)?
-            .read_exact(&mut ready)
-            .is_err()
-            || ready != [1]
-        {
+        let pipe = child.stdout.take().ok_or_else(invalid)?;
+        if wait_until_ready(pipe, progress).is_err() {
             drop(child.stdin.take());
             child.wait()?;
             return Err(invalid());
@@ -161,14 +187,14 @@ fn stage(release: &Release, destination: &Path) -> io::Result<()> {
     // Never require elevated mount privileges or put the archive on persistent storage.
     #[cfg(target_os = "linux")]
     if let Ok(mut file) = tempfile::tempfile_in("/dev/shm") {
-        release.copy_verified(source, &mut file)?;
+        release.copy_verified_with_progress(source, &mut file, send_status)?;
         io::Seek::rewind(&mut file)?;
         return unpack(file, destination);
     }
     #[cfg(target_os = "macos")]
     if let Some(volume) = RamVolume::mount(release.bytes()) {
         let mut file = tempfile::tempfile_in(volume.0.path())?;
-        release.copy_verified(source, &mut file)?;
+        release.copy_verified_with_progress(source, &mut file, send_status)?;
         io::Seek::rewind(&mut file)?;
         return unpack(file, destination);
     }
@@ -178,7 +204,7 @@ fn stage(release: &Release, destination: &Path) -> io::Result<()> {
     bytes
         .try_reserve_exact(release.bytes() as usize)
         .map_err(io::Error::other)?;
-    release.copy_verified(source, &mut bytes)?;
+    release.copy_verified_with_progress(source, &mut bytes, send_status)?;
     unpack(io::Cursor::new(bytes), destination)
 }
 
@@ -190,6 +216,7 @@ impl RamVolume {
     fn mount(bytes: u64) -> Option<Self> {
         let volume = tempfile::tempdir().ok()?;
         Command::new("/sbin/mount_tmpfs")
+            .stdout(Stdio::null())
             .args([
                 "-o",
                 "nobrowse,nosuid,nodev,noexec",
@@ -206,7 +233,10 @@ impl RamVolume {
 #[cfg(target_os = "macos")]
 impl Drop for RamVolume {
     fn drop(&mut self) {
-        let _ = Command::new("/sbin/umount").arg(self.0.path()).status();
+        let _ = Command::new("/sbin/umount")
+            .stdout(Stdio::null())
+            .arg(self.0.path())
+            .status();
     }
 }
 
@@ -254,6 +284,7 @@ fn unpack(input: impl Read + Seek, destination: &Path) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 fn unpack(mut input: impl Read, destination: &Path) -> io::Result<()> {
     let mut tar = Command::new("/usr/bin/tar")
+        .stdout(Stdio::null())
         .args([
             "--extract",
             "--gzip",
@@ -301,7 +332,9 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
         return Err(invalid());
     }
     let mut verify = Command::new("/usr/bin/codesign");
-    verify.args(["--verify", "--deep", "--strict"]);
+    verify
+        .stdout(Stdio::null())
+        .args(["--verify", "--deep", "--strict"]);
     if let Some(team) = String::from_utf8_lossy(&identity.stderr)
         .lines()
         .find_map(|s| s.strip_prefix("TeamIdentifier="))
@@ -392,6 +425,7 @@ pub(crate) fn run() -> io::Result<()> {
     }
     let temp = builder.prefix(".pwq-install-").tempdir_in(parent)?;
     let candidate = temp.path().join(package_name());
+    send_status(START)?;
     stage(&release, temp.path())?;
     validate(&installed, &candidate, release.version())?;
     // Check the loader and compiled version without starting capture or the UI.
@@ -404,8 +438,7 @@ pub(crate) fn run() -> io::Result<()> {
     {
         return Err(invalid());
     }
-    io::stdout().write_all(&[1])?;
-    io::stdout().flush()?;
+    send_status(READY)?;
     let mut decision = [0; 1];
     io::stdin().read_exact(&mut decision)?;
     if decision != [1] {
@@ -472,6 +505,24 @@ pub(crate) fn run() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_progress_cannot_approve_an_unvalidated_package() -> io::Result<()> {
+        for events in [
+            &[READY][..],
+            &[1],
+            &[START, 100],
+            &[START, READY],
+            &[START, 90, 12, 100, READY],
+            &[START, 101, READY],
+        ] {
+            assert!(wait_until_ready(events, |_| {}).is_err());
+        }
+        let mut values = Vec::new();
+        wait_until_ready(&[START, 4, 31, 100, READY][..], |v| values.push(v))?;
+        assert_eq!(values, [4, 31, 100]);
+        Ok(())
+    }
 
     #[test]
     fn source_and_unrelated_installations_are_never_replaced() {
