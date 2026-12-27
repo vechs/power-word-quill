@@ -311,3 +311,13 @@ swiftc -warnings-as-errors platform/macos/ServerKeychain.swift tests/build/Serve
 ```
 
 If a sandbox prevents LocalAuthentication from recording the no-interaction policy, run the same binary with `--expect-restricted-context` **inside that sandbox**. The test fails if PWQ attempts the lookup there. For a separate UI check, use a disposable macOS user and a test server. Verify that a second launch with the same signing identity resumes the account, locked access waits for **Recheck**, and signing out stops new requests from every view.
+
+## Font collections
+
+The desktop and Android lockfiles use a patched copy of [fontdb 0.24.0](https://github.com/RazrFalcon/fontdb/tree/ecb707e6096b59146b750f66a32c125a43515192) in `crates/compat/fontdb-0.24`. The patch checks the collection's offset table before either the file or memory loader iterates over faces. The crate is outside the workspace, so Desktop checks runs its tests explicitly from the repository root.
+
+```sh
+cargo test --locked --lib -p fontdb@0.24.0
+```
+
+When upstream validates the table in both loading paths, run the truncated-table regression against that release. Remove the two `fontdb_024` patches, the workspace exclusion, this local copy, the special licence packaging branch and the dedicated CI step together. Refresh both lockfiles and check desktop and Android licence bundles. Keep the separate `crates/compat/fontdb` adapter until cosmic-text no longer requests 0.23.

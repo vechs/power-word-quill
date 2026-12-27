@@ -79,6 +79,8 @@ jobs:
           shared-key: pwq-checks-v1
           cache-bin: false
           save-if: ${{ github.event_name == 'push' }}
+      - name: Test the temporary font collection reader
+        run: cargo test --locked --lib -p fontdb@0.24.0
       - name: Type-check default features and lint all features
         run: |
           cargo check --locked --workspace --all-targets
