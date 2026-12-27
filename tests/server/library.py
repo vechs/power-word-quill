@@ -245,6 +245,26 @@ def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor
     assert isinstance(mine["comments"][0]["created_at"], str)
     assert mine["comments"][0]["id"] == first
     assert mine["comments"][0]["reply_to_seq"] is None
+    emojis = materials.removesuffix("/materials") + "/emojis"
+    upload = dict(png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4/58BAAT/Af9dfQKHAAAAAElFTkSuQmCC")
+    call(emojis+"/sun", token, upload, method="PUT", status=403)
+    call(emojis+"/sun", gm, dict(png="wrong"), method="PUT", status=400)
+    call(emojis+"/sun", gm, upload, method="PUT")
+    call(emojis+"/sun", gm, upload, method="PUT", status=409)
+    assert call(emojis, token)[0]["name"] == "sun"
+    call(reaction, gm, dict(like, comment_id=uid()), method="PUT", status=404)
+    call(reaction, gm, dict(like, emoji="🤝🤝"), method="PUT", status=400)
+    call(reaction, gm, dict(like, emoji="🧑🏽‍🚀"), method="PUT")
+    for symbol in ["👍", ":sun:", ":sun:"]:
+        call(reaction, gm, dict(like, comment_id=first, emoji=symbol), method="PUT")
+    page = call(thread+"?base=1", token)
+    assert page["extra_reactions"] == [dict(emoji="🧑🏽‍🚀", mine=False, count=1)]
+    assert page["comments"][0]["reactions"] == [dict(emoji=s, mine=False, count=1) for s in [":sun:", "👍"]]
+    call(emojis+"/sun", token, method="DELETE", status=403)
+    call(emojis+"/sun", gm, method="DELETE")
+    call(reaction, gm, dict(like, emoji=":sun:"), method="PUT", status=404)
+    call(reaction, gm, dict(like, comment_id=first, active=False), method="PUT")
+    assert call(thread+"?base=1", gm)["comments"][0]["reactions"] == []
     assert call(thread + "?base=1", viewer)["reactions"] == [dict(emoji="👍", count=2, mine=False)]
     for _ in range(2):
         call(reaction, gm, dict(like, active=False), method="PUT")

@@ -1,5 +1,6 @@
 //! Attributed handouts, private notes and optionally sourced knowledge claims.
 mod discussion;
+mod emojis;
 mod gallery;
 mod notebook;
 mod presence;
@@ -16,6 +17,7 @@ use serde::Deserialize;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .merge(discussion::routes())
+        .merge(emojis::routes())
         .merge(review::routes())
         .route(
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/review/presence",

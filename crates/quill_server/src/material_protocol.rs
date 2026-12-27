@@ -1,6 +1,9 @@
 //! Shared by the standalone server, desktop and Android clients. Keep this
 //! module portable so the server image can build from its own folder.
 
+use unicode_properties::UnicodeEmoji;
+use unicode_segmentation::UnicodeSegmentation;
+
 /// Text kept outside the public body. Only an explicit visibility action can reveal it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct SecretBlock {
@@ -13,7 +16,24 @@ pub struct SecretBlock {
     pub revealed: bool,
 }
 
-/// Fixed reaction palette in picker order.
+/// Accept a single emoji grapheme, including composed flags, families and keycaps.
+pub fn system_emoji(s: &str) -> bool {
+    if s.len() > 128 || s.graphemes(true).count() != 1 {
+        return false;
+    }
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if matches!(first, '#' | '*' | '0'..='9') {
+        return matches!(chars.as_str(), "\u{fe0f}\u{20e3}" | "\u{20e3}");
+    }
+    first.is_emoji_char()
+        && !s.ends_with('\u{200d}')
+        && chars.all(|c| c.is_emoji_char_or_emoji_component())
+}
+
+/// Default reaction palette in picker order.
 pub const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "😮", "😢", "🎉", "👀", "🔥"];
 
 /// UTF-8 byte limit, also enforced in the material_comments table.
@@ -25,6 +45,16 @@ pub const COMMENT_PAGE: usize = 50;
 /// Validate the exact wire text before insertion or display.
 pub fn valid_comment(text: &str) -> bool {
     text.len() <= COMMENT_BYTES && !text.trim().is_empty() && !text.contains('\0')
+}
+
+#[test]
+fn single_emoji_sequences() {
+    for e in ["❤️", "👩🏽‍🚀", "🇯🇵", "1️⃣", "🫠", "🏳️‍🌈"] {
+        assert!(system_emoji(e), "{e}");
+    }
+    for e in ["", "ok", "2", "🙌🙌", "🔥\u{200d}", "a\u{fe0f}", ":cat:"] {
+        assert!(!system_emoji(e), "{e}");
+    }
 }
 
 #[cfg(test)]

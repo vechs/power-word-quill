@@ -2382,5 +2382,14 @@
   "Your session changed.": "Deine Sitzung hat sich geändert.",
   "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Andere Browser, App-Token und QR-Sitzungen werden abgemeldet. Passwort und verknüpfte Anbieter bleiben unverändert. Heruntergeladene Kopien bleiben auf den Geräten.",
   "Copy login reference": "Anmeldekennung kopieren",
-  "Login reference copied": "Anmeldekennung kopiert"
+  "Login reference copied": "Anmeldekennung kopiert",
+  "Add": "Hinzufügen",
+  "Add reaction": "Reaktion hinzufügen",
+  "Campaign emoji": "Kampagnen-Emojis",
+  "Choose a PNG, JPEG or WebP up to 4 MB.": "Wähle eine PNG-, JPEG- oder WebP-Datei mit maximal 4 MB.",
+  "Choose one emoji.": "Wähle ein einzelnes Emoji.",
+  "Name": "Name",
+  "Remove this emoji and its reactions from the campaign?": "Dieses Emoji und seine Reaktionen aus der Kampagne entfernen?",
+  "Type or paste an emoji": "Emoji eingeben oder einfügen",
+  "Upload emoji": "Emoji hochladen"
 }

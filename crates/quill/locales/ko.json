@@ -2382,5 +2382,14 @@
   "Your session changed.": "세션이 변경되었습니다.",
   "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "다른 브라우저, 앱 토큰 및 QR 세션에서 로그아웃합니다. 비밀번호와 연결된 제공업체는 변경되지 않습니다. 내려받은 사본은 각 기기에 남습니다.",
   "Copy login reference": "로그인 참조번호 복사",
-  "Login reference copied": "로그인 참조번호를 복사했습니다"
+  "Login reference copied": "로그인 참조번호를 복사했습니다",
+  "Add": "추가",
+  "Add reaction": "반응 추가",
+  "Campaign emoji": "캠페인 이모지",
+  "Choose a PNG, JPEG or WebP up to 4 MB.": "4MB 이하의 PNG, JPEG 또는 WebP 파일을 선택하세요.",
+  "Choose one emoji.": "이모지 하나를 선택하세요.",
+  "Name": "이름",
+  "Remove this emoji and its reactions from the campaign?": "이 이모지와 관련 반응을 캠페인에서 삭제할까요?",
+  "Type or paste an emoji": "이모지 입력 또는 붙여넣기",
+  "Upload emoji": "이모지 업로드"
 }

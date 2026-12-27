@@ -4451,6 +4451,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tungstenite",
+ "unicode-properties",
+ "unicode-segmentation",
  "ureq",
  "url",
  "uuid",

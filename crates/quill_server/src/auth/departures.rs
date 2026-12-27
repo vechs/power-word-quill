@@ -147,6 +147,7 @@ async fn delete_campaign(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> {
           WHERE a.workspace_id=$1 AND a.campaign_id=$2",
         "DELETE FROM audio_staging s USING audio_uploads a
          WHERE s.upload_id=a.id AND a.workspace_id=$1 AND a.campaign_id=$2",
+        "DELETE FROM campaign_emojis WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM materials WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM campaign_access WHERE workspace_id=$1 AND campaign_id=$2",

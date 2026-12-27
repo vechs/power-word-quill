@@ -133,6 +133,11 @@ async fn read(
     let comments: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',c.id,'seq',c.seq,'author',c.author,'text',c.body,
                                    'created_at',c.created_at,'reply_to',c.reply_to,'reply_to_seq',p.seq,
+                                   'reactions', (SELECT coalesce(jsonb_agg(r ORDER BY r.emoji),'[]'::jsonb) FROM (
+                                       SELECT emoji,count(*) AS count,bool_or(author=$6) AS mine
+                                       FROM material_reactions
+                                       WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3 AND comment_id=c.id
+                                       GROUP BY emoji) r),
                                    'unread',a.comment_id IS NOT NULL,
                                    'mentioned',a.comment_id IS NOT NULL AND c.mention IS NOT DISTINCT FROM $6)
          FROM material_comments c LEFT JOIN material_comments p
@@ -149,7 +154,7 @@ async fn read(
     .fetch_all(&mut *tx).await?;
     let reactions: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('emoji',emoji,'count',count(*),'mine',bool_or(author=$4))
-         FROM material_reactions WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3
+         FROM material_reactions WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3 AND comment_id IS NULL
          GROUP BY emoji ORDER BY emoji",
     )
     .bind(wid)
@@ -159,9 +164,25 @@ async fn read(
     .fetch_all(&mut *tx)
     .await?;
     let more = total - page.after > comments.len() as i64;
-    Ok(Json(
-        json!({"following":following, "comments":comments, "more":more, "total":total, "reactions":reactions}),
-    ))
+    // Older mobile readers validate the fixed palette before accepting a thread.
+    let (defaults, extras): (Vec<_>, Vec<_>) = reactions
+        .into_iter()
+        .partition(|r| r["emoji"].as_str().is_some_and(|v| REACTIONS.contains(&v)));
+    let mut page = json!({"following":following,"comments":comments,"more":more,"total":total,"reactions":defaults});
+    if !extras.is_empty() {
+        page["extra_reactions"] = Value::Array(extras);
+    }
+    let custom: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM campaign_emojis WHERE workspace_id=$1 AND campaign_id=$2)",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_one(&mut *tx)
+    .await?;
+    if custom {
+        page["has_campaign_emojis"] = Value::Bool(true);
+    }
+    Ok(Json(page))
 }
 
 #[derive(Deserialize)]
@@ -248,6 +269,7 @@ async fn comment(
 struct Reaction {
     base: i64,
     emoji: String,
+    comment_id: Option<Uuid>,
     active: bool,
 }
 
@@ -257,16 +279,46 @@ async fn react(
     Path(thread): Path<Thread>,
     Json(body): Json<Reaction>,
 ) -> ApiResult<Json<Value>> {
-    if !REACTIONS.contains(&body.emoji.as_str()) {
+    let mut tx = thread.lock(&state, &user, body.base, true).await?;
+    let Thread { wid, cid, id } = thread;
+    if let Some(comment) = body.comment_id {
+        sqlx::query("SELECT 1 FROM material_comments WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3 AND id=$4")
+            .bind(wid).bind(cid).bind(id).bind(comment).fetch_one(&mut *tx).await?;
+    }
+    if let Some(name) = body
+        .emoji
+        .strip_prefix(':')
+        .and_then(|v| v.strip_suffix(':'))
+    {
+        sqlx::query("SELECT 1 FROM campaign_emojis WHERE workspace_id=$1 AND campaign_id=$2 AND name=$3 FOR SHARE")
+            .bind(wid).bind(cid).bind(name).fetch_one(&mut *tx).await?;
+    } else if !crate::material_protocol::system_emoji(&body.emoji) {
         return Err(INVALID);
     }
-    let mut tx = thread.lock(&state, &user, body.base, true).await?;
+    if body.active {
+        // The material lock serialises this bound. Always allow reuse of an existing reaction.
+        let other: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT emoji) FROM material_reactions
+            WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3
+            AND comment_id IS NOT DISTINCT FROM $4 AND emoji<>$5",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(id)
+        .bind(body.comment_id)
+        .bind(&body.emoji)
+        .fetch_one(&mut *tx)
+        .await?;
+        if other >= 64 {
+            return Err(ApiError(StatusCode::CONFLICT, "Reaction limit reached."));
+        }
+    }
     let sql = if body.active {
-        "INSERT INTO material_reactions (workspace_id,campaign_id,material_id,author,emoji)
-         VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING"
+        "INSERT INTO material_reactions (workspace_id,campaign_id,material_id,author,emoji,comment_id)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING"
     } else {
         "DELETE FROM material_reactions
-         WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3 AND author=$4 AND emoji=$5"
+         WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3 AND author=$4 AND emoji=$5 AND comment_id IS NOT DISTINCT FROM $6"
     };
     let result = sqlx::query(sql)
         .bind(thread.wid)
@@ -274,6 +326,7 @@ async fn react(
         .bind(thread.id)
         .bind(user.id)
         .bind(body.emoji)
+        .bind(body.comment_id)
         .execute(&mut *tx)
         .await?;
     if result.rows_affected() > 0 {

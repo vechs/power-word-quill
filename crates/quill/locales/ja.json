@@ -2382,5 +2382,14 @@
   "Your session changed.": "セッションが変更されました。",
   "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "他のブラウザー、アプリトークン、QR セッションからログアウトします。パスワードと連携先は変わりません。ダウンロードしたコピーは各デバイスに残ります。",
   "Copy login reference": "ログイン識別番号をコピー",
-  "Login reference copied": "ログイン識別番号をコピーしました"
+  "Login reference copied": "ログイン識別番号をコピーしました",
+  "Add": "追加",
+  "Add reaction": "リアクションを追加",
+  "Campaign emoji": "キャンペーンの絵文字",
+  "Choose a PNG, JPEG or WebP up to 4 MB.": "4 MB 以下の PNG、JPEG、WebP を選択してください。",
+  "Choose one emoji.": "絵文字を1つ選択してください。",
+  "Name": "名前",
+  "Remove this emoji and its reactions from the campaign?": "この絵文字とそのリアクションをキャンペーンから削除しますか？",
+  "Type or paste an emoji": "絵文字を入力または貼り付け",
+  "Upload emoji": "絵文字をアップロード"
 }

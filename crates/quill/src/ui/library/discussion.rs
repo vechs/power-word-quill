@@ -22,6 +22,8 @@ struct Comment {
     unread: bool,
     #[serde(default, skip_serializing)]
     mentioned: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reactions: Vec<Reaction>,
 }
 
 impl Comment {
@@ -79,6 +81,12 @@ pub(super) struct Thread {
     following: Option<bool>,
     comments: Vec<Comment>,
     pub(super) total: usize,
+    #[serde(default, skip_serializing)]
+    extra_reactions: Vec<Reaction>,
+    #[serde(default, skip_serializing)]
+    has_campaign_emojis: bool,
+    #[serde(skip)]
+    images: BTreeMap<String, Arc<gpui::Image>>,
     reactions: Vec<Reaction>,
 }
 
@@ -97,18 +105,34 @@ impl Cursor {
                 self.id, self.base
             ))
         };
-        let data = page(self.after)?;
+        let mut data = page(self.after)?;
+        let mut cursor = self;
         let last = page_start(data.total.saturating_sub(1));
         if (latest || self.after > last) && self.after != last {
-            return Ok((
-                Self {
-                    after: last,
-                    ..self
-                },
-                page(last)?,
-            ));
+            cursor.after = last;
+            data = page(last)?;
         }
-        Ok((self, data))
+        data.reactions.append(&mut data.extra_reactions);
+        if data.has_campaign_emojis
+            && let Some(campaign) = path.strip_suffix("/materials")
+        {
+            #[derive(Deserialize)]
+            struct Image {
+                name: String,
+                png: String,
+            }
+            if let Ok(images) = api.get::<Vec<Image>>(&format!("{campaign}/emojis")) {
+                for image in images.into_iter().take(32) {
+                    if image.name.len() <= 24
+                        && image.png.len() <= 32768
+                        && let Some(icon) = decode_image(&image.png)
+                    {
+                        data.images.insert(format!(":{}:", image.name), icon);
+                    }
+                }
+            }
+        }
+        Ok((cursor, data))
     }
 
     pub fn valid_for(self, items: &[Material]) -> bool {
@@ -164,7 +188,7 @@ fn page_start(index: usize) -> usize {
 pub(super) enum Change {
     Follow(bool),
     ReadThrough(Uuid),
-    React(&'static str, bool),
+    React(Option<Uuid>, String, bool),
     Comment {
         id: Uuid,
         text: String,
@@ -182,11 +206,12 @@ impl Change {
         let path = format!("{path}/{}/discussion", cursor.id);
         let base = cursor.base;
         match self {
-            Self::React(emoji, active) => {
-                api.put(
-                    &format!("{path}/reactions"),
-                    &json!({"base":base,"emoji":emoji,"active":active}),
-                )?;
+            Self::React(target, emoji, active) => {
+                let mut payload = json!({"base":base,"emoji":emoji,"active":active});
+                if let Some(id) = target {
+                    payload["comment_id"] = json!(id);
+                }
+                api.put(&format!("{path}/reactions"), &payload)?;
             }
             Self::Follow(active) => {
                 api.put(
@@ -220,11 +245,19 @@ impl Change {
 impl Thread {
     fn apply(&mut self, change: &Change) {
         match change {
-            Change::React(emoji, active) => {
-                self.reactions.retain(|r| r.emoji != *emoji);
+            Change::React(target, emoji, active) => {
+                let reactions = if let Some(id) = target {
+                    let Some(c) = self.comments.iter_mut().find(|c| c.id == *id) else {
+                        return;
+                    };
+                    &mut c.reactions
+                } else {
+                    &mut self.reactions
+                };
+                reactions.retain(|r| r.emoji != *emoji);
                 if *active {
-                    self.reactions.push(Reaction {
-                        emoji: (*emoji).into(),
+                    reactions.push(Reaction {
+                        emoji: emoji.clone(),
                         count: 1,
                         mine: true,
                     });
@@ -249,6 +282,7 @@ impl Thread {
                     created_at: chrono::Utc::now().to_rfc3339(),
                     unread: false,
                     mentioned: false,
+                    reactions: Vec::new(),
                 });
                 self.total = self.comments.len();
             }
@@ -281,7 +315,7 @@ struct Composer {
 pub(super) struct Panel {
     active: Option<Key>,
     pub(super) highlight: Option<Uuid>,
-    picker: bool,
+    picker: Option<(Option<Uuid>, Field)>,
     mention_picker: bool,
     jump: Option<alerts::Jump>,
     drafts: BTreeMap<Key, Composer>,
@@ -472,7 +506,7 @@ impl Desktop {
         panel.highlight = None;
         panel.jump = None;
         panel.mention_picker = false;
-        panel.picker = false;
+        panel.picker = None;
         panel.after = after;
         panel.page = None;
         panel.drafts.entry(key).or_insert_with(|| Composer {
@@ -574,6 +608,140 @@ impl Desktop {
         cx.notify();
     }
 
+    fn reaction_row(
+        &self,
+        key: Key,
+        version: u64,
+        thread: &Thread,
+        post: Option<&Comment>,
+        write: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let target = post.map(|c| c.id);
+        let seq = post.map_or(0, |c| c.seq);
+        let counts = post.map_or(&thread.reactions, |c| &c.reactions);
+        let picker = self
+            .materials
+            .discussion
+            .picker
+            .as_ref()
+            .filter(|(id, _)| *id == target);
+        let mut bar = row().gap_1();
+        let mut choices: Vec<&str> = if write && picker.is_some() {
+            REACTIONS.to_vec()
+        } else if !write || post.is_some() {
+            Vec::new()
+        } else if self.workspace == Workspace::Knowledge {
+            vec!["👍", "❤️", "👀"]
+        } else {
+            REACTIONS.to_vec()
+        };
+        for emoji in counts.iter().map(|r| r.emoji.as_str()).chain(
+            thread
+                .images
+                .keys()
+                .filter(|_| picker.is_some())
+                .map(String::as_str),
+        ) {
+            if !choices.contains(&emoji) {
+                choices.push(emoji);
+            }
+        }
+        for (i, emoji) in choices.into_iter().enumerate() {
+            let reaction = counts.iter().find(|r| r.emoji == emoji);
+            let mine = reaction.is_some_and(|r| r.mine);
+            let count = reaction.map_or(0, |r| r.count);
+            let icon = thread.images.get(emoji);
+            let mut caption = if icon.is_some() {
+                String::new()
+            } else {
+                emoji.to_owned()
+            };
+            if count > 0 {
+                caption.push_str(&format!(" {count}"));
+            }
+            let chip = choice(
+                SharedString::from(format!("react-{seq}-{i}")),
+                caption,
+                mine,
+            )
+            .aria_label(SharedString::from(format!("{emoji} {count}")))
+            .when_some(icon, |chip, image| {
+                chip.child(gpui::img(Arc::clone(image)).size(px(20.)))
+            });
+            let value = emoji.to_owned();
+            bar = bar.child(chip.when(write, |button| {
+                button.on_click(cx.listener(move |app, _, _, cx| {
+                    app.materials.discussion.picker = None;
+                    app.write_discussion(
+                        key,
+                        version,
+                        Change::React(target, value.clone(), !mine),
+                        cx,
+                    );
+                }))
+            }));
+        }
+        if write {
+            let expanded = picker.is_some();
+            bar = bar.child(
+                tool_button(
+                    ("reaction-picker", seq),
+                    if expanded {
+                        "close.svg"
+                    } else {
+                        "emoji-add.svg"
+                    },
+                    tr("Add reaction"),
+                )
+                .on_click(cx.listener(move |app, _, window, cx| {
+                    app.materials.discussion.picker = if expanded {
+                        None
+                    } else {
+                        let input = field("", cx);
+                        window.focus(&input.focus_handle(cx), cx);
+                        Some((target, input))
+                    };
+                    cx.notify();
+                })),
+            );
+            if let Some((_, input)) = picker {
+                let input = input.clone();
+                let mine: Vec<_> = counts
+                    .iter()
+                    .filter(|r| r.mine)
+                    .map(|r| r.emoji.clone())
+                    .collect();
+                bar = bar
+                    .child(div().w(px(210.)).child(field_view(
+                        &input,
+                        tr("Type or paste an emoji"),
+                        false,
+                        false,
+                    )))
+                    .child(button(("use-emoji", seq), tr("Add")).on_click(cx.listener(
+                        move |app, _, _, cx| {
+                            let value = input.read(cx).as_str().trim().to_owned();
+                            if !quill_sync::material_protocol::system_emoji(&value) {
+                                app.error = Some(tr("Choose one emoji.").into());
+                                cx.notify();
+                                return;
+                            }
+                            app.materials.discussion.picker = None;
+                            let active = !mine.contains(&value);
+                            app.write_discussion(
+                                key,
+                                version,
+                                Change::React(target, value, active),
+                                cx,
+                            );
+                        },
+                    )));
+            }
+        }
+        bar
+    }
+
     pub(super) fn discussion_panel(
         &self,
         item: &Material,
@@ -650,43 +818,7 @@ impl Desktop {
         if key.0 && !busy {
             head = head.children(self.follow_controls(key, version, thread, cx));
         }
-        for (i, emoji) in REACTIONS.into_iter().enumerate() {
-            let reaction = thread.reactions.iter().find(|x| x.emoji == emoji);
-            let mine = reaction.is_some_and(|r| r.mine);
-            let count = reaction.map_or(0, |r| r.count);
-            if journal && !panel.picker && count == 0 && !matches!(emoji, "👍" | "❤️" | "👀")
-            {
-                continue;
-            }
-            if write && !busy {
-                let caption = if count > 0 {
-                    format!("{emoji} {count}")
-                } else {
-                    emoji.to_owned()
-                };
-                head = head.child(choice(("react", i), caption, mine).py(px(6.)).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        app.write_discussion(key, version, Change::React(emoji, !mine), cx)
-                    }),
-                ));
-            } else if count > 0 {
-                head = head.child(label(format!("{emoji} {count}")));
-            }
-        }
-        if journal && write && !busy {
-            head = head.child(
-                tool_button(
-                    "reaction-picker",
-                    if panel.picker { "close.svg" } else { "add.svg" },
-                    tr("Discussion"),
-                )
-                .on_click(cx.listener(|app, _, _, cx| {
-                    let panel = &mut app.materials.discussion;
-                    panel.picker = !panel.picker;
-                    cx.notify();
-                })),
-            );
-        }
+        head = head.child(self.reaction_row(key, version, thread, None, write && !busy, cx));
         let mut body = body.child(head).when(journal, |b| {
             b.child(
                 row()
@@ -746,12 +878,26 @@ impl Desktop {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(div().flex_1().min_w_0().child(field_view(
-                        &draft.field,
-                        tr("Add a comment…"),
-                        true,
-                        false,
-                    )))
+                    .child(
+                        div()
+                            .id("discussion-composer")
+                            .flex_1()
+                            .min_w_0()
+                            .capture_action(cx.listener(
+                                move |v, action: &gpui_base::input::Enter, window, cx| {
+                                    if fields::submits_edit(action, v.settings.shift_submits) {
+                                        window.prevent_default();
+                                        cx.stop_propagation();
+                                        if !busy && !stale {
+                                            v.post_comment(key, version, cx);
+                                        }
+                                    } else {
+                                        cx.propagate();
+                                    }
+                                },
+                            ))
+                            .child(field_view(&draft.field, tr("Add a comment…"), true, false)),
+                    )
                     .when(!busy && !stale, |b| {
                         b.child(
                             control("post-comment")
@@ -833,7 +979,8 @@ impl Desktop {
                 .gap_1()
                 .flex_1()
                 .child(meta)
-                .child(div().whitespace_normal().child(c.text.clone()));
+                .child(div().whitespace_normal().child(c.text.clone()))
+                .child(self.reaction_row(key, version, thread, Some(c), write && !busy, cx));
             if write && !busy {
                 let parent = (c.id, c.seq);
                 text = text.child(
@@ -889,8 +1036,8 @@ mod tests {
                 reply_to: Some(first),
                 mention: None,
             });
-            thread.apply(&Change::React("🎉", true));
-            thread.apply(&Change::React("🎉", true));
+            thread.apply(&Change::React(None, "🎉".into(), true));
+            thread.apply(&Change::React(None, "🎉".into(), true));
         })?;
         item.title = "Revised".into();
         book.save(&file, item, 0)?;
@@ -900,7 +1047,12 @@ mod tests {
         assert_eq!(thread.total, 2);
         assert_eq!(thread.comments[1].reply_to_seq, Some(1));
         assert_eq!(thread.reactions.len(), 1);
-        thread.apply(&Change::React("🎉", false));
+        let first = thread.comments[0].id;
+        thread.apply(&Change::React(Some(first), "🎉".into(), true));
+        thread.apply(&Change::React(Some(first), "🎉".into(), true));
+        assert_eq!(thread.comments[0].reactions.len(), 1);
+        assert!(thread.comments[1].reactions.is_empty());
+        thread.apply(&Change::React(None, "🎉".into(), false));
         assert!(thread.reactions.is_empty());
         assert!(!serde_json::to_string(&restored.items)?.contains("Private detail"));
         Ok(())
@@ -922,6 +1074,7 @@ mod tests {
                 created_at: String::new(),
                 unread: false,
                 mentioned: false,
+                reactions: Vec::new(),
             });
         }
         m.book.discussions.insert(local, t);

@@ -2382,5 +2382,14 @@
   "Your session changed.": "会话已更改。",
   "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "其他浏览器、应用令牌和二维码会话将退出登录。密码和已关联的服务商不变。已下载的副本仍保留在相应设备上。",
   "Copy login reference": "复制登录编号",
-  "Login reference copied": "已复制登录编号"
+  "Login reference copied": "已复制登录编号",
+  "Add": "添加",
+  "Add reaction": "添加回应",
+  "Campaign emoji": "战役表情",
+  "Choose a PNG, JPEG or WebP up to 4 MB.": "请选择不超过 4 MB 的 PNG、JPEG 或 WebP 文件。",
+  "Choose one emoji.": "请选择一个表情。",
+  "Name": "名称",
+  "Remove this emoji and its reactions from the campaign?": "从战役中移除此表情及其所有回应？",
+  "Type or paste an emoji": "输入或粘贴表情",
+  "Upload emoji": "上传表情"
 }

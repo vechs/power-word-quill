@@ -2382,5 +2382,14 @@
   "Your session changed.": "Your session changed.",
   "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.": "Other browsers, app tokens and QR sessions will be signed out. Your password and linked providers stay the same. Downloaded copies remain on those devices.",
   "Copy login reference": "Copy login reference",
-  "Login reference copied": "Login reference copied"
+  "Login reference copied": "Login reference copied",
+  "Add": "Add",
+  "Add reaction": "Add reaction",
+  "Campaign emoji": "Campaign emoji",
+  "Choose a PNG, JPEG or WebP up to 4 MB.": "Choose a PNG, JPEG or WebP up to 4 MB.",
+  "Choose one emoji.": "Choose one emoji.",
+  "Name": "Name",
+  "Remove this emoji and its reactions from the campaign?": "Remove this emoji and its reactions from the campaign?",
+  "Type or paste an emoji": "Type or paste an emoji",
+  "Upload emoji": "Upload emoji"
 }
