@@ -41,7 +41,12 @@ pub(crate) fn check() -> io::Result<Option<Release>> {
         .map_err(io::Error::other)?;
     Release::newer(
         &serde_json::from_slice(&data)?,
-        env!("CARGO_PKG_VERSION"),
+        quill_core::releases::update_baseline(
+            env!("CARGO_PKG_VERSION"),
+            option_env!("PWQ_INCLUDED_RELEASES")
+                .unwrap_or_default()
+                .split(','),
+        ),
         std::env::consts::OS,
         std::env::consts::ARCH,
     )

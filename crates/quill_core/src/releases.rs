@@ -31,6 +31,16 @@ fn version(s: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+/// Skip releases already included in the build, even if the checkout's
+/// package version is older than its reachable release tags.
+pub fn update_baseline<'a>(package: &'a str, included: impl Iterator<Item = &'a str>) -> &'a str {
+    included
+        .chain(std::iter::once(package))
+        .filter_map(|tag| Some((version(tag)?, tag)))
+        .max_by_key(|(number, _)| *number)
+        .map_or(package, |(_, tag)| tag)
+}
+
 fn filename(os: &str, arch: &str) -> Option<String> {
     let cpu = match arch {
         "aarch64" => "arm64",
@@ -212,6 +222,20 @@ mod tests {
             assert!(Release::newer(&m, "0.9.1", os, arch).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn local_updates_skip_releases_already_in_the_checkout() {
+        assert_eq!(
+            update_baseline("0.5.2", ["0.6.3", "0.6.2"].into_iter()),
+            "0.6.3"
+        );
+        assert_eq!(
+            update_baseline("0.6.9", ["0.6.10", "1.2.3.4"].into_iter()),
+            "0.6.10"
+        );
+        assert_eq!(update_baseline("1.0.0", ["0.6.3"].into_iter()), "1.0.0");
+        assert_eq!(update_baseline("0.5.2", std::iter::empty()), "0.5.2");
     }
 
     #[test]

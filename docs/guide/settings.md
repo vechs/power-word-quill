@@ -16,7 +16,7 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 
 ## Updates
 
-Under **General → Updates**, **Check now** looks for a newer stable desktop release on GitHub. Official desktop archives enable **Check GitHub daily at launch** by default. Disable it and save to stop future automatic checks. Local and distribution builds default to manual checks. Each check requests public release metadata from GitHub over HTTPS. GitHub sees the connection address and an application identifier. No campaign, server address or account details are sent.
+Under **General → Updates**, **Check now** looks for a newer stable desktop release on GitHub. Official desktop archives enable **Check GitHub daily at launch** by default. Disable it and save to stop future automatic checks. Local and distribution builds default to manual checks. When built from a Git checkout with tags, PWQ skips stable releases already included in that checkout, even if Cargo reports an older version. Each check requests public release metadata from GitHub over HTTPS. GitHub sees the connection address and an application identifier. No campaign, server address or account details are sent.
 
 When PWQ finds a newer release, choose **Download & Install** and leave Settings open. Finish any recording, import or Rewhisper job first. PWQ downloads the matching OS and CPU archive, checks its size and SHA-256 against [GitHub’s asset metadata](https://docs.github.com/en/rest/releases/assets), then checks the unpacked version before saving settings and restarting. Closing Settings cancels the pending installation, even if you reopen it. The digest checks the bytes against GitHub’s copy. It does not independently authenticate the publisher.
 

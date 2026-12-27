@@ -11,16 +11,28 @@ fn revision() {
             .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
     let revision = std::env::var("PWQ_GIT_REVISION").ok().or_else(|| {
-        for name in ["HEAD", "packed-refs"]
+        for name in ["HEAD", "packed-refs", "refs/tags"]
             .into_iter()
             .map(str::to_owned)
             .chain(git(&["symbolic-ref", "-q", "HEAD"]))
         {
             if let Some(path) = git(&["rev-parse", "--git-path", &name])
-                && std::path::Path::new(&path).is_file()
+                && std::path::Path::new(&path).exists()
             {
                 println!("cargo:rerun-if-changed={path}");
             }
+        }
+        // Release jobs stamp Cargo.toml. A source build can already contain
+        // a later release than the workspace version implies.
+        if let Some(tags) = git(&["tag", "--merged", "HEAD", "--list", "[0-9]*.[0-9]*.[0-9]*"]) {
+            let numeric = tags
+                .lines()
+                .filter(|t| t.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+                .collect::<Vec<_>>();
+            println!(
+                "cargo:rustc-env=PWQ_INCLUDED_RELEASES={}",
+                numeric.join(",")
+            );
         }
         git(&["rev-parse", "--verify", "HEAD"])
     });
