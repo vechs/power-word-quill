@@ -225,6 +225,45 @@ public final class QuillActivity extends GpuiInputActivity {
         });
     }
 
+    // The phone uses the narrow browser tour, isolated from the reader and
+    // without a JavaScript bridge, local files, device permissions or tokens.
+    private void openDemo(String base) {
+        android.app.Dialog tour = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        android.webkit.WebView web = new android.webkit.WebView(this);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest request) {
+                return !base.equals(request.getUrl().buildUpon().fragment(null).build().toString());
+            }
+        });
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        android.widget.TextView banner = new android.widget.TextView(this);
+        banner.setText("Connected to Demo. Local campaign temporarily disabled.");
+        banner.setGravity(android.view.Gravity.CENTER);
+        banner.setBackgroundColor(0xffffd66b); // Mobile Original Gold D20
+        banner.setTextColor(0xff281925);
+        int padding = Math.round(10 * getResources().getDisplayMetrics().density);
+        banner.setPadding(padding, padding, padding, padding);
+        body.addView(banner, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.Button close = new android.widget.Button(this);
+        close.setText("Close demo");
+        close.setOnClickListener(v -> tour.dismiss());
+        body.addView(close);
+        body.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        tour.setContentView(body);
+        tour.setOnDismissListener(d -> {
+            body.removeView(web);
+            web.destroy();
+        });
+        tour.show();
+        tour.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        web.loadUrl(base + "#pwq-demo");
+    }
+
     public void enterServer(String locations) {
         runOnUiThread(() -> {
             if (!active || isFinishing()) return;
@@ -234,16 +273,18 @@ public final class QuillActivity extends GpuiInputActivity {
             form.setPadding(inset, inset/2, inset, 0);
             // Rust has validated the bundled presets. Self-hosted is always last.
             final String[] labels, urls;
-            final boolean[] browserOnly;
+            final boolean[] browserOnly, demo;
             try {
                 org.json.JSONArray entries = new org.json.JSONArray(locations);
                 labels = new String[entries.length() + 1];
                 urls = new String[labels.length];
                 browserOnly = new boolean[labels.length];
+                demo = new boolean[labels.length];
                 for (int i = 0; i < entries.length(); i++) {
                     org.json.JSONObject entry = entries.getJSONObject(i);
                     urls[i] = entry.getString("url");
                     labels[i] = entry.getString("name") + " · " + urls[i];
+                    demo[i] = entry.getString("kind").equals("demo");
                     browserOnly[i] = entry.getString("kind").equals("browser");
                 }
                 labels[entries.length()] = "Self-hosted";
@@ -269,11 +310,21 @@ public final class QuillActivity extends GpuiInputActivity {
                         if (!active || isFinishing()) return;
                         int index = method.getSelectedItemPosition();
                         int selected = server.getSelectedItemPosition();
+                        if (demo[selected]) {
+                            openDemo(urls[selected]);
+                            return;
+                        }
                         if (browserOnly[selected]) {
                             openSignIn(urls[selected]);
                             return;
                         }
                         String base = urls[selected] == null ? url.getText().toString().trim() : urls[selected];
+                        for (int i = 0; i < urls.length; i++) {
+                            if (demo[i] && (base.equals(urls[i]) || base.equals(urls[i] + "/"))) {
+                                openDemo(urls[i]);
+                                return;
+                            }
+                        }
                         nativeSignIn(base, user.getText().toString().trim(), password.getText().toString(),
                             index==0 ? "password" : index==1 ? "browser" : "token");
                     }).create();
@@ -283,8 +334,8 @@ public final class QuillActivity extends GpuiInputActivity {
             Runnable update = () -> {
                 int selected = server.getSelectedItemPosition();
                 int index = method.getSelectedItemPosition();
-                boolean web = browserOnly[selected];
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(web ? "Open in Browser" : "Sign in");
+                boolean web = browserOnly[selected] || demo[selected];
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(demo[selected] ? "Sign in to Demo Instance" : web ? "Open in Browser" : "Sign in");
                 url.setVisibility(urls[selected] == null ? View.VISIBLE : View.GONE);
                 method.setVisibility(web ? View.GONE : View.VISIBLE);
                 user.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);

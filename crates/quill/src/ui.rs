@@ -10,6 +10,7 @@ mod chapters;
 mod comparison;
 mod confidence;
 mod connected;
+mod demo;
 mod devices;
 mod exchange;
 mod exports;
@@ -422,6 +423,8 @@ enum CaptureState {
 }
 
 pub struct Desktop {
+    demo: Option<demo::Visit>,
+    demo_host: Option<gpui::WeakEntity<Self>>,
     updates: updates::Status,
     runtime: Handle,
     focus: FocusHandle,
@@ -720,6 +723,16 @@ impl Desktop {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
         };
+        Self::with_settings(runtime, _window, cx, settings, error)
+    }
+
+    fn with_settings(
+        runtime: Handle,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        settings: Settings,
+        error: Option<String>,
+    ) -> Self {
         i18n::select(&settings.language);
         magic::configure_motion(settings.reduce_motion, cx);
         let search = field("", cx);
@@ -728,6 +741,8 @@ impl Desktop {
             view.find_changed(cx);
         });
         let mut this = Self {
+            demo: None,
+            demo_host: None,
             updates: Default::default(),
             runtime,
             focus: cx.focus_handle(),
@@ -833,6 +848,9 @@ impl Desktop {
                         .await;
                     if this
                         .update(cx, |view, cx| {
+                            if view.demo.is_some() {
+                                return;
+                            }
                             view.expire_notice(cx);
                             view.drain_foundry(cx);
                             view.poll_world(cx);
@@ -846,8 +864,10 @@ impl Desktop {
                             view.publish_feeds(cx);
                             view.poll_suggestions(cx);
                             view.poll_vault(cx);
-                            view.poll_pairing(cx);
-                            view.poll_server(cx);
+                            if !view.settings.demo {
+                                view.poll_pairing(cx);
+                                view.poll_server(cx);
+                            }
                         })
                         .is_err()
                     {
@@ -864,7 +884,7 @@ impl Desktop {
         this.load_campaigns(cx);
         #[cfg(pwq_frame_bench)]
         frame_bench::start(_window, cx);
-        if cfg!(pwq_frame_bench) {
+        if this.settings.demo || cfg!(pwq_frame_bench) {
             return this;
         }
         this.resume_server(cx);
@@ -877,18 +897,21 @@ impl Desktop {
         this
     }
 
-    pub fn request_close(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
-        if !self.flush_material_draft(cx) {
-            return false;
-        }
-        if self.live.is_none()
+    fn idle_for_exit(&self) -> bool {
+        self.live.is_none()
             && self.feeds_idle()
             && !self.chapters.busy()
             && !self.merging
             && !self.emptying_bin
             && !self.importing_zip
             && self.rewhispering.is_none()
-        {
+    }
+
+    pub fn request_close(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        if !self.flush_material_draft(cx) {
+            return false;
+        }
+        if self.idle_for_exit() {
             return true;
         }
         if self.closing {
@@ -902,15 +925,7 @@ impl Desktop {
                     .timer(Duration::from_millis(300))
                     .await;
                 if this
-                    .read_with(cx, |view, _| {
-                        view.live.is_none()
-                            && view.feeds_idle()
-                            && !view.chapters.busy()
-                            && !view.merging
-                            && !view.emptying_bin
-                            && !view.importing_zip
-                            && view.rewhispering.is_none()
-                    })
+                    .read_with(cx, |view, _| view.idle_for_exit())
                     .unwrap_or(true)
                 {
                     let _ = cx.update(|window, _| window.remove_window());
@@ -993,7 +1008,8 @@ impl Desktop {
     fn load_campaigns(&mut self, cx: &mut Context<Self>) {
         let root = self.settings.root.clone();
         let result = (|| {
-            if std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_none()
+            if !self.settings.demo
+                && std::env::var_os("CALL_NOTES_PREVIEW_HOME").is_none()
                 && let Some(data) = dirs::data_local_dir()
             {
                 let old = data.join("Call Notes");
@@ -1242,6 +1258,10 @@ impl Desktop {
     }
 
     fn share(&mut self, source: CaptureSource, cx: &mut Context<Self>) {
+        if self.settings.demo || self.demo.is_some() {
+            return;
+        }
+
         if !matches!(self.capture, CaptureState::Ready)
             || !self.sources.contains(&source)
             || self.live.is_some()
@@ -1339,6 +1359,10 @@ impl Desktop {
         room: Option<quill_core::spatial::Layout>,
         cx: &mut Context<Self>,
     ) {
+        if self.settings.demo || self.demo.is_some() {
+            return;
+        }
+
         #[cfg(target_os = "macos")]
         if !self.permissions.allows_microphone() {
             self.recheck_permissions(cx);
@@ -1968,6 +1992,10 @@ impl Desktop {
     }
 
     fn settings_at(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        if self.settings.demo || self.demo.is_some() {
+            return;
+        }
+
         self.server.clear_confirmation();
         self.menu = None;
         self.assistant.key_status = None;
@@ -3520,10 +3548,12 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(
-                                tool_button("preferences", "settings.svg", tr("Settings"))
-                                    .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
-                            )
+                            .when(!self.settings.demo, |row| {
+                                row.child(
+                                    tool_button("preferences", "settings.svg", tr("Settings"))
+                                        .on_click(cx.listener(|v, _, _, cx| v.open_settings(cx))),
+                                )
+                            })
                             .child(self.theme_toggle(cx))
                             .when(locked, shield),
                     )
@@ -3533,7 +3563,7 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .when(self.live.is_none(), |row| {
+                            .when(self.live.is_none() && !self.settings.demo, |row| {
                                 let action = tr("Capture");
                                 #[cfg(target_os = "macos")]
                                 let action =
@@ -5415,6 +5445,9 @@ impl Focusable for Desktop {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(visit) = &self.demo {
+            return visit.view.clone().into_any_element();
+        }
         self.sync_focus(window, cx);
         self.nav.focus = window.focused(cx);
         self.clear_stale_share();
@@ -5622,6 +5655,7 @@ impl Render for Desktop {
             .text_size(ui_px(13.))
             .line_height(ui_px(18.))
             .flex_col()
+            .children(self.demo_banner(window))
             .child(self.header(window, cx))
             .child(
                 div()
@@ -5862,5 +5896,6 @@ impl Render for Desktop {
                 )
             })
             .children(titlebar::resize_grips(window))
+            .into_any_element()
     }
 }

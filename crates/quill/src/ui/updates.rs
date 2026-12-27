@@ -55,6 +55,17 @@ fn check() -> StorageResult<Option<Release>> {
 }
 
 impl Desktop {
+    pub(super) fn ready_for_transition(&self) -> bool {
+        self.demo.is_none()
+            && !self.settings.demo
+            && self.idle_for_exit()
+            && !self.closing
+            && !self.assistant.busy
+            && matches!(self.capture, CaptureState::Ready)
+            && matches!(&self.dialog, Some(Dialog::Settings {model,review_model,template:None,..})
+                if !model.busy() && !review_model.busy())
+    }
+
     pub(super) fn check_release(&mut self, automatic: bool, cx: &mut Context<Self>) {
         if matches!(
             self.updates,

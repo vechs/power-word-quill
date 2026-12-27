@@ -491,6 +491,68 @@ fn recover_line(session: Uuid, start: f64, row: &Value) -> StorageResult<store::
     })
 }
 
+/// Reuse the normal snapshot reader in a fresh disposable library. The web
+/// fixture has display clocks, synthetic roll IDs and quoted highlight text.
+pub(crate) fn demo_session(
+    library: &store::Library,
+    campaign_id: Uuid,
+    sample: &mut Value,
+) -> StorageResult<()> {
+    let mut lines: Vec<Value> = serde_json::from_value(sample["lines"].take())?;
+    if lines.is_empty() || lines.len() > 2048 {
+        return Err(invalid().into());
+    }
+    let mut first = None;
+    for row in &mut lines {
+        if row["source"] == "Foundry" {
+            row["id"] = json!(Uuid::new_v4());
+        }
+        if row["actor"] == "" {
+            row["actor"] = Value::Null;
+        }
+        let time = row["time"]
+            .as_str()
+            .ok_or_else(invalid)?
+            .parse::<jiff::civil::Time>()?;
+        let secs = u64::try_from(
+            i32::from(time.hour()) * 3600
+                + i32::from(time.minute()) * 60
+                + i32::from(time.second()),
+        )?;
+        row["start_ms"] = json!(
+            secs.checked_sub(*first.get_or_insert(secs))
+                .ok_or_else(invalid)?
+                * 1000
+        );
+        let text = row["text"].as_str().ok_or_else(invalid)?.to_owned();
+        for note in row["notes"].as_array_mut().ok_or_else(invalid)? {
+            let quote = note["text"]
+                .as_str()
+                .filter(|q| !q.is_empty())
+                .ok_or_else(invalid)?;
+            let at = text.find(quote).ok_or_else(invalid)?;
+            let start = text[..at].encode_utf16().count();
+            let end = start + quote.encode_utf16().count();
+            note["id"] = json!(Uuid::new_v4());
+            note["start"] = json!(start);
+            note["end"] = json!(end);
+            if note["note"].as_str().is_some_and(|s| !s.is_empty()) {
+                note["text"] = note["note"].take();
+            }
+        }
+    }
+    let session = Published {
+        id: serde_json::from_value(sample["id"].take())?,
+        campaign_id,
+        version: 1,
+        live: false,
+        name: serde_json::from_value(sample["name"].take())?,
+        session_start: None,
+        lines,
+    };
+    session.write(library, store::now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

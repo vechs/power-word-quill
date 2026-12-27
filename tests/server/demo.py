@@ -23,6 +23,19 @@ standalone = {k: v for k, v in os.environ.items() if not k.startswith("PWQ_")}
 standalone["PWQ_LISTEN"] = "127.0.0.1:0"
 logo = Path("crates/quill/assets/power-word-quill.svg").read_bytes()
 with server(standalone, "--demo-only") as base:
+    endpoint = base + "/demo/api/v1/native/snapshot"
+    def login(**fields):
+        return Request(endpoint, data=json.dumps(fields).encode(), headers={"Content-Type":"application/json"})
+    expect(login(username="demo",password="wrong"),401)
+    expect(login(username="demo",password="demo",campaign="private"),422)
+    expect(login(username="demo",password="x"*1500),413)
+    request = login(username="demo",password="demo")
+    sample = json.loads(expect(request,200))
+    assert set(sample) == {"format", "sample"} and sample["format"] == 1
+    assert len(sample["sample"]["lines"]) == 12 and len(sample["sample"]["items"]) == 13
+    assert sum(bool(item.get("png")) for item in sample["sample"]["items"]) == 2
+    assert json.loads(expect(request,200)) == sample
+    expect(base + "/demo/api/v1/workspaces",404)
     for path in ("/health", "/ready"):
         expect(base + path, 204)
     for path in ("/", "/api/v1/workspaces", "/api/v1/events", "/app.js", "/editor/", "/metrics"):

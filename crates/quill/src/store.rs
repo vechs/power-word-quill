@@ -107,6 +107,8 @@ pub enum TranscriptionMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(skip)]
+    pub demo: bool,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_bindings: BTreeMap<Uuid, crate::identity::Bindings>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -238,6 +240,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            demo: false,
             speaker_bindings: Default::default(),
             session_templates: Default::default(),
             light_mode: false,
@@ -396,6 +399,9 @@ impl Settings {
     }
 
     pub fn save(&self) -> StorageResult<()> {
+        if self.demo {
+            return Ok(());
+        }
         write(&Self::path()?, self)
     }
 

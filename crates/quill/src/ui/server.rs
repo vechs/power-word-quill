@@ -168,6 +168,25 @@ impl Panel {
         }
     }
 
+    fn demo_base(&self, cx: &Context<Desktop>) -> Option<&'static str> {
+        let destination = match self.location {
+            Some(entry) => signin::demo_location(&entry.url),
+            None => signin::demo_location(self.address.read(cx).as_str()),
+        };
+        destination.map(|entry| entry.url.as_str())
+    }
+
+    pub(super) fn demo_loading(&mut self, loading: bool) {
+        self.busy = loading;
+        self.current.status = if loading { "Connecting…" } else { "" };
+    }
+
+    pub(super) fn finish_demo(&mut self, base: &str, cx: &Context<Desktop>) -> bool {
+        let valid = self.busy && self.account.is_none() && self.demo_base(cx) == Some(base);
+        self.demo_loading(false);
+        valid
+    }
+
     fn origin(&self, cx: &Context<Desktop>) -> Option<String> {
         match self.location {
             Some(entry) if entry.kind == signin::Kind::Server => origin(&entry.url),
@@ -434,8 +453,12 @@ impl Desktop {
         .detach();
     }
 
-    fn sign_in_server(&mut self, method: Method, cx: &mut Context<Self>) {
+    fn sign_in_server(&mut self, method: Method, window: &Window, cx: &mut Context<Self>) {
         if self.server.busy || self.server.account.is_some() {
+            return;
+        }
+        if let Some(base) = self.server.demo_base(cx) {
+            self.start_demo(base, window, cx);
             return;
         }
         let Some(url) = self.server.origin(cx) else {
@@ -1389,7 +1412,23 @@ impl Desktop {
                 .justify_between(),
             cx,
         );
-        let group = group.child(setting_row(tr("Server"), server));
+        let group =
+            group
+                .child(setting_row(tr("Server"), server))
+                .when(panel.location.is_none(), |g| {
+                    g.child(setting_row(
+                        tr("Server URL"),
+                        input("hosted-url", &panel.address, "https://quill.example.org"),
+                    ))
+                });
+        if let Some(base) = panel.demo_base(cx) {
+            return group.child(
+                button("demo-login", tr("Sign in to Demo Instance"))
+                    .bg(color(ACCENT))
+                    .text_color(color(BACKGROUND))
+                    .on_click(cx.listener(move |v, _, window, cx| v.start_demo(base, window, cx))),
+            );
+        }
         if let Some(entry) = panel
             .location
             .filter(|entry| entry.kind == signin::Kind::Browser)
@@ -1412,16 +1451,12 @@ impl Desktop {
                     .when(matches!(method, Method::Password), |b| {
                         b.bg(color(ACCENT)).text_color(color(BACKGROUND))
                     })
-                    .on_click(cx.listener(move |v, _, _, cx| v.sign_in_server(method, cx)))
+                    .on_click(
+                        cx.listener(move |v, _, window, cx| v.sign_in_server(method, window, cx)),
+                    )
             }),
         );
         group
-            .when(panel.location.is_none(), |g| {
-                g.child(setting_row(
-                    tr("Server URL"),
-                    input("hosted-url", &panel.address, "https://quill.example.org"),
-                ))
-            })
             .child(setting_row(
                 tr("Username"),
                 input("server-user", &panel.username, tr("Username")),
@@ -1429,9 +1464,9 @@ impl Desktop {
             .child(setting_row(
                 tr("Password"),
                 input("server-password", &panel.password, tr("Password")).on_key_down(cx.listener(
-                    |v, e: &gpui::KeyDownEvent, _, cx| {
+                    |v, e: &gpui::KeyDownEvent, window, cx| {
                         if e.keystroke.key == "enter" {
-                            v.sign_in_server(Method::Password, cx);
+                            v.sign_in_server(Method::Password, window, cx);
                             cx.stop_propagation();
                         }
                     },
@@ -1439,8 +1474,9 @@ impl Desktop {
             ))
             .child(actions)
             .child(
-                button("device-token", tr("Load workspaces with clipboard token"))
-                    .on_click(cx.listener(|v, _, _, cx| v.sign_in_server(Method::Clipboard, cx))),
+                button("device-token", tr("Load workspaces with clipboard token")).on_click(
+                    cx.listener(|v, _, window, cx| v.sign_in_server(Method::Clipboard, window, cx)),
+                ),
             )
     }
 }

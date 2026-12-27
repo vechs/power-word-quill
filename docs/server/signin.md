@@ -3,13 +3,19 @@
 Choose a location before entering credentials. The desktop and Android apps offer the same choices.
 
 - **PWQ Cloud** connects to `https://cloud.pwq.app`.
-- **PWQ Demo** offers **Open in Browser** for [the interactive demo](https://pwq.app/demo). Use `demo` for both fields. The demo uses synthetic data and resets every 30 minutes. It stays separate from your connected account and campaigns.
+- **PWQ Demo** opens **Sign in to Demo Instance**. No typing or account registration is required. The desktop fetches the sample campaign and opens it in the current window. Android shows the interactive tour inside the app. For [direct browser access](https://pwq.app/demo), use `demo` for both fields.
 - **Self-hosted** accepts your own HTTPS server URL at any time. You can include a port and a path such as `https://games.example.org:8443/tools/pwq`. Leave out `/api/v1`, credentials, query parameters and fragments.
 
 ## Where to sign in
 
 - **Desktop** — Open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
 - **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
+
+## Try the demo
+
+A full-width banner at the top of the app reads **Connected to Demo. Local campaign temporarily disabled.** It uses the active D20 colour on desktop and Original Gold on Android. Your regular campaigns, sessions, notebook and knowledge stay outside the demo. You can edit the sample transcript, explore the graph and try the notebook. Capture and account settings are unavailable. Choose **Sign out** in the desktop banner or **Close demo** on Android to return to your local workspace.
+
+The demo resets on each hour and half hour. Edits stay in your temporary copy. They never update the server or another visitor’s copy. Only use synthetic examples. If the desktop cannot load a snapshot, check that the [demo deployment](deploy.md) includes the native endpoint.
 
 ## Username and password
 
@@ -141,10 +147,10 @@ Desktop and Android embed `crates/quill_sync/login-locations.json` when built. E
 ```json
 [
   { "name": "Campaign server", "kind": "server", "url": "https://games.example.org/pwq" },
-  { "name": "Public tour", "kind": "browser", "url": "https://example.org/demo" }
+  { "name": "Public tour", "kind": "demo", "url": "https://example.org/demo" }
 ]
 ```
 
-A `browser` entry opens its page in the system browser without passing app credentials. A `server` entry uses the native sign-in form. Test changes with `cargo test -p quill_sync --features server-client signin::`. Invalid configuration leaves only **Self-hosted**.
+A `demo` entry targets a PWQ tour with the read-only snapshot endpoint. Its exact URL also selects the demo flow when typed into the desktop self-hosted field. A `browser` entry opens its page in the system browser without passing app credentials. A `server` entry uses the native sign-in form. Test changes with `cargo test -p quill_sync --features server-client signin::`. Invalid configuration leaves only **Self-hosted**.
 
 The native apps preserve a server path when appending `/api/v1` and keep saved logins separate for each base URL. Path segments may contain ASCII letters, digits, dots, underscores, hyphens and tildes. For a prefixed API, configure the reverse proxy to strip the prefix before forwarding requests, including WebSocket upgrades. The server's own browser interface and identity provider callbacks still use root-relative routes. Use a dedicated hostname for those routes unless the proxy handles them separately.

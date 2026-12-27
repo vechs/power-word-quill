@@ -919,6 +919,52 @@ fn clean_png(bytes: Vec<u8>) -> Option<Arc<gpui::Image>> {
     )))
 }
 
+pub(super) fn demo_book(
+    folder: &std::path::Path,
+    sample: &mut serde_json::Value,
+) -> StorageResult<()> {
+    let invalid = || io::Error::other("Invalid sample notebook");
+    let mut book = Book::default();
+    let cards = sample["items"].as_array_mut().ok_or_else(invalid)?;
+    if cards.len() > 512 {
+        return Err(invalid().into());
+    }
+    for value in cards {
+        // Only display fields are allowed. In particular a snapshot cannot
+        // supply file links, transfer origins, tool grants or saved drafts.
+        value.as_object_mut().ok_or_else(invalid)?.retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "id" | "kind"
+                    | "title"
+                    | "text"
+                    | "category"
+                    | "tags"
+                    | "secrets"
+                    | "related"
+                    | "version"
+                    | "session"
+                    | "line"
+                    | "time"
+                    | "event_date"
+                    | "status"
+                    | "has_image"
+                    | "png"
+                    | "sources"
+            )
+        });
+        value["visibility"] = "private".into();
+        value["recipients"] = serde_json::json!([]);
+        let card: Material = serde_json::from_value(value.take())?;
+        if !card.valid() {
+            return Err(invalid().into());
+        }
+        book.items.push(card);
+    }
+    book.discussions = serde_json::from_value(sample["discussions"].take())?;
+    store::write(&folder.join("Notebook.json"), &book)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -68,7 +68,14 @@ function lanternDemo() {
         $('restart').onclick=async()=>{if(await ask('Discard your demo changes and start again?'))restart()}
         window.addEventListener('pageshow',tick)
         document.addEventListener('visibilitychange',tick)
-        try { restore() } catch(error){report(error)}
+        try {
+            // The in-app tour opens once. Consume the fragment before entering
+            // so signing out or refreshing cannot silently sign the visitor back in.
+            if(location.hash==='#pwq-demo'){
+                history.replaceState(null,'',location.pathname)
+                enter()
+            } else restore()
+        } catch(error){report(error)}
     }
 
     function thread(data,id,route,body,after){

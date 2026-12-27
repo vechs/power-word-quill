@@ -21,6 +21,8 @@ pub enum Kind {
     Server,
     /// Open the exact page in the system browser, without app credentials.
     Browser,
+    /// A disposable, read-only native tour with no account or device token.
+    Demo,
 }
 
 /// One build-time choice shared by the desktop and Android pickers.
@@ -69,11 +71,58 @@ pub fn origin(input: &str) -> Option<String> {
     let base = clean_base(input)?;
     if locations()
         .iter()
-        .any(|entry| entry.kind == Kind::Browser && clean_base(&entry.url).as_ref() == Some(&base))
+        .any(|entry| entry.kind != Kind::Server && clean_base(&entry.url).as_ref() == Some(&base))
     {
         return None;
     }
     Some(base)
+}
+
+/// Match only configured demo destinations, including canonical self-hosted input.
+pub fn demo_location(input: &str) -> Option<&'static Location> {
+    let base = clean_base(input)?;
+    locations()
+        .iter()
+        .find(|entry| entry.kind == Kind::Demo && clean_base(&entry.url).as_ref() == Some(&base))
+}
+
+/// Fetch the public native tour with its fixed form values. Never forward user input.
+///
+/// # Errors
+/// Rejects unknown locations, redirects, failed connections and invalid snapshots.
+pub fn demo_snapshot(input: &str) -> io::Result<Value> {
+    let entry = demo_location(input).ok_or_else(failure)?;
+    let base = clean_base(&entry.url).ok_or_else(failure)?;
+    let agent = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(provider())
+                .build(),
+        )
+        .timeout_global(Some(Duration::from_secs(25)))
+        .build()
+        .new_agent();
+    let mut response = agent
+        .post(format!("{base}/api/v1/native/snapshot"))
+        .header("Content-Type", "application/json")
+        .send(br#"{"username":"demo","password":"demo"}"#.as_slice())
+        .map_err(|_| failure())?;
+    if response.status() != 200 {
+        return Err(failure());
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(4 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|_| failure())?;
+    let mut reply: Value = serde_json::from_slice(&bytes)?;
+    if reply["format"] != 1 || !reply["sample"].is_object() {
+        return Err(failure());
+    }
+    Ok(reply["sample"].take())
 }
 
 fn clean_base(input: &str) -> Option<String> {
@@ -424,6 +473,11 @@ mod tests {
         assert_eq!(locations(), entries);
         for entry in &entries {
             assert_eq!(origin(&entry.url).is_some(), entry.kind == Kind::Server);
+            assert_eq!(
+                demo_location(&format!("{}/", entry.url.trim_end_matches('/'))).is_some(),
+                entry.kind == Kind::Demo
+            );
+            assert!(demo_location(&format!("{}/other", entry.url)).is_none());
         }
         assert_eq!(parse_locations("[]"), Some(vec![]));
         for invalid in [

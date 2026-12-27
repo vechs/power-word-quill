@@ -24,9 +24,24 @@ async function probe(){
         check(sessionStorage.getItem('pwq.token')==='untouched','Production token changed')
     }
     untouched()
+    if(stage==='auto'){
+        check(location.hash===''&&$('gate').hidden&&!$('library').hidden,'In-app demo did not sign in')
+        check($('view').querySelectorAll('article').length===12,'Missing in-app sample')
+        advance('closed')
+        $('logout').click()
+        document.querySelector('.pwq-confirm button.primary').click()
+        return 'pending'
+    }
+    if(stage==='closed'){
+        check(!$('gate').hidden&&$('library').hidden,'Auto-login repeated after sign-out')
+        return
+    }
     if(stage==='done'){
         check(!$('gate').hidden&&$('library').hidden,'Demo did not sign out')
-        return
+        advance('auto')
+        location.hash='pwq-demo'
+        location.reload()
+        return 'pending'
     }
     if(!stage){
         const login=$('login')
