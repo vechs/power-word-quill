@@ -76,6 +76,16 @@ docker compose -f compose.yaml -f editor.yaml up -d
 
 Use the same files for subsequent Compose operations. For both options, pass `-f compose.yaml -f worker.yaml -f editor.yaml`. The editor runs under `/editor/`. Keep the directory limited to public static assets. Never mount a transcript root, credential directory or recording volume there.
 
+### Optional Lantern Coast demo
+
+To let visitors explore the [sample campaign](../gallery.md), use a server build that includes the demo and set `PWQ_DEMO=1` in the Compose `.env` file. Recreate the server with `docker compose up -d server`. For other deployments, set the same environment variable on every server replica. Keep the proxy routing both `/demo` and `/demo/*` to PWQ Server. The demo is off by default.
+
+Open `/demo` on your server’s HTTPS origin, for example `https://cloud.pwq.app/demo`. Enter **demo** for both fields. This public sign-in opens a synthetic campaign inside the tab. **Do not create a demo account** or set any administrator passwords to these values. The tour uses no account token, database writes, worker, external services or microphone. Anyone who can reach the route can read the sample content.
+
+Try editing Finch’s line in **Transcript**, following a source from **Notebook** or opening **The harbour chart**. Choose a card in **Board** to inspect its evidence. Follow incoming and outgoing links in **Graph** or change an event date and check **Timeline**. Sharing and discussion are simulated inside the tab.
+
+Changes survive a refresh in the same tab. The browser clock resets the campaign on the hour and half hour, including open drafts. A suspended tab checks again on return. **Reset now** restores the original immediately. **Sign out** clears the demo copy without ending a regular PWQ login. Use synthetic data only. To remove the route, unset `PWQ_DEMO` and recreate the server.
+
 ## Public hostname and port
 
 Use a separate hostname such as `cloud.pwq.app` for the library, app API, authentication and secure WebSockets. A website at `pwq.app` can use the same IP and HTTPS port 443. The proxy chooses an upstream by hostname and may redirect HTTP on port 80. The container port 8700 stays private. Keep the server at the root of its hostname. See [sign-in and SSO](signin.md) for provider configuration.

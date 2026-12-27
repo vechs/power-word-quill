@@ -32,7 +32,10 @@ const el = (tag, text, cls) => {
     if (cls) node.className = cls
     return node
 }
-const token = () => sessionStorage.getItem('pwq.token')
+// Only the separate, static /demo bundle contains this factory. Keep its
+// local adapter ahead of every credential read and HTTP request.
+const demo = typeof lanternDemo === 'function' ? lanternDemo() : null
+const token = () => demo ? null : sessionStorage.getItem('pwq.token')
 const uid = () => crypto.randomUUID()
 let refreshNumber=0, accountNumber=0, jobsCheck
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
@@ -101,6 +104,7 @@ function reset() {
     stopAudio()
 }
 async function request(path, method='GET', body, options={}) {
+    if(demo)return demo.request(path,method,body)
     const headers = new Headers(options.headers)
     const secret = token()
     if (secret) headers.set('Authorization','Bearer '+secret)
@@ -115,18 +119,20 @@ async function request(path, method='GET', body, options={}) {
     if(options.blob) return response.blob()
     return response.status===204 ? null : response.json()
 }
-$('login').onsubmit = async event => {
-    event.preventDefault()
-    notice('')
-    try {
-        const values = Object.fromEntries(new FormData(event.target))
-        const {token} = await request('/'+event.submitter.value, 'POST',values)
-        sessionStorage.setItem('pwq.token',token)
-        event.target.reset()
-        await start()
-    } catch(e) {report(e)}
+if(!demo){
+    $('login').onsubmit = async event => {
+        event.preventDefault()
+        notice('')
+        try {
+            const values = Object.fromEntries(new FormData(event.target))
+            const {token} = await request('/'+event.submitter.value, 'POST',values)
+            sessionStorage.setItem('pwq.token',token)
+            event.target.reset()
+            await start()
+        } catch(e) {report(e)}
+    }
+    $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 }
-$('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 function mayClose(){
     if(materialEditor?.tools && !materialEditor.tools.editing())return false
     return !materialEditor?.revision || materialEditor.saved || confirm('Discard your unsaved changes?')
@@ -265,6 +271,7 @@ function connect() {
     }
 }
 async function refresh(){
+    if(demo)return draw()
     const space=workspace, ticket=++refreshNumber
     let next
     try {next=await request(root()+'/catalog?view=true')} catch(e) {
@@ -328,6 +335,7 @@ async function refresh(){
     }
 }
 function renderSessions(){
+    if(demo)return
     const nav=$('sessions')
     nav.replaceChildren()
     const filter=$('filter').value.trim().toLowerCase()
@@ -346,12 +354,14 @@ function renderSessions(){
         }
     }
 }
-$('filter').oninput=()=>{if(catalog)renderSessions()}
-$('manage').onclick=()=>settings().catch(report)
+if(!demo){
+    $('filter').oninput=()=>{if(catalog)renderSessions()}
+    $('manage').onclick=()=>settings().catch(report)
+}
 function stopAudio(){
     if(playing){playing.pause();URL.revokeObjectURL(playing.src);playing.removeAttribute('src');playing=null}
 }
-const editorAvailable = fetch('/editor/index.html', {method:'HEAD'}).then(r=>r.ok).catch(()=>false)
+const editorAvailable = !demo && fetch('/editor/index.html', {method:'HEAD'}).then(r=>r.ok).catch(()=>false)
 function sessionViews(access,canEdit){
     const tabs=[]
     if(access?.transcript!==false)tabs.push('Transcript')
@@ -361,6 +371,7 @@ function sessionViews(access,canEdit){
     return tabs
 }
 async function draw(focusLine){
+    if(demo)return demo.draw(focusLine)
     stopJobCheck()
     if(!selected)return
     const epoch=++generation, path=sessionPath(), access=selected.access
@@ -428,10 +439,12 @@ function transcript(page,data,path,focusLine){
                 list.append(more)
                 break
             }
+            if(demo&&l.marker)list.append(el('h3',l.marker))
             const row=el('article')
             row.id='line-'+l.id
+            if(demo&&l.source==='Foundry')row.className='roll'
             const head=block(row)
-            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',l.time+' · '+l.tag))
+            head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',l.time+' · '+(demo&&l.source==='Foundry'?'Foundry VTT':l.tag)))
             const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
                 head.append(button(tr('Edit'),()=>editLine(l,path,data.version)))
@@ -442,6 +455,7 @@ function transcript(page,data,path,focusLine){
             for(const note of l.notes){
                 const line=block(row)
                 line.append(el('mark',note.text),el('small',swatch(note.colour)))
+                if(demo&&note.note)line.append(el('small',note.note))
                 if(editable)line.append(button(tr('Edit highlight'),()=>highlight(l,path,data.version,note)))
                 if(effectiveRole()!=='viewer' && selected.access?.copy!==false)line.append(button(tr('Note from highlight'),()=>
                     materialForm(data,undefined,l,{title:'Highlight · '+l.time,text:note.text})))
@@ -583,7 +597,7 @@ async function materials(page,data) {
         }
         const actions=block(card,'actions')
         actions.append(button(tr('Discussion'),()=>openDiscussion(path,item)))
-        if(effectiveRole()!=='viewer'){
+        if(!demo && effectiveRole()!=='viewer'){
             actions.append(button(item.author===workspace.user_id?tr('Review & history'):tr('Suggest changes'),()=>materialReview(path,item)))
         }
         if(item.kind==='knowledge' && effectiveRole()!=='viewer'){
@@ -834,6 +848,7 @@ async function materialForm(data,item,line,copy){
             source_version:quote ? (quote===item?.line && item.session!==data.id ? item.source_version : data.version) : undefined,
             session:quote?(quote===item?.line?item.session:data.id):null,line:quote||null
         }
+        if(eventDate)draft.event_date=eventDate.value||null
         const revision=editing.revision
         const extra=kind.value==='knowledge'?{}:await notebook.value()
         if(!valid() || editing.stale || editing.revision!==revision)throw Error('Check the latest draft and audience before saving.')
@@ -885,6 +900,8 @@ async function materialForm(data,item,line,copy){
     const status=add('Claim status',item?.status||'unverified','select',statuses)
     const category=add(tr('Category'),item?.category||'Lore','select',
         ['Session','Character','Monster','Lore','Location','Faction','Item','Quest',['Timeline','Event']])
+    const eventDate=demo?add(tr('Event date'),item?.event_date):null
+    if(eventDate)eventDate.type='date'
     const options=[['No source',''],...data.lines.map(l=>[l.time+' · '+l.speaker+' · '+l.text.slice(0,55),l.id])]
     if(item?.line&&item.session!==data.id)options.push(['Original source · '+item.time,item.line])
     const source=add(tr('Source transcript'),item?.line||line?.id||'','select',options)
@@ -1971,7 +1988,8 @@ async function settings(){
     }
     if(epoch===generation)$('view').replaceChildren(view)
 }
-if(token())start().catch(report)
+if(demo)demo.mount()
+else if(token())start().catch(report)
 
 // Build only trusted DOM nodes. User text is never parsed as HTML.
 // Decode only bounded, static PNGs. Drop metadata before both display and
@@ -2033,7 +2051,12 @@ function picture(path,item,illustration,valid,file){
             const route=illustration?'images/'+encodeURIComponent(illustration.id):'image'
             const value=file||await request(path+'/'+item.id+'/'+route+'?base='+item.version)
             if(!valid())return
-            const {image}=await notebookPng(value)
+            let image
+            if(demo && (value==='chart'||value==='beacon')){
+                image=el('img')
+                image.src='/demo/'+value+'.png'
+                await image.decode()
+            }else image=(await notebookPng(value)).image
             if(!valid())return
             image.alt=alt
             if(!document.fullscreenEnabled){figure.replaceChildren(image);return}

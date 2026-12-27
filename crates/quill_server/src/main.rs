@@ -1,6 +1,7 @@
 //! Headless Power Word Quill server. The desktop archive remains independent.
 mod auth;
 mod changes;
+mod demo;
 mod library;
 mod material_protocol;
 mod materials;
@@ -278,6 +279,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         )
         .nest("/api/v1", api);
+    if env::var("PWQ_DEMO").as_deref() == Ok("1") {
+        app = app.merge(demo::routes());
+    }
     if let Ok(dir) = env::var("PWQ_EDITOR_DIR") {
         app = app.nest_service("/editor", ServeDir::new(dir));
     }

@@ -1,0 +1,564 @@
+{
+  "campaign": "The Lantern Coast",
+  "id": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+  "name": "The Silent Beacon",
+  "version": 1,
+  "lines": [
+    {
+      "id": "8e6f225d-6c30-4abe-91a2-5d8b69f51083",
+      "speaker": "Robin",
+      "source": "Discord",
+      "text": "The last ferry slips out of Glass Harbour. Above you, the lighthouse goes dark.",
+      "actor": "",
+      "tag": "narration",
+      "time": "19:00:00",
+      "notes": [
+        {
+          "id": "highlight-0",
+          "text": "the lighthouse goes dark",
+          "colour": 0,
+          "note": "Find out who put out the light."
+        }
+      ],
+      "marker": "The last ferry"
+    },
+    {
+      "id": "8a94adde-364e-4e41-92ed-ba9334608c3e",
+      "speaker": "Robin",
+      "source": "Discord",
+      "text": "That’s the second bell. We turn back at the third. Captain’s orders.",
+      "actor": "",
+      "tag": "unclassified",
+      "time": "19:00:06",
+      "notes": []
+    },
+    {
+      "id": "roll-8a94adde-364e-4e41-92ed-ba9334608c3e",
+      "speaker": "Taylor",
+      "source": "Foundry",
+      "text": "Perception check · 13 + 30 = 43",
+      "actor": "Mira Vale",
+      "tag": "unclassified",
+      "time": "19:00:06",
+      "notes": []
+    },
+    {
+      "id": "1cd8d1d6-b7c8-4a07-8b58-b99851961a6a",
+      "speaker": "Alex",
+      "source": "Microphone",
+      "text": "Two bells. We still have time to reach the tower. Who has the tide key?",
+      "actor": "Mara",
+      "tag": "ic",
+      "time": "19:00:12",
+      "notes": [],
+      "marker": "The tide key"
+    },
+    {
+      "id": "0d68dea5-6e2a-4300-ba3a-ff4ef33a7273",
+      "speaker": "Sam",
+      "source": "Discord",
+      "text": "I do. But there’s a new mark on it, the seal of the Lantern Guild.",
+      "actor": "Finch",
+      "tag": "ic",
+      "time": "19:00:19",
+      "notes": [
+        {
+          "id": "highlight-3",
+          "text": "the seal of the Lantern Guild",
+          "colour": 6,
+          "note": "Ask the harbourmaster about the guild when we return."
+        }
+      ]
+    },
+    {
+      "id": "roll-0d68dea5-6e2a-4300-ba3a-ff4ef33a7273",
+      "speaker": "Taylor",
+      "source": "Foundry",
+      "text": "Perception check · 20 + 6 = 26",
+      "actor": "Mira Vale",
+      "tag": "ic",
+      "time": "19:00:19",
+      "notes": []
+    },
+    {
+      "id": "4f4f0736-4cab-49cf-aeda-c22b1017ae31",
+      "speaker": "Drew",
+      "source": "Discord",
+      "text": "I’ll take the path up Beacon Hill and keep watch for the ferry.",
+      "actor": "Orin",
+      "tag": "ic",
+      "time": "19:00:25",
+      "notes": []
+    },
+    {
+      "id": "7a600d5e-0225-46ae-b896-3a16ca5e9ac1",
+      "speaker": "Alex",
+      "source": "Microphone",
+      "text": "Let’s meet at the observatory before the third bell.",
+      "actor": "Mara",
+      "tag": "ic",
+      "time": "19:00:31",
+      "notes": [
+        {
+          "id": "highlight-5",
+          "text": "meet at the observatory before the third bell",
+          "colour": 3,
+          "note": "Rendezvous on Beacon Hill."
+        }
+      ],
+      "marker": "The path to Beacon Hill"
+    },
+    {
+      "id": "roll-7a600d5e-0225-46ae-b896-3a16ca5e9ac1",
+      "speaker": "Taylor",
+      "source": "Foundry",
+      "text": "Perception check · 8 − 2 = 6",
+      "actor": "Mira Vale",
+      "tag": "ic",
+      "time": "19:00:31",
+      "notes": []
+    },
+    {
+      "id": "d398c683-8f66-423a-bd7b-87be12b4ad67",
+      "speaker": "Casey",
+      "source": "Discord",
+      "text": "I’ll check the chart. There’s a tunnel beneath the old pier.",
+      "actor": "Briar",
+      "tag": "ic",
+      "time": "19:00:37",
+      "notes": [
+        {
+          "id": "highlight-6",
+          "text": "a tunnel beneath the old pier",
+          "colour": 8,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "id": "11866995-4886-4130-af72-44bd96eb0cfb",
+      "speaker": "Jules",
+      "source": "Discord",
+      "text": "Does the silver compass still point to the lighthouse?",
+      "actor": "Wren",
+      "tag": "ooc",
+      "time": "19:00:43",
+      "notes": [],
+      "marker": "A compass points west"
+    },
+    {
+      "id": "5b996216-3ff6-4152-a4dd-07df615123c1",
+      "speaker": "Robin",
+      "source": "Discord",
+      "text": "The needle swings west. Out to sea.",
+      "actor": "",
+      "tag": "narration",
+      "time": "19:00:49",
+      "notes": []
+    }
+  ],
+  "references": [
+    {
+      "name": "Coastal Almanac",
+      "articles": [
+        "Lantern Guild",
+        "Beacon Hill",
+        "Glass Harbour"
+      ]
+    },
+    {
+      "name": "Relics of the Deep",
+      "articles": [
+        "Tide Key",
+        "Silver Compass"
+      ]
+    },
+    {
+      "name": "Sailing Rules",
+      "articles": [
+        "Safe Passage"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "0b9b7f0b-5f4b-4a8c-994a-96098783996a",
+      "kind": "note",
+      "title": "Glass Harbour",
+      "text": "The lanterns along the quay burn **blue** until the third bell. After that, the only light on the water is the one from Beacon Hill.\n\n> Look for the lighthouse at high tide.\n\n## At the docks\n- Find a safe place to moor.\n- Ask the ferryman about the *lost ledger*.",
+      "tags": [
+        "coast",
+        "port"
+      ],
+      "secrets": [
+        {
+          "id": "014b5b75-b1d5-4b16-b782-e78cc9f3c268",
+          "text": "The harbourmaster has been paid to leave a single ship unlit.",
+          "revealed": false
+        }
+      ],
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "related": [
+        "29f5a07f-eeef-4165-8aa6-d92b6bd75d4f",
+        "2a1ffb90-bd4f-446f-ab49-37748a74b45b"
+      ],
+      "author": "demo",
+      "line": "8e6f225d-6c30-4abe-91a2-5d8b69f51083",
+      "session": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+      "source_version": 1,
+      "time": "19:00:00"
+    },
+    {
+      "id": "29f5a07f-eeef-4165-8aa6-d92b6bd75d4f",
+      "kind": "handout",
+      "title": "The harbour chart",
+      "text": "## East pier\nFollow the dotted line towards **Beacon Hill**. The last boat leaves before the third bell.",
+      "has_image": true,
+      "tags": [
+        "map",
+        "ferry"
+      ],
+      "version": 1,
+      "visibility": "campaign",
+      "recipients": [],
+      "cover": "chart",
+      "related": [
+        "0b9b7f0b-5f4b-4a8c-994a-96098783996a"
+      ],
+      "author": "demo",
+      "line": "d398c683-8f66-423a-bd7b-87be12b4ad67",
+      "session": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+      "source_version": 1,
+      "time": "19:00:37"
+    },
+    {
+      "id": "2a1ffb90-bd4f-446f-ab49-37748a74b45b",
+      "kind": "note",
+      "title": "The keeper’s ledger",
+      "text": "Only one ship left after midnight.",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "related": [
+        "0b9b7f0b-5f4b-4a8c-994a-96098783996a"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2",
+      "title": "The Hollow Beacon",
+      "kind": "knowledge",
+      "text": "A lighthouse on the north headland. Its brass lens used to cast a steady beam across the channel. On the night the ferry vanished, the light blinked three times and went dark.\n\n## The night of the crossing\nMira Vale found the lamp intact. A piece of red wax lay on the stairs, bearing the same mark we found on The tide key.\n\n> “You could see the third flash from the far end of the pier.”",
+      "category": "Location",
+      "sources": [],
+      "status": "confirmed",
+      "event_date": "2026-10-18",
+      "version": 1,
+      "visibility": "campaign",
+      "recipients": [],
+      "has_image": true,
+      "cover": "beacon",
+      "related": [
+        "ed3516dc-8ac1-4a40-80af-e0614d7e1077",
+        "3467e8e2-e010-49fb-b6c6-7ebf33ad38a2",
+        "714cc6dc-ca66-483e-99ce-e1eac0b8bd65"
+      ],
+      "author": "demo",
+      "line": "8e6f225d-6c30-4abe-91a2-5d8b69f51083",
+      "session": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+      "source_version": 1,
+      "time": "19:00:00"
+    },
+    {
+      "id": "ed3516dc-8ac1-4a40-80af-e0614d7e1077",
+      "title": "Mira Vale",
+      "kind": "knowledge",
+      "text": "The lighthouse keeper says the lantern room was locked when she arrived. She still carries a spare key.",
+      "category": "Character",
+      "sources": [
+        {
+          "label": "Mira Vale",
+          "target": "Foundry"
+        }
+      ],
+      "status": "unverified",
+      "event_date": "2026-10-16",
+      "version": 1,
+      "visibility": "campaign",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "03395fb2-aed0-4ff3-9151-656cb4751625",
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "3467e8e2-e010-49fb-b6c6-7ebf33ad38a2",
+      "title": "The tide key",
+      "kind": "knowledge",
+      "text": "A new seal covers the bow of the old brass key. The imprint matches the mark on a crate recovered from the ferry.",
+      "category": "Item",
+      "sources": [
+        {
+          "label": "The tide key",
+          "target": "Markdown"
+        }
+      ],
+      "status": "confirmed",
+      "event_date": "2026-10-20",
+      "version": 1,
+      "visibility": "campaign",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "03395fb2-aed0-4ff3-9151-656cb4751625",
+        "714cc6dc-ca66-483e-99ce-e1eac0b8bd65"
+      ],
+      "author": "demo",
+      "line": "0d68dea5-6e2a-4300-ba3a-ff4ef33a7273",
+      "session": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+      "source_version": 1,
+      "time": "19:00:19"
+    },
+    {
+      "id": "714cc6dc-ca66-483e-99ce-e1eac0b8bd65",
+      "title": "The missing ferry",
+      "kind": "knowledge",
+      "text": "Find the passengers and recover the ship’s log before the next spring tide. The harbour master has offered a reward.",
+      "category": "Quest",
+      "sources": [],
+      "status": "unverified",
+      "event_date": "2026-10-19",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "89b63c9b-04c8-456c-8da1-592a0e758718",
+        "952021d7-8931-4abc-936a-3de3d4703661"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "03395fb2-aed0-4ff3-9151-656cb4751625",
+      "title": "Lantern Guild",
+      "kind": "knowledge",
+      "text": "The guild maintains the harbour lights. Its seal is a flame inside a ring of nine stars.",
+      "category": "Faction",
+      "sources": [
+        {
+          "label": "Lantern Guild",
+          "target": "Foundry"
+        }
+      ],
+      "status": "confirmed",
+      "event_date": "2026-10-14",
+      "version": 1,
+      "visibility": "campaign",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2",
+        "7f052086-4989-4f94-b78d-69049164e97a"
+      ],
+      "author": "demo",
+      "line": "0d68dea5-6e2a-4300-ba3a-ff4ef33a7273",
+      "session": "5e9f7292-60ae-4867-bf43-0959eab531c2",
+      "source_version": 1,
+      "time": "19:00:19"
+    },
+    {
+      "id": "89b63c9b-04c8-456c-8da1-592a0e758718",
+      "title": "Signals at low tide",
+      "kind": "note",
+      "text": "Three flashes may have been a warning intended for the ferry. Ask Mira whether the guild still uses the old signal code.",
+      "category": "Lore",
+      "sources": [],
+      "status": "theory",
+      "event_date": "2026-10-21",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2",
+        "ed3516dc-8ac1-4a40-80af-e0614d7e1077"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "952021d7-8931-4abc-936a-3de3d4703661",
+      "title": "A bell in the fog",
+      "kind": "knowledge",
+      "text": "Two witnesses heard a bell offshore after midnight. The official log says the bell was removed last winter.",
+      "category": "Event",
+      "sources": [],
+      "status": "theory",
+      "event_date": "2026-10-22",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2",
+        "714cc6dc-ca66-483e-99ce-e1eac0b8bd65"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "7f052086-4989-4f94-b78d-69049164e97a",
+      "title": "The keeper’s oath",
+      "kind": "knowledge",
+      "text": "Every keeper swears to leave one flame burning for the lost. The last line has been scratched out of the guild charter.",
+      "category": "Lore",
+      "sources": [
+        {
+          "label": "The keeper’s oath",
+          "target": "Markdown"
+        }
+      ],
+      "status": "unverified",
+      "event_date": "2026-10-12",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "ed3516dc-8ac1-4a40-80af-e0614d7e1077"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "23ad6d1d-22fa-4895-9400-d912cb5e3a79",
+      "title": "The glasswing",
+      "kind": "knowledge",
+      "text": "A translucent moth found in the lamp housing. Its wings scatter the light into narrow bands.",
+      "category": "Monster",
+      "sources": [],
+      "status": "confirmed",
+      "event_date": "2026-10-17",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2"
+      ],
+      "author": "demo"
+    },
+    {
+      "id": "0d15e86f-48bb-4020-9604-e554484e45c5",
+      "title": "The last crossing",
+      "kind": "knowledge",
+      "text": "The party reached the coast by dusk. At the quay, the bell rope was still wet.",
+      "category": "Session",
+      "sources": [],
+      "status": "unverified",
+      "event_date": "2026-10-18",
+      "version": 1,
+      "visibility": "private",
+      "recipients": [],
+      "has_image": false,
+      "related": [
+        "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2",
+        "714cc6dc-ca66-483e-99ce-e1eac0b8bd65"
+      ],
+      "author": "demo"
+    }
+  ],
+  "discussions": {
+    "dc27250b-fd94-42dd-bce0-ef8b46d9b3b2": {
+      "comments": [
+        {
+          "id": "5da7e06d-cfc2-4822-8384-7143e4d1e5c3",
+          "seq": 1,
+          "author": "c43e7746-869f-4b62-9691-18f08621b5c4",
+          "text": "Was the light already out when the bell rang?",
+          "created_at": "2026-10-20T12:30:00Z"
+        },
+        {
+          "id": "42ca1358-b8fc-46d9-9df1-11a463c8173c",
+          "seq": 2,
+          "author": "75e99099-bdd2-4814-abce-a23389d03160",
+          "text": "The keeper heard the bell later. Check the harbour log.",
+          "created_at": "2026-10-20T12:30:00Z",
+          "reply_to": "5da7e06d-cfc2-4822-8384-7143e4d1e5c3",
+          "reply_to_seq": 1
+        },
+        {
+          "id": "4d670b82-5af8-4c82-940d-128240f4beb1",
+          "seq": 3,
+          "author": "4fe43b91-d843-4419-85ff-c105689f9411",
+          "text": "I linked the key to the guild seal.",
+          "created_at": "2026-10-20T12:30:00Z"
+        }
+      ],
+      "total": 3,
+      "reactions": [
+        {
+          "emoji": "👍",
+          "count": 1,
+          "mine": true
+        },
+        {
+          "emoji": "👀",
+          "count": 1,
+          "mine": true
+        },
+        {
+          "emoji": "❤️",
+          "count": 1,
+          "mine": true
+        }
+      ]
+    },
+    "0b9b7f0b-5f4b-4a8c-994a-96098783996a": {
+      "comments": [
+        {
+          "id": "5da7e06d-cfc2-4822-8384-7143e4d1e5c3",
+          "seq": 1,
+          "author": "c43e7746-869f-4b62-9691-18f08621b5c4",
+          "text": "Was the light already out when the bell rang?",
+          "created_at": "2026-10-20T12:30:00Z"
+        },
+        {
+          "id": "42ca1358-b8fc-46d9-9df1-11a463c8173c",
+          "seq": 2,
+          "author": "75e99099-bdd2-4814-abce-a23389d03160",
+          "text": "The keeper heard the bell later. Check the harbour log.",
+          "created_at": "2026-10-20T12:30:00Z",
+          "reply_to": "5da7e06d-cfc2-4822-8384-7143e4d1e5c3",
+          "reply_to_seq": 1
+        },
+        {
+          "id": "4d670b82-5af8-4c82-940d-128240f4beb1",
+          "seq": 3,
+          "author": "4fe43b91-d843-4419-85ff-c105689f9411",
+          "text": "I linked the key to the guild seal.",
+          "created_at": "2026-10-20T12:30:00Z"
+        }
+      ],
+      "total": 3,
+      "reactions": [
+        {
+          "emoji": "👍",
+          "count": 1,
+          "mine": true
+        },
+        {
+          "emoji": "👀",
+          "count": 1,
+          "mine": true
+        },
+        {
+          "emoji": "❤️",
+          "count": 1,
+          "mine": true
+        }
+      ]
+    }
+  }
+}

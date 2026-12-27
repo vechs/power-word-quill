@@ -2,6 +2,8 @@
 
 The last ferry leaves Glass Harbour just as the lighthouse goes dark. Follow the party from the crossing to their next lead on Beacon Hill. The campaign, dialogue, reference material, rolls, audio and Assistant responses are synthetic. Select any screenshot to open it at full size.
 
+On a server with the [interactive demo enabled](server/deploy.md#optional-lantern-coast-demo), visit `/demo` and enter **demo** for both fields. You can edit the transcript and explore the linked Notebook, Board, Graph and Timeline. Changes stay in your tab and reset every 30 minutes.
+
 ## Follow the conversation
 
 ### Transcript and highlights

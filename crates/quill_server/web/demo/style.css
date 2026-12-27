@@ -1,0 +1,59 @@
+.demo-badge,#clock{color:var(--gold);font-weight:650}
+.demo-badge{font-size:.8rem;background:#ffda7617;padding:.2rem .65rem;border-radius:2rem}
+#clock{font-variant-numeric:tabular-nums}
+#gate{display:grid;grid-template-columns:1.3fr 1fr;max-width:68rem;gap:clamp(1rem,4vw,4rem);align-items:center}
+.intro{padding:12rem 1rem 1rem;border-radius:12px;background:linear-gradient(transparent 0%,var(--bg) 52%),url(/demo/beacon.png) center top/auto 15rem no-repeat}
+.intro h1{font-size:clamp(2.3rem,4vw,3.5rem)}
+.intro p:not(.kicker){margin-top:1rem;max-width:42ch;color:var(--muted);font-size:1.08rem}
+#login{padding:2rem}
+#login p{margin:.75rem 0}
+#login button{width:100%}
+#login small{display:block;margin-top:1rem}
+#library{display:block}
+#page{padding-top:0;max-width:86rem}
+.tour .section-tabs{min-height:4rem;margin-top:0}
+.tour .section-tabs h2{margin-right:auto}
+.tour h1,.tour input[type=search]{display:block;margin:1rem 0}
+.tour article .row{justify-content:flex-start}
+.tour article small:last-of-type{margin-right:auto}
+.tour article strong{color:var(--gold)}
+.tour .roll{border-color:#b48750;background:#3e2b2c}
+.tour .roll p{font-size:1.12rem;font-weight:600}
+.tour article,.tour h1,.tour h3,.tour input[type=search]{max-width:62rem;margin-left:auto;margin-right:auto}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(18rem,100%),1fr));gap:1rem}
+.lane{background:#30212b;border:1px solid var(--edge);border-radius:.8rem;padding:1rem}
+.lane h3{margin-top:0;color:#bcd8ff}
+.lane:nth-child(2) h3{color:#dcb9ff}
+.lane:nth-child(3) h3{color:#8fddbc}
+.entry{width:100%;text-align:left;background:var(--paper);border-color:var(--edge);display:grid;gap:.3rem;padding:1rem;overflow-wrap:anywhere}
+.entry small,.constellation small{color:var(--gold);text-transform:uppercase;letter-spacing:.09em;font-size:.72rem}
+.entry strong{font:bold 1.25rem Georgia,serif}
+.entry span{color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.entry+.entry{margin-top:.7rem}
+.events{max-width:54rem;margin:1.6rem auto}
+.event{display:grid;grid-template-columns:8rem minmax(0,1fr);padding:0 0 1rem 1.4rem;border-left:2px solid var(--edge)}
+.event time{color:var(--gold);position:relative;margin-top:1.3rem}
+.event time:before{content:"";position:absolute;top:.3rem;left:-1.84rem;width:.72rem;height:.72rem;background:var(--gold);border-radius:50%}
+.constellation{position:relative;background:radial-gradient(ellipse,#49313a,transparent 73%),radial-gradient(#ffda761a 1px,transparent 1px) 0 0/18px 18px;border:1px solid var(--edge);border-radius:1rem}
+.constellation svg{position:absolute;width:100%;height:100%;stroke:#bd9767;stroke-width:.25}
+.constellation button{position:absolute;transform:translate(-50%,-50%);display:grid;gap:.3rem;width:min(24%,13rem);min-height:5rem;align-content:center;overflow-wrap:anywhere;border-color:#987b64;background:var(--paper);border-radius:1rem}
+.constellation strong{font:bold 1.15rem Georgia,serif;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.constellation .hub,.constellation button:hover{border-color:var(--gold);background:#523b32}
+@media(max-width:960px){
+  .constellation button{padding:.4rem}
+  .constellation strong{font-size:1rem}
+}
+@media(max-width:760px){
+  #gate,.lanes{grid-template-columns:1fr}
+  #gate{margin:0 auto;max-width:30rem}
+  .intro{padding-top:6rem;background-size:auto 9rem}
+  .intro p:last-child{display:none}
+  #login{margin:0;padding:1.2rem}
+  .section-tabs h2{width:100%;margin-top:1rem}
+  .section-tabs button{font-size:.9rem}
+  .event{grid-template-columns:1fr;gap:.5rem}
+  .constellation{display:grid;gap:.8rem;padding:1rem;min-height:0!important}
+  .constellation svg{display:none}
+  .constellation button{position:static;transform:none;width:100%}
+  .constellation .neighbour{margin-left:1.3rem;width:calc(100% - 1.3rem);border-left:3px solid var(--gold)}
+}

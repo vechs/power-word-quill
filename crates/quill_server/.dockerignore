@@ -9,3 +9,11 @@
 !web/*.js
 !web/*.html
 !web/*.css
+!web/messages.json
+!web/demo/
+!web/demo/*.html
+!web/demo/*.css
+!web/demo/*.js
+!web/demo/lantern-coast.json
+!web/demo/chart.png
+!web/demo/beacon.png
