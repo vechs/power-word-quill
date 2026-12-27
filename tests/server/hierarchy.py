@@ -49,6 +49,8 @@ def check(env, west, east):
     assert api(east, materials, player)[0]["id"] == leaf
     change(campaign, "promote", 1, id=leaf, target=wid, policy_epoch=1, status=400)
     change(campaign, "clone", 1, player, 404, id=leaf)
+    change(campaign, "export", 1, player, 404, id=leaf)
+    change({}, "export", 1, id=page["id"], status=404)
     change(campaign, "defaults", 1, access="private", inherited=False, clone=False)
     assert not api(east, materials, player)
     assert read(workspace, player)["pages"]
@@ -56,11 +58,16 @@ def check(env, west, east):
     change(workspace, "defaults", 2, access="private", inherited=False, clone=False)
     assert not read(workspace, player)["pages"]
     assert read(campaign, player)["pages"][0]["version"] == 3
+    change(campaign, "export", 2, player, 404, id=leaf)
+    assert change(campaign, "export", 3, player, id=leaf) == dict(
+        title="Island", text="A lighthouse.", category="Lore")
+    assert not read({}, player)["pages"]
     copy = change(campaign, "clone", 3, player, id=leaf)
     detached, = read({}, player)["pages"]
     assert detached["id"] == copy["id"] and detached["id"] != leaf
     assert "source" not in detached and not detached["clone"] and not detached["inherited"]
     change(campaign, "permissions", 3, id=leaf, policy_epoch=3, inherited=True)
+    change(campaign, "export", 3, player, 404, id=leaf)
     assert not read(campaign, player)["pages"]
     change(workspace, "defaults", 3, access="members", inherited=False, clone=False)
     assert not read(campaign, player)["pages"]

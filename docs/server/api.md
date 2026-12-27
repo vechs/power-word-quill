@@ -132,6 +132,14 @@ Send one of the following JSON bodies to the leave endpoint using a browser logi
 
 Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
 
+## Reviewed knowledge transfers
+
+Under **Libraries → My knowledge**, **Import documents** reads one UTF-8 Markdown, Obsidian Markdown or JSON document at a time in this browser. Check the title, category and body before confirming. Confirmation sends the reviewed text to the server as a new personal page. Nothing changes in the source vault. The file limit is 2 MiB, with a 240-byte title and a 1 MiB body.
+
+JSON accepts `{"title":"Harbour","category":"Location","text":"The ferry stops here."}`. Imported IDs, permissions and other JSON fields are ignored. Markdown uses the first level-one heading or the filename as its title. The Obsidian option recognises simple `title` and `category` front matter and discards other properties. Wiki links remain text. Check for private paths and embedded content before sharing.
+
+**Export to File** requires cloning to be enabled on the document, including for your own pages. Campaign pages also require copy permission. Review the exact Markdown, Obsidian Markdown or JSON before downloading. The browser calls `POST /collections` with `action` set to `export`, the original scope, `id` and reviewed version in `base`. It checks again at download. The response contains only title, category and public text. Secrets, attachments, provenance, comments and permissions are excluded. Revocation cannot recall files already downloaded.
+
 ## Campaign transcript search
 
 Open **Search campaign** in a transcript to search across the recordings you can read. Use `speaker:"River Stone" tag:ic "the pier"` to find a phrase in one speaker’s in-character lines. Click a result to open the corresponding transcript row. Save a query explicitly to recall it from another browser on your account.

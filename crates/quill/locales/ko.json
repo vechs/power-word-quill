@@ -2454,5 +2454,8 @@
   "Saved": "저장됨",
   "Send the displayed prompt and selected dialogue to a registered worker?": "표시된 프롬프트와 선택한 대화를 등록된 작업자에게 보낼까요?",
   "Session recap": "세션 요약",
-  "Verify the claims and citations. Source IDs and times will be included.": "내용과 인용을 확인하세요. 출처 ID와 시간이 포함됩니다."
+  "Verify the claims and citations. Source IDs and times will be included.": "내용과 인용을 확인하세요. 출처 ID와 시간이 포함됩니다.",
+  "Check the title and text size.": "제목과 본문 길이를 확인하세요.",
+  "Only the reviewed title, category and text are sent to your account when you confirm.": "확인하면 검토한 제목, 분류, 본문만 계정으로 전송됩니다.",
+  "Choose a valid UTF-8 Markdown or JSON file.": "유효한 UTF-8 Markdown 또는 JSON 파일을 선택하세요."
 }

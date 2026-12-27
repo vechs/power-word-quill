@@ -2454,5 +2454,8 @@
   "Saved": "保存しました",
   "Send the displayed prompt and selected dialogue to a registered worker?": "表示された指示と選んだ会話を登録済みのワーカーに送信しますか？",
   "Session recap": "セッションの要約",
-  "Verify the claims and citations. Source IDs and times will be included.": "内容と引用を確認してください。参照元の ID と時刻も保存されます。"
+  "Verify the claims and citations. Source IDs and times will be included.": "内容と引用を確認してください。参照元の ID と時刻も保存されます。",
+  "Check the title and text size.": "タイトルと本文の長さを確認してください。",
+  "Only the reviewed title, category and text are sent to your account when you confirm.": "確認後、確認済みのタイトル、カテゴリ、本文のみがアカウントに送信されます。",
+  "Choose a valid UTF-8 Markdown or JSON file.": "UTF-8 の有効な Markdown または JSON ファイルを選択してください。"
 }

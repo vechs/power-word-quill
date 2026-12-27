@@ -355,7 +355,12 @@ async fn promote(tx: &mut Tx, author: Uuid, e: &Edit, target: Scope) -> ApiResul
 
 // Detached copies are always private and opt out of future inheritance.
 // This path deliberately copies only public writing, never embedded images.
-async fn clone_page(tx: &mut Tx, user: Uuid, e: &Edit, role: &str) -> ApiResult<(Uuid, i64)> {
+async fn transferable(
+    tx: &mut Tx,
+    user: Uuid,
+    e: &Edit,
+    role: &str,
+) -> ApiResult<(String, String, String)> {
     let id = e.id.ok_or(INVALID)?;
     let (title, text, category): (String, String, String) = if let Some(c) = e.campaign {
         let w = e.workspace.ok_or(INVALID)?;
@@ -391,6 +396,11 @@ async fn clone_page(tx: &mut Tx, user: Uuid, e: &Edit, role: &str) -> ApiResult<
     if text.trim().is_empty() {
         return Err(INVALID);
     }
+    Ok((title, text, category))
+}
+
+async fn clone_page(tx: &mut Tx, user: Uuid, e: &Edit, role: &str) -> ApiResult<(Uuid, i64)> {
+    let (title, text, category) = transferable(tx, user, e, role).await?;
     Ok(sqlx::query_as(
         "INSERT INTO knowledge_pages(author,title,body,category,inherit_access)
          VALUES($1,$2,$3,$4,false) RETURNING id,version",
@@ -412,8 +422,19 @@ async fn change(
     let mut tx = user.begin(&state.pool).await?;
     let role = e
         .scope()
-        .authorise(&mut tx, &user, e.action != "clone")
+        .authorise(
+            &mut tx,
+            &user,
+            !matches!(e.action.as_str(), "clone" | "export"),
+        )
         .await?;
+    // A download is a read. Lock the reviewed version through the final
+    // authorisation check but never notify watchers or create a local copy.
+    if e.action == "export" && e.target.is_none() {
+        let (title, text, category) = transferable(&mut tx, user.id, &e, &role).await?;
+        tx.commit().await?;
+        return Ok(Json(json!({"title":title,"text":text,"category":category})));
+    }
     let mut dest = e.scope();
     if e.action == "promote" {
         let target = e.target.ok_or(INVALID)?;

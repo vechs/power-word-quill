@@ -196,6 +196,54 @@ async function probe(){
     deliver({defaults,pages:[{...pages[0],title:'Hidden title'}]})
     await pending
     check(!$('view').textContent.includes('Hidden title'),'Stale account rendered page')
+    // Markdown and JSON are inert until explicit review. Incoming metadata
+    // cannot supply an audience, HTML or a document identity.
+    const expected={title:'Vault note',text:'<img src=x> [[Harbour]]',category:'Location'}
+    for(const format of ['json','obsidian']){
+        const file=new File([transferDocument(expected,format)],format==='json'?'entry.json':'entry.md')
+        const loaded=await readTransfer(file)
+        check(Object.keys(expected).every(key=>loaded[key]===expected[key]),'Round trip '+format)
+    }
+    let submitted
+    reviewCollectionImport(()=>true,change=>{submitted=change},42)
+    const input=form.querySelector('input[type=file]')
+    const files=new DataTransfer()
+    files.items.add(new File([JSON.stringify({...expected,id:uid(),clone:true,access:'members'})],'entry.json'))
+    input.files=files.files
+    await input.onchange()
+    check(!submitted&&!form.querySelector('img')&&form.querySelector('textarea').value===expected.text,'Premature import')
+    form.querySelector('textarea').value='Edited'
+    await form.onsubmit({preventDefault(){}})
+    check(submitted.text==='Edited'&&submitted.policy_epoch===42&&!submitted.id&&!submitted.clone&&!submitted.access,'Permission injection')
+    let downloads=0,reads=0
+    const click=HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click=()=>downloads++
+    request=async(path,method,body)=>{
+        check(path==='/collections'&&method==='POST'&&body.action==='export'&&body.base===7,'Wrong transfer payload')
+        reads++
+        return expected
+    }
+    await reviewCollectionExport({workspace:wid},{id:leaf,title:'Vault note',version:7},()=>true)
+    check(!downloads&&reads===1&&form.querySelector('textarea').readOnly,'Missing review')
+    await form.onsubmit({preventDefault(){}})
+    check(downloads===1&&reads===2,'Missing revalidation')
+    HTMLAnchorElement.prototype.click=click
+    // Discard delayed search rows when the account changes.
+    const shelf=el('div')
+    document.body.append(shelf)
+    selected={id:cid+'/'+leaf,campaign_id:cid,name:'Session'}
+    catalog={sessions:[selected]}
+    campaignSearch(shelf)
+    shelf.querySelector('details').open=true
+    shelf.querySelector('input').value='token'
+    let respond
+    request=async path=>path.endsWith('/searches')?[]:new Promise(resolve=>{respond=resolve})
+    const run=shelf.querySelector('button').onclick()
+    await Promise.resolve()
+    accountNumber++
+    respond({rows:[{line:uid(),session:leaf,text:'Protected'}]})
+    await run
+    check(!shelf.textContent.includes('Protected'),'Expired search result')
 }
 
 await checkBrowser('Accounts',probe)

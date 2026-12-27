@@ -580,7 +580,7 @@ async fn consume(
     Ok((wid, cid.filter(|id| !id.is_nil())))
 }
 pub(super) fn invitation_policy(
-    value: Result<String, env::VarError>,
+    value: &Result<String, env::VarError>,
 ) -> Result<bool, &'static str> {
     match value.as_deref() {
         Err(env::VarError::NotPresent) | Ok("1" | "true") => Ok(true),
@@ -869,14 +869,14 @@ mod account_tests {
     fn signups_require_an_invitation_unless_explicitly_open() {
         use super::invitation_policy;
         assert_eq!(
-            invitation_policy(Err(std::env::VarError::NotPresent)),
+            invitation_policy(&Err(std::env::VarError::NotPresent)),
             Ok(true)
         );
         for (s, required) in [("0", false), ("1", true), ("false", false), ("true", true)] {
-            assert_eq!(invitation_policy(Ok(s.to_owned())), Ok(required));
+            assert_eq!(invitation_policy(&Ok(s.to_owned())), Ok(required));
         }
         for invalid in ["", "no", "FALSE ", "off"] {
-            assert!(invitation_policy(Ok(invalid.to_owned())).is_err());
+            assert!(invitation_policy(&Ok(invalid.to_owned())).is_err());
         }
     }
 

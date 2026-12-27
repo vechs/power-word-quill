@@ -2454,5 +2454,8 @@
   "Saved": "Saved",
   "Send the displayed prompt and selected dialogue to a registered worker?": "Send the displayed prompt and selected dialogue to a registered worker?",
   "Session recap": "Session recap",
-  "Verify the claims and citations. Source IDs and times will be included.": "Verify the claims and citations. Source IDs and times will be included."
+  "Verify the claims and citations. Source IDs and times will be included.": "Verify the claims and citations. Source IDs and times will be included.",
+  "Check the title and text size.": "Check the title and text size.",
+  "Only the reviewed title, category and text are sent to your account when you confirm.": "Only the reviewed title, category and text are sent to your account when you confirm.",
+  "Choose a valid UTF-8 Markdown or JSON file.": "Choose a valid UTF-8 Markdown or JSON file."
 }

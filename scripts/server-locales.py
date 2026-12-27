@@ -12,7 +12,7 @@ ASSET = WEB / "messages.json"
 
 def generate():
     labels = set()
-    for source in ("app.js", "intelligence.js", "search.js", "annotations.js", "demo/demo.js", "player.js", "confirm.js", "emoji.js", "account.js", "players.js", "collections.js", "knowledge.js", "turns.js"):
+    for source in ("app.js", "intelligence.js", "search.js", "annotations.js", "demo/demo.js", "player.js", "confirm.js", "emoji.js", "account.js", "players.js", "collections.js", "transfers.js", "knowledge.js", "turns.js"):
         labels.update(re.findall(r"\btr\(\s*'([^'\\\n]+)'\s*\)", (WEB / source).read_text(encoding="utf-8")))
     for shell in ("index.html", "demo/index.html"):
         labels.update(re.findall(r'data-message="([^"]+)"', (WEB / shell).read_text(encoding="utf-8")))

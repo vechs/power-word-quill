@@ -2454,5 +2454,8 @@
   "Saved": "已保存",
   "Send the displayed prompt and selected dialogue to a registered worker?": "将显示的提示词和选中的对话发送给已注册的工作节点吗？",
   "Session recap": "场次回顾",
-  "Verify the claims and citations. Source IDs and times will be included.": "请核实内容和引文。系统将一并保存来源编号和时间。"
+  "Verify the claims and citations. Source IDs and times will be included.": "请核实内容和引文。系统将一并保存来源编号和时间。",
+  "Check the title and text size.": "请检查标题和正文长度。",
+  "Only the reviewed title, category and text are sent to your account when you confirm.": "确认后，只有审阅过的标题、分类和正文会发送到你的账户。",
+  "Choose a valid UTF-8 Markdown or JSON file.": "请选择有效的 UTF-8 Markdown 或 JSON 文件。"
 }

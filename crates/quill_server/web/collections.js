@@ -81,7 +81,7 @@ async function openCollection(tier='personal',focusId){
         })
         const title=add(tr('Title'),item?.title??'')
         const category=add(tr('Category'),item?.category??'Lore','select',
-            [[tr('Session'),'Session'],[tr('Character'),'Character'],[tr('Monster'),'Monster'],[tr('Lore'),'Lore'],[tr('Location'),'Location'],[tr('Faction'),'Faction'],[tr('Item'),'Item'],[tr('Quest'),'Quest'],[tr('Timeline'),'Event']])
+            transferCategories())
         const text=add(tr('Text'),item?.text??'','textarea')
         title.required=text.required=true
         title.maxLength=240
@@ -162,7 +162,11 @@ async function openCollection(tier='personal',focusId){
                     await save({action:'delete',id:item.id,base:item.version})
             },'danger'))
         }
-        if(!personal&&item.clone&&(!leaf||selected.access?.copy!==false))actions.append(button(tr('Clone to My knowledge'),()=>transfer(item,true)))
+        if(item.clone&&(!leaf||selected.access?.copy!==false)){
+            if(!personal)actions.append(button(tr('Clone to My knowledge'),()=>transfer(item,true)))
+            actions.append(button(tr('Export to File'),()=>reviewCollectionExport(scope,item,
+                ()=>valid()&&current===item.id&&data.pages.some(p=>p.id===item.id&&p.version===item.version&&p.clone))))
+        }
     }
     function filter(){
         list.replaceChildren()
@@ -199,6 +203,7 @@ async function openCollection(tier='personal',focusId){
             if(!leaf)toolbar.append(button(tr('New entry'),()=>write(),'primary'))
             toolbar.append(button(tr('My sharing defaults'),()=>permissions()),el('small',description(data.defaults)))
         }
+        if(personal)toolbar.append(button(tr('Import documents'),()=>reviewCollectionImport(valid,save,data.defaults.version)))
         if(leaf)toolbar.append(button(tr('Notebook'),()=>notebook()))
         toolbar.append(button(tr('Refresh'),reload))
         if(focusId&&!data.pages.some(entry=>entry.id===focusId))notice(tr('The source is unavailable.'))

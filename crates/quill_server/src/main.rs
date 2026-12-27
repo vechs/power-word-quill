@@ -241,7 +241,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !args.is_empty() {
         return operator::run(&pool, &args).await;
     }
-    let require_invitation = auth::invitation_policy(env::var("PWQ_REQUIRE_INVITATION"))?;
+    let require_invitation = auth::invitation_policy(&env::var("PWQ_REQUIRE_INVITATION"))?;
     auth::hints::validate()?;
     schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
@@ -299,6 +299,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         include_str!("../web/account.js"),
                         include_str!("../web/players.js"),
                         include_str!("../web/collections.js"),
+                        include_str!("../web/transfers.js"),
                         include_str!("../web/turns.js"),
                         include_str!("../web/knowledge.js"),
                         include_str!("../web/emoji.js"),

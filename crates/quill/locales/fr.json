@@ -2454,5 +2454,8 @@
   "Saved": "Enregistré",
   "Send the displayed prompt and selected dialogue to a registered worker?": "Envoyer la consigne affichée et les dialogues sélectionnés à un agent de calcul enregistré ?",
   "Session recap": "Résumé de session",
-  "Verify the claims and citations. Source IDs and times will be included.": "Vérifiez les affirmations et les citations. Les identifiants et les heures des sources seront inclus."
+  "Verify the claims and citations. Source IDs and times will be included.": "Vérifiez les affirmations et les citations. Les identifiants et les heures des sources seront inclus.",
+  "Check the title and text size.": "Vérifiez le titre et la longueur du texte.",
+  "Only the reviewed title, category and text are sent to your account when you confirm.": "Seuls le titre, la catégorie et le texte vérifiés sont envoyés à votre compte après confirmation.",
+  "Choose a valid UTF-8 Markdown or JSON file.": "Choisissez un fichier Markdown ou JSON valide en UTF-8."
 }
