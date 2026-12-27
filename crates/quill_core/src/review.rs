@@ -5,7 +5,8 @@ pub mod learning;
 use crate::{archive, references::Library, StorageResult};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    ops::Range,
     path::Path,
 };
 use uuid::Uuid;
@@ -211,6 +212,59 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
     row[second.len()]
 }
 
+#[derive(Default)]
+struct SceneContext<'a> {
+    words: HashMap<&'a str, Vec<usize>>,
+    actors: HashMap<String, Vec<usize>>,
+    references: VecDeque<(usize, &'a str, &'a str)>,
+    active: BTreeMap<&'a str, VecDeque<(usize, &'a str)>>,
+    eviction_order: VecDeque<(usize, &'a str)>,
+}
+
+impl SceneContext<'_> {
+    // Rows arrive in chronological order, even with interleaved sessions.
+    // Visit each reference occurrence twice instead of scanning the library
+    // for every unfamiliar word. Keep the original case within this scene.
+    fn advance(&mut self, window: &Range<usize>) {
+        while let Some((row, word, text)) = self.references.pop_front_if(|item| item.0 < window.end)
+        {
+            self.active.entry(word).or_default().push_back((row, text));
+            self.eviction_order.push_back((row, word));
+        }
+        while let Some((_, word)) = self
+            .eviction_order
+            .pop_front_if(|item| item.0 < window.start)
+        {
+            if let Some(hits) = self.active.get_mut(word) {
+                hits.pop_front();
+                if hits.is_empty() {
+                    self.active.remove(word);
+                }
+            }
+        }
+    }
+}
+
+fn occurs(positions: &[usize], window: &Range<usize>, exclude: Option<usize>) -> bool {
+    let first = positions.partition_point(|&position| position < window.start);
+    positions[first..]
+        .iter()
+        .take_while(|&&position| position < window.end)
+        .any(|&position| Some(position) != exclude)
+}
+
+// Each list contains at most one occurrence per row, in chronological order.
+fn add_occurrence<K: Eq + std::hash::Hash>(
+    index: &mut HashMap<K, Vec<usize>>,
+    term: K,
+    position: usize,
+) {
+    let positions = index.entry(term).or_default();
+    if positions.last() != Some(&position) {
+        positions.push(position);
+    }
+}
+
 /// Find unreviewed entries that warrant a second look.
 ///
 /// # Errors
@@ -234,7 +288,7 @@ pub fn scan(
     // Reference headings supply the domain vocabulary; surrounding dialogue supplies
     // evidence that a citation or term is relevant to this part of the conversation.
     let mut reference_words = BTreeSet::new();
-    let mut reference_names = HashSet::new();
+    let mut reference_names = BTreeSet::new();
     for document in references.documents.iter().filter(|doc| doc.active) {
         for heading in std::iter::once(&document.title)
             .chain(document.sections.iter().map(|section| &section.heading))
@@ -282,7 +336,52 @@ pub fn scan(
                     .map(String::as_str),
             ),
     );
-    learned.index_scenes(folder, &sessions, entries);
+    if learned.active() || !reference_words.is_empty() || !reference_names.is_empty() {
+        learned.index_scenes(folder, &sessions, entries);
+    }
+    let is_reference =
+        |word: &str| reference_words.contains(word) || reference_names.contains(word);
+    // Index each occurrence once. Dense windows then need only range lookups,
+    // even when nearly every row falls within a minute of the current entry.
+    let mut contexts = HashMap::new();
+    let mut positions = vec![0; entries.len()];
+    let mut duplicates = vec![false; entries.len()];
+    for (&session, indices) in &sessions {
+        let mut scenes = HashMap::<_, SceneContext>::new();
+        let mut previous = HashMap::new();
+        for (position, &index) in indices.iter().enumerate() {
+            positions[index] = position;
+            let entry = &entries[index];
+            let current = &words[index];
+            // Only adjacent matches can be the closest identical wording.
+            if current.len() >= 5 {
+                if let Some(other) = previous.insert((entry.speaker.as_str(), current), index) {
+                    if (entry.time - entries[other].time).abs() <= 10. {
+                        duplicates[index] = true;
+                        duplicates[other] = true;
+                    }
+                }
+            }
+            if !learned.active() && !current.iter().any(|word| is_reference(word)) {
+                continue;
+            }
+            let scene = scenes.entry(learned.scene(entry.id)).or_default();
+            if learned.active() {
+                for word in entry.actor.as_deref().into_iter().flat_map(tokens) {
+                    add_occurrence(&mut scene.actors, word, position);
+                }
+            }
+            for (word, (_, spelling)) in current.iter().zip(terms(&entry.text)) {
+                if is_reference(word) {
+                    scene.references.push_back((position, word, spelling));
+                }
+                if learned.active() {
+                    add_occurrence(&mut scene.words, word.as_str(), position);
+                }
+            }
+        }
+        contexts.insert(session, scenes);
+    }
     let mut guests = HashMap::<Uuid, HashSet<String>>::new();
     let mut findings = Vec::new();
     for index in ordered {
@@ -391,31 +490,31 @@ pub fn scan(
         let nearby = &sessions[&entry.session];
         let lower = nearby.partition_point(|&i| entries[i].time < entry.time - 60.);
         let upper = nearby.partition_point(|&i| entries[i].time <= entry.time + 60.);
-        let context = &nearby[lower..upper];
-        if current.len() >= 5
-            && context.iter().any(|&i| {
-                i != index
-                    && (entries[i].time - entry.time).abs() <= 10.
-                    && entries[i].speaker == entry.speaker
-                    && words[i] == *current
-            })
-        {
+        let window = lower..upper;
+        let position = positions[index];
+        if duplicates[index] {
             reasons.push("Duplicate wording in nearby entries".into());
         }
-        let scene = context
-            .iter()
-            .filter(|&&i| learned.same_scene(entry.id, entries[i].id));
-        let nearby_words: HashSet<_> = scene
-            .clone()
-            .filter(|&&i| i != index)
-            .flat_map(|&i| words[i].iter().map(String::as_str))
-            .collect();
-        let mut suggestion = learned.suggest(
-            entry,
-            &nearby_words,
-            scene.filter_map(|&i| entries[i].actor.as_deref()),
-            &mut reasons,
-        );
+        let scene = contexts
+            .get_mut(&entry.session)
+            .expect("sessions are indexed before review")
+            .entry(learned.scene(entry.id))
+            .or_default();
+        scene.advance(&window);
+        let nearby_words = &scene.active;
+        let nearby_word = |word: &str| {
+            scene
+                .words
+                .get(word)
+                .is_some_and(|rows| occurs(rows, &window, Some(position)))
+        };
+        let nearby_actor = |word: &str| {
+            scene
+                .actors
+                .get(word)
+                .is_some_and(|rows| occurs(rows, &window, None))
+        };
+        let mut suggestion = learned.suggest(entry, nearby_word, nearby_actor, &mut reasons);
         for (word, (start, original)) in current.iter().zip(terms(&entry.text)) {
             if suggestion.is_some() {
                 break;
@@ -436,8 +535,8 @@ pub fn scan(
             let mut alternatives = vocabulary
                 .keys()
                 .map(String::as_str)
-                .chain(nearby_words.iter().copied().filter(|term| {
-                    reference_words.contains(*term) || reference_names.contains(*term)
+                .chain(nearby_words.iter().filter_map(|(&term, hits)| {
+                    hits.iter().any(|&(row, _)| row != position).then_some(term)
                 }))
                 .filter(|term| {
                     term.starts_with(first)
@@ -452,11 +551,10 @@ pub fn scan(
                         .get(alternative)
                         .copied()
                         .or_else(|| {
-                            context
+                            nearby_words
+                                .get(alternative)?
                                 .iter()
-                                .filter(|&&i| i != index)
-                                .flat_map(|&i| terms(&entries[i].text).map(|(_, term)| term))
-                                .find(|term| term.to_lowercase() == alternative)
+                                .find_map(|&(row, spelling)| (row != position).then_some(spelling))
                         })
                         .unwrap_or(alternative);
                     let mut replacement = entry.text.clone();
@@ -578,6 +676,132 @@ mod tests {
         entry.actor = Some("Cameron".into());
         assert!(proposal.replacement_for(&entry).is_none());
         assert_eq!(scan_one(&entry, &["Cameron".into()])?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn reference_spelling_uses_reviewed_dialogue_at_the_window_boundary() -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let caption = tmp.path().join("Rules.md");
+        std::fs::write(&caption, "# Silvershore\nReport the facts.")?;
+        let references = Library::new(vec![crate::references::Document::import(&caption, None)?]);
+        let mut support = Entry {
+            id: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            time: 40.,
+            table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
+            speaker: "You".into(),
+            actor: None,
+            text: "SILVERSHORE".into(),
+            duration_ms: None,
+        };
+        let target = Entry {
+            id: Uuid::new_v4(),
+            time: 100.,
+            text: "Silvershord.".into(),
+            ..support.clone()
+        };
+        mark(tmp.path(), &support)?;
+        let check = |support: &Entry| {
+            scan(
+                tmp.path(),
+                &[target.clone(), support.clone()],
+                &[],
+                &[],
+                &references,
+            )
+        };
+        let findings = check(&support)?;
+        assert_eq!(findings.len(), 1);
+        assert_eq!(
+            findings[0]
+                .suggestion
+                .as_ref()
+                .and_then(|s| s.replacement_for(&target)),
+            Some("SILVERSHORE.")
+        );
+        support.time -= 0.5;
+        assert!(check(&support)?.is_empty());
+        support.time = target.time;
+        support.session = Uuid::new_v4();
+        assert!(check(&support)?.is_empty());
+
+        // No learned rules are enabled. Scene markers must still separate
+        // spellings, including the original capitalization used in the offer.
+        support.session = target.session;
+        support.time = target.time - 1.;
+        let package = archive::prepare_package(tmp.path(), target.session)?;
+        archive::write_json(
+            &package.join("chapters.json"),
+            &serde_json::json!({
+                "markers": [{"id":Uuid::new_v4(), "lineID":target.id, "kind":"scene", "title":"Arrival"}]
+            }),
+        )?;
+        assert!(check(&support)?.is_empty());
+        let local = Entry {
+            id: Uuid::new_v4(),
+            text: "Silvershore".into(),
+            time: target.time + 1.,
+            ..support.clone()
+        };
+        let findings = scan(
+            tmp.path(),
+            &[support, target.clone(), local],
+            &[],
+            &[],
+            &references,
+        )?;
+        assert_eq!(
+            findings[0]
+                .suggestion
+                .as_ref()
+                .and_then(|s| s.replacement_for(&target)),
+            Some("Silvershore.")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_wording_requires_the_same_speaker_and_session_within_ten_seconds(
+    ) -> StorageResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let first = Entry {
+            id: Uuid::new_v4(),
+            session: Uuid::new_v4(),
+            time: 100.,
+            table_overlap: false,
+            multiple_speakers: false,
+            confidence: None,
+            speaker: "You".into(),
+            actor: None,
+            text: "We should leave the harbour.".into(),
+            duration_ms: None,
+        };
+        let other = |time| Entry {
+            id: Uuid::new_v4(),
+            time,
+            ..first.clone()
+        };
+        let matching = other(110.);
+        let mut different_speaker = other(105.);
+        different_speaker.speaker = "Keeper".into();
+        let mut different_session = other(105.);
+        different_session.session = Uuid::new_v4();
+        let expected = [first.id, matching.id];
+        let entries = [
+            other(121.),
+            matching,
+            different_speaker,
+            first,
+            different_session,
+        ];
+        let findings = scan(tmp.path(), &entries, &[], &[], &Library::default())?;
+        assert_eq!(findings.iter().map(|f| f.id).collect::<Vec<_>>(), expected);
+        assert!(findings
+            .iter()
+            .all(|f| f.reasons == ["Duplicate wording in nearby entries"]));
         Ok(())
     }
 
