@@ -15,6 +15,13 @@ pub const CONTEXT_SECONDS: f64 = 60.;
 #[cfg(any(feature = "whisper", test))]
 const CONTEXT_CHARACTERS: usize = 4_096;
 
+// Captured phrases normally top out around seven seconds. Allow longer
+// imported entries without buffering an arbitrary recording span for review.
+#[cfg(any(feature = "whisper", test))]
+const MAX_CLIP_MS: u64 = 30_000;
+#[cfg(any(feature = "whisper", test))]
+const MAX_PCM_BYTES: u64 = MAX_CLIP_MS / 1_000 * 16_000 * 2;
+
 /// Recording segment and context for a second transcription.
 #[derive(Deserialize)]
 pub struct Clip {
@@ -75,15 +82,18 @@ pub struct GapDraft {
 debug_summary!(GapDraft, "offset_after_entry" => offset_after_entry);
 
 #[cfg(any(feature = "whisper", test))]
-fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> f64 {
+fn clip_duration(duration_ms: Option<u64>, seconds_to_next: Option<f64>) -> StorageResult<f64> {
     if let Some(ms) = duration_ms.filter(|&ms| ms > 0) {
-        return ms as f64 / 1_000.;
+        if ms > MAX_CLIP_MS {
+            return Err(invalid("Rewhisper can review up to 30 seconds at a time."));
+        }
+        return Ok(ms as f64 / 1_000.);
     }
     // Older archives have a start time only. Stop at the next entry if it arrives
     // within the legacy six-second capture window.
-    seconds_to_next
+    Ok(seconds_to_next
         .filter(|value| value.is_finite() && *value > 0.)
-        .map_or(6., |value| value.min(6.))
+        .map_or(6., |value| value.min(6.)))
 }
 
 #[cfg(any(feature = "whisper", test))]
@@ -230,6 +240,11 @@ fn read_samples(
     if !offset.is_finite() || offset < 0. {
         return Err(invalid("This entry has an invalid recording offset."));
     }
+    use std::io::Read;
+
+    // Leave room to detect an oversized decode without stopping FFmpeg at
+    // the exact limit of a valid clip. FFmpeg's file size limit can overshoot.
+    let probe_bytes = MAX_PCM_BYTES + 1;
     let staging = tempfile::tempdir()?;
     let pcm = staging.path().join("clip.pcm");
     let decode = ffmpeg
@@ -255,6 +270,8 @@ fn read_samples(
             "16000",
             "-f",
             "s16le",
+            "-fs",
+            &probe_bytes.to_string(),
         ])
         .arg(&pcm)
         .output()
@@ -265,14 +282,23 @@ fn read_samples(
             String::from_utf8_lossy(&decode.stderr).trim()
         )));
     }
-    Ok(decode_pcm(&std::fs::read(pcm)?))
+    let mut bytes = Vec::new();
+    std::fs::File::open(pcm)?
+        .take(probe_bytes)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PCM_BYTES {
+        return Err(invalid(
+            "The decoded recording exceeds the Rewhisper audio limit.",
+        ));
+    }
+    Ok(decode_pcm(&bytes))
 }
 
 /// Evaluate repeated transcription passes and return candidates for review.
 ///
 /// # Errors
-/// Returns an error if the clip cannot be decoded or the requested Whisper model cannot be
-/// loaded for review.
+/// Returns an error if the clip exceeds 30 seconds, cannot be decoded, or the requested
+/// Whisper model cannot be loaded for review.
 #[cfg(feature = "whisper")]
 pub fn review(
     ffmpeg: impl FnMut() -> Command,
@@ -318,10 +344,10 @@ fn remote_stem(clip: &Clip, duration: f64) -> Option<Vec<f32>> {
 fn review_audio(
     mut ffmpeg: impl FnMut() -> Command,
     clip: &Clip,
-    duration: f64,
     review_gap: bool,
     processing: crate::processing::Channels,
-) -> StorageResult<(Vec<f32>, Vec<f32>)> {
+) -> StorageResult<(Vec<f32>, Vec<f32>, f64)> {
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next)?;
     if !clip.offset.is_finite() || clip.offset < 0. {
         return Err(invalid("This entry has an invalid recording offset."));
     }
@@ -401,7 +427,7 @@ fn review_audio(
             "There is no audible recording at this entry’s timestamp.",
         ));
     }
-    Ok((audio, gap_audio))
+    Ok((audio, gap_audio, duration))
 }
 
 // A deliberately selected input is a strict request. Never recover gaps
@@ -416,7 +442,7 @@ fn isolated_audio(
     if clip.microphone != Some(false) || !clip.offset.is_finite() || clip.offset < 0. {
         return Err(invalid("Invalid isolated recording target."));
     }
-    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
+    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next)?;
     let mut samples = read_track(&mut file, bytes, clip.offset, duration)?;
     if !samples.iter().any(|s| *s != 0.) {
         return Err(invalid("The selected speaker track is silent here."));
@@ -429,7 +455,8 @@ fn isolated_audio(
 /// The source uses the session sample clock. A gap never switches to the mix.
 ///
 /// # Errors
-/// Returns an error on invalid offsets, unreadable audio, silence or an unreliable result.
+/// Returns an error on clips longer than 30 seconds, invalid offsets, unreadable audio,
+/// silence or an unreliable result.
 #[cfg(feature = "whisper")]
 pub fn review_isolated(
     whisper: &mut Whisper,
@@ -452,8 +479,8 @@ pub fn review_isolated(
 /// still receives only the context associated with its own clip.
 ///
 /// # Errors
-/// Returns an error when the target recording cannot be decoded or none of
-/// the passes produces reliable speech.
+/// Returns an error when the clip exceeds 30 seconds, the target recording cannot be
+/// decoded or none of the passes produces reliable speech.
 #[cfg(feature = "whisper")]
 pub fn review_with(
     ffmpeg: impl FnMut() -> Command,
@@ -462,8 +489,7 @@ pub fn review_with(
     review_gap: bool,
     processing: crate::processing::Channels,
 ) -> StorageResult<Review> {
-    let duration = clip_duration(clip.duration_ms, clip.seconds_to_next);
-    let (audio, gap_audio) = review_audio(ffmpeg, clip, duration, review_gap, processing)?;
+    let (audio, gap_audio, duration) = review_audio(ffmpeg, clip, review_gap, processing)?;
     let (text, words) = transcribe(whisper, &audio, &clip.context)?
         .map(|pass| (Some(pass.text), pass.words))
         .unwrap_or_default();
@@ -754,7 +780,6 @@ mod tests {
             review_audio(
                 || panic!("native tracks require no FFmpeg"),
                 target,
-                0.1,
                 true,
                 Default::default(),
             )
@@ -774,7 +799,7 @@ mod tests {
             isolated_audio(file, bytes, clip, Default::default())
         };
         check(&isolated(&clip)?, 1600, 0.25);
-        let (target, gap) = read(&clip)?;
+        let (target, gap, _) = read(&clip)?;
         check(&target, 1_600, 0.25);
         // River has stopped speaking. Gap recovery still hears both the mic
         // and the other speakers at the ordinary 70% playback gains.
@@ -799,6 +824,40 @@ mod tests {
         check(&read(&clip)?.0, 1_600, 0.375);
         std::fs::remove_file(path)?;
         check(&read(&clip)?.0, 1_600, 0.375);
+        clip.duration_ms = Some(MAX_CLIP_MS);
+        assert!(read(&clip).is_ok());
+        clip.duration_ms = Some(MAX_CLIP_MS + 1);
+        let error = read(&clip).expect_err("oversized native clip");
+        assert!(error.to_string().contains("up to 30 seconds"));
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_review_is_rejected_before_opening_or_decoding_audio() -> StorageResult<()> {
+        let clip = Clip {
+            speaker: String::new(),
+            recording: PathBuf::from("recording.flac"),
+            microphone: Some(false),
+            offset: 0.,
+            duration_ms: Some(u64::MAX),
+            seconds_to_next: None,
+            context: vec![],
+        };
+        let result = review_audio(
+            || panic!("oversized clips must not reach FFmpeg"),
+            &clip,
+            true,
+            Default::default(),
+        );
+        assert!(result
+            .expect_err("oversized clip")
+            .to_string()
+            .contains("up to 30 seconds"));
+        let result = isolated_audio(tempfile::tempfile()?, 0, &clip, Default::default());
+        assert!(result
+            .expect_err("oversized clip")
+            .to_string()
+            .contains("up to 30 seconds"));
         Ok(())
     }
 
@@ -892,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn context_is_chronological_and_legacy_clips_stop_before_the_next_entry() {
+    fn context_is_chronological_and_legacy_clips_stop_before_the_next_entry() -> StorageResult<()> {
         let line = |relative_seconds, text: &str| ContextLine {
             relative_seconds,
             text: text.into(),
@@ -909,8 +968,9 @@ mod tests {
             surrounding_text(&lines),
             ("first\njust before".into(), "just after\nlast".into())
         );
-        assert_eq!(clip_duration(Some(3_250), Some(1.)), 3.25);
-        assert_eq!(clip_duration(None, Some(2.5)), 2.5);
-        assert_eq!(clip_duration(Some(0), Some(20.)), 6.);
+        assert_eq!(clip_duration(Some(3_250), Some(1.))?, 3.25);
+        assert_eq!(clip_duration(None, Some(2.5))?, 2.5);
+        assert_eq!(clip_duration(Some(0), Some(20.))?, 6.);
+        Ok(())
     }
 }
