@@ -701,11 +701,13 @@ fn markdown_blocks(text: &str) -> Vec<Block> {
 fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
     const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     const STRICT_WORD: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    const MAX_DOCX_BYTES: usize = 32 * 1024 * 1024;
+    const TOO_LARGE: &str = "The DOCX document text is too large.";
     let mut archive = zip::ZipArchive::new(File::open(path)?)?;
     let mut xml = String::new();
     let mut document = archive.by_name("word/document.xml")?;
-    if document.size() > 32 * 1024 * 1024 {
-        return Err(invalid("The DOCX document text is too large."));
+    if document.size() > MAX_DOCX_BYTES as u64 {
+        return Err(invalid(TOO_LARGE));
     }
     document.read_to_string(&mut xml)?;
     let document = roxmltree::Document::parse(&xml)?;
@@ -713,22 +715,39 @@ fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
         node.has_tag_name((WORD, tag)) || node.has_tag_name((STRICT_WORD, tag))
     };
     let mut blocks = Vec::new();
+    let mut remaining = MAX_DOCX_BYTES;
     for paragraph in document.descendants().filter(|node| is(*node, "p")) {
-        let value = |tag, node: roxmltree::Node<'_, '_>| {
-            node.descendants()
+        // Text boxes can contain their own paragraphs. Skip those subtrees here;
+        // the outer iterator will visit each nested paragraph separately.
+        let owned_nodes = || {
+            std::iter::successors(paragraph.first_child(), |node| {
+                let child = if is(*node, "p") {
+                    None
+                } else {
+                    node.first_child()
+                };
+                child.or_else(|| {
+                    node.ancestors()
+                        .take_while(|ancestor| *ancestor != paragraph)
+                        .find_map(|ancestor| ancestor.next_sibling())
+                })
+            })
+            .filter(|node| !is(*node, "p"))
+        };
+        let value = |tag| {
+            owned_nodes()
                 .find(|child| is(*child, tag))
                 .and_then(|child| {
                     child
                         .attribute((WORD, "val"))
                         .or_else(|| child.attribute((STRICT_WORD, "val")))
                 })
-                .map(str::to_owned)
         };
-        let depth = value("outlineLvl", paragraph)
+        let depth = value("outlineLvl")
             .and_then(|level| level.parse().ok())
             .filter(|level: &usize| *level < 9)
             .or_else(|| {
-                let style = value("pStyle", paragraph)?.to_ascii_lowercase();
+                let style = value("pStyle")?.to_ascii_lowercase();
                 let level = style
                     .strip_prefix("heading")?
                     .trim()
@@ -736,20 +755,23 @@ fn docx_blocks(path: &Path) -> StorageResult<Vec<Block>> {
                     .ok()?;
                 level.checked_sub(1)
             });
-        let text: String = paragraph
-            .descendants()
-            .filter_map(|node| {
-                if is(node, "t") {
-                    node.text()
-                } else if is(node, "tab") {
-                    Some("\t")
-                } else if is(node, "br") {
-                    Some("\n")
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let mut text = String::new();
+        for part in owned_nodes().filter_map(|node| {
+            if is(node, "t") {
+                node.text()
+            } else if is(node, "tab") {
+                Some("\t")
+            } else if is(node, "br") {
+                Some("\n")
+            } else {
+                None
+            }
+        }) {
+            remaining = remaining
+                .checked_sub(part.len())
+                .ok_or_else(|| invalid(TOO_LARGE))?;
+            text.push_str(part);
+        }
         if !text.trim().is_empty() {
             blocks.push(Block {
                 text,
@@ -942,6 +964,31 @@ mod tests {
                 "rules"
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn docx_text_box_owns_its_text_and_heading() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("Text box.docx");
+        let mut zip = zip::ZipWriter::new(File::create(&path)?);
+        zip.start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )?;
+        zip.write_all(br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>
+          <w:p><w:r><w:t>Before</w:t><w:pict><v:shape><v:textbox><w:txbxContent>
+            <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Text box heading</w:t></w:r></w:p>
+          </w:txbxContent></v:textbox></v:shape></w:pict><w:tab/><w:t>after</w:t><w:br/><w:t>next line</w:t></w:r></w:p>
+        </w:body></w:document>"#)?;
+        zip.finish()?;
+
+        let blocks = docx_blocks(&path)?;
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].text, "Before\tafter\nnext line");
+        assert_eq!(blocks[0].heading, None);
+        assert_eq!(blocks[1].text, "Text box heading");
+        assert_eq!(blocks[1].heading, Some(1));
         Ok(())
     }
 

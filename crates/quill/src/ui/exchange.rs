@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 const MAX_BYTES: u64 = 128 * 1024;
@@ -124,17 +124,21 @@ impl Proposal {
 }
 
 // The sender cannot choose which fields will be accepted or supply an action
-// token. Bind each rendered action to this specific file and field selection.
+// token. Bind each rendered action to its file, selected fields and local archive.
 pub(super) struct Review {
     proposal: Proposal,
+    campaign: Uuid,
+    folder: PathBuf,
     key: Uuid,
     skipped: BTreeSet<&'static str>,
 }
 
 impl Review {
-    fn new(proposal: Proposal) -> Self {
+    fn new(proposal: Proposal, campaign: Uuid, folder: &Path) -> Self {
         Self {
             proposal,
+            campaign,
+            folder: folder.to_owned(),
             key: Uuid::new_v4(),
             skipped: BTreeSet::new(),
         }
@@ -156,8 +160,17 @@ impl Review {
             .is_some_and(|fields| fields.len() > self.skipped.len())
     }
 
-    fn apply(&self, key: Uuid, library: &Library) -> StorageResult<store::Revision> {
-        if self.key != key || !self.any_selected() {
+    fn matches_archive(&self, campaign: Uuid, library: &Library) -> bool {
+        self.campaign == campaign && self.folder == library.folder
+    }
+
+    fn apply(
+        &self,
+        key: Uuid,
+        campaign: Uuid,
+        library: &Library,
+    ) -> StorageResult<store::Revision> {
+        if self.key != key || !self.any_selected() || !self.matches_archive(campaign, library) {
             return Err(invalid().into());
         }
         let proposal = &self.proposal;
@@ -245,7 +258,9 @@ impl Desktop {
     }
 
     pub(super) fn import_proposals(&self, cx: &Context<Self>) {
-        let Some(campaign) = self.active else { return };
+        let (Some(campaign), Some(library)) = (self.active, self.library()) else {
+            return;
+        };
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -267,15 +282,23 @@ impl Desktop {
                 paths
                     .iter()
                     .rev()
-                    .map(|path| Proposal::load(path).ok().map(Review::new))
+                    .map(|path| Proposal::load(path).ok())
                     .collect::<Option<Vec<_>>>()
             });
             let result = job.await.ok().flatten();
             let _ = this.update(cx, |v, cx| {
-                if v.active != Some(campaign) || v.dialog.is_some() {
+                if v.active != Some(campaign)
+                    || v.library()
+                        .is_none_or(|current| current.folder != library.folder)
+                    || v.dialog.is_some()
+                {
                     return;
                 }
-                if let Some(pending) = result {
+                if let Some(proposals) = result {
+                    let pending = proposals
+                        .into_iter()
+                        .map(|proposal| Review::new(proposal, campaign, &library.folder))
+                        .collect();
                     v.dialog = Some(Dialog::Corrections(pending));
                 } else {
                     v.error = Some(tr("Choose up to 64 valid correction files.").into());
@@ -284,6 +307,18 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    pub(super) fn expire_correction_reviews(&mut self) {
+        if let Some(Dialog::Corrections(list)) = &self.dialog
+            && let Some(review) = list.last()
+            && self
+                .active
+                .zip(self.library())
+                .is_none_or(|(campaign, library)| !review.matches_archive(campaign, &library))
+        {
+            self.dialog = None;
+        }
     }
 
     fn resolve_file(&mut self, key: Uuid, accept: bool, cx: &mut Context<Self>) {
@@ -304,10 +339,10 @@ impl Desktop {
                 self.inform(tr("Wait for session changes to finish and try again."), cx);
                 return;
             }
-            let Some(library) = self.library() else {
+            let (Some(campaign), Some(library)) = (self.active, self.library()) else {
                 return;
             };
-            let result = review.apply(key, &library);
+            let result = review.apply(key, campaign, &library);
             let Some(edit) = self.result(result, cx) else {
                 return;
             };
@@ -450,18 +485,19 @@ mod tests {
         proposal.save(&file)?;
         assert!(proposal.save(&file).is_err());
         assert!(!fs::read_to_string(&file)?.contains("Lantern"));
-        let received = Review::new(Proposal::load(&file)?);
+        let campaign = Uuid::new_v4();
+        let received = Review::new(Proposal::load(&file)?, campaign, &library.folder);
         library.set_line_bin(&line, true)?;
-        assert!(received.apply(received.key, &library).is_err());
+        assert!(received.apply(received.key, campaign, &library).is_err());
         library.set_line_bin(&line, false)?;
-        let _undo = received.apply(received.key, &library)?;
+        let _undo = received.apply(received.key, campaign, &library)?;
         let saved = library.load_session_view(line.session)?;
         let actual = saved.lookup(line.id).ok_or_else(invalid)?;
         assert_eq!(actual.speaker, "Riley");
         assert_eq!(actual.actor, None);
         assert_eq!(actual.tag, "table");
         assert_eq!(actual.text, "Lighthouse 🌊");
-        assert!(received.apply(received.key, &library).is_err());
+        assert!(received.apply(received.key, campaign, &library).is_err());
         Ok(())
     }
 
@@ -480,25 +516,25 @@ mod tests {
         let mut edit = EntryContent::for_line(&line, "Correction".into());
         edit.actor = None;
         edit.tag = "ic".into();
-        let mut first = Review::new(Proposal::new(&line, &edit)?);
-        let next = Review::new(Proposal::new(&line, &edit)?);
+        let campaign = Uuid::new_v4();
+        let mut first = Review::new(Proposal::new(&line, &edit)?, campaign, &library.folder);
+        let next = Review::new(Proposal::new(&line, &edit)?, campaign, &library.folder);
         let stale = first.key;
         first.toggle(stale, "text");
         first.toggle(stale, "actor");
-        assert!(first.apply(stale, &library).is_err());
-        assert!(next.apply(first.key, &library).is_err());
+        assert!(first.apply(stale, campaign, &library).is_err());
+        assert!(next.apply(first.key, campaign, &library).is_err());
         first.toggle(first.key, "actor");
         first.toggle(first.key, "tag");
         assert!(!first.any_selected());
-        assert!(first.apply(first.key, &library).is_err());
+        assert!(first.apply(first.key, campaign, &library).is_err());
         first.toggle(first.key, "actor");
         archive::set_session_locked(&library.folder, line.session, true)?;
-        assert!(first.apply(first.key, &library).is_err());
+        assert!(first.apply(first.key, campaign, &library).is_err());
         archive::set_session_locked(&library.folder, line.session, false)?;
-        let campaign = Uuid::new_v4();
         let mut undo = store::RevisionStack::default();
-        undo.record(campaign, first.apply(first.key, &library)?);
-        assert!(next.apply(next.key, &library).is_err());
+        undo.record(campaign, first.apply(first.key, campaign, &library)?);
+        assert!(next.apply(next.key, campaign, &library).is_err());
         let saved = library.load_session_view(line.session)?;
         assert_eq!(saved.lines[0].actor, None);
         assert_eq!(saved.lines[0].tag, line.tag);
@@ -507,6 +543,36 @@ mod tests {
         assert_eq!(
             library.load_session_view(line.session)?.lines[0].actor,
             line.actor
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn approval_is_valid_only_in_its_original_campaign_and_archive() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let original = Library {
+            folder: dir.path().join("Game/.callnotes"),
+        };
+        let copy = Library {
+            folder: dir.path().join("Copy/.callnotes"),
+        };
+        let line = sample()?;
+        for library in [&original, &copy] {
+            let mut feed = store::Feed::open(library, line.session)?;
+            feed.speech(&line, 0.)?;
+            feed.publish_due(store::now())?;
+        }
+        let campaign = Uuid::new_v4();
+        let edit = EntryContent::for_line(&line, "Lighthouse".into());
+        let review = Review::new(Proposal::new(&line, &edit)?, campaign, &original.folder);
+
+        assert!(review.apply(review.key, Uuid::new_v4(), &original).is_err());
+        assert!(review.apply(review.key, campaign, &copy).is_err());
+        review.apply(review.key, campaign, &original)?;
+        let copy_view = copy.load_session_view(line.session)?;
+        assert_eq!(
+            copy_view.lookup(line.id).ok_or_else(invalid)?.text,
+            line.text
         );
         Ok(())
     }
