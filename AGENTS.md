@@ -402,7 +402,13 @@ The main view and Review Queue share a single player, recording identity and pos
 - Export the selected session or campaign-wide All Sessions. Search filters the view. Markdown includes timestamps, speakers, highlights and linked reference excerpts. Exclude binned entries from the note. ZIP includes per-session Markdown, complete JSONL records with a legacy fallback, and associated recordings in their stored formats. The public feed retains history even when entries are hidden.
 - Session labels live in `session-name.json` in the package. Use `archive::rename_session` for normal and merged sessions. Empty input restores the date or original merge name. Never infer merge status, cast inheritance or priority from the presence of a display label.
 - All targets use `transfer.rs` for ZIP export and import. Keep `call-notes.json` versioned. Pair each private event with its corresponding public record exactly once. Preserve IDs, nested manual anchors, UTF-16 highlights, exclusions, review state, cast stages, reference activity, merged origins, source recordings and pause offsets. Only share the selected sessions and their dependent audio. Make the inclusion of full references, roster and published history clear before sharing. Exclude machine settings and secrets.
-- Stage imports in a private directory under the configured root. Validate event references and sizes, stream audio to fixed destinations, and never extract archive paths directly. Register a separate, uniquely named campaign after validation. Keep legacy macOS and Linux JSONL layouts readable and clearly mark inferred dates and missing metadata. Test scoped and All Sessions exports, repeated import, editing after import, rejected archives, and mixed-codec playback with temporary fixtures.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:89ad46c0aa11cad9d3b4721c079d99945f0d019f82d3e8562ad4d177ab018d7d -->
+
+- Stage imports in a private directory under the configured root. Validate event references and sizes, stream audio to fixed destinations, and never extract archive paths directly. Register a separate, uniquely named campaign after validation. Keep legacy macOS and Linux JSONL layouts readable and clearly mark inferred dates and missing metadata. Test scoped and All Sessions exports, repeated import, editing after import, rejected archives, and mixed-codec playback with temporary fixtures. Check available space on the staging volume before extracting recordings and preserve a 64 MiB reserve during writes.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Building and checking changes
 

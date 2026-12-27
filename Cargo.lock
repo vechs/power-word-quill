@@ -4393,6 +4393,7 @@ dependencies = [
  "roxmltree",
  "rusqlite",
  "rustfft",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -4401,6 +4402,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "uuid",
+ "windows-sys 0.101.0",
  "zip",
 ]
 
