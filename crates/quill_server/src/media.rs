@@ -9,7 +9,6 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::{StreamExt, stream};
-use object_store::{ObjectStore, ObjectStoreExt, aws::AmazonS3Builder, path::Path as Key};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, ops::Range, sync::OnceLock};
@@ -145,8 +144,8 @@ fn parse_range(value: &str, size: i64) -> Option<Range<i64>> {
     };
     (!bounds.is_empty()).then_some(bounds)
 }
-fn key(id: Uuid, offset: i64, digest: &str) -> Key {
-    Key::from(format!("audio/{id}/{offset}-{digest}"))
+fn key(id: Uuid, offset: i64, digest: &str) -> String {
+    format!("audio/{id}/{offset}-{digest}")
 }
 
 type Session = (Uuid, Uuid, Uuid);

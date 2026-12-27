@@ -117,6 +117,10 @@ def restore(env, control, command, track, unfinished):
     assert "invalid: 1" in command("--audit-media", False, **target)
     control("different/" + partial, b"!" * 8)
     assert "invalid: 1" in command("--audit-media", False, **target)
+    # A bounded read must still reject a valid prefix with trailing bytes.
+    recover(partial)
+    control("different/" + partial, control("different/" + partial) + b"!")
+    assert "invalid: 1" in command("--audit-media", False, **target)
     recover(partial)
     assert "Verified chunks: 3, invalid: 0, unfinished uploads: 1" in command("--audit-media", **target)
     restored = dict(env, **target)

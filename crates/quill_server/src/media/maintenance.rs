@@ -31,7 +31,7 @@ async fn audit(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()>
         let mut offset = 0;
         let mut invalid = chunks.len() != parts as usize;
         for (start, len, digest) in chunks {
-            unknown.remove(&key(id, start, &digest).to_string());
+            unknown.remove(&key(id, start, &digest));
             if start != offset {
                 invalid = true
             }
@@ -53,7 +53,7 @@ async fn audit(pool: &PgPool, store: &'static storage::Storage) -> ApiResult<()>
             .fetch_all(pool)
             .await?;
     for (id, start, digest) in &pending {
-        let name = key(*id, *start, digest).to_string();
+        let name = key(*id, *start, digest);
         unknown.remove(&name);
         unknown.remove(&format!("{name}.part"));
     }

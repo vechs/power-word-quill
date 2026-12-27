@@ -9,28 +9,25 @@ static EXPECTED: OnceLock<Uuid> = OnceLock::new();
 static HEALTHY: AtomicBool = AtomicBool::new(false);
 static FAILURES: AtomicU64 = AtomicU64::new(0);
 
-fn objects() -> ApiResult<&'static dyn ObjectStore> {
+fn objects() -> ApiResult<&'static opendal_core::Operator> {
     match STORAGE.get() {
-        Some(storage::Storage::Objects(client)) if env::var_os("PWQ_S3_BUCKET").is_some() => {
-            Ok(client.as_ref())
+        Some(storage::Storage::Objects(client))
+            if client.info().scheme() == opendal::services::S3_SCHEME =>
+        {
+            Ok(client)
         }
         _ => Err(unavailable()),
     }
 }
 
-fn path(marker: Uuid) -> Key {
-    Key::from(format!("pwq/probe/{marker}"))
+fn path(marker: Uuid) -> String {
+    format!("pwq/probe/{marker}")
 }
 
 async fn verify(marker: Uuid) -> ApiResult<()> {
     timeout(std::time::Duration::from_secs(5), async {
-        let response = objects()?
-            .get(&path(marker))
-            .await
-            .map_err(|_| unavailable())?;
-        if response.meta.size != 16
-            || response.bytes().await.map_err(|_| unavailable())?.as_ref() != marker.as_bytes()
-        {
+        let response = storage::read_object(objects()?, &path(marker), 16).await?;
+        if response.as_ref() != marker.as_bytes() {
             return Err(unavailable());
         }
         Ok(())
@@ -57,7 +54,7 @@ pub(crate) async fn initialize(pool: &PgPool) -> ApiResult<()> {
     let marker = Uuid::new_v4();
     timeout(
         CHUNK_TIMEOUT,
-        objects()?.put(&path(marker), marker.as_bytes().to_vec().into()),
+        objects()?.write(&path(marker), marker.as_bytes().to_vec()),
     )
     .await
     .map_err(|_| unavailable())?

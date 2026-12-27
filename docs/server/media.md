@@ -44,14 +44,22 @@ Include the original marker in every bucket backup and migration. Restore it wit
 
 ## Choose where to store audio
 
-The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount this directory on persistent, private storage. For S3-compatible storage, set these environment variables on the server instead.
+The server writes to `PWQ_MEDIA_DIR`, which defaults to `./data/media`. Mount this directory on persistent, private storage. Unix servers open each directory relative to the trusted storage root and reject symlinks. Other platforms use Apache OpenDAL’s filesystem backend with a temporary write directory on the same volume.
+
+PWQ uses Apache OpenDAL for S3-compatible storage. Existing deployments can keep their directory or bucket, recording keys and bucket identity marker. Upgrading the server requires no data conversion. If you change storage locations, copy the contents and preserve the original marker before starting replicas.
+
+For S3-compatible storage, set these environment variables on the server.
 
 | Variable | Purpose |
 | --- | --- |
 | `PWQ_S3_BUCKET` | Existing private bucket dedicated to PWQ |
-| `AWS_REGION` | Region accepted by your provider |
-| `AWS_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible service |
-| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` | Storage credentials if the server has no instance role |
+| `AWS_REGION` | Region accepted by your provider. Falls back to `AWS_DEFAULT_REGION`, then `us-east-1`. |
+| `AWS_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible service. Use the final endpoint directly. PWQ does not follow redirects. |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` | Supply both credentials together or omit both to use the AWS credential provider chain, including instance roles. |
+| `AWS_SESSION_TOKEN` | Session token when using temporary access keys |
+| `AWS_VIRTUAL_HOSTED_STYLE_REQUEST` | Set to `true` if the service requires the bucket in the hostname. Path-style requests are the default. |
+
+If several endpoint variables are set, precedence is `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL`, `AWS_ENDPOINT`, then `AWS_S3_ENDPOINT`. Use `AWS_ALLOW_HTTP=true` only for isolated development services. Keep HTTPS enabled for deployments.
 
 With the [Compose reference](deploy.md#compose-reference), put those variables in a private `s3.env` beside `compose.yaml`. Compose only injects variables listed in the service definition or its environment files. Create `s3.yaml` alongside it and run `docker compose -f compose.yaml -f s3.yaml up -d`. Keep using both files for subsequent operations.
 
@@ -62,7 +70,7 @@ services:
       - ./s3.env
 ```
 
-For example, a host with an instance role can use the following `s3.env` after substituting its own bucket and region. Omit `PWQ_S3_BUCKET` entirely for local storage. An empty value still selects S3.
+For example, a host with an instance role can use the following `s3.env` after substituting its own bucket and region. Omit `PWQ_S3_BUCKET` entirely for local storage. An empty bucket name or an incomplete access key pair stops startup so the server cannot silently write to the wrong store.
 
 ```dotenv
 PWQ_S3_BUCKET=example-private-pwq-audio

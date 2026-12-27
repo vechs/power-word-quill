@@ -70,7 +70,16 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 url = "2"
 argon2 = "0.5"
 futures-util = "0.3"
-object_store = { version = "0.14.3", features = ["aws"] }
+opendal = { version = "0.60", default-features = false, features = [
+    "services-s3", "services-fs", "auto-simulate", "executors-tokio",
+    "layers-retry", "layers-timeout",
+] }
+# S3 signing needs the default hash provider. The broader reqsign-rustcrypto
+# feature also enables unrelated RSA, elliptic curve and AES dependencies.
+opendal-core = { version = "0.60", default-features = false, features = ["reqsign-default-crypto"] }
+# OpenDAL uses reqwest 0.13. Keep its redirect policy independent of OIDC's TLS configuration.
+opendal-http-transport-reqwest = "0.60"
+reqwest_s3 = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls"] }
 rand = "0.8"
 serde = { workspace = true }
 serde_json.workspace = true
@@ -86,3 +95,6 @@ subtle = "2.6"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"

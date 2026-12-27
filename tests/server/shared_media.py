@@ -128,8 +128,12 @@ def exercise(env, origin):
         assert (result.returncode == 0) == success, action
         return result.stdout
 
+    # A rejected bucket configuration must never enrol a local directory.
+    command("--init-media-probe", False, AWS_ALLOW_HTTP="false")
+    command("--init-media-probe", False, PWQ_S3_BUCKET="")
+    command("--init-media-probe", False, AWS_SECRET_ACCESS_KEY="")
     command("--init-media-probe")
-    command("--init-media-probe")
+    command("--init-media-probe", AWS_ENDPOINT_URL_S3=origin, AWS_ENDPOINT="https://unused.invalid")
     command("--init-media-probe", False, PWQ_S3_BUCKET="different")
     command("--clean-media", False, PWQ_S3_BUCKET="different")
     marker = subprocess.check_output(["psql", "-XAtq", env["PWQ_DATABASE_URL"], "-c",

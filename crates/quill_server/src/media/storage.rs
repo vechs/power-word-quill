@@ -1,27 +1,23 @@
 //! A key is always derived from the upload UUID, byte offset and SHA-256.
 //! The configured storage root is trusted. Never traverse links below it.
 use super::*;
-use futures_util::TryStreamExt;
+use opendal_core::Operator;
+mod s3;
 #[cfg(unix)]
 use std::io;
 
 pub(super) enum Storage {
     #[cfg(unix)]
     Local(std::fs::File),
-    Objects(Box<dyn ObjectStore>),
+    Objects(Operator),
 }
 
 impl Storage {
     pub(super) fn open() -> ApiResult<Self> {
-        if let Ok(bucket) = env::var("PWQ_S3_BUCKET") {
-            let client = AmazonS3Builder::from_env()
-                .with_bucket_name(bucket)
-                // Cleanup authorises one immutable chunk at a time. Preserve the
-                // single-object DELETE contract on S3-compatible stores.
-                .with_disable_bulk_delete(true)
-                .build()
-                .map_err(|_| unavailable())?;
-            return Ok(Self::Objects(Box::new(client)));
+        match env::var("PWQ_S3_BUCKET") {
+            Ok(bucket) => return s3::open(&bucket).map(Self::Objects),
+            Err(env::VarError::NotPresent) => {}
+            Err(env::VarError::NotUnicode(_)) => return Err(unavailable()),
         }
         let root = env::var_os("PWQ_MEDIA_DIR").unwrap_or_else(|| "./data/media".into());
         std::fs::create_dir_all(&root)?;
@@ -31,10 +27,7 @@ impl Storage {
         }
         #[cfg(not(unix))]
         {
-            Ok(Self::Objects(Box::new(
-                object_store::local::LocalFileSystem::new_with_prefix(root)
-                    .map_err(|_| unavailable())?,
-            )))
+            filesystem(std::path::Path::new(&root)).map(Self::Objects)
         }
     }
 
@@ -45,7 +38,11 @@ impl Storage {
         digest: &str,
         data: Bytes,
     ) -> ApiResult<()> {
-        if !probe::ready() {
+        if !probe::ready()
+            || start < 0
+            || !valid_digest(digest)
+            || !(1..=CHUNK).contains(&data.len())
+        {
             return Err(unavailable());
         }
         match self {
@@ -58,7 +55,7 @@ impl Storage {
             }
             Self::Objects(store) => {
                 store
-                    .put(&key(id, start, digest), data.into())
+                    .write(&key(id, start, digest), data)
                     .await
                     .map_err(|_| unavailable())?;
             }
@@ -73,7 +70,11 @@ impl Storage {
         len: i64,
         digest: &str,
     ) -> ApiResult<Bytes> {
-        if !probe::ready() || !(1..=CHUNK as i64).contains(&len) || !valid_digest(digest) {
+        if !probe::ready()
+            || start < 0
+            || !(1..=CHUNK as i64).contains(&len)
+            || !valid_digest(digest)
+        {
             return Err(unavailable());
         }
         let data = match self {
@@ -84,16 +85,7 @@ impl Storage {
                     .await
                     .map_err(|_| unavailable())??
             }
-            Self::Objects(store) => {
-                let result = store
-                    .get(&key(id, start, digest))
-                    .await
-                    .map_err(|_| unavailable())?;
-                if result.meta.size != len as u64 {
-                    return Err(unavailable());
-                }
-                result.bytes().await.map_err(|_| unavailable())?
-            }
+            Self::Objects(store) => read_object(store, &key(id, start, digest), len as u64).await?,
         };
         if data.len() != len as usize || checksum(&data) != digest {
             return Err(unavailable());
@@ -113,10 +105,11 @@ impl Storage {
                     .await
                     .map_err(|_| unavailable())??;
             }
-            Self::Objects(store) => match store.delete(&key(id, start, digest)).await {
-                Ok(()) | Err(object_store::Error::NotFound { .. }) => (),
-                Err(_) => return Err(unavailable()),
-            },
+            // OpenDAL single-object deletion succeeds for absent keys.
+            Self::Objects(store) => store
+                .delete(&key(id, start, digest))
+                .await
+                .map_err(|_| unavailable())?,
         }
         Ok(())
     }
@@ -127,14 +120,47 @@ impl Storage {
             Self::Local(root) => Ok(tokio::task::spawn_blocking(move || disk::inventory(root))
                 .await
                 .map_err(|_| unavailable())??),
-            Self::Objects(store) => store
-                .list(Some(&Key::from("audio")))
-                .map_ok(|m| m.location.to_string())
-                .try_collect()
-                .await
-                .map_err(|_| unavailable()),
+            Self::Objects(store) => {
+                let mut entries = store
+                    .lister_with("audio/")
+                    .recursive(true)
+                    .await
+                    .map_err(|_| unavailable())?;
+                let mut keys = Vec::new();
+                while let Some(entry) = entries.next().await {
+                    let entry = entry.map_err(|_| unavailable())?;
+                    if !entry.metadata().is_dir() {
+                        keys.push(entry.path().to_owned());
+                    }
+                }
+                Ok(keys)
+            }
         }
     }
+}
+
+// Read one byte beyond the expected size to reject overlong objects without
+// buffering arbitrarily large responses or racing a separate HEAD request.
+pub(super) async fn read_object(store: &Operator, path: &str, len: u64) -> ApiResult<Bytes> {
+    let data = store
+        .read_with(path)
+        .limit(len + 1)
+        .await
+        .map_err(|_| unavailable())?;
+    if data.len() as u64 != len {
+        return Err(unavailable());
+    }
+    Ok(data.to_bytes())
+}
+
+#[cfg(any(not(unix), test))]
+fn filesystem(root: &std::path::Path) -> ApiResult<Operator> {
+    opendal::install_default();
+    let staging = root.join(".staging");
+    let fs = opendal::services::Fs::default()
+        .root(root.to_str().ok_or_else(unavailable)?)
+        .atomic_write_dir(staging.to_str().ok_or_else(unavailable)?);
+    Operator::new(fs).map_err(|_| unavailable())
 }
 
 fn valid_digest(d: &str) -> bool {
@@ -246,5 +272,51 @@ mod disk {
             }
         }
         Ok(keys)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn portable_filesystem_reuses_existing_keys_and_rejects_wrong_lengths() {
+        let root = tempfile::tempdir().expect("temporary media directory");
+        let id = Uuid::new_v4();
+        let bytes = b"sample audio";
+        let name = key(id, 0, &checksum(bytes));
+        let path = root.path().join(&name);
+        std::fs::create_dir_all(path.parent().expect("upload directory")).expect("create upload");
+        std::fs::write(&path, bytes).expect("legacy chunk");
+
+        let store = filesystem(root.path()).expect("portable filesystem");
+        let len = bytes.len() as u64;
+        assert_eq!(
+            read_object(&store, &name, len)
+                .await
+                .expect("read")
+                .as_ref(),
+            bytes
+        );
+        assert!(read_object(&store, &name, len - 1).await.is_err());
+        assert!(read_object(&store, &name, len + 1).await.is_err());
+        let next = key(id, len as i64, &checksum(b"next"));
+        store.write(&next, "next").await.expect("write");
+        assert_eq!(
+            std::fs::read(root.path().join(&next)).expect("read back"),
+            b"next"
+        );
+        store.delete(&next).await.expect("delete");
+        store.delete(&next).await.expect("retry delete");
+        let keys: Vec<_> = store
+            .list_with("audio/")
+            .recursive(true)
+            .await
+            .expect("inventory")
+            .into_iter()
+            .filter(|e| !e.metadata().is_dir())
+            .map(|e| e.path().to_owned())
+            .collect();
+        assert_eq!(keys, [name]);
     }
 }
