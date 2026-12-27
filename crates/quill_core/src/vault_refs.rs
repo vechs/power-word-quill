@@ -214,11 +214,12 @@ impl Inventory {
                     *doc = replacement;
                 }
             }
-            for src in self.files.values() {
-                if let Some(doc) = updated.remove(&src.key) {
-                    Library::push_unique(&mut docs, doc);
-                }
-            }
+            Library::extend_unique(
+                &mut docs,
+                self.files
+                    .values()
+                    .filter_map(|src| updated.remove(&src.key)),
+            );
             Library::save(folder, &docs)?;
         }
         Ok(warnings)
@@ -262,6 +263,8 @@ mod tests {
             .is_empty());
         let lib = Library::load(&folder)?;
         assert_eq!(lib.documents.len(), 4);
+        assert_eq!(lib.documents[2].title, "Trade");
+        assert_eq!(lib.documents[3].title, "Trade (2)");
         assert_eq!(lib.matches("See Article 23.").len(), 1);
         let item = lib
             .documents
