@@ -432,13 +432,28 @@ fn identify_legacy_copies(lines: &mut [Value], merged: &HashSet<Uuid>) {
             .flatten()
     }
 
-    // Old session merges copied each entry to a new UUID. Use the retained timing
-    // and source to link a copy only when there is one matching original.
-    let mut originals = HashMap::<_, Vec<&Value>>::new();
-    for line in lines.iter() {
-        if session(line).is_some_and(|id| !merged.contains(&id)) {
-            if let Some(key) = timing(line) {
-                originals.entry(key).or_default().push(line);
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    enum Identity<'a> {
+        Recording(Uuid),
+        Text(&'a str),
+    }
+
+    // Summarize each timing/identity key as one original or ambiguous (None).
+    // A copy probes at most three keys, regardless of how many rows share its timing.
+    let mut originals = HashMap::<_, Option<usize>>::new();
+    for (index, line) in lines.iter().enumerate() {
+        let Some(id) = session(line).filter(|id| !merged.contains(id)) else {
+            continue;
+        };
+        let Some(timing) = timing(line) else {
+            continue;
+        };
+        for identity in
+            std::iter::once(Identity::Recording(id)).chain(texts(line).map(Identity::Text))
+        {
+            let candidate = originals.entry((timing, identity)).or_insert(Some(index));
+            if *candidate != Some(index) {
+                *candidate = None;
             }
         }
     }
@@ -449,18 +464,20 @@ fn identify_legacy_copies(lines: &mut [Value], merged: &HashSet<Uuid>) {
             if !line["originLineID"].is_null() || !merged.contains(&session(line)?) {
                 return None;
             }
-            let recording = line["audioSessionID"]
-                .as_str()
-                .and_then(|id| Uuid::parse_str(id).ok());
-            let mut matches = originals.get(&timing(line)?)?.iter().filter(|original| {
-                recording.is_some_and(|id| session(original) == Some(id))
-                    || texts(line).any(|text| texts(original).any(|other| text == other))
-            });
-            let original = matches.next()?;
-            if matches.next().is_some() {
-                return None;
+            let timing = timing(line)?;
+            let recording = line_id(line, "audioSessionID").map(Identity::Recording);
+            let mut original = None;
+            for identity in recording.into_iter().chain(texts(line).map(Identity::Text)) {
+                if let Some(&candidate) = originals.get(&(timing, identity)) {
+                    let candidate = candidate?;
+                    // Matches through several keys still count as one if they name the same row.
+                    if original.is_some_and(|other| other != candidate) {
+                        return None;
+                    }
+                    original = Some(candidate);
+                }
             }
-            Some((index, original["id"].clone()))
+            Some((index, lines[original?]["id"].clone()))
         })
         .collect();
     for (index, origin) in inferred {
@@ -589,6 +606,59 @@ pub fn append(path: &Path, bytes: &[u8], journal: bool) -> StorageResult<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn legacy_merge_infers_only_a_unique_original_across_all_keys() {
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let c = Uuid::from_u128(3);
+        let merged = Uuid::from_u128(4);
+        let row = |id, session, text, original| {
+            json!({
+                "id": Uuid::from_u128(id), "session": session, "time": 12.5,
+                "source": "Discord", "durationMs": 700, "text": text, "originalText": original
+            })
+        };
+        let mut rows = vec![
+            row(11, a, "alpha", "earlier"),
+            row(12, b, "beta", "shared"),
+            row(13, c, "gamma", "shared"),
+            row(14, c, "delta", "delta"),
+        ];
+        let cases = [
+            // Several keys naming the same row still give a unique match.
+            (Some(a), "alpha", "earlier", Some(11)),
+            (None, "delta", "delta", Some(14)),
+            (Some(b), "different", "different", Some(12)),
+            (None, "different", "alpha", Some(11)),
+            // Recording and text, or the two text fields, name distinct rows.
+            (Some(a), "beta", "different", None),
+            (None, "alpha", "beta", None),
+            // One key alone can already be ambiguous.
+            (Some(c), "gamma", "different", None),
+            (Some(b), "shared", "different", None),
+            (None, "different", "different", None),
+        ];
+        let first_copy = rows.len();
+        for (i, (recording, text, original, _)) in cases.iter().copied().enumerate() {
+            let mut copy = row(20 + i as u128, merged, text, original);
+            copy["audioSessionID"] = json!(recording);
+            rows.push(copy);
+        }
+        let mut linked = row(99, merged, "alpha", "earlier");
+        linked["originLineID"] = json!(Uuid::from_u128(77));
+        rows.push(linked);
+
+        identify_legacy_copies(&mut rows, &HashSet::from([merged]));
+
+        for (copy, (_, _, _, expected)) in rows[first_copy..].iter().zip(cases) {
+            assert_eq!(copy["originLineID"], json!(expected.map(Uuid::from_u128)));
+        }
+        assert_eq!(
+            rows.last().expect("the pre-linked row was appended")["originLineID"],
+            json!(Uuid::from_u128(77))
+        );
+    }
 
     #[test]
     fn legacy_merge_links_to_corrected_original_without_rewriting_history() -> StorageResult<()> {
