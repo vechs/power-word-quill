@@ -41,7 +41,8 @@ def exercise(env, base, other):
                     revision="1", operation_id=uid(), base=0, references=[reference], lines=[line])
 
     call(ws + "/publish", admin, snapshot(sid, "Voyage"), "PUT")
-    call(ws + "/publish", admin, snapshot(hidden, "Other"), "PUT")
+    other_line = dict(line, id=uid(), time="12:03", text="The beacon")
+    call(ws + "/publish", admin, dict(snapshot(hidden, "Other"), lines=[line, other_line]), "PUT")
     for name in ["microphone", "speaker"]:
         raw(track + name, admin, wav_header(50) + b"sound!", "PUT", **{
             "Upload-Id": uid(), "Content-Range": "bytes 0-49/50", "Content-Type": "audio/wav"})
@@ -194,6 +195,23 @@ def exercise(env, base, other):
     assert "session" not in call(camp + "/materials", editor)[0]
     assert call(camp + "/materials", admin)[0]["session"] == hidden
 
+    evidence = dict(note, kind="knowledge", title="Source list", citation_lines=[other_line["id"],line["id"]])
+    draft = camp + "/materials/" + uid()
+    call(draft, admin, dict(evidence, citation_lines=[line["id"],uid()]), "PUT", 409)
+    call(draft, admin, dict(evidence, citation_lines=[line["id"],line["id"]]), "PUT", 400)
+    call(draft, admin, dict(evidence, citation_lines=[other_line["id"]]), "PUT", 400)
+    call(draft, admin, dict(evidence, source_version=None), "PUT", 400)
+    call(draft, admin, dict(evidence, source_version=2), "PUT", 409)
+    call(draft, admin, evidence, "PUT")
+    def evidence_page(who):
+        return next(m for m in api(other, camp + "/materials", who) if m["id"] == draft.split("/")[-1])
+    expected = [dict(line=row["id"], time=row["time"]) for row in [other_line, line]]
+    assert evidence_page(admin)["citations"] == expected
+    # Legacy clients retain the ordered sources when editing the same primary.
+    call(draft, admin, dict(note, base=1, kind="knowledge"), "PUT")
+    assert evidence_page(admin)["citations"] == expected
+    assert not {"session", "line", "time", "source_version", "citations"}.intersection(evidence_page(editor))
+
     def change(**options):
         call(member, admin, dict(policy(), role="editor", **options), "PUT", 204)
 
@@ -201,6 +219,7 @@ def exercise(env, base, other):
     call(citation, admin, status=404)
     call(citation, editor, status=404)
     change(sessions=[sid, hidden])
+    assert evidence_page(editor)["citations"] == expected
     assert api(other, citation, admin) == {
         "session": hidden, "line": line["id"], "version": 1,
         "text": line["text"], "time": line["time"], "truncated": False,
@@ -220,6 +239,8 @@ def exercise(env, base, other):
     call(check.replace("base=1", "base=2"), admin, status=404)
     call(scratch + "?base=2", admin, method="DELETE", status=204)
     change(copy=False)
+    assert "citations" not in evidence_page(editor)
+    call(draft + "?base=2", admin, method="DELETE", status=204)
     api(other, citation, admin, status=404)
     change(sessions=[sid], copy=True)
     call(citation, admin, status=404)

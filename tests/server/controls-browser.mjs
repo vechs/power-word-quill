@@ -88,7 +88,7 @@ async function probe(){
     rows[0].click()
     rows[1].click()
     const sample=$('draft').querySelector('textarea').value
-    check(sample.includes(line.id)&&sample.includes(turn[1].id)&&!sample.includes('private note')&&
+    check(sample.includes('second')&&!sample.includes(line.id)&&!sample.includes(line.time)&&!sample.includes('private note')&&
         !sample.includes('ignored dialogue'),'Sent extra context')
     const receipt={id:uid(),version:3,status:'completed'}
     let inference=0,approved
@@ -119,7 +119,7 @@ async function probe(){
     check(!approved,'Stale proposal')
     selected.revision='3'
     await submit()
-    check(approved?.text.startsWith('Reviewed [2]')&&approved.line===turn[1].id&&approved.text.includes(line.id)&&approved.source_version===3&&
+    check(approved?.text==='Reviewed [2]'&&approved.line===turn[1].id&&approved.citation_lines.join()===line.id+','+turn[1].id&&approved.source_version===3&&
         approved.visibility==='private'&&approved.status==='unverified'&&approved.kind==='knowledge','Draft authority or citations')
     ask=beforeAsk
     refresh=beforeRefresh

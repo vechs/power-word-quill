@@ -102,10 +102,10 @@ With permission to copy the session, choose **Export** for the complete transcri
 
 In a completed session, open **Transcript → Campaign intelligence**. This requires editor, GM or owner access, transcript editing and copying, and a registered language model worker to process the request.
 
-1. Choose **Session recap**, **Clues and quests** or **Knowledge** and a category. GMs and owners also have **GM preparation**. Search and tick the lines you want. Selections persist across search results.
-2. Inspect the prompt before sending it. It includes the selected dialogue, speaker and actor labels, classifications, times, line IDs and revision. It excludes annotations, documents, Foundry events and audio. Check for sensitive information in the dialogue itself.
+1. Choose **Session recap**, **Clues and quests** or **Knowledge** and a category. GMs and owners also have **GM preparation**. Search and tick up to 128 lines. Selections persist across search results.
+2. Inspect the prompt before sending it. It includes the selected dialogue, speaker and actor labels, classifications and revision. It excludes annotations, documents, Foundry events and audio. Check for sensitive information in the dialogue itself.
 3. Confirm sending to the worker. Keep the dialog open and use **Check jobs** to retrieve the result. Closing the dialog drops the selection. The worker can continue and you can still read its output in **Jobs**.
-4. Compare every claim with its numbered lines and correct any invented details or citations. Edit the title, category and draft, choose one primary transcript link and confirm **Save material**. PWQ creates an unverified Knowledge entry visible only to you, with a list of the selected source IDs and times. Sharing and confirmation are separate decisions.
+4. Compare every claim with its numbered lines and correct any invented details or citations. Edit the title, category and draft, choose one primary transcript link and confirm **Save material**. PWQ creates an unverified Knowledge entry visible only to you, with numbered source links separate from the draft. Only readers with copy access to that transcript can see the links. Sharing and confirmation are separate decisions.
 
 If the session changes, start again from the latest transcript. The browser never applies worker proposals automatically.
 

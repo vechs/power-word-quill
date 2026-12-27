@@ -760,13 +760,30 @@ async function materials(page,data) {
             actions.append(button(tr('Note from knowledge'),()=>materialForm(data,undefined,undefined,
                 {title:item.title,text:item.text})))
         }
-        if(item.session)actions.append(button('Source · '+item.time,async()=>{
-            selected=catalog.sessions.find(s=>s.id===item.session||s.id===data.campaign_id+'/'+item.session) || selected
-            if(!selected.id.endsWith('/'+item.session))throw Error('Source no longer available.')
-            tab='Transcript'
-            renderSessions()
-            await draw(item.line)
-        }))
+        if(item.session){
+            const jump=async line=>{
+                const session=catalog.sessions.find(s=>s.id===data.campaign_id+'/'+item.session)
+                if(!visible()||!session||session.access?.transcript===false||session.access?.copy===false||
+                    (item.citations&&String(item.source_version)!==String(session.revision)))
+                    throw Error(tr('This entry changed. Review the current version.'))
+                selected=session
+                tab='Transcript'
+                renderSessions()
+                await draw(line)
+            }
+            if(item.citations?.length){
+                const group=el('details')
+                group.append(el('summary',tr('Source transcript')+' · '+item.citations.length))
+                const sources=block(group,'actions')
+                item.citations.forEach(({line,time},i)=>{
+                    const label='['+(i+1)+'] '+time
+                    const cue=button(label,()=>jump(line),line===item.line?'active':'')
+                    cue.title=tr('Source transcript')+' · '+label
+                    sources.append(cue)
+                })
+                actions.append(group)
+            }else actions.append(button('Source · '+item.time,()=>jump(item.line)))
+        }
         if(item.author===workspace.user_id&&effectiveRole()!=='viewer'){
             if(item.visibility!=='private')actions.append(button(tr('Stop sharing'),async()=>{
                 if(await ask('Make this material private again? This clears all comments and reactions.')){

@@ -1,4 +1,5 @@
 //! Attributed handouts, private notes and optionally sourced knowledge claims.
+mod citations;
 mod discussion;
 mod emojis;
 mod gallery;
@@ -79,6 +80,9 @@ async fn list(
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png' - 'image_data') || jsonb_build_object(
+        'missing_source', body ? 'session' AND NOT EXISTS(SELECT FROM sessions s WHERE
+          (s.workspace_id,s.campaign_id,s.id)=(materials.workspace_id,materials.campaign_id,(materials.body->>'session')::uuid)
+          AND NOT s.deleted),
         'unread',coalesce(inbox.total,0),'alerts',coalesce(inbox.alerts,'[]'::jsonb),
         'pending_edits',CASE WHEN author=$3 AND $4<>'viewer' THEN (SELECT count(*) FROM material_proposals p
           WHERE (p.workspace_id,p.campaign_id,p.material_id)=(materials.workspace_id,materials.campaign_id,materials.id)) ELSE 0 END,
@@ -98,13 +102,17 @@ async fn list(
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
     for item in &mut rows {
+        let missing = item
+            .as_object_mut()
+            .and_then(|body| body.remove("missing_source"))
+            == Some(Value::Bool(true));
         if let Some(sid) = item["session"]
             .as_str()
             .and_then(|s| Uuid::parse_str(s).ok())
-            && !policy.can_cite(sid)
+            && (missing || !policy.can_cite(sid))
             && let Some(body) = item.as_object_mut()
         {
-            for field in ["session", "line", "source_version", "time"] {
+            for field in ["session", "line", "source_version", "time", "citations"] {
                 body.remove(field);
             }
         }
@@ -161,6 +169,7 @@ struct Material {
     session: Option<Uuid>,
     line: Option<Uuid>,
     source_version: Option<i64>,
+    citation_lines: Option<Vec<Uuid>>,
     category: Option<String>,
     #[serde(default, deserialize_with = "story::optional")]
     event_date: Option<String>,
@@ -253,35 +262,7 @@ async fn save(
         }
         body["status"] = json!(status);
     }
-    // A standalone entry has no source metadata. Partial references cannot
-    // be interpreted as uncited writing or silently drop a version check.
-    if item.line.is_none() && (item.session.is_some() || item.source_version.is_some()) {
-        return Err(INVALID);
-    }
-    if let Some(line) = item.line {
-        let sid = item.session.ok_or(INVALID)?;
-        let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
-        policy.session(sid, false)?;
-        if !(policy.transcript && policy.copy) {
-            return Err(DENIED);
-        }
-        let (row,version):(Value,i64)=sqlx::query_as(
-            "SELECT l,s.version FROM sessions s, jsonb_array_elements(body->'lines') l
-             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted AND l->>'id'=$4 FOR SHARE OF s")
-            .bind(wid).bind(cid).bind(sid).bind(line.to_string()).fetch_optional(&mut *tx).await?
-            .ok_or(ApiError(StatusCode::CONFLICT,"Source line no longer available"))?;
-        if item.source_version.is_some_and(|v| v != version) {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "Source session changed. Reload the transcript.",
-            ));
-        }
-        body["source_version"] = json!(version);
-        body["session"] = json!(sid);
-        body["line"] = json!(line);
-        body["time"] = row["time"].clone();
-    }
-
+    citations::prepare(&mut tx, (wid, cid, id), user.id, &item, &mut body).await?;
     story::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
