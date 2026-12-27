@@ -113,6 +113,7 @@ jobs:
       - name: Test the server UI with synthetic accounts, notes and microphone input
         timeout-minutes: 2
         run: |
+          PATH="$CARGO_TARGET_DIR/debug:$PATH" python3 tests/server/demo.py
           node tests/server/accounts-browser.mjs
           node tests/server/locale-browser.mjs
           node tests/server/jobs-browser.mjs

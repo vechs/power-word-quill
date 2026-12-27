@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
-export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',editor=false}={}){
+export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',editor=false,demoOrigin}={}){
     const web=new URL('../../crates/quill_server/web/',import.meta.url)
     const assets=new Map()
     for(const name of ['index.html','app.js','style.css',...extra]){
@@ -17,7 +17,26 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
     }
     const messages=await readFile(new URL('messages.json',web),'utf8')
     const prefix="Object.defineProperty(navigator,'languages',{value:["+JSON.stringify(locale)+"]});\nconst pwqMessages = "+messages+";\n"
-    assets.set('/app.js',prefix+assets.get('/app.js')+'\n;('+probe.toString()+`)().then(()=>'ok',error=>'failed: '+String(error)).then(body=>fetch('/result',{method:'POST',body}))`)
+    if(demoOrigin){
+        // Exercise the compiled bundle with the real page policy. The test
+        // reports via a same-origin image since connect-src is disabled.
+        assets.clear()
+        for(const path of ['/demo','/demo/app.js','/demo/style.css','/demo/chart.png','/demo/beacon.png']){
+            const response=await fetch(demoOrigin+path)
+            if(!response.ok)throw Error(path+' missing')
+            assets.set(path,Buffer.from(await response.arrayBuffer()))
+        }
+        const setup=`Date.now=()=>Number(sessionStorage.getItem('test.now')||60000);
+            if(!sessionStorage.getItem('test.stage'))sessionStorage.setItem('pwq.token','untouched');
+            Object.defineProperty(navigator,'languages',{value:['en']});
+            window.addEventListener('securitypolicyviolation',()=>sessionStorage.setItem('test.violation','true'));
+        `
+        assets.set('/demo/app.js',setup+assets.get('/demo/app.js')+'\n;('+probe.toString()+`)().then(()=> 'ok',e=>String(e)).then(r=>{
+            if(r!=='pending')new Image().src='/result?'+encodeURIComponent(r)
+        })`)
+    }else{
+        assets.set('/app.js',prefix+assets.get('/app.js')+'\n;('+probe.toString()+`)().then(()=>'ok',error=>'failed: '+String(error)).then(body=>fetch('/result',{method:'POST',body}))`)
+    }
     const chrome=process.env.PWQ_CHROME||({darwin:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',win32:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'})[process.platform]||'google-chrome'
     const dir=await mkdtemp(join(tmpdir(),'pwq-'+suite.toLowerCase()+'-'))
     const server=createServer()
@@ -26,14 +45,19 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
         const result=new Promise((resolve,reject)=>{
             timer=setTimeout(()=>reject(Error(suite+' test timed out')),20000)
             server.on('request',(req,res)=>{
-                if(req.url==='/result' && req.method==='POST' && req.headers.origin===origin){
+                if(demoOrigin&&req.url.startsWith('/result?')){
+                    res.writeHead(204).end()
+                    const message=decodeURIComponent(req.url.slice(8))
+                    if(message==='ok')resolve()
+                    else reject(Error(message))
+                }else if(req.url==='/result' && req.method==='POST' && req.headers.origin===origin){
                     let text=''
                     req.on('data',chunk=>{if(text.length<500)text+=chunk})
                     req.on('end',()=>{res.writeHead(204).end();if(text==='ok')resolve();else reject(Error(text||'Empty test result'))})
                 }else if(editor && req.url==='/editor/index.html' && req.method==='HEAD'){
                     res.writeHead(200).end()
                 }else if(assets.has(req.url)){
-                    const mime={js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
+                    const mime=req.url==='/demo'?'text/html':{png:'image/png',js:'text/javascript',css:'text/css',html:'text/html'}[req.url.split('.').pop()]
                     res.setHeader('Content-Type',mime+';charset=utf-8')
                     res.end(assets.get(req.url))
                 }else res.writeHead(404).end()
@@ -43,7 +67,7 @@ export async function checkBrowser(suite,probe,{extra=[],options=[],locale='en',
         await once(server,'listening')
         origin='http://127.0.0.1:'+server.address().port
         browser=spawn(chrome,['--headless',...options,'--disable-background-networking','--disable-extensions','--disable-sync',
-            '--no-first-run','--no-default-browser-check','--user-data-dir='+dir,origin+'/index.html'],{stdio:'ignore'})
+            '--no-first-run','--no-default-browser-check','--user-data-dir='+dir,origin+(demoOrigin?'/demo':'/index.html')],{stdio:'ignore'})
         await Promise.race([result,once(browser,'exit').then(()=>{throw Error('Browser exited')})])
         console.log(suite+' browser checks passed')
     }finally{
