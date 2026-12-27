@@ -6,6 +6,7 @@ mod notebook;
 mod presence;
 mod preview;
 mod review;
+mod story;
 use super::*;
 use crate::material_protocol::SecretBlock;
 use axum::{
@@ -161,9 +162,18 @@ struct Material {
     line: Option<Uuid>,
     source_version: Option<i64>,
     category: Option<String>,
+    #[serde(default, deserialize_with = "story::optional")]
+    event_date: Option<String>,
+    #[serde(default, deserialize_with = "story::optional")]
+    event_end: Option<String>,
+    #[serde(default, deserialize_with = "story::optional")]
+    progress: Option<String>,
     // Older clients omit this, preserving the current attachment. Send
     // an empty string to explicitly clear it.
     png: Option<String>,
+    // Older clients did not display Knowledge covers or review them at share time.
+    #[serde(default)]
+    reviewed_cover: bool,
     images: Option<Vec<gallery::Illustration>>,
     tags: Option<Vec<String>>,
     related: Option<Vec<Uuid>>,
@@ -210,9 +220,6 @@ async fn save(
     }
     let mut body = json!({"title":item.title,"text":item.text});
     if let Some(encoded) = item.png.as_deref().filter(|s| !s.is_empty()) {
-        if item.kind == "knowledge" {
-            return Err(INVALID);
-        }
         gallery::validate(encoded).await?;
         body["png"] = json!(encoded);
     }
@@ -275,6 +282,7 @@ async fn save(
         body["time"] = row["time"].clone();
     }
 
+    story::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
@@ -324,6 +332,10 @@ async fn save(
              allow_clone=allow_clone AND visibility=$6 AND recipients=$7
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
              AND (NOT $11 OR NOT (body ? 'images') OR (visibility=$6 AND recipients=$7))
+             AND (kind<>'knowledge' OR (visibility=$6 AND recipients=$7) OR
+                  ((NOT $10 OR NOT (body ? 'png') OR $12)
+                   AND (coalesce(body->'tags','[]')='[]' OR $13)
+                   AND (coalesce(body->'related','[]')='[]' OR $14)))
              AND NOT EXISTS (SELECT FROM campaign_access p WHERE (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,$4)
                 AND materials.body ? 'session' AND (NOT p.transcript OR NOT p.copy OR
                 (p.sessions IS NOT NULL AND NOT (materials.body->>'session')::uuid=ANY(p.sessions))))
@@ -340,6 +352,9 @@ async fn save(
         .bind(item.base)
         .bind(item.png.is_none())
         .bind(item.images.is_none())
+        .bind(item.reviewed_cover)
+        .bind(item.tags.is_some())
+        .bind(item.related.is_some())
         .fetch_optional(&mut *tx)
         .await?
     };

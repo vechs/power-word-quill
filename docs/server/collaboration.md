@@ -103,6 +103,8 @@ Everyone with access to the document can see all attachments. Keep concealed map
 
 Notebook and Knowledge share a formatting toolbar. Hover over an icon to see its name. Select text in a note, handout or journal entry and use **Heading**, **Bold**, **Italic**, **List** or **Callout**. The eye icon opens **Preview**, including links and emphasis. Use the pencil to return to editing. You can also type Markdown such as `## Next stop`, `**Clue**`, `*emphasis*`, `- A task` or `> A warning`. Enter tags separated by commas. Use **Link source** for local connections. For server copies, select **Related** entries during review or in the browser editor. Use **Backlinks** to open the notes that point here. Each incoming note appears once, with its relationship when one was specified. Private links stay separate from server links. A link never grants access to its target.
 
+In the server browser, Knowledge entries can have tags, related entries and one cover PNG. Every reader of an entry can see its tags and cover. Each reader sees links and backlinks only between entries they can read. Use a note or handout for secret blocks and inline illustrations.
+
 ### Secrets
 
 As a GM, use **Add secret block** to keep text out of the public body. Save the note, open the server copy and select **Reveal** in the block. Confirm to show it to everyone who can read that entry. Use **Hide** and confirm to withdraw it again. New and edited blocks start hidden. Remember that changing the audience can give more people access to a revealed block.

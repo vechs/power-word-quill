@@ -34,9 +34,7 @@ pub(super) async fn prepare(
     role: &str,
     body: &mut Value,
 ) -> ApiResult<()> {
-    if item.kind == "knowledge"
-        && (item.tags.is_some() || item.secrets.is_some() || item.related.is_some())
-    {
+    if item.kind == "knowledge" && item.secrets.is_some() {
         return Err(INVALID);
     }
     if let Some(tags) = &item.tags {

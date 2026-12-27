@@ -335,7 +335,7 @@ async function refresh(){
     if(old?.campaign_id!==selected?.campaign_id || oldRole!==effectiveRole()){
         unreadPath=null
         if(discussion || materialEditor)$('popup').close()
-        if(tab==='Materials')$('view').replaceChildren()
+        if(tab==='Materials'||tab==='Knowledge')$('view').replaceChildren()
     }
     renderSessions()
     if(tab==='Collections'){
@@ -437,29 +437,40 @@ async function draw(focusLine){
     if(!selected)return
     const epoch=++generation, path=sessionPath(), access=selected.access
     const views=sessionViews(access,editor())
+    views.splice(views.indexOf('Materials')+1,0,'Knowledge')
+    const libraryView=tab==='Materials'||tab==='Knowledge'
     if(!views.includes(tab))tab=views[0]
     const page=el('div')
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
     const focused=preserve && previous===document.activeElement
-    if(tab==='Materials')page.className='notebook-screen'
+    if(libraryView)page.className='notebook-screen'
     else page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
     const tabs=block(page,'actions section-tabs')
-    if(tab==='Materials')tabs.append(el('h2',selected.campaign))
+    if(libraryView){
+        const choose=button(tr('Campaigns'),()=>{
+            const expanded=page.classList.toggle('show-campaigns')
+            choose.setAttribute('aria-expanded',expanded)
+            if(expanded)$('filter').focus()
+        })
+        choose.setAttribute('aria-expanded','false')
+        choose.setAttribute('aria-controls','sessions')
+        tabs.append(choose,el('h2',selected.campaign))
+    }
     for(const t of views){
-        tabs.append(button(t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
+        tabs.append(button(t==='Knowledge'?tr('Knowledge'):t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
     const reader=views.includes('Transcript') && access?.copy!==false && await editorAvailable
         ? '/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid}) : null
     if(reader)tabs.append(link(tr('Open editor'),reader))
     if(epoch!==generation)return
-    if(tab!=='Materials' && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
-    const data=views.includes('Transcript') && !['Jobs','Audio'].includes(tab) && (tab!=='Materials'||access?.copy!==false)
+    if(!libraryView && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
+    const data=views.includes('Transcript') && !['Jobs','Audio'].includes(tab) && (!libraryView||access?.copy!==false)
         ? await request(path+'?view=true') : {id:null,campaign_id:selected.campaign_id,lines:[],references:[]}
     if(epoch!==generation)return
     if(tab==='Transcript') transcript(page,data,path,focusLine)
-    if(tab==='Materials')await materials(page,data)
+    if(libraryView)await materials(page,data)
     if(tab==='Audio')await recordings(page,path)
     if(tab==='Jobs')await jobs(page,path,Number(selected.revision),access,reader)
     if(epoch===generation){
@@ -606,7 +617,8 @@ async function materials(page,data) {
     const scope=localScope()
     const items=[...await request(path)]
     if(epoch!==generation)return
-    if(selected.access?.copy!==false)items.unshift(...await privateNotes(scope).catch(()=>[]))
+    const knowledge=tab==='Knowledge' && !demo
+    if(!knowledge && selected.access?.copy!==false)items.unshift(...await privateNotes(scope).catch(()=>[]))
     if(epoch!==generation)return
     if(materialEditor && $('popup').open){
         const edit=materialEditor
@@ -632,15 +644,15 @@ async function materials(page,data) {
     }
     if(effectiveRole()!=='viewer'){
         const create=block(page.querySelector('.section-tabs'),'actions notebook-actions')
-        create.append(button(tr('New material'),()=>materialForm(data), 'primary'))
+        create.append(button(knowledge?tr('New entry'):tr('New material'),()=>materialForm(data), 'primary'))
         if(data.references.length)create.append(button(tr('Note from reference'),()=>referenceNote(data)))
     }
-    if(!items.length)page.append(el('p',tr('Add a personal note, share a handout or link a claim to the line where you heard it.'),'card'))
+    if(!items.length&&!knowledge)page.append(el('p',tr('Add a personal note, share a handout or link a claim to the line where you heard it.'),'card'))
     const filter=el('input')
     filter.type='search'
     filter.placeholder=tr('Search notebook')
     filter.setAttribute('aria-label',filter.placeholder)
-    if(!items.length)return
+    if(!items.length&&!knowledge)return
     const reader=block(page,'notebook')
     const sidebar=block(reader,'note-index')
     const detail=block(reader,'note-page')
@@ -651,12 +663,13 @@ async function materials(page,data) {
         filter.oninput()
     })
     sidebar.append(filter,inbox)
+    const panel=knowledge?knowledgePanels(reader,filter,inbox):null
     const cards=[]
     for(const item of items){
         const tab=button(item.title,()=>show(item))
         tab.append(el('small',[item.kind,item.local?tr('Private on this device'):item.visibility,item.unread&&item.unread+' unread',item.pending_edits&&item.pending_edits+' pending'].filter(Boolean).join(' · ')))
         sidebar.append(tab)
-        cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,...(item.tags||[]),...(item.images||[]).map(image=>image.alt)].join(' ').toLowerCase(),item])
+        cards.push([tab,[item.kind,item.category,item.title,item.text,item.status,item.visibility,item.event_date,item.event_end,item.progress,...(item.tags||[]),...(item.images||[]).map(image=>image.alt)].join(' ').toLowerCase(),item])
     }
     function show(item){
         openEntry={path,id:item.id}
@@ -664,6 +677,9 @@ async function materials(page,data) {
         const card=el('article')
         detail.replaceChildren(card)
         card.append(el('p',[item.kind,item.category,item.local?tr('Private on this device'):item.visibility,item.status].filter(Boolean).join(' · '),'kicker'),el('h1',item.title))
+        if(!demo && (item.event_date||item.progress)){
+            card.append(el('p',[storyRange(item),questStages()[item.progress]].filter(Boolean).join(' · '),'note-tags'))
+        }
         if(item.alerts?.length){
             const alerts=block(card,'actions')
             alerts.append(el('small',item.unread+' unread'))
@@ -742,6 +758,7 @@ async function materials(page,data) {
         inbox.setAttribute('aria-pressed',String(unreadPath===path))
         for(const [tab,index,item] of cards)tab.hidden=!index.includes(q) || (unreadPath===path && !item.unread)
         const matches=cards.filter(([tab])=>!tab.hidden)
+        if(panel?.(matches.map(([,,item])=>item)))return
         if(!matches.length)detail.replaceChildren(el('p',tr('No matching materials.')))
         else show((matches.find(([,,m])=>openEntry?.path===path && m.id===openEntry.id)||matches[0])[2])
     }
@@ -1007,9 +1024,14 @@ async function materialForm(data,item,line,copy){
             source_version:quote ? (quote===item?.line && item.session!==data.id ? item.source_version : data.version) : undefined,
             session:quote?(quote===item?.line?item.session:data.id):null,line:quote||null
         }
-        if(eventDate)draft.event_date=eventDate.value||null
+        if(demo)draft.event_date=eventDate.value||null
+        else if(kind.value==='knowledge'){
+            draft.event_date=eventDate.value||null
+            draft.event_end=eventEnd.value||null
+            if(category.value==='Quest')draft.progress=progress.value
+        }
         const revision=editing.revision
-        const extra=kind.value==='knowledge'?{}:await notebook.value()
+        const extra=await notebook.value()
         if(!valid() || editing.stale || editing.revision!==revision)throw Error('Check the latest draft and audience before saving.')
         if(home){
             if(selected.access?.copy===false || scope!==localScope())throw Error(tr('Read only'))
@@ -1048,7 +1070,8 @@ async function materialForm(data,item,line,copy){
         if(!valid())return false
         editing.saved=true
         openEntry={path,id}
-        tab='Materials'
+        if(tab==='Knowledge')campaignViewState().mode='journal'
+        else tab='Materials'
         await draw()
     })
     const editing=materialEditor={path,id:item?.id,idForCreate:uid(),role:effectiveRole(),revision:0,
@@ -1061,7 +1084,7 @@ async function materialForm(data,item,line,copy){
     const valid=()=>accountNumber===account && selected && path===materialsPath() && materialEditor===editing && $('popup').open && effectiveRole()===editing.role
     const kinds=['note','knowledge']
     if(editor())kinds.push('handout')
-    const kind=add(tr('Type'),item?.kind||'note','select',kinds)
+    const kind=add(tr('Type'),item?.kind||(tab==='Knowledge'&&!copy?'knowledge':'note'),'select',kinds)
     kind.disabled=!!item
     const title=add(tr('Title'),item?.title??copy?.title)
     const text=add(tr('Text'),item?.text??copy?.text,'textarea')
@@ -1075,16 +1098,32 @@ async function materialForm(data,item,line,copy){
     const status=add('Claim status',item?.status||'unverified','select',statuses)
     const category=add(tr('Category'),item?.category||'Lore','select',
         ['Session','Character','Monster','Lore','Location','Faction','Item','Quest',['Timeline','Event']])
-    const eventDate=demo?add(tr('Event date'),item?.event_date):null
-    if(eventDate)eventDate.type='date'
+    const eventDate=add(tr('Event date'),item?.event_date||'')
+    eventDate.type='date'
+    const eventEnd=demo?null:add(tr('End date (YYYY-MM-DD, optional)'),item?.event_end||'')
+    const progress=demo?null:add(tr('Progress'),item?.progress||'open','select',
+        Object.entries(questStages()).map(([value,label])=>[label,value]))
+    function storyFields(){
+        if(demo)return
+        const knowledge=kind.value==='knowledge'
+        eventDate.parentElement.hidden=eventEnd.parentElement.hidden=!knowledge
+        eventDate.disabled=eventEnd.disabled=!knowledge
+        progress.parentElement.hidden=!(knowledge&&category.value==='Quest')
+        eventEnd.min=eventDate.value
+        eventDate.required=knowledge&&!!eventEnd.value
+    }
+    if(!demo){
+        eventEnd.type='date'
+        category.onchange=eventDate.oninput=eventEnd.oninput=storyFields
+    }
     const options=[['No source',''],...data.lines.map(l=>[l.time+' · '+l.speaker+' · '+l.text.slice(0,55),l.id])]
     if(item?.line&&item.session!==data.id)options.push(['Original source · '+item.time,item.line])
     const source=add(tr('Source transcript'),item?.line||line?.id||'','select',options)
     kind.onchange=()=>{
+        storyFields()
         const knowledge=kind.value==='knowledge'
         notebook.tools.editing()
-        notebook.panel.hidden=knowledge
-        for(const input of notebook.panel.querySelectorAll('input,textarea'))input.disabled=knowledge
+        notebook.setKnowledge(knowledge)
         status.parentElement.hidden=category.parentElement.hidden=!knowledge
     }
     kind.onchange()
@@ -2600,7 +2639,8 @@ function noteFields(item,text,entries,path,valid){
     const remove=el('input')
     remove.type='checkbox'
     if(item?.has_image)field('Remove current image',remove)
-    const gallery=illustrationEditor(panel,text,item,path,valid)
+    const extras=el('div')
+    const gallery=illustrationEditor(extras,text,item,path,valid)
     const related=new Set(item?.related||[])
     const picker=el('details')
     picker.append(el('summary','Related entries'))
@@ -2617,7 +2657,7 @@ function noteFields(item,text,entries,path,valid){
     const gm=effectiveRole()==='gm'
     const blocks=new Map()
     if(gm){
-        const group=block(panel,'secret-fields')
+        const group=block(extras,'secret-fields')
         function appendSecret({id=uid(),text='',revealed=false}={}){
             const box=block(group,'note-secret')
             const input=el('textarea')
@@ -2633,13 +2673,17 @@ function noteFields(item,text,entries,path,valid){
                 }))
         }
         for(const secret of item?.secrets||[])appendSecret(secret)
-        panel.append(button(tr('Add secret block'),()=>{
+        extras.append(button(tr('Add secret block'),()=>{
             appendSecret()
             group.dispatchEvent(new Event('input',{bubbles:true}))
             group.lastElementChild.querySelector('textarea').focus()
         }),el('small',' New or edited secrets start hidden.'))
     }
-    return {panel,tools,async value(){
+    panel.append(extras)
+    return {panel,tools,setKnowledge(knowledge){
+        extras.hidden=knowledge
+        for(const field of extras.querySelectorAll('input,textarea'))field.disabled=knowledge
+    },async value(){
         const file=image.files[0]
         const fields={
             tags:[...new Set(tags.value.split(',').map(t=>t.trim()).filter(Boolean))],
@@ -2648,8 +2692,14 @@ function noteFields(item,text,entries,path,valid){
             images:[]
         }
         if(file && remove.checked)throw Error('Either replace the cover or remove it.')
-        const illustrations=gallery.snapshot()
         if(file)fields.png=(await notebookPng(file)).png
+        if(extras.hidden){
+            if(blocks.size || gallery.snapshot().length)throw Error(tr('Remove secret blocks and inline illustrations before switching to Knowledge.'))
+            delete fields.secrets
+            if(item?.has_image)fields.reviewed_cover=true
+            return fields
+        }
+        const illustrations=gallery.snapshot()
         for(const entry of illustrations){
             if(!entry.file && !item?.images?.some(i=>i.id===entry.id))throw Error('Choose a PNG for each new illustration.')
             const alt=illustrationLabel(entry.alt)

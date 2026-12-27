@@ -486,6 +486,46 @@ def test(base, password):
     card = next(m for m in call(materials, gm) if m["id"] == standalone.split("/")[-1])
     assert card["category"] == "Session" and card["status"] == "unverified"
     assert not {"session", "line", "time", "source_version"}.intersection(card)
+    # Knowledge shares the safe tag, relation and cover routes. Older clients
+    # may edit a title but may not publish a cover unseen to a broader audience.
+    rich = dict(knowledge, base=1, tags=["port"], related=[handout.split("/")[-1]], png=png)
+    call(standalone, gm, dict(rich, secrets=[]), method="PUT", status=400)
+    call(standalone, gm, dict(rich, related=[uid()]), method="PUT", status=400)
+    call(standalone, gm, dict(rich, png="invalid"), method="PUT", status=400)
+    call(standalone, gm, rich, method="PUT")
+    call(standalone, gm, dict(knowledge, base=2, title="Updated"), method="PUT")
+    cover = standalone + "/image?base="
+    call(cover+"3", viewer, status=404)
+    assert call(cover+"3", gm) == png
+    update = dict(rich, base=3, visibility="campaign")
+    del update["png"]
+    call(standalone, gm, update, method="PUT", status=409)
+    call(standalone, gm, dict(update, reviewed_cover=True), method="PUT")
+    public = next(m for m in call(materials, viewer) if m["id"] == standalone.split("/")[-1])
+    assert public["related"] == [] and public["tags"] == ["port"] and public["has_image"]
+    assert "png" not in public and call(cover+"4", viewer) == png
+    allowed = next(m for m in call(materials, player["token"]) if m["id"] == public["id"])
+    assert allowed["related"] == rich["related"]
+    call(standalone + "/unshare", gm, dict(base=4), method="PUT")
+    call(cover+"5", viewer, status=404)
+
+    standalone = materials + "/" + uid()
+    call(standalone, gm, knowledge, method="PUT")
+    for invalid in [dict(event_date="1900-02-29"), dict(event_end="2027-12-05"),
+                    dict(event_date="2027-10-05", event_end="2027-10-04"),
+                    dict(progress="blocked"), dict(category="Quest", progress="invented")]:
+        call(standalone, gm, dict(knowledge, base=1, **invalid), method="PUT", status=400)
+    story = dict(event_date="2000-02-29", event_end="2000-03-01", progress="active")
+    call(standalone, gm, dict(knowledge, base=1, category="Quest", **story), method="PUT")
+    # Legacy clients omit story fields on edit. Explicit nulls clear dates.
+    call(standalone, gm, dict(knowledge, base=2, category="Quest", title="Revised"), method="PUT")
+    shared_id = standalone.split("/")[-1]
+    revised = next(m for m in call(materials, gm) if m["id"] == shared_id)
+    assert story.items() <= revised.items()
+    assert all(m["id"] != shared_id for m in call(materials, viewer))
+    call(standalone, gm, dict(knowledge, base=3, event_date=None, event_end=None), method="PUT")
+    reverted = next(m for m in call(materials, gm) if m["id"] == shared_id)
+    assert not story.keys() & reverted.keys()
     exercise_combination(call, materials, item, player["token"], gm, editor)
     exercise_review(call, materials, item, player, gm, viewer, editor)
     exercise_alerts(call, materials, item, player, gm, viewer)

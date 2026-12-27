@@ -204,7 +204,9 @@ Deletion keeps the last material version keyed by workspace, campaign and materi
 
 ## Notebook blocks and relations
 
-A note or handout may include `tags` (32 labels of up to 64 UTF-8 bytes), `related` (64 visible material UUIDs in this campaign), `png` (one base64 PNG, 512 KiB and 2048 × 2048 maximum) and, for GMs, `secrets` (32 objects with a UUID `id` and up to 16 KiB of nonempty `text`). Omission preserves existing fields. Empty arrays remove entries. Use an empty string to detach the PNG. The material list removes invisible targets, omits image bytes and withholds unrevealed blocks from non-GMs.
+Notes, handouts and Knowledge entries may include `tags` (32 labels of up to 64 UTF-8 bytes), `related` (64 visible material UUIDs in this campaign), `png` (one base64 PNG, 512 KiB and 2048 × 2048 maximum) and, on notes and handouts by GMs only, `secrets` (32 objects with a UUID `id` and up to 16 KiB of nonempty `text`). Omission preserves existing fields. Empty arrays remove entries. Use an empty string to detach the PNG. The material list removes invisible targets, omits image bytes and withholds unrevealed blocks from non-GMs.
+
+When changing the audience of a Knowledge entry, send the reviewed tags and related IDs. If retaining an existing cover, include `reviewed_cover: true` after the author checks the new audience. Omitting these fields preserves them when the audience stays the same. Inline illustrations and secret blocks remain exclusive to notes and handouts.
 
 Send `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block}` as the GM author with `{"base":4,"revealed":true}`. Use the current revision and confirm the audience before submitting. Send `false` to hide the block. The response includes the new version. Reload after a conflict. A regular material save cannot reveal a new or edited block.
 

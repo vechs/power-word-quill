@@ -114,6 +114,16 @@ async function probe(){
     check(uploads.length===2 && $('popup').open,'stale revision kept')
     $('popup').close()
     await wait(()=>!materialEditor,'close stale note')
+    Object.assign(entry,{kind:'knowledge',images:[],text:'A harbour',tags:['port'],category:'Location',status:'theory'})
+    await materialForm(data,entry)
+    check(form.querySelector('.illustrations').closest('[hidden]') &&
+        form.querySelector('.secret-fields').closest('[hidden]'),'Knowledge hides private-only controls')
+    check(!form.querySelector('.note-fields input[type=file]').closest('[hidden]'),'Knowledge cover visible')
+    await submit()
+    await wait(()=>!materialEditor,'knowledge editor closing')
+    check(uploads[2].tags[0]==='port' && uploads[2].reviewed_cover && !uploads[2].secrets,'safe Knowledge fields')
+    Object.assign(entry,{kind:'note',images:[{id,alt:'The pier'}],text:'At dusk\n'+imageMarker(id)+'\nAfterwards'})
+
     const proposals=[], leases=[]
     request=async(path,method,body)=>{
         if(path.endsWith('/presence')){
