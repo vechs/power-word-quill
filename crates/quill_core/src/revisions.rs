@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
+    mem::size_of,
     path::Path,
 };
 use uuid::Uuid;
@@ -85,7 +86,44 @@ pub struct Version {
     pub batch: Option<Uuid>,
 }
 
+// Limit the expanded history of one entry, independently of the encoded journal size.
+const MAX_REVISION_BYTES: usize = 32 << 20;
+
+fn history_too_large() -> Box<dyn std::error::Error> {
+    invalid("This entry's revision history is too large to replay.")
+}
+
 impl Version {
+    // Charge owned buffers, including the word alternatives and their strings.
+    // Allocator overhead and temporary JSON values are outside this estimate.
+    fn retained_bytes(&self) -> usize {
+        let mut bytes = [
+            size_of::<Self>(),
+            self.text.capacity(),
+            self.speaker.capacity(),
+            self.actor.as_ref().map_or(0, String::capacity),
+            self.tag.capacity(),
+            self.source.capacity(),
+            self.merged_refs.capacity().saturating_mul(size_of::<u64>()),
+            self.words
+                .capacity()
+                .saturating_mul(size_of::<crate::timing::Word>()),
+        ]
+        .into_iter()
+        .fold(0usize, usize::saturating_add);
+        for word in &self.words {
+            bytes = bytes.saturating_add(word.text.capacity()).saturating_add(
+                word.alternatives
+                    .capacity()
+                    .saturating_mul(size_of::<String>()),
+            );
+            for alternative in &word.alternatives {
+                bytes = bytes.saturating_add(alternative.capacity());
+            }
+        }
+        bytes
+    }
+
     /// Build the changed fields needed to restore this version from the previous state.
     pub fn patch(&self, previous: &Version, source: &str) -> Value {
         let mut patch = json!({"edit_source":source});
@@ -123,7 +161,7 @@ impl Version {
 ///
 /// # Errors
 /// Returns an error if the journal cannot be read or the entry history cannot be
-/// reconstructed.
+/// reconstructed within the replay limit.
 pub fn history(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Vec<Version>> {
     Ok(journal(folder, session, id)?.versions)
 }
@@ -137,7 +175,12 @@ struct Journal {
 }
 
 fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
+    replay(folder, session, id, MAX_REVISION_BYTES)
+}
+
+fn replay(folder: &Path, session: Uuid, id: Uuid, mut remaining: usize) -> StorageResult<Journal> {
     let path = archive::package(folder, session).join("feed-journal.jsonl");
+    let mut previous_bytes = 0;
     let mut state = Journal::default();
     let mut base_duration = None;
     for bytes in archive::read_complete_lines(&path)? {
@@ -170,6 +213,10 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             return Err(invalid("Foundry events are read-only."));
         }
         let mut v = if let Some(previous) = state.versions.last() {
+            // Check the transient clone as well as what the new version retains.
+            if previous_bytes > remaining {
+                return Err(history_too_large());
+            }
             previous.clone()
         } else {
             Version {
@@ -214,7 +261,7 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
             .to_owned();
         if let Some(s) = record["text"].as_str() {
             if s != v.text {
-                v.words.clear();
+                v.words = Vec::new();
             }
             v.text = s.into();
         }
@@ -251,6 +298,10 @@ fn journal(folder: &Path, session: Uuid, id: Uuid) -> StorageResult<Journal> {
         if let Some(words) = record.get("words") {
             v.words = serde_json::from_value(words.clone())?;
         }
+        previous_bytes = v.retained_bytes();
+        remaining = remaining
+            .checked_sub(previous_bytes)
+            .ok_or_else(history_too_large)?;
         state.versions.push(v);
     }
     Ok(state)
@@ -303,7 +354,8 @@ fn block(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Vec<Value>
 /// Prepare a combined version for adjacent compatible entries.
 ///
 /// # Errors
-/// Rejects incompatible or nonadjacent entries and missing or inconsistent journal records.
+/// Rejects incompatible or nonadjacent entries, missing or inconsistent journal records,
+/// and histories that exceed the replay limit.
 pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Version> {
     let rows = block(folder, session, ids)?;
     let mut state = journal(folder, session, ids[0])?;
@@ -352,7 +404,7 @@ pub fn merge(folder: &Path, session: Uuid, ids: &[Uuid]) -> StorageResult<Versio
 ///
 /// # Errors
 /// Fails if the current revision has changed, the requested version is unavailable or the
-/// merge can no longer be restored safely.
+/// merge can no longer be restored safely or exceeds the replay limit.
 pub fn restore(
     folder: &Path,
     session: Uuid,
@@ -366,7 +418,8 @@ pub fn restore(
 /// Resolve both sides of a restore from a single session journal snapshot.
 ///
 /// # Errors
-/// Rejects stale, missing or binned entries and unsafe changes to fragment groups.
+/// Rejects stale, missing or binned entries, unsafe changes to fragment groups,
+/// and histories that exceed the replay limit.
 pub fn restore_pair(
     folder: &Path,
     session: Uuid,
@@ -562,6 +615,37 @@ mod tests {
             "We’ll ask Dr. Jones? I'm ready!"
         );
     }
+    #[test]
+    fn replay_checks_the_combined_size_of_saved_versions() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let session = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let path = archive::prepare_package(folder.path(), session)?.join("feed-journal.jsonl");
+        let original = json!({
+            "lineID": id, "line": {"time": 1.0}, "record": {"seq": 1, "text": "Hello."}
+        });
+        let correction = json!({"lineID": id, "record": {"seq": 2, "tag": "ic"}});
+        std::fs::write(&path, format!("{original}\n"))?;
+        let first = history(folder.path(), session, id)?;
+        let one_version = first[0].retained_bytes();
+        assert_eq!(
+            replay(folder.path(), session, id, one_version)?.versions,
+            first
+        );
+
+        std::fs::write(path, format!("{original}\n{correction}\n"))?;
+        let versions = history(folder.path(), session, id)?;
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[1].text, "Hello.");
+        assert_eq!(versions[1].tag, "ic");
+        let error = replay(folder.path(), session, id, one_version).err();
+        assert_eq!(
+            error.map(|e| e.to_string()),
+            Some(history_too_large().to_string())
+        );
+        Ok(())
+    }
+
     #[test]
     fn travel_fragments() {
         let parts = [
