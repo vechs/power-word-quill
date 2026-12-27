@@ -72,8 +72,8 @@ function sessionAnnotations(page,search,data,path){
                     item.title,item.reviewer].filter(Boolean).join(' · '),()=>current()&&draw(item.line),'cue')
                 cue.title=tr('Jump to transcript entry')
                 row.append(cue)
-                if(reviewers)row.append(button(tr('Edit'),()=>edit(item.line,item)),
-                    button(tr('Remove'),async()=>{
+                if(reviewers)row.append(actionIcon('edit',tr('Edit'),()=>edit(item.line,item)),
+                    actionIcon('delete',tr('Remove'),async()=>{
                         if(await ask(tr('Remove marker')+' · '+item.title+'?')){
                             await save({line:item.line,kind:item.kind,revision:item.revision,remove:true})
                         }

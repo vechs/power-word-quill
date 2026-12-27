@@ -27,6 +27,7 @@ function harness(){
     const jumps=[]
     const context={accountNumber:1,generation:1,selected:{},sessionPath:()=>'/test',tab:'Transcript',tr:s=>s,el,
         block:(parent,style)=>{const n=el('div',null,style);parent.append(n);return n},
+        actionIcon:(_,label,run)=>Object.assign(el('button',label),{run}),
         button:(label,run)=>Object.assign(el('button',label),{run}),
         request:()=>new Promise(resolve=>requests.push(resolve)),draw:id=>jumps.push(id),report:error=>{throw error}}
     runInNewContext(script+'\n;sessionAnnotations',context)(page,search,{lines,version:4},'/test')

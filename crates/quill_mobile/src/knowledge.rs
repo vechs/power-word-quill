@@ -200,10 +200,21 @@ pub(super) fn action(
     f: impl Fn(&mut Reader) + 'static,
 ) -> gpui::Stateful<Div> {
     let text = text.into();
+    action_base(id, text.clone(), active, cx, f).child(text)
+}
+
+fn action_base(
+    id: impl Into<gpui::ElementId>,
+    text: impl Into<String>,
+    active: bool,
+    cx: &Context<Reader>,
+    f: impl Fn(&mut Reader) + 'static,
+) -> gpui::Stateful<Div> {
+    let text = text.into();
     div()
         .id(id)
         .role(Role::Button)
-        .aria_label(text.clone())
+        .aria_label(text)
         .flex()
         .items_center()
         .justify_center()
@@ -215,7 +226,6 @@ pub(super) fn action(
         .font_weight(FontWeight::SEMIBOLD)
         .bg(rgb(if active { GOLD } else { RULE }))
         .text_color(rgb(if active { PAGE } else { INK }))
-        .child(text)
         .on_click(cx.listener(move |r, _, _, cx| {
             f(r);
             cx.notify();

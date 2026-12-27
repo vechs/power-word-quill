@@ -15,7 +15,7 @@ async function probe(){
     transcript(page,{lines:[line]},'/test')
     check(page.querySelector('p').textContent==='Settings','User text')
     check(page.querySelector('strong').textContent==='Edit · Sign out','Names')
-    check(page.querySelector('article button').textContent===tr('Edit'),'Edit button')
+    check(page.querySelector('article button').getAttribute('aria-label')===tr('Edit') && page.querySelector('article button').title===tr('Edit'),'Edit button')
     await page.querySelector('article button').onclick()
     check($('heading').textContent===tr('Edit transcript'),'Translated dialog')
     check($('draft').querySelector('select').value==='ic','Stable tag value')

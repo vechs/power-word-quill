@@ -56,7 +56,7 @@ function campaignSearch(page){
         }
         if(!results.childElementCount)results.append(el('p',tr('No matches')))
         const last=rows.at(-1)
-        if(more && last)results.append(button(tr('Next'),()=>run([last.session,last.ordinal])))
+        if(more && last)results.append(actionIcon('next',tr('Next'),()=>run([last.session,last.ordinal])))
     }
     async function reload(){
         if(!current())return
@@ -72,14 +72,14 @@ function campaignSearch(page){
         input.value=choices.selectedOptions[0].text
         run().catch(report)
     }
-    shortcuts.append(choices,button(tr('Remove'),async()=>{
+    shortcuts.append(choices,actionIcon('delete',tr('Remove'),async()=>{
         const id=choices.value
         if(!current()||!id||!await ask(tr('Remove')+' “'+choices.selectedOptions[0].text+'”?'))return
         if(!current()||choices.value!==id)return
         await request(path+'/searches/'+id,'DELETE')
         await reload()
     }))
-    fields.append(input,button(tr('Search'),()=>run(),'primary'),button(tr('Save current search'),async()=>{
+    fields.append(input,actionIcon('search',tr('Search'),()=>run(),'primary'),actionIcon('bookmark',tr('Save current search'),async()=>{
         const query=input.value.trim()
         if(!current()||!query)return
         await request(path+'/searches','POST',{query})

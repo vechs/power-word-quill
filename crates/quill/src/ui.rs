@@ -595,6 +595,14 @@ fn checkbox(
         .when(selected, |b| b.child(glyph("check.svg", 14., BACKGROUND)))
 }
 
+fn visibility_button(id: impl Into<gpui::ElementId>, visible: bool) -> Stateful<Div> {
+    if visible {
+        icon_button(id, "eye.svg", tr("Hide"))
+    } else {
+        icon_button(id, "eye-closed.svg", tr("Reveal"))
+    }
+}
+
 fn icon_button(
     id: impl Into<gpui::ElementId>,
     icon: &'static str,

@@ -2457,5 +2457,7 @@
   "Verify the claims and citations. Source IDs and times will be included.": "Prüfe die Aussagen und Belege. Quell-IDs und Zeiten werden mitgespeichert.",
   "Check the title and text size.": "Prüfe den Titel und die Textlänge.",
   "Only the reviewed title, category and text are sent to your account when you confirm.": "Erst nach deiner Bestätigung werden der geprüfte Titel, die Kategorie und der Text an dein Konto gesendet.",
-  "Choose a valid UTF-8 Markdown or JSON file.": "Wähle eine gültige Markdown- oder JSON-Datei in UTF-8."
+  "Choose a valid UTF-8 Markdown or JSON file.": "Wähle eine gültige Markdown- oder JSON-Datei in UTF-8.",
+  "Hide this block again? Readers may have already saved a copy.": "Diesen Block wieder verbergen? Leser haben möglicherweise bereits eine Kopie gespeichert.",
+  "Reveal this block to everyone who can read the note?": "Diesen Block allen zeigen, die die Notiz lesen können?"
 }

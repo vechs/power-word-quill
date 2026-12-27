@@ -38,7 +38,7 @@ async function playerCharacters(campaign, name) {
         line.append(el('strong',player.name),el('small',player.id.slice(0,8)))
         if(path)line.append(button(tr('Add'),()=>
             change(path,'POST',{player_id:player.id},tr('Share this character with the campaign?')+' '+player.name+' · '+name)))
-        else if(!player.assigned)line.append(button(tr('Delete'),()=>
+        else if(!player.assigned)line.append(actionIcon('delete',tr('Delete'),()=>
             change('/account/players/'+player.id,'DELETE',undefined,tr('Delete')+' · '+player.name+'?')))
     }
     const label=el('label',tr('New private character'))

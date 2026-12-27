@@ -148,6 +148,8 @@ Keep these three kinds of ordering distinct.
 
 ## Connected devices and PWQ Server
 
+- Across server phases 1–10 and companion views, use the shared icon buttons for familiar, repeated actions. Match the visible state (closed eye for hidden, open eye for revealed), give each control a translated action name and a tooltip where available, and preserve keyboard focus and touch targets. Name the audience and consequence in confirmation text. Check accessible names in UI tests.
+
 - Bound server highlight quote reconstruction across all rows of a session before copying quotes. Review must also check the total retained quote size before saving.
 
 <!-- /coderabbit-ai-generated:v1 -->

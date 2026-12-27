@@ -112,8 +112,8 @@ function intelligenceButton(page,data,path){
                 choices.append(label)
             }
             nav.replaceChildren()
-            if(offset)nav.append(button(tr('Previous'),()=>render(offset-12)))
-            if(lines.length>offset+12)nav.append(button(tr('Next'),()=>render(offset+12)))
+            if(offset)nav.append(actionIcon('previous',tr('Previous'),()=>render(offset-12)))
+            if(lines.length>offset+12)nav.append(actionIcon('next',tr('Next'),()=>render(offset+12)))
         }
         task.onchange=()=>{category.value=purposes[task.selectedIndex][1];preview()}
         category.onchange=preview

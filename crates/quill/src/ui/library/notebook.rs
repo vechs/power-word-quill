@@ -307,12 +307,14 @@ impl Desktop {
                             )),
                         );
                 } else {
-                    head = head.child(button(("toggle-secret", i), title).on_click(cx.listener(
-                        move |app, _, _, cx| {
-                            app.materials.secret_confirmation = Some(key);
-                            cx.notify();
-                        },
-                    )));
+                    head = head.child(
+                        visibility_button(("toggle-secret", i), secret.revealed).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                app.materials.secret_confirmation = Some(key);
+                                cx.notify();
+                            }),
+                        ),
+                    );
                 }
             }
             body = body.child(

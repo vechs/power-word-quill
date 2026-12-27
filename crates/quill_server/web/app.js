@@ -581,19 +581,19 @@ function transcript(page,data,path,focusLine){
             head.append(el('strong',[l.speaker,l.actor].filter(Boolean).join(' · ')),el('small',(available && timed(l)?'':l.time+' · ')+(l.foundry===true||l.source==='Foundry'?tr('Foundry VTT'):l.tag)))
             const editable=editor()&&selected.access?.edit!==false&&!l.foundry&&l.source!=='Foundry'
             if(editable){
-                head.append(button(tr('Edit'),()=>editLine(l,path,data.version)))
+                head.append(actionIcon('edit',tr('Edit'),()=>editLine(l,path,data.version)))
                 if(cascade)head.append(cascade(l))
-                if(l.text.trim())head.append(button(tr('Highlight'),()=>highlight(l,path,data.version)))
+                if(l.text.trim())head.append(actionIcon('highlight',tr('Highlight'),()=>highlight(l,path,data.version)))
             }
             annotations?.(head,l)
-            if(effectiveRole()!=='viewer' && selected.access?.copy!==false)head.append(button(tr('Add note'),()=>materialForm(data,undefined,l)))
+            if(effectiveRole()!=='viewer' && selected.access?.copy!==false)head.append(actionIcon('note',tr('Add note'),()=>materialForm(data,undefined,l)))
             row.append(el('p',l.text))
             for(const note of l.notes){
                 const line=block(row)
                 line.append(el('mark',note.text),el('small',swatch(note.colour)))
                 if(demo&&note.note)line.append(el('small',note.note))
-                if(editable)line.append(button(tr('Edit highlight'),()=>highlight(l,path,data.version,note)))
-                if(effectiveRole()!=='viewer' && selected.access?.copy!==false)line.append(button(tr('Note from highlight'),()=>
+                if(editable)line.append(actionIcon('edit',tr('Edit highlight'),()=>highlight(l,path,data.version,note)))
+                if(effectiveRole()!=='viewer' && selected.access?.copy!==false)line.append(actionIcon('note',tr('Note from highlight'),()=>
                     materialForm(data,undefined,l,{title:'Highlight · '+l.time,text:note.text})))
             }
             list.append(row)
@@ -720,13 +720,17 @@ async function materials(page,data) {
         for(const secret of item.secrets||[]){
             const box=block(card,'note-secret')
             const head=block(box)
-            head.append(el('strong',tr('Secret block')),el('small',secret.revealed?'Visible to readers':'Hidden from players'))
+            head.append(el('strong',tr('Secret block')),el('small',secret.revealed?tr('Visible to readers'):tr('Hidden from players')))
             if(!item.local && effectiveRole()==='gm' && item.author===workspace.user_id){
-                head.append(button(secret.revealed?'Hide':'Reveal',async()=>{
-                    if(!await ask(secret.revealed?'Hide this block again? Readers may have already saved a copy.':'Reveal this block to everyone who can read the note?'))return
+                const label=secret.revealed?tr('Hide'):tr('Reveal')
+                const toggle=actionIcon(secret.revealed?'eye':'eye-closed',label,async()=>{
+                    if(!await ask(secret.revealed?tr('Hide this block again? Readers may have already saved a copy.'):tr('Reveal this block to everyone who can read the note?')))return
+                    if(!visible()||effectiveRole()!=='gm'||item.author!==workspace.user_id)return
                     await request(path+'/'+item.id+'/secrets/'+secret.id,'PUT',{base:item.version,revealed:!secret.revealed})
                     await draw()
-                }))
+                })
+                toggle.setAttribute('aria-label',label+' · '+tr('Secret block'))
+                head.append(toggle)
             }
             box.append(el('p',secret.text))
         }
@@ -741,7 +745,7 @@ async function materials(page,data) {
         }
         const actions=block(card,'actions')
         if(item.local){
-            actions.append(button(tr('Edit'),()=>materialForm(data,item)),button(tr('Remove'),async()=>{
+            actions.append(actionIcon('edit',tr('Edit'),()=>materialForm(data,item)),actionIcon('delete',tr('Remove'),async()=>{
                 if(!await ask(tr('Remove this private note from this browser?')) || !visible())return
                 await privateNotes(scope,{id:item.id,base:item.version})
                 if(visible())await draw()
@@ -770,7 +774,7 @@ async function materials(page,data) {
                     await draw()
                 }
             }))
-            actions.append(button(tr('Edit'),()=>materialForm(data,item)),button(tr('Remove'),async()=>{
+            actions.append(actionIcon('edit',tr('Edit'),()=>materialForm(data,item)),actionIcon('delete',tr('Remove'),async()=>{
                 if(await ask('Remove this material, its comments and reactions for everyone who can see it?')){
                     await request(path+'/'+item.id+'?base='+item.version,'DELETE')
                     await draw()

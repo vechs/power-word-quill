@@ -163,3 +163,34 @@ function noteDestination(item,visibility,people,canStore){
     render()
     return group
 }
+
+// Action icons describe familiar mechanics. Decisions that change an audience
+// still name the audience and consequence in the confirmation dialog.
+const actionPaths = Object.freeze({
+    edit:'M14 5l5 5M4 20l4-1L21 6l-4-4L4 15z',
+    delete:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+    refresh:'M20 10a8 8 0 1 0-1.4 7M20 4v6h-6',
+    next:'M9 5l7 7-7 7',
+    previous:'M15 5l-7 7 7 7',
+    search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+    note:'M4 3h16v12l-6 6H4zM14 21v-6h6M8 10h7M11.5 6.5v7',
+    highlight:'M6 14l10-11 5 5-10 11zM8 16l-4 4h5l1-2M3 21h18',
+    bookmark:'M5 3h14v18l-7-5-7 5z'
+})
+function actionIcon(name,label,run,style=''){
+    const b=button(null,run,('action-icon '+style).trim())
+    b.title=label
+    b.setAttribute('aria-label',label)
+    if(name==='eye'||name==='eye-closed'){
+        b.append(appIcon(name==='eye'?3:4))
+    }else{
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+        svg.setAttribute('viewBox','0 0 24 24')
+        svg.setAttribute('aria-hidden','true')
+        const path=document.createElementNS(svg.namespaceURI,'path')
+        path.setAttribute('d',actionPaths[name])
+        svg.append(path)
+        b.append(svg)
+    }
+    return b
+}

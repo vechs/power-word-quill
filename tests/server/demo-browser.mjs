@@ -10,7 +10,7 @@ async function probe(){
         throw Error(reason+' '+$('notice').textContent+' '+$('problem').textContent)
     }
     const click=async(label,scope=$('view'))=>{
-        const control=[...scope.querySelectorAll('button')].find(b=>b.textContent.startsWith(label))
+        const control=[...scope.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.startsWith(label))
         check(control&&!control.disabled,'Missing '+label)
         await control.onclick()
     }

@@ -133,7 +133,7 @@ In the server browser, Knowledge entries can have tags, related entries and one 
 
 ### Secrets
 
-As a GM, use **Add secret block** to keep text out of the public body. Save the note, open the server copy and select **Reveal** in the block. Confirm to show it to everyone who can read that entry. Use **Hide** and confirm to withdraw it again. New and edited blocks start hidden. Remember that changing the audience can give more people access to a revealed block.
+As a GM, use **Add secret block** to keep text out of the public body. Save the note, open the server copy and select the closed eye (**Reveal**) in the block. Confirm to show it to everyone who can read that entry. Select the open eye (**Hide**) and confirm to withdraw it again. New and edited blocks start hidden. Remember that changing the audience can give more people access to a revealed block.
 
 The server withholds hidden text from non-GM readers. A GM also needs permission to read the note itself. Only the GM author can reveal or hide blocks. Hiding cannot erase copies a reader already saved. Keep sensitive details out of the title, tags, pictures, comments and ordinary text. Private desktop drafts can include secret blocks before sign-in. Only a GM can publish those drafts.
 

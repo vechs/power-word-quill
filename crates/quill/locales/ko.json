@@ -2457,5 +2457,7 @@
   "Verify the claims and citations. Source IDs and times will be included.": "내용과 인용을 확인하세요. 출처 ID와 시간이 포함됩니다.",
   "Check the title and text size.": "제목과 본문 길이를 확인하세요.",
   "Only the reviewed title, category and text are sent to your account when you confirm.": "확인하면 검토한 제목, 분류, 본문만 계정으로 전송됩니다.",
-  "Choose a valid UTF-8 Markdown or JSON file.": "유효한 UTF-8 Markdown 또는 JSON 파일을 선택하세요."
+  "Choose a valid UTF-8 Markdown or JSON file.": "유효한 UTF-8 Markdown 또는 JSON 파일을 선택하세요.",
+  "Hide this block again? Readers may have already saved a copy.": "이 블록을 다시 숨길까요? 독자가 이미 사본을 저장했을 수 있습니다.",
+  "Reveal this block to everyone who can read the note?": "노트를 읽을 수 있는 모든 사람에게 이 블록을 공개할까요?"
 }

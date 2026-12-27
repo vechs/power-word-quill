@@ -180,6 +180,43 @@ async function probe(){
     await click('Publish together')
     check(proposals.length===2 && proposals[1].action==='combine' && proposals[1].base===3 &&
         proposals[1].pair.join()===pair.join() && !proposals[1].text,'Joint publication is pinned to two exact proposal IDs')
+
+    await wait(()=>!materialEditor,'Review did not close')
+    const secret={id:uid(),text:'The bell is missing',revealed:false}
+    const note={...entry,images:[],text:'Harbour',has_image:false,secrets:[secret]}
+    let writes=0
+    request=async(path,method,body)=>{
+        if(path===materialsPath())return [note]
+        if(method==='PUT' && path===materialsPath()+'/'+note.id+'/secrets/'+secret.id){
+            check(body.base===note.version && body.revealed!==secret.revealed,'Stale secret request')
+            secret.revealed=body.revealed
+            note.version++
+            writes++
+            return
+        }
+        throw Error('Unexpected secret request')
+    }
+    async function renderEye(){
+        page.replaceChildren()
+        block(page,'section-tabs')
+        await materials(page,data)
+        return page.querySelector('.note-secret button')
+    }
+    allow=false
+    const closed=await renderEye()
+    check(closed.title==='Reveal' && closed.getAttribute('aria-label').includes('Reveal') &&
+        closed.querySelector('svg').getAttribute('aria-hidden')==='true' && !closed.querySelector('circle'),'Closed eye')
+    await closed.onclick()
+    check(writes===0,'Cancelled reveal')
+    allow=true
+    await closed.onclick()
+    const opened=await renderEye()
+    check(writes===1 && opened.title==='Hide' && opened.querySelector('circle'),'Open eye')
+    await opened.onclick()
+    check(writes===2 && !secret.revealed,'Confirmed re-hide')
+    workspace.role='player'
+    secret.revealed=true
+    check(!await renderEye(),'Reader cannot change visibility')
 }
 
 await checkBrowser('Notebook',probe)

@@ -150,14 +150,14 @@ async function openCollection(tier='personal',focusId){
         if(leaf&&item.kind==='knowledge'&&typeof openCampaignKnowledge==='function')
             actions.append(button(tr('Knowledge'),()=>openCampaignKnowledge(item.id)))
         if(item.own&&canEdit){
-            if(!leaf)actions.append(button(tr('Edit'),()=>write(item)))
+            if(!leaf)actions.append(actionIcon('edit',tr('Edit'),()=>write(item)))
             actions.append(button(tr('Permissions'),()=>permissions(item)))
             const next=personal?'workspace':'campaign'
             if(!leaf&&tiers[next]&&(personal?space.role:campaignRole(campaign))!=='viewer')
                 actions.append(button(tr('Promote to')+' '+tiers[next],()=>transfer(item,false),'primary'))
             if(item.source&&(!leaf||broad))actions.append(button(tr('Source')+' · v'+item.source.version,
                 ()=>openCollection(leaf?'workspace':'personal',item.source.id)))
-            if(!leaf)actions.append(button(tr('Remove'),async()=>{
+            if(!leaf)actions.append(actionIcon('delete',tr('Remove'),async()=>{
                 if(await ask(tr('Remove')+' “'+item.title+'”? '+tr('Promoted copies will remain.'))&&valid())
                     await save({action:'delete',id:item.id,base:item.version})
             },'danger'))
@@ -205,7 +205,7 @@ async function openCollection(tier='personal',focusId){
         }
         if(personal)toolbar.append(button(tr('Import documents'),()=>reviewCollectionImport(valid,save,data.defaults.version)))
         if(leaf)toolbar.append(button(tr('Notebook'),()=>notebook()))
-        toolbar.append(button(tr('Refresh'),reload))
+        toolbar.append(actionIcon('refresh',tr('Refresh'),reload))
         if(focusId&&!data.pages.some(entry=>entry.id===focusId))notice(tr('The source is unavailable.'))
         focusId=undefined
         filter()

@@ -1307,20 +1307,12 @@ impl Desktop {
                                     .flex_1(),
                             )
                             .child(
-                                button(
-                                    "show-secret",
-                                    if self.world.reveal {
-                                        tr("Hide")
-                                    } else {
-                                        tr("Reveal")
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |v, _, _, cx| {
+                                visibility_button("show-secret", self.world.reveal).on_click(
+                                    cx.listener(|v, _, _, cx| {
                                         v.world.reveal = !v.world.reveal;
                                         cx.notify();
-                                    },
-                                )),
+                                    }),
+                                ),
                             ),
                     )
                     .when(self.world.reveal, |b| {

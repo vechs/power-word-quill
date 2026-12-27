@@ -477,13 +477,21 @@ impl Reader {
                                 )),
                         );
                     } else {
-                        section = section.child(action(
-                            ("toggle-secret", i),
-                            verb,
-                            false,
-                            cx,
-                            move |r| r.knowledge.secret_confirmation = Some(change.clone()),
-                        ));
+                        let icon: &'static [u8] = if block.revealed {
+                            include_bytes!("../../../quill_server/web/eye.svg")
+                        } else {
+                            include_bytes!("../../../quill_server/web/eye-closed.svg")
+                        };
+                        section = section.child(
+                            action_base(
+                                ("toggle-secret", i),
+                                format!("{} · {verb}", tr(status)),
+                                false,
+                                cx,
+                                move |r| r.knowledge.secret_confirmation = Some(change.clone()),
+                            )
+                            .child(gpui::svg().data(icon).size(px(24.)).text_color(rgb(INK))),
+                        );
                     }
                 }
                 body = body.child(section);

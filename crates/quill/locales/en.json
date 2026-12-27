@@ -2457,5 +2457,7 @@
   "Verify the claims and citations. Source IDs and times will be included.": "Verify the claims and citations. Source IDs and times will be included.",
   "Check the title and text size.": "Check the title and text size.",
   "Only the reviewed title, category and text are sent to your account when you confirm.": "Only the reviewed title, category and text are sent to your account when you confirm.",
-  "Choose a valid UTF-8 Markdown or JSON file.": "Choose a valid UTF-8 Markdown or JSON file."
+  "Choose a valid UTF-8 Markdown or JSON file.": "Choose a valid UTF-8 Markdown or JSON file.",
+  "Hide this block again? Readers may have already saved a copy.": "Hide this block again? Readers may have already saved a copy.",
+  "Reveal this block to everyone who can read the note?": "Reveal this block to everyone who can read the note?"
 }
