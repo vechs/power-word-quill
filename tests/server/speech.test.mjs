@@ -24,7 +24,7 @@ function review(current_audio=true,grant=Promise.resolve()){
         ;({reviewSpeech,speechTime})
     `,{
         playbackBar:audio=>audio,
-        document:{getElementById:()=>({}),createElement:node},
+        document:{getElementById:()=>({}),createElement:node,createElementNS:(_,tag)=>node(tag)},
         sessionStorage:{getItem:()=>null},
         URL,fetch:()=>Promise.resolve({ok:false}),
         send:async(...args)=>{calls.push(args); await grant}
@@ -106,7 +106,7 @@ function comparison(send){
         ;({comparableSpeech,reviewSpeech,speechDifferences})
     `,{
         playbackBar:audio=>audio,
-        document:{getElementById:()=>({}),createElement:node},
+        document:{getElementById:()=>({}),createElement:node,createElementNS:(_,tag)=>node(tag)},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
         URL,send
     })
@@ -196,7 +196,7 @@ function results(deliver){
         ;({jobs,fullResult,jobHint})
     `,{
         playbackBar:audio=>audio,
-        document:{getElementById:()=>({}),createElement:node},
+        document:{getElementById:()=>({}),createElement:node,createElementNS:(_,tag)=>node(tag)},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
         AbortController,deliver
     })

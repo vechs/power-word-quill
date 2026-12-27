@@ -79,8 +79,8 @@ function emojiPicker(parent,path,valid,select,refresh) {
         next.disabled=start+pageSize>=symbols.length
         position.textContent=(start+1)+'–'+Math.min(start+pageSize,symbols.length)+' / '+symbols.length
     }
-    const previous=button(tr('Previous'),()=>show(offset-pageSize))
-    const next=button(tr('Next'),()=>show(offset+pageSize))
+    const previous=actionIcon('previous',tr('Previous'),()=>show(offset-pageSize))
+    const next=actionIcon('next',tr('Next'),()=>show(offset+pageSize))
     const position=el('small')
     position.setAttribute('aria-live','polite')
     pages.append(previous,position,next)

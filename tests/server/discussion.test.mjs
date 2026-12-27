@@ -32,7 +32,7 @@ function fixture(role='player',seq=1){
     let fail=false
     const $=id=>nodes[id]??=new Element(id)
     const context={
-        document:{getElementById:$,createElement:tag=>new Element(tag)},
+        document:{getElementById:$,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)},
         sessionStorage:{getItem:()=>null},
         fetch:()=>Promise.resolve({ok:false}),
         crypto:{randomUUID},TextEncoder,role,
@@ -123,7 +123,7 @@ test('page boundaries and audience changes are independent of recipient order',(
 
 test('Notebook renders inert formatted text, lists and callouts',()=>{
     const {noteProse}=runInNewContext(source+';({noteProse})',{
-        document:{getElementById:()=>({}),createElement:tag=>new Element(tag)},
+        document:{getElementById:()=>({}),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)},
         sessionStorage:{getItem:()=>null},
         fetch:()=>Promise.resolve({ok:false})
     })
@@ -183,7 +183,7 @@ test('mention survives a reload and failed retry and clears on success',async()=
 
 test('review marks exact changes with inert text, preserving delimiters and repeated words',()=>{
     const compare=runInNewContext(source+'\n;compareWords',{
-        document:{getElementById:()=>({}),createElement:tag=>new Element(tag)},
+        document:{getElementById:()=>({}),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false})
     })
     const plain=p=>p.children.filter(x=>typeof x==='string').join('')

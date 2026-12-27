@@ -2,6 +2,8 @@ import {checkBrowser} from './browser.mjs'
 
 await checkBrowser('Campaign',async()=>{
     const check=(ok,why)=>{if(!ok)throw Error(why)}
+    $('gate').hidden=true
+    $('library').hidden=false
     const view=$('view')
     const click=async(label,parent=view)=>{
         const button=[...parent.querySelectorAll('button')].find(element=>element.textContent===label)
@@ -41,6 +43,12 @@ await checkBrowser('Campaign',async()=>{
     check(view.querySelector('.knowledge-graph').textContent.includes(related.title),'Backlinks')
     await click('Timeline')
     check(view.querySelector('.knowledge-moment strong').textContent===related.title,'Story order')
+    const sort=view.querySelector('.knowledge-nav [aria-label="Newest first"]')
+    check(sort?.title==='Newest first'&&sort.querySelector('svg'),'Timeline sort icon')
+    sort.focus()
+    await sort.onclick()
+    check(document.activeElement===sort&&sort.getAttribute('aria-label')==='Oldest first','Timeline focus and label')
+    check(view.querySelector('.knowledge-moment strong').textContent===doc.title,'Newest event first')
     await click('Foundry')
     check(view.querySelector('.event-result')?.textContent==='13 + 30 = 43','Kept face')
     check(view.querySelector('.shared-events').textContent.includes(doc.title),'Knowledge title')

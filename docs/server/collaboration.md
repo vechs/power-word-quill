@@ -32,7 +32,7 @@ Select a campaign, open **Knowledge**, then choose **New entry**. Give the entry
 - **Journal** shows server entries you can read, including shared notes and handouts. Device-only notes stay in **Notebook**.
 - **Board** groups entries by claim status or collection. Choose **Quests** to group objectives by progress.
 - **Graph** follows incoming and outgoing links and groups entries citing the same transcript line. Select a neighbour to follow its links or **Open entry** to read it.
-- **Timeline** orders by story date. Undated entries sit at the end in either direction.
+- **Timeline** orders entries by story date. Use the sort arrow beside search to switch between **Newest first** and **Oldest first**. Undated entries stay at the end in either direction.
 - **Transfer** opens the campaign library for reuse.
 
 Search and unread filters apply across views. Clearing the search restores visible neighbours hidden by a filter.

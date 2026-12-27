@@ -73,6 +73,43 @@ function button(label, run, cls) {
     b.onclick = () => Promise.resolve().then(run).catch(report)
     return b
 }
+// Action icons describe familiar mechanics. Decisions that change an audience
+// still name the audience and consequence in the confirmation dialog.
+const actionPaths = Object.freeze({
+    edit:'M14 5l5 5M4 20l4-1L21 6l-4-4L4 15z',
+    delete:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+    refresh:'M20 10a8 8 0 1 0-1.4 7M20 4v6h-6',
+    ascending:'M5 4v16m-3-3 3 3 3-3M11 5h3M11 12h7M11 19h11',
+    descending:'M5 4v16m-3-3 3 3 3-3M11 5h11M11 12h7M11 19h3',
+    next:'M9 5l7 7-7 7',
+    previous:'M15 5l-7 7 7 7',
+    search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+    note:'M4 3h16v12l-6 6H4zM14 21v-6h6M8 10h7M11.5 6.5v7',
+    highlight:'M6 14l10-11 5 5-10 11zM8 16l-4 4h5l1-2M3 21h18',
+    bookmark:'M5 3h14v18l-7-5-7 5z'
+})
+function actionIcon(name,label,run,style=''){
+    const b=button(null,run,('action-icon '+style).trim())
+    setActionIcon(b,name,label)
+    return b
+}
+function setActionIcon(b,name,label){
+    b.title=label
+    b.setAttribute('aria-label',label)
+    b.replaceChildren()
+    if(name==='eye'||name==='eye-closed'){
+        b.append(appIcon(name==='eye'?3:4))
+    }else{
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+        svg.setAttribute('viewBox','0 0 24 24')
+        svg.setAttribute('aria-hidden','true')
+        const path=document.createElementNS(svg.namespaceURI,'path')
+        path.setAttribute('d',actionPaths[name])
+        svg.append(path)
+        b.append(svg)
+    }
+}
+
 function link(label, href) {
     const a = el('a',label)
     a.href = href
@@ -1046,8 +1083,8 @@ function openDiscussion(path,item,target){
             }
             if(!focus && !latest)comments.scrollTop=position
             pager.replaceChildren(el('small',data.total===1?'1 comment':data.total+' comments'))
-            if(cursor)pager.append(button(tr('Previous'),()=>load(cursor-50,false,cursor-49)))
-            if(data.more)pager.append(button(tr('Next'),()=>load(cursor+50,false,cursor+51)),
+            if(cursor)pager.append(actionIcon('previous',tr('Previous'),()=>load(cursor-50,false,cursor-49)))
+            if(data.more)pager.append(actionIcon('next',tr('Next'),()=>load(cursor+50,false,cursor+51)),
                 button(tr('Latest'),()=>load(commentPage(data.total),false,data.total)))
         } catch(e) {
             if(valid() && epoch===ticket){
@@ -1433,8 +1470,8 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
     const rows=el('div')
     let shown=segments, offset=0
     const size=15
-    const previous=button(tr('Previous'),()=>{offset-=size; render()})
-    const next=button(tr('Next'),()=>{offset+=size; render()})
+    const previous=actionIcon('previous',tr('Previous'),()=>{offset-=size; render()})
+    const next=actionIcon('next',tr('Next'),()=>{offset+=size; render()})
     controls.append(previous,count,next)
     const toggle=button(tr('Uncertain passages')+' ('+low.length+')',()=>{
         shown=shown===low?segments:low

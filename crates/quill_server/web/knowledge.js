@@ -62,7 +62,10 @@ function knowledgePanels(reader,filter,inbox){
     groups.add(new Option(tr('Quests')+' · '+tr('Progress'),'quests'))
     groups.value=state.group
     groups.onchange=()=>{state.group=groups.value;filter.oninput()}
-    const order=button('',()=>{state.reverse=!state.reverse;filter.oninput()})
+    const order=actionIcon('descending',tr('Newest first'),()=>{
+        state.reverse=!state.reverse
+        filter.oninput()
+    })
     filter.placeholder=tr('Search campaign')
     filter.setAttribute('aria-label',filter.placeholder)
     bar.append(groups,order,filter,inbox)
@@ -131,7 +134,8 @@ function knowledgePanels(reader,filter,inbox){
     return items=>{
         for(const [key,choice] of buttons)choice.setAttribute('aria-pressed',String(state.mode===key))
         order.hidden=state.mode!=='timeline'
-        order.textContent=state.reverse?tr('Oldest first'):tr('Newest first')
+        if(!order.hidden)setActionIcon(order,state.reverse?'ascending':'descending',
+            state.reverse?tr('Oldest first'):tr('Newest first'))
         groups.hidden=state.mode!=='board'
         reader.hidden=state.mode!=='journal'
         panel.replaceChildren()
