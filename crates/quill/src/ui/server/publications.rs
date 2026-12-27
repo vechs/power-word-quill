@@ -153,7 +153,7 @@ impl Panel {
             .min_by_key(|link| link.next)?;
         let profile = link.profile.as_ref()?;
         let mut engine = link.engine.take()?;
-        engine.apply_scope(profile);
+        engine.apply_scope(profile, Arc::clone(&link.publication_stop));
         Some((profile.campaign, engine))
     }
 }
