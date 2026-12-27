@@ -288,6 +288,13 @@ function connect() {
         refresh().catch(report)
     }
 }
+// A workspace can gain or lose campaigns independently of the open session.
+// Include effective grants so Settings also refreshes newly available actions.
+function settingsCampaigns(){
+    const entries=new Map((catalog?.sessions||[]).map(s=>[s.campaign_id,s.campaign]))
+    const grants=new Set(catalog?.owned_campaigns ?? workspace.owned_campaigns ?? [])
+    return JSON.stringify([...entries.keys()].sort().map(id=>[id,entries.get(id),campaignRole(id),grants.has(id)]))
+}
 async function refresh(){
     if(demo)return draw()
     const space=workspace, ticket=++refreshNumber
@@ -308,6 +315,7 @@ async function refresh(){
     const playerCampaign=$('draft').querySelector?.('[data-players]')?.dataset.players
     if(playerCampaign && playerCampaign!=='account' &&
         ![...next.sessions,...(next.notebooks||[])].some(row=>row.campaign_id===playerCampaign))$('popup').close()
+    const oldCampaigns=tab==='Settings'?settingsCampaigns():null
     const oldRole=effectiveRole()
     const changedRole=next.role && next.role!==space.role
     if(changedRole){
@@ -348,7 +356,7 @@ async function refresh(){
         return
     }
     if(tab==='Settings'){
-        if(firstCatalog || changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id)await settings()
+        if(firstCatalog || changedRole || oldRole!==effectiveRole() || old?.id!==selected?.id || oldCampaigns!==settingsCampaigns())await settings()
         return
     }
     if(!selected) {
