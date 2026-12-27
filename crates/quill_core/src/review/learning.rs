@@ -449,8 +449,12 @@ impl Matcher {
         }
     }
 
-    pub(super) fn same_scene(&self, a: Uuid, b: Uuid) -> bool {
-        self.scenes.get(&a) == self.scenes.get(&b)
+    pub(super) fn scene(&self, entry: Uuid) -> Option<Uuid> {
+        self.scenes.get(&entry).copied()
+    }
+
+    pub(super) fn active(&self) -> bool {
+        !self.exact.is_empty()
     }
 
     /// Keep ordinary vocabulary matching from overriding a paused or rejected rule.
@@ -458,21 +462,16 @@ impl Matcher {
         self.blocked.contains(from)
     }
 
-    pub(super) fn suggest<'a>(
+    pub(super) fn suggest(
         &self,
         entry: &Entry,
-        nearby_words: &HashSet<&str>,
-        nearby_actors: impl Iterator<Item = &'a str>,
+        nearby_word: impl Fn(&str) -> bool,
+        nearby_actor: impl Fn(&str) -> bool,
         reasons: &mut Vec<String>,
     ) -> Option<Suggestion> {
         if self.exact.is_empty() || self.seen.contains(&entry.id) {
             return None;
         }
-        let participants = std::cell::LazyCell::new(|| {
-            nearby_actors
-                .flat_map(super::tokens)
-                .collect::<HashSet<_>>()
-        });
         let words: Vec<_> = terms(&entry.text).collect();
         let mut best: Option<Match> = None;
         for i in 0..words.len() {
@@ -502,12 +501,12 @@ impl Matcher {
                     (candidate, true)
                 };
                 let target = &candidate.target;
-                let nearby = target.split_whitespace().all(|s| nearby_words.contains(s));
+                let nearby = target.split_whitespace().all(&nearby_word);
                 let on_stage = self
                     .casts
                     .get(&entry.session)
                     .is_some_and(|cast| target.split_whitespace().all(|s| cast.contains(s)))
-                    || target.split_whitespace().all(|s| participants.contains(s));
+                    || target.split_whitespace().all(&nearby_actor);
                 let in_scene = self
                     .scenes
                     .get(&entry.id)
