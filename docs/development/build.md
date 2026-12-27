@@ -82,11 +82,12 @@ The root crates share a [Cargo workspace](https://github.com/vechs/power-word-qu
 
 The PDF exporter uses Skrifa to draw searchable text and checks font embedding permissions before subsetting system fonts. The desktop and Android lockfiles also contain private compatibility packages. Their versions contain `+pwq` and their source lives in this repository.
 
+- `crates/compat/accesskit_unix` exposes the [NexAccess](https://docs.rs/nexaccess-unix/) AT-SPI adapter to GPUI on Linux and FreeBSD. Remove this desktop patch once GPUI's Unix adapter uses zbus 6 directly.
 - `crates/compat/paste` forwards the macros requested by rav1e to pastey. Remove this patch from both workspaces once the AV1 encoder uses pastey directly.
 - `crates/compat/fontdb` forwards cosmic-text 0.19's font database calls to fontdb 0.24. Remove it once GPUI supports a release that uses the updated database.
 - `crates/quill_mobile/compat/ttf-parser` implements the two font queries used by Android GPUI 0.3 with Skrifa. Check SVG glyph coverage and colour emoji when updating the mobile renderer.
 
-The desktop and Wayland probe share ashpd 0.14 and zbus 6. Linux screen reader support still uses zbus 5 through AccessKit and AT-SPI. Check both paths with `cargo tree --target x86_64-unknown-linux-gnu --duplicates` after upgrades. Run the [four dependency audits](../server/security.md) and check both the WebAssembly and Android targets as well as the native build.
+The desktop, Wayland probe and Linux screen reader adapter share one version of zbus 6. After upgrades, run `cargo tree --locked --target x86_64-unknown-linux-gnu -i zbus --depth 1` and repeat for `aarch64-unknown-linux-gnu`. Check that ashpd and NexAccess use the same version. On Wayland, use Orca to verify focus changes and transcript updates. Run the [four dependency audits](../server/security.md) and check both the WebAssembly and Android targets as well as the native build.
 
 ### Check translated labels
 

@@ -1,0 +1,12 @@
+[package]
+name = "accesskit_unix"
+version = "0.24.2+pwq.nexaccess"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lints]
+workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+nexaccess-unix = "0.3.11"

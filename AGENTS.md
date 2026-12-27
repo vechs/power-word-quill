@@ -37,7 +37,7 @@ Keep the five first-party Rust packages under `crates/` in the root Cargo worksp
 | Linux | `crates/wayland/src/` provides the portal library and probe. `platform/linux/pipewire/` contains the PipeWire frame helper. |
 | Windows | `crates/quill/src/windows_media.rs` handles process-scoped WASAPI capture, playback, endpoint selection and Discord window frames. Keep the worker isolated from GPUI startup. Never substitute whole-system audio. Keep `windows.rc` and `PowerWordQuill.ico` together in `platform/windows/` so both resource compilers resolve the icon. |
 
-Keep the private compatibility packages in `crates/compat` and `crates/quill_mobile/compat` limited to upstream dependency requirements. Recheck both lockfiles and compile the Android and WebAssembly renderers after font changes. Remove each adapter once its upstream caller migrates.
+Keep the private compatibility packages in `crates/compat` and `crates/quill_mobile/compat` limited to upstream dependency requirements. Keep GPUI's Unix accessibility adapter and the Wayland portal on one zbus 6 dependency. Verify both Linux targets after adapter changes. Recheck both lockfiles and compile the Android and WebAssembly renderers after font changes. Remove each adapter once its upstream caller migrates.
 
 The temporary fontdb 0.24 patch is excluded from workspace tests. Keep its explicit Desktop checks step until the upstream reader validates collection offset tables. Follow the [removal checklist](docs/development/testing.md#font-collections) when upgrading.
 
