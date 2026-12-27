@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/quill", "crates/quill_core", "crates/wayland", "crates/quill_web", "crates/quill_sync", "crates/compat/paste", "crates/compat/fontdb"]
 # Keep the Unix-only portal probe out of default Windows builds.
 default-members = ["crates/quill", "crates/quill_core"]
-exclude = ["vendor/gpui", "crates/quill_mobile", "crates/quill_server", "crates/quill_worker"]
+exclude = ["vendor/gpui", "crates/compat/fontdb-0.24", "crates/quill_mobile", "crates/quill_server", "crates/quill_worker"]
 
 [workspace.package]
 version = "0.5.2"
@@ -56,6 +56,7 @@ broken_intra_doc_links = "deny"
 paste = { path = "crates/compat/paste" }
 # Keep the GPUI-compatible cosmic-text API while moving it to fontdb 0.24.
 fontdb = { path = "crates/compat/fontdb" }
+fontdb_024 = { package = "fontdb", path = "crates/compat/fontdb-0.24" }
 gpui = { path = "vendor/gpui/crates/gpui" }
 gpui_sum_tree = { path = "vendor/gpui/crates/sum_tree" }
 

@@ -39,6 +39,8 @@ Keep the five first-party Rust packages under `crates/` in the root Cargo worksp
 
 Keep the private compatibility packages in `crates/compat` and `crates/quill_mobile/compat` limited to upstream dependency requirements. Recheck both lockfiles and compile the Android and WebAssembly renderers after font changes. Remove each adapter once its upstream caller migrates.
 
+The temporary fontdb 0.24 patch is excluded from workspace tests. Keep its explicit Desktop checks step until the upstream reader validates collection offset tables. Follow the [removal checklist](docs/development/testing.md#font-collections) when upgrading.
+
 Use the unmodified upstream GPUI workspace in `vendor/gpui/` at `a923622dad256b17ee2b95f64d7d847f510754cd`. See `vendor/README.md`. Keep GPUI Kit's `gpui-base` and the desktop on a single runtime. The shared assistant lives in `crates/quill/src/ui/assistant.rs`. Keep high-frequency meter, preview and playback updates independent of transcript grouping. Invalidate cached rows and session lists on edits, Bin changes, campaign/session switches, search, date boundaries and new lines as relevant. Preserve the shared GPUI feed writer’s ability to observe external edits.
 
 For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. Test visibility, timestamps and recording identity across merge and export. Keep heavy inference, OCR, conversion and review scans off the UI thread. Recheck campaign, session and entry identity before applying delayed results.
