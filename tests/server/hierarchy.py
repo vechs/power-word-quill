@@ -35,6 +35,22 @@ def check(env, west, east):
     page = change({}, "write", 0, policy_epoch=0, title="Island", text="A lighthouse.")
     mid = change({}, "promote", 1, id=page["id"], target=wid, policy_epoch=0)
     assert not read(workspace, player)["pages"]
+
+    # Joining in the opposite order must not raise a campaign role or
+    # expose any other campaign while unlocking the workspace library.
+    direct = api(west, invitation, admin, dict(role="viewer", campaign_id=cid))
+    late = api(east, "/register", body=dict(username="reader", password=password, **direct))["token"]
+    read(workspace, late, 403)
+    api(west, "/join", late, api(east, invitation, admin, dict(role="editor", campaign_id=empty)))
+    joined, = api(east, "/workspaces", late)
+    assert joined["library_access"] and joined["role"] == "editor"
+    assert joined["campaign_roles"] == {cid: "viewer"}
+    assert read(workspace, late)["pages"] == []
+    assert api(west, campaigns, late) == [dict(name="Summer", id=cid)]
+    read(dict(workspace, campaign=second), late, 404)
+    api(east, campaigns + "/" + cid + "/leave", late, dict(action="leave"), status=204)
+    read(campaign, late, 404)
+    assert read(workspace, late)["pages"] == []
     change({}, "promote", 1, id=page["id"], target=cid, policy_epoch=0, status=404)
     change({}, "promote", 1, id=mid["id"], target=wid, policy_epoch=0, status=409)
     change(workspace, "defaults", 0, access="members", inherited=False, clone=False)

@@ -546,7 +546,36 @@ async fn consume(
     .bind(uid)
     .fetch_optional(&mut **tx)
     .await?;
-    if let Some(primary) = current {
+    if let (Some(Some(primary)), Some(scope)) = (current, cid)
+        && scope.is_nil()
+    {
+        // A direct campaign member may subsequently join the workspace
+        // library. Preserve their campaign role as an explicit grant before
+        // applying the new role to the library alone.
+        if !primary.is_nil() {
+            sqlx::query(
+                "INSERT INTO campaign_departures(workspace_id,user_id,campaign_id,rejoined_as)
+                SELECT workspace_id,user_id,campaign_id,role FROM memberships
+                WHERE workspace_id=$1 AND user_id=$2 AND NOT library_access
+                ON CONFLICT DO NOTHING",
+            )
+            .bind(wid)
+            .bind(uid)
+            .execute(&mut **tx)
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE memberships SET campaign_id=$3,role=$4,library_access=true
+            WHERE workspace_id=$1 AND user_id=$2 AND NOT library_access RETURNING user_id",
+        )
+        .bind(wid)
+        .bind(uid)
+        .bind(scope)
+        .bind(&role)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(DENIED)?;
+    } else if let Some(primary) = current {
         let campaign = cid.filter(|id| !id.is_nil()).ok_or(DENIED)?;
         let added = sqlx::query(
             "INSERT INTO campaign_departures(workspace_id,user_id,campaign_id,rejoined_as)
