@@ -1018,6 +1018,7 @@ impl Desktop {
                 self.template = None;
                 self.active = active;
             }
+            self.expire_correction_reviews();
             self.batch.retain_campaign(self.library().as_ref());
             self.update_vision_configuration();
             self.sync_devices(cx);
@@ -1156,6 +1157,7 @@ impl Desktop {
             self.reset_workspace(cx);
             self.template = None;
             self.active = Some(campaign);
+            self.expire_correction_reviews();
             self.server.focus_publication(self.active);
         }
         self.batch.retain_campaign(self.library().as_ref());
