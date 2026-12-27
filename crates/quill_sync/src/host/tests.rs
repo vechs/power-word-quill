@@ -71,6 +71,33 @@ fn wait(mut condition: impl FnMut() -> bool) {
     }
 }
 #[test]
+fn expired_admission_closes_socket_and_releases_slot() -> io::Result<()> {
+    use std::io::Read;
+
+    let dir = tempfile::tempdir()?;
+    let host = Host::listen(
+        dir.path(),
+        Arc::new(Example::default()),
+        Ipv4Addr::LOCALHOST,
+    )?;
+    let _code = host.pair()?;
+    let mut peer = TcpStream::connect(host.address())?;
+    peer.set_read_timeout(Some(Duration::from_secs(2)))?;
+    wait(|| {
+        let mut sockets = host.shared.sockets.lock().expect("sockets");
+        let Some(connection) = sockets.first_mut() else {
+            return false;
+        };
+        assert!(connection.deadline.is_some_and(|end| end > Instant::now()));
+        connection.deadline = Some(Instant::now());
+        true
+    });
+    // The listener must close the socket before the worker's read timeout.
+    assert_eq!(peer.read(&mut [0])?, 0);
+    wait(|| host.shared.sockets.lock().expect("sockets").is_empty());
+    Ok(())
+}
+#[test]
 fn paired_live_patch_encrypted_restart_and_revocation() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let phone = tempfile::tempdir()?;
