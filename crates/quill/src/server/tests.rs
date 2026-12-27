@@ -457,15 +457,26 @@ fn hidden_marks_are_opt_in_even_after_server_edits() -> StorageResult<()> {
         .map(|(_, h)| h.clone())
         .collect::<Vec<_>>();
     let incoming = |id| json!([{"id":id, "colour":2, "text":"Shared"}]);
-    assert!(review::merge_notes(&mut marks, f.line.id, &incoming(mark.id), &f.line.text).is_err());
+    let mut quotes = review::QuoteBudget::default();
+    assert!(
+        review::merge_notes(
+            &mut marks,
+            f.line.id,
+            &incoming(mark.id),
+            &f.line.text,
+            &mut quotes
+        )
+        .is_err()
+    );
     review::merge_notes(
         &mut marks,
         f.line.id,
         &incoming(Uuid::new_v4()),
         &f.line.text,
+        &mut quotes,
     )?;
     assert_eq!(marks.iter().filter(|h| h.local_only).count(), 2);
-    review::merge_notes(&mut marks, f.line.id, &json!([]), &f.line.text)?;
+    review::merge_notes(&mut marks, f.line.id, &json!([]), &f.line.text, &mut quotes)?;
     assert_eq!(marks.len(), 2);
     assert_eq!(marks[0].shared_note.as_deref(), Some("GM only"));
     f.library

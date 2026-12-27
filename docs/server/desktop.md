@@ -42,7 +42,15 @@ When the status bar shows **Review server edits**, open **Settings → Connected
 
 The desktop journal remains authoritative. Sync never automatically imports remote-only sessions. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b711e5bc7903bf885f00c76042b60625004d726616789d8c500700477a38dab8 -->
+
+The desktop limits reconstructed highlight quotes to 64 MiB per session. If a review would exceed that limit, no choices are saved. Keep more desktop highlight values or ask a session editor to reduce the shared highlights before retrying. If recovery exceeds the limit, PWQ discards the staged campaign.
+
 ## Recover from server
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 On a fresh desktop, sign in and choose **Recover from server** beside the workspace in **Connected Devices**. Select a campaign, check its list of completed sessions and optionally enable **Download available recordings**. Choose **Recover campaign**, then open it from **Campaigns**. This creates a local copy and leaves sharing off. Keep that copy private on a trusted device. Removing access on the server later cannot erase downloaded files.
 
