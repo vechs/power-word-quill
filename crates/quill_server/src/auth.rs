@@ -11,6 +11,7 @@ mod retention;
 pub(super) use password::recover;
 pub(super) use provision::provision;
 pub(crate) use retention::expired;
+mod settings;
 mod signin;
 use super::*;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
@@ -37,6 +38,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/devices/{device}", delete(revoke))
         .route("/logout", post(logout))
         .route("/account", get(account))
+        .route(
+            "/account/settings",
+            get(settings::read).put(settings::update),
+        )
+        .route(
+            "/account/email",
+            get(settings::email).post(password::contact),
+        )
         .route("/account/activity", get(activity::list))
         .route("/account/password", post(password::change))
         .route("/account/logout-others", post(password::logout_others))
@@ -682,13 +691,13 @@ async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Va
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;
     Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'user_id',m.user_id,
-        'username',u.username,'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
+        'username',u.username,'display_name',s.display_name,'default_visibility',coalesce(s.default_visibility,'private'),'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
           WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
         'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NULL),
         'campaign_roles',COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb))
-        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
+        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
 }
 async fn create_workspace(
     State(state): State<AppState>,
@@ -742,13 +751,14 @@ async fn members(
         m.check(cid, false)?;
     }
     let rows = sqlx::query_scalar(
-        "SELECT jsonb_build_object('user_id',m.user_id,'name',u.username,
+        "SELECT jsonb_build_object('user_id',m.user_id,'name',coalesce(nullif(s.display_name,'') || ' (@' || u.username || ')',u.username),
             'role',CASE WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
               THEN 'owner' ELSE COALESCE(d.rejoined_as,m.role) END,
             'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',m.campaign_id,
             'protected',m.role='owner' OR ($2::uuid IS NULL AND EXISTS(SELECT FROM campaign_owners c
                 WHERE c.workspace_id=m.workspace_id AND c.user_id=m.user_id)))
          FROM memberships m JOIN users u ON u.id=m.user_id
+         LEFT JOIN account_settings s ON s.user_id=m.user_id
          LEFT JOIN campaign_owners o ON (o.workspace_id,o.user_id,o.campaign_id)=($1,m.user_id,$2)
          LEFT JOIN campaign_departures d ON (d.workspace_id,d.user_id,d.campaign_id)=($1,m.user_id,$2)
          WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2)

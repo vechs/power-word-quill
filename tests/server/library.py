@@ -339,6 +339,22 @@ def test(base, password):
     device = call("/devices", admin, {"label": "Desktop"})
     pub = device["token"]
     call("/devices", pub, {"label": "Unexpected"}, status=403)
+    settings = "/account/settings"
+    change = dict(base=0, display_name="Lantern Keeper", default_visibility="selected")
+    assert call(settings, pub)["default_visibility"] == "private"
+    call(settings, admin, dict(change, default_visibility="everyone"), method="PUT", status=400)
+    assert call(settings, pub, change, method="PUT")["version"] == 1
+    call(settings, admin, change, method="PUT", status=409)
+    assert call(settings, admin)["display_name"] == "Lantern Keeper"
+    assert call("/workspaces", pub)[0]["default_visibility"] == "selected"
+    email = dict(current=password, email="keeper@example.org")
+    call("/account/email", pub, status=403)
+    call("/account/email", pub, email, status=403)
+    call("/account/email", admin, dict(email, current="incorrect"), status=403)
+    call("/account/email", admin, email, status=204)
+    assert call("/account/email", admin)["email"] == email["email"]
+    assert email["email"] not in str(call(settings, pub))
+    call(settings, admin, dict(change, base=1, display_name="", default_visibility="private"), method="PUT")
     ws = "/workspaces/" + call("/workspaces", pub)[0]["id"]
     cid, sid = uid(), uid()
     session = ws + "/sessions/" + cid + "/" + sid

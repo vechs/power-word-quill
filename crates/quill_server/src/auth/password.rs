@@ -161,3 +161,40 @@ pub(crate) async fn recover(pool: &PgPool, name: &str) -> Result<(), Box<dyn std
     println!("Password reset. Devices revoked and sign-in providers unlinked.");
     Ok(())
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Contact {
+    current: String,
+    email: String,
+}
+
+pub(super) async fn contact(
+    State(state): State<AppState>,
+    user: User,
+    Json(body): Json<Contact>,
+) -> ApiResult<StatusCode> {
+    user.account()?;
+    let email = body.email.trim();
+    if !email.is_empty()
+        && (email.len() > 254
+            || email.chars().any(|c| c.is_control() || c.is_whitespace())
+            || !email.split_once('@').is_some_and(|(local, host)| {
+                !local.is_empty()
+                    && !host.contains('@')
+                    && host.contains('.')
+                    && host.split('.').all(|label| !label.is_empty())
+            }))
+    {
+        return Err(INVALID);
+    }
+    let previous = verify(&state, &user, body.current).await?;
+    let mut tx = lock_account(&state.pool, &user, &previous).await?;
+    sqlx::query("UPDATE users SET contact_email=nullif($1,'') WHERE id=$2")
+        .bind(email)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
