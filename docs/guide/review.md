@@ -12,7 +12,13 @@ Two people with copies of the same session can review a line without a server. I
 
 Send the `.pwq-change.json` file privately. It includes the proposed values in plain text, the entry and session IDs and a fingerprint of the original entry. It carries no audio. Anyone can create a proposal, so verify who sent it.
 
-In **Sessions → … → Review correction files**, choose up to 64 files. Listen to the entry and compare the current values with the proposed values. Turn off any fields you want to keep unchanged. For example, accept a corrected name while keeping the original wording. **Accept** records all selected fields in one undoable revision of that entry. If another file targets the same line, the first accepted change makes that earlier proposal stale. **Reject** skips it. Closing the review leaves the remaining files unapplied. A changed, missing or binned entry needs a fresh review. Unlock a completed session before applying changes.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2ea58ec33c23f9dad6dd95ad9944872555270871b42efb3dde640215a3a4b473 -->
+
+In **Sessions → … → Review correction files**, choose up to 64 files. Listen to the entry and compare the current values with the proposed values. Turn off any fields you want to keep unchanged. For example, accept a corrected name while keeping the original wording. **Accept** records all selected fields in one undoable revision of that entry. If another file targets the same line, the first accepted change makes that earlier proposal stale. **Reject** skips it. Closing the review leaves the remaining files unapplied. If the campaign or archive folder changes, reopen the files to review them in the new location. A changed, missing or binned entry needs a fresh review. Unlock a completed session before applying changes.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Inspect confidence
 
