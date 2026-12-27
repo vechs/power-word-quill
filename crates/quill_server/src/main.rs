@@ -316,6 +316,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ";\n",
                         include_str!("../web/foundry.js"),
                         ";\n",
+                        include_str!("../web/home.js"),
+                        ";\n",
                         include_str!("../web/app.js"),
                     ),
                 )

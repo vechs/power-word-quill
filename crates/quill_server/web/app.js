@@ -263,7 +263,7 @@ async function switchTo(space,openAccount=false) {
     $('filter').value=''
     $('sessions').replaceChildren()
     $('view').replaceChildren()
-    tab=openAccount?'Settings':'Transcript'
+    tab=openAccount?'Settings':'Home'
     if(!space) return settings()
     $('workspace').value=space.id
     connect()
@@ -346,7 +346,7 @@ async function refresh(){
     if(old?.campaign_id!==selected?.campaign_id || oldRole!==effectiveRole()){
         unreadPath=null
         if(discussion || materialEditor)$('popup').close()
-        if(tab==='Materials'||tab==='Knowledge')$('view').replaceChildren()
+        if(tab==='Home'||tab==='Materials'||tab==='Knowledge')$('view').replaceChildren()
     }
     renderSessions()
     if(tab==='Collections'){
@@ -366,6 +366,11 @@ async function refresh(){
         $('view').replaceChildren(el('h1','Your library is ready'),workspace.role==='owner'?
             button(tr('New Campaign'),createCampaign,'primary'):el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
     } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Knowledge'||tab==='Foundry')await draw()
+    else if(tab==='Home'){
+        const page=$('view').firstElementChild
+        if(page?.refreshHome)await page.refreshHome()
+        else await draw()
+    }
     else if(tab==='Transcript'){
         const page=$('view').firstElementChild
         page?.refreshSearch?.()
@@ -423,7 +428,15 @@ function renderSessions(limit=50){
             nav.append(button(tr('Show more'),()=>renderSessions(limit+50)))
             break
         }
-        nav.append(el('h3',group[0].campaign))
+        const home=button(group[0].campaign,()=>{
+            selected=group[0]
+            tab='Home'
+            renderSessions()
+            return draw()
+        },'campaign-shortcut')
+        home.title=tr('Home')+' · '+group[0].campaign
+        home.setAttribute('aria-label',home.title)
+        nav.append(home)
         for(const s of group){
             const b=button(s.name,()=>{selected=s;tab='Transcript';renderSessions();return draw()},s.id===selected?.id?'active':'')
             if(s.live)b.append(el('small',tr('Live')))
@@ -455,14 +468,15 @@ async function draw(focusLine){
     const views=sessionViews(access,editor())
     views.splice(views.indexOf('Materials')+1,0,'Knowledge')
     if(views.includes('Transcript'))views.splice(views.indexOf('Knowledge')+1,0,'Foundry')
-    if(!views.includes(tab))tab=views[0]
+    if(tab!=='Home'&&!views.includes(tab))tab=views[0]
+    views.unshift('Home')
     const libraryView=tab==='Materials'||tab==='Knowledge'
     const page=el('div')
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
     const focused=preserve && previous===document.activeElement
     if(libraryView)page.className='notebook-screen'
-    else page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
+    else if(tab!=='Home')page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
     const tabs=block(page,'actions section-tabs')
     if(libraryView){
         const choose=button(tr('Campaigns'),()=>{
@@ -475,17 +489,23 @@ async function draw(focusLine){
         tabs.append(choose,el('h2',selected.campaign))
     }
     for(const t of views){
-        tabs.append(button(t==='Foundry'?tr('Foundry'):t==='Knowledge'?tr('Knowledge'):t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
+        tabs.append(button(t==='Home'?tr('Home'):t==='Foundry'?tr('Foundry'):t==='Knowledge'?tr('Knowledge'):t==='Materials'?tr('Notebook'):t==='Jobs'?tr('Jobs'):t==='Audio'?tr('Audio'):tr('Transcript'),()=>{tab=t;return draw()},tab===t?'active':''))
     }
     const [cid,sid]=selected.id.split('/')
-    const reader=views.includes('Transcript') && access?.copy!==false && await editorAvailable
+    const reader=tab!=='Home' && views.includes('Transcript') && access?.copy!==false && await editorAvailable
         ? '/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid}) : null
     if(reader)tabs.append(link(tr('Open editor'),reader))
     if(epoch!==generation)return
-    if(!libraryView && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
-    const data=views.includes('Transcript') && !['Jobs','Audio'].includes(tab) && (!libraryView||access?.copy!==false)
+    if(tab!=='Home' && !libraryView && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
+    const data=views.includes('Transcript') && !['Home','Jobs','Audio'].includes(tab) && (!libraryView||access?.copy!==false)
         ? await request(path+'?view=true') : {id:null,campaign_id:selected.campaign_id,lines:[],references:[]}
     if(epoch!==generation)return
+    if(tab==='Home'){
+        $('view').replaceChildren()
+        stopAudio()
+        await campaignHome(page)
+        if(epoch!==generation)return
+    }
     if(tab==='Transcript') transcript(page,data,path,focusLine)
     if(tab==='Foundry')await foundryView(page,data)
     if(libraryView)await materials(page,data)

@@ -92,7 +92,7 @@ Confirmation dialogs open inside the app. Cancel or press Escape to return to yo
 
 ## Change a turn or export a session
 
-In the signed-in transcript, **Edit** always changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.
+In the signed-in transcript, the pencil (**Edit**) changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.
 
 **Undo cascade** restores each original label from the last batch while this browser retains the same session revision. Another edit, a change of access, a reload or signing out can invalidate this in-memory action.
 

@@ -1,5 +1,16 @@
 # Collaborate on a campaign
 
+## Start on campaign Home
+
+After signing in, choose a workspace. **Home** shows the selected campaign. Choose another campaign name in the sidebar to switch its overview, or select a session name to open that session directly. A campaign with no recordings can still show its journal, handouts and notes.
+
+- **Session recap** shows the most recently updated Session entry tagged `recap`. Without that tag it shows the latest Session entry. Open its title to read the original and check its claim status.
+- **Sessions** shows up to five recent sessions you can access. Selecting a session opens the transcript, or its available audio or notebook if the transcript is restricted.
+- **Quests**, **Handouts** and **Notes** each show up to four recent entries. Completed quests stay in Knowledge. The unread count reflects discussion posts.
+- **GM preparation** appears for a GM with visible GM-only materials or private entries tagged `prep`. The tag organises the view. Use the document audience to control who can read the entry.
+
+Use the refresh icon to check for changes. The overview reads the current server catalogue and permitted campaign materials. It excludes device-only notes and does not download transcripts, recordings, attachments or discussion bodies.
+
 ## Link a recorded Foundry event
 
 Select a shared session and open **Foundry**. Filter recorded events by type or search for an actor, speaker, title or result. Checks with a verified face display the die and adjustment separately. Rolls that only supplied a total keep that total. **Open in transcript** returns to the original row.
@@ -28,7 +39,7 @@ Search and unread filters apply across views. Clearing the search restores visib
 
 ## Start before your first recording
 
-Choose a workspace you own, or use **Settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. The campaign opens in Notebook. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.
+Choose a workspace you own, or use **Settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. Open **Notebook** or **Knowledge** from the campaign tabs. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.
 
 Use **Campaigns** in Notebook to reopen navigation. The search field checks campaign and session names across the entire workspace, even before you choose **Show more**. In Settings, search for a campaign to manage its members. Withdrawing the last session leaves the campaign and its materials available.
 

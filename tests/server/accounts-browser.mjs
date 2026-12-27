@@ -119,7 +119,7 @@ async function probe(){
     check(opened===2 && !drawn && tab==='Settings','Empty workspace hid account settings')
     history.replaceState(null,'','#account-extra')
     await start()
-    check(opened===2 && tab==='Transcript','Unexpected fragment opened settings')
+    check(opened===2 && tab==='Home','Unexpected fragment opened settings')
     // An independent signup has an account, but no workspace yet.
     settings=restore
     request=async path=>{
