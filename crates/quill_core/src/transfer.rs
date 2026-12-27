@@ -15,7 +15,7 @@ use serde_json::{
     Value,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -793,10 +793,12 @@ fn journal(
     let mut targets = BTreeMap::new();
     let mut immutable = BTreeSet::new();
     let mut manuals = BTreeSet::new();
+    let mut folds = HashMap::new();
     let mut bytes = vec![];
     for (index, (event, raw)) in events.iter().zip(records).enumerate() {
         let record: Value = serde_json::from_str(raw)?;
         let seq = index as u64 + 1;
+        let mut merged_children = Vec::new();
         let valid = record["seq"].as_u64() == Some(seq)
             && valid_time(event.publish_at)
             && ["speaker", "text", "actor", "after_type"]
@@ -832,11 +834,15 @@ fn journal(
                     && refs.as_array().is_some_and(|children| {
                         let mut distinct = BTreeSet::new();
                         children.iter().all(|child| {
-                            child.as_u64().is_some_and(|seq| {
-                                distinct.insert(seq)
-                                    && !immutable.contains(&seq)
-                                    && targets.get(&seq).is_some_and(|id| *id != event.line_id)
-                            })
+                            child
+                                .as_u64()
+                                .filter(|seq| distinct.insert(*seq) && !immutable.contains(seq))
+                                .and_then(|seq| targets.get(&seq))
+                                .filter(|&&id| id != event.line_id)
+                                .is_some_and(|&id| {
+                                    merged_children.push(id);
+                                    true
+                                })
                         }) && (if children.is_empty() {
                             record["merged_duration_ms"].is_null()
                         } else {
@@ -913,11 +919,19 @@ fn journal(
             }
             targets.insert(seq, event.line_id);
         }
+        if record.get("merged_refs").is_some() {
+            if merged_children.is_empty() {
+                folds.remove(&event.line_id);
+            } else {
+                folds.insert(event.line_id, merged_children);
+            }
+        }
         let mut entry = serde_json::to_value(event)?;
         entry["record"] = record;
         serde_json::to_writer(&mut bytes, &entry)?;
         bytes.push(b'\n');
     }
+    archive::merge_parents(&folds)?;
     Ok(bytes)
 }
 
