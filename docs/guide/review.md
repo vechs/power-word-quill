@@ -4,13 +4,7 @@ Open **Review Queue** in Sessions to give the queue the main pane. Select an iss
 
 [![Review Queue with the selected entry and the surrounding dialogue side by side.](../images/review.png)](../images/review.png)
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:d91ddd37eda210b4501a8992f4eb7afbb264535fb5c17466b256736deaa62f0b -->
-
 **Review Queue.** Open the queue for the current session or All Sessions. Local language analysis flags likely transcription and attribution issues using the campaign roster, actor names, references and nearby dialogue. Automatic campaign term spelling checks may skip long words or stop offering suggestions after checking many candidates. A [session guest](campaigns.md#aliases-and-session-guests) is recognised for that recording only. Low confidence, overlap and other issues still appear. For a suggested campaign term, use **✓** to apply the displayed replacement or **×** to keep the original. Either choice marks the current version reviewed. Only accepting writes a text correction to JSONL. Other flags still need manual review. Double-click an entry to edit. Saved reviews leave the queue and advance playback when the top entry is resolved. Refresh to include new live entries. The queue and main player share the same recording and position. **Jump to** beside playback takes you to the corresponding entry.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 ## Exchange corrections offline
 

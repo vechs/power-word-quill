@@ -171,6 +171,29 @@ pub fn mark(folder: &Path, entry: &Entry) -> StorageResult<()> {
     )
 }
 
+// Bound both the cost of a candidate visit and the number of visits per scan.
+const MAX_SPELLING_BYTES: usize = 96;
+const SPELLING_CANDIDATES: usize = 1_000_000;
+
+/// Test for exactly one insertion, deletion or substitution of a Unicode scalar.
+fn one_edit(first: &str, second: &str) -> bool {
+    let mut first = first.chars();
+    let mut second = second.chars();
+    loop {
+        match (first.next(), second.next()) {
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), Some(b)) => {
+                return first.clone().eq(second.clone())
+                    || first.clone().eq(std::iter::once(b).chain(second.clone()))
+                    || std::iter::once(a).chain(first).eq(second);
+            }
+            (Some(_), None) => return first.next().is_none(),
+            (None, Some(_)) => return second.next().is_none(),
+            (None, None) => return false,
+        }
+    }
+}
+
 // Keep byte positions in the original string. Unicode case folding can change
 // byte length, and the same spelling can also appear inside a longer word.
 fn terms(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -208,29 +231,6 @@ pub(crate) fn distance(first: &str, second: &str) -> usize {
         }
     }
     row[second.len()]
-}
-
-// Bound both the cost of a candidate visit and the number of visits per scan.
-const MAX_SPELLING_BYTES: usize = 96;
-const SPELLING_CANDIDATES: usize = 1_000_000;
-
-/// Test for exactly one insertion, deletion or substitution of a Unicode scalar.
-fn one_edit(first: &str, second: &str) -> bool {
-    let mut first = first.chars();
-    let mut second = second.chars();
-    loop {
-        match (first.next(), second.next()) {
-            (Some(a), Some(b)) if a == b => {}
-            (Some(a), Some(b)) => {
-                return first.clone().eq(second.clone())
-                    || first.clone().eq(std::iter::once(b).chain(second.clone()))
-                    || std::iter::once(a).chain(first).eq(second);
-            }
-            (Some(_), None) => return first.next().is_none(),
-            (None, Some(_)) => return second.next().is_none(),
-            (None, None) => return false,
-        }
-    }
 }
 
 /// Find unreviewed entries that warrant a second look.
@@ -471,9 +471,9 @@ fn scan_with_spelling_budget(
                 continue;
             }
             // Reserve enough to establish uniqueness before accepting any match.
-            // Count even rejected candidates so a large vocabulary or nearby
-            // dialogue cannot bypass the budget. Reserving up front also keeps
-            // results independent of the order of the nearby hash set.
+            // Charge both candidate sources before filtering. Never suggest
+            // a unique match from an incomplete search, even when a later
+            // candidate would have been discarded by the length check.
             let visits = vocabulary.len().saturating_add(nearby_words.len());
             let Some(remaining) = spelling_budget.checked_sub(visits) else {
                 spelling_budget = 0;
@@ -487,12 +487,11 @@ fn scan_with_spelling_budget(
                 .keys()
                 .map(String::as_str)
                 .chain(nearby_words.iter().copied().filter(|term| {
-                    term.len() <= MAX_SPELLING_BYTES
-                        && (reference_words.contains(*term) || reference_names.contains(*term))
+                    reference_words.contains(*term) || reference_names.contains(*term)
                 }))
                 .filter(|term| {
-                    term.len() <= MAX_SPELLING_BYTES
-                        && term.starts_with(first)
+                    term.starts_with(first)
+                        && term.len() <= MAX_SPELLING_BYTES
                         && one_edit(term, word)
                 });
             if let Some(alternative) = alternatives.next() {
@@ -594,6 +593,14 @@ mod tests {
             )
         };
         assert!(scan_one(&entry, &actors, 2)?[0].suggestion.is_some());
+        // The first match alone looks unique. The second one must not be
+        // silently dropped to fit the remaining budget.
+        let ambiguous = ["Cameron".into(), "Camerot".into()];
+        for budget in [1, 2] {
+            assert!(scan_one(&entry, &ambiguous, budget)?[0]
+                .suggestion
+                .is_none());
+        }
         let mut later = entry.clone();
         later.id = Uuid::new_v4();
         later.time = 61.;
