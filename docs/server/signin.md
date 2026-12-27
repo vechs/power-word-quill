@@ -15,9 +15,20 @@ Choose a location before entering credentials. The desktop and Android apps offe
 
 Use the same account as in the server library. If you have an invitation, create your account in the browser first. Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
 
+## Account menu
+
+Choose your initials at the top right of the desktop app or browser library.
+
+- **Profile** changes your display name and avatar initials. Your username stays the same.
+- **Preferences** sets the default audience for [new server documents](collaboration.md#choose-where-to-save). It leaves existing documents unchanged.
+- **Security** opens account settings in the browser. Sign in there independently if needed. Use your current password to update or clear your contact email. This address is for contact only. It cannot be used to sign in or recover a password.
+- **Sign out** asks for confirmation in the app or browser you are using.
+
+PWQ issues a revocable device token valid for up to 180 days. Browser sessions last up to 12 hours. Opening the app reuses a valid credential without extending its expiry. If the server rejects it, sign in again. Losing a campaign permission or going offline leaves the login intact.
+
 ### Manage signed-in devices
 
-Open **Settings → Devices** in the browser library. Search by device name or the short reference from [Check this login](desktop.md#returning-to-a-saved-login). Start with `#` to match only references. For example, `#a1234567` finds every device with that reference. The search runs in your browser.
+Choose **Security → Devices** from the avatar menu in the browser library. Search by device name or a short reference shown in the device list. Start with `#` to match only references. For example, `#a1234567` finds every device with that reference. The search runs in your browser.
 
 Check when each connection was created, when it expires and which phone approved a QR login. Device names are supplied by their creators, and short references can repeat. Choose **Revoke**, check the details and confirm to sign out one login. Revoking a phone also ends QR logins it approved. To sign out only the desktop, revoke its QR login directly.
 
@@ -33,7 +44,7 @@ If you see an unfamiliar event, check your devices and linked providers. Revoke 
 
 ### Change a password
 
-Open the server library in a browser and choose **Settings → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.
+Open the server library in a browser and choose **Security → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.
 
 ### Recover a self-hosted account
 

@@ -22,7 +22,7 @@ Back up any manual edits to a managed file. If the app reports a changed generat
 
 ## PWQ Server requests keyring access
 
-PWQ tries to resume a saved login silently on macOS and Linux. If sync is paused because the keyring is locked, open **Settings → Connected Devices → Recheck**. After reconnecting, **Check this login** shows when the server expects the login to expire.
+PWQ tries to resume a saved login silently on macOS and Linux. If sync is paused because the keyring is locked, open **Settings → Connected Devices → Recheck**. If the server ends the session, choose **Sign in** and use your usual sign-in method. See [Returning to a saved login](server/desktop.md#returning-to-a-saved-login).
 
 If prompts return after local Mac rebuilds, [use a consistent signing identity](development/signing.md). Keep keyring protection enabled. See [Returning to a saved login](server/desktop.md#returning-to-a-saved-login) for app-specific access and revocation steps.
 

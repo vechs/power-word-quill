@@ -1,167 +1,227 @@
-//! Inspect only this device's login, on demand. Account administration stays
-//! behind an independent sign-in in the system browser.
+//! Desktop account preferences. Credential changes require browser sign-in.
 use super::*;
-use chrono::{DateTime, Local, Utc};
-
-#[derive(Default)]
-pub(super) enum Inspection {
-    #[default]
-    Idle,
-    Pending,
-    Unavailable,
-    Checked(Option<LoginInfo>),
-}
-
-#[derive(serde::Deserialize)]
-struct Account {
-    session: Option<LoginInfo>,
-}
-
-#[derive(serde::Deserialize)]
-pub(super) struct LoginInfo {
-    reference: String,
-    #[serde(deserialize_with = "expiry")]
-    expires: DateTime<Utc>,
-    delegated: bool,
-}
-
-fn expiry<'de, D: serde::Deserializer<'de>>(value: D) -> Result<DateTime<Utc>, D::Error> {
-    let text: String = serde::Deserialize::deserialize(value)?;
-    text.parse().map_err(serde::de::Error::custom)
-}
-
-impl LoginInfo {
-    fn valid(&self) -> bool {
-        self.reference.len() == 8 && self.reference.bytes().all(|b| b.is_ascii_hexdigit())
-    }
-}
+use library::Audience;
 
 fn browser_url(origin_url: &str) -> Option<String> {
     (origin(origin_url).as_deref() == Some(origin_url)).then(|| format!("{origin_url}/#account"))
 }
 
-impl Inspection {
-    fn copy_reference(&self) -> Option<String> {
-        match self {
-            Self::Checked(Some(info)) if info.valid() => Some(format!("#{}", info.reference)),
-            _ => None,
-        }
+#[derive(serde::Deserialize)]
+struct Preferences {
+    username: String,
+    display_name: String,
+    default_visibility: Audience,
+    version: u64,
+}
+
+pub(in crate::ui) enum AccountPage {
+    Profile,
+    Preferences,
+}
+
+pub(in crate::ui) struct Personal {
+    page: AccountPage,
+    profile: Preferences,
+    name: Field,
+    saving: bool,
+    id: Uuid,
+}
+
+impl Panel {
+    pub(in crate::ui) fn can_manage(&self) -> bool {
+        self.account
+            .as_ref()
+            .zip(self.client.as_ref())
+            .is_some_and(|(url, api)| api.active_for(url, &self.stop))
     }
 }
 
 impl Desktop {
-    fn inspect_login(&mut self, cx: &mut Context<Self>) {
-        let panel = &mut self.server;
-        if matches!(panel.inspection, Inspection::Pending) {
-            return;
+    pub(in crate::ui) fn security_settings(&self, cx: &Context<Self>) {
+        if let Some(url) = self.server.account.as_deref().and_then(browser_url) {
+            cx.open_url(&url);
         }
-        let Some(url) = panel.account.as_deref() else {
-            return;
+    }
+
+    pub(super) fn session_controls(&self, group: Div) -> Div {
+        if !self.server.can_manage() {
+            return group;
+        }
+        let Some(url) = self.server.account.as_deref().and_then(browser_url) else {
+            return group;
         };
-        let Some(api) = panel.client_for(url, &panel.stop) else {
+        group.child(
+            button("manage-account", tr("Manage account in browser"))
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+        )
+    }
+
+    // Reuse the device credential. A 401 invalidates the shared Api. Network
+    // failures, old servers and workspace access errors do not end the login.
+    pub(in crate::ui) fn load_personal(&mut self, page: Option<AccountPage>, cx: &Context<Self>) {
+        let panel = &mut self.server;
+        let Some(api) = panel
+            .account
+            .as_ref()
+            .and_then(|url| panel.client_for(url, &panel.stop))
+        else {
             return;
         };
         let stop = Arc::clone(&panel.stop);
-        panel.inspection = Inspection::Pending;
-        let request = self
+        panel.next_check = std::time::Instant::now() + Duration::from_secs(300);
+        let check = panel.next_check;
+        let req = self
             .runtime
-            .spawn_blocking(move || api.get::<Account>("account").ok());
+            .spawn_blocking(move || api.get::<Preferences>("account/settings").ok());
         cx.spawn(async move |this, cx| {
-            let response = request.await;
-            let _ = this.update(cx, |app, cx| {
-                let panel = &mut app.server;
-                if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&panel.stop, &stop) {
+            let result = req.await.ok().flatten();
+            let _ = this.update(cx, |v, cx| {
+                if !Arc::ptr_eq(&v.server.stop, &stop)
+                    || stop.load(Ordering::Acquire)
+                    || check != v.server.next_check
+                {
                     return;
                 }
-                panel.inspection = match response {
-                    Ok(Some(account)) => {
-                        Inspection::Checked(account.session.filter(LoginInfo::valid))
+                if v.server.rejected() {
+                    v.poll_server(cx);
+                    return;
+                }
+                if let Some(profile) = result {
+                    let changed = v.server.display_name != profile.display_name;
+                    v.server.display_name.clone_from(&profile.display_name);
+                    v.update_default_visibility(profile.default_visibility);
+                    if let Some(page) = page
+                        && v.dialog.is_none()
+                        && v.menu.is_none()
+                    {
+                        let name = field(profile.display_name.clone(), cx);
+                        v.dialog = Some(Dialog::Personal(Box::new(Personal {
+                            page,
+                            profile,
+                            name,
+                            saving: false,
+                            id: Uuid::new_v4(),
+                        })));
+                        cx.notify();
+                    } else if changed {
+                        cx.notify();
                     }
-                    _ => Inspection::Unavailable,
-                };
+                } else if page.is_some() {
+                    v.error = Some(
+                        tr("Could not load the editor. Check the server and try again.").into(),
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(in crate::ui) fn personal_form(
+        &self,
+        form: &Personal,
+        cx: &Context<Self>,
+    ) -> (String, Div, Option<Stateful<Div>>) {
+        let mut view = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(label(format!("@{}", form.profile.username)));
+        let heading = if matches!(form.page, AccountPage::Preferences) {
+            view = view.child(label(tr("Default sharing")));
+            for (i, a) in Audience::ALL.into_iter().enumerate() {
+                view = view.child(
+                    library::choice(
+                        ("default-sharing", i),
+                        a.label(),
+                        a == form.profile.default_visibility,
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        if let Some(Dialog::Personal(f)) = &mut v.dialog
+                            && !f.saving
+                        {
+                            f.profile.default_visibility = a;
+                            cx.notify();
+                        }
+                    })),
+                );
+            }
+            view = view.child(
+                label(tr(
+                    "GM only falls back to Only me outside your GM campaigns.",
+                ))
+                .whitespace_normal(),
+            );
+            tr("Preferences")
+        } else {
+            view = view.child(label(tr("Display name"))).child(input(
+                "display-name",
+                &form.name,
+                tr("Display name"),
+            ));
+            tr("Profile")
+        };
+        (
+            heading.into(),
+            view,
+            (!form.saving).then(|| {
+                button("save-personal", tr("Save"))
+                    .on_click(cx.listener(|v, _, _, cx| v.save_personal(cx)))
+            }),
+        )
+    }
+
+    fn save_personal(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Personal(f)) = &mut self.dialog else {
+            return;
+        };
+        let Some(api) = self
+            .server
+            .account
+            .as_ref()
+            .and_then(|url| self.server.client_for(url, &self.server.stop))
+        else {
+            return;
+        };
+        if f.saving {
+            return;
+        }
+        f.saving = true;
+        let id = f.id;
+        let stop = Arc::clone(&self.server.stop);
+        let name = f.name.read(cx).as_str().trim().to_owned();
+        let audience = f.profile.default_visibility;
+        let payload = serde_json::json!({"display_name":name,"default_visibility":audience,"base":f.profile.version});
+        let req = self
+            .runtime
+            .spawn_blocking(move || api.put("account/settings", &payload).is_ok());
+        cx.spawn(async move |this, cx| {
+            let ok = req.await.unwrap_or(false);
+            let _ = this.update(cx, |v, cx| {
+                if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&stop, &v.server.stop) {
+                    return;
+                }
+                if ok {
+                    v.server.display_name = name;
+                    v.update_default_visibility(audience);
+                }
+                if let Some(Dialog::Personal(f)) = &mut v.dialog
+                    && f.id == id
+                {
+                    if ok {
+                        v.dismiss_dialog();
+                    } else {
+                        f.saving = false;
+                        v.error = Some(
+                            tr("Reopen account settings to review the latest changes.").into(),
+                        );
+                    }
+                }
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
-    }
-
-    pub(super) fn session_controls(&self, group: Div, cx: &Context<Self>) -> Div {
-        let panel = &self.server;
-        let Some(server) = panel.account.as_deref() else {
-            return group;
-        };
-        let Some(url) = browser_url(server) else {
-            return group;
-        };
-        let ready = panel
-            .client
-            .as_ref()
-            .is_some_and(|api| api.active_for(server, &panel.stop));
-        if !ready {
-            return group;
-        }
-        let mut buttons = div().flex().items_center().flex_wrap().gap_2();
-        if !matches!(panel.inspection, Inspection::Pending) {
-            buttons = buttons.child(
-                button("check-current-login", tr("Check this login"))
-                    .on_click(cx.listener(|app, _, _, cx| app.inspect_login(cx))),
-            );
-        }
-        let account = button("manage-account", tr("Manage account in browser"))
-            .on_click(move |_, _, cx| cx.open_url(&url));
-        let group = group.child(buttons.child(account));
-        let text = match &panel.inspection {
-            Inspection::Idle => return group,
-            Inspection::Pending => tr("Checking login…").to_owned(),
-            Inspection::Unavailable => {
-                tr("Unable to verify this login. Check your connection.").to_owned()
-            }
-            Inspection::Checked(None) => {
-                tr("Login verified. This server did not supply an expiry date.").to_owned()
-            }
-            Inspection::Checked(Some(info)) => format!(
-                "{} #{} · {} {}",
-                if info.delegated {
-                    tr("QR login")
-                } else {
-                    tr("This login")
-                },
-                info.reference,
-                tr("Expires"),
-                info.expires
-                    .with_timezone(&Local)
-                    .format("%Y-%m-%d %H:%M %:z")
-            ),
-        };
-        let Some(reference) = panel.inspection.copy_reference() else {
-            return group.child(label(text).whitespace_normal());
-        };
-        let stop = Arc::clone(&panel.stop);
-        let copy = tool_button(
-            "copy-login-reference",
-            "copy.svg",
-            tr("Copy login reference"),
-        )
-        .on_click(cx.listener(move |app, _, _, cx| {
-            let panel = &app.server;
-            if Arc::ptr_eq(&stop, &panel.stop)
-                && !stop.load(Ordering::Acquire)
-                && !panel.rejected()
-                && panel.inspection.copy_reference().as_ref() == Some(&reference)
-            {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(reference.clone()));
-                app.inform(tr("Login reference copied"), cx);
-            }
-        }));
-        group.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(label(text).min_w_0().whitespace_normal())
-                .child(copy),
-        )
     }
 }
 
@@ -183,45 +243,5 @@ mod tests {
         ] {
             assert!(browser_url(input).is_none());
         }
-    }
-
-    #[test]
-    fn clipboard_only_contains_the_verified_reference_for_device_search() {
-        let checked = |reference: &str| {
-            Inspection::Checked(Some(LoginInfo {
-                reference: reference.into(),
-                expires: Utc::now(),
-                delegated: false,
-            }))
-        };
-        for state in [
-            Inspection::Pending,
-            Inspection::Idle,
-            Inspection::Unavailable,
-            Inspection::Checked(None),
-        ] {
-            assert!(state.copy_reference().is_none());
-        }
-        for bad in ["1234567!", "123456789", "unverified", ""] {
-            assert!(checked(bad).copy_reference().is_none());
-        }
-        assert_eq!(
-            checked("1234abcd").copy_reference().as_deref(),
-            Some("#1234abcd")
-        );
-    }
-
-    #[test]
-    fn older_servers_can_confirm_a_login_without_a_display_id() -> Result<(), serde_json::Error> {
-        let legacy: Account = serde_json::from_str(r#"{"username":"Example"}"#)?;
-        assert!(legacy.session.is_none());
-        let data: Account = serde_json::from_str(
-            r#"{"session":{"reference":"a1234567","expires":"2027-01-01T00:00:00+00:00","delegated":true}}"#,
-        )?;
-        let mut info = data.session.expect("synthetic QR login");
-        assert!(info.valid() && info.delegated);
-        info.reference.push('8');
-        assert!(!info.valid());
-        Ok(())
     }
 }

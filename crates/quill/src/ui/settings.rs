@@ -215,6 +215,10 @@ fn zoom_row(draft: &Settings, interface: bool, cx: &Context<Desktop>) -> Div {
 
 impl Desktop {
     pub(super) fn dismiss_dialog(&mut self) {
+        if let Some(Dialog::SignOut(parent)) = &mut self.dialog {
+            self.dialog = parent.take().map(|d| *d);
+            return;
+        }
         self.connected.cancel();
         if let Some(Dialog::Settings {
             template: Some(editor),

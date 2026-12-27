@@ -1631,6 +1631,34 @@ impl Desktop {
             Menu::KnowledgeGroup => return self.board_choices(),
             Menu::KnowledgeOrder => return self.order_choices(),
             Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
+            Menu::Account => {
+                if self.server.can_manage() {
+                    choices.push(Choice::new(tr("Profile"), |v, _, cx| {
+                        v.load_personal(Some(server::AccountPage::Profile), cx)
+                    }));
+                    choices.push(Choice::new(tr("Preferences"), |v, _, cx| {
+                        v.load_personal(Some(server::AccountPage::Preferences), cx)
+                    }));
+                    choices.push(Choice::new(tr("Security"), |v, _, cx| {
+                        v.security_settings(cx)
+                    }));
+                    choices.push(Choice::new(tr("Sign out"), |v, _, cx| {
+                        v.confirm_sign_out(cx)
+                    }));
+                } else {
+                    choices.push(Choice::new(tr("Connected Devices"), |v, _, cx| {
+                        v.settings_at(SettingsPage::Devices, cx)
+                    }));
+                }
+            }
+            Menu::NewNoteAudience => {
+                for (a, selected) in self.note_audiences() {
+                    choices.push(
+                        Choice::new(a.label(), move |v, _, cx| v.select_note_audience(a, cx))
+                            .current(selected),
+                    );
+                }
+            }
             Menu::ServerDestination => {
                 for entry in quill_sync::signin::locations() {
                     choices.push(

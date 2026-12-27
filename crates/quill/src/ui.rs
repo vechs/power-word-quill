@@ -119,6 +119,8 @@ enum Menu {
     KnowledgeGroup,
     KnowledgeOrder,
     KnowledgeProvider(bool),
+    Account,
+    NewNoteAudience,
     ServerDestination,
     Seat(usize),
     RoomInput,
@@ -167,6 +169,8 @@ enum Menu {
 }
 
 enum Dialog {
+    SignOut(Option<Box<Dialog>>),
+    Personal(Box<server::Personal>),
     PreparingCopy(Uuid),
     EditorConsent(exports::EditorConsent),
     FileConsent(Box<exports::FileConsent>),
@@ -3649,25 +3653,26 @@ impl Desktop {
                             div()
                                 .relative()
                                 .child(
-                                    control("account-avatar")
-                                        .size(px(31.))
-                                        .flex_none()
-                                        .rounded_full()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .p_0()
-                                        .border_1()
-                                        .border_color(color(ACCENT))
-                                        .bg(color(ACCENT).alpha(0.16))
-                                        .text_color(color(ACCENT))
-                                        .text_size(ui_px(12.))
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .aria_label(tr("PWQ Server"))
-                                        .child(initials)
-                                        .on_click(cx.listener(|app, _, _, cx| {
-                                            app.settings_at(SettingsPage::Devices, cx)
-                                        })),
+                                    self.picker(
+                                        Menu::Account,
+                                        control("account-avatar")
+                                            .size(px(31.))
+                                            .flex_none()
+                                            .rounded_full()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .p_0()
+                                            .border_1()
+                                            .border_color(color(ACCENT))
+                                            .bg(color(ACCENT).alpha(0.16))
+                                            .text_color(color(ACCENT))
+                                            .text_size(ui_px(12.))
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .aria_label(tr("PWQ Server"))
+                                            .child(initials),
+                                        cx,
+                                    ),
                                 )
                                 .when(locked, shield),
                         )
@@ -4867,6 +4872,17 @@ impl Desktop {
             _ => 520.,
         };
         let (heading, form, action): (String, _, _) = match dialog {
+            Dialog::Personal(form) => self.personal_form(form, cx),
+            Dialog::SignOut(_) => (
+                tr("Sign out").into(),
+                div().child(tr("Sign out of PWQ Server?")),
+                Some(button("confirm-sign-out", tr("Sign out")).on_click(
+                    cx.listener(|app, _, window, cx| {
+                        app.close_dialog(window, cx);
+                        app.sign_out_server(cx);
+                    }),
+                )),
+            ),
             Dialog::Templates {campaign, name, remove} => (tr("Session templates").into(), self.templates_form(*campaign, name, remove.as_deref(), cx), None),
             Dialog::SoundCheck(panel) => (tr("Sound Check").into(), self.sound_check_form(panel, cx), None),
             Dialog::Room(editor) => (

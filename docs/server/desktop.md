@@ -32,7 +32,7 @@ Open **Connected Devices → Sharing choices** in the linked campaign to revise 
 
 ## Review changes
 
-When the status bar shows **Review server edits**, select your initials in the top right or open **Settings → Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
+When the status bar shows **Review server edits**, open **Settings → Connected Devices**. Switch to the linked campaign and stop recording before applying edits. Each review shows the changed fields for one session and marks conflicting values. Sync pauses until you decide.
 
 - Choose **Desktop** or **Server** separately for each speaker, actor, classification, passage and individual highlight. For example, keep a speaker correction you made at home and take the classification your GM added. A tick marks the selected value.
 - Independent server edits start selected. Two people can change different highlights on the same line without losing either. If one person removes a highlight that another person edited, choose whether to keep it. Removing a shared mark preserves your private note. Older sync records without individual highlight fingerprints can require extra choices. If both sides edited the same field, choose a value before continuing. Page through larger reviews with **Previous** and **Next**. **Select all desktop values** stages your local values across every page, including conflicts.
@@ -60,7 +60,7 @@ If access, a reviewed revision or an audio upload changes during recovery, check
 
 PWQ retries while running. It compares revisions and sends only changed sessions, skipping matching rows at the beginning and end of a transcript. After publication, editing a private note or creating a [local highlight](../guide/notebook.md#annotate-a-passage) by itself leaves the shared version unchanged. Changing a shared highlight to local still removes the mark from the shared copy on the next successful sync. Unsynced edits survive restarts in your local library. Treat **Session missing on server** as a reason to check access and server history. PWQ avoids automatically recreating a remotely removed session.
 
-Select your initials in the top right to open Connected Devices. **Sign out** stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. Sign-out ends all campaign links for that account. To switch servers, sign out and link again.
+Select your initials in the top right, choose **Sign out** and confirm. This stops further transfers and removes the saved connection and keyring credential. PWQ also requests token revocation. If offline, revoke the device separately in the browser. Already shared data stays on the server. Sign-out ends all campaign links for that account. To switch servers, sign out and link again.
 
 ## Test with a disposable server
 
@@ -78,17 +78,15 @@ cargo test --locked -p power-word-quill hosted_sync_roundtrip -- --ignored
 
 ## Returning to a saved login
 
-Open **Connected Devices → Check this login** to verify the current desktop session. PWQ uses its existing connection and shows the scheduled expiry in your local time, along with a short device reference. This check does not renew a session. A QR login may also end when you revoke the phone that approved it. Older servers may omit the date.
+PWQ resumes a saved session automatically when the operating system allows access. Ordinary server requests detect revocation. The desktop also checks the account in the background every five minutes while connected, including when no campaign is syncing. A QR login can end when the phone that approved it is revoked.
 
-[![Checking a QR login and expiry in Connected Devices](../images/server-login-check.png)](../images/server-login-check.png)
-
-To manage devices while signed in, select **Manage account in browser**. Sign in independently to the same account. The link opens Settings without first displaying a session transcript. Select the copy icon beside the verified login in PWQ, then paste the short reference into **Devices** in your browser. The clipboard contains only `#` and eight characters. You can also type the reference by hand. Compare the expiry and device name before confirming **Revoke**. The button sends no token or device identifier to your browser. If two devices have the same reference, compare their labels and dates too.
+Choose your initials and **Security** to manage devices in a separately authenticated browser. The link opens account settings without sending credentials or showing the transcript first. Compare the device name, creation time and expiry before revoking a login. Short device references can repeat.
 
 PWQ stores the device token in the operating system keyring under the **PWQ Server** account for that server address. It checks the account label and token format before using a saved login, including during sign-out. During a login, sync, Notebook and Knowledge reuse the same in-memory connection. Closing the app releases that connection. Signing out stops the current connection and requests revocation. If PWQ cannot confirm revocation, open the same server in your browser and check **Settings → Devices**. Revoke the old device there if it is still listed. A separate notice tells you if the OS could not delete the saved login.
 
 If PWQ detects that the saved server or campaign sharing settings changed while you were unlocking the keyring, it stops the retry. Close any other copy of PWQ and reopen the app to check the current login before syncing or signing out.
 
-If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. In **Connected Devices**, choose **Sign out** and sign in again. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
+If the server rejects a saved login, PWQ stops automatic sync and closes shared materials. Follow the sign-in prompt or open **Settings → Connected Devices → Sign in**. Use your usual sign-in method on the same server. Link the campaigns you want to publish. A temporary server outage leaves your login intact, and losing access to one campaign does not sign you out of the others.
 
 [![Connected Devices with a saved server address and a Recheck button for keyring access](../images/server-keyring.png)](../images/server-keyring.png)
 

@@ -764,19 +764,78 @@ impl Desktop {
     pub(super) fn material_editor(&self, edit: &Editor, cx: &Context<Self>) -> Div {
         let item = &edit.item;
         let knowledge = item.kind == Kind::Knowledge;
-        let online = item.author.is_some();
+        let online = edit.online();
+        let direct = edit.destination.is_some();
         let server = self.materials.server();
         let mut page = stack().child(
             row()
                 .child(heading(item.kind.label()))
                 .child(div().flex_1())
-                .child(label(if online {
-                    tr("Review before sharing")
-                } else {
-                    tr("Private on this device")
-                })),
+                .when(direct, |r| {
+                    r.child(self.picker(
+                        Menu::NewNoteAudience,
+                        picker_button("new-note-audience", item.visibility.label()),
+                        cx,
+                    ))
+                })
+                .map(|r| {
+                    if direct
+                        || (!online
+                            && !self.materials.book.items.iter().any(|v| v.id == item.id)
+                            && server.is_some_and(|s| s.may_edit(item)))
+                    {
+                        let (icon, title) = if direct {
+                            ("globe.svg", tr("PWQ Server"))
+                        } else {
+                            ("home.svg", tr("Private on this device"))
+                        };
+                        r.child(
+                            tool_button("note-destination", icon, title)
+                                .on_click(cx.listener(|v, _, _, cx| v.toggle_note_destination(cx))),
+                        )
+                    } else {
+                        r.child(label(if online {
+                            tr("Review before sharing")
+                        } else {
+                            tr("Private on this device")
+                        }))
+                    }
+                }),
         );
-        if !knowledge && !online {
+        if direct
+            && item.visibility == Audience::Selected
+            && let Some(data) = server
+        {
+            page = page.child(
+                row().flex_wrap().children(
+                    data.members
+                        .iter()
+                        .filter(|u| u.user_id != data.user)
+                        .enumerate()
+                        .map(|(i, u)| {
+                            let id = u.user_id;
+                            choice(
+                                ("new-recipient", i),
+                                u.name.clone(),
+                                item.recipients.contains(&id),
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
+                                    if let Some(e) = &mut app.materials.edit {
+                                        if e.item.recipients.contains(&id) {
+                                            e.item.recipients.retain(|v| *v != id)
+                                        } else {
+                                            e.item.recipients.push(id)
+                                        }
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                        }),
+                ),
+            );
+        }
+        if !knowledge && (!online || direct && server.is_some_and(Snapshot::editor)) {
             page = page.child(
                 row().children([Kind::Note, Kind::Handout].into_iter().enumerate().map(
                     |(i, kind)| {
@@ -996,13 +1055,27 @@ impl Desktop {
         } else {
             tr("Save")
         };
-        footer = footer.child(div().flex_1()).child(
-            primary("material-save", save)
-                .on_click(cx.listener(|app, _, _, cx| app.finish_material(true, cx))),
-        );
-        if online && !self.materials.busy() && server.is_some_and(|s| s.may_edit(item)) {
-            footer = footer.child(primary("material-review", tr("Review update")).on_click(
-                cx.listener(|app, _, _, cx| {
+        footer = footer.child(div().flex_1()).when(!direct, |row| {
+            row.child(
+                primary("material-save", save)
+                    .on_click(cx.listener(|app, _, _, cx| app.finish_material(true, cx))),
+            )
+        });
+        if online
+            && !self.materials.busy()
+            && server
+                .is_some_and(|s| s.may_edit(item) && edit.destination.is_none_or(|id| id == s.user))
+        {
+            footer = footer.child(
+                primary(
+                    "material-review",
+                    if direct {
+                        tr("Review before sharing")
+                    } else {
+                        tr("Review update")
+                    },
+                )
+                .on_click(cx.listener(|app, _, _, cx| {
                     if let Some(item) = app.materials.current(cx).filter(Material::valid) {
                         app.materials.begin_share(item);
                     } else {
@@ -1012,8 +1085,8 @@ impl Desktop {
                         );
                     }
                     cx.notify();
-                }),
-            ));
+                })),
+            );
         }
         page.child(footer)
     }
@@ -1146,7 +1219,7 @@ impl Desktop {
         if remote.writing {
             return page.child(label(tr("Saving…")));
         }
-        if item.author.is_none() {
+        if item.author.is_none() && self.materials.find((false, item.id)).is_some() {
             page = page.child(label(tr(
                 "This creates a separate server copy. Your original stays private.",
             )));
@@ -1297,6 +1370,12 @@ impl Desktop {
                                 return;
                             };
                             if !snapshot.may_edit(&item)
+                                || app
+                                    .materials
+                                    .edit
+                                    .as_ref()
+                                    .and_then(|e| e.destination)
+                                    .is_some_and(|id| id != snapshot.user)
                                 || item.author.is_some()
                                     && !snapshot.items.iter().any(|v| {
                                         v.id == item.id

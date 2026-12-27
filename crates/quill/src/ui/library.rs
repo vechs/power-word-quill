@@ -38,10 +38,19 @@ mod review;
 use relationships::Relation;
 mod sources;
 mod view;
+pub(super) use model::Audience;
 use model::*;
 use remote::{Action, Remote, Snapshot};
 
+impl Editor {
+    fn online(&self) -> bool {
+        self.destination.is_some() || self.item.author.is_some()
+    }
+}
 struct Editor {
+    // Bind an unsaved server draft to the current user, without pretending it
+    // already has a server revision or adding it to the private book.
+    destination: Option<Uuid>,
     item: Material,
     title: Field,
     body: Field,
@@ -123,7 +132,7 @@ impl Materials {
         self.discussion.disconnect();
         self.review = None;
         self.share = None;
-        if self.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
+        if self.edit.as_ref().is_some_and(Editor::online) {
             self.edit = None;
         }
         self.confirm = None;
@@ -207,6 +216,14 @@ impl Materials {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         self.book.change(path, |book| book.drafts[slot] = item)
     }
+    fn clear_new_draft(&mut self, slot: usize, id: Uuid) -> StorageResult<()> {
+        match &self.book.drafts[slot] {
+            None => Ok(()),
+            Some(old) if old.id == id => self.save_draft(None, slot),
+            Some(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists).into()),
+        }
+    }
+
     fn busy(&self) -> bool {
         self.remote.as_ref().is_some_and(|r| r.busy)
     }
@@ -428,7 +445,12 @@ impl Desktop {
             || self.materials.book.drafts[slot].is_some()
         {
             self.error = Some(tr("Finish the current notebook or knowledge draft first.").into());
-        } else if self.materials.save_draft(Some(item.clone()), slot).is_ok() {
+        } else if (item.title.is_empty()
+            && item.text.is_empty()
+            && item.sources.is_empty()
+            && item.line.is_none())
+            || self.materials.save_draft(Some(item.clone()), slot).is_ok()
+        {
             if knowledge {
                 self.knowledge_journal();
                 self.open_knowledge(cx);
@@ -481,6 +503,7 @@ impl Desktop {
         };
         self.materials.file_preview = None;
         self.materials.edit = Some(Editor {
+            destination: None,
             file_labels: item
                 .local_files
                 .iter()
@@ -520,10 +543,75 @@ impl Desktop {
         cx.notify();
     }
 
+    pub(super) fn update_default_visibility(&mut self, audience: Audience) {
+        if let Some(data) = self.materials.remote.as_mut().and_then(|r| r.data.as_mut()) {
+            data.default_visibility = audience;
+        }
+    }
+
+    fn toggle_note_destination(&mut self, cx: &mut Context<Self>) {
+        let m = &mut self.materials;
+        let Some(edit) = m.edit.as_ref() else { return };
+        if edit.item.author.is_some()
+            || m.book.items.iter().any(|i| i.id == edit.item.id)
+            || m.share.is_some()
+        {
+            return;
+        }
+        let slot = usize::from(edit.item.kind == Kind::Knowledge);
+        let target = if edit.destination.is_some() {
+            None
+        } else {
+            let Some(s) = m.server().filter(|s| s.may_edit(&edit.item)) else {
+                return;
+            };
+            let target = (s.user, s.default_visibility.for_role(s.gm()));
+            if m.clear_new_draft(slot, edit.item.id).is_err() {
+                self.error =
+                    Some(tr("Could not save the draft. Check the campaign folder.").into());
+                cx.notify();
+                return;
+            }
+            Some(target)
+        };
+        if let Some(e) = &mut m.edit {
+            e.timer = None;
+            e.destination = target.map(|v| v.0);
+            e.item
+                .set_audience(target.map_or(Audience::Private, |v| v.1));
+            e.dirty = target.is_none();
+        }
+        self.flush_material_draft(cx);
+        cx.notify();
+    }
+
+    pub(super) fn note_audiences(&self) -> Vec<(Audience, bool)> {
+        let Some((e, s)) = self.materials.edit.as_ref().zip(self.materials.server()) else {
+            return vec![];
+        };
+        if e.destination != Some(s.user) {
+            return vec![];
+        }
+        Audience::ALL
+            .into_iter()
+            .filter(|a| *a != Audience::Gm || s.gm())
+            .map(|a| (a, a == e.item.visibility))
+            .collect()
+    }
+
+    pub(super) fn select_note_audience(&mut self, a: Audience, cx: &mut Context<Self>) {
+        if self.note_audiences().iter().any(|v| v.0 == a)
+            && let Some(edit) = &mut self.materials.edit
+        {
+            edit.item.set_audience(a);
+            cx.notify();
+        }
+    }
+
     fn material_changed(&mut self, cx: &mut Context<Self>) {
         if let Some(edit) = &mut self.materials.edit {
             edit.dirty = true;
-            if edit.item.author.is_none() {
+            if !edit.online() {
                 edit.timer = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor()
                         .timer(Duration::from_millis(350))
@@ -542,7 +630,7 @@ impl Desktop {
             .materials
             .edit
             .as_ref()
-            .is_none_or(|e| !e.dirty || e.item.author.is_some())
+            .is_none_or(|e| !e.dirty || e.online())
         {
             return true;
         }
@@ -571,7 +659,12 @@ impl Desktop {
         let Some(path) = m.path.as_deref() else {
             return;
         };
-        let result = if save {
+        let result = if m.edit.as_ref().is_some_and(|e| e.destination.is_some()) {
+            if save {
+                return;
+            }
+            Ok(())
+        } else if save {
             if item.circular(&m.book.items) {
                 self.error = Some(
                     tr("This dependency would form a cycle. Choose a different relationship.")
@@ -639,7 +732,7 @@ impl Desktop {
                 }
             })
         } else if item.author.is_none() {
-            m.save_draft(None, slot)
+            m.clear_new_draft(slot, item.id)
         } else {
             Ok(())
         };
@@ -829,6 +922,42 @@ fn clean_png(bytes: Vec<u8>) -> Option<Arc<gpui::Image>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn switching_to_server_removes_only_the_matching_draft() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Notebook.json");
+        let mut materials = Materials {
+            path: Some(path.clone()),
+            ..Materials::default()
+        };
+        let item = Material::new(Kind::Note, "Letter".into(), "The ferry".into());
+        materials.clear_new_draft(0, item.id)?;
+        assert!(!path.exists());
+        materials.save_draft(Some(item.clone()), 0)?;
+        assert!(materials.clear_new_draft(0, Uuid::new_v4()).is_err());
+        assert_eq!(
+            Book::read(&path)?.drafts[0].as_ref().map(|v| v.id),
+            Some(item.id)
+        );
+        materials.clear_new_draft(0, item.id)?;
+        materials.begin_share(item);
+        let book = Book::read(&path)?;
+        assert!(book.drafts[0].is_none() && book.items.is_empty());
+        assert!(
+            materials
+                .share
+                .is_some_and(|m| m.author.is_none() && m.version == 0)
+        );
+        Ok(())
+    }
+    #[test]
+    fn only_gms_can_use_the_gm_default() {
+        for audience in Audience::ALL {
+            assert_eq!(audience.for_role(true), audience);
+            assert_ne!(audience.for_role(false), Audience::Gm);
+        }
+        assert_eq!(Audience::Gm.for_role(false), Audience::Private);
+    }
     #[test]
     fn annotations_and_malformed_images_cannot_be_attached() -> StorageResult<()> {
         assert!(clean_png(vec![0; 63]).is_none());

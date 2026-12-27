@@ -12,6 +12,7 @@ mod publications;
 mod recovery;
 mod scope;
 mod session;
+pub(super) use session::{AccountPage, Personal};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
@@ -107,7 +108,8 @@ pub(super) struct Panel {
     confirm: Option<(Uuid, Uuid)>,
     draft: scope::Draft,
     recovery: recovery::Recovery,
-    inspection: session::Inspection,
+    display_name: String,
+    next_check: std::time::Instant,
     busy: bool,
     client: Option<Api>,
     stop: Arc<AtomicBool>,
@@ -119,7 +121,7 @@ impl Drop for Panel {
     }
 }
 
-const EXPIRED: &str = "Your server session ended. Sign out, then sign in again.";
+const EXPIRED: &str = "Your server session ended. Sign in again.";
 
 fn sign_out_status(removed: bool, revoked: bool) -> &'static str {
     match (removed, revoked) {
@@ -156,7 +158,8 @@ impl Panel {
             confirm: None,
             draft: scope::Draft::default(),
             recovery: Default::default(),
-            inspection: Default::default(),
+            display_name: String::new(),
+            next_check: std::time::Instant::now(),
             busy: false,
             client: None,
             stop: Arc::default(),
@@ -200,6 +203,9 @@ impl Panel {
 
     pub(super) fn avatar(&self) -> Option<String> {
         self.signed_in().then_some(())?;
+        if !self.display_name.is_empty() {
+            return Some(initials(&self.display_name));
+        }
         let name = self
             .choices
             .as_ref()
@@ -670,7 +676,14 @@ impl Desktop {
         self.poll_server(cx);
     }
 
-    fn sign_out_server(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn confirm_sign_out(&mut self, cx: &mut Context<Self>) {
+        if !self.server.busy && !matches!(self.dialog, Some(Dialog::SignOut(_))) {
+            self.dialog = Some(Dialog::SignOut(self.dialog.take().map(Box::new)));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn sign_out_server(&mut self, cx: &mut Context<Self>) {
         let Some(url) = self
             .server
             .account
@@ -691,6 +704,14 @@ impl Desktop {
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.server = Panel::new(cx);
+        if rejected {
+            self.server.location = signin::locations()
+                .iter()
+                .find(|l| origin(&l.url).as_ref() == Some(&url));
+            if self.server.location.is_none() {
+                self.server.address = field(url.clone(), cx);
+            }
+        }
         self.materials.sign_out();
         self.result(result, cx);
         self.server.busy = true;
@@ -730,9 +751,23 @@ impl Desktop {
                 self.server.busy = false;
                 self.server.choices = None;
                 self.server.current.status = EXPIRED;
+                if matches!(self.dialog, Some(Dialog::Personal(_))) {
+                    self.dismiss_dialog();
+                }
+                if self.dialog.is_none() && self.live.is_none() {
+                    self.settings_at(SettingsPage::Devices, cx);
+                } else if !self.showing_devices() {
+                    self.error = Some(tr(EXPIRED).into());
+                }
                 cx.notify();
             }
             return;
+        }
+        if self.server.can_manage()
+            && !self.server.busy
+            && std::time::Instant::now() >= self.server.next_check
+        {
+            self.load_personal(None, cx);
         }
         if !self.showing_devices() && self.server.current.profile.is_none() {
             if self.server.cancellable {
@@ -1136,7 +1171,7 @@ impl Desktop {
                         .text_color(color(ACCENT)),
                 )
                 .child(
-                    button("expired-logout", tr("Sign out"))
+                    button("expired-login", tr("Sign in"))
                         .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
                 );
         }
@@ -1155,7 +1190,7 @@ impl Desktop {
                     .text_color(color(ACCENT)),
             );
         }
-        group = self.session_controls(group, cx);
+        group = self.session_controls(group);
         // Keep the recovery action above publication controls and distinct
         // from removing the account, including on narrow translated layouts.
         if let Some(url) = &panel.account
@@ -1183,7 +1218,7 @@ impl Desktop {
                             )
                             .child(
                                 button("sign-out-account", tr("Sign out"))
-                                    .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
+                                    .on_click(cx.listener(|v, _, _, cx| v.confirm_sign_out(cx))),
                             ),
                     )
                 });
@@ -1210,7 +1245,7 @@ impl Desktop {
                 })
                 .child(
                     button("server-logout", tr("Sign out"))
-                        .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
+                        .on_click(cx.listener(|v, _, _, cx| v.confirm_sign_out(cx))),
                 );
             group = self.recovery_form(group, cx);
             group = self.publication_list(group, cx);
@@ -1259,7 +1294,7 @@ impl Desktop {
         if let Some(url) = &panel.account {
             group = group.child(label(url.clone())).child(
                 button("sign-out-account", tr("Sign out"))
-                    .on_click(cx.listener(|v, _, _, cx| v.sign_out_server(cx))),
+                    .on_click(cx.listener(|v, _, _, cx| v.confirm_sign_out(cx))),
             );
             group = self.recovery_form(group, cx);
             let Some(choices) = &panel.choices else {

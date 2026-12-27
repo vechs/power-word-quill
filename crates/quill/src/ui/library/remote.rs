@@ -45,6 +45,8 @@ impl Target {
 
 #[derive(Deserialize)]
 struct Access {
+    #[serde(default)]
+    default_visibility: Audience,
     id: Uuid,
     user_id: Uuid,
     role: String,
@@ -66,6 +68,7 @@ impl Member {
 }
 
 pub(super) struct Snapshot {
+    pub default_visibility: Audience,
     pub items: Vec<Material>,
     pub members: Vec<Member>,
     pub user: Uuid,
@@ -78,6 +81,7 @@ impl Snapshot {
         Self {
             user,
             role: role.into(),
+            default_visibility: Audience::Private,
             items,
             members: vec![],
         }
@@ -162,6 +166,7 @@ impl Snapshot {
             items,
             members,
             user: access.user_id,
+            default_visibility: access.default_visibility,
             role,
         })
     }
@@ -309,12 +314,7 @@ impl Desktop {
                 self.materials.secret_confirmation = None;
                 self.materials.share = None;
                 self.materials.confirm = None;
-                if self
-                    .materials
-                    .edit
-                    .as_ref()
-                    .is_some_and(|e| e.item.author.is_some())
-                {
+                if self.materials.edit.as_ref().is_some_and(Editor::online) {
                     self.materials.edit = None;
                 }
                 self.materials.gallery.retain_visible(None);
@@ -437,6 +437,8 @@ impl Desktop {
             discussion,
         }) = delivery
         else {
+            // A failed refresh must hide fetched content, but the user's new
+            // unsent draft can stay in memory while this connection retries.
             if m.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
                 m.edit = None;
             }
@@ -510,7 +512,11 @@ impl Desktop {
                     .as_ref()
                     .is_none_or(|d| !d.items.iter().any(|i| i.id == e.item.id))
         }) {
-            if m.edit.as_ref().is_some_and(|e| e.item.author.is_some()) {
+            if m.edit.as_ref().is_some_and(|e| {
+                e.item.author.is_some()
+                    || e.destination
+                        .is_some_and(|user| data.as_ref().is_some_and(|s| s.user != user))
+            }) {
                 m.edit = None;
             }
             m.share = None;
@@ -570,6 +576,7 @@ mod tests {
     #[test]
     fn server_membership_controls_authorship_and_confirmation() {
         let mut data = Snapshot {
+            default_visibility: Audience::Private,
             user: Uuid::new_v4(),
             members: vec![],
             items: vec![],

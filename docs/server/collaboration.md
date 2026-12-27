@@ -2,7 +2,7 @@
 
 ## Invite someone
 
-In the server's browser interface choose a workspace and open **Settings** by clicking your initials in the top right. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
+In the server's browser interface choose a workspace and choose your initials in the top right, then **Security**. Choose **Invite member**. Pick a role and scope. Publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. A single-use code expires after 24 hours. Send it privately.
 
 For a single campaign the browser starts with **Notebook only until configured**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
 
@@ -45,7 +45,7 @@ In the browser choose **Settings → Members**. Use a browser login for administ
 
 ## Leave a campaign
 
-Choose your initials in the top right of the browser, then **Settings → Campaigns → Leave campaign…**. Confirm to remove your access on every device. Your shared contributions stay with that campaign. Your account, local archives and other campaigns stay intact. To end only your current login, use **Sign out**.
+Choose your initials in the top right of the browser, then **Security → Campaigns → Leave campaign…**. Confirm to remove your access on every device. Your shared contributions stay with that campaign. Your account, local archives and other campaigns stay intact. To end only your current login, use **Sign out**.
 
 The workspace owner starts as the owner of each campaign. An owner has two choices when leaving.
 
@@ -53,6 +53,17 @@ The workspace owner starts as the owner of each campaign. An owner has two choic
 - **Delete all campaign data** requires typing `DELETE` and choosing **Delete campaign**. This permanently removes server sessions, revisions, materials, discussions and jobs for everyone. Server access to recordings ends immediately and the server queues the files for deletion. Local copies, backups and storage-provider version histories are unaffected. The deleted campaign ID cannot be republished to this workspace.
 
 To return, request a new invitation for that campaign and choose **Join workspace**. Members with broader access keep their workspace membership, and the new invitation sets their role in that campaign alone. Returning does not restore ownership. Transfer any campaigns you own before a workspace administrator removes your membership.
+
+## Choose where to save
+
+When creating a note, handout or Knowledge entry, look in the top right of the editor. The icon shows the current destination. Click it to switch before saving.
+
+- **Home** keeps the document on this device. The desktop starts here. In the browser, private notes live in this browser profile, scoped to your account, workspace and campaign. Clearing site data removes them. Home is unavailable when the session forbids copying.
+- **Globe** saves directly to PWQ Server. The server browser starts here. On desktop, switching to the globe removes the local draft and keeps the unsent text in memory. Choose **Review before sharing**, check the audience and finish with **Save to server** before switching campaigns or closing the app.
+
+The dropdown beside the globe starts with the audience from **Preferences**. **Only me** stores the document on the server for your account. **Individual members** requires you to choose readers in the current campaign. **Campaign members** includes the whole campaign. **GM only** is available to GMs and falls back to **Only me** elsewhere.
+
+In the public demo, both destinations are simulated in the current tab and reset with the sample campaign.
 
 ## Write in the desktop app
 
@@ -141,6 +152,14 @@ The author’s private text history starts with the version present at upgrade o
 Expand **Discussion** on a note, handout or Knowledge entry. Select an emoji to add your reaction and select it again to remove it. Post a comment or choose **Reply** on a comment. Each message can contain up to 4096 UTF-8 bytes. Viewers can read shared discussions. Players, editors, GMs and owners who can see the material can also participate.
 
 When signed in, comments and reactions go to the server. On desktop, a private entry with a matching published copy opens that copy’s discussion. Otherwise, share the entry first or open an existing server copy. Android requires opening the server copy. Earlier private discussions, local links and event dates stay on their original device. A shared transcript citation is checked against the published session. Any excerpt you inserted in the body is visible to everyone who can read the copy.
+
+### Post a comment and react
+
+On desktop, Discussion uses the same submit key as the transcript editor. In the browser, the selector below the comment lets you choose which key posts. By default, Enter posts and Shift+Enter starts a new line. You can reverse those keys. The browser remembers the choice on this device.
+
+Use **Add reaction** below a particular post or beside the note’s reactions. On the web, choose from the grid or enter a single emoji with your system keyboard. Arrow keys move through the grid. On desktop, use **+** to open the quick choices and the emoji input. Flags, skin tones and joined emoji count as a single reaction. Select a reaction again to withdraw it.
+
+In the browser, a GM or campaign owner can open **Add reaction → Upload emoji**. Choose a PNG, JPEG or WebP image up to 4 MB and give it a unique name of up to 24 lowercase letters, numbers, hyphens or underscores. The browser creates a small static image. Each campaign can hold 32 custom emoji. Everyone in the campaign can see them, including members who cannot see the note where you uploaded one. Use **×** beside a campaign emoji and confirm to remove it and all its reactions across the campaign.
 
 ### Follow a discussion on desktop
 
