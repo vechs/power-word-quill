@@ -51,11 +51,14 @@ impl Scope {
             Ok(role.to_owned())
         } else {
             // Campaign-only invitations never reveal the broader library.
-            let access:bool=sqlx::query_scalar("SELECT library_access FROM memberships WHERE workspace_id=$1 AND user_id=$2")
-                .bind(w).bind(user.id).fetch_one(&mut **tx).await?;
-            if !access
-                || (write && membership.role == "viewer")
-            {
+            let access: bool = sqlx::query_scalar(
+                "SELECT library_access FROM memberships WHERE workspace_id=$1 AND user_id=$2",
+            )
+            .bind(w)
+            .bind(user.id)
+            .fetch_one(&mut **tx)
+            .await?;
+            if !access || (write && membership.role == "viewer") {
                 return Err(DENIED);
             }
             Ok(membership.role)

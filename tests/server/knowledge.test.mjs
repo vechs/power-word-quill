@@ -8,8 +8,8 @@ const {storyTimeline,storyEdges,storyRange}=runInNewContext(script+'\n;({storyTi
 
 test('Timeline uses story dates and leaves undated entries last in both directions',()=>{
     const items=[{id:1,changed_at:'2020-01-01'},{id:2,event_date:'2000-12-01'},{id:3,event_date:'2000-02-29',event_end:'2000-03-01'},{id:4}]
-    assert.deepEqual(storyTimeline(items,false).map(i=>i.id),[3,2,1,4])
-    assert.deepEqual(storyTimeline(items,true).map(i=>i.id),[2,3,1,4])
+    assert.deepEqual(Array.from(storyTimeline(items,false),i=>i.id),[3,2,1,4])
+    assert.deepEqual(Array.from(storyTimeline(items,true),i=>i.id),[2,3,1,4])
     assert.deepEqual(items.map(i=>i.id),[1,2,3,4])
     assert.equal(storyRange(items[2]),'2000-02-29 – 2000-03-01')
     assert.equal(storyRange(items[0]),'')

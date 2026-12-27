@@ -203,3 +203,11 @@ dialog[aria-label="Microphone room"] label{display:flex;align-items:baseline;gap
 .knowledge-moment{display:grid;grid-template-columns:minmax(9rem,22%) 1fr;gap:1rem;padding:.55rem 0 .55rem 1rem;border-left:2px solid var(--gold);font-variant-numeric:tabular-nums}
 .knowledge-moment>span{color:var(--gold)}
 @media(max-width:750px){.knowledge-graph,.knowledge-moment{grid-template-columns:1fr}.knowledge-centre{grid-row:1}.knowledge-centre::before,.knowledge-centre::after{display:none}}
+.session-markers{display:flex;flex-wrap:wrap;gap:.7rem;margin:.7rem 0}
+.session-markers details{flex:1 1 16rem;border:1px solid var(--edge);border-radius:.55rem;padding:.6rem}
+.session-markers summary{cursor:pointer;font-weight:600}
+.marker-list{max-height:20rem;overflow:auto}
+.marker-list .actions{border-top:1px solid var(--edge);padding:.3rem 0}
+.marker-list .cue{flex:1 1 12rem;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.marker-controls{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.25rem}
+.marker-controls .cue{white-space:normal;overflow-wrap:anywhere}

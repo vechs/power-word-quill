@@ -1,5 +1,23 @@
 # Collaborate on a campaign
 
+## Review a shared transcript
+
+In the browser, an editor can use **＋** beside a transcript line to start a **Chapter**, mark a **Scene** or flag it for **Review later**. Give the marker a short title. For review flags, choose an editor with access to this session or leave the flag unassigned. Everyone with access to the transcript can see these markers and titles. Assignment does not grant access.
+
+Open **Chapters** or **Review Queue** and click a title to jump to the starting line. The queue shows unreviewed flags first. Select **All issues** to include reviewed ones. Use **Edit** to mark a flag **Reviewed**, reopen it or change the assignee. These annotations are shared on the server and stay separate from private desktop markers.
+
+## Browse campaign Knowledge in the browser
+
+Select a campaign, open **Knowledge**, then choose **New entry**. Give the entry a category, a title and a description. A transcript citation is optional. Add a story date or an inclusive range for the timeline. A **Quest** can also track progress independently of its claim status.
+
+- **Journal** shows server entries you can read, including shared notes and handouts. Device-only notes stay in **Notebook**.
+- **Board** groups entries by claim status or collection. Choose **Quests** to group objectives by progress.
+- **Graph** follows incoming and outgoing links and groups entries citing the same transcript line. Select a neighbour to follow its links or **Open entry** to read it.
+- **Timeline** orders by story date. Undated entries sit at the end in either direction.
+- **Transfer** opens the campaign library for reuse.
+
+Search and unread filters apply across views. Clearing the search restores visible neighbours hidden by a filter.
+
 ## Start before your first recording
 
 Choose a workspace you own, or use **Settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. The campaign opens in Notebook. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.

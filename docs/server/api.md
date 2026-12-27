@@ -94,6 +94,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers. For a publication check, use `?revisions={campaign_uuid}` alone. Each visible, copyable session returns just `id`, `campaign_id` and `revision` inside the `sessions` array. Older servers may return the full catalogue, so clients still check the campaign ID. Add `?recordings=true` for recovery to include a `recordings` object keyed by completed session ID (`campaign UUID/session UUID`). Each value lists only the permitted tracks, including upload IDs and sizes. This option excludes view-only access and cannot be combined with `view=true`. Older servers omit the object and clients fall back to individual audio lists. |
 | `PUT /workspaces/{w}/publish` | Owner or delegated publisher submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
+| `GET`, `PUT /workspaces/{w}/sessions/{c}/{s}/annotations` | List or revise chapter and scene markers and review flags |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit/speech` | Save explicitly reviewed speech corrections against one completed job and current recording |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
@@ -131,6 +132,15 @@ Send one of the following JSON bodies to the leave endpoint using a browser logi
 
 Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
 
+## Campaign transcript search
+
+Open **Search campaign** in a transcript to search across the recordings you can read. Use `speaker:"River Stone" tag:ic "the pier"` to find a phrase in one speaker’s in-character lines. Click a result to open the corresponding transcript row. Save a query explicitly to recall it from another browser on your account.
+
+- Free text supports whole words, quoted phrases, `OR` and excluded terms such as `-ferry`. Optional filters combine with AND. Use each field at most once. The server supports exact names with `speaker:`, `actor:` and `session:`, classification with `tag:`, `has:tag`, `has:actor`, `has:highlight` and `colour:theme` or `colour:1` through `colour:10`.
+- Under `/workspaces/{w}/campaigns/{c}`, send `POST /search` with JSON `{"query":"tag:ic"}`. If `more` is true, repeat with `after` set to the last row’s `[session,ordinal]`. Each page returns up to 50 previews of 240 characters. The PostgreSQL index covers the first 32,768 characters of each line and up to 160 characters per speaker and actor name.
+- `GET /searches` lists the current account’s saved queries. `POST /searches` accepts the same query and returns its ID. `DELETE /searches/{id}` removes it. Each account may save 50 queries per campaign, up to 512 bytes each. Saved terms are stored on the server. Results are never saved with them.
+- All four operations require an interactive login and current transcript access. Every results page checks the current session allowlist. Audio, old revisions, notes and references are outside the transcript index. This is a subset of the desktop search syntax.
+
 ## Session permissions
 
 Create a campaign invitation with `hold_sessions: true`, `campaign_id` and `role` to grant no session access at join. This includes returning members and preserves separate Notebook audiences. Workspace-wide invitations reject this flag. Older invitations retain their original behaviour.
@@ -150,6 +160,10 @@ Each list accepts null for all current and future values or an empty array for n
 The default catalogue omits sessions without transcript and copy rights. Browser account sessions may append `?view=true` to the catalogue and single-session GET to use the reader, including when copying is disabled. A configured summary’s `access` includes the revision, five switches and track list. It omits the session allowlist. Unconfigured summaries retain the role defaults. Compare the access revision as well as the session revision on refresh. The browser catalogue’s `notebooks` lists campaign names and IDs with no visible sessions. Recording playback without copy permission requires the exact track’s browser cookie issued by `/listen`. Device bearer downloads are refused. This cannot prevent a reader from retaining delivered data.
 
 ## Campaign materials
+
+Session annotations require transcript access. Browser logins can use `?view=true` without a device copy grant. GET returns the session `version`, the visible `annotations` and, for editors, eligible `reviewers` by account UUID. PUT requires edit access and a payload such as `{"base":3,"line":"<line UUID>","kind":"flag","title":"Check name","revision":null}`. The session version goes in `base`. Use `null` for creation and the returned annotation revision UUID for an update or removal. Set `remove` to true for removal. A line can have one of each kind, `chapter`, `scene` and `flag`. Only flags support the optional `assignee` UUID and `resolved` boolean. Stale writes return 409. Annotation changes do not advance the session version. Withdrawing a session or removing a line clears the corresponding markers.
+
+Knowledge entries accept optional story dates in `event_date` and `event_end` using Gregorian `YYYY-MM-DD`. The end requires a start and cannot precede it. Quest entries also accept `progress` as `open`, `active`, `blocked` or `done`. Omitted fields survive older clients’ edits. Send `null` to clear a field. Changing a Quest to another category clears its progress.
 
 A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. The server looks up the timestamp. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
 

@@ -1,0 +1,256 @@
+//! Campaign transcript lookup. Queries stay out of URLs, and only an explicit
+//! save persists search terms. Results always use current campaign grants.
+use super::*;
+use axum::{
+    extract::Path,
+    routing::{delete, post},
+};
+use serde::Deserialize;
+
+type Scope = (Uuid, Uuid);
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/workspaces/{wid}/campaigns/{cid}/search", post(find))
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/searches",
+            get(list).post(save),
+        )
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/searches/{id}",
+            delete(remove),
+        )
+}
+
+async fn authorised(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<auth::Tx> {
+    // View-only transcript readers are limited to interactive sessions.
+    user.account()?;
+    let (mut tx, membership) = user.workspace(pool, w).await?;
+    membership.check(c, false)?;
+    if !auth::access::Policy::load(&mut tx, w, c, user.id)
+        .await?
+        .transcript
+    {
+        return Err(DENIED);
+    }
+    sqlx::query("SELECT id FROM campaigns WHERE workspace_id=$1 AND id=$2")
+        .bind(w)
+        .bind(c)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Search {
+    query: String,
+    after: Option<(Uuid, i64)>,
+}
+
+#[derive(Default)]
+struct Filters<'a> {
+    text: String,
+    speaker: Option<&'a str>,
+    actor: Option<&'a str>,
+    tag: Option<&'a str>,
+    session: Option<&'a str>,
+    has: Option<&'a str>,
+    colour: Option<i32>,
+}
+
+// Structured filters are conjunctive. Preserve quotes in free text for
+// PostgreSQL phrase matching. No user-controlled identifiers or SQL syntax.
+fn parse(input: &str) -> ApiResult<Filters<'_>> {
+    if input.trim().is_empty() || input.len() > 512 || input.contains('\0') {
+        return Err(INVALID);
+    }
+    let mut f = Filters::default();
+    let mut quoted = false;
+    for part in input
+        .split(|ch: char| {
+            if ch == '"' {
+                quoted = !quoted;
+            }
+            !quoted && ch.is_whitespace()
+        })
+        .filter(|s| !s.is_empty())
+    {
+        if let Some((key, v)) = part
+            .split_once(':')
+            .filter(|(k, _)| k.chars().all(|c| c.is_ascii_alphabetic()))
+        {
+            let val = v.trim_matches('"');
+            if val.is_empty() {
+                return Err(INVALID);
+            }
+            match key {
+                "speaker" if f.speaker.is_none() => f.speaker = Some(val),
+                "actor" if f.actor.is_none() => f.actor = Some(val),
+                "session" if f.session.is_none() => f.session = Some(val),
+                "tag"
+                    if f.tag.is_none()
+                        && matches!(
+                            val,
+                            "ic" | "ooc" | "narration" | "rules" | "table" | "unclassified"
+                        ) =>
+                {
+                    f.tag = Some(val)
+                }
+                "has" if f.has.is_none() && matches!(val, "tag" | "actor" | "highlight") => {
+                    f.has = Some(val)
+                }
+                "colour" if f.colour.is_none() => {
+                    f.colour = Some(if val == "theme" {
+                        0
+                    } else {
+                        val.parse::<i32>()
+                            .ok()
+                            .filter(|n| (1..=10).contains(n))
+                            .ok_or(INVALID)?
+                    })
+                }
+                _ => return Err(INVALID),
+            }
+        } else {
+            if !f.text.is_empty() {
+                f.text.push(' ');
+            }
+            f.text.push_str(part);
+        }
+    }
+    if quoted {
+        return Err(INVALID);
+    }
+    Ok(f)
+}
+
+async fn find(
+    State(state): State<AppState>,
+    user: User,
+    Path((w, c)): Path<Scope>,
+    Json(req): Json<Search>,
+) -> ApiResult<Json<Value>> {
+    let f = parse(&req.query)?;
+    let (sid, pos) = req.after.unwrap_or((Uuid::nil(), 0));
+    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    sqlx::query("SET LOCAL statement_timeout='4s'")
+        .execute(&mut *tx)
+        .await?;
+    let mut rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('session',t.session_id,'ordinal',t.ordinal,
+            'line',entry->>'id','time',entry->>'time','speaker',entry->>'speaker',
+            'text',left(entry->>'text',240))
+         FROM transcript_search t JOIN sessions s
+            ON (s.workspace_id,s.campaign_id,s.id)=(t.workspace_id,t.campaign_id,t.session_id)
+         LEFT JOIN campaign_access p
+            ON (p.workspace_id,p.campaign_id,p.user_id)=(t.workspace_id,t.campaign_id,$3)
+         WHERE t.workspace_id=$1 AND t.campaign_id=$2 AND NOT s.deleted
+           AND coalesce(p.transcript,true) AND (p.sessions IS NULL OR t.session_id=ANY(p.sessions))
+           AND (t.session_id,t.ordinal)>($4,$5)
+           AND ($6='' OR to_tsvector('simple',entry->>'text') @@ websearch_to_tsquery('simple',$6))
+           AND ($7::text IS NULL OR lower(entry->>'speaker')=lower($7))
+           AND ($8::text IS NULL OR lower(entry->>'actor')=lower($8))
+           AND ($9::text IS NULL OR lower(s.summary->>'name')=lower($9))
+           AND ($10::text IS NULL OR entry->>'tag'=$10)
+           AND ($11::int IS NULL OR entry->'colours' @> jsonb_build_array($11::int))
+           AND CASE $12::text WHEN 'highlight' THEN jsonb_array_length(entry->'colours')>0
+             WHEN 'tag' THEN entry->>'tag'<>'unclassified'
+             WHEN 'actor' THEN coalesce(entry->>'actor','')<>'' ELSE true END
+         ORDER BY t.session_id,t.ordinal LIMIT 51",
+    )
+    .bind(w)
+    .bind(c)
+    .bind(user.id)
+    .bind(sid)
+    .bind(pos)
+    .bind(f.text)
+    .bind(f.speaker)
+    .bind(f.actor)
+    .bind(f.session)
+    .bind(f.tag)
+    .bind(f.colour)
+    .bind(f.has)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let more = rows.len() > 50;
+    rows.truncate(50);
+    Ok(Json(json!({"rows":rows,"more":more})))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    user: User,
+    Path((w, c)): Path<Scope>,
+) -> ApiResult<Json<Vec<Value>>> {
+    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    let rows = sqlx::query_scalar(
+        "SELECT jsonb_build_object('id',id,'query',query) FROM saved_searches
+        WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3) ORDER BY query LIMIT 50",
+    )
+    .bind(w)
+    .bind(c)
+    .bind(user.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(rows))
+}
+
+async fn save(
+    State(state): State<AppState>,
+    user: User,
+    Path((w, c)): Path<Scope>,
+    Json(req): Json<Search>,
+) -> ApiResult<Json<Value>> {
+    parse(&req.query)?;
+    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    // Serialize the cap without taking a stronger lock on membership rows.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,34))")
+        .bind(user.id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    let id:Uuid=sqlx::query_scalar("INSERT INTO saved_searches(workspace_id,campaign_id,user_id,query)
+        SELECT $1,$2,$3,$4 WHERE (SELECT count(*) FROM saved_searches
+        WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3))<50
+        ON CONFLICT(workspace_id,campaign_id,user_id,query) DO UPDATE SET query=excluded.query RETURNING id")
+        .bind(w).bind(c).bind(user.id).bind(req.query.trim()).fetch_optional(&mut *tx).await?
+        .ok_or(ApiError(StatusCode::CONFLICT,"Remove a saved search first"))?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":id})))
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    user: User,
+    Path((w, c, id)): Path<(Uuid, Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    sqlx::query("DELETE FROM saved_searches WHERE (workspace_id,campaign_id,user_id,id)=($1,$2,$3,$4) RETURNING id")
+        .bind(w).bind(c).bind(user.id).bind(id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(json!({})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn structured_filters_keep_quoted_terms() {
+        let f = parse(r#"speaker:"River Stone" "the ship" colour:10 tag:ic"#).expect("filters");
+        assert_eq!(f.speaker, Some("River Stone"));
+        assert_eq!(f.text, "\"the ship\"");
+        assert_eq!(f.colour, Some(10));
+        for query in [
+            "",
+            "colour:11",
+            "tag:unknown",
+            "actor:",
+            "actor:\"a",
+            "tag:ic tag:ooc",
+        ] {
+            assert!(parse(query).is_err());
+        }
+    }
+}

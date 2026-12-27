@@ -286,9 +286,11 @@ async fn save(
     gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
     notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
-        let cloning=match item.inherit_epoch{
-            Some(epoch)=>collections::check_new(&mut tx,user.id,wid,cid,epoch,&item.visibility).await?,
-            None=>false
+        let cloning = match item.inherit_epoch {
+            Some(epoch) => {
+                collections::check_new(&mut tx, user.id, wid, cid, epoch, &item.visibility).await?
+            }
+            None => false,
         };
         lock_material_id(&mut tx, wid, cid, id).await?;
         let previous: Option<i64> = sqlx::query_scalar(

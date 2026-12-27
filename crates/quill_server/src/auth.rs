@@ -577,7 +577,7 @@ async fn consume(
             revision=excluded.revision, sessions='{}',tracks='{}',transcript=false,audio=false,copy=false,edit=false,publish=false")
             .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
     }
-    Ok((wid,cid.filter(|id| !id.is_nil())))
+    Ok((wid, cid.filter(|id| !id.is_nil())))
 }
 pub(super) fn invitation_policy(
     value: Result<String, env::VarError>,
@@ -626,7 +626,7 @@ async fn register(
     // Open registration creates an account without membership. If a code
     // was submitted, redeem it atomically or roll back the whole signup.
     if let Some(code) = code {
-        let (wid,_) = consume(&mut tx, uid, code).await?;
+        let (wid, _) = consume(&mut tx, uid, code).await?;
         crate::changes::workspace(&mut tx, wid).await?;
         admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
     }
@@ -642,7 +642,7 @@ async fn join(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let mut tx = user.begin(&state.pool).await?;
-    let (wid,campaign) = consume(
+    let (wid, campaign) = consume(
         &mut tx,
         user.id,
         body["invitation"].as_str().ok_or(INVALID)?,

@@ -118,6 +118,31 @@ def exercise(env, base, other):
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda host: api(host, member, admin, rights, "PUT", None), [base, other]))
     assert sorted(results) == [204, 409]
+    markers = session + "/annotations"
+    mark = dict(base=1, line=line["id"], title="Landing", revision=None, kind="chapter")
+    flag = dict(mark, kind="flag", title="Check name", assignee=account["user_id"])
+    call(path + hidden + "/annotations", editor, status=404)
+    call(path + hidden + "/annotations", editor, flag, "PUT", 404)
+    call(path + hidden + "/annotations", admin, flag, "PUT", 400)
+    call(markers, editor, dict(mark, line=uid()), "PUT", 404)
+    call(markers, editor, dict(mark, base=2), "PUT", 409)
+    call(markers, editor, dict(mark, title="a" * 161), "PUT", 400)
+    call(markers, editor, dict(mark, resolved=True), "PUT", 400)
+    call(markers, editor, dict(flag, assignee=uid()), "PUT", 400)
+    chapter = call(markers, editor, mark, "PUT")["revision"]
+    call(markers, admin, mark, "PUT", 409)
+    call(markers, editor, dict(mark, kind="scene"), "PUT")
+    previous = api(other, markers, editor, flag, "PUT")["revision"]
+    changed = dict(flag, resolved=True, revision=previous)
+    with ThreadPoolExecutor(2) as pool:
+        changes = list(pool.map(lambda host: api(host, markers, editor, changed, "PUT", None), [base, other]))
+    assert sorted(changes) == [200, 409]
+    call(markers, editor, dict(changed, remove=True), "PUT", 409)
+    call(markers, editor, dict(mark, revision=chapter, remove=True), "PUT")
+    overview = api(other, markers, editor)
+    assert overview["version"] == 1 and account["user_id"] in overview["reviewers"]
+    assert {m["kind"] for m in overview["annotations"]} == {"scene", "flag"}
+    assert any(m["resolved"] and m["assignee"] == account["user_id"] for m in overview["annotations"])
     api(other, audio_receipt, editor, status=404)
     raw(worker_path, worker, status=401, **lease_header)
     assert call("/worker/claim", worker, method="POST") is None
@@ -202,6 +227,12 @@ def exercise(env, base, other):
     change(audio=False)
     assert call(listing, device)["recordings"] == {key: []}
     change(audio=True, copy=False, edit=False)
+    call(markers, editor, status=403)
+    call(markers + "?view=true", device, status=403)
+    browser_annotations = api(other, markers + "?view=true", editor)
+    assert "reviewers" not in browser_annotations
+    assert all(m["assignee"] is None for m in browser_annotations["annotations"])
+    call(markers, editor, mark, "PUT", 403)
     assert call(listing, device)["recordings"] == {}
     assert not call(ws + "/catalog", device)["sessions"]
     assert not call(revisions, device)["sessions"]
@@ -218,6 +249,7 @@ def exercise(env, base, other):
     cookie = headers["Set-Cookie"].split(";")[0]
     assert raw(track + "speaker", Cookie=cookie)[1] == wav_header(50) + b"sound!"
     change(audio=False, transcript=False)
+    call(markers + "?view=true", editor, status=403)
     raw(track + "speaker", Cookie=cookie, status=401)
     assert not call(session + "/audio", editor)
     assert not call(ws + "/catalog?view=true", editor)["references"]
@@ -232,11 +264,23 @@ def exercise(env, base, other):
     call(ws + "/publish", editor, new, "PUT", 404)
     change(transcript=True, copy=True, edit=True, sessions=None, tracks=None, publish=True)
     call(ws + "/publish", editor, new, "PUT")
+    # Removing and restoring the same line cannot revive previously shared markers.
+    extra = path + new["id"] + "/annotations"
+    call(extra, editor, mark, "PUT")
+    call(ws + "/publish", editor, dict(new, lines=[], base=1, operation_id=uid()), "PUT")
+    call(ws + "/publish", editor, dict(new, base=2, operation_id=uid()), "PUT")
+    assert not api(other, extra, editor)["annotations"]
+    call(extra, editor, dict(mark, base=3), "PUT")
+    call(path + new["id"] + "?base=3", admin, method="DELETE")
+    call(extra, editor, status=404)
+    call(ws + "/publish", admin, dict(new, base=4, operation_id=uid()), "PUT")
+    assert not api(other, extra, editor)["annotations"]
     call(session + "?base=1", editor, method="DELETE", status=403)
     call(ws + "/invitations", editor, dict(role="player", campaign_id=cid), status=403)
     call(ws + "/members/" + account["user_id"], admin,
          dict(expected_role="editor", role="viewer"), "PATCH", 204)
     assert not policy()["publish"]
+    call(markers, editor, mark, "PUT", 403)
     assert count(other, admin) == {"others": 0}
     call(presence, editor, lease, "PUT", 403)
     call(member, admin, dict(policy(), role="viewer", publish=True), "PUT", 400)

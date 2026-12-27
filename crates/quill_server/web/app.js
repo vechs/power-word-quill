@@ -358,6 +358,11 @@ async function refresh(){
         $('view').replaceChildren(el('h1','Your library is ready'),workspace.role==='owner'?
             button(tr('New Campaign'),createCampaign,'primary'):el('p','Create a device token in Settings and connect your desktop to publish a campaign.','card'))
     } else if(changedAccess||changedRole||oldRole!==effectiveRole()||old?.id!==selected.id||old?.revision!==selected.revision||tab==='Materials'||tab==='Knowledge')await draw()
+    else if(tab==='Transcript'){
+        const page=$('view').firstElementChild
+        page?.refreshSearch?.()
+        await page?.refreshAnnotations?.()
+    }
     else if(tab==='Jobs'){
         const page=$('view').firstElementChild
         if(page?.refreshJobs)await page.refreshJobs()
@@ -441,8 +446,8 @@ async function draw(focusLine){
     const epoch=++generation, path=sessionPath(), access=selected.access
     const views=sessionViews(access,editor())
     views.splice(views.indexOf('Materials')+1,0,'Knowledge')
-    const libraryView=tab==='Materials'||tab==='Knowledge'
     if(!views.includes(tab))tab=views[0]
+    const libraryView=tab==='Materials'||tab==='Knowledge'
     const page=el('div')
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
@@ -495,6 +500,7 @@ async function draw(focusLine){
     }
 }
 function transcript(page,data,path,focusLine){
+    if(!demo && typeof campaignSearch==='function')campaignSearch(page)
     const search=el('input')
     search.placeholder=tr('Find dialogue, speakers or actors')
     search.type='search'
@@ -535,6 +541,8 @@ function transcript(page,data,path,focusLine){
         audio.currentTime=line.recording_offset_ms/1000
         await audio.play()
     }
+    const annotations=!demo && data.version && typeof sessionAnnotations==='function'?
+        sessionAnnotations(page,search,data,path):null
     let visible=focusLine ? Math.max(100, data.lines.findIndex(l=>l.id===focusLine)+1) : 100
     function render(){
         const q=search.value.toLowerCase()
@@ -566,6 +574,7 @@ function transcript(page,data,path,focusLine){
                 if(cascade)head.append(cascade(l))
                 if(l.text.trim())head.append(button(tr('Highlight'),()=>highlight(l,path,data.version)))
             }
+            annotations?.(head,l)
             if(effectiveRole()!=='viewer' && selected.access?.copy!==false)head.append(button(tr('Add note'),()=>materialForm(data,undefined,l)))
             row.append(el('p',l.text))
             for(const note of l.notes){

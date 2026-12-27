@@ -1,4 +1,5 @@
 //! Headless Power Word Quill server. The desktop archive remains independent.
+mod annotations;
 mod auth;
 mod changes;
 mod collections;
@@ -11,6 +12,7 @@ mod operations;
 mod operator;
 mod restore;
 mod schema;
+mod search;
 mod security;
 
 use auth::User;
@@ -207,6 +209,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (31, include_str!("../migrations/0031_campaigns.sql")),
     (32, include_str!("../migrations/0032_players.sql")),
     (33, include_str!("../migrations/0033_collections.sql")),
+    (34, include_str!("../migrations/0034_searches.sql")),
+    (35, include_str!("../migrations/0035_annotations.sql")),
 ];
 
 #[tokio::main]
@@ -259,6 +263,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api = Router::new()
         .merge(auth::routes()?)
         .merge(materials::routes())
+        .merge(annotations::routes())
+        .merge(search::routes())
         .merge(collections::routes())
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(256 * 1024))
@@ -296,6 +302,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         include_str!("../web/turns.js"),
                         include_str!("../web/knowledge.js"),
                         include_str!("../web/emoji.js"),
+                        include_str!("../web/annotations.js"),
+                        ";\n",
+                        include_str!("../web/search.js"),
+                        ";\n",
                         include_str!("../web/app.js"),
                     ),
                 )
