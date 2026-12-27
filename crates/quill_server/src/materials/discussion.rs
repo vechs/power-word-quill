@@ -69,13 +69,22 @@ impl Thread {
         role: &str,
         write: bool,
     ) -> ApiResult<()> {
-        let lock = if write { "FOR UPDATE" } else { "FOR SHARE" };
-        let version: i64 = sqlx::query_scalar(&format!(
-            "SELECT version FROM materials
+        macro_rules! revision {
+            ($lock:literal) => {
+                concat!(
+                    "SELECT version FROM materials
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND
              (author=$4 OR visibility='campaign' OR (visibility='gm' AND $5='gm')
-              OR (visibility='selected' AND $4=ANY(recipients))) {lock}"
-        ))
+              OR (visibility='selected' AND $4=ANY(recipients))) ",
+                    $lock
+                )
+            };
+        }
+        let version: i64 = sqlx::query_scalar(if write {
+            revision!("FOR UPDATE")
+        } else {
+            revision!("FOR SHARE")
+        })
         .bind(self.wid)
         .bind(self.cid)
         .bind(self.id)

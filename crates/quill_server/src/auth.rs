@@ -24,16 +24,19 @@ use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-pub(super) fn routes() -> Router<AppState> {
-    Router::new()
-        .merge(signin::routes())
+pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
+    let passwords = Router::new()
         .route("/login", post(login))
         .route("/native/password", post(native_login))
+        .route("/register", post(register))
+        .route("/account/password", post(password::change));
+    let app = Router::new()
+        .merge(crate::security::limit(passwords, 1000, 30)?)
+        .merge(signin::routes())
         .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/audio/{track}/listen",
             post(listen),
         )
-        .route("/register", post(register))
         .route("/devices", get(devices).post(issue))
         .route("/devices/{device}", delete(revoke))
         .route("/logout", post(logout))
@@ -47,7 +50,6 @@ pub(super) fn routes() -> Router<AppState> {
             get(settings::email).post(password::contact),
         )
         .route("/account/activity", get(activity::list))
-        .route("/account/password", post(password::change))
         .route("/account/logout-others", post(password::logout_others))
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
@@ -79,7 +81,8 @@ pub(super) fn routes() -> Router<AppState> {
             delete(remove).patch(admin::change),
         )
         .route("/workspaces/{wid}/audit", get(admin::history))
-        .route("/workspaces/{wid}/role-hints", get(hints::list))
+        .route("/workspaces/{wid}/role-hints", get(hints::list));
+    Ok(app)
 }
 
 pub(super) struct User {
@@ -805,4 +808,15 @@ async fn remove(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod hash_tests {
+    #[test]
+    fn passwords_use_salted_argon2id() {
+        let a = super::hash("synthetic-test-only").expect("hash");
+        let b = super::hash("synthetic-test-only").expect("hash");
+        assert_ne!(a, b);
+        assert!(a.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+    }
 }

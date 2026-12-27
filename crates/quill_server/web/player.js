@@ -61,7 +61,7 @@ function playbackBar(audio, tr) {
     function change(rate) {
         if (rate) audio.defaultPlaybackRate = audio.playbackRate = rate
     }
-    const slower = button('',tr('Slower'),()=>change(rates.findLast(n=>n<audio.playbackRate)))
+    const slower = button('',tr('Slower'),()=>change(rates.findLast(n=>n < audio.playbackRate)))
     const rate = button('',tr('Reset playback speed'),()=>change(1))
     const faster = button('',tr('Faster'),()=>change(rates.find(n=>n>audio.playbackRate)))
     slower.textContent = '−'

@@ -70,14 +70,16 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 url = "2"
 argon2 = "0.5"
 futures-util = "0.3"
-object_store = { version = "0.12", features = ["aws"] }
+object_store = { version = "0.14.3", features = ["aws"] }
 rand = "0.8"
 serde = { workspace = true }
 serde_json.workspace = true
 sha2 = "0.11"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio","tls-rustls-ring-webpki","postgres","uuid","json"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio","tls-rustls-ring-webpki","postgres","uuid","json"] }
 tokio = { workspace = true, features = ["net","macros","rt-multi-thread","fs","io-util","time","sync","signal"] }
-tower-http = { version = "0.6", features = ["fs","set-header","limit"] }
+tower = { version = "0.5", features = ["timeout", "util"] }
+tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
+tower-http = { version = "0.6", features = ["fs","set-header","limit","timeout","cors","catch-panic"] }
 uuid.workspace = true
 openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
 

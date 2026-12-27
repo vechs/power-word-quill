@@ -9,20 +9,52 @@ const AGE_HOURS: i32 = 24;
 // Never count on ON DELETE CASCADE. Visit parents first and defer them to a
 // later batch if they have *any* dependants, irrespective of expiration time.
 // This keeps preview and apply counts comparable and limits actual deletions.
-const LEAF_DEVICE: &str = "
-    AND NOT EXISTS (SELECT FROM devices WHERE approved_by=d.id)
-    AND NOT EXISTS (SELECT FROM desktop_requests WHERE approver=d.id)
-    AND NOT EXISTS (SELECT FROM oauth_requests WHERE linking=d.id)
-    AND NOT EXISTS (SELECT FROM streams WHERE device=d.id)";
+// Only literal identifiers can enter these statements. The age and batch size
+// are bound separately. Keep ctid inside a single statement for composite keys.
+macro_rules! retention {
+    ($table:literal, $condition:literal) => {{
+        macro_rules! candidates {
+            () => {
+                concat!(
+                    "SELECT d.ctid FROM ",
+                    $table,
+                    " d WHERE d.expires < now() - make_interval(hours => $1) ",
+                    $condition,
+                    " ORDER BY d.expires, d.ctid LIMIT $2"
+                )
+            };
+        }
+        (
+            $table,
+            concat!("SELECT count(*) FROM (", candidates!(), ") batch"),
+            concat!(
+                "WITH batch AS (",
+                candidates!(),
+                " FOR UPDATE),
+                 removed AS (DELETE FROM ",
+                $table,
+                " WHERE ctid IN (SELECT ctid FROM batch) RETURNING 1)
+                 SELECT count(*) FROM removed"
+            ),
+        )
+    }};
+}
 
-const TABLES: &[(&str, &str)] = &[
-    ("devices", LEAF_DEVICE),
-    ("streams", ""),
-    ("invitations", ""),
-    ("desktop_requests", ""),
-    ("oauth_requests", ""),
-    ("oauth_grants", ""),
-    ("oidc_role_hints", ""),
+const TABLES: &[(&str, &str, &str)] = &[
+    retention!(
+        "devices",
+        "
+        AND NOT EXISTS (SELECT FROM devices WHERE approved_by=d.id)
+        AND NOT EXISTS (SELECT FROM desktop_requests WHERE approver=d.id)
+        AND NOT EXISTS (SELECT FROM oauth_requests WHERE linking=d.id)
+        AND NOT EXISTS (SELECT FROM streams WHERE device=d.id)"
+    ),
+    retention!("streams", ""),
+    retention!("invitations", ""),
+    retention!("desktop_requests", ""),
+    retention!("oauth_requests", ""),
+    retention!("oauth_grants", ""),
+    retention!("oidc_role_hints", ""),
 ];
 
 pub(crate) async fn expired(
@@ -46,32 +78,12 @@ pub(crate) async fn expired(
     }
     crate::schema::current(&mut tx).await?;
     let mut counts = json!({});
-    for &(table, condition) in TABLES {
-        // Identifiers and conditions only come from the static allowlist.
-        // Keep ctid inside one statement, even for composite primary keys.
-        let candidates = format!(
-            "SELECT d.ctid FROM {table} d
-             WHERE d.expires < now() - make_interval(hours => $1) {condition}
-             ORDER BY d.expires, d.ctid LIMIT $2"
-        );
-        let n: i64 = if database.is_some() {
-            let delete = format!(
-                "WITH batch AS ({candidates} FOR UPDATE),
-                 removed AS (DELETE FROM {table} WHERE ctid IN (SELECT ctid FROM batch) RETURNING 1)
-                 SELECT count(*) FROM removed"
-            );
-            sqlx::query_scalar(&delete)
-                .bind(AGE_HOURS)
-                .bind(BATCH)
-                .fetch_one(&mut *tx)
-                .await?
-        } else {
-            sqlx::query_scalar(&format!("SELECT count(*) FROM ({candidates}) batch"))
-                .bind(AGE_HOURS)
-                .bind(BATCH)
-                .fetch_one(&mut *tx)
-                .await?
-        };
+    for &(table, preview, delete) in TABLES {
+        let n: i64 = sqlx::query_scalar(if database.is_some() { delete } else { preview })
+            .bind(AGE_HOURS)
+            .bind(BATCH)
+            .fetch_one(&mut *tx)
+            .await?;
         counts[table] = json!(n);
     }
     tx.commit().await?;

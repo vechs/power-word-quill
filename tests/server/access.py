@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib import request, error
 
 from accounts import api
-from media import database, server, uid
+from media import wav_header, database, server, uid
 
 
 def exercise(env, base, other):
@@ -43,8 +43,8 @@ def exercise(env, base, other):
     call(ws + "/publish", admin, snapshot(sid, "Voyage"), "PUT")
     call(ws + "/publish", admin, snapshot(hidden, "Other"), "PUT")
     for name in ["microphone", "speaker"]:
-        raw(track + name, admin, b"sound", "PUT", **{
-            "Upload-Id": uid(), "Content-Range": "bytes 0-4/5", "Content-Type": "audio/wav"})
+        raw(track + name, admin, wav_header(50) + b"sound!", "PUT", **{
+            "Upload-Id": uid(), "Content-Range": "bytes 0-49/50", "Content-Type": "audio/wav"})
     invitation = call(ws + "/invitations", admin, dict(role="editor"))
     account = call("/register", body=dict(invitation, username="editor", password=password))
     editor = account["token"]
@@ -105,7 +105,7 @@ def exercise(env, base, other):
     lease = call("/worker/claim", worker, method="POST")
     worker_path = "/worker/" + lease["id"] + "/audio"
     lease_header = {"Job-Lease": lease["lease"]}
-    assert raw(worker_path, worker, **lease_header)[1] == b"sound"
+    assert raw(worker_path, worker, **lease_header)[1] == wav_header(50) + b"sound!"
     recording = next(r for r in call(session + "/audio", editor) if r["track"] == "microphone")
     request_id = uid()
     keyed = dict(job, version=1, operation_id=request_id)
@@ -145,9 +145,9 @@ def exercise(env, base, other):
     assert [item["track"] for item in call(session + "/audio", editor)] == ["speaker"]
     raw(track + "microphone", device, status=403)
     raw(track + "microphone/listen", editor, method="POST", status=403)
-    raw(track + "microphone", editor, b"sound", "PUT", 403, **{
-        "Upload-Id": uid(), "Content-Range": "bytes 0-4/5", "Content-Type": "audio/wav"})
-    assert raw(track + "speaker", device)[1] == b"sound"
+    raw(track + "microphone", editor, wav_header(50) + b"sound!", "PUT", 403, **{
+        "Upload-Id": uid(), "Content-Range": "bytes 0-49/50", "Content-Type": "audio/wav"})
+    assert raw(track + "speaker", device)[1] == wav_header(50) + b"sound!"
     note = dict(base=0, kind="note", visibility="campaign", title="Link", text="Shared",
                 session=hidden, line=line["id"], source_version=1)
     call(camp + "/materials/" + uid(), editor, note, "PUT", 404)
@@ -216,7 +216,7 @@ def exercise(env, base, other):
     raw(track + "speaker/listen", device, method="POST", status=403)
     headers, _ = raw(track + "speaker/listen", editor, method="POST", status=204)
     cookie = headers["Set-Cookie"].split(";")[0]
-    assert raw(track + "speaker", Cookie=cookie)[1] == b"sound"
+    assert raw(track + "speaker", Cookie=cookie)[1] == wav_header(50) + b"sound!"
     change(audio=False, transcript=False)
     raw(track + "speaker", Cookie=cookie, status=401)
     assert not call(session + "/audio", editor)

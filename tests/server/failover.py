@@ -13,7 +13,7 @@ import time
 from urllib import request
 
 from accounts import api
-from media import uid
+from media import wav_header, uid
 from replicas import probe
 
 
@@ -138,10 +138,10 @@ def failover(root):
 
         def chunk(start):
             headers = {**auth, "Upload-Id": upload, "Content-Type": "audio/wav",
-                       "Content-Range": f"bytes {start}-{start + 7}/16"}
-            req = request.Request(url, bytes([start])*8, method="PUT", headers=headers)
+                       "Content-Range": f"bytes {start}-{start + 7 if start else 51}/60"}
+            req = request.Request(url, bytes([8])*8 if start else wav_header(60) + bytes(8), method="PUT", headers=headers)
             with request.urlopen(req, timeout=15) as response:
-                assert json.load(response)["offset"] == start + 8
+                assert json.load(response)["offset"] == (start + 8 if start else 52)
 
         chunk(0)
         assert picks == [0, 1, 0, 1]
@@ -163,14 +163,14 @@ def failover(root):
                          for host in [east, west]), "Both replicas must detect the new writer")
         assert sql(endpoint, "SELECT pg_is_in_recovery()") == "f"
         assert api(base, ws+"/publish", token, snapshot, "PUT") == version
-        assert api(base, path + "/uploads/" + upload, token)["offset"] == 8
-        chunk(8)
+        assert api(base, path + "/uploads/" + upload, token)["offset"] == 52
+        chunk(52)
         assert picks[-3:] == [0, 1, 0]
         first.terminate()
         wait(lambda: probe("http://" + east + "/ready") == 503, "Draining replica")
         assert probe("http://" + east + "/health") == 204
         with request.urlopen(request.Request(url, headers=auth), timeout=10) as response:
-            assert response.read() == bytes(8) + bytes([8])*8
+            assert response.read() == wav_header(60) + bytes(8) + bytes([8])*8
         updated = dict(snapshot, base=1, name="Return", operation_id=uid())
         assert api(base, ws+"/publish", token, updated, "PUT") == {"version": 2}
         assert picks[-2:] == [1, 1]

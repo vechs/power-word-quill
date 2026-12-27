@@ -14,7 +14,7 @@ import urllib.request
 
 from accounts import api
 from bucket_versions import ENABLE, Storage, restore
-from media import database, server, uid
+from media import wav_header, database, server, uid
 from replicas import probe
 
 
@@ -147,15 +147,15 @@ def exercise(env, origin):
         headers = {"Authorization": "Bearer " + admin}
 
         def chunk(host, start, status=200):
-            req = urllib.request.Request(host + track, bytes([start])*8, method="PUT", headers={
+            req = urllib.request.Request(host + track, bytes([8])*8 if start else wav_header(60) + bytes(8), method="PUT", headers={
                 **headers, "Upload-Id": upload, "Content-Type": "audio/wav",
-                "Content-Range": f"bytes {start}-{start + 7}/16"})
+                "Content-Range": f"bytes {start}-{start + 7 if start else 51}/60"})
             assert probe(req) == status
 
         unfinished = uid()
-        req = urllib.request.Request(primary + track + "-2", b"A"*8, method="PUT", headers={
+        req = urllib.request.Request(primary + track + "-2", wav_header(60) + b"A"*8, method="PUT", headers={
             **headers, "Upload-Id": unfinished, "Content-Type": "audio/wav",
-            "Content-Range": "bytes 0-7/16"})
+            "Content-Range": "bytes 0-51/60"})
         assert probe(req) == 200
         chunk(wrong, 0, 503)
         chunk(primary, 0)
@@ -176,8 +176,8 @@ def exercise(env, origin):
 
                 wait(lambda: probe(replica + "/ready") == 204)
                 check_bucket(True)
-                chunk(replica, 8)
-                req = urllib.request.Request(primary + track, headers={**headers, "Range": "bytes=6-9"})
+                chunk(replica, 52)
+                req = urllib.request.Request(primary + track, headers={**headers, "Range": "bytes=50-53"})
                 with urllib.request.urlopen(req, timeout=5) as result:
                     assert result.status == 206 and result.read() == bytes([0, 0, 8, 8])
                 control(key, b"X"*16)

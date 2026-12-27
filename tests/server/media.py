@@ -17,6 +17,13 @@ import wave
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
+def wav_header(total):
+    """16 kHz mono PCM header for synthetic resumable uploads."""
+    import struct
+    return struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", total - 8, b"WAVEfmt ", 16,
+                       1, 1, 16000, 32000, 2, 16, b"data", total - 44)
+
+
 def uid():
     return str(uuid.uuid4())
 
@@ -85,6 +92,8 @@ def test(base, password):
             "Content-Range": f"bytes {start}-{start+len(chunk)-1}/{len(blob)}",
         })
 
+    put(0, bytes(split), 415)
+    call(info, status=404)
     assert put(0, blob[:split])["offset"] == split
     call(track, status=404)
     assert not call(info)["complete"]
@@ -265,7 +274,7 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     part = bytes(1024 * 1024)
     size = 16 * len(part)
     for start in range(0, size, len(part)):
-        call(track, "PUT", part, headers={
+        call(track, "PUT", part if start else wav_header(size) + part[44:], headers={
             "Upload-Id": upload, "Content-Type": "audio/wav", "If-Match": f'"{previous}"',
             "Content-Range": f"bytes {start}-{start+len(part)-1}/{size}",
         })
@@ -277,7 +286,7 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
     call(review, status=404)
     playback = urllib.request.Request(base + "/api/v1" + track, headers={"Cookie": cookie})
     with urllib.request.urlopen(playback, timeout=15) as stream:
-        assert stream.read(1) == bytes(1)
+        assert stream.read(1) == b"R"
         time.sleep(5.2)
         assert sum(len(data) for data in iter(lambda: stream.read(len(part)), b"")) == size - 1
     # A draft from reviewed worker speech must still match that job and

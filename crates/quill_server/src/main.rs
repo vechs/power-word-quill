@@ -10,6 +10,7 @@ mod operations;
 mod operator;
 mod restore;
 mod schema;
+mod security;
 
 use auth::User;
 use axum::{
@@ -18,7 +19,7 @@ use axum::{
         DefaultBodyLimit, State, WebSocketUpgrade,
         ws::{CloseFrame, Message, WebSocket, close_code},
     },
-    http::{HeaderValue, StatusCode, header},
+    http::{StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
@@ -29,7 +30,7 @@ use tokio::{
     sync::{Semaphore, broadcast, watch},
     time::timeout,
 };
-use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
+use tower_http::services::ServeDir;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -72,7 +73,9 @@ impl From<io::Error> for ApiError {
 }
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"error":self.1}))).into_response()
+        let mut response = (self.0, Json(json!({"error":self.1}))).into_response();
+        response.extensions_mut().insert(security::PublicError);
+        response
     }
 }
 
@@ -215,9 +218,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let app = demo::routes()
             .route("/health", get(|| async { StatusCode::NO_CONTENT }))
             .route("/ready", get(|| async { StatusCode::NO_CONTENT }));
-        axum::serve(listen().await?, with_browser_headers(app))
-            .with_graceful_shutdown(shutdown())
-            .await?;
+        axum::serve(
+            listen().await?,
+            security::protect(app)?.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown())
+        .await?;
         return Ok(());
     }
     let database = env::var("PWQ_DATABASE_URL")
@@ -244,7 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         login: Arc::new(Semaphore::new(4)),
     };
     let api = Router::new()
-        .merge(auth::routes())
+        .merge(auth::routes()?)
         .merge(materials::routes())
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(256 * 1024))
@@ -331,18 +337,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(addr) = monitor {
         println!("Metrics listening on {addr}");
     }
-    axum::serve(listener, with_browser_headers(app))
-        .with_graceful_shutdown(async move {
-            shutdown().await;
-            // Fail readiness and ask sockets to reconnect before the proxy
-            // stops routing requests here. Finish accepted HTTP work normally.
-            stop.send_replace(true);
-            operations::replica_event("lifecycle", "draining");
-            if !drain.is_zero() {
-                tokio::time::sleep(drain).await;
-            }
-        })
-        .await?;
+    axum::serve(
+        listener,
+        security::protect(app)?.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        // Fail readiness and ask sockets to reconnect before the proxy
+        // stops routing requests here. Finish accepted HTTP work normally.
+        stop.send_replace(true);
+        operations::replica_event("lifecycle", "draining");
+        if !drain.is_zero() {
+            tokio::time::sleep(drain).await;
+        }
+    })
+    .await?;
     operations::replica_event("lifecycle", "stopped");
     Ok(())
 }
@@ -352,14 +361,6 @@ async fn listen() -> io::Result<tokio::net::TcpListener> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     println!("Power Word Quill listening on {}", listener.local_addr()?);
     Ok(listener)
-}
-
-fn with_browser_headers(app: Router) -> Router {
-    app
-        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
-        .layer(SetResponseHeaderLayer::overriding(header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
-        .layer(SetResponseHeaderLayer::overriding(header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss: ws:; frame-ancestors 'none'; object-src 'none'; form-action 'self'; base-uri 'none'")))
 }
 
 async fn shutdown() {

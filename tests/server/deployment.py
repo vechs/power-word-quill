@@ -21,7 +21,12 @@ services = yaml.safe_load(demo_file.read_text())["services"]
 assert set(services) == {"demo"}
 demo = services["demo"]
 assert demo["command"] == ["--demo-only"]
-assert demo["environment"] == {"PWQ_LISTEN": "0.0.0.0:8700"}
+assert demo["environment"] == {
+    "PWQ_LISTEN": "0.0.0.0:8700",
+    "PWQ_TRUSTED_PROXY_IPS": "${PWQ_TRUSTED_PROXY_IPS:-}",
+}
+server = yaml.safe_load((deploy / "compose/compose.yaml").read_text())["services"]["server"]
+assert server["environment"]["PWQ_TRUSTED_PROXY_IPS"] == "${PWQ_TRUSTED_PROXY_IPS:-}"
 assert demo["ports"] == ["127.0.0.1:8701:8700"]
 assert not {"env_file", "volumes", "depends_on", "secrets"} & demo.keys()
 

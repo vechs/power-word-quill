@@ -9,7 +9,7 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::{StreamExt, stream};
-use object_store::{ObjectStore, aws::AmazonS3Builder, path::Path as Key};
+use object_store::{ObjectStore, ObjectStoreExt, aws::AmazonS3Builder, path::Path as Key};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, ops::Range, sync::OnceLock};
@@ -20,6 +20,7 @@ mod maintenance;
 pub(crate) mod probe;
 pub(crate) mod quota;
 mod rooms;
+mod scan;
 mod storage;
 pub(crate) use maintenance::{maintain, request_purge, schedule_purge};
 
@@ -291,6 +292,9 @@ async fn upload(
             return Ok(status(received, total));
         }
         return Err(conflict());
+    }
+    if start == 0 {
+        scan::validate(mime, &body, total)?;
     }
     if count >= 131072 {
         return Err(ApiError(

@@ -14,7 +14,7 @@ import tempfile
 import threading
 from urllib.parse import urlparse
 
-from media import database, server, uid
+from media import wav_header, database, server, uid
 from signin import challenge, enable_test_tls
 
 
@@ -113,12 +113,12 @@ def exercise(port, context, password):
     def part(start, payload):
         return call(track, owner, payload, "PUT", **{
             "Upload-Id": upload, "Content-Type": "audio/wav",
-            "Content-Range": f"bytes {start}-{start + len(payload) - 1}/8"})
-    assert part(0, b"test")["offset"] == 4
-    assert part(0, b"test")["offset"] == 4
-    assert call(track + "/uploads/" + upload, owner)["offset"] == 4
-    assert part(4, b"data")["complete"]
-    assert call(track, phone["token"]) == b"testdata"
+            "Content-Range": f"bytes {start}-{start + len(payload) - 1}/52"})
+    assert part(0, wav_header(52) + b"test")["offset"] == 48
+    assert part(0, wav_header(52) + b"test")["offset"] == 48
+    assert call(track + "/uploads/" + upload, owner)["offset"] == 48
+    assert part(48, b"data")["complete"]
+    assert call(track, phone["token"]) == wav_header(52) + b"testdata"
 
     call(ws + "/members/" + user["user_id"], owner, dict(expected_role="editor", role="viewer"), "PATCH", 204)
     for bearer in clients:

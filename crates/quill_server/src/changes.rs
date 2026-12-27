@@ -68,15 +68,11 @@ async fn receive(listener: &mut PgListener, updates: &broadcast::Sender<Change>)
     let interval = Duration::from_secs(20);
     let mut check = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let sql = format!(
-        "{} AND EXISTS (SELECT FROM pg_listening_channels() AS c WHERE c = $1)",
-        crate::operations::WRITABLE
-    );
     loop {
         tokio::select! {
             biased;
             _ = check.tick() => {
-                let ping = sqlx::query_scalar::<_, bool>(&sql)
+                let ping = sqlx::query_scalar::<_, bool>(crate::operations::SUBSCRIBED)
                     .bind(CHANNEL)
                     .fetch_one(&mut *listener);
                 if !matches!(timeout(Duration::from_secs(5), ping).await, Ok(Ok(true))) {

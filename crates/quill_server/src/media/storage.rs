@@ -16,6 +16,9 @@ impl Storage {
         if let Ok(bucket) = env::var("PWQ_S3_BUCKET") {
             let client = AmazonS3Builder::from_env()
                 .with_bucket_name(bucket)
+                // Cleanup authorises one immutable chunk at a time. Preserve the
+                // single-object DELETE contract on S3-compatible stores.
+                .with_disable_bulk_delete(true)
                 .build()
                 .map_err(|_| unavailable())?;
             return Ok(Self::Objects(Box::new(client)));

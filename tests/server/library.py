@@ -27,7 +27,10 @@ def exercise_gallery(call, materials, share, png, gm, token, viewer):
     a = dict(id=first, alt="Harbour", png=large)
     b = dict(id=second, alt="Dock", png=png)
 
-    for bad in [[a, a], [dict(a, alt=" ")], [dict(b, png="invalid")],
+    broken = base64.b64decode(png)
+    bad_crc = base64.b64encode(broken[:-16] + bytes(4) + broken[-12:]).decode()
+    trailing = base64.b64encode(broken + b"unexpected").decode()
+    for bad in [[dict(b, png=bad_crc)], [dict(b, png=trailing)], [a, a], [dict(a, alt=" ")], [dict(b, png="invalid")],
                 [dict(b, id=uid()) for _ in range(5)]]:
         call(path, gm, dict(share, images=bad), method="PUT", status=400)
     call(path + "/illustrated", gm, dict(share, images=[a, b], png=png), method="PUT")
@@ -439,7 +442,7 @@ def test(base, password):
     handout = materials + "/" + uid()
     share = dict(item, kind="handout", visibility="selected", recipients=[player["user_id"]])
     png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
-           "/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+           "/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
     exercise_gallery(call, materials, share, png, gm, player["token"], viewer)
     call(handout, gm, dict(share, png="not an image"), method="PUT", status=400)
     call(handout, gm, dict(share, png=png), method="PUT")

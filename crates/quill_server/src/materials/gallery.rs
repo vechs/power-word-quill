@@ -10,11 +10,27 @@ pub(super) struct Illustration {
     png: Option<String>,
 }
 
-pub(super) fn validate(encoded: &str) -> ApiResult<()> {
+pub(super) async fn validate(input: &str) -> ApiResult<()> {
+    static DECODERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = DECODERS.try_acquire().map_err(|_| {
+        ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Please retry the image upload",
+        )
+    })?;
+    let encoded = input.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        decode(&encoded)
+    })
+    .await
+    .map_err(|_| INVALID)?
+}
+
+fn decode(encoded: &str) -> ApiResult<()> {
     if encoded.len() > 699_052 {
         return Err(INVALID);
     }
-    // Clients also bound the pixel decoder. The server never renders PNGs.
     let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
     if bytes.len() > 512 * 1024
         || bytes.len() < 45
@@ -25,6 +41,29 @@ pub(super) fn validate(encoded: &str) -> ApiResult<()> {
             .iter()
             .all(|n| (1..=2048).contains(&u32::from_be_bytes(*n)))
     {
+        return Err(INVALID);
+    }
+    // Reject trailing payloads, truncated streams, animation and corrupt pixels.
+    let mut cursor = std::io::Cursor::new(bytes.as_slice());
+    let mut decoder = png::Decoder::new(&mut cursor);
+    decoder.set_limits(png::Limits {
+        bytes: 32 * 1024 * 1024,
+    });
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|_| INVALID)?;
+    if reader.info().animation_control.is_some() {
+        return Err(INVALID);
+    }
+    let size = reader
+        .output_buffer_size()
+        .filter(|n| *n <= 16 * 1024 * 1024)
+        .ok_or(INVALID)?;
+    reader.next_frame(&mut vec![0; size]).map_err(|_| INVALID)?;
+    reader.finish().map_err(|_| INVALID)?;
+    drop(reader);
+    if cursor.position() != bytes.len() as u64 {
         return Err(INVALID);
     }
     Ok(())
@@ -79,7 +118,7 @@ pub(super) async fn prepare(
         }
         let png = match &image.png {
             Some(png) => {
-                validate(png)?;
+                validate(png).await?;
                 json!(png)
             }
             None => old

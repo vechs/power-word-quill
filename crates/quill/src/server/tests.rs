@@ -709,6 +709,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     );
     std::fs::remove_file(&legacy)?;
     let mut sample = vec![0x15u8; 4 * 1024 * 1024 + 32];
+    sample[..44].copy_from_slice(&quill_core::recording::wav_header(4194336 - 44));
     sample[4 * 1024 * 1024..].fill(0x39);
     std::fs::write(&track, &sample)?;
     let speaker = track.with_file_name("recording.discord.wav");
@@ -816,10 +817,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         4194336
     );
     assert!(plan.stage(&engine.api, destination.path(), false).is_err());
-    std::fs::write(&track, b"updated")?;
+    std::fs::write(
+        &track,
+        [quill_core::recording::wav_header(8), b"updated!".to_vec()].concat(),
+    )?;
     assert!(matches!(
         engine.cycle(None)?,
-        Update::Audio("microphone", 7, 7)
+        Update::Audio("microphone", 52, 52)
     ));
     let replacement: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_ne!(tracks[0]["upload_id"], replacement[0]["upload_id"]);

@@ -9,6 +9,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
+      PWQ_TRUSTED_PROXY_IPS: ${PWQ_TRUSTED_PROXY_IPS:-}
       PWQ_LISTEN: "0.0.0.0:8700"
     ports:
       - "127.0.0.1:8701:8700"

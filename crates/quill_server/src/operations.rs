@@ -21,8 +21,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) const WRITABLE: &str =
-    "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'";
+macro_rules! writable {
+    () => {
+        "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'"
+    };
+}
+const WRITABLE: &str = writable!();
+pub(super) const SUBSCRIBED: &str = concat!(
+    writable!(),
+    " AND EXISTS (SELECT FROM pg_listening_channels() AS c WHERE c = $1)"
+);
 
 // Emit only closed, static vocabularies. Do not interpolate client values,
 // database errors, addresses or storage paths into replica health events.

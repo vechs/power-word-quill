@@ -78,26 +78,29 @@ try {
   // One upload may advance on different replicas, including final notification.
   const track = route + "/audio/microphone";
   const upload = randomUUID();
-  for (const [host, start] of [[second, 0], [first, 8]]) {
+  // 16 kHz mono PCM, with a chunk boundary inside the audio payload.
+  const wav = new Uint8Array(60).fill(8, 52);
+  wav.set(Buffer.from("UklGRjQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YRAAAAA=", "base64"));
+  for (const [host, start, end] of [[second, 0, 52], [first, 52, 60]]) {
     const res = await fetch(host + "/api/v1" + track, {
       method: "PUT",
       headers: { Authorization: "Bearer " + admin.token, "Content-Type": "audio/wav",
-        "Content-Range": `bytes ${start}-${start + 7}/16`, "Upload-Id": upload },
-      body: new Uint8Array(8).fill(start)
+        "Content-Range": `bytes ${start}-${end - 1}/60`, "Upload-Id": upload },
+      body: wav.slice(start,end)
     });
     assert.equal(res.status, 200);
-    assert.equal((await res.json()).offset, start + 8);
+    assert.equal((await res.json()).offset, end);
   }
   await until(() => hints === 5, "completed track");
   const audio = await fetch(second + "/api/v1" + track, {
     headers: { Authorization: "Bearer " + device.token }
   });
   assert.equal(audio.status, 200);
-  assert.deepEqual(new Uint8Array(await audio.arrayBuffer()), new Uint8Array(16).fill(8, 8));
+  assert.deepEqual(new Uint8Array(await audio.arrayBuffer()), wav);
   // Playback sends the first chunk, then the missing second chunk aborts
   // the body. The status counter alone cannot identify this failure.
   const directory = join(media, "audio", upload);
-  const chunk = join(directory, readdirSync(directory).find(name => name.startsWith("8-")));
+  const chunk = join(directory, readdirSync(directory).find(name => name.startsWith("52-")));
   renameSync(chunk, chunk + ".unavailable");
   try {
     await assert.rejects(async () => {

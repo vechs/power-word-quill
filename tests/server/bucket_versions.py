@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 
 from accounts import api
 from consistency import Bucket
-from media import server, uid
+from media import wav_header, server, uid
 
 ENABLE = (b'<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
           b'<Status>Enabled</Status></VersioningConfiguration>')
@@ -130,12 +130,12 @@ def restore(env, control, command, track, unfinished):
             with urllib.request.urlopen(req, timeout=5) as response:
                 return response.read()
 
-        assert read(track) == bytes(8) + bytes([8]) * 8
+        assert read(track) == wav_header(60) + bytes(8) + bytes([8]) * 8
         req = urllib.request.Request(host + track + "-2", b"B"*8, method="PUT", headers={
             **headers, "Upload-Id": unfinished, "Content-Type": "audio/wav",
-            "Content-Range": "bytes 8-15/16"})
+            "Content-Range": "bytes 52-59/60"})
         with urllib.request.urlopen(req, timeout=5) as response:
             assert response.status == 200
-        assert read(track + "-2") == b"A"*8 + b"B"*8
+        assert read(track + "-2") == wav_header(60) + b"A"*8 + b"B"*8
     assert versions() == after   # Recovery never wrote to the original store.
     print("Versioned recording cleanup, PostgreSQL restore, playback and upload recovery passed")

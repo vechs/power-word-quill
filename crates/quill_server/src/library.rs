@@ -386,6 +386,7 @@ async fn mutate(
     if base != version {
         return Ok((
             StatusCode::CONFLICT,
+            axum::Extension(security::PublicError),
             Json(
                 json!({"version":version,"error":"Session changed. Reload and review your edits."}),
             ),

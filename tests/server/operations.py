@@ -6,7 +6,7 @@ import subprocess
 import urllib.request
 
 from accounts import api
-from media import database, server, uid
+from media import wav_header, database, server, uid
 
 
 def run(env, *args, body=None, success=True):
@@ -40,7 +40,7 @@ def report(env, east, west, owner, first, other):
     device = api(west, "/devices", owner, {"label": "test"})["token"]
     for host in [west, east]:
         path = host + "/api/v1" + ws + "/sessions/" + cid + "/" + sid + "/audio/waves"
-        request = urllib.request.Request(path, bytes(32), method="PUT", headers={
+        request = urllib.request.Request(path, wav_header(7000)[:32], method="PUT", headers={
             "Content-Type": "audio/wav", "Upload-Id": upload, "Authorization": "Bearer " + device,
             "Content-Range": "bytes 0-31/7000"})
         with urllib.request.urlopen(request, timeout=10) as reply:

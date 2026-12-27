@@ -213,7 +213,7 @@ async fn save(
         if item.kind == "knowledge" {
             return Err(INVALID);
         }
-        gallery::validate(encoded)?;
+        gallery::validate(encoded).await?;
         body["png"] = json!(encoded);
     }
     if item.kind == "knowledge" {

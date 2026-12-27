@@ -114,6 +114,8 @@ Use a separate hostname such as `cloud.pwq.app` for the library, app API, authen
 
 ## Put Caddy in front
 
+See [Security and Caddy](security.md) for the socket-activated configuration, browser headers, trusted proxies, limits and OWASP checks.
+
 For an existing Caddy service running directly on the host, add the following site to the Caddyfile and reload it. Replace the example domain with your own DNS name.
 
 ```caddyfile

@@ -8,7 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from media import database, server, uid
+from media import wav_header, database, server, uid
 
 
 def exercise(env):
@@ -58,8 +58,8 @@ def exercise(env):
         })
         track = ws + "/sessions/" + cid + "/" + sid + "/audio/microphone"
         first, second = uid(), uid()
-        assert put(track, first, 0, bytes(64))["complete"]
-        assert put(track + "-2", second, 0, bytes(32))["offset"] == 32
+        assert put(track, first, 0, wav_header(64) + bytes(20))["complete"]
+        assert put(track + "-2", second, 0, wav_header(64)[:32])["offset"] == 32
 
         worker = api(ws + "/workers", {"name": "Local", "capabilities": ["rewhisper"]}, method="POST")
         jobs = ws + "/sessions/" + cid + "/" + sid + "/jobs"
@@ -170,9 +170,9 @@ def exercise(env):
     assert "does not match" in invalidate("--confirm-database", "postgres")
     with server(restored) as base:
         assert "disconnect" in invalidate(*confirmation)
-        assert api(track) == bytes(64)
-        assert put(track + "-2", second, 32, bytes([1]) * 32)["complete"]
-        assert api(track + "-2") == bytes(32) + bytes([1]) * 32
+        assert api(track) == wav_header(64) + bytes(20)
+        assert put(track + "-2", second, 32, wav_header(64)[32:] + bytes([1]) * 20)["complete"]
+        assert api(track + "-2") == wav_header(64)[:32] + wav_header(64)[32:] + bytes([1]) * 20
 
     # Reject newer schemas. An interrupted invalidation must also roll back
     # all login, invitation and worker changes together.
@@ -207,8 +207,8 @@ def exercise(env):
                 raise AssertionError("Restored credential was accepted")
         token = None
         token = api("/login", {"username": "admin", "password": env["PWQ_ADMIN_PASSWORD"]})["token"]
-        assert api(track) == bytes(64)
-        assert api(track + "-2") == bytes(32) + bytes([1]) * 32
+        assert api(track) == wav_header(64) + bytes(20)
+        assert api(track + "-2") == wav_header(64)[:32] + wav_header(64)[32:] + bytes([1]) * 20
         assert api(jobs)[0]["status"] == "cancelled"
 
     # A missing, altered or unexpected file invalidates a backup.

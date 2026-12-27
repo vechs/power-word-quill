@@ -6,7 +6,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-from media import database, server, uid
+from media import wav_header, database, server, uid
 
 
 def api(base, path, token=None, body=None, method=None, status=200):
@@ -204,7 +204,7 @@ def reservations(env):
         uploads = [uid(), uid()]
 
         def chunk(i, offset=0):
-            request = urllib.request.Request(urls[i], bytes(32), method="PUT", headers={
+            request = urllib.request.Request(urls[i], (wav_header(64) + bytes(20))[offset:offset+32], method="PUT", headers={
                 "Content-Type":"audio/wav", "Upload-Id": uploads[i], "Authorization":"Bearer "+device,
                 "Content-Range": f"bytes {offset}-{offset+31}/64"})
             try:

@@ -10,7 +10,7 @@ import urllib.request
 import urllib.error
 from urllib.parse import parse_qs, urlsplit
 
-from media import run, uid
+from media import wav_header, run, uid
 
 
 class Bucket(BaseHTTPRequestHandler):
@@ -111,7 +111,7 @@ def test(base, password, env):
 
     def send(upload, payload, start=0, previous=None, **options):
         headers = {"Content-Type": "audio/wav", "Upload-Id": upload,
-                   "Content-Range": f"bytes {start}-{start+len(payload)-1}/8"}
+                   "Content-Range": f"bytes {start}-{start+len(payload)-1}/52"}
         if previous:
             headers["If-Match"] = f'"{previous}"'
         return api(track, payload, "PUT", headers=headers, **options)
@@ -163,13 +163,13 @@ def test(base, password, env):
 
     version = api(session)["version"]
     first, next_id, stale = uid(), uid(), uid()
-    send(first, b"12345678")
-    send(stale, b"abcd", previous=first)
-    send(next_id, b"abcdefgh", previous=first)
-    send(stale, b"efgh", 4, previous=first, status=409)
-    send(uid(), b"88888888", previous=first, status=409)
-    send(uid(), b"99999999", status=409)
-    assert api(track) == b"abcdefgh"
+    send(first, wav_header(52) + b"12345678")
+    send(stale, wav_header(52) + b"abcd", previous=first)
+    send(next_id, wav_header(52) + b"abcdefgh", previous=first)
+    send(stale, b"efgh", 48, previous=first, status=409)
+    send(uid(), wav_header(52) + b"88888888", previous=first, status=409)
+    send(uid(), wav_header(52) + b"99999999", status=409)
+    assert api(track) == wav_header(52) + b"abcdefgh"
 
     jobs = session + "/jobs"
     worker = api(ws + "/workers", dict(name="Studio", capabilities=["whisper"]))["token"]
@@ -225,7 +225,7 @@ def test(base, password, env):
         headers={"Job-Lease": retry["lease"]}, status=204)
     job = claim(next_id, version)
     current = uid()
-    send(current, b"87654321", previous=next_id)
+    send(current, wav_header(52) + b"87654321", previous=next_id)
     cancelled(*job)
     api(jobs, dict(kind="whisper", track="microphone", upload_id=next_id), status=409)
     job = claim(current, version)
@@ -253,7 +253,7 @@ def test(base, password, env):
             Bucket.resume.clear()
             who = {"device": device, "member": editor}.get(action)
             with ThreadPoolExecutor(1) as pool:
-                put = pool.submit(send, uid(), b"XXXXXXXX", previous=current,
+                put = pool.submit(send, uid(), wav_header(52) + b"XXXXXXXX", previous=current,
                                   token=who["token"] if who else admin,
                                   status={"device": 401, "member": 404, "delete": 409}[action])
                 try:
@@ -267,21 +267,21 @@ def test(base, password, env):
                 finally:
                     Bucket.resume.set()
                 put.result()
-            assert api(track) == b"87654321"
+            assert api(track) == wav_header(52) + b"87654321"
 
     # Force a database rollback after writing a physical object.
     failed = uid()
     sql("ALTER TABLE audio_chunks ADD CONSTRAINT synthetic_failure CHECK (false) NOT VALID")
     try:
-        send(failed, b"ZZZZZZZZ", previous=current, status=500)
+        send(failed, wav_header(52) + b"ZZZZZZZZ", previous=current, status=500)
     finally:
         sql("ALTER TABLE audio_chunks DROP CONSTRAINT synthetic_failure")
-    assert api(track) == b"87654321"
+    assert api(track) == wav_header(52) + b"87654321"
     assert sql(f"SELECT count(*) FROM audio_staging WHERE upload_id='{failed}'") == "1"
     assert "invalid: 0" in maintain(clean=True)
-    send(failed, b"ZZZZZZZZ", previous=current)
+    send(failed, wav_header(52) + b"ZZZZZZZZ", previous=current)
     assert sql(f"SELECT count(*) FROM audio_staging WHERE upload_id='{failed}'") == "0"
-    assert api(track) == b"ZZZZZZZZ"
+    assert api(track) == wav_header(52) + b"ZZZZZZZZ"
 
     if not remote:
         foreign = root/"audio"/"unowned"
@@ -289,10 +289,10 @@ def test(base, password, env):
         active = next((root/"audio"/failed).iterdir())
         active.write_bytes(b"changed!")
         assert "invalid: 1" in maintain(success=False)
-        active.write_bytes(b"ZZZZZZZZ")
+        active.write_bytes(wav_header(52) + b"ZZZZZZZZ")
         linked = root/"audio"/uid()
         linked.symlink_to(root, target_is_directory=True)
-        send(linked.name, b"testtest", previous=failed, status=503)
+        send(linked.name, wav_header(52) + b"testtest", previous=failed, status=503)
         linked.unlink()
     sql("UPDATE audio_uploads SET updated_at=now()-interval '8 days' WHERE received<size;"
         "UPDATE audio_staging SET touched=now()-interval '8 days'")
@@ -303,7 +303,7 @@ def test(base, password, env):
         Bucket.refuse_delete = False
     report = maintain(clean=True)
     assert 'staged chunks: 0' in report and 'invalid: 0' in report
-    assert api(track) == b"ZZZZZZZZ"
+    assert api(track) == wav_header(52) + b"ZZZZZZZZ"
     api(track + "/uploads/" + stale, status=410)
     if remote:
         assert len(Bucket.objects) == 4
@@ -319,7 +319,7 @@ def test(base, password, env):
         Bucket.resume.clear()
         Bucket.pause = True
         with ThreadPoolExecutor(1) as tasks:
-            put = tasks.submit(send, uid(), b"changing", previous=failed, status=404)
+            put = tasks.submit(send, uid(), wav_header(52) + b"changing", previous=failed, status=404)
             try:
                 assert Bucket.started.wait(5)
                 api(leave, delete, status=204)
@@ -327,7 +327,7 @@ def test(base, password, env):
                 Bucket.resume.set()
             put.result()
     else:
-        send(uid(), b"part", previous=failed)
+        send(uid(), wav_header(52) + b"part", previous=failed)
         api(leave, delete, status=204)
     api(track, status=404)
     for _ in range(100):
