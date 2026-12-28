@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Fields {
+    find_scroll: ScrollHandle,
     inputs: HashMap<u32, Entity<InputState>>,
     areas: HashMap<u32, Entity<TextareaState>>,
     ranges: HashMap<u32, (Entity<SliderState>, FocusHandle)>,
@@ -85,6 +86,13 @@ fn update_text<M: InputModeKind>(
     });
 }
 
+fn can_suggest(field: &Entity<InputState>, window: &Window, cx: &Context<Portal>) -> bool {
+    let value = field.read(cx);
+    field.focus_handle(cx).is_focused(window)
+        && !value.is_composing()
+        && value.selected_range().start == value.text().len()
+}
+
 impl Fields {
     fn collect(
         &mut self,
@@ -98,6 +106,11 @@ impl Fields {
         match node.kind.as_str() {
             kind if single_line(kind) => {
                 let masked = kind == "password";
+                if node.has("session-find") && !node.options.is_empty() {
+                    self.find_scroll = std::mem::take(&mut prev.find_scroll);
+                    self.find_scroll
+                        .scroll_to_item(node.options.iter().position(|c| c.selected).unwrap_or(0));
+                }
                 let field = prev
                     .inputs
                     .remove(&id)
@@ -111,6 +124,19 @@ impl Fields {
                                 .masked(masked)
                         });
                         text_events(cx, id, &field, false);
+                        if node.has("session-find") {
+                            // Selection and IME changes can affect the popup
+                            // without changing the applied transcript query.
+                            let mut shown = false;
+                            cx.observe_in(&field, window, move |_, entity, window, cx| {
+                                let show = can_suggest(&entity, window, cx);
+                                if shown != show {
+                                    shown = show;
+                                    cx.notify();
+                                }
+                            })
+                            .detach();
+                        }
                         field
                     });
                 update_text(&field, node, focus, window, cx);
@@ -217,6 +243,67 @@ impl Portal {
             .collect(&mut previous, root, root.focus, window, cx);
     }
 
+    fn find_menu(&self, node: &Node) -> Deferred {
+        let id = node.id;
+        let p = palette(self.theme);
+        let choices = node.options.iter().enumerate().map(|(index, c)| {
+            let hint = c.label != c.value && !c.value.starts_with('"');
+            div()
+                .id(("find-option", index))
+                .role(Role::MenuItem)
+                .aria_selected(c.selected)
+                .aria_label(if hint {
+                    format!("{} {}", c.label, c.value)
+                } else {
+                    c.label.clone()
+                })
+                .flex_none()
+                .h(px(26.))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|row| row.bg(rgb(p.border)))
+                .when(c.selected, |row| row.bg(rgb(p.selected)))
+                .child(div().flex_1().truncate().child(c.label.clone()))
+                .when(hint, |row| {
+                    row.child(div().text_color(rgb(p.accent)).child(c.value.clone()))
+                })
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    dispatch(id, "choose", &index.to_string());
+                })
+        });
+        deferred(
+            div()
+                .absolute()
+                .top(px(32.))
+                .left_0()
+                .w(px(290.))
+                .p_1()
+                .bg(rgb(p.panel))
+                .border_1()
+                .border_color(rgb(p.border))
+                .rounded_md()
+                .occlude()
+                .shadow_lg()
+                .child(
+                    div()
+                        .id(("find-options", id))
+                        .flex()
+                        .flex_col()
+                        .h(px(26. * node.options.len().min(7) as f32))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.fields.find_scroll)
+                        .children(choices),
+                ),
+        )
+    }
+
     pub(super) fn field(&self, node: &Node, window: &Window, cx: &Context<Self>) -> AnyElement {
         let id = node.id;
         let p = palette(self.theme);
@@ -250,9 +337,33 @@ impl Portal {
                 })
         };
         if let Some(field) = self.fields.inputs.get(&id) {
+            let offering = node.has("session-find")
+                && !node.options.is_empty()
+                && can_suggest(field, window, cx);
             return frame(field.focus_handle(cx))
+                .when(
+                    node.has("session-find") && !offering && !node.options.is_empty(),
+                    |el| el.capture_action(|_: &Enter, _, cx| cx.stop_propagation()),
+                )
                 .when(node.kind == "search", |el| {
                     el.child(ui.glyph(Glyph::Search.path(), 15., p.muted))
+                })
+                .when(offering, |el| {
+                    el.relative()
+                        .capture_key_down(move |event, _, cx| {
+                            if event.keystroke.modifiers.modified() {
+                                return;
+                            }
+                            let intent = match event.keystroke.key.as_str() {
+                                "up" => "previous",
+                                "down" => "next",
+                                "escape" => "dismiss",
+                                _ => return,
+                            };
+                            cx.stop_propagation();
+                            dispatch(id, intent, "");
+                        })
+                        .child(self.find_menu(node))
                 })
                 .child(div().flex_1().min_w_0().child(field.clone()))
                 .into_any_element();

@@ -126,6 +126,10 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
     if n.key == "notice" || n.key == "problem" {
         attr("role", "alert")?;
     }
+    if n.has("swatch-grid") {
+        attr("data-swatch-grid", "")?;
+        attr("role", "group")?;
+    }
     if n.key == "clock" {
         attr("data-clock", "")?;
     }
@@ -158,7 +162,16 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
                 "button"
             },
         )?;
-        if n.checked || n.has("active") || n.has("tag-tab") || n.action.starts_with("tab:") {
+        let swatch = n.has("swatch") || n.has("swatch-reset");
+        if swatch {
+            attr("data-swatch", &n.value)?;
+        }
+        if swatch
+            || n.checked
+            || n.has("active")
+            || n.has("tag-tab")
+            || n.action.starts_with("tab:")
+        {
             attr(
                 "aria-pressed",
                 if n.checked || n.has("active") {
@@ -173,7 +186,33 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             hybrid::tile(doc, &el, card, &n.text)?;
             return Ok(el);
         }
-        el.set_text_content(Some(if n.text.is_empty() { &n.hint } else { &n.text }));
+        if n.has("swatch") {
+            // Use Rust's display palette. The DOM paints a border in the local theme.
+            let chip = n
+                .value
+                .parse()
+                .ok()
+                .and_then(|number| {
+                    quill_design::transcript::Swatch::new(number, super::vision_profile(), 0)
+                })
+                .ok_or(JsValue::NULL)?;
+            attr(
+                "style",
+                &format!("--fill:#{:06x};--fg:#{:06x}", chip.fill, chip.foreground),
+            )?;
+            if chip.numbered {
+                attr("data-numbered", "")?;
+                el.set_text_content(Some(&n.value));
+            }
+        } else {
+            el.set_text_content(Some(if n.text.is_empty() { &n.hint } else { &n.text }));
+        }
+        if swatch && n.checked {
+            let mark = doc.create_element("span")?;
+            icon(&mark, Glyph::Check)?;
+            mark.set_attribute("aria-hidden", "true")?;
+            el.append_child(&mark)?;
+        }
     } else if tag == "select" {
         if n.multiple {
             attr("multiple", "")?;
@@ -257,6 +296,9 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             el.append_child(&part)?;
         }
     }
+    if n.has("session-find") {
+        return find_menu(doc, &el, n);
+    }
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
     match kind {
         "header" => hybrid::theme_button(doc, &el)?,
@@ -264,4 +306,56 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         _ => (),
     }
     Ok(el)
+}
+
+// Keep keyboard focus and native composition on the editable combobox. Its
+// options carry a visible label and a transient index, never a record ID.
+fn find_menu(doc: &Document, input: &Element, node: &Node) -> Result<Element, JsValue> {
+    #[cfg(all(feature = "hybrid", not(feature = "portal")))]
+    let wrapper = hybrid::search_field(doc, input)?;
+    #[cfg(not(all(feature = "hybrid", not(feature = "portal"))))]
+    let wrapper = {
+        let frame = doc.create_element("span")?;
+        frame.append_child(input)?;
+        frame
+    };
+    wrapper.set_attribute("data-find", "")?;
+    input.set_attribute("role", "combobox")?;
+    input.set_attribute("autocomplete", "off")?;
+    input.set_attribute("aria-autocomplete", "list")?;
+    input.set_attribute("aria-expanded", "false")?;
+    if node.options.is_empty() {
+        return Ok(wrapper);
+    }
+    let id = format!("find-{}", node.id);
+    let menu = doc.create_element("span")?;
+    menu.set_attribute("role", "listbox")?;
+    menu.set_attribute("aria-label", "Search suggestions")?;
+    menu.set_attribute("id", &id)?;
+    input.set_attribute("aria-controls", &id)?;
+    for (index, choice) in node.options.iter().enumerate() {
+        let option = doc.create_element("span")?;
+        let row = format!("{id}-{index}");
+        option.set_attribute("id", &row)?;
+        option.set_attribute("role", "option")?;
+        option.set_attribute(
+            "aria-selected",
+            if choice.selected { "true" } else { "false" },
+        )?;
+        if choice.selected {
+            input.set_attribute("aria-activedescendant", &row)?;
+        }
+        option.set_attribute("data-choice", &index.to_string())?;
+        let label = doc.create_element("span")?;
+        label.set_text_content(Some(&choice.label));
+        option.append_child(&label)?;
+        if choice.label != choice.value && !choice.value.starts_with('"') {
+            let value = doc.create_element("span")?;
+            value.set_text_content(Some(&choice.value));
+            option.append_child(&value)?;
+        }
+        menu.append_child(&option)?;
+    }
+    wrapper.append_child(&menu)?;
+    Ok(wrapper)
 }

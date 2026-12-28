@@ -8,19 +8,7 @@ pub(super) use quill_design::transcript::SWATCHES;
 use quill_design::transcript::{INKS, visible_spans};
 
 pub(super) fn colours() -> [&'static str; 11] {
-    [
-        tr("Theme quill"),
-        tr("Yellow"),
-        tr("Orange"),
-        tr("Red"),
-        tr("Pink"),
-        tr("Purple"),
-        tr("Indigo"),
-        tr("Blue"),
-        tr("Turquoise"),
-        tr("Green"),
-        tr("Lime"),
-    ]
+    quill_design::transcript::SWATCH_LABELS.map(tr)
 }
 
 fn ink(index: Option<u8>) -> gpui::Rgba {

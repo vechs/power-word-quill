@@ -2516,5 +2516,14 @@
   "Viewer": "열람자",
   "Workspace invitation": "워크스페이스 초대",
   "Invitation accepted. Return to your signed-in tab.": "초대를 수락했습니다. 로그인한 탭으로 돌아가세요.",
-  "Invitation accepted. Reload to see your workspace.": "초대를 수락했습니다. 새로고침하여 워크스페이스를 확인하세요."
+  "Invitation accepted. Reload to see your workspace.": "초대를 수락했습니다. 새로고침하여 워크스페이스를 확인하세요.",
+  "Changes in this tab disappear when the demo resets.": "데모가 초기화되면 이 탭의 변경 사항이 사라집니다.",
+  "Demo · Campaign": "데모 · 캠페인",
+  "Demo · Private": "데모 · 비공개",
+  "Edit handout": "배포 자료 편집",
+  "Edit note": "메모 편집",
+  "New handout": "새 배포 자료",
+  "New note": "새 메모",
+  "Save handout": "배포 자료 저장",
+  "Save note": "메모 저장"
 }

@@ -3,11 +3,13 @@ use super::*;
 mod advanced;
 mod audio;
 mod compare;
+mod completions;
 mod dialogue;
 mod feed;
 mod focused;
 mod room;
 mod search;
+mod swatches;
 mod tools;
 use dialogue::{TAGS, foundry, rows};
 
@@ -17,6 +19,7 @@ pub(crate) struct State {
     page: usize,
     pub(super) focus_offset: Option<usize>,
     query: String,
+    find: completions::Draft,
     expanded_notes: std::collections::HashSet<String>,
     kind: String,
     tracks: Value,
@@ -205,11 +208,7 @@ impl App {
                 .glyph(Glyph::Checklist.path())
                 .class("review-trigger"),
         ];
-        let mut search = vec![
-            field("search", "session-filter", &self.sessions.query)
-                .hint("Find dialogue, speakers or actors")
-                .action("s:search"),
-        ];
+        let mut search = vec![self.session_find()];
         if !self.demo {
             if self.can_edit_session() {
                 if self
@@ -375,27 +374,12 @@ impl App {
                 ],
             ),
             "s:highlight" => {
-                let options = (0..=10)
-                    .map(|v| {
-                        (
-                            v.to_string(),
-                            if v == 0 {
-                                "Theme".into()
-                            } else {
-                                format!("Swatch {v}")
-                            },
-                        )
-                    })
-                    .collect();
                 let mut controls = vec![
                     labelled(
                         "Highlight visible to session readers",
                         field("textarea", "text", self.get("text")),
                     ),
-                    labelled(
-                        "Sticky note colour",
-                        select("colour", self.get("colour"), options),
-                    ),
+                    swatches::grid(self.get("colour")),
                     submit("Save highlight"),
                 ];
                 if !self.get("note").is_empty() {
@@ -589,6 +573,7 @@ impl App {
                 self.sessions.focus_offset = None;
             }
             "search" => {
+                self.sessions.find = Default::default();
                 value.clone_into(&mut self.sessions.query);
                 self.sessions.page = 0;
                 self.sessions.focus_offset = None;
@@ -654,6 +639,14 @@ impl App {
                     self.sessions.previous.clear();
                     self.open_session("s:confirm");
                 }
+            }
+            "swatch"
+                if self.modal == "s:highlight"
+                    && index < quill_design::transcript::SWATCH_LABELS.len()
+                    && self.can_edit_session()
+                    && self.session_current() =>
+            {
+                self.set("colour", index)
             }
             "remove" if self.modal == "s:highlight" => self.modal = "s:remove".into(),
             "save" => self.edit_save(),

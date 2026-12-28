@@ -198,6 +198,13 @@ impl Portal {
                     v.pb_3().border_b_1().border_color(rgb(p.border)).mb_1()
                 });
         }
+        if n.has("swatch-grid") {
+            use quill_design::transcript::{SWATCH_COLUMNS, SWATCH_SIZE};
+            container = container.gap_0().w(px(SWATCH_COLUMNS as f32 * SWATCH_SIZE));
+        }
+        if n.has("swatch-row") {
+            container = container.gap_0().flex_nowrap();
+        }
         if !compact && (board || note || n.key == "library") {
             container = container.flex_row().items_start().gap_4();
         }

@@ -17,6 +17,7 @@ fn main() {
     for (name, value) in [
         ("control", metrics::CONTROL),
         ("touch", metrics::TOUCH),
+        ("swatch", quill_design::transcript::SWATCH_SIZE),
         ("icon", metrics::ICON),
         ("body", metrics::BODY),
         ("caption", metrics::CAPTION),

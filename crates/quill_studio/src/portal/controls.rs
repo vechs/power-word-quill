@@ -144,6 +144,17 @@ impl Portal {
                         .child(title.to_owned()),
                 )
                 .when(!sub.is_empty(), |b| b.child(ui.caption(sub).truncate()))
+        } else if n.has("swatch")
+            && let Some(chip) = n.value.parse().ok().and_then(|number| {
+                quill_design::transcript::Swatch::new(number, vision_profile(), p.panel)
+            })
+        {
+            ui.control(key)
+                .size(px(quill_design::transcript::SWATCH_SIZE))
+                .flex_none()
+                .p(px(3.))
+                .aria_selected(selected)
+                .child(ui.swatch(chip, selected).size_full())
         } else if n.has("tool-icon")
             && let Some(glyph) = glyph
         {
@@ -226,7 +237,8 @@ impl Portal {
                 n.has("tool-icon")
                     || n.has("line-action")
                     || n.has("format-tool")
-                    || n.has("tag-tab"),
+                    || n.has("tag-tab")
+                    || n.has("swatch"),
                 |el| el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into()),
             )
             .when(parent.has("journal-collection"), |v| {

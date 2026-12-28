@@ -147,6 +147,7 @@ impl App {
             .position(|line| line["id"] == target)
         {
             self.sessions.query.clear();
+            self.sessions.find = Default::default();
             self.sessions.page = offset / PAGE;
             self.sessions.focus_offset = Some(offset);
         }

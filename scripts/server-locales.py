@@ -15,6 +15,13 @@ def generate():
     # free-form labels, participant names or generated prose.
     labels = {"Editor", "Owner", "Correction", "Highlight", "unverified", "contradictory",
               "statement", "theory", "Queued", "Running", "Failed", "Completed", "Cancelled"}
+    # Dynamic editor and demo labels also used by the portal.
+    labels.update({"Bold", "Callout", "Changes in this tab disappear when the demo resets.",
+                   "Demo · Campaign", "Demo · Private", "Edit entry", "Edit handout", "Edit note",
+                   "Heading", "Italic", "New handout", "New note", "Save entry", "Save handout", "Save note"})
+    # Fixed swatch names also serve as accessible labels in the Rust portal.
+    labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
+                   "Indigo", "Blue", "Turquoise", "Green", "Lime"})
     for source in ("app.js", "invitations.js", "home.js", "foundry.js", "intelligence.js", "search.js", "annotations.js", "demo/demo.js", "player.js", "confirm.js", "emoji.js", "account.js", "players.js", "collections.js", "transfers.js", "knowledge.js", "turns.js"):
         labels.update(re.findall(r"\btr\(\s*'([^'\\\n]+)'\s*\)", (WEB / source).read_text(encoding="utf-8")))
     for shell in ("index.html", "demo/index.html"):

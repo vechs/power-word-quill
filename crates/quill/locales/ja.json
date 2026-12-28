@@ -2516,5 +2516,14 @@
   "Viewer": "閲覧者",
   "Workspace invitation": "ワークスペースへの招待",
   "Invitation accepted. Return to your signed-in tab.": "招待を承諾しました。ログイン済みのタブに戻ってください。",
-  "Invitation accepted. Reload to see your workspace.": "招待を承諾しました。再読み込みしてワークスペースを表示してください。"
+  "Invitation accepted. Reload to see your workspace.": "招待を承諾しました。再読み込みしてワークスペースを表示してください。",
+  "Changes in this tab disappear when the demo resets.": "デモがリセットされると、このタブの変更内容は消えます。",
+  "Demo · Campaign": "デモ · キャンペーン",
+  "Demo · Private": "デモ · 非公開",
+  "Edit handout": "配布資料を編集",
+  "Edit note": "メモを編集",
+  "New handout": "新規配布資料",
+  "New note": "新規メモ",
+  "Save handout": "配布資料を保存",
+  "Save note": "メモを保存"
 }

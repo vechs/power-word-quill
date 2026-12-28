@@ -129,3 +129,65 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
     gap:4px; padding:6px; border:1px solid var(--pwq-border); border-radius:8px;
 }
 #pwq-reader header [data-account-menu] button {width:100%; text-align:start}
+/* Shared between the full portal's reading view and the hybrid workspace. */
+#pwq-reader [role=dialog] [data-swatch-grid] {
+    --target:var(--pwq-swatch);
+    margin-block:var(--pwq-gap); width:max-content;
+    & [data-row] {display:flex; flex-wrap:nowrap; gap:0}
+    & hr {margin-block:4px; border:0; border-top:1px solid var(--pwq-border)}
+    & button[data-swatch] {
+        position:relative; display:flex; align-items:center; justify-content:center;
+        margin:0; padding:0; background:transparent; color:var(--pwq-text);
+        border:1px solid transparent; font-size:var(--pwq-caption);
+    }
+    & button[data-swatch="0"] {width:100%; gap:4px; min-height:var(--pwq-control)}
+    & button[data-swatch]:not([data-swatch="0"]) {
+        height:var(--target); width:var(--target);
+        border:3px solid transparent; background:var(--fill); color:var(--fg);
+        background-clip:padding-box; border-radius:7px; font-weight:700;
+        box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pwq-text) 55%,transparent);
+    }
+    & button[data-swatch][aria-pressed=true] {outline:1px solid var(--pwq-text); outline-offset:-1px}
+    & button[data-swatch]:is(:hover,:focus-visible) {outline:2px solid var(--pwq-quill); outline-offset:-1px}
+    & button[data-swatch] > span {
+        width:18px; height:18px; display:grid; place-items:center;
+    }
+    & button[data-numbered] > span {
+        position:absolute; right:-3px; top:-3px; background:var(--pwq-panel);
+        color:var(--pwq-text); border-radius:50%; width:12px; height:12px;
+    }
+    & button[data-swatch] > span::before {
+        content:""; display:block; width:100%; height:100%; margin:0;
+        background:currentColor; mask:var(--glyph) center / contain no-repeat;
+    }
+    @media (pointer:coarse) {
+        --target:var(--pwq-touch);
+        & button[data-swatch="0"] {min-height:var(--target)}
+    }
+    @media (forced-colors:active) {
+        & button[data-swatch]:not([data-swatch="0"]) {forced-color-adjust:none}
+        & button[data-swatch]:focus-visible {outline-color:Highlight}
+    }
+}
+/* Find uses the desktop seven-row list and keeps the transcript in place. */
+#pwq-reader [data-find] {
+    display:block; position:relative; flex:1 1 14rem; min-width:0;
+    & input[aria-expanded=false] + [role=listbox] {display:none}
+    & [role=listbox] {
+        display:block; position:absolute; top:100%; left:0; z-index:10;
+        width:290px; max-height:min(192px,40dvh); overflow-y:auto; overscroll-behavior:contain;
+        background:var(--pwq-panel); color:var(--pwq-text); border-radius:var(--pwq-radius,6px);
+        box-shadow:0 6px 16px #0003; padding:4px; border:1px solid var(--pwq-border);
+    }
+    & [role=option] {
+        display:flex; align-items:center; justify-content:space-between;
+        gap:8px; padding:0 8px; min-height:26px; border-radius:4px; cursor:pointer;
+    }
+    & [role=option]:hover {background:var(--pwq-border)}
+    & [role=option][aria-selected=true] {background:var(--pwq-selected); outline:1px solid var(--pwq-die); outline-offset:-1px}
+    & [role=option] span:first-child {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    & [role=option] span+span {color:var(--pwq-accent,var(--pwq-die))}
+    @media (pointer:coarse) {
+        & [role=option] {min-height:44px}
+    }
+}

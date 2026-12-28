@@ -147,6 +147,17 @@ impl Controller {
         {
             label.clone_into(&mut n.text);
         }
+        if n.has("swatch") {
+            n.hint = format!("{} · {}", n.text, n.value);
+            n.text.clear();
+        } else if n.has("swatch-reset") {
+            let theme = self.labels[n.hint.as_str()].as_str().unwrap_or(&n.hint);
+            n.hint = format!("{} · {theme}", n.text);
+        } else if n.has("swatch-grid")
+            && let Some(label) = self.labels[n.hint.as_str()].as_str()
+        {
+            label.clone_into(&mut n.hint);
+        }
         // These three choice sets have fixed labels. Reader, relation and
         // citation choices can contain arbitrary names and stay untranslated.
         if n.kind == "select" && matches!(n.key.as_str(), "n:kind" | "n:visibility" | "visibility")
@@ -199,6 +210,9 @@ impl Controller {
             return false;
         }
         let key = &b.key;
+        if key == "session-filter" && self.app.tab == "Transcript" {
+            return self.app.find_input(event, value);
+        }
         let mut action = b.action.as_str();
         let mut arg = value;
         match event {
@@ -420,6 +434,13 @@ mod tests {
         let mut line = select("n:line", "id", vec![("id".into(), "Note".into())]);
         c.bind(&mut line, &mut HashMap::new(), &mut 0);
         assert_eq!(line.options[0].label, "Note");
+        c.app.sessions_action("s:highlight:0", "");
+        let page = c.view();
+        let chip = find(&page, "s:swatch:1").expect("first colour");
+        assert_eq!(chip.hint, "Gelb · 1");
+        assert!(chip.text.is_empty());
+        let reset = find(&page, "s:swatch:0").expect("theme colour");
+        assert!(reset.hint.starts_with("Zurücksetzen"));
     }
     #[test]
     fn expired_tour_is_not_restored() {

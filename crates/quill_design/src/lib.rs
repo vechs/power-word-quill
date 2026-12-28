@@ -2,6 +2,7 @@
 
 pub mod board;
 pub mod composer;
+pub mod find;
 mod glyphs;
 pub mod graph;
 pub mod journal;

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 const PAGE: usize = 40;
 
 // A label can itself contain query operators, parentheses or quotation marks.
-fn literal(value: &str) -> String {
+pub(super) fn literal(value: &str) -> String {
     format!(r#""{}""#, value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 

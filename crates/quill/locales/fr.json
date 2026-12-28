@@ -2516,5 +2516,14 @@
   "Viewer": "Lecteur",
   "Workspace invitation": "Invitation à un espace de travail",
   "Invitation accepted. Return to your signed-in tab.": "Invitation acceptée. Revenez à l’onglet où vous êtes connecté.",
-  "Invitation accepted. Reload to see your workspace.": "Invitation acceptée. Rechargez la page pour voir votre espace de travail."
+  "Invitation accepted. Reload to see your workspace.": "Invitation acceptée. Rechargez la page pour voir votre espace de travail.",
+  "Changes in this tab disappear when the demo resets.": "Les modifications de cet onglet disparaissent à la réinitialisation de la démo.",
+  "Demo · Campaign": "Démo · Campagne",
+  "Demo · Private": "Démo · Privé",
+  "Edit handout": "Modifier le document",
+  "Edit note": "Modifier la note",
+  "New handout": "Nouveau document",
+  "New note": "Nouvelle note",
+  "Save handout": "Enregistrer le document",
+  "Save note": "Enregistrer la note"
 }

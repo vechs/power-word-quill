@@ -3,6 +3,7 @@
 
 mod knowledge;
 pub mod neighbourhood;
+mod swatch;
 pub use neighbourhood::neighbourhood;
 #[cfg(feature = "kit")]
 mod select;

@@ -2516,5 +2516,14 @@
   "Viewer": "查看者",
   "Workspace invitation": "工作区邀请",
   "Invitation accepted. Return to your signed-in tab.": "已接受邀请。请返回已登录的标签页。",
-  "Invitation accepted. Reload to see your workspace.": "已接受邀请。请刷新页面查看工作区。"
+  "Invitation accepted. Reload to see your workspace.": "已接受邀请。请刷新页面查看工作区。",
+  "Changes in this tab disappear when the demo resets.": "演示重置后，此标签页中的更改将消失。",
+  "Demo · Campaign": "演示 · 战役",
+  "Demo · Private": "演示 · 私人",
+  "Edit handout": "编辑讲义",
+  "Edit note": "编辑笔记",
+  "New handout": "新建讲义",
+  "New note": "新建笔记",
+  "Save handout": "保存讲义",
+  "Save note": "保存笔记"
 }

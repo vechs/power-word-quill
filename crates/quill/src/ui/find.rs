@@ -2,6 +2,7 @@
 use super::*;
 use gpui::{ScrollStrategy, UniformListScrollHandle};
 use quill_core::search::{KEYWORDS, Query, quote};
+use quill_design::find::{completion, menu_index, term};
 
 #[derive(Default)]
 pub(super) struct Find {
@@ -23,57 +24,8 @@ struct MarkerOptions {
     names: Vec<String>,
 }
 
-// Work on the final unquoted term only. Completing a name must never replace a
-// preceding condition or text to the right of the caret.
-fn term(input: &str) -> Option<(&str, usize, &str)> {
-    let mut start = 0;
-    let mut grouped = None;
-    let mut quoted = false;
-    let mut escaped = false;
-    for (i, c) in input.char_indices() {
-        if escaped {
-            escaped = false;
-        } else if quoted && c == '\\' {
-            escaped = true;
-        } else if c == '"' {
-            quoted = !quoted;
-        } else if !quoted && (c.is_whitespace() || matches!(c, '(' | ')')) {
-            if c == '(' {
-                grouped = input[start..i].trim_start_matches('-').strip_suffix(':');
-            } else if c == ')' {
-                grouped = None;
-            }
-            start = i + c.len_utf8();
-        }
-    }
-    let (field, value) = match grouped {
-        Some(field) => (field, &input[start..]),
-        None => input[start..].trim_start_matches('-').split_once(':')?,
-    };
-    if quoted || value.contains('"') {
-        return None;
-    }
-    Some((field, input.len() - value.len(), value))
-}
-
 fn keywords() -> Vec<(String, String)> {
-    KEYWORDS
-        .iter()
-        .map(|field| {
-            let syntax = format!("{field}:");
-            (syntax.clone(), syntax)
-        })
-        .collect()
-}
-
-fn completion(input: &str, start: usize, value: &str) -> Option<String> {
-    if input.trim() == "?" {
-        return Some(value.to_string());
-    }
-    let prefix = input.get(..start)?;
-    // Keep an open list ready for another choice or its closing parenthesis.
-    let separator = if prefix.ends_with(':') { "" } else { " " };
-    Some(format!("{prefix}{value}{separator}"))
+    quill_design::find::keywords(KEYWORDS.iter().copied())
 }
 
 impl Desktop {
@@ -396,11 +348,7 @@ impl Desktop {
             "escape" => return self.dismiss_find(window, cx),
             "enter" => return self.accept_find(window, cx),
             "down" | "up" => {
-                let next = if event.keystroke.key == "down" {
-                    self.find.selected.map_or(0, |i| (i + 1) % n)
-                } else {
-                    (self.find.selected.unwrap_or(0) + n - 1) % n
-                };
+                let next = menu_index(self.find.selected, n, event.keystroke.key == "down");
                 self.find.selected = Some(next);
                 self.find
                     .scroll

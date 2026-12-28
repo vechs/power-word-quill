@@ -8,6 +8,9 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {serve,activate} from './portal-host.mjs'
+import {swatchBehaviour} from './swatch-behaviour.mjs'
+
+import {findBehaviour} from './find-behaviour.mjs'
 import {graphBehaviour} from './graph-behaviour.mjs'
 import {differences,drift,screenshot} from './portal-pixels.mjs'
 
@@ -149,6 +152,11 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
             actions.forEach((action,i)=>assert.deepEqual(action,graphReference[i],
                 browser+' '+variant+' diverged at Graph step '+(i+1)+' ('+action.label+')'))
             if(hybrid)console.log(browser,actions.length,'Graph transitions match the GPUI controls')
+            await activate(host,'Sessions')
+            await swatchBehaviour(host,hybrid)
+            console.log(browser,variant,'highlight colour selection and reset passed')
+
+            await findBehaviour(host)
         }))
     }
     if(record && browser==='chrome')await writeFile(baseline,JSON.stringify(approved)+'\n')

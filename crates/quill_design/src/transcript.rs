@@ -2,6 +2,9 @@
 //! All offsets passed to the painter are UTF-8 byte offsets.
 use std::ops::Range;
 
+mod swatches;
+pub use swatches::*;
+
 /// One visible row. Hosts check session identity and chapter breaks before grouping.
 #[derive(Clone, Copy, Debug)]
 pub struct TranscriptRow<'a> {

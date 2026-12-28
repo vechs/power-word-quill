@@ -14,32 +14,10 @@ use store::exports::{
 
 const ROW_HEIGHT: f32 = 26.;
 const VISIBLE_ROWS: usize = 10;
-const SWATCH_COLUMNS: usize = 5;
-const SWATCH_SIZE: f32 = 32.;
+use quill_design::transcript::{
+    SWATCH_COLUMNS, SWATCH_ROWS, SWATCH_SIZE, Swatch, swatch_destination,
+};
 const PREFIX_TIMEOUT: Duration = Duration::from_millis(800);
-
-// Choice zero follows the theme and sits below the two rows of fixed colours.
-fn swatch_destination(index: usize, key: &str) -> usize {
-    const LAST: usize = 2 * SWATCH_COLUMNS;
-    match key {
-        "home" | "pageup" => 1,
-        "end" | "pagedown" => 0,
-        "left" => {
-            if index == 0 {
-                LAST
-            } else {
-                index - 1
-            }
-        }
-        "right" => (index + 1) % (LAST + 1),
-        "up" if index == 0 => SWATCH_COLUMNS + 1,
-        "up" => index.saturating_sub(SWATCH_COLUMNS),
-        "down" if index == 0 => 1,
-        "down" if index <= SWATCH_COLUMNS => index + SWATCH_COLUMNS,
-        "down" => 0,
-        _ => index,
-    }
-}
 
 type Callback = Box<dyn FnOnce(&mut Desktop, &mut Window, &mut Context<Desktop>)>;
 
@@ -651,39 +629,18 @@ impl Desktop {
                 .on_click(cx.listener(move |v, _, window, cx| v.choose(index, false, window, cx)))
         };
         let mut grid = div().flex().flex_col();
-        for row in 0..2 {
-            let start = 1 + row * SWATCH_COLUMNS;
-            grid = grid.child(div().flex().children((start..start + SWATCH_COLUMNS).map(
-                |index| {
-                    let fill = highlights::SWATCHES[vision_profile()][index - 1];
-                    let numbered = vision_profile() != 0;
-                    item(index)
-                        .size(px(SWATCH_SIZE))
-                        .relative()
-                        .child(
-                            highlights::sample(index - 1, color(PANEL)).size(px(SWATCH_SIZE - 6.)),
-                        )
-                        .when(picker.choices[index].current, |item| {
-                            if numbered {
-                                item.child(
-                                    div()
-                                        .absolute()
-                                        .top(px(-1.))
-                                        .right(px(-1.))
-                                        .rounded_full()
-                                        .bg(color(PANEL))
-                                        .child(glyph("check.svg", 12., TEXT)),
-                                )
-                            } else {
-                                item.child(
-                                    glyph("check.svg", 18., TEXT)
-                                        .absolute()
-                                        .text_color(vision::on_fill(rgb(fill))),
-                                )
-                            }
-                        })
-                },
-            )));
+        for row in SWATCH_ROWS {
+            grid = grid.child(div().flex().children(row.into_iter().filter_map(|number| {
+                let index = usize::from(number);
+                let chip = Swatch::new(number, vision_profile(), vision::raw(color(PANEL)))?;
+                Some(
+                    item(index).size(px(SWATCH_SIZE)).child(
+                        controls()
+                            .swatch(chip, picker.choices[index].current)
+                            .size(px(SWATCH_SIZE - 6.)),
+                    ),
+                )
+            })));
         }
         grid.child(div().my_1().h(px(1.)).bg(color(BORDER))).child(
             item(0)

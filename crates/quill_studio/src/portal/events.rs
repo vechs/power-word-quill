@@ -34,3 +34,9 @@ pub fn portal_event(action: &str, value: &str) -> Result<(), JsError> {
         })
     }
 }
+
+/// Resolve focus movement on the same 5×2 grid as the desktop picker.
+#[wasm_bindgen]
+pub fn portal_swatch_destination(index: usize, key: &str) -> usize {
+    quill_design::transcript::swatch_destination(index, key)
+}

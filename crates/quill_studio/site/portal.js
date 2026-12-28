@@ -391,7 +391,12 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(returning)returnIndex=-1
     if(target){
         target.focus({preventScroll:!focus})
-        if(selection && target.selectionStart!=null)target.setSelectionRange(...selection)
+        if(selection && target.selectionStart!=null){
+            if(target.matches('[data-find] input') && target.value!==previous.value)
+                target.setSelectionRange(target.value.length,target.value.length)
+            else target.setSelectionRange(...selection)
+            if(target.matches('[data-find] input'))showFind(target)
+        }
     }else if(dialog&&!oldDialog){
         dialog.querySelector('button,input,textarea')?.focus()
     }else if(previous||oldLogin!==login){
@@ -403,7 +408,22 @@ function nativeInput(el,kind,value=''){
     if(demo && period!==slot()){location.reload();return}
     try{portal_input(Number(el.dataset.control),kind,value)}catch{failure()}
 }
+// Rust owns the active term, candidate list and selection. The host only
+// forwards interaction at the caret and keeps the chosen option visible.
+function showFind(input){
+    const menu=input.nextElementSibling
+    const open=!!menu && input.selectionStart===input.value.length
+    input.setAttribute('aria-expanded',String(open))
+    if(open)menu.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})
+}
+document.addEventListener('focusout',({target})=>{
+    if(target.matches('[data-find] input'))target.setAttribute('aria-expanded','false')
+})
+document.addEventListener('mousedown',event=>{
+    if(event.target.closest('[data-find] [data-choice]'))event.preventDefault()
+})
 document.addEventListener('focusin',event=>{
+    if(event.target.matches('[data-find] input'))showFind(event.target)
     if(surface?.contains(event.target)&&!reader.isConnected){
         const el=event.target
         chooseView(true,false)
@@ -411,6 +431,13 @@ document.addEventListener('focusin',event=>{
     }
 })
 document.addEventListener('click',event=>{
+    if(event.target.matches('[data-find] input'))showFind(event.target)
+    const choice=event.target.closest('[data-find] [data-choice]')
+    if(choice){
+        const field=choice.closest('[data-find]').querySelector('input')
+        if(field.getAttribute('aria-expanded')==='true')nativeInput(field,'choose',choice.dataset.choice)
+        return
+    }
     if(hybrid && event.target.closest('[data-theme-cycle]')){
         try{portal.portal_theme();surface.querySelector('[data-theme-cycle]')?.focus()}catch{failure()}
         return
@@ -428,7 +455,11 @@ document.addEventListener('submit',event=>{
     for(const field of form.querySelectorAll('input'))nativeInput(field,'input',field.value)
     nativeInput(event.submitter || form.querySelector('button[type=submit]'),'click')
 })
-document.addEventListener('input',({target:el})=>{
+document.addEventListener('compositionend',({target:el})=>{
+    if(el.matches('[data-find] input'))nativeInput(el,'input',el.value)
+})
+document.addEventListener('input',({target:el,isComposing})=>{
+    if(isComposing && el.matches('[data-find] input'))return
     if(el.matches('textarea,input:not([type=checkbox],[type=radio])'))nativeInput(el,'input',el.value)
 })
 document.addEventListener('change',({target:el})=>{
@@ -441,6 +472,25 @@ document.addEventListener('select',({target:el})=>{
 document.addEventListener('keydown',event=>{
     const el=event.target
     if(!surface?.contains(el)||event.isComposing)return
+    if(el.matches('[data-swatch]') && !event.altKey && !event.ctrlKey && !event.metaKey){
+        const current=Number(el.dataset.swatch)
+        const next=portal.portal_swatch_destination(current,event.key)
+        if(next!==current){
+            event.preventDefault()
+            el.closest('[data-swatch-grid]').querySelector('[data-swatch="'+next+'"]').focus()
+            return
+        }
+    }
+    if(el.matches('[data-find] input') && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey){
+        if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key))el.setAttribute('aria-expanded','false')
+        const intent={ArrowDown:'next',ArrowUp:'previous',Escape:'dismiss'}[event.key]
+        if(intent && el.getAttribute('aria-expanded')==='true'){
+            event.preventDefault()
+            nativeInput(el,intent)
+            return
+        }
+        if(event.key==='Enter' && el.selectionStart!==el.value.length)return
+    }
     if(event.key==='Tab' && el.closest('[role=dialog]')){
         const dialog=el.closest('[role=dialog]')
         const fields=[...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled')]

@@ -8,29 +8,7 @@ const VISION: [&str; 5] = [
     "Protanopia",
     "Monochrome",
 ];
-const INKS: [u32; 10] = [
-    0xffcf45, 0xff903d, 0xfa5667, 0xf767b5, 0xaf83ff, 0x758dff, 0x41aeff, 0x21c6ce, 0x38c58a,
-    0x97cb48,
-];
-const SWATCHES: [[u32; 10]; VISION.len()] = [
-    INKS,
-    [
-        0xfff454, 0xffab1f, 0xc8651b, 0xffc0b8, 0xb271b0, 0x5266b0, 0x1795fe, 0x77d5fc, 0x2c7f59,
-        0x99b57f,
-    ],
-    [
-        0xffcf73, 0xff9768, 0xd44155, 0xb3a2e1, 0xb4719c, 0x51629d, 0x1b93b3, 0x63cbda, 0x785a0d,
-        0x97fcc5,
-    ],
-    [
-        0xfbf45b, 0xfac587, 0xcf713e, 0xffc2e9, 0xc295f2, 0x6560ac, 0x1f76fe, 0xa4ffdd, 0x33b0a0,
-        0xada91f,
-    ],
-    [
-        0xfdfdfd, 0x999999, 0x353535, 0xd6d6d6, 0x717171, 0x141414, 0xbababa, 0x535353, 0xeaeaea,
-        0x858585,
-    ],
-];
+use quill_design::transcript::{SWATCH_ROWS, SWATCHES, Swatch};
 
 /// Presentation options for this device only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,32 +180,26 @@ impl Reader {
         cx: &Context<Self>,
         choose: fn(&mut Self, u8),
     ) -> Div {
-        for row in 0..2 {
-            sheet = sheet.child(div().flex().gap_1().children((1..=5).map(|col| {
-                let number = row * 5 + col;
-                let c = self.prefs.colour(number);
-                let light = ((c >> 16) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) > 128000;
-                div()
-                    .id(("swatch", usize::from(number)))
-                    .role(Role::Button)
-                    .aria_label(format!("{} {number}", tr("Sticky note colour")))
-                    .aria_selected(number == current)
-                    .flex_1()
-                    .h(px(48.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgb(c))
-                    .rounded_md()
-                    .text_color(rgb(if light { 0 } else { 0xffffff }))
-                    .when(number == current, |d| {
-                        d.border_2().border_color(rgb(INK)).child("✓")
-                    })
-                    .when(self.prefs.vision != 0, |d| d.child(number.to_string()))
-                    .on_click(cx.listener(move |reader, _, _, cx| {
-                        choose(reader, number);
-                        cx.notify();
-                    }))
+        let palette = quill_design::original_gold(false);
+        let controls = Controls::new(palette, 1.25);
+        for row in SWATCH_ROWS {
+            sheet = sheet.child(div().flex().children(row.into_iter().filter_map(|number| {
+                let chip = Swatch::new(number, self.prefs.vision, palette.panel)?;
+                Some(
+                    div()
+                        .id(("swatch", usize::from(number)))
+                        .role(Role::Button)
+                        .aria_label(format!("{} {number}", tr("Sticky note colour")))
+                        .aria_selected(number == current)
+                        .flex_1()
+                        .h(px(quill_design::metrics::TOUCH))
+                        .p(px(3.))
+                        .child(controls.swatch(chip, number == current).size_full())
+                        .on_click(cx.listener(move |reader, _, _, cx| {
+                            choose(reader, number);
+                            cx.notify();
+                        })),
+                )
             })));
         }
         sheet

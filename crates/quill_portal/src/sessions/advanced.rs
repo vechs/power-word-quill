@@ -4,7 +4,8 @@ use super::*;
 use std::collections::HashMap;
 #[path = "../../../quill_core/src/search/query.rs"]
 mod query;
-use query::{Candidate, Expression, Filter, Query, SyntaxError};
+pub(super) use query::{COLOURS, KEYWORDS, Query, concepts::CONCEPTS};
+use query::{Candidate, Expression, Filter, SyntaxError};
 const TAGS: [&str; 6] = {
     let mut tags = [""; 6];
     let mut index = 0;
