@@ -163,14 +163,14 @@ impl App {
             if !self.compact && tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
-            if tab == "Notebook" {
+            if tab == "Notebook" && !self.campaign_paused() {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
             if self.drawer && !self.demo && !self.compact {
                 sections.push(group("campaign-drawer", vec![self.accounts_nav()]));
             }
-            if library && tab != "Notebook" {
+            if library && tab != "Notebook" && !self.campaign_paused() {
                 sections.push(self.knowledge_header());
             }
         }
@@ -183,6 +183,9 @@ impl App {
             if tab != "Transcript" || self.transcript.is_null() {
                 if tab == "Home" {
                     sections.extend(self.campaign_inbox(false));
+                }
+                if matches!(tab, "Knowledge" | "Notebook") {
+                    sections.extend(self.paused_writing());
                 }
                 sections.push(caption("p", "Resume sync to open campaign content."));
                 return layout.child(
@@ -364,6 +367,9 @@ impl App {
         match tag {
             "items" => {
                 self.items = data.as_array().cloned().unwrap_or_default();
+                if data.is_array() {
+                    self.prune_writing();
+                }
                 self.graph_start();
             }
             "transcript" => {

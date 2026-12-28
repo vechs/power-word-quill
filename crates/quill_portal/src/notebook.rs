@@ -14,6 +14,7 @@ pub(crate) mod prose;
 )]
 mod protocol;
 mod review;
+mod vault;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -26,6 +27,7 @@ pub(crate) struct State {
     members: Vec<Value>,
     images: HashMap<String, String>,
     draft: editor::Draft,
+    vault: vault::Vault,
     parked: Option<editor::Parked>,
     discussion: discussion::Discussion,
     review: review::Review,

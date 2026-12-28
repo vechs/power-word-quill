@@ -544,3 +544,85 @@ fn drafts_resume_only_in_the_same_session_role_and_revision() {
     a.items[0]["version"] = json!(8);
     assert!(a.resume_action().is_none());
 }
+
+#[test]
+fn private_offline_writing_uses_explicit_encrypted_copies_and_fresh_anchors() {
+    for (tab, kind) in [("Notebook", "note"), ("Knowledge", "knowledge")] {
+        let mut a = app();
+        a.logged_in = true;
+        a.tab = tab.into();
+        a.items[0]["visibility"] = json!("private");
+        a.items[0]["kind"] = json!(kind);
+        let original = a.items.clone();
+        a.action("x:status", "");
+        a.action("x:pause", "");
+        assert!(a.campaign_paused());
+        assert!(a.items[0].get("secrets").is_none());
+        assert_eq!(a.paused_writing().len(), 1);
+        a.action("n:edit:item", "");
+        let read = a.effects.last().expect("read draft");
+        assert_eq!(
+            read["scope"],
+            json!(["author", "w", "coast", "writing", "item"])
+        );
+        a.offline_result(&json!({"ticket":read["ticket"],"ok":true,"data":null}).to_string());
+        a.effects.clear();
+        a.set("n:text", "Draft text");
+        a.set("n:block:hidden", "Do not store");
+        a.action("n:writing:save", "");
+        let write = a.effects.last().expect("save draft");
+        assert_eq!(write["op"], "write");
+        assert!(!write.to_string().contains("Do not store"));
+        let data = write["data"].clone();
+        a.offline_result(&json!({"ticket":write["ticket"],"ok":true}).to_string());
+        a.action("n:save", "");
+        assert!(a.effects.iter().all(|e| e["kind"] != "request"));
+        a.close();
+        a.action("x:status", "");
+        a.action("x:resume", "");
+        a.items = original;
+        for base in [7, 8] {
+            a.items[0]["version"] = json!(base);
+            a.action("n:edit:item", "");
+            let req = a
+                .effects
+                .iter()
+                .rev()
+                .find(|e| e["op"] == "read")
+                .expect("reopen");
+            a.offline_result(&json!({"ticket":req["ticket"],"ok":true,"data":data}).to_string());
+            a.effects.clear();
+            assert_eq!(a.get("n:text"), "On the pier");
+            a.action("n:writing:restore", "");
+            a.action("n:yes", "");
+            assert_eq!(
+                a.get("n:text"),
+                if base == 7 {
+                    "Draft text"
+                } else {
+                    "On the pier"
+                }
+            );
+            assert!(a.effects.is_empty());
+            a.close();
+        }
+    }
+}
+
+#[test]
+fn writing_drafts_exclude_other_authors_shared_items_and_denied_copies() {
+    let mut a = app();
+    a.logged_in = true;
+    a.items[0]["visibility"] = json!("private");
+    let mut other = a.items[0].clone();
+    other["author"] = json!("another");
+    a.items.push(other);
+    let mut shared = a.items[0].clone();
+    shared["visibility"] = json!("campaign");
+    a.items.push(shared);
+    a.retain_writing();
+    assert_eq!(a.items.len(), 1);
+    a.selected["access"]["copy"] = json!(false);
+    a.retain_writing();
+    assert!(a.items.is_empty());
+}

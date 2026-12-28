@@ -118,7 +118,12 @@ impl App {
             self.connection.paused.push(key);
             self.generation += 1;
             self.effect(json!({"kind":"s:stop"}));
-            self.items.clear();
+            let writing = matches!(self.tab.as_str(), "Notebook" | "Knowledge");
+            if writing {
+                self.retain_writing();
+            } else {
+                self.items.clear();
+            }
             self.notebook = Default::default();
             self.knowledge = Default::default();
             self.sessions = Default::default();
@@ -127,10 +132,13 @@ impl App {
                 || self.transcript["live"] != false
             {
                 self.transcript = Value::Null;
-                self.tab = "Home".into();
+                if !writing {
+                    self.tab = "Home".into();
+                }
             }
         } else {
             self.connection.paused.retain(|k| k != &key);
+            self.notebook = Default::default();
             self.accounts_refresh();
             self.go(&self.tab.clone());
         }
@@ -202,6 +210,9 @@ impl App {
         if self.pause_key(s(&self.selected, "campaign_id")).is_some() {
             items.push(command("Work offline", "x:pause").glyph(Glyph::CloudOffline.path()));
             items.push(caption("small","Keep this completed transcript open. Audio and document transfers stop. Requests already sent may finish."));
+            if matches!(self.tab.as_str(), "Notebook" | "Knowledge") {
+                items.push(caption("small","Keep open to draft title and text changes to your private entries. Save each draft before resuming, then reopen the entry online to compare."));
+            }
             if self.offline_editable() {
                 items.push(caption("small","Transcript corrections are stored on this browser until reviewed or signed out. Resume sync to compare before saving to the server."));
             }

@@ -48,6 +48,7 @@ fn default(body: &Value, key: &str, fallback: &str) -> String {
 impl App {
     pub(super) fn park_draft(&mut self) {
         if self.modal != "n:edit"
+            || self.campaign_paused()
             || self.notebook.draft.saved
             || self.get("n:title").is_empty() && self.get("n:text").is_empty()
         {
@@ -177,6 +178,10 @@ impl App {
             self.notebook.draft.illustrations.push(id.into());
             self.set(&format!("n:alt:{id}"), s(img, "alt"));
         }
+        self.open_writing();
+        if self.campaign_paused() {
+            return;
+        }
         self.load_members();
         if !editing && !self.demo {
             self.note_request(
@@ -285,6 +290,14 @@ impl App {
         if self.modal == "n:reference" {
             return self.references();
         }
+        if self.campaign_paused() {
+            let mut fields = vec![
+                input(self, "n:title", "Title"),
+                label("Text", field("textarea", "n:text", self.get("n:text"))),
+            ];
+            fields.extend(self.writing_controls());
+            return sheet("Offline writing", fields);
+        }
         let draft = &self.notebook.draft;
         let editing = self.notebook.anchor.base > 0;
         let old = self.anchored();
@@ -385,6 +398,7 @@ impl App {
         ];
         top.extend(audience);
         form.push(group("composer-heading", top));
+        form.extend(self.writing_controls());
         if self.demo {
             form.push(caption(
                 "small",
@@ -586,6 +600,7 @@ impl App {
 
     pub(super) fn editor_action(&mut self, op: &str, id: &str, _: &str, value: &str) {
         match op {
+            "writing" => self.writing_action(id),
             "new" => self.new_note("", ""),
             "resume" if self.resume_action().is_some() => {
                 let Some(parked) = self.notebook.parked.take() else {
@@ -595,6 +610,7 @@ impl App {
                 self.fields = parked.fields;
                 self.notebook.draft = parked.draft;
                 self.notebook.anchor = parked.anchor;
+                self.open_writing();
                 self.load_members();
             }
             "discard" => {
@@ -694,6 +710,9 @@ impl App {
     }
 
     fn save_note(&mut self, approved: bool) -> Result<(), &'static str> {
+        if self.campaign_paused() {
+            return Err("Resume sync before publishing.");
+        }
         let anchor = &self.notebook.anchor;
         let old = self.anchored();
         let editing = anchor.base > 0;

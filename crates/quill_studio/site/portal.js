@@ -169,13 +169,15 @@ async function draftIO(e){
             const store=tx.objectStore('changes')
             tx.onabort=()=>reject(tx.error)
             if(e.op==='purge'){
-                const keep=new Set(e.keep), present=[]
+                const keep=new Set(e.keep), writing=new Set(e.writing), present=[]
                 const cursor=store.openKeyCursor(IDBKeyRange.bound(e.scope,[...e.scope,[]]))
                 cursor.onsuccess=()=>{
                     const row=cursor.result
                     if(!row)return
                     const id=row.key.slice(e.scope.length).join('/')
-                    if(keep.has(id))present.push(id)
+                    if(e.scope.length===2 && row.key[3]==='writing'){
+                        if(!writing.has(row.key[2]))store.delete(row.key)
+                    }else if(keep.has(id))present.push(id)
                     else store.delete(row.key)
                     row.continue()
                 }

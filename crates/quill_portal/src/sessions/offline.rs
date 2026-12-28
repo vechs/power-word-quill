@@ -79,7 +79,16 @@ impl App {
             ticket: self.uid(),
             ..Default::default()
         };
-        self.effect(json!({"kind":"draft","scope":[user,wid],"op":"purge","keep":keep,"ticket":self.offline_index.ticket}));
+        let writing: Vec<_> = arr(&self.catalog, "sessions")
+            .iter()
+            .filter(|v| {
+                !denied
+                    && v["access"]["copy"] != false
+                    && self.campaign_role_for(s(v, "campaign_id")) != "viewer"
+            })
+            .map(|v| s(v, "campaign_id"))
+            .collect();
+        self.effect(json!({"kind":"draft","scope":[user,wid],"op":"purge","keep":keep,"writing":writing,"ticket":self.offline_index.ticket}));
     }
     pub(super) fn pending_offline(&self, id: &str) -> bool {
         self.offline_index.sessions.contains(id)
@@ -136,6 +145,9 @@ impl App {
         let Ok(mut result) = serde_json::from_str::<Value>(value) else {
             return;
         };
+        if self.writing_result(&mut result) {
+            return;
+        }
         if !self.offline_index.ticket.is_empty() && result["ticket"] == self.offline_index.ticket {
             self.offline_index.ticket.clear();
             if result["ok"] == true {
