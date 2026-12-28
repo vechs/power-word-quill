@@ -1,0 +1,206 @@
+use super::*;
+pub(super) enum Field {
+    Number(i32, i32, i32),
+    Text(&'static str),
+    Choice(&'static [&'static str]),
+}
+use Field::{Choice, Number, Text};
+pub(super) fn specs(kind: &str) -> &'static [(&'static str, &'static str, Field)] {
+    match kind {
+        "item" => &[
+            ("level", "Level", Number(0, 30, 1)),
+            ("price_gp", "Price in gold", Number(0, 1_000_000, 1)),
+            (
+                "rarity",
+                "Rarity",
+                Choice(&["common", "uncommon", "rare", "unique"]),
+            ),
+            ("bulk", "Bulk", Choice(&["0", "L", "1", "2", "3", "4", "5"])),
+        ],
+        "monster" => &[
+            ("level", "Level", Number(-1, 25, 1)),
+            ("hp", "Hit points", Number(1, 5000, 20)),
+            ("ac", "Armour class", Number(1, 80, 15)),
+            ("speed", "Speed", Number(0, 200, 25)),
+            ("fortitude", "Fortitude", Number(-10, 60, 5)),
+            ("reflex", "Reflex", Number(-10, 60, 5)),
+            ("will", "Will", Number(-10, 60, 5)),
+            ("perception", "Perception", Number(-10, 60, 5)),
+            ("strike", "Strike", Text("Claw")),
+            ("attack", "Attack", Number(-10, 60, 7)),
+            ("damage", "Damage dice", Text("1d6+2")),
+            (
+                "damage_type",
+                "Damage type",
+                Choice(&[
+                    "slashing",
+                    "piercing",
+                    "bludgeoning",
+                    "fire",
+                    "cold",
+                    "electricity",
+                ]),
+            ),
+        ],
+        "encounter" => &[
+            ("party_level", "Party level", Number(1, 20, 1)),
+            ("party_size", "Party size", Number(1, 12, 4)),
+        ],
+        "creature" => &[
+            ("name", "Creature", Text("")),
+            ("level", "Level", Number(-1, 25, 1)),
+            ("count", "Count", Number(1, 20, 1)),
+        ],
+        _ => &[],
+    }
+}
+fn val(v: &Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+}
+fn key(prefix: &str, k: &str) -> String {
+    format!("wizard-{prefix}-{k}")
+}
+impl App {
+    fn wizard_seed(&mut self, kind: &str, prefix: &str, draft: &Value) {
+        for (k, _, spec) in specs(kind) {
+            let value = if draft[k].is_null() {
+                match spec {
+                    Number(_, _, d) => d.to_string(),
+                    Text(d) => (*d).into(),
+                    Choice(c) => c[0].into(),
+                }
+            } else {
+                val(&draft[k])
+            };
+            self.set(&key(prefix, k), value);
+        }
+    }
+    pub(super) fn wizard_edit(&mut self, kind: &str, draft: &Value) {
+        if !matches!(kind, "item" | "monster" | "encounter") {
+            return;
+        }
+        self.fields.clear();
+        self.set("wizard-name", s(draft, "name"));
+        self.set("wizard-description", s(draft, "description"));
+        self.wizard_seed(kind, "", draft);
+        if kind == "encounter" {
+            for i in 0..12 {
+                self.wizard_seed("creature", &i.to_string(), &draft["creatures"][i]);
+            }
+        }
+        let w = &mut self.accounts.wizard;
+        w.step = Step::Edit;
+        kind.clone_into(&mut w.kind);
+        w.creatures = arr(draft, "creatures").len().clamp(1, 12);
+    }
+    pub(super) fn wizard_grid(&self, kind: &str, prefix: &str) -> Node {
+        group(
+            "wizard-grid",
+            specs(kind)
+                .iter()
+                .map(|(k, name, spec)| {
+                    let key = key(prefix, k);
+                    let value = self.get(&key);
+                    labelled(
+                        name,
+                        match spec {
+                            Number(min, max, _) => Node {
+                                min: min.to_string(),
+                                max: max.to_string(),
+                                step: "1".into(),
+                                ..field("number", &key, value)
+                            },
+                            Choice(c) => select(&key, value, options(c)),
+                            Text(_) => field("textinput", &key, value),
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+    fn wizard_values(&self, kind: &str, prefix: &str) -> Result<Value, String> {
+        let mut row = json!({});
+        for (k, title, spec) in specs(kind) {
+            let raw = self.get(&key(prefix, k)).trim();
+            row[k] = match spec {
+                Number(min, max, _) => json!(
+                    raw.parse::<i32>()
+                        .ok()
+                        .filter(|v| (*min..=*max).contains(v))
+                        .ok_or_else(|| format!("{title} must be from {min} to {max}."))?
+                ),
+                Text(_) if raw.is_empty() || raw.chars().count() > 80 => {
+                    return Err(format!("Use 1–80 characters for {title}."));
+                }
+                Choice(c) if !c.contains(&raw) => {
+                    return Err(format!("Choose a value for {title}."));
+                }
+                _ => json!(raw),
+            };
+        }
+        Ok(row)
+    }
+    pub(super) fn wizard_draft(&self) -> Result<Value, String> {
+        let w = &self.accounts.wizard;
+        let name = self.get("wizard-name").trim();
+        let description = self.get("wizard-description").trim();
+        if name.is_empty() || name.chars().count() > 80 || description.chars().count() > 3000 {
+            return Err(
+                "Use a name of 1–80 characters and up to 3,000 for the description.".into(),
+            );
+        }
+        let mut draft = self.wizard_values(&w.kind, "")?;
+        draft["system"] = w.data["system"].clone();
+        draft["kind"] = json!(w.kind);
+        draft["name"] = json!(name);
+        draft["description"] = json!(description);
+        if w.kind == "encounter" {
+            draft["creatures"] = Value::Array(
+                (0..w.creatures)
+                    .map(|i| self.wizard_values("creature", &i.to_string()))
+                    .collect::<Result<_, _>>()?,
+            );
+        }
+        Ok(draft)
+    }
+}
+pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
+    let d = &entry["draft"];
+    rows.push(text(
+        "small",
+        format!("{} · {}", s(d, "system"), s(d, "kind")),
+    ));
+    rows.push(text("h3", s(d, "name")));
+    rows.push(text("p", s(d, "description")).class("foundry-body"));
+    rows.push(group(
+        "wizard-grid",
+        specs(s(d, "kind"))
+            .iter()
+            .map(|(k, title, _)| {
+                group(
+                    "wizard-stat",
+                    vec![caption("small", title), text("strong", val(&d[k]))],
+                )
+            })
+            .collect(),
+    ));
+    for c in arr(d, "creatures") {
+        rows.push(text(
+            "p",
+            format!("{} × {} · level {}", c["count"], s(c, "name"), c["level"]),
+        ));
+    }
+    let balance = &entry["balance"];
+    if balance.is_object() {
+        rows.push(text(
+            "strong",
+            format!("{} XP · {}", balance["xp"], s(balance, "difficulty")),
+        ));
+        rows.push(text(
+            "small",
+            ["trivial", "low", "moderate", "severe", "extreme"]
+                .map(|k| format!("{k} {}", balance["budgets"][k]))
+                .join(" · "),
+        ));
+    }
+}

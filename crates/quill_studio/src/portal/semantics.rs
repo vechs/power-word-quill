@@ -393,7 +393,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
                         },
                     )?;
                 }
-                "invite-email" => attr("autocomplete", "off")?,
+                "invite-email" | "wizard-token" => attr("autocomplete", "off")?,
                 _ => {}
             }
             for (k, v) in [("min", &n.min), ("max", &n.max), ("step", &n.step)] {

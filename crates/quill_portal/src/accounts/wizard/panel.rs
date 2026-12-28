@@ -1,0 +1,249 @@
+use super::*;
+
+fn back() -> Node {
+    command("Back to drafts", "a:wizard-back")
+}
+impl App {
+    pub(crate) fn wizard_modal(&self) -> Node {
+        let w = &self.accounts.wizard;
+        let mut rows = vec![text("small", s(&self.selected, "campaign"))];
+        if !self.wizard_active() {
+            return sheet("Campaign wizard", vec![caption("p", "GM access required.")]);
+        }
+        if !w.pending.is_empty() {
+            return sheet("Campaign wizard", vec![caption("p", "Checking campaign…")]);
+        }
+        match w.step {
+            Step::List => {
+                let system = s(&w.data, "system");
+                let choices = arr(&w.data, "systems")
+                    .iter()
+                    .map(|v| (s(v, "id").into(), s(v, "name").into()))
+                    .collect();
+                if w.drafts().is_empty() {
+                    rows.push(labelled(
+                        "Game system",
+                        select("wizard-system", self.get("wizard-system"), choices),
+                    ));
+                    rows.push(
+                        command("Set game system", "a:wizard-system")
+                            .disabled(self.get("wizard-system") == system),
+                    );
+                } else {
+                    rows.push(text("strong", system));
+                }
+                if system.is_empty() {
+                    rows.push(caption(
+                        "p",
+                        "Choose the game system before creating campaign drafts.",
+                    ));
+                } else {
+                    rows.push(caption("h3", "New draft"));
+                    rows.push(row(vec![
+                        command("Item", "a:wizard-new:item"),
+                        command("Monster", "a:wizard-new:monster"),
+                        command("Encounter", "a:wizard-new:encounter"),
+                        command("Browse templates", "a:wizard-templates"),
+                    ]));
+                    rows.push(row(vec![
+                        caption("h3", "Drafts"),
+                        command("Refresh", "a:wizard-refresh").glyph("refresh"),
+                        command("MCP access", "a:wizard-mcp"),
+                    ]));
+                    rows.push(caption(
+                        "small",
+                        "Drafts stay in PWQ until you send one for a separate review in Foundry.",
+                    ));
+                    if w.drafts().is_empty() {
+                        rows.push(caption("small", "No drafts yet."));
+                    }
+                    for (i, entry) in w.drafts().iter().enumerate() {
+                        let d = &entry["draft"];
+                        let origin = if entry["origin"] == "mcp" {
+                            "MCP suggestion"
+                        } else {
+                            "Manual"
+                        };
+                        rows.push(
+                            button(
+                                format!("{} · {} · {origin}", s(d, "name"), s(d, "kind")),
+                                format!("a:wizard-view:{i}"),
+                            )
+                            .class("foundry-entry"),
+                        );
+                    }
+                }
+            }
+            Step::Templates => {
+                rows.push(back());
+                rows.push(labelled(
+                    "Type",
+                    select(
+                        "wizard-pack-kind",
+                        self.get("wizard-pack-kind"),
+                        options(&["item", "monster", "encounter", "reference"]),
+                    ),
+                ));
+                rows.push(labelled(
+                    "Template name",
+                    field("textinput", "wizard-q", self.get("wizard-q")),
+                ));
+                rows.push(primary("Search packs", "a:wizard-find"));
+                rows.push(caption("small","Use reference to look up rules. Choose an item or monster template to edit a new draft. You can always start manually."));
+                if w.templates.is_object() && arr(&w.templates, "templates").is_empty() {
+                    rows.push(caption("p", "No templates found."));
+                }
+                for (i, t) in arr(&w.templates, "templates").iter().take(50).enumerate() {
+                    if let Some(summary) = t["summary"].as_str() {
+                        rows.push(group(
+                            "card",
+                            vec![
+                                text("small", s(t, "pack")),
+                                text("strong", s(t, "title")),
+                                text("p", summary).class("foundry-body"),
+                            ],
+                        ));
+                        continue;
+                    }
+                    rows.push(
+                        button(
+                            format!("{} · {}", s(t, "pack"), s(t, "title")),
+                            format!("a:wizard-template:{i}"),
+                        )
+                        .class("foundry-entry"),
+                    );
+                }
+            }
+            Step::Edit => {
+                rows.push(text(
+                    "strong",
+                    format!("{} · {}", s(&w.data, "system"), w.kind),
+                ));
+                rows.push(labelled(
+                    "Name",
+                    field("textinput", "wizard-name", self.get("wizard-name")),
+                ));
+                rows.push(self.wizard_grid(&w.kind, ""));
+                if w.kind == "encounter" {
+                    rows.push(caption("h3", "Creatures"));
+                    rows.push(caption("small","Use creatures within four levels of the party. Save to evaluate XP and difficulty."));
+                    for i in 0..w.creatures {
+                        rows.push(self.wizard_grid("creature", &i.to_string()));
+                    }
+                    rows.push(row(vec![
+                        command("Add creature", "a:wizard-add").disabled(w.creatures == 12),
+                        command("Remove last", "a:wizard-remove").disabled(w.creatures == 1),
+                    ]));
+                }
+                rows.push(labelled(
+                    "Description",
+                    field(
+                        "textarea",
+                        "wizard-description",
+                        self.get("wizard-description"),
+                    ),
+                ));
+                rows.push(row(vec![
+                    command("Discard edits", "a:wizard-back"),
+                    primary(
+                        if w.kind == "encounter" {
+                            "Save and evaluate"
+                        } else {
+                            "Save draft"
+                        },
+                        "a:wizard-save",
+                    ),
+                ]));
+            }
+            Step::Review => {
+                rows.push(back());
+                if w.selected()["origin"] == "mcp" {
+                    rows.push(caption(
+                        "strong",
+                        "MCP suggestion · check every field before approving.",
+                    ));
+                }
+                fields::details(&mut rows, w.selected());
+                rows.push(row(vec![
+                    command("Edit", "a:wizard-edit"),
+                    command("Delete", "a:wizard-delete").class("danger"),
+                    command("Review for Foundry", "a:wizard-review")
+                        .disabled(!self.accounts.secure),
+                ]));
+            }
+            Step::Delete => {
+                rows.push(text("strong", s(&w.selected()["draft"], "name")));
+                rows.push(caption(
+                    "p",
+                    "Delete this PWQ draft? This does not remove anything in Foundry.",
+                ));
+                rows.push(row(vec![
+                    back(),
+                    command("Delete draft", "a:wizard-confirm").class("danger"),
+                ]));
+            }
+            Step::Authorise => {
+                rows.push(back());
+                fields::details(&mut rows, &w.approved);
+                rows.push(caption("h3", "Foundry destination"));
+                rows.push(text(
+                    "strong",
+                    format!(
+                        "{} · {}",
+                        s(&w.approved, "relay_url"),
+                        s(&w.approved, "world")
+                    ),
+                ));
+                rows.push(caption("small","Check this destination. Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation again in Foundry."));
+                rows.push(secret("GM library token", "wizard-token"));
+                rows.push(command("Send for GM approval", "a:wizard-send"));
+            }
+            Step::Sending => {
+                rows.push(caption("p","Waiting for the active GM to confirm in Foundry. Closing this panel cannot undo an approved creation."));
+            }
+            Step::Result => {
+                rows.push(caption("strong",match w.outcome.as_str(){
+                    "created"=>"Created in Foundry. Your PWQ draft is still available.",
+                    "rejected"=>"The GM declined the request.",
+                    "conflict"=>"Foundry reported a conflict. Check the world before continuing.",
+                    "unavailable"=>"Could not connect. Check the relay and GM library token.",
+                    _=>"Creation was not confirmed. Check Foundry before sending another request.",
+                }));
+                rows.push(back());
+            }
+            Step::Mcp => self.mcp_panel(&mut rows),
+        }
+        sheet("Campaign wizard", vec![group("wizard-panel", rows)])
+    }
+}
+
+impl App {
+    fn mcp_panel(&self, rows: &mut Vec<Node>) {
+        rows.push(back());
+        rows.push(caption("h3", "MCP access"));
+        rows.push(text(
+            "p",
+            format!("{}/api/v1/wizard/mcp", self.accounts.base),
+        ));
+        rows.push(caption("small","Give this key only to a trusted MCP client. It can propose drafts for this campaign. Issuing a key replaces the previous key and expires after 24 hours."));
+        if self.accounts.wizard.mcp.is_empty() {
+            rows.push(labelled(
+                "Allow the model to read permitted session dialogue and cloneable documents",
+                field("checkbox", "wizard-context", "")
+                    .checked(self.get("wizard-context") == "true"),
+            ));
+            rows.push(command("Issue 24-hour key", "a:wizard-issue"));
+        } else {
+            rows.push(caption(
+                "small",
+                "Key issued. Copy once before closing. Clear your clipboard after use.",
+            ));
+            rows.push(Node {
+                readonly: true,
+                ..field("password", "wizard-issued", "").hint("••••••••••••••••")
+            });
+            rows.push(command("Copy new key", "a:wizard-copy"));
+        }
+        rows.push(command("Revoke key", "a:wizard-revoke").class("danger"));
+    }
+}

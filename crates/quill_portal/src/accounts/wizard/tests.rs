@@ -1,0 +1,116 @@
+use super::*;
+
+fn gm_app() -> App {
+    App {
+        logged_in: true,
+        tab: "Foundry".into(),
+        workspace: json!({"id":"w","role":"gm"}),
+        selected: json!({"campaign_id":"c"}),
+        ..App::default()
+    }
+}
+fn open() -> App {
+    let mut app = gm_app();
+    app.accounts.secure = true;
+    app.accounts_action("a:wizard", "");
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({"revision":2,"system":"pf2e","drafts":[]}),
+    );
+    app.effects.clear();
+    app
+}
+fn last(app: &App) -> &Value {
+    app.effects.last().expect("effect")
+}
+#[test]
+fn only_gms_can_use_system_selection_without_a_shared_session() {
+    for role in ["owner", "viewer", "editor", "player"] {
+        let mut app = gm_app();
+        app.workspace["role"] = json!(role);
+        app.accounts_action("a:wizard", "");
+        assert!(app.effects.is_empty());
+    }
+    let mut app = gm_app();
+    app.tab = "CampaignAdmin".into();
+    app.accounts_action("a:wizard", "");
+    assert_eq!(last(&app)["path"], "/workspaces/w/campaigns/c/wizard");
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({"revision":0,"system":"","systems":[{"id":"pf2e","name":"Pathfinder"}],"drafts":[]}),
+    );
+    app.accounts_action("a:wizard-system", "");
+    assert_eq!(last(&app)["body"], json!({"base":0,"system":"pf2e"}));
+}
+#[test]
+fn draft_edits_are_versioned_and_xp_comes_from_server() {
+    for kind in ["item", "monster", "encounter"] {
+        let mut app = open();
+        app.accounts_action(&format!("a:wizard-new:{kind}"), "");
+        app.set("wizard-name", "Beacon");
+        if kind == "encounter" {
+            app.set("wizard-0-name", "Crab");
+        }
+        app.accounts_action("a:wizard-save", "");
+        assert_eq!(last(&app)["body"]["base"], 2);
+        let draft = last(&app)["body"]["draft"].clone();
+        assert_eq!(draft["kind"], kind);
+        assert!(draft.get("balance").is_none());
+        app.accounts_reply("a:wizard-save",json!({"revision":3,"system":"pf2e","drafts":[{"id":"x","draft":draft,"balance":{"xp":40}}]}));
+        assert!(format!("{:?}", app.accounts_modal()).contains("40 XP"));
+        app.accounts_action("a:wizard-edit", "");
+        app.set("wizard-name", "Harbour");
+        app.accounts_action("a:wizard-save", "");
+        assert_eq!(last(&app)["body"]["id"], "x");
+        assert_eq!(last(&app)["body"]["base"], 3);
+    }
+}
+#[test]
+fn mcp_keys_are_clearable_and_context_is_opt_in() {
+    let mut app = open();
+    app.accounts_action("a:wizard-mcp", "");
+    app.accounts_action("a:wizard-issue", "");
+    assert_eq!(last(&app)["body"], json!({"context":false}));
+    app.accounts_reply("a:wizard-issue", json!({"token":"private-token"}));
+    assert!(!format!("{:?}", app.accounts_modal()).contains("private-token"));
+    app.accounts_action("a:wizard-copy", "");
+    assert_eq!(last(&app)["value"], "private-token");
+    assert!(app.accounts.wizard.mcp.is_empty());
+    app.set("wizard-context", "true");
+    app.accounts_action("a:wizard-issue", "");
+    assert_eq!(last(&app)["body"], json!({"context":true}));
+}
+#[test]
+fn gm_must_approve_the_exact_destination_and_draft_twice() {
+    let token = "a".repeat(64);
+    for stale in [true, false] {
+        let mut app = open();
+        let draft = json!({"kind":"item","name":"Flute","system":"pf2e"});
+        app.accounts.wizard.data["drafts"] = json!([{"origin":"mcp","id":"x","draft":draft}]);
+        app.accounts_action("a:wizard-view:0", "");
+        assert!(app.effects.is_empty());
+        app.accounts_action("a:wizard-review", "");
+        let mut review = json!({"world":"coast","relay_url":"https://relay.example","draft":draft});
+        app.accounts_reply("a:wizard-review", review.clone());
+        app.set("wizard-token", &token);
+        assert!(!format!("{:?}", app.accounts_modal()).contains(&token));
+        app.accounts_action("a:wizard-send", "");
+        assert_eq!(last(&app)["body"], json!({"base":2,"id":"x"}));
+        if stale {
+            review["world"] = json!("other");
+        }
+        app.accounts_reply("a:wizard-send", review);
+        assert_eq!(
+            last(&app)["kind"],
+            if stale {
+                "a:wizard-stop"
+            } else {
+                "a:wizard-send"
+            }
+        );
+        assert!(app.get("wizard-token").is_empty());
+        app.effects.clear();
+        app.accounts_action("a:wizard-send", "");
+        assert!(app.effects.is_empty());
+    }
+}
