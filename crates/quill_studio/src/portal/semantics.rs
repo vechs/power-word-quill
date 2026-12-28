@@ -407,6 +407,16 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         if !n.hint.is_empty() {
             attr("placeholder", &n.hint)?;
         }
+    } else if tag == "time" && n.has("local-time") {
+        let date = web_sys::js_sys::Date::new(&JsValue::from_str(&n.text));
+        if date.get_time().is_finite() {
+            attr("datetime", &n.text)?;
+            attr("title", &n.text)?;
+            let local: String = date.to_locale_string("default", &JsValue::UNDEFINED).into();
+            el.set_text_content(Some(&local));
+        } else {
+            el.set_text_content(Some(&n.text));
+        }
     } else if !n.text.is_empty() {
         el.set_text_content(Some(&n.text));
     }

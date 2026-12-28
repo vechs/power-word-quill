@@ -61,6 +61,22 @@ fn primary(name: &'static str, action: &str) -> Node {
 fn secret(title: &'static str, key: &str) -> Node {
     labelled(title, field("password", key, ""))
 }
+fn local_time(value: &str) -> Node {
+    text("timestamp", value).class("local-time")
+}
+fn invite_access(scope: &str, hold: bool) -> Node {
+    caption(
+        "small",
+        match scope {
+            WORKSPACE_ONLY => "Workspace library only. No campaigns are included.",
+            "" => "The role applies to all current and future campaigns.",
+            _ if hold => "Shared notes, handouts and knowledge. No session access until granted.",
+            _ => {
+                "Shared campaign material and all current and future sessions, subject to the member’s role."
+            }
+        },
+    )
+}
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }

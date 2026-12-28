@@ -453,18 +453,11 @@ impl App {
                             s(info, "role")
                         ),
                     ),
-                    text(
-                        "small",
-                        format!(
-                            "Expires {} {}",
-                            s(info, "expires"),
-                            if info["hold_sessions"] == true {
-                                "· Notebook only until configured"
-                            } else {
-                                ""
-                            }
-                        ),
-                    ),
+                    invite_access(s(info, "campaign_id"), info["hold_sessions"] == true),
+                    row(vec![
+                        caption("small", "Expires"),
+                        local_time(s(info, "expires")),
+                    ]),
                     row(vec![
                         command("Decline", "a:decline"),
                         primary("Accept", "a:accept"),

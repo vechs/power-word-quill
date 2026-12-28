@@ -372,3 +372,37 @@ fn security_admin_and_campaign_have_disjoint_authorised_surfaces() {
     app.accounts_action("a:campaign-admin", "");
     assert_eq!(app.tab, "Settings");
 }
+
+#[test]
+fn invitation_filter_preserves_scope_and_bulk_expiry_requires_live_preview() {
+    let mut app = workspace();
+    app.accounts_action(&format!("a:pending:{WORKSPACE_ONLY}"), "");
+    app.accounts_reply("a:pending", json!([]));
+    assert!(contains(&app.accounts_modal(), "Invitation scope"));
+    app.set("pending-scope", "unknown");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(app.modal, "a:pending");
+    app.set("pending-scope", "c");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/invitations?campaign_id=c"
+    );
+    app.accounts_reply(
+        "a:pending",
+        json!([{"id":"i","hold_sessions":true,"expires":"2026-01-04T08:00:00Z"}]),
+    );
+    assert!(contains(&app.accounts_modal(), "No session access"));
+    app.accounts_action("a:expire", "");
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(request(&app)["method"], "GET");
+    let revision = "a".repeat(64);
+    app.accounts_reply("a:expire", json!({"count":7,"revision":revision}));
+    assert!(contains(&app.accounts_modal(), "7 pending"));
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(
+        request(&app)["path"],
+        format!("/workspaces/w/invitations?revision={revision}")
+    );
+    assert_eq!(request(&app)["method"], "DELETE");
+}
