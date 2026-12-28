@@ -87,6 +87,14 @@ For an item observation, journal copy or map copy, select its **↗ Foundry VTT*
 
 To go the other way, open the original in the live GM library and select **Private copies**. This lists saved copies on this device, newest first. Select a title to inspect the private note and its references. The list starts closed. No note titles or reference counts are sent to Foundry. Unsaved drafts, deleted copies and server copies do not appear.
 
+### Review an updated source
+
+While connected as the same active GM, look for **Changes** on a saved copy’s Foundry source. The indicator follows the live directory revision for that exact document. It can appear even if only metadata changed. Copies made before revision tracking have no indicator.
+
+Open the original and expand **Private copies → Compare**. For a journal, review the private title and text beside the latest permitted page text. For an item, compare the name, type, carrier and quantity. Removed words are crossed out and additions are underlined. The comparison stays on this device. For a scene, inspect the latest map and select the appropriate level manually.
+
+Choose **Copy to Notebook** or **Record item** to start another private draft. PWQ asks Foundry to recheck access and the reviewed version. If it changed again, reopen the original. Existing copies keep their own versions. PWQ never publishes changes or replaces private work automatically.
+
 ## Publish a handout
 
 1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.

@@ -11,6 +11,17 @@ pub(in crate::ui) struct FoundryItem {
 }
 
 impl FoundryItem {
+    pub(in crate::ui) fn fields(&self) -> String {
+        let mut fields = vec![format!("{}: {}", tr("Type"), self.item_type)];
+        if let Some(quantity) = self.quantity {
+            fields.push(format!("{}: {quantity}", tr("Quantity")));
+        }
+        if let Some(actor) = &self.carrier {
+            fields.push(format!("{}: {actor}", tr("Carried by")));
+        }
+        fields.join("\n")
+    }
+
     fn observation(&self, book: &Book, prior: &BTreeSet<Uuid>) -> Material {
         let origin = self.carrier.as_ref().map_or_else(
             || tr("World item").to_owned(),
@@ -29,14 +40,7 @@ impl FoundryItem {
             label: self.name.clone(),
             target: SourceTarget::Foundry,
         });
-        let mut fields = vec![format!("{}: {}", tr("Type"), self.item_type)];
-        if let Some(quantity) = self.quantity {
-            fields.push(format!("{}: {quantity}", tr("Quantity")));
-        }
-        if let Some(actor) = &self.carrier {
-            fields.push(format!("{}: {actor}", tr("Carried by")));
-        }
-        draft.profile.fields = fields.join("\n");
+        draft.profile.fields = self.fields();
 
         // The source pointer lives in the device-private scoped link file.
         // Only local saved records can be predecessors. Titles are not IDs.
