@@ -489,6 +489,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     }
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
     match kind {
+        _ if n.has("transcript-actions") || n.has("line-meta") => {
+            hybrid::session_disclosure(doc, &el, n)?
+        }
         "header" => hybrid::theme_button(doc, &el)?,
         "search" => return hybrid::search_field(doc, &el),
         _ => (),

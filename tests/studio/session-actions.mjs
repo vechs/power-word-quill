@@ -1,0 +1,39 @@
+// Synthetic tour checks for responsive controls. No authenticated service required.
+import assert from 'node:assert/strict'
+import {withBrowser} from './browser.mjs'
+import {serve,activate} from './portal-host.mjs'
+process.env.PWQ_PORTAL_DIR='dist/hybrid'
+await serve(null,async demo=>withBrowser(demo,async host=>{
+    const {evaluate,wait,call}=host
+    await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
+    await evaluate(`(()=>{
+        const f=document.querySelector('#pwq-reader form')
+        f.elements.username.value='demo'
+        f.elements.password.value='demo'
+        f.requestSubmit()
+    })()`)
+    await wait('document.querySelector(".session-feed .turn")')
+    const resize=width=>call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:false})
+    await resize(1280)
+    await wait("document.querySelector('.session-extras button').offsetWidth>0")
+    for(const width of [320,390]){
+        await resize(width)
+        await wait("document.querySelector('.open-find').offsetWidth>0")
+        assert.equal(await evaluate("document.querySelector('.session-toolbar').offsetHeight<75"),true)
+        assert.equal(await evaluate("document.querySelector('.session-feed .open-actions').offsetWidth>=44"),true)
+        await evaluate("document.querySelector('.open-find').click()")
+        await wait("document.activeElement.matches('.session-find') && document.activeElement.offsetWidth>100")
+        await evaluate("document.querySelector('.transcript-actions .open-actions').click()")
+        await wait("document.querySelector('.session-extras:popover-open button')?.offsetHeight>=44")
+        await activate(host,'Session tools')
+        await wait("document.querySelector('.session-tools[aria-modal]') && document.querySelector('.session-feed').inert")
+        await evaluate("document.querySelector('.tools-close').click()")
+        await wait("!document.querySelector('.session-tools')")
+        await evaluate("document.querySelector('#pwq-reader').scrollTop=290")
+        await evaluate("document.querySelector('.turn .line-edit').click()")
+        await wait("document.querySelector('[role=dialog]')")
+        await activate(host,'Close')
+        await wait("document.querySelector('.turn .line-edit')")
+        assert.equal(await evaluate("document.querySelector('#pwq-reader').scrollTop"),290)
+    }
+}))

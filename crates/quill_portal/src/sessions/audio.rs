@@ -11,6 +11,13 @@ pub(super) fn track_key(track: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 impl App {
+    fn active_track(&self) -> Option<&Value> {
+        let upload = self.sessions.audio["upload"].as_str()?;
+        rows(&self.sessions.tracks)
+            .iter()
+            .find(|t| t["upload_id"] == upload)
+    }
+
     pub(super) fn player_view(&self) -> Node {
         let audio = &self.sessions.audio;
         let at = audio["at"].as_f64().unwrap_or(0.);
@@ -23,21 +30,32 @@ impl App {
         seek.max = duration.to_string();
         seek.step = "0.1".into();
         let prefs = accounts::preferences::decode(&self.profile);
-        row(vec![
-            button(format!("−{} s", prefs.backward), "s:back").hint("Skip back"),
-            button(
-                if audio["paused"] == true {
-                    "Play"
-                } else {
-                    "Pause"
-                },
-                "s:toggle",
-            ),
-            button(format!("+{} s", prefs.forward), "s:forward").hint("Skip forward"),
-            text("small", clock(at)),
-            seek,
-            text("small", clock(duration)),
-        ])
+        let name = self.active_track().map_or("", |track| s(track, "track"));
+        group(
+            "card audio-player",
+            vec![
+                row(vec![
+                    text("strong", name),
+                    node("span").class("spacer"),
+                    text("small", format!("{} / {}", clock(at), clock(duration))),
+                ]),
+                node("span").class("audio-wave"),
+                seek,
+                row(vec![
+                    button(format!("−{} s", prefs.backward), "s:back").hint("Skip back"),
+                    button(
+                        if audio["paused"] == true {
+                            "Play"
+                        } else {
+                            "Pause"
+                        },
+                        "s:toggle",
+                    ),
+                    button(format!("+{} s", prefs.forward), "s:forward").hint("Skip forward"),
+                    command("Restart", "s:restart"),
+                ]),
+            ],
+        )
     }
     pub(super) fn audio_view(&self) -> Node {
         if !self.can_hear_session() {
@@ -74,16 +92,30 @@ impl App {
         }
         for (i, t) in rows(&self.sessions.tracks).iter().enumerate() {
             let mb = t["size"].as_f64().unwrap_or_default() / 1048576.;
-            page.push(row(vec![
-                text("strong", s(t, "track")),
-                text("small", format!("{mb:.1} MB")),
-                command("Play", format!("s:play:{i}")).class("cue"),
-            ]));
+            let active = self
+                .active_track()
+                .is_some_and(|v| v["upload_id"] == t["upload_id"]);
+            page.push(group(
+                if active {
+                    "row audio-track selected-track"
+                } else {
+                    "row audio-track"
+                },
+                vec![
+                    text("strong", s(t, "track")),
+                    text("small", format!("{mb:.1} MiB")),
+                    if active {
+                        caption("small", "Selected")
+                    } else {
+                        command("Play", format!("s:play:{i}")).class("cue")
+                    },
+                ],
+            ));
         }
         if rows(&self.sessions.tracks).is_empty() {
             page.push(caption("p", "No recordings available."));
         }
-        group("", page)
+        group("session audio-tracks", page)
     }
     pub(super) fn audio_action(&mut self, cmd: &str, arg: &str, value: &str) {
         if !self.can_hear_session() {
@@ -147,7 +179,15 @@ impl App {
                 self.effect(json!({"kind":"s:seek","at":at}));
             }
             "seek" | "toggle" => self.effect(json!({"kind":format!("s:{cmd}"),"at":value})),
-            "progress" => self.sessions.audio = serde_json::from_str(value).unwrap_or_default(),
+            "restart" if self.active_track().is_some() => self.effect(json!({"kind":"s:restart"})),
+            "progress" => {
+                if let Ok(progress) = serde_json::from_str::<Value>(value)
+                    && progress["upload"].is_string()
+                    && progress["upload"] == self.sessions.audio["upload"]
+                {
+                    self.sessions.audio = progress;
+                }
+            }
             _ => {}
         }
     }
@@ -168,7 +208,13 @@ impl App {
             return;
         }
         match tag {
-            "s:tracks" => self.sessions.tracks = data,
+            "s:tracks" => {
+                self.sessions.tracks = data;
+                if self.sessions.audio.is_object() && self.active_track().is_none() {
+                    self.sessions.audio = Value::Null;
+                    self.effect(json!({"kind":"s:stop-playback"}));
+                }
+            }
             "s:cue" => {
                 self.sessions.tracks = data;
                 if let Some((source, at)) = self.sessions.play.take() {
@@ -191,9 +237,41 @@ impl App {
             }
             _ if self.sessions.listen["tag"] == tag => {
                 let effect = self.sessions.listen.take();
-                self.effect(effect);
+                if rows(&self.sessions.tracks)
+                    .iter()
+                    .any(|track| track["upload_id"] == effect["upload"])
+                {
+                    self.sessions.audio = json!({"upload":effect["upload"],"paused":false});
+                    self.effect(effect);
+                }
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transport_is_bound_to_the_reviewed_upload_even_after_replacement() {
+        let mut app = App {
+            tab: "Audio".into(),
+            ..App::default()
+        };
+        app.audio_reply("s:tracks", json!([{"track":"mixed","upload_id":"old"}]));
+        app.start_play(0, 0);
+        let tag = s(&app.sessions.listen, "tag").to_owned();
+        app.audio_reply(&tag, Value::Null);
+        app.audio_action("progress", "", r#"{"upload":"old","at":2,"paused":true}"#);
+        assert_eq!(app.sessions.audio["at"], 2);
+        assert_eq!(
+            app.audio_view().children.last().expect("track").class,
+            "row audio-track selected-track"
+        );
+        app.audio_reply("s:tracks", json!([{"track":"mixed","upload_id":"new"}]));
+        assert_eq!(app.effects.last().expect("stop")["kind"], "s:stop-playback");
+        app.audio_action("progress", "", r#"{"upload":"old","at":5}"#);
+        assert!(app.sessions.audio.is_null());
     }
 }

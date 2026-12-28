@@ -246,6 +246,8 @@ impl App {
         };
         if count > PAGE {
             panel.push(navigation());
+        } else if !query.is_empty() || events {
+            panel.push(text("small", format!("{count} matching entries")));
         }
         if let Some(day) = self.transcript["recording_date"]
             .as_str()
@@ -349,7 +351,7 @@ impl App {
                 head.push(
                     command("Edit", format!("s:edit:{i}"))
                         .glyph("edit")
-                        .class("line-action"),
+                        .class("line-action line-edit"),
                 );
                 if !self.demo {
                     head.push(
