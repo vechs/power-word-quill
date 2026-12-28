@@ -8,6 +8,7 @@ use crate::server::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod metadata;
 mod publications;
 mod recovery;
 mod scope;
@@ -85,6 +86,7 @@ impl Default for Publication {
 
 pub(super) struct Panel {
     current: Publication,
+    metadata: Option<metadata::Panel>,
     others: Vec<Publication>,
     syncing: bool,
     address: Field,
@@ -136,6 +138,7 @@ impl Panel {
     pub(super) fn new(cx: &mut Context<Desktop>) -> Self {
         Self {
             current: Publication::default(),
+            metadata: None,
             others: Vec::new(),
             syncing: false,
             address: field("", cx),
@@ -802,6 +805,7 @@ impl Desktop {
                 self.server.syncing = false;
                 self.server.busy = false;
                 self.server.choices = None;
+                self.server.metadata = None;
                 self.server.current.status = EXPIRED;
                 if matches!(self.dialog, Some(Dialog::Personal(_))) {
                     self.dismiss_dialog();
@@ -899,6 +903,7 @@ impl Desktop {
                         }
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
+                        Some(Update::MetadataReview) => ("Review campaign data", 5),
                         Some(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
                         Some(Update::Idle) => {
                             if link.status != "Up to date" {

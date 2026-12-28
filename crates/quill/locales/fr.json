@@ -2569,5 +2569,8 @@
   "Download new completed sessions": "Télécharger les nouvelles sessions terminées",
   "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "Enregistrer les transcriptions sélectionnées sur cet appareil. Les copies sont conservées après la révocation de l’accès.",
   "Session downloaded": "Session téléchargée",
-  "Could not download session": "Impossible de télécharger la session"
+  "Could not download session": "Impossible de télécharger la session",
+  "Sync private campaign data": "Synchroniser les données privées de la campagne",
+  "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "Envoyer la liste des participants, le catalogue des personnages, les groupes, les chapitres et les documents de référence complets vers votre compte privé sur le serveur.",
+  "Review campaign data": "Examiner les données de la campagne"
 }

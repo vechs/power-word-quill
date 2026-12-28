@@ -192,6 +192,7 @@ impl Desktop {
                 self.chapters.close_intelligence();
             }
         }
+        self.server.metadata = None;
         self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
         self.server.current.progress = None;
@@ -217,6 +218,24 @@ impl Desktop {
         );
         if profile.scope.receive_sessions && !panel.draft.editing {
             group = group.child(label(tr("Download new completed sessions")));
+        }
+        if profile.scope.metadata && self.active == Some(campaign) && !panel.draft.editing {
+            group = group.child(
+                button("review-campaign-data", tr("Review campaign data")).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        if app.active == Some(campaign)
+                            && app.server.current.profile.as_ref().is_some_and(|p| {
+                                p.campaign == campaign
+                                    && p.scope.metadata
+                                    && p.root == app.settings.root
+                            })
+                        {
+                            app.metadata_review(cx);
+                        }
+                    },
+                )),
+            );
+            group = self.metadata_panel(group, cx);
         }
         if profile.audio_enabled() {
             group = group.child(label(audio_summary(&profile.scope)).whitespace_normal());
@@ -333,6 +352,9 @@ impl Desktop {
         let mut summary = label(summary(&draft.policy))
             .whitespace_normal()
             .text_color(color(ACCENT));
+        if draft.policy.metadata {
+            summary = summary.child(format!(" · {}", tr("Sync private campaign data")));
+        }
         if draft.policy.receive_sessions {
             summary = summary.child(format!(" · {}", tr("Download new completed sessions")));
         }
@@ -380,11 +402,21 @@ impl Desktop {
                .on_click(cx.listener(move |app, _, _, cx| {
                    if app.active==campaign {
                        let policy=&mut app.server.draft.policy;
-                       policy.receive_sessions=!policy.receive_sessions;
+                       policy.receive_sessions = !policy.receive_sessions;
                        cx.notify();
                    }
                })),
         ).when(draft.policy.receive_sessions,|g| g.child(label(tr("Save selected server transcripts on this device. Downloaded copies remain after access is removed.")).whitespace_normal()));
+        group = group.child(
+            option_switch("private-campaign-data",tr("Sync private campaign data"),draft.policy.metadata)
+               .on_click(cx.listener(move |app, _, _, cx| {
+                   if app.active==campaign {
+                       let policy=&mut app.server.draft.policy;
+                       policy.metadata = !policy.metadata;
+                       cx.notify();
+                   }
+               })),
+        ).when(draft.policy.metadata,|g| g.child(label(tr("Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.")).whitespace_normal()));
         group = group.child(
             option_switch(
                 "send-recordings",
@@ -560,6 +592,8 @@ impl Desktop {
             tr("Sign in")
         } else if !linked {
             tr("Connected Devices")
+        } else if link.is_some_and(|l| l.status == "Review campaign data") {
+            tr("Review campaign data")
         } else if link.is_some_and(|l| l.review.is_some()) {
             tr("Review server edits")
         } else if paused {
@@ -590,7 +624,7 @@ impl Desktop {
             .justify_center()
             .aria_label(hint.clone())
             .child(glyph(icon.path(), 18., if offline { MUTED } else { DIE }))
-            .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(hint.clone().into())).into())
+            .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(hint.clone())).into())
             .on_click(cx.listener(move |app, _, _, cx| {
                 if active != app.active || app.dialog.is_some() {
                     return;
@@ -603,6 +637,7 @@ impl Desktop {
                 app.server.focus_publication(active);
                 if linked
                     && app.server.current.review.is_none()
+                    && app.server.current.status != "Review campaign data"
                     && app.server.client.is_some()
                     && !app.server.rejected()
                     && !app.server.login_changed

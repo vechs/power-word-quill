@@ -2569,5 +2569,8 @@
   "Download new completed sessions": "Download new completed sessions",
   "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "Save selected server transcripts on this device. Downloaded copies remain after access is removed.",
   "Session downloaded": "Session downloaded",
-  "Could not download session": "Could not download session"
+  "Could not download session": "Could not download session",
+  "Sync private campaign data": "Sync private campaign data",
+  "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.",
+  "Review campaign data": "Review campaign data"
 }

@@ -2569,5 +2569,8 @@
   "Download new completed sessions": "새로 완료된 세션 다운로드",
   "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "선택한 서버의 대화록을 이 기기에 저장합니다. 접근 권한이 없어져도 다운로드한 사본은 남습니다.",
   "Session downloaded": "세션 다운로드 완료",
-  "Could not download session": "세션을 다운로드할 수 없습니다"
+  "Could not download session": "세션을 다운로드할 수 없습니다",
+  "Sync private campaign data": "비공개 캠페인 데이터 동기화",
+  "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "참여자 명단, 캐릭터 목록, 그룹, 장 및 전체 참고 문서를 개인 서버 계정에 업로드합니다.",
+  "Review campaign data": "캠페인 데이터 검토"
 }

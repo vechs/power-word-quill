@@ -27,6 +27,7 @@ mod audio;
 pub(crate) mod keychain;
 #[cfg(target_os = "linux")]
 pub(crate) mod keyring;
+pub(crate) mod metadata;
 mod outbox;
 pub(crate) mod recovery;
 mod review;
@@ -79,6 +80,8 @@ pub(crate) struct Scope {
     pub paused: bool,
     #[serde(default)]
     pub receive_sessions: bool,
+    #[serde(default)]
+    pub metadata: bool,
     pub omit_microphone: bool,
     pub omit_speaker: bool,
     pub omit_mixed: bool,
@@ -490,6 +493,7 @@ pub(crate) enum Update {
     Idle,
     Missing,
     AccountMismatch,
+    MetadataReview,
     AudioConflict,
     Uploaded,
     Incoming(Box<recovery::Incoming>),
@@ -746,6 +750,13 @@ impl Engine {
             && !matches!(update, Update::Idle)
         {
             return Ok(update);
+        }
+        if live.is_none()
+            && self.profile.scope.metadata
+            && !versions.is_empty()
+            && self.replicate_metadata(&folder, &storage)?
+        {
+            return Ok(Update::MetadataReview);
         }
         Ok(if missing {
             Update::Missing

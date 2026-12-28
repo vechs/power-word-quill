@@ -2569,5 +2569,8 @@
   "Download new completed sessions": "下载新完成的场次",
   "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "将选定的服务器转录保存到此设备。撤销访问权限后仍会保留下载的副本。",
   "Session downloaded": "场次已下载",
-  "Could not download session": "无法下载场次"
+  "Could not download session": "无法下载场次",
+  "Sync private campaign data": "同步私有战役数据",
+  "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "将成员名单、角色目录、群组、章节和完整参考文档上传到服务器上的个人账户。",
+  "Review campaign data": "检查战役数据"
 }

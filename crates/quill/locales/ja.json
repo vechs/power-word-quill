@@ -2569,5 +2569,8 @@
   "Download new completed sessions": "新たに終了したセッションをダウンロード",
   "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "選択したサーバーの文字起こしをこの端末に保存します。アクセス権が削除されてもダウンロードしたコピーは残ります。",
   "Session downloaded": "セッションをダウンロードしました",
-  "Could not download session": "セッションをダウンロードできませんでした"
+  "Could not download session": "セッションをダウンロードできませんでした",
+  "Sync private campaign data": "非公開のキャンペーンデータを同期",
+  "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "参加者名簿、キャラクター一覧、グループ、章、参考資料の全文をサーバー上の個人アカウントにアップロードします。",
+  "Review campaign data": "キャンペーンデータを確認"
 }
