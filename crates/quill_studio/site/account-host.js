@@ -95,7 +95,11 @@ export async function accountEffect(effect,send) {
         case 'a:relay-copy':
             return copyRelaySetup(effect,send)
         case 'a:relay-start':
-            return connectRelay(effect,send)
+            return connectRelay(effect,send,1)
+        case 'a:relay-library':
+            return connectRelay(effect,send,2)
+        case 'a:relay-request':
+            return requestDocument(effect,send)
         case 'a:relay-stop':
             return stopRelay()
         case 'a:copy':
@@ -155,17 +159,23 @@ let find=()=>{}
 
 // Keys live in this tab only while the player's relay panel is open. Never
 // send a registration token via a URL, PWQ request, event callback or storage.
-let setup,listener
+let setup
+const readers=new Map()
 function stopRelay() {
     setup=undefined
-    const previous=listener
-    listener=undefined
-    if (previous) {
-        clearTimeout(previous.timer)
-        previous.socket.close()
+    const previous=Array.from(readers.values())
+    readers.clear()
+    for(const reader of previous) {
+        clearTimeout(reader.timer)
+        reader.socket.close()
     }
 }
-globalThis.addEventListener?.('pagehide',stopRelay)
+globalThis.addEventListener?.('pagehide',()=>{
+    // A page can be frozen and later restored with its WASM model intact.
+    const closePanel=setup?.closePanel
+    stopRelay()
+    closePanel?.()
+})
 function notifyRelay(send,epoch,state,fields={}) {
     send('a:relay-notify',JSON.stringify({epoch,state,...fields}))
 }
@@ -175,7 +185,7 @@ async function copyRelaySetup({epoch,relay,world},send) {
         const endpoint=new URL(relay)
         if(endpoint.protocol!=='https:' || endpoint.origin!==relay || !world) throw Error()
         const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
-        const current={epoch,relay,world,token}
+        const current={epoch,relay,world,token,closePanel:()=>notifyRelay(send,epoch,'suspended')}
         setup=current
         await navigator.clipboard.writeText(JSON.stringify({pwq:1,relay,world,token}))
         if(setup===current)notifyRelay(send,epoch,'paired')
@@ -184,40 +194,50 @@ async function copyRelaySetup({epoch,relay,world},send) {
         notifyRelay(send,epoch,'error')
     }
 }
-function connectRelay({epoch,relay,world},send) {
-    const key=setup
-    const closed=()=>notifyRelay(send,epoch,'closed')
-    if(!key || key.epoch!==epoch || key.relay!==relay || key.world!==world || listener)return closed()
+function requestDocument({epoch,request},send) {
+    const reader=readers.get(2)
+    if(!reader?.ready || setup?.epoch!==epoch)return notifyRelay(send,epoch,'library-closed')
+    try { reader.socket.send(JSON.stringify(request)) } catch { reader.end() }
+}
+function connectRelay({epoch,relay,world},send,protocol) {
+    const key=setup, library=protocol===2
+    const closed=()=>notifyRelay(send,epoch,library?'library-closed':'closed')
+    if(!key || key.epoch!==epoch || key.relay!==relay || key.world!==world || readers.has(protocol))return closed()
     let socket
-    try { socket=new WebSocket('wss://'+relay.slice(8)+'/v1/browser-events') }
+    try { socket=new WebSocket('wss://'+relay.slice(8)+(library?'/v2/browser-library':'/v1/browser-events')) }
     catch { return closed() }
-    let ready=false
     function end() {
-        if(listener?.socket!==socket)return
-        clearTimeout(listener.timer)
-        listener=undefined
+        if(readers.get(protocol)!==reader)return
+        clearTimeout(reader.timer)
+        readers.delete(protocol)
         socket.close()
         closed()
     }
-    listener={socket,timer:setTimeout(end,10000)}
+    const reader={socket,timer:setTimeout(end,10000),ready:false,end}
+    readers.set(protocol,reader)
     socket.onclose=socket.onerror=end
     socket.onopen=()=>{
-        if(listener?.socket===socket && setup===key)
+        if(readers.get(protocol)===reader && setup===key)
             socket.send(JSON.stringify({world,token:key.token}))
     }
     socket.onmessage=({data})=>{
-        if(listener?.socket!==socket || setup!==key)return
-        if(typeof data!=='string' || data.length>16384)return end()
+        if(readers.get(protocol)!==reader || setup!==key)return
+        if(typeof data!=='string' || data.length>(library?4194304:16384))return end()
         let frame
         try { frame=JSON.parse(data) } catch { return end() }
-        if(!ready) {
-            if(frame?.ready!==true || frame.protocol!==1)return end()
-            ready=true
-            clearTimeout(listener.timer)
-            notifyRelay(send,epoch,'connected')
+        if(!reader.ready) {
+            if(frame?.ready!==true || frame.protocol!==protocol)return end()
+            reader.ready=true
+            clearTimeout(reader.timer)
+            if(!library) key.start ??= performance.now()
+            notifyRelay(send,epoch,library?'library-ready':'connected')
             return
         }
-        if(typeof frame?.user==='string' && typeof frame.text==='string')
-            notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text})
+        if(library) {
+            notifyRelay(send,epoch,'library',{data:frame})
+        } else if(typeof frame?.user==='string' && typeof frame.text==='string') {
+            const offset_ms=Math.max(0,Math.round(performance.now()-key.start))
+            notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text,offset_ms})
+        }
     }
 }

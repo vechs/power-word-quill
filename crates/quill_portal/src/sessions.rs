@@ -179,6 +179,9 @@ impl App {
         let events = self.tab == "Foundry";
         let mut panel = vec![];
         if events {
+            if self.administration_available() && self.selected["campaign_id"].is_string() {
+                panel.push(command("Library and live events", "a:relay"));
+            }
             let mut options = vec![("".to_owned(), "All events".to_owned())];
             for line in arr(&self.transcript, "lines").iter().filter(|v| foundry(v)) {
                 let kind = event_kind(line);

@@ -492,7 +492,8 @@ fn live_events_need_a_current_shared_relay_and_acknowledgement() {
     let notify = |app: &mut App, state: &str, n: u64| {
         app.accounts_action(
             "a:relay-notify",
-            &json!({"epoch":n,"state":state,"user":"Robin","text":"Roll 7"}).to_string(),
+            &json!({"epoch":n,"state":state,"user":"Robin","text":"Roll 7","offset_ms":73003})
+                .to_string(),
         )
     };
     notify(&mut app, "paired", epoch);
@@ -505,7 +506,7 @@ fn live_events_need_a_current_shared_relay_and_acknowledgement() {
         notify(&mut app, "event", epoch);
     }
     let modal = app.accounts_modal();
-    assert!(contains(&modal, "Roll 7"));
+    assert!(contains(&modal, "+1:13 · Robin · Roll 7"));
     app.accounts_reply("a:relay-recheck", json!({"configured":false}));
     assert_eq!(
         app.effects.last().expect("disconnect")["kind"],
@@ -514,4 +515,67 @@ fn live_events_need_a_current_shared_relay_and_acknowledgement() {
     assert!(app.modal.is_empty());
     notify(&mut app, "event", epoch);
     assert!(app.get("relay-stream").is_empty());
+}
+
+#[test]
+fn browser_library_pages_searches_and_discards_documents_on_revocation() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    app.tab = "Foundry".into();
+    assert!(contains(&app.sessions_view(), "Library and live events"));
+    app.accounts_reply("a:relay",json!({"revision":3,"configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
+    let epoch = app.form_epoch;
+    let notify = |app: &mut App, state: &str, data: Value| {
+        app.accounts_action(
+            "a:relay-notify",
+            &json!({"epoch":epoch,"state":state,"data":data}).to_string(),
+        )
+    };
+    app.accounts_action("a:relay-copy", "");
+    notify(&mut app, "paired", Value::Null);
+    app.accounts_action("a:relay-library", "");
+    assert_eq!(
+        app.effects.last().expect("connect")["kind"],
+        "a:relay-library"
+    );
+    notify(&mut app, "library-ready", Value::Null);
+    assert_eq!(app.effects.last().expect("list")["request"]["op"], "list");
+    let documents=(0..16).map(|i|json!({"uuid":format!("Actor.{i}"),"name":format!("Sailor {i}"),"kind":"actor","parent":""})).collect::<Vec<_>>();
+    notify(&mut app, "library", json!({"op":"list","docs":documents}));
+    assert!(contains(&app.accounts_modal(), "1 / 2"));
+    assert!(!contains(&app.accounts_modal(), "Sailor 15"));
+    app.accounts_action("a:relay-library-next", "");
+    assert!(contains(&app.accounts_modal(), "Sailor 15"));
+    app.set("relay-filter", "SAILOR 14");
+    app.accounts_action("a:relay-library-filter", "");
+    assert!(!contains(&app.accounts_modal(), "Sailor 15"));
+    app.accounts_action("a:relay-library-read:14", "");
+    assert_eq!(
+        app.effects.last().expect("read")["request"],
+        json!({"op":"read","uuid":"Actor.14"})
+    );
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":"Actor.14","name":"Sailor 14","text":"Navigator","details":[{"label":"AC","value":"17"}],"secret":"unavailable"}}),
+    );
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "Navigator"));
+    assert!(contains(&modal, "AC"));
+    assert!(!contains(&modal, "unavailable"));
+    notify(&mut app, "library", json!({"op":"invalidate"}));
+    app.effects.clear();
+    app.accounts_action("a:relay-library-read:14", "");
+    assert!(app.effects.is_empty());
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":"Actor.14","name":"Sailor 14","text":"Navigator"}}),
+    );
+    assert!(!contains(&app.accounts_modal(), "Navigator"));
+    notify(&mut app, "library-closed", Value::Null);
+    assert!(contains(&app.accounts_modal(), "Reconnect library"));
+    notify(&mut app, "suspended", Value::Null);
+    assert!(app.modal.is_empty());
 }
