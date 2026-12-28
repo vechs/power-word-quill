@@ -18,6 +18,11 @@ def check(env, west, east):
     granted = api(west, invitation, admin, dict(role="player", campaign_id=empty))
     player = api(east, "/register", body=dict(username="guest", password=password, **granted))["token"]
     assert not api(west, campaigns, player)
+    inventory = root + "/catalog?recordings=true&recovery=true"
+    recovery = campaigns + "/" + cid + "/recovery"
+    assert api(west, inventory, player)["recovery"]["campaigns"] == []
+    api(east, recovery, player, status=404)
+    assert {entry["id"] for entry in api(west, inventory, admin)["recovery"]["campaigns"]} == {cid, second}
     assert not api(west, root + "/catalog?view=true", player)["notebooks"]
     api(west, invitation, player, dict(role="player", campaign_id=empty), status=403)
 
@@ -70,6 +75,10 @@ def check(env, west, east):
     assert read({}, player)["pages"] == []
     materials = campaigns + "/" + cid + "/materials"
     assert api(east, materials, player)[0]["id"] == leaf
+    assert not api(west, recovery, player)  # readable but not cloneable
+    assert not api(west, recovery, device)  # same rule for the author
+    assert "recovery" not in api(east, root + "/catalog", admin)
+    api(east, inventory + "&view=true", player, status=400)
     change(campaign, "promote", 1, id=leaf, target=wid, policy_epoch=1, status=400)
     change(campaign, "clone", 1, player, 404, id=leaf)
     change(campaign, "export", 1, player, 404, id=leaf)
@@ -81,6 +90,13 @@ def check(env, west, east):
     change(workspace, "defaults", 2, access="private", inherited=False, clone=False)
     assert not read(workspace, player)["pages"]
     assert read(campaign, player)["pages"][0]["version"] == 3
+    manifest = api(east, inventory, player)["recovery"]
+    assert manifest["version"] == 1
+    assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3})]
+    recovered, = api(west, recovery, player)
+    assert recovered["id"] == leaf and recovered["text"] == "A lighthouse."
+    assert recovered["version"] == 3 and not {"recipients", "author", "secrets", "source"} & recovered.keys()
+    assert api(west, recovery + "?after=" + leaf, player) == []
     change(campaign, "export", 2, player, 404, id=leaf)
     assert change(campaign, "export", 3, player, id=leaf) == dict(
         title="Island", text="A lighthouse.", category="Lore")
@@ -117,10 +133,14 @@ def check(env, west, east):
     briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
     assert briefing["visibility"] == "selected" and briefing["recipients"] == [guest]
     assert change(campaign, "clone", 2, player, id=note)["version"] == 1
+    assert [row["id"] for row in api(east, recovery, player)] == [note]
+    assert api(east, inventory, player)["recovery"]["campaigns"][0]["documents"] == {note: 2}
     change(campaign, "defaults", 5, access="private", inherited=False, clone=False)
     assert [item["id"] for item in api(west, materials, player)] == [note]
     api(east, campaigns + "/" + cid + "/leave", player, dict(action="leave"), status=204)
     read(campaign, player, 404)
+    api(west, recovery, player, status=404)
+    assert not api(east, inventory, player)["recovery"]["campaigns"]
     assert detached in read({}, player)["pages"]
     print("Cross-replica invitation scope, inheritance, provenance and clone restrictions passed")
 

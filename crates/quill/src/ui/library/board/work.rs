@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub(in crate::ui::library) enum Progress {
     #[default]
+    #[serde(alias = "open")]
     Ready,
     Active,
+    Blocked,
     Done,
 }
 
@@ -15,6 +17,7 @@ impl Progress {
         tr(match self {
             Self::Ready => "To do",
             Self::Active => "In progress",
+            Self::Blocked => "Blocked",
             Self::Done => "Completed",
         })
     }
@@ -87,10 +90,11 @@ impl<'a> Tasks<'a> {
                     return None;
                 }
                 let done = progress == Progress::Done;
-                let blocked = !done
-                    && item
-                        .dependencies()
-                        .any(|id| self.entries.get(&id).is_none_or(|m| !m.complete()));
+                let blocked = progress == Progress::Blocked
+                    || !done
+                        && item
+                            .dependencies()
+                            .any(|id| self.entries.get(&id).is_none_or(|m| !m.complete()));
                 Some(quill_design::board::task_lane(
                     done,
                     blocked,
@@ -153,7 +157,7 @@ impl Desktop {
         let key = item.key();
         let progress = item.tracked().unwrap_or_default();
         let next = match progress {
-            Progress::Ready => Progress::Active,
+            Progress::Ready | Progress::Blocked => Progress::Active,
             Progress::Active => Progress::Done,
             Progress::Done => Progress::Ready,
         };
