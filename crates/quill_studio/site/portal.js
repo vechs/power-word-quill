@@ -1,7 +1,8 @@
 // Thin browser host. GPUI owns all controls and Rust owns application state.
 // Only platform capabilities, I/O effects and their results cross this boundary.
-import init, {launch_portal, portal_event, portal_tick} from './quill_studio.js'
+import init, {launch_portal, portal_event, portal_input, portal_tick} from './quill_studio.js'
 
+performance.mark('pwq-loader')
 const demo = document.body.dataset.demo === 'true'
 const loading = document.getElementById('pwq-loading')
 const fallback = new URL(location.href)
@@ -160,7 +161,7 @@ globalThis.studio_open = async ok => {
             let saved
             try {saved=JSON.parse(sessionStorage.getItem(demoKey))} catch { /* start at sign-in */ }
             boot={demo,auto,saved,slot:period,clock:clock()}
-            const tick=()=>{if(slot()!==period)location.reload();else portal_tick(clock())}
+            const tick=()=>{if(slot()!==period)location.reload();else {portal_tick(clock());const t=surface?.querySelector('[data-clock]');if(t)t.textContent=clock()}}
             setInterval(tick,1000)
             window.addEventListener('pageshow',tick)
         }else{
@@ -171,7 +172,6 @@ globalThis.studio_open = async ok => {
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch('/editor/index.html',{method:'HEAD',redirect:'error'})
             .then(r=>{if(r.ok)send('editor-ready')}).catch(()=>{})
-        loading.hidden=true
         document.addEventListener('keydown',event=>{
             if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented)send('escape')
         })
@@ -179,3 +179,109 @@ globalThis.studio_open = async ok => {
 }
 init({module_or_path:document.getElementById('pwq-binary').href})
     .then(()=>launch_portal()).catch(failure)
+
+// The Rust renderer creates native controls. Keep them as canvas fallback
+// content until keyboard users bring the same elements into the reading view.
+// Sign-in always uses the visible browser form, including password managers.
+const reader = document.createElement('section')
+reader.id='pwq-reader'
+reader.tabIndex=-1
+const switchView=document.createElement('button')
+switchView.id='pwq-switch'
+switchView.type='button'
+switchView.hidden=true
+document.body.append(switchView)
+let surface, login=false, reading=false
+const control=(root,id)=>root?.querySelector('[data-control="'+Number(id)+'"]')
+function chooseView(enabled,focus){
+    reading=enabled
+    const canvas=document.querySelector('canvas')
+    const shown=!canvas||login||reading
+    if(shown){
+        if(!reader.isConnected)document.body.append(reader)
+        if(surface.parentNode!==reader)reader.replaceChildren(surface)
+    }else{
+        if(surface.parentNode!==canvas)canvas.replaceChildren(surface)
+        reader.remove()
+    }
+    if(canvas)canvas.inert=shown
+    // The separate IME textarea belongs to GPUI, never to a native form.
+    for(const ime of document.querySelectorAll('body > textarea'))ime.inert=shown
+    switchView.hidden=login||!canvas
+    switchView.textContent=reading?'Return to canvas':'Keyboard and screen reader view'
+    switchView.setAttribute('aria-pressed',String(reading))
+    if(focus)(shown?reader:canvas).focus()
+}
+switchView.onclick=()=>chooseView(!reading,true)
+globalThis.pwqPresent=(next,gate,focus)=>{
+    const active=document.activeElement
+    const previous=surface?.contains(active)?active:null
+    const oldLogin=login
+    const oldDialog=surface?.querySelector('[role=dialog]')
+    const dialog=next.querySelector('[role=dialog]')
+    const selection=previous?.selectionStart==null?null:[previous.selectionStart,previous.selectionEnd]
+    // Preserve a live password input across provider discovery. Never copy
+    // its value into a DOM attribute, presentation snapshot or JS cache.
+    for(const fresh of next.querySelectorAll('input[data-retain]')){
+        const current=control(surface,fresh.dataset.control)
+        if(current?.type==='password')fresh.replaceWith(current)
+    }
+    login=gate
+    surface?.remove()
+    surface=next
+    chooseView(reading,false)
+    if(loading.hidden===false)performance.mark('pwq-presented')
+    loading.hidden=true
+    if(!reader.isConnected)return
+    const target=control(next,focus) || control(next,previous?.dataset.control)
+    if(target){
+        target.focus({preventScroll:!focus})
+        if(selection && target.selectionStart!=null)target.setSelectionRange(...selection)
+    }else if(dialog&&!oldDialog){
+        dialog.querySelector('button,input,textarea')?.focus()
+    }else if(previous||oldLogin!==login){
+        reader.focus()
+    }
+}
+function nativeInput(el,kind,value=''){
+    if(!surface?.contains(el)||el.disabled||el.readOnly)return
+    if(demo && period!==slot()){location.reload();return}
+    try{portal_input(Number(el.dataset.control),kind,value)}catch{failure()}
+}
+document.addEventListener('focusin',event=>{
+    if(surface?.contains(event.target)&&!reader.isConnected){
+        const el=event.target
+        chooseView(true,false)
+        el.focus()
+    }
+})
+document.addEventListener('click',event=>{
+    const el=event.target.closest('button[data-control]')
+    if(el && surface?.contains(el) && el.type!=='submit')nativeInput(el,'click')
+})
+document.addEventListener('submit',event=>{
+    const form=event.target
+    if(!surface?.contains(form))return
+    event.preventDefault()
+    for(const field of form.querySelectorAll('input'))nativeInput(field,'input',field.value)
+    nativeInput(event.submitter || form.querySelector('button[type=submit]'),'click')
+})
+document.addEventListener('input',({target:el})=>{
+    if(el.matches('textarea,input:not([type=checkbox],[type=radio])'))nativeInput(el,'input',el.value)
+})
+document.addEventListener('change',({target:el})=>{
+    if(el.matches('select'))nativeInput(el,'change',el.value)
+    if(el.matches('input[type=radio],input[type=checkbox]'))nativeInput(el,'click')
+})
+document.addEventListener('select',({target:el})=>{
+    if(el.matches?.('textarea'))nativeInput(el,'selection',el.selectionStart+','+el.selectionEnd)
+})
+document.addEventListener('keydown',event=>{
+    const el=event.target
+    if(!surface?.contains(el)||event.isComposing)return
+    const chord=event.shiftKey?'shift-enter':'enter'
+    if(event.key==='Enter' && (el.dataset.submit===chord || el.matches('input:not(form input)'))){
+        event.preventDefault()
+        nativeInput(el,chord)
+    }
+})

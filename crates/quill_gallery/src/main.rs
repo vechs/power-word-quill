@@ -8,13 +8,7 @@ use quill_design::{Glyph, Palette, metrics, themes};
 use quill_ui::{Assets, Controls};
 use std::{cell::Cell, rc::Rc};
 
-const PAGES: [(&str, Glyph); 5] = [
-    ("Journal", Glyph::Book),
-    ("Board", Glyph::Board),
-    ("Graph", Glyph::Graph),
-    ("Timeline", Glyph::Clock),
-    ("Transfer", Glyph::Transfer),
-];
+use quill_design::navigation::KNOWLEDGE as PAGES;
 
 struct Gallery {
     theme: usize,

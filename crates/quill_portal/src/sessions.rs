@@ -3,6 +3,7 @@ use super::*;
 mod audio;
 mod compare;
 mod dialogue;
+mod feed;
 mod focused;
 mod room;
 mod search;
@@ -11,7 +12,8 @@ use dialogue::{TAGS, foundry, rows};
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) jump: String,
-    limit: usize,
+    page: usize,
+    pub(super) focus_offset: Option<usize>,
     query: String,
     kind: String,
     tracks: Value,
@@ -59,11 +61,7 @@ fn who(line: &Value) -> String {
         .join(" · ")
 }
 
-fn classification(key: &str) -> &str {
-    TAGS.iter()
-        .find_map(|(v, label)| (*v == key).then_some(*label))
-        .unwrap_or("Unclassified")
-}
+use quill_design::transcript::tag_label as classification;
 
 fn event_kind(row: &Value) -> &str {
     match s(&row["event_details"], "kind") {
@@ -194,138 +192,7 @@ impl App {
         if self.sessions.audio.is_object() {
             panel.push(self.player_view());
         }
-        let jump = lines.iter().position(|v| v["id"] == self.sessions.jump);
-        let limit = self.sessions.limit.max(100).max(jump.map_or(0, |i| i + 1));
-        let query = self.sessions.query.to_lowercase();
-        let mut count = 0;
-        for (i, line) in lines.iter().enumerate() {
-            let is_event = foundry(line);
-            let details = if is_event {
-                event_kind(line)
-            } else {
-                classification(s(line, "tag"))
-            };
-            if events
-                && (!is_event || (!self.sessions.kind.is_empty() && details != self.sessions.kind))
-            {
-                continue;
-            }
-            let result = dialogue::result(&line["event_details"]);
-            let links: Vec<_> = if events && self.can_copy_session() {
-                self.items
-                    .iter()
-                    .filter(|item| {
-                        item["kind"] == "knowledge"
-                            && item["session"] == self.transcript["id"]
-                            && item["source_version"] == self.transcript["version"]
-                            && item["line"] == line["id"]
-                    })
-                    .collect()
-            } else {
-                vec![]
-            };
-            if !query.is_empty()
-                && !["speaker", "actor", "text", "tag", "time"]
-                    .iter()
-                    .map(|key| s(line, key))
-                    .chain([details, &result])
-                    .chain(links.iter().map(|v| s(v, "title")))
-                    .any(|v| v.to_lowercase().contains(&query))
-            {
-                continue;
-            }
-            count += 1;
-            if count > limit {
-                panel.push(command("Show more", "s:more"));
-                break;
-            }
-            if let Some(marker) = line["marker"].as_str() {
-                panel.push(text("h3", marker));
-            }
-            let mut head = vec![];
-            let time = s(line, "time");
-            if self.can_hear_session() && line["recording_offset_ms"].is_u64() {
-                head.push(
-                    button(time, format!("s:cue:{i}"))
-                        .class("cue")
-                        .hint("Play recording"),
-                );
-            }
-            head.push(text("strong", who(line)));
-            head.push(text(
-                "small",
-                if head.len() == 1 {
-                    format!("{time} · {details}")
-                } else {
-                    details.to_string()
-                },
-            ));
-            if !result.is_empty() {
-                head.push(text("strong", result));
-            }
-            let editable = !is_event && self.can_edit_session();
-            let notes = self.can_copy_session() && self.role() != "viewer";
-            if editable {
-                head.push(command("Edit", format!("s:edit:{i}")).glyph("edit"));
-                if !self.demo {
-                    head.push(command("Cascade…", format!("s:cascade:{i}")));
-                }
-                head.push(command("Highlight", format!("s:highlight:{i}")).glyph("highlight"));
-            }
-            if !self.demo && !events && self.can_edit_session() {
-                head.push(command("Marker", format!("s:marker:{i}")));
-            }
-            if events {
-                head.push(command("Open in transcript", format!("s:jump:{i}")));
-            }
-            if notes {
-                head.push(command("Add note", format!("s:note:{i}")).glyph("note"));
-            }
-            for link in links {
-                head.push(button(
-                    s(link, "title"),
-                    format!("s:link:{}", s(link, "id")),
-                ));
-            }
-            let mut card = node("article")
-                .key(format!("line-{}", s(line, "id")))
-                .class(if is_event { "roll" } else { "" })
-                .child(row(head))
-                .child(text("p", s(line, "text")));
-            card.focused = jump == Some(i);
-            for (j, note) in arr(line, "notes").iter().enumerate() {
-                let colour = note["colour"].as_u64().unwrap_or(0);
-                let mut controls = vec![
-                    text("mark", s(note, "text")),
-                    text(
-                        "small",
-                        if colour == 0 {
-                            "Theme".into()
-                        } else {
-                            format!("Swatch {colour}")
-                        },
-                    ),
-                ];
-                if let Some(comment) = note["note"].as_str() {
-                    controls.push(text("small", comment));
-                }
-                if editable {
-                    controls.push(
-                        command("Edit highlight", format!("s:highlight:{i}:{j}")).glyph("edit"),
-                    );
-                }
-                if notes {
-                    controls.push(
-                        command("Note from highlight", format!("s:note:{i}:{j}")).glyph("note"),
-                    );
-                }
-                card = card.child(row(controls));
-            }
-            panel.push(card);
-        }
-        if count == 0 {
-            panel.push(caption("p", "No matching lines."));
-        }
+        self.feed(&mut panel, events);
         group("session", panel)
     }
 
@@ -559,14 +426,20 @@ impl App {
             _ if cmd.starts_with("mic-") => self.mic_action(cmd, value),
             "kind" => {
                 value.clone_into(&mut self.sessions.kind);
-                self.sessions.limit = 100;
+                self.sessions.page = 0;
+                self.sessions.focus_offset = None;
             }
             "search" => {
                 value.clone_into(&mut self.sessions.query);
-                self.sessions.limit = 100;
+                self.sessions.page = 0;
+                self.sessions.focus_offset = None;
                 self.sessions.jump.clear();
             }
-            "more" => self.sessions.limit = self.sessions.limit.max(100) + 100,
+            "page" if index < arr(&self.transcript, "lines").len().div_ceil(feed::PAGE) => {
+                self.sessions.page = index;
+                self.sessions.focus_offset = Some(index * feed::PAGE);
+                self.sessions.jump.clear();
+            }
             "link" if self.can_copy_session() => self.open_note(arg),
             "note" if self.can_copy_session() && self.role() != "viewer" && line.is_object() => {
                 let quote = j.map_or("", |idx| s(&line["notes"][idx], "text"));

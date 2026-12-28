@@ -1,14 +1,7 @@
 //! Session rules are independent of GPUI, browser storage and request transport.
 use serde_json::{Value, json};
 
-pub(super) const TAGS: [(&str, &str); 6] = [
-    ("ic", "In Character"),
-    ("ooc", "Out of Character"),
-    ("narration", "Narration"),
-    ("rules", "Rules"),
-    ("table", "Table Talk"),
-    ("unclassified", "Unclassified"),
-];
+pub(super) use quill_design::transcript::TAGS;
 
 pub(super) fn foundry(row: &Value) -> bool {
     row["foundry"] == true || row["source"] == "Foundry"

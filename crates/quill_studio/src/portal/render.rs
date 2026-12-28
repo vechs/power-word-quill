@@ -1,11 +1,30 @@
 //! Layout lives in GPUI. Server and tour share the same reading, navigation,
 //! form and dialog components, including the desktop palette and graph.
 use super::*;
+use quill_design::{
+    Palette, mix,
+    transcript::{INKS, TABS, readable, tag_index, tint},
+};
 use std::rc::Rc;
+
+// The server uses 1–10 for sticky notes and 0 for the theme quill.
+// A card and its inline excerpt should always use the same tint.
+fn sticky_colours(n: &Node, p: Palette) -> (u32, u32) {
+    let ink = n
+        .value
+        .parse::<usize>()
+        .ok()
+        .and_then(|v| v.checked_sub(1))
+        .and_then(|i| INKS.get(i))
+        .copied()
+        .unwrap_or(p.quill);
+    let bg = mix(p.panel, ink, tint(ink, p.panel, p.text, false));
+    (readable(ink, bg), bg)
+}
 
 trait Presentation {
     fn horizontal(&self) -> bool;
-    fn inline_text(&self) -> Option<StyledText>;
+    fn inline_text(&self, p: Palette) -> Option<StyledText>;
     fn is_board(&self) -> bool;
 }
 impl Presentation for Node {
@@ -32,7 +51,7 @@ impl Presentation for Node {
             })
     }
 
-    fn inline_text(&self) -> Option<StyledText> {
+    fn inline_text(&self, p: Palette) -> Option<StyledText> {
         if self.children.is_empty()
             || !matches!(
                 self.kind.as_str(),
@@ -53,6 +72,12 @@ impl Presentation for Node {
             match child.kind.as_str() {
                 "strong" | "b" => style.font_weight = Some(FontWeight::BOLD),
                 "em" | "i" => style.font_style = Some(FontStyle::Italic),
+                "mark" if child.has("sticky") => {
+                    let (ink, bg) = sticky_colours(child, p);
+                    style.color = Some(rgb(ink).into());
+                    style.background_color = Some(rgb(bg).into());
+                    style.font_weight = Some(FontWeight::MEDIUM);
+                }
                 "text" | "timestamp" | "span" => continue,
                 "br" => {
                     line.push('\n');
@@ -71,7 +96,7 @@ impl Presentation for Node {
 }
 
 impl Portal {
-    fn graph(&self, node: &Node) -> Option<AnyElement> {
+    fn graph(&self, node: &Node, window: &Window) -> Option<AnyElement> {
         let mut cards = node.children.iter().filter(|child| child.kind == "button");
         let hub = cards.find(|child| child.has("hub") || child.has("graph-hub"))?;
         let links = node
@@ -80,13 +105,31 @@ impl Portal {
             .filter(|child| child.kind == "button" && child.id != hub.id)
             .map(|child| self.button(child, node))
             .collect::<Vec<_>>();
+        // Below 900 px the server sidebar can leave less than 560 px for
+        // the canvas. Keep every action in its original reading order.
+        if window.viewport_size().width < px(900.) {
+            return Some(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(self.button(hub, node))
+                    .children(links)
+                    .into_any_element(),
+            );
+        }
         let height = 360_f32.max(104. * links.len().div_ceil(2) as f32);
         Some(
             div()
                 .id(("graph", node.id as usize))
-                .w_full()
+                .min_w_0()
+                .when(window.viewport_size().width >= px(1200.), |v| v.flex_1())
+                .when(window.viewport_size().width < px(1200.), |v| {
+                    v.w_full().flex_none()
+                })
                 .h(px(height))
-                .flex_none()
                 .overflow_x_scroll()
                 .child(quill_ui::neighbourhood(
                     palette(self.theme),
@@ -100,7 +143,8 @@ impl Portal {
     fn group(&mut self, n: &Node, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(self.theme);
         let compact = window.viewport_size().width < px(830.);
-        let horizontal = n.horizontal();
+        let horizontal =
+            n.horizontal() && !(compact && (n.has("event") || n.has("knowledge-event")));
         let board = n.is_board();
         let note = n.has("notebook");
         let lane = n.has("lane") || n.has("knowledge-lane");
@@ -125,7 +169,7 @@ impl Portal {
             .flex_col()
             .flex_none()
             .gap_2()
-            .text_size(px(14.))
+            .text_size(px(quill_design::metrics::BODY))
             .line_height(px(20.));
         if horizontal {
             container = container
@@ -137,8 +181,15 @@ impl Portal {
                     v.pb_3().border_b_1().border_color(rgb(p.border)).mb_1()
                 });
         }
-        if board || (note && !compact) || (n.key == "library" && !compact) {
+        if !compact && (board || note || n.key == "library") {
             container = container.flex_row().items_start().gap_4();
+        }
+        if window.viewport_size().width >= px(1200.) {
+            if n.has("graph-explorer") {
+                container = container.flex_row_reverse().items_start().gap_4();
+            } else if n.has("graph-inspector") {
+                container = container.w(px(288.));
+            }
         }
         if n.key == "library" {
             container = container.flex_1().min_h_0().w_full().gap_0();
@@ -149,6 +200,7 @@ impl Portal {
                 .min_h_0()
                 .min_w_0()
                 .p_5()
+                .when(compact, |v| v.p_2())
                 .when(!compact, |el| el.h_full());
         }
         if side {
@@ -167,7 +219,8 @@ impl Portal {
                 .border_color(rgb(p.border))
                 .px_5()
                 .py_3()
-                .gap_3();
+                .gap_3()
+                .when(compact, |v| v.p_2().gap_1());
         }
         if n.has("note-index") {
             container = container
@@ -184,13 +237,31 @@ impl Portal {
         if lane {
             let width = ((f32::from(window.viewport_size().width) - 76.) / 3.).clamp(230., 360.);
             container = container
-                .w(px(width))
+                .when(compact, |v| v.w_full())
+                .when(!compact, |v| v.w(px(width)))
                 .rounded_lg()
                 .p_3()
                 .bg(rgb(p.sidebar))
                 .gap_3();
         }
-        if card {
+        if n.has("turn") {
+            container = container
+                .bg(rgb(p.panel))
+                .rounded_lg()
+                .border_1()
+                .border_color(rgb(p.border))
+                .gap_0();
+        }
+        if n.has("speech") {
+            container = container
+                .px_3()
+                .py_2()
+                .gap_1()
+                .when(n.has("continuation"), |v| {
+                    v.border_t_1().border_color(rgb(p.border))
+                });
+        }
+        if card && !n.has("speech") {
             container = container
                 .bg(rgb(p.panel))
                 .border_1()
@@ -270,6 +341,9 @@ impl Portal {
         if n.has("spacer") {
             container = container.flex_1();
         }
+        if matches!(n.kind.as_str(), "h1" | "h2") {
+            container = container.font_family(quill_ui::heading_family());
+        }
         container = match n.kind.as_str() {
             "h1" => container
                 .text_size(px(26.))
@@ -287,6 +361,20 @@ impl Portal {
             "strong" | "b" => container
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.accent)),
+            "small" if n.has("classification") => container
+                .text_color(rgb(readable(TABS[0][tag_index(&n.value)], p.panel)))
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(13.)),
+            "mark" if n.has("sticky") => {
+                let (ink, bg) = sticky_colours(n, p);
+                container
+                    .bg(rgb(bg))
+                    .rounded_md()
+                    .px_2()
+                    .py_1()
+                    .border_l_2()
+                    .border_color(rgb(ink))
+            }
             "small" | "timestamp" => container
                 .text_color(rgb(p.muted))
                 .text_size(px(12.))
@@ -314,13 +402,16 @@ impl Portal {
                 .child(timer.clone())
                 .into_any_element();
         }
-        if let Some(text) = n.inline_text() {
+        if let Some(text) = n.inline_text(p) {
             return container.child(text).into_any_element();
         }
         if !n.text.is_empty() {
             container = container.child(n.text.clone());
         }
         for child in &n.children {
+            if compact && header && matches!(child.kind.as_str(), "strong" | "small") {
+                continue;
+            }
             let mut element = self.node(child, n, window, cx);
             if fields::is_field(&child.kind)
                 && !matches!(child.kind.as_str(), "checkbox" | "radio" | "file")
@@ -336,7 +427,7 @@ impl Portal {
                     .child(element)
                     .into_any_element();
             }
-            if n.has("event") || n.has("knowledge-event") {
+            if !compact && (n.has("event") || n.has("knowledge-event")) {
                 element = if child.kind == "timestamp" {
                     div()
                         .w(px(116.))
@@ -354,7 +445,7 @@ impl Portal {
             container = container.child(self.theme_button(cx));
         }
         let scroller = side || gate || sheet || n.key == "page" || n.has("note-index");
-        if scroller || board {
+        if scroller || (board && !compact) {
             return container
                 .id(("region", n.id as usize))
                 .when(board, |c| c.overflow_x_scroll())
@@ -386,7 +477,7 @@ impl Portal {
         }
         if (n.has("constellation") || n.has("knowledge-graph"))
             && !n.has("as-list")
-            && let Some(graph) = self.graph(n)
+            && let Some(graph) = self.graph(n, window)
         {
             return graph;
         }
@@ -419,7 +510,7 @@ impl Render for Portal {
             .overflow_hidden()
             .bg(rgb(p.paper))
             .text_color(rgb(p.text))
-            .text_size(px(14.))
+            .text_size(px(quill_design::metrics::BODY))
             .line_height(px(20.))
             .when(modal, |el| el.p_4().justify_center().items_center());
         for n in &root.children {

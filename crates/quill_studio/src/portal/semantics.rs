@@ -1,0 +1,169 @@
+//! Browser semantics for the authorised Rust view. Build the actual login form
+//! and canvas fallback controls directly. No HTML parsing, JavaScript model,
+//! controller action strings, secrets or application keys enter attributes.
+use quill_portal::Node;
+use wasm_bindgen::prelude::*;
+use web_sys::{Document, Element};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = pwqPresent, catch)]
+    fn present(surface: Element, login: bool, focus: u32) -> Result<(), JsValue>;
+}
+
+pub(super) fn publish(root: &Node) -> Result<(), JsValue> {
+    let doc = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or(JsValue::NULL)?;
+    present(
+        element(&doc, root)?,
+        root.children.iter().any(|n| n.key == "gate"),
+        root.focus,
+    )
+}
+
+fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
+    let kind = n.kind.as_str();
+    let tag = match kind {
+        "header" | "main" | "nav" | "article" | "section" | "form" | "label" | "textarea"
+        | "select" | "h1" | "h2" | "h3" | "small" | "span" | "strong" | "em" | "p" | "ul"
+        | "ol" | "li" | "br" | "button" | "fieldset" | "legend" | "blockquote" | "mark" | "hr" => {
+            kind
+        }
+        "timestamp" => "time",
+        "file" => "button",
+        "text" => "span",
+        "img"
+            if n.value.starts_with("data:image/png;base64,")
+                || matches!(n.value.as_str(), "/demo/chart.png" | "/demo/beacon.png") =>
+        {
+            "img"
+        }
+        _ if super::fields::is_field(kind) => "input",
+        _ => "div",
+    };
+    let el = doc.create_element(tag)?;
+    let attr = |key: &str, value: &str| el.set_attribute(key, value);
+    attr("data-control", &n.id.to_string())?;
+    for name in [
+        "row",
+        "actions",
+        "primary",
+        "kicker",
+        "active",
+        "section-tabs",
+        "knowledge-nav",
+        "card",
+        "line-action",
+        "intro",
+        "spacer",
+    ] {
+        if n.has(name) {
+            attr(&format!("data-{name}"), "")?;
+        }
+    }
+    if n.disabled {
+        attr("disabled", "")?;
+    }
+    if n.readonly {
+        attr("readonly", "")?;
+    }
+    if n.focused {
+        attr("tabindex", "-1")?;
+    }
+    if n.key == "notice" || n.key == "problem" {
+        attr("role", "alert")?;
+    }
+    if n.key == "clock" {
+        attr("data-clock", "")?;
+    }
+    if kind == "dialog" {
+        attr("role", "dialog")?;
+        attr("aria-modal", "true")?;
+        if let Some(heading) = n.children.first().and_then(|row| row.children.first()) {
+            attr("aria-label", &heading.text)?;
+        }
+    }
+    if !n.hint.is_empty() && (n.text.is_empty() || tag == "button") {
+        attr("aria-label", &n.hint)?;
+    }
+    if tag == "img" {
+        attr("alt", &n.text)?;
+        attr("src", &n.value)?;
+    } else if tag == "button" {
+        attr(
+            "type",
+            if n.action == "a:login" {
+                "submit"
+            } else {
+                "button"
+            },
+        )?;
+        if n.checked || n.has("active") {
+            attr("aria-pressed", "true")?;
+        }
+        el.set_text_content(Some(if n.text.is_empty() { &n.hint } else { &n.text }));
+    } else if tag == "select" {
+        if n.multiple {
+            attr("multiple", "")?;
+        }
+        for choice in &n.options {
+            let option = doc.create_element("option")?;
+            option.set_attribute("value", &choice.value)?;
+            if choice.selected {
+                option.set_attribute("selected", "")?;
+            }
+            if choice.disabled {
+                option.set_attribute("disabled", "")?;
+            }
+            option.set_text_content(Some(&choice.label));
+            el.append_child(&option)?;
+        }
+    } else if matches!(tag, "input" | "textarea") {
+        if tag == "input" {
+            attr("type", if kind == "textinput" { "text" } else { kind })?;
+            if kind != "password" {
+                attr("value", &n.value)?;
+            }
+            if matches!(kind, "checkbox" | "radio") && n.checked {
+                attr("checked", "")?;
+            }
+            if kind == "password" && n.checked {
+                attr("data-retain", "")?;
+            }
+            match n.key.as_str() {
+                "username" => {
+                    attr("name", "username")?;
+                    attr("autocomplete", "username")?;
+                }
+                "password" => {
+                    attr("name", "password")?;
+                    attr("autocomplete", "current-password")?;
+                }
+                "invitation" => attr("autocomplete", "off")?,
+                _ => {}
+            }
+            for (k, v) in [("min", &n.min), ("max", &n.max), ("step", &n.step)] {
+                if !v.is_empty() {
+                    attr(k, v)?;
+                }
+            }
+        } else {
+            el.set_text_content(Some(&n.value));
+            if n.submit {
+                attr("data-submit", if n.shift { "shift-enter" } else { "enter" })?;
+            }
+        }
+        if !n.hint.is_empty() {
+            attr("placeholder", &n.hint)?;
+        }
+    } else if !n.text.is_empty() {
+        el.set_text_content(Some(&n.text));
+    }
+    for child in &n.children {
+        if !child.has("app-logo") {
+            el.append_child(&element(doc, child)?.into())?;
+        }
+    }
+    Ok(el)
+}

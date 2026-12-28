@@ -4,31 +4,8 @@ use super::*;
 mod categories;
 use std::ops::Range;
 
-// Indices are persisted in highlights.json and portable archives. None follows the theme.
-const INKS: [u32; 10] = [
-    0xffcf45, 0xff903d, 0xfa5667, 0xf767b5, 0xaf83ff, 0x758dff, 0x41aeff, 0x21c6ce, 0x38c58a,
-    0x97cb48,
-];
-
-pub(super) const SWATCHES: [[u32; 10]; vision::PROFILES.len()] = [
-    INKS,
-    [
-        0xfff454, 0xffab1f, 0xc8651b, 0xffc0b8, 0xb271b0, 0x5266b0, 0x1795fe, 0x77d5fc, 0x2c7f59,
-        0x99b57f,
-    ],
-    [
-        0xffcf73, 0xff9768, 0xd44155, 0xb3a2e1, 0xb4719c, 0x51629d, 0x1b93b3, 0x63cbda, 0x785a0d,
-        0x97fcc5,
-    ],
-    [
-        0xfbf45b, 0xfac587, 0xcf713e, 0xffc2e9, 0xc295f2, 0x6560ac, 0x1f76fe, 0xa4ffdd, 0x33b0a0,
-        0xada91f,
-    ],
-    [
-        0xfdfdfd, 0x999999, 0x353535, 0xd6d6d6, 0x717171, 0x141414, 0xbababa, 0x535353, 0xeaeaea,
-        0x858585,
-    ],
-];
+pub(super) use quill_design::transcript::SWATCHES;
+use quill_design::transcript::{INKS, visible_spans};
 
 pub(super) fn colours() -> [&'static str; 11] {
     [
@@ -71,23 +48,6 @@ pub(super) fn sample(index: usize, surface: gpui::Rgba) -> Div {
                 .font_weight(gpui::FontWeight::BOLD)
                 .child((index + 1).to_string())
         })
-}
-
-// Resolve overlapping notes once, so the newest colour wins without layering opacity.
-fn visible_spans(spans: Vec<(Range<usize>, gpui::Rgba)>) -> Vec<(Range<usize>, gpui::Rgba)> {
-    if spans.len() < 2 {
-        return spans;
-    }
-    let mut edges: Vec<_> = spans.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
-    edges.sort_unstable();
-    edges.dedup();
-    edges
-        .windows(2)
-        .filter_map(|w| {
-            let (_, c) = spans.iter().rev().find(|(r, _)| r.contains(&w[0]))?;
-            Some((w[0]..w[1], *c))
-        })
-        .collect()
 }
 
 // Paint only the actual text, even across soft wraps and hard line breaks.

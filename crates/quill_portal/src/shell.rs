@@ -1,18 +1,24 @@
 use super::*;
 impl App {
     fn tabs(&self) -> Vec<&'static str> {
-        if self.demo {
-            return vec!["Transcript", "Notebook", "Board", "Graph", "Timeline"];
-        }
-        let mut tabs = vec!["Home"];
+        use quill_design::navigation::{Destination, destinations};
         let access = &self.selected["access"];
         let transcript = access["transcript"] != false;
-        if transcript {
-            tabs.push("Transcript");
+        let mut tabs = Vec::new();
+        if !self.demo {
+            tabs.push("Home");
         }
-        tabs.extend(["Notebook", "Knowledge"]);
-        if transcript {
-            tabs.push("Foundry");
+        tabs.extend(
+            destinations(transcript, !self.demo && transcript).map(|item| {
+                if item == Destination::Sessions {
+                    "Transcript"
+                } else {
+                    item.title()
+                }
+            }),
+        );
+        if self.demo {
+            return tabs;
         }
         if access["audio"] != false {
             tabs.push("Audio");
@@ -101,8 +107,7 @@ impl App {
             }
             for choice in self.tabs() {
                 tabs.push(command(choice, format!("tab:{choice}")).checked(
-                    choice == tab
-                        || !self.demo && choice == "Knowledge" && library && tab != "Notebook",
+                    choice == tab || choice == "Knowledge" && library && tab != "Notebook",
                 ));
             }
             if tab != "Home" && self.editor_available() {
@@ -112,18 +117,18 @@ impl App {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
-            if !self.demo && library && tab != "Notebook" {
-                let mut tools: Vec<_> = ["Knowledge", "Board", "Graph", "Timeline"]
+            if library && tab != "Notebook" {
+                let tools = quill_design::navigation::KNOWLEDGE
                     .into_iter()
-                    .map(|mode| {
-                        command(
-                            if mode == "Knowledge" { "Journal" } else { mode },
-                            format!("tab:{mode}"),
-                        )
-                        .checked(mode == tab)
+                    .filter(|(mode, _)| !self.demo || *mode != "Transfer")
+                    .map(|(mode, _)| {
+                        if mode == "Transfer" {
+                            return command(mode, "collection:campaign");
+                        }
+                        let route = if mode == "Journal" { "Knowledge" } else { mode };
+                        command(mode, format!("tab:{route}")).checked(route == tab)
                     })
                     .collect();
-                tools.push(command("Transfer", "collection:campaign"));
                 sections.push(group("actions knowledge-nav", tools));
             }
             if self.demo && tab == "Transcript" {

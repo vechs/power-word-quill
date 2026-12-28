@@ -326,3 +326,67 @@ fn demo_file_effect_is_bound_to_the_original_draft_and_survives_tab_reload() {
         .is_some()
     );
 }
+
+#[test]
+fn composer_names_the_document_and_separates_storage_from_audience() {
+    fn find<'a>(node: &'a Node, key: &str) -> Option<&'a Node> {
+        if node.action == key || node.key == key {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| find(child, key))
+    }
+    let mut a = app();
+    a.new_note("", "The bay");
+    let server = a.note_editor();
+    assert_eq!(find(&server, "n:home").expect("storage").text, "PWQ Server");
+    assert_eq!(
+        find(&server, "n:visibility").expect("visibility").value,
+        "private"
+    );
+    assert_eq!(find(&server, "n:save").expect("save").text, "Save note");
+    assert_eq!(
+        find(&server, "n:bold").expect("Bold").glyph,
+        "type-bold.svg"
+    );
+    a.set("n:kind", "handout");
+    let handout = a.note_editor();
+    assert_eq!(find(&handout, "n:save").expect("save").text, "Save handout");
+    a.demo = true;
+    let demo = a.note_editor();
+    assert_eq!(
+        find(&demo, "n:home").expect("storage").text,
+        "Demo · Campaign"
+    );
+    a.notebook_action("n:home", "");
+    let private = a.note_editor();
+    assert_eq!(
+        find(&private, "n:home").expect("storage").text,
+        "Demo · Private"
+    );
+    assert!(find(&private, "n:visibility").is_none());
+}
+
+#[test]
+fn member_falls_back_to_private_and_cannot_publish_gm_or_handout_drafts() {
+    let mut a = app();
+    a.workspace["role"] = json!("player");
+    a.profile["default_visibility"] = json!("gm");
+    a.new_note("", "The pier.");
+    assert_eq!(a.get("n:visibility"), "private");
+    a.set("n:title", "Gate");
+    a.effects.clear();
+    for (scope, kind) in [
+        ("gm", "note"),
+        ("private", "handout"),
+        ("unknown", "note"),
+        ("campaign", "unsupported"),
+    ] {
+        a.set("n:visibility", scope);
+        a.set("n:kind", kind);
+        a.notebook_action("n:save", "");
+        assert!(a.effects.is_empty());
+        assert!(a.notebook.confirmation.is_none());
+        assert_eq!(a.modal, "n:edit");
+        assert_eq!(a.get("n:text"), "The pier.");
+    }
+}

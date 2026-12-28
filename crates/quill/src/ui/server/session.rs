@@ -133,7 +133,7 @@ impl Desktop {
                 view = view.child(
                     library::choice(
                         ("default-sharing", i),
-                        a.label(),
+                        tr(a.label_key()),
                         a == form.profile.default_visibility,
                     )
                     .on_click(cx.listener(move |v, _, _, cx| {

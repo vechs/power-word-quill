@@ -116,7 +116,7 @@ impl Snapshot {
                 .collect::<Vec<_>>()
                 .join(", ")
         } else {
-            item.visibility.label().to_owned()
+            tr(item.visibility.label_key()).to_owned()
         }
     }
     pub(super) fn read(api: &Api, target: &Target) -> Option<Self> {

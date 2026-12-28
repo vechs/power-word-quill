@@ -2,8 +2,8 @@
 //! Only display inks change. IDs, translated names and search terms stay stable.
 use super::*;
 
-pub(super) const PROFILES: [&str; 5] =
-    ["", "deuteranopia", "tritanopia", "protanopia", "monochrome"];
+use quill_design::transcript::strongest;
+pub(super) use quill_design::transcript::{PROFILES, readable, tint};
 
 pub(super) fn profile_name(id: &str) -> &'static str {
     match id {
@@ -19,28 +19,8 @@ pub(super) fn raw(ink: gpui::Rgba) -> u32 {
     u32::from(ink) >> 8
 }
 
-// At least one of black or white always exceeds 4.5:1 against an opaque fill.
-fn strongest(background: u32) -> u32 {
-    if palette::contrast(0, background) >= palette::contrast(0xffffff, background) {
-        0
-    } else {
-        0xffffff
-    }
-}
-
 pub(super) fn on_fill(fill: gpui::Rgba) -> gpui::Rgba {
     rgb(strongest(raw(fill)))
-}
-
-pub(super) fn readable(base: u32, surface: u32) -> u32 {
-    if palette::contrast(base, surface) >= 4.5 {
-        return base;
-    }
-    let target = strongest(surface);
-    (1..20)
-        .map(|step| palette::mix(base, target, step * 5))
-        .find(|&ink| palette::contrast(ink, surface) >= 4.5)
-        .unwrap_or(target)
 }
 
 // Delineate pale swatches on light themes and dark swatches on dark themes.
@@ -54,23 +34,6 @@ pub(super) fn swatch(fill: gpui::Rgba, surface: gpui::Rgba) -> Div {
         .when(palette::contrast(raw(fill), raw(surface)) < 3., |s| {
             s.border_1().border_color(on_fill(surface))
         })
-}
-
-// The tint is painted over both glyphs and paper in the read-only transcript,
-// but underneath all text in a note card. Reduce opacity before losing contrast.
-pub(super) fn tint(base: u32, surface: u32, text: u32, over_text: bool) -> u32 {
-    let max = if over_text { 26 } else { 14 };
-    (1..=max)
-        .rev()
-        .find(|&alpha| {
-            let fg = if over_text {
-                palette::mix(text, base, alpha)
-            } else {
-                text
-            };
-            palette::contrast(fg, palette::mix(surface, base, alpha)) >= 4.55
-        })
-        .unwrap_or(0)
 }
 
 pub(super) fn preview() -> Div {

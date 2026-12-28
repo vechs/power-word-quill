@@ -404,14 +404,15 @@ fn choice(ui: Controls, node: &Node) -> AnyElement {
             .into_any_element()
         }
         "file" => ui
-            .action(
+            .choice(
                 key,
                 if node.text.is_empty() {
                     "Choose file".to_string()
                 } else {
                     node.text.clone()
                 },
-                Glyph::Folder.path(),
+                Some(Glyph::Folder.path()),
+                false,
             )
             .when(!enabled, |b| b.tab_stop(false).opacity(0.55))
             .when(enabled, |b| {

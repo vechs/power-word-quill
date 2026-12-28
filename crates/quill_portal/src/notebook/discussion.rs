@@ -380,7 +380,10 @@ impl App {
             ));
         }
         let mut body = vec![
-            text("small", format!("Discussion · {}", destination(m))),
+            text(
+                "small",
+                format!("Discussion · {}", destination(m, self.demo)),
+            ),
             row(buttons),
             self.reactions_row(data, ""),
         ];

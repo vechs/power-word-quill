@@ -158,15 +158,15 @@ impl Desktop {
                     .items_center()
                     .gap_1()
                     .children(
-                        [
-                            (Workspace::Sessions, "sessions-tab", "headphones.svg"),
-                            (Workspace::Notebook, "notebook-tab", "book.svg"),
-                            (Workspace::Knowledge, "knowledge-tab", "knowledge.svg"),
-                            (Workspace::Foundry, "foundry-tab", "fort.svg"),
-                        ]
-                        .into_iter()
-                        .filter(|(w, ..)| *w != Workspace::Foundry || foundry)
-                        .map(|(target, id, icon)| {
+                        quill_design::navigation::destinations(true, foundry).map(|page| {
+                            use quill_design::navigation::Destination;
+                            let (target, id) = match page {
+                                Destination::Sessions => (Workspace::Sessions, "sessions-tab"),
+                                Destination::Notebook => (Workspace::Notebook, "notebook-tab"),
+                                Destination::Knowledge => (Workspace::Knowledge, "knowledge-tab"),
+                                Destination::Foundry => (Workspace::Foundry, "foundry-tab"),
+                            };
+                            let icon = page.icon().path();
                             let current = self.workspace == target;
                             let name = target.title();
                             let view = cx.weak_entity();

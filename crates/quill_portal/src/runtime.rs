@@ -83,6 +83,7 @@ impl Controller {
     }
     /// Get the live view and discard actions for removed controls.
     pub fn view(&mut self) -> Node {
+        self.app.resolve_feed_jump();
         let mut root = self.app.view();
         let context = (self.app.generation, self.app.form_epoch);
         if context != self.context {
@@ -95,6 +96,9 @@ impl Controller {
         let mut focus = 0;
         self.bind(&mut root, &mut next, &mut focus);
         root.focus = focus;
+        if focus != 0 {
+            self.app.sessions.focus_offset = None;
+        }
         self.previous = next;
         root
     }
@@ -116,6 +120,16 @@ impl Controller {
             && let Some(label) = self.labels[key].as_str()
         {
             label.clone_into(&mut n.text);
+        }
+        // These three choice sets have fixed labels. Reader, relation and
+        // citation choices can contain arbitrary names and stay untranslated.
+        if n.kind == "select" && matches!(n.key.as_str(), "n:kind" | "n:visibility" | "visibility")
+        {
+            for choice in &mut n.options {
+                if let Some(label) = self.labels[choice.label.as_str()].as_str() {
+                    label.clone_into(&mut choice.label);
+                }
+            }
         }
         if n.focused {
             *focus = id;
@@ -316,6 +330,8 @@ mod tests {
     #[test]
     fn graph_navigation_uses_local_data_and_retires_old_handles() {
         let mut c = Controller::start(json!({"demo":true,"auto":true,"slot":42}));
+        let library = find(&c.view(), "tab:Knowledge").expect("knowledge tab").id;
+        assert!(c.input(library, "click", ""));
         let go = find(&c.view(), "tab:Graph").expect("graph tab").id;
         assert!(c.input(go, "click", ""));
         let root = c.view();
@@ -359,6 +375,13 @@ mod tests {
         let mut name = text("h2", "Notebook");
         c.bind(&mut name, &mut HashMap::new(), &mut 0);
         assert_eq!(name.text, "Notebook");
+        let mut kind = select("n:kind", "note", vec![("note".into(), "Note".into())]);
+        c.bind(&mut kind, &mut HashMap::new(), &mut 0);
+        assert_eq!(kind.options[0].label, c.labels["Note"]);
+        assert_eq!(kind.options[0].value, "note");
+        let mut line = select("n:line", "id", vec![("id".into(), "Note".into())]);
+        c.bind(&mut line, &mut HashMap::new(), &mut 0);
+        assert_eq!(line.options[0].label, "Note");
     }
     #[test]
     fn expired_tour_is_not_restored() {

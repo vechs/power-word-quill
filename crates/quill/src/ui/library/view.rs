@@ -774,7 +774,7 @@ impl Desktop {
                 .when(direct, |r| {
                     r.child(self.picker(
                         Menu::NewNoteAudience,
-                        picker_button("new-note-audience", item.visibility.label()),
+                        picker_button("new-note-audience", tr(item.visibility.label_key())),
                         cx,
                     ))
                 })
@@ -784,11 +784,9 @@ impl Desktop {
                             && !self.materials.book.items.iter().any(|v| v.id == item.id)
                             && server.is_some_and(|s| s.may_edit(item)))
                     {
-                        let (icon, title) = if direct {
-                            ("globe.svg", tr("PWQ Server"))
-                        } else {
-                            ("home.svg", tr("Private on this device"))
-                        };
+                        let destination = quill_design::composer::Destination::new(!direct, false);
+                        let (icon, title) =
+                            (destination.glyph().path(), tr(destination.label_key()));
                         r.child(
                             tool_button("note-destination", icon, title)
                                 .on_click(cx.listener(|v, _, _, cx| v.toggle_note_destination(cx))),
@@ -1266,15 +1264,15 @@ impl Desktop {
                 continue;
             }
             controls = controls.child(
-                choice(("material-audience", i), a.label(), a == audience).on_click(cx.listener(
-                    move |app, _, _, cx| {
+                choice(("material-audience", i), tr(a.label_key()), a == audience).on_click(
+                    cx.listener(move |app, _, _, cx| {
                         if let Some(share) = &mut app.materials.share {
                             share.set_audience(a);
                             app.materials.audience_confirmation = None;
                             cx.notify();
                         }
-                    },
-                )),
+                    }),
+                ),
             );
         }
         page = page.child(controls);

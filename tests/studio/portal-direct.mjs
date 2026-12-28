@@ -19,7 +19,7 @@ for(const [screen,path] of [['login',process.env.PWQ_LOGIN_URL || 'http://127.0.
             await withBrowser(url+'1'+(screen==='demo'?'#pwq-demo':''),async({evaluate,visit,pid})=>{
                 for(const stage of ['cold','repeat']){
                     if(stage==='repeat')await visit(url+'2')
-                    const ready=portal?'document.querySelector("#pwq-loading")?.hidden && document.querySelector("canvas")?.width':
+                    const ready=portal?'document.querySelector("#pwq-loading")?.hidden && (document.querySelector("canvas")?.width || document.querySelector("#pwq-reader form"))':
                         screen==='demo'?'document.querySelector(".section-tabs [aria-pressed=true]")':'document.querySelector("#login input")'
                     const first=await evaluate(`new Promise((resolve,reject)=>{
                         function tick(){

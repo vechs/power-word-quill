@@ -1,36 +1,29 @@
 // Exercise the actual WASM canvas at the 1360x850 reference viewport. Check
 // canvas changes and persisted effects independently of the renderer.
 import assert from 'node:assert/strict'
-import {spawn, execFileSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {once} from 'node:events'
 import {mkdtemp, rm} from 'node:fs/promises'
 import {join} from 'node:path'
-import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
 
-async function serve(config, run) {
-    const env = {PATH:process.env.PATH, PWQ_PORTAL_DIR:process.env.PWQ_PORTAL_DIR || 'dist/portal',
-        PWQ_LISTEN:'127.0.0.1:0', ...config}
-    const child = spawn(process.env.PWQ_SERVER || 'target/server/debug/quill_server',
-        config ? [] : ['--demo-only'], {env,stdio:['ignore','pipe','inherit']})
-    const exit = once(child,'exit')
-    try {
-        const lines = createInterface({input:child.stdout})
-        const [line] = await Promise.race([once(lines,'line'),exit.then(()=>[''])])
-        assert.match(line,/127\.0\.0\.1:\d+$/)
-        await run('http://' + line.split(' ').at(-1) + (config ? '/' : '/demo'))
-    } finally {
-        child.kill()
-        await exit
-    }
+import {serve} from './portal-host.mjs'
+
+async function signIn({wait,evaluate},username,password){
+    await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
+    await evaluate(`(()=>{
+        const form=document.querySelector("#pwq-reader form")
+        form.elements.username.value=${JSON.stringify(username)}
+        form.elements.password.value=${JSON.stringify(password)}
+        form.requestSubmit()
+    })()`)
 }
 
 async function canvas({click,call,wait,evaluate}) {
-    await wait('document.querySelector("#pwq-loading")?.hidden && document.querySelector("canvas")?.width')
+    await wait('document.querySelector("#pwq-loading")?.hidden && (document.querySelector("canvas")?.width || document.querySelector("#pwq-reader form"))')
     await delay(450)
-    assert.equal(await evaluate('document.querySelector("#pwq-controller,form,dialog,#library") === null'),true)
+    assert.equal(await evaluate('document.querySelector("#pwq-controller,#library") === null'),true)
     assert.equal(await evaluate('performance.getEntriesByType("resource").some(r=>/\\/(app|portal-controller)\\.js$/.test(r.name))'),false)
     const press = async (x,y) => { await click(x,y); await delay(160) }
     const type = async (x,y,text) => {
@@ -50,9 +43,7 @@ async function canvas({click,call,wait,evaluate}) {
 await serve(null, url => withBrowser(url, async browser => {
     const {press,type,save} = await canvas(browser)
     const {evaluate,call,wait,visit} = browser
-    await type(800,297,'demo')
-    await type(800,370,'demo')
-    await press(800,415)
+    await signIn(browser,'demo','demo')
     const sample = 'JSON.parse(sessionStorage.getItem("pwq.lantern-demo.v1"))?.data'
     await wait(sample+'.lines.length > 0')
     const frame = async () => (await call("Page.captureScreenshot",{clip:{x:10,y:150,width:1200,height:600,scale:1}})).data
@@ -90,9 +81,7 @@ if (process.argv.includes('--postgres')) {
     const password = randomUUID()
     const login = async browser => {
         const ui = await canvas(browser)
-        await ui.type(550,300,'admin')
-        await ui.type(560,372,password)
-        await ui.press(540,511)
+        await signIn(browser,'admin',password)
         await browser.wait('!!sessionStorage.getItem("pwq.token")')
         await delay(400)
         return ui

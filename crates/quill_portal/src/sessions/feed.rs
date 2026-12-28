@@ -1,0 +1,425 @@
+//! A fixed-size presentation window over the authorised, ordered transcript.
+//! Filtering preserves source indices for edits, playback and navigation.
+use super::*;
+use quill_design::transcript::{TranscriptRow, visible_spans};
+use std::ops::Range;
+
+pub(super) const PAGE: usize = 64;
+
+fn speech(line: &Value) -> TranscriptRow<'_> {
+    TranscriptRow {
+        speaker: s(line, "speaker"),
+        actor: line["actor"].as_str().filter(|v| !v.is_empty()),
+        event: foundry(line),
+        tag: s(line, "tag"),
+    }
+}
+
+// Server anchors are UTF-16 units. Only a unique literal excerpt may be
+// inferred for a legacy note with no anchor. Never guess after a bad offset.
+fn span(body: &str, note: &Value) -> Option<Range<usize>> {
+    if note.get("start").is_none() && note.get("end").is_none() {
+        let quote = s(note, "text");
+        if quote.trim().is_empty() {
+            return None;
+        }
+        let start = body.find(quote)?;
+        return (body.rfind(quote)? == start).then_some(start..start + quote.len());
+    }
+    let byte = |units: u64| {
+        let mut utf16 = 0;
+        for (i, c) in body.char_indices() {
+            if units == utf16 {
+                return Some(i);
+            }
+            if units < utf16 {
+                return None;
+            }
+            utf16 += c.len_utf16() as u64;
+        }
+        (utf16 == units).then_some(body.len())
+    };
+    let from = byte(note["start"].as_u64()?)?;
+    let to = byte(note["end"].as_u64()?)?;
+    (from < to).then_some(from..to)
+}
+
+fn dialogue_text(line: &Value) -> Node {
+    let body = s(line, "text");
+    let spans = visible_spans(
+        arr(line, "notes")
+            .iter()
+            .filter_map(|n| Some((span(body, n)?, n["colour"].as_u64().unwrap_or(0))))
+            .collect(),
+    );
+    if spans.is_empty() {
+        return text("p", body);
+    }
+    let mut offset = 0;
+    let mut paragraph = node("p");
+    for (range, colour) in spans {
+        if offset < range.start {
+            paragraph
+                .children
+                .push(text("text", &body[offset..range.start]));
+        }
+        offset = range.end;
+        paragraph.children.push(
+            text("mark", &body[range])
+                .class("sticky")
+                .value(colour.to_string()),
+        );
+    }
+    if offset < body.len() {
+        paragraph.children.push(text("text", &body[offset..]));
+    }
+    paragraph
+}
+
+impl App {
+    // A jump may precede the asynchronous transcript load. Only resolve it
+    // against the new session and do not re-scroll on subsequent repaints.
+    pub(crate) fn resolve_feed_jump(&mut self) {
+        if self.sessions.jump.is_empty()
+            || self.tab != "Transcript"
+            || !self.transcript["lines"].is_array()
+        {
+            return;
+        }
+        let target = std::mem::take(&mut self.sessions.jump);
+        if let Some(offset) = arr(&self.transcript, "lines")
+            .iter()
+            .position(|line| line["id"] == target)
+        {
+            self.sessions.query.clear();
+            self.sessions.page = offset / PAGE;
+            self.sessions.focus_offset = Some(offset);
+        }
+    }
+
+    fn links(&self, line: &Value) -> impl Iterator<Item = &Value> {
+        self.items.iter().filter(move |item| {
+            item["kind"] == "knowledge"
+                && item["session"] == self.transcript["id"]
+                && item["source_version"] == self.transcript["version"]
+                && item["line"] == line["id"]
+        })
+    }
+
+    fn matching(&self, line: &Value, events: bool, query: &str, links: bool) -> bool {
+        let details = if foundry(line) {
+            let kind = event_kind(line);
+            if events && !self.sessions.kind.is_empty() && kind != self.sessions.kind {
+                return false;
+            }
+            kind
+        } else if events {
+            return false;
+        } else {
+            classification(s(line, "tag"))
+        };
+        query.is_empty()
+            || ["speaker", "actor", "text", "tag", "time"]
+                .iter()
+                .map(|key| s(line, key))
+                .chain([details])
+                .any(|v| v.to_lowercase().contains(query))
+            || (foundry(line) && dialogue::result(&line["event_details"]).contains(query))
+            || (links
+                && self
+                    .links(line)
+                    .any(|v| s(v, "title").to_lowercase().contains(query)))
+    }
+
+    pub(super) fn feed(&self, panel: &mut Vec<Node>, events: bool) {
+        let lines = arr(&self.transcript, "lines");
+        let links = events && self.can_copy_session();
+        let query = self.sessions.query.to_lowercase();
+        // The common case needs no index allocation, even for a deep jump.
+        let matches = (events || !query.is_empty()).then(|| {
+            lines
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| self.matching(line, events, &query, links).then_some(i))
+                .collect::<Vec<_>>()
+        });
+        let count = matches.as_ref().map_or(lines.len(), Vec::len);
+        if count == 0 {
+            panel.push(caption("p", "No matching lines."));
+            return;
+        }
+        let source = |offset: usize| matches.as_ref().map_or(offset, |v| v[offset]);
+        let page = self.sessions.page.min((count - 1) / PAGE);
+        let start = page * PAGE;
+        let end = (start + PAGE).min(count);
+        let navigation = || {
+            row(vec![
+                command(
+                    "Previous page",
+                    format!("s:page:{}", page.saturating_sub(1)),
+                )
+                .disabled(page == 0)
+                .glyph("previous"),
+                text("small", format!("{}–{end} / {count}", start + 1)),
+                command("Next page", format!("s:page:{}", page + 1))
+                    .disabled(end == count)
+                    .glyph("next"),
+            ])
+        };
+        if count > PAGE {
+            panel.push(navigation());
+        }
+        let can_hear = self.can_hear_session();
+        let can_edit = self.can_edit_session();
+        let notes = self.can_copy_session() && self.role() != "viewer";
+        let mut previous = None;
+        for offset in start..end {
+            let i = source(offset);
+            let line = &lines[i];
+            let current = speech(line);
+            let is_event = current.event;
+            if let Some(marker) = line["marker"].as_str() {
+                panel.push(text("h3", marker));
+                previous = None;
+            }
+            let continuation =
+                previous.is_some_and(|(prior, row)| i == prior + 1 && current.continues(row));
+            let mut head = vec![];
+            if !continuation {
+                head.push(text("strong", who(line)));
+            }
+            let time = s(line, "time");
+            if can_hear && line["recording_offset_ms"].is_u64() {
+                head.push(
+                    button(time, format!("s:cue:{i}"))
+                        .class("cue")
+                        .hint("Play recording"),
+                );
+            } else {
+                head.push(text("timestamp", time));
+            }
+            if is_event {
+                head.push(text("small", event_kind(line)));
+                let result = dialogue::result(&line["event_details"]);
+                if !result.is_empty() {
+                    head.push(text("strong", result));
+                }
+            } else if !continuation || previous.is_some_and(|(_, prior)| current.tag != prior.tag) {
+                head.push(
+                    caption("small", classification(current.tag))
+                        .class("classification")
+                        .value(current.tag),
+                );
+            }
+            previous = Some((i, current));
+            let editable = !is_event && can_edit;
+            if editable {
+                head.push(
+                    command("Edit", format!("s:edit:{i}"))
+                        .glyph("edit")
+                        .class("line-action"),
+                );
+                if !self.demo {
+                    head.push(command("Cascade…", format!("s:cascade:{i}")));
+                }
+                head.push(
+                    command("Highlight", format!("s:highlight:{i}"))
+                        .glyph("highlight")
+                        .class("line-action"),
+                );
+            }
+            if !self.demo && !events && can_edit {
+                head.push(
+                    command("Marker", format!("s:marker:{i}"))
+                        .glyph("bookmark")
+                        .class("line-action"),
+                );
+            }
+            if events {
+                head.push(command("Open in transcript", format!("s:jump:{i}")));
+            }
+            if notes {
+                head.push(
+                    command("Add note", format!("s:note:{i}"))
+                        .glyph("note")
+                        .class("line-action"),
+                );
+            }
+            if links {
+                for link in self.links(line) {
+                    head.push(button(
+                        s(link, "title"),
+                        format!("s:link:{}", s(link, "id")),
+                    ));
+                }
+            }
+            let mut card = node("article")
+                .key(format!("line-{}", s(line, "id")))
+                .class(if is_event {
+                    "roll"
+                } else if continuation {
+                    "speech continuation"
+                } else {
+                    "speech"
+                })
+                .hint(who(line))
+                .child(row(head))
+                .child(dialogue_text(line));
+            card.focused = self.sessions.focus_offset == Some(offset);
+            for (j, note) in arr(line, "notes").iter().enumerate() {
+                let colour = note["colour"].as_u64().unwrap_or(0);
+                let mut controls = vec![
+                    text("mark", s(note, "text"))
+                        .class("sticky")
+                        .value(colour.to_string()),
+                    if colour == 0 {
+                        caption("small", "Theme")
+                    } else {
+                        text("small", format!("#{colour}"))
+                    },
+                ];
+                if let Some(comment) = note["note"].as_str() {
+                    controls.push(text("small", comment));
+                }
+                if editable {
+                    controls.push(
+                        command("Edit highlight", format!("s:highlight:{i}:{j}"))
+                            .glyph("edit")
+                            .class("line-action"),
+                    );
+                }
+                if notes {
+                    controls.push(
+                        command("Note from highlight", format!("s:note:{i}:{j}"))
+                            .glyph("note")
+                            .class("line-action"),
+                    );
+                }
+                card = card.child(row(controls));
+            }
+            if continuation && let Some(turn) = panel.last_mut() {
+                turn.children.push(card);
+            } else if is_event {
+                panel.push(card);
+            } else {
+                panel.push(group("turn", vec![card]));
+            }
+        }
+        if count > PAGE {
+            panel.push(navigation());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn highlights_follow_utf16_anchors_and_never_split_an_emoji() {
+        let body = "A🌊 bell rings";
+        assert_eq!(span(body, &json!({"start":1,"end":3})), Some(1..5));
+        assert_eq!(span(body, &json!({"start":2,"end":3})), None);
+        assert_eq!(span(body, &json!({"start":2,"text":"bell"})), None);
+        assert_eq!(span(body, &json!({"text":"bell"})), Some(6..10));
+        assert_eq!(span("bell bell", &json!({"text":"bell"})), None);
+        let line = json!({"text":body,"notes":[
+            {"start":1,"end":8,"colour":3,"text":"clue"},
+            {"text":"bell","colour":7}]});
+        let result = dialogue_text(&line);
+        assert_eq!(
+            result
+                .children
+                .iter()
+                .map(|n| n.text.as_str())
+                .collect::<String>(),
+            body
+        );
+        assert_eq!(result.children[1].value, "3");
+        assert_eq!(result.children[2].value, "7");
+        assert_eq!(result.children[2].text, "bell");
+    }
+
+    fn count(n: &Node, kind: &str) -> usize {
+        usize::from(n.kind == kind) + n.children.iter().map(|c| count(c, kind)).sum::<usize>()
+    }
+
+    fn app() -> App {
+        App {
+            demo: true,
+            workspace: json!({"role":"editor"}),
+            tab: "Transcript".into(),
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn deep_links_render_one_page_of_a_four_hour_session() {
+        let lines = (0..4800).map(|i| json!({"speaker":"Guide","id":i.to_string(),"text":"A bell rings","start_ms":3000*i})).collect::<Vec<_>>();
+        let mut app = app();
+        app.sessions.jump = "4729".into();
+        app.resolve_feed_jump();
+        assert_eq!(app.sessions.jump, "4729");
+        app.transcript = json!({"lines":lines});
+        app.resolve_feed_jump();
+        assert!(app.sessions.jump.is_empty());
+        let view = app.sessions_view();
+        assert_eq!(count(&view, "article"), PAGE);
+        let turn = view
+            .children
+            .iter()
+            .find(|n| n.has("turn"))
+            .expect("speech panel");
+        let target = turn
+            .children
+            .iter()
+            .find(|n| n.focused)
+            .expect("jump target");
+        assert_eq!(target.key, "line-4729");
+        assert!(
+            target.children[0]
+                .children
+                .iter()
+                .any(|n| n.action == "s:edit:4729")
+        );
+        app.sessions_action("s:page:74", "");
+        assert_eq!(count(&app.sessions_view(), "article"), PAGE);
+        app.sessions_action("s:page:0", "");
+        assert_eq!(app.sessions.focus_offset, Some(0));
+        app.sessions_action("s:search", "absent");
+        assert_eq!(count(&app.sessions_view(), "article"), 0);
+    }
+
+    #[test]
+    fn filters_preserve_speaker_breaks_event_permissions_and_changed_status() {
+        let mut app = app();
+        app.transcript = json!({"lines":[
+            {"speaker":"A","id":"a","text":"Here","tag":"ic"},
+            {"speaker":"A","id":"b","text":"Here","tag":"ic"},
+            {"speaker":"A","id":"c","text":"Here","tag":"rules"},
+            {"speaker":"B","id":"d","text":"Away","tag":"ic"},
+            {"speaker":"A","id":"e","text":"Here","tag":"ic"},
+            {"speaker":"A","id":"f","text":"Here","source":"Foundry"}
+        ]});
+        app.sessions_action("s:search", "here");
+        let view = app.sessions_view();
+        assert_eq!(count(&view, "article"), 5);
+        let turns = view
+            .children
+            .iter()
+            .filter(|n| n.has("turn"))
+            .collect::<Vec<_>>();
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].children.len(), 3);
+        assert_eq!(count(turns[0], "small"), 2);
+        let event = view.children.iter().find(|n| n.has("roll")).expect("event");
+        assert!(
+            !event.children[0]
+                .children
+                .iter()
+                .any(|n| n.action.starts_with("s:edit"))
+        );
+        app.selected = json!({"access":{"copy":false,"edit":false}});
+        assert_eq!(count(&app.sessions_view(), "button"), 0);
+    }
+}

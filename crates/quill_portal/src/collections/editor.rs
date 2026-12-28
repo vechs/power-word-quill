@@ -207,21 +207,15 @@ impl App {
             }
             "c:selection" => self.set("c:selection", value),
             "c:preview" => self.set("c:preview", self.get("c:preview") != "true"),
-            "c:heading" | "c:bold" | "c:italic" | "c:list" | "c:quote" => {
-                let mark = match action {
-                    "c:heading" => "## ",
-                    "c:bold" => "**",
-                    "c:italic" => "*",
-                    "c:list" => "- ",
-                    _ => "> ",
-                };
-                let (a, b) = self.collection_selection();
-                self.set(
-                    "c:text",
-                    notebook::prose::format(self.get("c:text"), a, b, mark),
-                );
+            _ => {
+                if let Some(format) = action
+                    .strip_prefix("c:")
+                    .and_then(quill_design::composer::format_action)
+                {
+                    let (a, b) = self.collection_selection();
+                    self.set("c:text", format.apply(self.get("c:text"), a..b, "Text"));
+                }
             }
-            _ => {}
         }
     }
     fn draft_form(&self) -> Node {
@@ -253,21 +247,11 @@ impl App {
             ),
         ];
         if self.get("c:preview") == "true" {
-            fields.push(command("Edit", "c:preview"));
+            fields.push(notebook::prose::toolbar("c", true));
             fields.extend(self.note_prose(&json!({"text":self.get("c:text")})));
             return sheet("Preview", fields);
         }
-        fields.push(row([
-            ("H", "heading"),
-            ("B", "bold"),
-            ("I", "italic"),
-            ("»", "quote"),
-            ("•", "list"),
-            ("Preview", "preview"),
-        ]
-        .into_iter()
-        .map(|(label, action)| button(label, format!("c:{action}")).hint(action))
-        .collect()));
+        fields.push(notebook::prose::toolbar("c", false));
         let mut body = field("textarea", "c:text", self.get("c:text"));
         (body.start, body.end) = self.collection_selection();
         fields.push(labelled("Text", body));

@@ -2,52 +2,15 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Kind {
-    #[default]
-    Note,
-    Handout,
-    Knowledge,
+pub(in crate::ui) use quill_design::composer::Audience;
+pub(super) use quill_design::composer::Kind;
+
+pub(super) trait KindLabel {
+    fn label(self) -> &'static str;
 }
-
-impl Kind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Note => tr("Note"),
-            Self::Handout => tr("Handout"),
-            Self::Knowledge => tr("Knowledge"),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(in crate::ui) enum Audience {
-    #[default]
-    Private,
-    Campaign,
-    Selected,
-    Gm,
-}
-
-impl Audience {
-    pub const ALL: [Self; 4] = [Self::Private, Self::Selected, Self::Campaign, Self::Gm];
-    pub fn for_role(self, gm: bool) -> Self {
-        if self == Self::Gm && !gm {
-            Self::Private
-        } else {
-            self
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Private => tr("Only me"),
-            Self::Campaign => tr("Campaign members"),
-            Self::Selected => tr("Individual members"),
-            Self::Gm => tr("GM only"),
-        }
+impl KindLabel for Kind {
+    fn label(self) -> &'static str {
+        tr(self.label_key())
     }
 }
 

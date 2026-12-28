@@ -35,10 +35,11 @@ pub fn launch(snapshot: &str, read_only: bool) -> Result<(), JsError> {
 #[cfg(feature = "portal")]
 #[wasm_bindgen]
 pub fn launch_portal() {
-    start(None);
+    // Start the Rust controller immediately. Login needs no graphics device.
+    studio_open(true);
 }
 
-fn start(model: Option<Knowledge>) {
+pub(super) fn start(model: Option<Knowledge>) {
     gpui_platform::web_init();
     gpui_platform::single_threaded_web()
         .with_assets(quill_ui::Assets)
@@ -59,6 +60,8 @@ fn start(model: Option<Knowledge>) {
                 studio_open(false);
                 return;
             }
+            #[cfg(feature = "portal")]
+            let portal_window = model.is_none();
             let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
                 #[cfg(feature = "portal")]
                 if model.is_none() {
@@ -69,7 +72,15 @@ fn start(model: Option<Knowledge>) {
                     cx.new(|cx| Studio::mount(model.expect("Standalone snapshot"), window, cx));
                 cx.new(|cx| gpui_base::Root::new(host, window, cx))
             });
-            cx.spawn(async move |_| studio_open(opening.await.is_ok()))
-                .detach();
+            cx.spawn(async move |_| {
+                let opened = opening.await.is_ok();
+                #[cfg(feature = "portal")]
+                if portal_window && opened {
+                    portal::activate();
+                    return;
+                }
+                studio_open(opened);
+            })
+            .detach();
         });
 }

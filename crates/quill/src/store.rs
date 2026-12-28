@@ -463,12 +463,17 @@ impl Line {
         }
     }
 
+    fn transcript_row(&self) -> quill_design::transcript::TranscriptRow<'_> {
+        quill_design::transcript::TranscriptRow {
+            speaker: &self.speaker,
+            actor: self.actor.as_deref(),
+            event: self.foundry.is_some(),
+            tag: &self.tag,
+        }
+    }
+
     pub fn shares_panel(&self, other: &Self) -> bool {
-        self.foundry.is_none()
-            && other.foundry.is_none()
-            && self.session == other.session
-            && self.speaker == other.speaker
-            && self.actor == other.actor
+        self.session == other.session && self.transcript_row().continues(other.transcript_row())
     }
 }
 

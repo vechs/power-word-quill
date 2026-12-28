@@ -3,6 +3,7 @@ use super::*;
 mod editorial;
 mod work;
 use jiff::civil::Date;
+use quill_design::knowledge::{KnowledgeCard, collection_glyph};
 use quill_sync::knowledge as rules;
 use std::cell::RefCell;
 use view::{row, stack};
@@ -70,18 +71,19 @@ impl Board {
 
 pub(super) fn collection(i: usize) -> (&'static str, &'static str, u32) {
     let tint = rules::collection_tint(i);
-    let (name, icon) = match i {
-        0 => ("Sessions", "audio-bars.svg"),
-        1 => ("Characters", "group.svg"),
-        2 => ("Monsters", "d20.svg"),
-        3 => ("Lore", "book.svg"),
-        4 => ("Locations", "pin.svg"),
-        5 => ("Factions", "flag.svg"),
-        6 => ("Items", "sword.svg"),
-        7 => ("Quests", "spark.svg"),
-        8 => ("Timeline", "clock.svg"),
-        _ => ("Notebook", "note.svg"),
+    let name = match i {
+        0 => "Sessions",
+        1 => "Characters",
+        2 => "Monsters",
+        3 => "Lore",
+        4 => "Locations",
+        5 => "Factions",
+        6 => "Items",
+        7 => "Quests",
+        8 => "Timeline",
+        _ => "Notebook",
     };
+    let icon = collection_glyph(name).path();
     let bg = u32::from(color(PANEL)) >> 8;
     let foreground = u32::from(color(TEXT)) >> 8;
     let tint = if palette::contrast(tint, bg) < 4.5 {
@@ -234,7 +236,7 @@ impl Desktop {
         _index: usize,
         _cx: &Context<Self>,
     ) -> Div {
-        let tint = rgb(collection_color(item));
+        let tint = collection_color(item);
         let preview = item.preview_text(150);
         let count = if item.author.is_none() {
             Some(
@@ -248,6 +250,19 @@ impl Desktop {
             None
         };
         let links = item.links.len() + item.sources.len() + usize::from(item.line.is_some());
+        let card_data = KnowledgeCard {
+            category: collection_name(item).into(),
+            glyph: collection_glyph(if item.kind == Kind::Knowledge {
+                &item.category
+            } else {
+                "Notebook"
+            }),
+            title: item.title.clone(),
+            excerpt: preview,
+            origin: entry_origin(item).into(),
+            date: caption(item),
+            links: Some(links),
+        };
         card()
             .flex()
             .flex_col()
@@ -257,41 +272,20 @@ impl Desktop {
             .min_w_0()
             .text_color(color(TEXT))
             .children(self.knowledge_cover(item, 95.))
-            .child(
-                row()
-                    .gap_1()
-                    .text_color(tint)
-                    .child(glyph(collection_icon(item), 16., TEXT).text_color(tint))
-                    .child(collection_name(item))
-                    .child(div().flex_1())
-                    .child(label(entry_origin(item))),
+            .child(controls().knowledge_body(&card_data, tint))
+            .when(
+                item.kind == Kind::Knowledge
+                    && matches!(item.status, Status::Contradiction | Status::Statement),
+                |r| r.child(label(item.status.label())),
             )
-            .child(heading_style().truncate().child(item.title.clone()))
-            .child(
-                div()
-                    .whitespace_normal()
-                    .text_size(ui_px(14.))
-                    .line_height(ui_px(22.))
-                    .line_clamp(3)
-                    .child(preview),
-            )
-            .child(
-                row()
-                    .text_color(color(MUTED))
-                    .child(label(caption(item)))
-                    .when(
-                        item.kind == Kind::Knowledge
-                            && matches!(item.status, Status::Contradiction | Status::Statement),
-                        |r| r.child(label(item.status.label())),
-                    )
-                    .child(div().flex_1())
-                    .child(glyph("link.svg", 15., MUTED))
-                    .child(links.to_string())
-                    .when_some(count, |r, n| {
-                        r.child(glyph("note.svg", 15., MUTED).ml_2())
-                            .child(n.to_string())
-                    }),
-            )
+            .when_some(count.filter(|n| *n > 0), |r, n| {
+                r.child(
+                    row()
+                        .gap_1()
+                        .child(glyph("note.svg", 15., MUTED))
+                        .child(label(n.to_string())),
+                )
+            })
     }
 
     pub(super) fn knowledge_board(&self, cx: &Context<Self>) -> AnyElement {

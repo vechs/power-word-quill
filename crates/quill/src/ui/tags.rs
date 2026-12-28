@@ -30,25 +30,10 @@ impl Metrics {
     }
 }
 
-// Keep the order in classification::TAGS. The presets are display palettes,
-// checked for separation under simulated colour vision deficiencies in tests.
-pub(super) const TABS: [[u32; 6]; vision::PROFILES.len()] = [
-    [0xff666d, 0xffd458, 0x50d597, 0x62afff, 0xbb8aff, 0xffffff],
-    [0xe4772e, 0xfdda37, 0x44d8d5, 0x4995ee, 0xa7486e, 0xffffff],
-    [0xf74042, 0xfec45c, 0x44dfaf, 0x3288ae, 0xb577b6, 0xffffff],
-    [0xff7b18, 0xf6fd43, 0x68d09e, 0x3969ce, 0xdc98ff, 0xffffff],
-    [0x181818, 0xd0d0d0, 0x484848, 0xa0a0a0, 0x737373, 0xffffff],
-];
+pub(super) use quill_design::transcript::TABS;
 
 pub(super) fn name(tag: &str) -> &'static str {
-    match tag {
-        "ic" => tr("In Character"),
-        "ooc" => tr("Out of Character"),
-        "narration" => tr("Narration"),
-        "rules" => tr("Rules"),
-        "table" => tr("Table Talk"),
-        _ => tr("Unclassified"),
-    }
+    tr(quill_design::transcript::tag_label(tag))
 }
 
 // Small geometric marks stay aligned with the same six slots in every language.

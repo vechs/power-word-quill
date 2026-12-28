@@ -2,13 +2,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Eq, PartialEq, Default, Serialize, Deserialize)]
-enum Direction {
-    #[default]
-    Both,
-    Incoming,
-    Outgoing,
-}
+use quill_design::knowledge::Direction;
 
 #[derive(Clone, Copy, Eq, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -153,10 +147,10 @@ impl GraphView {
         1. + f32::from(self.zoom.clamp(-1, 3)) * 0.15
     }
     pub(super) fn inbound(self) -> bool {
-        self.direction != Direction::Outgoing
+        self.direction.inbound()
     }
     pub(super) fn outbound(self) -> bool {
-        self.direction != Direction::Incoming
+        self.direction.outbound()
     }
     pub(super) fn dependencies(self) -> bool {
         self.relation == Some(Relation::DependsOn) && self.direction != Direction::Both
@@ -215,8 +209,8 @@ impl GraphView {
         center: &Material,
     ) -> (Vec<&'a Material>, Vec<&'a Material>) {
         let (mut incoming, mut outgoing) = links.neighbors(center.id);
-        incoming.retain(|m| self.direction != Direction::Outgoing && self.allows(m, center.id));
-        outgoing.retain(|m| self.direction != Direction::Incoming && self.allows(center, m.id));
+        incoming.retain(|m| self.direction.inbound() && self.allows(m, center.id));
+        outgoing.retain(|m| self.direction.outbound() && self.allows(center, m.id));
         (incoming, outgoing)
     }
 

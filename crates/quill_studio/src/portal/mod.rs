@@ -9,6 +9,8 @@ use quill_ui::Controls;
 mod controls;
 mod fields;
 mod render;
+#[cfg(target_family = "wasm")]
+mod semantics;
 use fields::Fields;
 
 struct Countdown(String);
@@ -57,7 +59,10 @@ fn dispatch(_: u32, _: &str, _: &str) {}
 #[cfg(target_family = "wasm")]
 mod wasm {
     use super::*;
-    use std::{cell::OnceCell, rc::Rc};
+    use std::{
+        cell::{Cell, OnceCell, RefCell},
+        rc::Rc,
+    };
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen]
@@ -70,12 +75,19 @@ mod wasm {
         fn now() -> String;
     }
     thread_local! {
+        // Until an authorised workspace arrives the same controller serves
+        // native forms without creating a GPU, fonts or an IME mirror.
+        static START: RefCell<Controller> = RefCell::new(Controller::default());
+        static OPENING: Cell<bool> = const { Cell::new(false) };
         static SESSION: OnceCell<(AsyncWindowContext, Entity<Portal>)> = const { OnceCell::new() };
     }
 
     pub(in crate::portal) fn mount(window: &Window, cx: &mut App) -> Entity<Portal> {
         quill_ui::apply_theme(palette(0), gpui_base::ThemeAppearance::Dark, cx);
-        let host = cx.new(|_| Portal::default());
+        let host = cx.new(|_| Portal {
+            controller: START.with(RefCell::take),
+            ..Portal::default()
+        });
         SESSION.with(|cell| {
             cell.get_or_init(|| (window.to_async(cx), host.clone()));
         });
@@ -103,7 +115,33 @@ mod wasm {
 
     pub(super) fn update(run: impl FnOnce(&mut Controller) -> bool) -> Result<(), JsError> {
         SESSION.with(|cell| {
-            let (app, entity) = cell.get().ok_or_else(|| JsError::new("Not ready"))?;
+            let Some((app, entity)) = cell.get() else {
+                let (pending, open) =
+                    START.with_borrow_mut(|controller| -> Result<_, JsError> {
+                        controller.time(&now());
+                        let repaint = run(controller);
+                        let pending = controller.effects();
+                        let mut open = false;
+                        if repaint && !OPENING.get() {
+                            let root = controller.view();
+                            if root.children.iter().any(|n| n.key == "library") {
+                                OPENING.set(true);
+                                open = true;
+                            } else {
+                                super::semantics::publish(&root)
+                                    .map_err(|_| JsError::new("Could not display form"))?;
+                            }
+                        }
+                        Ok((pending, open))
+                    })?;
+                if !pending.is_empty() {
+                    effects(&serde_json::Value::Array(pending).to_string());
+                }
+                if open {
+                    crate::web::start(None);
+                }
+                return Ok(());
+            };
             let pending = app
                 .clone()
                 .update(|window, cx| {
@@ -114,6 +152,9 @@ mod wasm {
                         if repaint {
                             let root = host.controller.view();
                             host.focus = (root.focus != 0).then_some(root.focus);
+                            if super::semantics::publish(&root).is_err() {
+                                portal_failed();
+                            }
                             host.sync_fields(&root, window, cx);
                             host.countdown = None;
                             host.images.clear();
@@ -129,6 +170,15 @@ mod wasm {
             }
             Ok(())
         })
+    }
+
+    /// Dispatch a browser-native interaction through the current bindings.
+    ///
+    /// # Errors
+    /// The portal window is no longer mounted.
+    #[wasm_bindgen]
+    pub fn portal_input(id: u32, event: &str, value: &str) -> Result<(), JsError> {
+        update(|model| model.input(id, event, value))
     }
 
     /// Deliver browser capabilities at startup or complete a platform effect.
@@ -158,4 +208,11 @@ mod wasm {
 #[cfg(target_family = "wasm")]
 pub(super) fn mount(window: &Window, cx: &mut App) -> Entity<Portal> {
     wasm::mount(window, cx)
+}
+
+#[cfg(target_family = "wasm")]
+pub(super) fn activate() {
+    if wasm::update(|_| true).is_err() {
+        wasm::portal_failed();
+    }
 }

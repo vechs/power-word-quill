@@ -1,5 +1,6 @@
 //! Campaign notebook. Browser storage and server publications are disjoint.
 use super::*;
+use quill_design::composer::{Audience, Destination};
 use std::collections::HashMap;
 
 mod discussion;
@@ -43,12 +44,17 @@ fn version(item: &Value) -> u64 {
 fn has(item: &Value, key: &str, id: &str) -> bool {
     arr(item, key).iter().any(|x| x == id)
 }
-fn destination(item: &Value) -> &str {
-    if item["local"] == true {
-        "Private on this device"
-    } else {
-        s(item, "visibility")
+fn destination(item: &Value, demo: bool) -> String {
+    let local = item["local"] == true;
+    let place = Destination::new(local, demo).label_key();
+    if !local
+        && let Some(audience) = Audience::ALL
+            .into_iter()
+            .find(|a| a.key() == s(item, "visibility"))
+    {
+        return join(&[place, audience.label_key()]);
     }
+    place.to_owned()
 }
 fn join(values: &[&str]) -> String {
     values
@@ -216,10 +222,11 @@ impl App {
                 if self.tab == "Knowledge" {
                     "New entry"
                 } else {
-                    "New material"
+                    "New note"
                 },
                 "n:new",
             )
+            .glyph("add")
             .class("primary"),
         ];
         if !arr(&self.transcript, "references").is_empty()
@@ -270,7 +277,7 @@ impl App {
             .find(|m| m["id"] == self.notebook.current)
             .or_else(|| matches.first());
         for m in &matches {
-            let mut subtitle = join(&[s(m, "kind"), destination(m)]);
+            let mut subtitle = join(&[s(m, "kind"), &destination(m, self.demo)]);
             for (key, label) in [("unread", "unread"), ("pending_edits", "pending")] {
                 if let Some(n) = m[key].as_u64().filter(|n| *n > 0) {
                     subtitle.push_str(&format!(" · {n} {label}"));
@@ -311,7 +318,7 @@ impl App {
                 join(&[
                     s(m, "kind"),
                     s(m, "category"),
-                    destination(m),
+                    &destination(m, self.demo),
                     s(m, "status"),
                 ]),
             )

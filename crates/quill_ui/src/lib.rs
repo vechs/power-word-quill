@@ -1,6 +1,7 @@
 //! Shared Power Word Quill GPUI controls. Hosts supply labels, glyphs, values
 //! and action handlers. No application state or storage is accessed here.
 
+mod knowledge;
 mod neighbourhood;
 pub use neighbourhood::neighbourhood;
 #[cfg(feature = "kit")]
@@ -259,11 +260,7 @@ impl Controls {
     /// Section heading typography.
     pub fn heading_style(self) -> Div {
         div()
-            .font_family(if cfg!(target_os = "linux") {
-                "DejaVu Serif"
-            } else {
-                "Georgia"
-            })
+            .font_family(heading_family())
             .text_size(px(19. * self.scale))
             .line_height(px(23. * self.scale))
             .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -309,4 +306,15 @@ pub fn apply_theme(palette: Palette, appearance: gpui_base::ThemeAppearance, cx:
     colors.input = colors.border;
     colors.ring = colors.primary;
     colors.selection = rgb(palette.highlight).into();
+}
+
+/// Use the installed desktop heading face, with a bundled fallback for the web.
+pub const fn heading_family() -> &'static str {
+    if cfg!(target_os = "linux") {
+        "DejaVu Serif"
+    } else if cfg!(target_family = "wasm") {
+        "IBM Plex Sans"
+    } else {
+        "Georgia"
+    }
 }

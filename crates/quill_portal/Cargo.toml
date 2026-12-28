@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+quill_design = { path = "../quill_design" }
 serde_json.workspace = true
 serde.workspace = true
 unicode-properties = "0.1"

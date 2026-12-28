@@ -4,10 +4,18 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::Arc;
 
 fn symbol(node: &Node) -> Option<Glyph> {
+    if node.has("format-tool") {
+        return quill_design::composer::FORMATS
+            .iter()
+            .find(|tool| tool.glyph.path() == node.glyph)
+            .map(|tool| tool.glyph);
+    }
     Some(match node.glyph.as_str() {
         "edit" => Glyph::Edit,
-        "home" => Glyph::Home,
-        "globe" => Glyph::Globe,
+        "home" | "home.svg" => Glyph::Home,
+        "globe" | "globe.svg" => Glyph::Globe,
+        "book.svg" => Glyph::Book,
+        "add" => Glyph::Add,
         "refresh" => Glyph::Refresh,
         "delete" => Glyph::Bin,
         "accept" => Glyph::Check,
@@ -43,6 +51,22 @@ fn symbol(node: &Node) -> Option<Glyph> {
     })
 }
 
+struct ActionHint(String, quill_design::Palette);
+impl Render for ActionHint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(rgb(self.1.panel))
+            .text_color(rgb(self.1.text))
+            .text_size(px(13.))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(self.1.border))
+            .child(self.0.clone())
+    }
+}
+
 impl Portal {
     pub(super) fn button(&self, n: &Node, parent: &Node) -> AnyElement {
         let ui = self.ui();
@@ -71,7 +95,18 @@ impl Portal {
         };
         let label = if n.text.is_empty() { &n.hint } else { &n.text };
         let glyph = symbol(n);
-        let control = if card {
+        let control = if let Some(content) = &n.card {
+            ui.control(key)
+                .w_full()
+                .min_w_0()
+                .px_3()
+                .py_2()
+                .border_1()
+                .border_color(rgb(if selected { p.accent } else { p.border }))
+                .bg(rgb(if selected { p.selected } else { p.panel }))
+                .text_color(rgb(ink))
+                .child(ui.knowledge_body(content, p.secondary))
+        } else if card {
             let mut lines = label.lines();
             let first = lines.next().unwrap_or_default();
             let metadata = n.has("knowledge-tile")
@@ -111,6 +146,10 @@ impl Portal {
                         .child(title.to_owned()),
                 )
                 .when(!sub.is_empty(), |b| b.child(ui.caption(sub).truncate()))
+        } else if n.has("format-tool")
+            && let Some(glyph) = glyph
+        {
+            ui.icon_button(key, label.clone(), glyph.path()).p(px(6.))
         } else if n.has("avatar") {
             ui.control(key)
                 .rounded_full()
@@ -123,6 +162,13 @@ impl Portal {
                 .border_color(rgb(p.accent))
                 .text_color(rgb(p.accent))
                 .child(label.clone())
+        } else if n.has("line-action")
+            && let Some(icon) = glyph
+        {
+            ui.icon_button(key, label.clone(), icon.path())
+                .size(px(30.))
+                .items_center()
+                .justify_center()
         } else if tab {
             ui.choice(key, label.clone(), glyph.map(Glyph::path), active)
                 .px_3()
@@ -146,7 +192,11 @@ impl Portal {
                 .when_some(glyph, |b, g| b.child(ui.glyph(g.path(), 15., ink)))
                 .when(n.key != "close", |b| b.child(label.clone()))
         };
+        let help = label.clone();
         control
+            .when(n.has("line-action") || n.has("format-tool"), |el| {
+                el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into())
+            })
             .aria_label(if n.hint.is_empty() {
                 label.clone()
             } else {

@@ -1,5 +1,6 @@
 //! Inert formatting shared by the Notebook reader, editor preview and Journal.
 use super::*;
+use quill_design::composer::FORMATS;
 use view::{choice, row, stack};
 
 pub(super) fn tags(value: &str) -> Vec<String> {
@@ -45,39 +46,6 @@ pub(super) fn markup<K>(
     (output, spans)
 }
 
-fn wrap(
-    text: &str,
-    selection: std::ops::Range<usize>,
-    before: &str,
-    after: &str,
-    hint: &str,
-) -> String {
-    let mut chars: Vec<_> = text.encode_utf16().collect();
-    if selection.end > chars.len() || selection.start > selection.end {
-        return text.into();
-    }
-    let value = if selection.is_empty() {
-        hint.to_owned()
-    } else {
-        String::from_utf16_lossy(&chars[selection.clone()])
-    };
-    let replacement = if after.is_empty() {
-        let newline = if selection.start > 0 && chars[selection.start - 1] != 10 {
-            "\n"
-        } else {
-            ""
-        };
-        format!(
-            "{newline}{before}{}",
-            value.replace('\n', &format!("\n{before}"))
-        )
-    } else {
-        format!("{before}{value}{after}")
-    };
-    chars.splice(selection, replacement.encode_utf16());
-    String::from_utf16_lossy(&chars)
-}
-
 impl Material {
     pub(super) fn template_draft(&self) -> Option<Self> {
         if self.author.is_some() {
@@ -118,25 +86,16 @@ impl Desktop {
                     }),
                 ));
             }
-            for (i, (name, icon, before, after)) in [
-                (tr("Heading"), "type-heading.svg", "## ", ""),
-                (tr("Bold"), "type-bold.svg", "**", "**"),
-                (tr("Italic"), "type-italic.svg", "*", "*"),
-                (tr("List"), "type-list.svg", "- ", ""),
-                (tr("Callout"), "type-callout.svg", "> ", ""),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (i, format) in FORMATS.iter().enumerate() {
                 let field = edit.body.clone();
                 tools = tools.child(
-                    tool_button(("format-note", i), icon, name)
+                    tool_button(("format-note", i), format.glyph.path(), tr(format.label))
                         .p(px(6.))
                         .on_click(cx.listener(move |_, _, window, cx| {
                             field.update(cx, |state, cx| {
                                 let end = state.as_str().encode_utf16().count();
                                 let range = state.selected_range(window, cx).unwrap_or(end..end);
-                                let value = wrap(state.as_str(), range, before, after, tr("Text"));
+                                let value = format.apply(state.as_str(), range, tr("Text"));
                                 state.emplace(&value, cx);
                             });
                             field.focus_handle(cx).focus(window, cx);
@@ -204,20 +163,21 @@ impl Desktop {
                 ),
             );
         }
-        page.when(edit.secrets.len() < 32, |p| {
-            p.child(
-                row().child(
-                    button("note-secret", tr("Add secret block")).on_click(cx.listener(
-                        |app, _, _, cx| {
+        page.when(
+            edit.secrets.len() < quill_design::composer::MAX_SECRETS,
+            |p| {
+                p.child(
+                    row().child(button("note-secret", tr("Add secret block")).on_click(
+                        cx.listener(|app, _, _, cx| {
                             if let Some(e) = &mut app.materials.edit {
                                 e.secrets.push(watched_field(Uuid::new_v4(), "", cx));
                                 app.material_changed(cx);
                             }
-                        },
+                        }),
                     )),
-                ),
-            )
-        })
+                )
+            },
+        )
     }
 
     pub(super) fn relation_picker(&self, item: &Material, cx: &Context<Self>) -> Div {
@@ -430,7 +390,7 @@ mod tests {
 
     #[test]
     fn selection_preserves_unicode_and_formatting() {
-        let text = wrap("🌊 East", 3..7, "**", "**", "Text");
+        let text = FORMATS[1].apply("🌊 East", 3..7, "Text");
         assert_eq!(text, "🌊 **East**");
         let (plain, runs) = markup::<()>(&text, &mut vec![]);
         assert_eq!(&plain[runs[0].0.clone()], "East");

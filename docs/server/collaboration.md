@@ -140,7 +140,13 @@ When creating a note, handout or Knowledge entry, look in the top right of the e
 
 The dropdown beside the globe starts with the audience from **Preferences**. **Only me** stores the document on the server for your account. **Individual members** requires you to choose readers in the current campaign. **Campaign members** includes the whole campaign. **GM only** is available to GMs and falls back to **Only me** elsewhere.
 
-In the public demo, both destinations are simulated in the current tab and reset with the sample campaign.
+In the public demo, both destinations are simulated in the current tab and reset with the sample campaign. In the GPUI browser prototype, **Demo · Private** and **Demo · Campaign** identify the two temporary libraries. Neither sends your draft to a real campaign.
+
+### Compose in the GPUI browser prototype
+
+Open **Notebook → New note**. Choose the type before saving. The available options depend on your role. Changing the type updates the title and save action. **Choose PNG** attaches an image to your draft. Use **Preview** to check the result and **Edit** to return to the draft. Check the audience and any sharing confirmation before publishing.
+
+The prototype and desktop use the same heading, bold, italic, list and callout tools. Select text for emphasis or place the cursor in a line to format the block. Selecting a line with its trailing newline leaves the next line untouched. Formatting preserves illustration markers.
 
 ## Write in the desktop app
 

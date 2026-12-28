@@ -1,7 +1,11 @@
 //! Power Word Quill design tokens and bundled glyphs, independent of the UI runtime.
 
+pub mod composer;
 mod glyphs;
+pub mod knowledge;
+pub mod navigation;
 mod palette;
+pub mod transcript;
 
 pub use glyphs::{Glyph, icons};
 pub use palette::*;

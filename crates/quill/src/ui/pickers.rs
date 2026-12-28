@@ -1654,8 +1654,10 @@ impl Desktop {
             Menu::NewNoteAudience => {
                 for (a, selected) in self.note_audiences() {
                     choices.push(
-                        Choice::new(a.label(), move |v, _, cx| v.select_note_audience(a, cx))
-                            .current(selected),
+                        Choice::new(tr(a.label_key()), move |v, _, cx| {
+                            v.select_note_audience(a, cx)
+                        })
+                        .current(selected),
                     );
                 }
             }

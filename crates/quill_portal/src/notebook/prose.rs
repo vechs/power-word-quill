@@ -67,51 +67,24 @@ fn paragraph(line: &str) -> Node {
     node(kind).children(parts)
 }
 
-pub(crate) fn format(value: &str, start: usize, end: usize, mark: &str) -> String {
-    let offset = |index| {
-        let mut utf16 = 0;
-        for (i, ch) in value.char_indices() {
-            if utf16 >= index {
-                return i;
-            }
-            utf16 += ch.len_utf16();
-        }
-        value.len()
-    };
-    let (mut a, mut b) = (offset(start.min(end)), offset(start.max(end)));
-    let inline = mark.starts_with('*');
-    if !inline {
-        a = value[..a].rfind('\n').map_or(0, |i| i + 1);
-        b += value[b..].find('\n').unwrap_or(value.len() - b);
+pub(crate) fn toolbar(prefix: &str, preview: bool) -> Node {
+    let toggle = format!("{prefix}:preview");
+    if preview {
+        return command("Edit", toggle).glyph("edit");
     }
-    let mut out = value[..a].to_owned();
-    let suffix = if inline { mark } else { "" };
-    for (i, line) in value[a..b].split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
-        if line.starts_with("![[image:") {
-            out.push_str(line);
-        } else if let Some(inner) = line
-            .strip_prefix(mark)
-            .and_then(|rest| rest.strip_suffix(suffix))
-        {
-            out.push_str(inner);
-        } else {
-            out.push_str(mark);
-            out.push_str(line);
-            out.push_str(suffix);
-        }
-    }
-    out.push_str(&value[b..]);
-    out
+    let mut tools = quill_design::composer::FORMATS
+        .iter()
+        .map(|format| {
+            command(format.label, format!("{prefix}:{}", format.action))
+                .glyph(format.glyph.path())
+                .class("format-tool")
+        })
+        .collect::<Vec<_>>();
+    tools.push(command("Preview", toggle).glyph("eye"));
+    group("note-toolbar", tools)
 }
+
 #[test]
-fn handles_utf16_and_blocks() {
-    assert_eq!(format("🔥 hero", 3, 7, "**"), "🔥 **hero**");
-    assert_eq!(
-        format("quest\n![[image:id]]", 1, 19, "- "),
-        "- quest\n![[image:id]]"
-    );
+fn handles_blocks() {
     assert_eq!(paragraph("> **Hero**").children[0].kind, "strong");
 }

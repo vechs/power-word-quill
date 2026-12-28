@@ -8,7 +8,7 @@ await mkdir('dist/review',{recursive:true})
 const demo='http://127.0.0.1:8711/demo', origin='http://127.0.0.1:8710/'
 await withBrowser(demo+'#pwq-demo',async({click,evaluate,call,capture,visit,wait})=>{
   const metrics=(width,height)=>call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false})
-  const ready=async()=>{await wait('document.querySelector("#pwq-loading")?.hidden && document.querySelector("canvas")?.width');await delay(360)}
+  const ready=async()=>{await wait('document.querySelector("#pwq-loading")?.hidden && (document.querySelector("canvas")?.width || document.querySelector("#pwq-reader form"))');await delay(360)}
   const shot=async label=>{
     await delay(280)
     await capture('dist/review/'+label+'.png')

@@ -313,14 +313,9 @@ impl App {
                         select(
                             "visibility",
                             self.get("visibility"),
-                            [
-                                ("private", "Only me"),
-                                ("selected", "Individual members"),
-                                ("campaign", "Campaign members"),
-                                ("gm", "GM only"),
-                            ]
-                            .map(|(k, v)| (k.to_string(), v.to_string()))
-                            .to_vec(),
+                            quill_design::composer::Audience::ALL
+                                .map(|a| (a.key().to_string(), a.label_key().to_string()))
+                                .to_vec(),
                         ),
                     ),
                     caption(

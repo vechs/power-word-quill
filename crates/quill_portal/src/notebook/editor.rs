@@ -1,5 +1,6 @@
 //! Explicitly project only fields reviewed by the author into the save request.
 use super::*;
+use quill_design::composer::{Audience, Destination, Kind, MAX_SECRETS};
 #[derive(Default)]
 pub(super) struct Draft {
     secrets: Vec<String>,
@@ -92,11 +93,10 @@ impl App {
         let visibility = default(m, "visibility", s(&self.profile, "default_visibility"));
         self.set(
             "n:visibility",
-            if visibility.is_empty() || visibility == "gm" && self.role() != "gm" {
-                "private"
-            } else {
-                &visibility
-            },
+            Audience::choices(self.role() == "gm")
+                .find(|a| a.key() == visibility)
+                .unwrap_or_default()
+                .key(),
         );
         for k in ["title", "text", "event_date", "event_end"] {
             self.set(&format!("n:{k}"), s(m, k));
@@ -235,31 +235,22 @@ impl App {
         let draft = &self.notebook.draft;
         let editing = self.notebook.anchor.base > 0;
         let old = self.anchored();
-        let kind = self.get("n:kind");
-        let knowledge = kind == "knowledge";
+        let kind = Kind::choices(self.editor())
+            .find(|k| k.key() == self.get("n:kind"))
+            .unwrap_or_default();
+        let knowledge = kind == Kind::Knowledge;
         let home = selected(self, "n:home");
+        let destination = Destination::new(home, self.demo);
         let mut form = vec![];
         let mut audience = vec![
-            button(
-                if home {
-                    "Private on this device"
-                } else {
-                    "PWQ Server"
-                },
-                "n:home",
-            )
-            .glyph(if home { "home" } else { "globe" })
-            .disabled(editing || !self.private_allowed()),
+            command(destination.label_key(), "n:home")
+                .glyph(destination.glyph().path())
+                .disabled(editing || !self.private_allowed()),
         ];
         if !home {
-            let mut opts = vec![
-                ("private".into(), "Only me".into()),
-                ("selected".into(), "Individual members".into()),
-                ("campaign".into(), "Campaign members".into()),
-            ];
-            if self.role() == "gm" {
-                opts.push(("gm".into(), "GM only".into()));
-            }
+            let opts = Audience::choices(self.role() == "gm")
+                .map(|a| (a.key().into(), a.label_key().into()))
+                .collect();
             audience.push(
                 select("n:visibility", self.audience(), opts)
                     .action("n:audience")
@@ -271,6 +262,12 @@ impl App {
             }
         }
         form.push(row(audience));
+        if self.demo {
+            form.push(caption(
+                "small",
+                "Changes in this tab disappear when the demo resets.",
+            ));
+        }
         if self.audience() == "selected" {
             for m in self.recipients() {
                 form.push(flag(
@@ -280,16 +277,15 @@ impl App {
                 ));
             }
         }
-        let mut kinds = choices(&["note", "knowledge"]);
-        if self.editor() {
-            kinds.push(("handout".into(), "Handout".into()));
-        }
+        let kinds = Kind::choices(self.editor())
+            .map(|k| (k.key().into(), k.label_key().into()))
+            .collect();
         form.push(labelled(
             "Type",
-            select("n:kind", kind, kinds).disabled(editing || draft.evidence),
+            select("n:kind", kind.key(), kinds).disabled(editing || draft.evidence),
         ));
         form.push(input(self, "n:title", "Title"));
-        form.push(self.note_toolbar(draft.preview));
+        form.push(prose::toolbar("n", draft.preview));
         if draft.preview {
             form.extend(self.note_preview(old));
             return sheet("Preview", form);
@@ -366,7 +362,7 @@ impl App {
                 form.push(
                     command("Add secret block", "n:add-block")
                         .glyph("eye-closed")
-                        .disabled(draft.secrets.len() >= 32),
+                        .disabled(draft.secrets.len() >= MAX_SECRETS),
                 );
                 form.push(caption("small", "New or edited secrets start hidden."));
             }
@@ -444,31 +440,12 @@ impl App {
             "Source transcript",
             select("n:line", self.get("n:line"), lines).disabled(draft.evidence),
         ));
-        form.push(command("Save material", "n:save").class("primary"));
-        dialog(
-            if editing {
-                "Edit material"
-            } else {
-                "New material"
-            },
-            form,
-        )
-    }
-    pub(super) fn note_toolbar(&self, preview: bool) -> Node {
-        if preview {
-            return command("Edit", "n:preview");
-        }
-        row([
-            ("H", "heading"),
-            ("B", "bold"),
-            ("I", "italic"),
-            ("»", "quote"),
-            ("•", "list"),
-            ("Preview", "preview"),
-        ]
-        .into_iter()
-        .map(|(l, k)| button(l, format!("n:{k}")).hint(k))
-        .collect())
+        form.push(
+            command(kind.save_key(), "n:save")
+                .glyph("accept")
+                .class("primary"),
+        );
+        sheet(kind.title_key(editing), form)
     }
     pub(super) fn recipients(&self) -> impl Iterator<Item = &Value> {
         self.notebook.members.iter().filter(|m| {
@@ -527,18 +504,9 @@ impl App {
                         (a.parse().unwrap_or(0), b.parse().unwrap_or(0));
                 }
             }
-            "heading" | "bold" | "italic" | "quote" | "list" => {
-                let (a, b) = self.notebook.draft.selection;
-                let mark = match op {
-                    "heading" => "## ",
-                    "bold" => "**",
-                    "italic" => "*",
-                    "quote" => "> ",
-                    _ => "- ",
-                };
-                self.set("n:text", prose::format(self.get("n:text"), a, b, mark));
-            }
-            "add-block" if self.role() == "gm" && self.notebook.draft.secrets.len() < 32 => {
+            "add-block"
+                if self.role() == "gm" && self.notebook.draft.secrets.len() < MAX_SECRETS =>
+            {
                 let id = self.uid();
                 self.notebook.draft.secrets.push(id);
             }
@@ -565,7 +533,12 @@ impl App {
                     self.notice = error.into();
                 }
             }
-            _ => {}
+            action => {
+                if let Some(format) = quill_design::composer::format_action(action) {
+                    let (a, b) = self.notebook.draft.selection;
+                    self.set("n:text", format.apply(self.get("n:text"), a..b, "Text"));
+                }
+            }
         }
     }
 
@@ -599,13 +572,10 @@ impl App {
         if home && !self.private_allowed() {
             return Err("Private storage is unavailable.");
         }
-        if !matches!(audience, "campaign" | "private" | "selected" | "gm")
-            || audience == "gm" && self.role() != "gm"
-        {
+        if !Audience::choices(self.role() == "gm").any(|a| a.key() == audience) {
             return Err("Choose a valid audience for this entry.");
         }
-        if !matches!(kind, "note" | "knowledge" | "handout") || kind == "handout" && !self.editor()
-        {
+        if !Kind::choices(self.editor()).any(|k| k.key() == kind) {
             return Err("Choose a material type you can create.");
         }
         let mut recipients = vec![];
@@ -772,7 +742,12 @@ impl App {
                     .collect::<Vec<_>>()
                     .join(", ")
             } else {
-                audience.to_owned()
+                Audience::ALL
+                    .into_iter()
+                    .find(|v| v.key() == audience)
+                    .unwrap_or_default()
+                    .label_key()
+                    .to_owned()
             };
             let warning = if changed {
                 " This clears all comments and reactions."

@@ -25,6 +25,8 @@ pub struct Node {
     pub key: String,
     /// User-visible text.
     pub text: String,
+    /// Structured visual fields for a single authorised card action.
+    pub card: Option<Box<quill_design::knowledge::KnowledgeCard>>,
     /// Catalogue key for fixed interface text only. Never set on user content.
     pub message: Option<&'static str>,
     /// Accessible description or placeholder.

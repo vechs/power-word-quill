@@ -592,9 +592,7 @@ impl Desktop {
         if e.destination != Some(s.user) {
             return vec![];
         }
-        Audience::ALL
-            .into_iter()
-            .filter(|a| *a != Audience::Gm || s.gm())
+        Audience::choices(s.gm())
             .map(|a| (a, a == e.item.visibility))
             .collect()
     }
