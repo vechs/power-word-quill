@@ -767,12 +767,19 @@ impl Engine {
         }
         if live.is_none()
             && self.profile.scope.metadata
-            && !versions.is_empty()
             && self
                 .metadata_checked
                 .is_none_or(|t| t.elapsed().as_secs() >= 30)
         {
-            let review = self.replicate_metadata(&folder, &storage)?;
+            // An owner can start with writing before publishing a transcript.
+            // A local-only campaign has no remote resource namespace yet.
+            let exists = !versions.is_empty()
+                || self
+                    .api
+                    .get::<Vec<Value>>(&format!("{}/campaigns", self.workspace))?
+                    .iter()
+                    .any(|row| row["id"] == cid);
+            let review = exists && self.replicate_metadata(&folder, &storage)?;
             self.metadata_checked = Some(std::time::Instant::now());
             if review {
                 return Ok(Update::MetadataReview);

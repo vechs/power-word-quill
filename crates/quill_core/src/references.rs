@@ -254,6 +254,16 @@ impl Library {
         library
     }
 
+    // Replication only needs the source projection. Avoid rebuilding the
+    // full phrase index every time a linked campaign is polled.
+    pub(crate) fn for_replication(folder: &Path) -> StorageResult<Vec<Document>> {
+        let value = archive::read_json(&folder.join("References.json"))?;
+        if value.is_null() {
+            return Ok(Self::load(folder)?.documents);
+        }
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// Load the campaign library and rebuild its index.
     ///
     /// # Errors

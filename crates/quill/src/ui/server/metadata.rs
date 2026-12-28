@@ -166,7 +166,7 @@ impl Desktop {
         }
         group.child(row)
     }
-    fn apply_metadata(&mut self, cx: &mut Context<Self>) {
+    fn apply_metadata(&mut self, cx: &Context<Self>) {
         let link = &self.server.current;
         let Some(profile) = link.profile.clone() else {
             return;

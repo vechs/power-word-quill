@@ -1,9 +1,9 @@
 //! Private replication state and deliberately narrow projections. The sync
 //! database is independent of the disposable transcript search index.
-use crate::{StorageResult, actors, archive, campaigns, chapters, invalid, references};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::{actors, archive, campaigns, chapters, invalid, references, StorageResult};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -112,9 +112,9 @@ pub fn snapshot(
             Ok(json!({"actors":s.actors,"groups":s.groups,"stages":s.stages}))
         }
         "references" => {
-            let docs = references::Library::load(folder)?.documents;
+            let docs = references::Library::for_replication(folder)?;
             let mut data = json!({});
-            for doc in docs.into_iter().filter(|doc| doc.vault.is_none()) {
+            for doc in docs.into_iter().filter(|doc| doc.replaceable()) {
                 data[doc.id.to_string()] =
                     json!({"title":doc.title,"active":doc.active,"sections":doc.sections});
             }
@@ -196,11 +196,34 @@ pub fn apply(
             }
         }
         "references" => {
-            let mut docs = references::Library::load(folder)?.documents;
-            docs.retain(|d| d.vault.is_some());
+            let _guard = references::writer()?;
+            let originals = references::Library::for_replication(folder)?;
+            let mut docs = Vec::new();
+            // Preserve vault mappings, archived editions, local order and
+            // edition pins. A remote deletion cannot break an edition chain.
+            for mut doc in originals {
+                if !doc.replaceable() {
+                    docs.push(doc);
+                } else if let Some(value) = fields.get(&doc.id.to_string()) {
+                    doc.title = serde_json::from_value(value["title"].clone())?;
+                    doc.active = serde_json::from_value(value["active"].clone())?;
+                    doc.sections = serde_json::from_value(value["sections"].clone())?;
+                    docs.push(doc);
+                } else if doc.edition().is_some() {
+                    return Err(invalid(
+                        "Cannot remove a reference edition by synchronisation",
+                    ));
+                }
+            }
             for (key, value) in fields {
                 let id = Uuid::parse_str(key)?;
-                if id.is_nil() || docs.iter().any(|d| d.id == id) {
+                if let Some(existing) = docs.iter().find(|d| d.id == id) {
+                    if existing.replaceable() {
+                        continue;
+                    }
+                    return Err(invalid("Reference conflict"));
+                }
+                if id.is_nil() || id.to_string() != *key {
                     return Err(invalid("Reference conflict"));
                 }
                 let doc = serde_json::from_value(
@@ -211,6 +234,10 @@ pub fn apply(
             references::Library::save(folder, &docs)?;
         }
         "chapters" => {
+            let _chapter_guard = chapters::WRITER
+                .lock()
+                .map_err(|_| invalid("Cannot save session notes."))?;
+            let _guard = archive::session_edits(folder, selected.iter().copied())?;
             let mut writes = vec![];
             for &sid in selected {
                 let package = archive::package(folder, sid);
@@ -225,7 +252,7 @@ pub fn apply(
                     writes.push((sid, package, notes));
                 }
             }
-            let _guard = archive::session_edits(folder, writes.iter().map(|(sid, _, _)| *sid))?;
+
             for (_, path, notes) in writes {
                 notes.write(&path)?;
             }
@@ -251,6 +278,36 @@ mod tests {
         assert_eq!(db.read("roster")?.1.pending, state.pending);
         db.save("roster", 1, &State::default())?;
         assert!(db.save("roster", 1, &state).is_err());
+        Ok(())
+    }
+    #[test]
+    fn references_never_publish_archived_editions_or_drop_saved_pins() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let c = campaigns::create(dir.path(), "Gate", "Example")?;
+        let folder = dir.path().join(&c.name).join(".callnotes");
+        let ids = BTreeSet::new();
+        let old = Uuid::new_v4();
+        let current = Uuid::new_v4();
+        let document = |id: Uuid, number: u8, successor: Option<Uuid>| {
+            json!({"id":id,"title":"Maps","active":true,"sections":[],
+            "edition":{"number":number,"successor":successor,"pinned":{}}})
+        };
+        archive::write_json(
+            &folder.join("References.json"),
+            &json!([document(old, 1, Some(current)), document(current, 2, None)]),
+        )?;
+        let mut data = snapshot(&c, &folder, &ids, "references")?;
+        assert_eq!(
+            data,
+            json!({current.to_string():{"title":"Maps","active":true,"sections":[]}})
+        );
+        data[current.to_string()]["title"] = json!("Atlas");
+        apply(dir.path(), &c, &folder, &ids, "references", &data)?;
+        let docs = references::Library::for_replication(&folder)?;
+        assert!(docs[0].archived());
+        assert_eq!(docs[1].edition(), Some(2));
+        assert_eq!(docs[1].title, "Atlas");
+        assert!(apply(dir.path(), &c, &folder, &ids, "references", &json!({})).is_err());
         Ok(())
     }
     #[test]

@@ -13,7 +13,7 @@ use uuid::Uuid;
 mod legacy;
 
 const FILE: &str = "chapters.json";
-static WRITER: Mutex<()> = Mutex::new(());
+pub(crate) static WRITER: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Marker {
