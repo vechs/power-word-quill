@@ -18,6 +18,7 @@ mod schema;
 mod search;
 mod security;
 mod wizard;
+mod wizard_mcp;
 
 use auth::User;
 use axum::{
@@ -229,6 +230,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (43, include_str!("../migrations/0043_foundry_relay.sql")),
     (44, include_str!("../migrations/0044_budgets.sql")),
     (45, include_str!("../migrations/0045_wizard.sql")),
+    (46, include_str!("../migrations/0046_wizard_mcp.sql")),
 ];
 
 #[tokio::main]
@@ -290,6 +292,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(auth::routes()?)
         .merge(relay::routes())
         .merge(wizard::routes())
+        .merge(wizard_mcp::routes())
         .merge(materials::routes())
         .merge(annotations::routes())
         .merge(search::routes())

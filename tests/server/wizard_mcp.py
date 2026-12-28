@@ -1,0 +1,72 @@
+"""Model proposal boundaries with a temporary local database and two servers."""
+import json
+import subprocess
+from pathlib import Path
+from accounts import api
+from media import database, server, uid
+
+
+def exercise(env, west, east):
+    password=env['PWQ_ADMIN_PASSWORD']
+    owner=api(west,'/login',body=dict(username='admin',password=password))['token']
+    wid=api(west,'/workspaces',owner)[0]['id']
+    ws='/workspaces/'+wid
+    cid=api(west,ws+'/campaigns',owner,dict(name='Synthetic coast'))['id']
+    invitation=api(west,ws+'/invitations',owner,dict(role='gm',campaign_id=cid))
+    gm=api(west,'/register',body=dict(invitation,username='guide',password=password))['token']
+    path=ws+'/campaigns/'+cid+'/wizard'
+    api(west,path,gm,dict(base=0,system='pf2e'),'PUT')
+    api(west,path+'/mcp',owner,dict(context=True),status=403)
+    key=api(west,path+'/mcp',gm,dict(context=False))['token']
+    api(east,path,key,status=401)
+    def rpc(token,method='tools/list',status=200,**params):
+        response=api(east,'/wizard/mcp',token,dict(id=1,jsonrpc='2.0',method=method,params=params),status=status)
+        return response and response.get('result')
+    def call(tool,**arguments):
+        value=rpc(key,'tools/call',name=tool,arguments=arguments)
+        return value and json.loads(value['content'][0]['text'])
+    assert rpc(gm,status=401) is None
+    assert rpc(key,'initialize')['capabilities']=={'tools':{}}
+    assert call('wizard_status')['revision']==1
+    assert 'session_context' not in {tool['name'] for tool in rpc(key)['tools']}
+    assert call('session_context',session=uid(),offset=0) is None
+    assert call('publish') is None
+    assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
+    encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
+    assert call('balance_encounter',**encounter)['xp']==80
+    proposal=dict(base=1,name='Roadblock',description='At the ferry.',**encounter)
+    assert call('suggest_encounter',**proposal)['status']=='awaiting_gm_review'
+    assert call('suggest_encounter',**proposal) is None
+    assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
+    assert call('suggest_item',base=2,name='Key',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
+    monster=dict(base=3,name='Heron',description='',level=2,ac=14,hp=30,speed=20,
+                 fortitude=3,reflex=4,will=5,perception=6,strike='Beak',damage='1d6+1',damage_type='piercing',attack=5)
+    assert call('suggest_monster',**monster,script='no') is None
+    assert call('suggest_monster',**monster)['revision']==4
+    old=key
+    key=api(west,path+'/mcp',gm,dict(context=True))['token']
+    rpc(old,status=401)
+    sid=uid()
+    def sql(text):
+        subprocess.run(['psql','-Xq','-v','ON_ERROR_STOP=1',env['PWQ_DATABASE_URL'],'-c',text],check=True)
+    sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body,summary)
+    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"text":"The pier","notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
+    assert call('campaign_context',offset=0)['sessions'][0]['name']=='Harbour'
+    lines=call('session_context',session=sid,offset=0)['lines']
+    assert lines[0]['text']=='The pier' and 'notes' not in lines[0]
+    api(west,path+'/mcp',gm,method='DELETE')
+    rpc(key,status=401)
+    key=api(west,path+'/mcp',gm,dict(context=False))['token']
+    api(west,'/logout',gm,{},status=204)
+    rpc(key,status=401)
+
+
+if __name__=='__main__':
+    with database() as fixture:
+        path=Path(fixture['PWQ_MEDIA_DIR']).parent/'data.json'
+        path.write_text(json.dumps(dict(system='pf2e',revision='test',entries=[
+            dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
+        fixture['PWQ_PF2E_CACHE']=str(path)
+        with server(fixture) as first,server(fixture) as second:
+            exercise(fixture,first,second)
+    print('Scoped wizard tools, templates, context, proposals, rotation and logout passed')

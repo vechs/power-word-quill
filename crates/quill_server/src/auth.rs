@@ -210,12 +210,12 @@ async fn listen(
     );
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
-fn secret() -> String {
+pub(super) fn secret() -> String {
     let mut key = [0; 32];
     OsRng.fill_bytes(&mut key);
     key.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn digest(key: &str) -> Vec<u8> {
+pub(super) fn digest(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
 }
 pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
@@ -913,6 +913,22 @@ async fn remove(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// Only the wizard RPC can use this subject. Recheck the bound login in
+// lock_device and the locked grant in the same transaction before use.
+pub(super) async fn wizard_subject(pool: &PgPool, hash: &[u8]) -> ApiResult<(User, Uuid, Uuid)> {
+    let (id,device,w,c) = sqlx::query_as("SELECT k.issuer,k.device,k.workspace_id,k.campaign_id FROM wizard_keys k JOIN devices d ON d.id=k.device AND d.user_id=k.issuer WHERE k.digest=$1 AND d.is_login AND least(k.expires,d.expires)>now()")
+ .bind(hash).fetch_optional(pool).await?.ok_or(UNAUTH)?;
+    Ok((
+        User {
+            id,
+            device,
+            login: true,
+        },
+        w,
+        c,
+    ))
 }
 
 #[cfg(test)]
