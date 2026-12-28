@@ -61,12 +61,14 @@ This exercises the browser, Android and desktop **protocols**. For a device test
 
 ## HTTP interface
 
-Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1`. `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener, writer and migration markers alongside drain state and the optional shared media probe. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. A QR approval creates a dependent desktop credential whose expiry and revocation follow the parent.
+Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1`. `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener, writer and migration markers alongside drain state and the optional shared media probe. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. QR approval creates a dependent desktop or browser credential. Revoking the parent revokes the dependent credential.
 
 | Routes relative to the prefix | Purpose |
 | --- | --- |
 | `GET /registration` | Public `require_invitation` flag. Assume true on older servers. |
-| `POST /login`, `POST /register`, `POST /logout` | Password login, [registration](deploy.md#registration-policy) and current login revocation. Registration without a code creates no membership. A supplied code must be valid and is redeemed in the same transaction. |
+| `POST /login`, `POST /register`, `POST /logout` | Password login, [registration](deploy.md#registration-policy) and current login revocation. Registration without a code creates no membership. A valid code is redeemed atomically by default. Browser registration adds `defer_join: true` to reserve the code for this account without joining. |
+| `GET /browser/providers`, `POST /browser/oauth/{provider}` | List enabled providers and initiate a linked browser login with a verifier challenge. The provider callback returns a single-use browser grant. |
+| `POST /browser/qr`, `POST /browser/exchange` | Submit a challenge and browser origin to get a QR matrix. Exchange the approved request ID or OAuth grant using the original verifier. Browser and native exchanges are separate. |
 | `POST /native/password` | Exchange username, password and platform for an app credential |
 | `POST /native/qr`, `/native/approve`, `/native/exchange` | Create a short-lived request, approve with a device, redeem QR or browser grants with the original verifier |
 | `/oauth/providers`, `/oauth/link/{provider}` | Browser account controls for [linked providers](signin.md) |
@@ -79,7 +81,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation. A new workspace response includes the assigned `operator_limit` in bytes or `null`. |
-| `/workspaces/{w}/invitations` | POST returns the one-time code and an independent management ID. GET returns up to 50 unused workspace codes by ID without secrets. Pass `campaign_id` to list only that campaign and `after` with the last ID to page. DELETE expires all scopes for a workspace owner. |
+| `POST /join/preview`, `POST /join/decline` | Use the same `{"invitation":"…"}` body as `POST /join`. Preview leaves membership unchanged. Decline consumes the code without granting access. Browser QR sessions can answer invitations. |
+| `/workspaces/{w}/invitations` | POST returns the one-time code and an independent management ID. The browser formats the link as `/#invite=<code>` on its own origin. GET returns up to 50 unused workspace codes by ID without secrets. Pass `campaign_id` to list only that campaign and `after` with the last ID to page. DELETE expires all scopes for a workspace owner. |
 | `DELETE /workspaces/{w}/invitations/{id}` | Revoke one pending invitation. Include `campaign_id` for a campaign invitation. The caller must own that exact scope. Already used or expired invitations return 404. |
 | `/workspaces/{w}/members` | List members and remove a member by ID |
 | `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |

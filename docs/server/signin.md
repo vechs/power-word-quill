@@ -21,6 +21,16 @@ The demo resets on each hour and half hour. Edits stay in your temporary copy. T
 
 Use the same account as in the server library. To register, open the server in a browser and choose **Create account** with your username and a password of 12–512 bytes. Enter the invitation code if you have one. When the server [allows open registration](deploy.md#registration-policy), leave the code blank to start without a workspace. In **Settings → Workspaces**, choose **Create workspace** or **Join workspace** with a code. An invalid code cancels registration.
 
+### Sign in from an invitation
+
+Open the [invitation link](collaboration.md#invite-someone) in your browser. When you create an account, the link supplies the code automatically and reserves it for that account. You still choose whether to join. Declining leaves your account intact. If you close the tab, open the same link and sign in with that account before expiry.
+
+Choose a configured provider only if you previously linked that identity to your PWQ account. PWQ keeps the pending invitation in the original tab during the provider redirect. If the identity is unlinked, return to password sign-in. Registration uses a username and password.
+
+For **QR login**, scan with the signed-in PWQ phone app using the same scanner as desktop sign-in. Compare the displayed code and approve on your phone within two minutes. Then review the invitation in the browser. Phone approval signs you in without accepting the invitation. The delegated session ends after at most 12 hours or when the approving device expires or is revoked. Use password or linked-provider sign-in for account administration and character management.
+
+### Native credentials
+
 Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
 
 ## Account menu
