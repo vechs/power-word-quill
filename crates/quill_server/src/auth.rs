@@ -66,6 +66,8 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
             delete(invitations::revoke),
         )
         .route("/join", post(join))
+        .route("/join/preview", post(invitations::preview))
+        .route("/join/decline", post(invitations::decline))
         .route(
             "/workspaces/{wid}/campaigns/{cid}/leave",
             post(departures::leave),
@@ -362,6 +364,8 @@ struct Credentials {
     username: String,
     password: String,
     invitation: Option<String>,
+    #[serde(default)]
+    defer_join: bool,
     platform: Option<signin::Platform>,
 }
 fn username(name: &str) -> ApiResult<String> {
@@ -536,7 +540,7 @@ async fn consume(
 ) -> ApiResult<(Uuid, Option<Uuid>)> {
     sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
         .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
-    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() AND (reserved_for IS NULL OR reserved_for=$2) RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).bind(uid).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
     // Keep the primary scope intact. A second campaign code grants only
     // that specific campaign. Never let a code upgrade an active grant.
     let current: Option<Option<Uuid>> = sqlx::query_scalar(
@@ -652,9 +656,21 @@ async fn register(
         .bind(encoded)
         .execute(&mut *tx)
         .await?;
-    // Open registration creates an account without membership. If a code
-    // was submitted, redeem it atomically or roll back the whole signup.
-    if let Some(code) = code {
+    // Link signup reserves the single use for this account without granting
+    // membership. Existing API clients still explicitly redeem a pasted code.
+    if let Some(code) = code
+        && body.defer_join
+    {
+        sqlx::query(
+            "UPDATE invitations SET reserved_for=$2 WHERE digest=$1 AND reserved_for IS NULL
+            AND expires>clock_timestamp() RETURNING id",
+        )
+        .bind(digest(code))
+        .bind(uid)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DENIED)?;
+    } else if let Some(code) = code {
         let (wid, _) = consume(&mut tx, uid, code).await?;
         crate::changes::workspace(&mut tx, wid).await?;
         admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
@@ -669,8 +685,7 @@ async fn join(
     user: User,
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    user.account()?;
-    let mut tx = user.begin(&state.pool).await?;
+    let mut tx = invitations::recipient(&user, &state.pool).await?;
     let (wid, campaign) = consume(
         &mut tx,
         user.id,

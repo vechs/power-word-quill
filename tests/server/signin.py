@@ -160,7 +160,20 @@ def check(base, password, issuer, roles):
     assert all('created' in d and 'token' not in d for d in devices.values())
     other = request('/native/qr', dict(challenge=challenge(secrets.token_urlsafe(32))))
     request('/native/approve', other, token=delegated['token'], expect=403)
+    request('/browser/qr',dict(challenge=challenge(verifier),origin='https://pwq.invalid/path'),expect=400)
+    browser_qr = request('/browser/qr',dict(challenge=challenge(verifier),origin='https://pwq.invalid'))
+    assert len(browser_qr['pixels'])==browser_qr['width']**2
+    proof=dict(exchange,id=browser_qr['id'])
+    request('/native/exchange', proof, expect=401)
+    assert request('/browser/exchange',proof)['pending']
+    request('/native/approve',dict(id=browser_qr['id']),token=phone['token'],expect=204)
+    browser=request('/browser/exchange',proof)['token']
+    request('/browser/exchange',proof,expect=401)
+    request('/devices',token=browser,expect=403)
+    request('/join/preview',dict(invitation='invalid'),token=browser,expect=404)
+    request('/join/preview',dict(invitation='invalid'),token=delegated['token'],expect=403)
     request('/devices/'+phone['id'], token=web, method='DELETE', expect=204)
+    request('/account',token=browser,expect=401)
     request('/workspaces', token=delegated['token'], expect=401)
     request('/account', token=delegated['token'], expect=401)
 
@@ -202,6 +215,19 @@ def check(base, password, issuer, roles):
     assert 'Account linked' in request(callback+'test', cookie=cookie)
     request(callback+'test', cookie=cookie, expect=403)
     assert request('/oauth/providers', token=web)['linked'] == ['oidc']
+    assert request('/browser/providers')==dict(enabled=enabled['enabled'])
+    url,cookie=request('/browser/oauth/oidc',dict(challenge=challenge(verifier)))
+    issuer.flow=parse_qs(urlparse(url).query)
+    callback='/oauth/callback/oidc?state='+issuer.flow['state'][0]+'&code=ambiguous'
+    dest,_=request(callback,cookie=cookie.split(';')[0],expect=303)
+    assert dest.startswith('/#signin=') and len(dest)==73
+    proof=dict(method='oauth',code=dest.split('=')[1],verifier=verifier)
+    request('/native/exchange',proof,expect=401)
+    request('/browser/exchange',dict(proof,verifier='wrong'),expect=401)
+    browser=request('/browser/exchange',proof)['token']
+    request('/browser/exchange',proof,expect=401)
+    assert request('/oauth/providers',token=browser)['linked']==['oidc']
+    request('/logout',{},token=browser,expect=204)
     for variant in ('wrong-nonce', 'wrong-issuer', 'wrong-client', 'extra-client',
                     'wrong-party', 'expired', 'future', 'wrong-key', 'invalid-signature', 'access-token'):
         callback, cookie, _ = start()

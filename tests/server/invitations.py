@@ -48,6 +48,40 @@ def campaign_lifecycle(owner, password, west, east):
     api(west, camp + "/materials", owner, status=404)
 
 
+def check_links(env, west, east):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    owner = api(west, "/login", body=dict(username="admin", password=password))["token"]
+    wid = api(west, "/workspaces", owner, dict(name="Links"))["id"]
+    ws = "/workspaces/" + wid
+    cid = api(west, ws + "/campaigns", owner, dict(name="Harbour"))["id"]
+    path = ws + "/invitations"
+    link = api(west, path, owner, dict(role="player", campaign_id=cid, hold_sessions=True))
+    api(west, "/join/preview", body=link, status=401)
+    def signup(name):
+        return dict(username=name, password=password, defer_join=True, invitation=link["invitation"])
+    token = api(east, "/register", body=signup("linkuser"))["token"]
+    assert api(west, "/workspaces", token) == []
+    api(west, "/register", body=signup("duplicate"), status=403)
+    api(west, "/join/decline", owner, link, status=404)
+    api(east, "/join", owner, link, status=403)
+    preview = api(west, "/join/preview", token, link)
+    assert preview["campaign"] == "Harbour" and preview["workspace"] == "Links"
+    assert preview["role"] == "player" and preview["hold_sessions"]
+    assert link["invitation"] not in json.dumps(preview)
+    assert api(east, "/join", token, link) == {"id":wid,"campaign":cid}
+    api(east, "/join/preview", token, link, status=404)
+    invite = api(west, path, owner, dict(role="viewer",campaign_id="00000000-0000-0000-0000-000000000000"))
+    assert api(west, "/join/preview", token, invite)["campaign"] is None
+    api(east, "/join/decline", token, invite, status=204)
+    api(west, "/join", token, invite, status=403)
+    invite = api(west, path, owner, dict(role="viewer",campaign_id="00000000-0000-0000-0000-000000000000"))
+    with ThreadPoolExecutor(2) as pool:
+        yes=pool.submit(api,west,"/join",token,invite,status=None)
+        no=pool.submit(api,east,"/join/decline",token,invite,status=None)
+        assert (yes.result(),no.result()) in [(200,404),(403,204)]
+    print("Link preview, registration reservation, scoped acceptance and racing decline passed")
+
+
 def check(env, west, east):
     password = env["PWQ_ADMIN_PASSWORD"]
     owner = api(west, "/login", body=dict(username="admin", password=password))["token"]
@@ -188,4 +222,5 @@ if __name__ == "__main__":
         with server(fixture) as first, server(fixture) as second:
             check(fixture, first, second)
             check_players(fixture, first, second)
+            check_links(fixture, first, second)
         registration(fixture)

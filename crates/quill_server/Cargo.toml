@@ -61,6 +61,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+qrcode = { version = "0.14", default-features = false }
 quill_intelligence = {path="../quill_intelligence"}
 png = "0.18"
 unicode-properties = "0.1.5"

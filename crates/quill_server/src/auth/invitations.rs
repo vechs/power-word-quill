@@ -155,3 +155,59 @@ pub(super) async fn clear(
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub(super) async fn recipient(user: &User, pool: &PgPool) -> ApiResult<Tx> {
+    let mut tx = user.begin(pool).await?;
+    if !user.login {
+        sqlx::query(
+            "SELECT id FROM devices WHERE id=$1 AND browser_qr AND approved_by IS NOT NULL",
+        )
+        .bind(user.device)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DENIED)?;
+    }
+    Ok(tx)
+}
+
+#[derive(Deserialize)]
+pub(super) struct Link {
+    invitation: String,
+}
+
+pub(super) async fn preview(
+    State(state): State<AppState>,
+    user: User,
+    Json(link): Json<Link>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = recipient(&user, &state.pool).await?;
+    let invite = sqlx::query_scalar(
+        "SELECT jsonb_build_object('workspace',w.name,'campaign_id',i.campaign_id,
+             'campaign',c.name,'role',i.role,'hold_sessions',i.hold_sessions,'expires',i.expires,
+             'username',(SELECT username FROM users WHERE id=$2))
+         FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
+         LEFT JOIN campaigns c ON (c.workspace_id,c.id)=(w.id,i.campaign_id)
+         WHERE i.digest=$1 AND i.expires>clock_timestamp() AND (i.reserved_for IS NULL OR i.reserved_for=$2)"
+    ).bind(digest(link.invitation.trim())).bind(user.id).fetch_optional(&mut *tx).await?.ok_or(MISSING)?;
+    Ok(Json(invite))
+}
+
+pub(super) async fn decline(
+    State(state): State<AppState>,
+    user: User,
+    Json(link): Json<Link>,
+) -> ApiResult<StatusCode> {
+    let mut tx = recipient(&user, &state.pool).await?;
+    let wid: Uuid = sqlx::query_scalar(
+        "DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp()
+        AND (reserved_for IS NULL OR reserved_for=$2) RETURNING workspace_id",
+    )
+    .bind(digest(link.invitation.trim()))
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(MISSING)?;
+    crate::changes::workspace(&mut tx, wid).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

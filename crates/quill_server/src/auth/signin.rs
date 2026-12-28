@@ -1,4 +1,4 @@
-//! Short-lived, one-use native sign-ins. Only the requesting app knows the verifier.
+//! Short-lived, one-use app and browser sign-ins. Only the requester knows the verifier.
 use super::*;
 use axum::{extract::Query, http::HeaderMap, response::Redirect};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -7,6 +7,10 @@ use url::Url;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/browser/providers", get(browser_providers))
+        .route("/browser/oauth/{provider}", post(browser_oauth))
+        .route("/browser/qr", post(browser_qr))
+        .route("/browser/exchange", post(browser_exchange))
         .route("/native/qr", post(request_qr))
         .route("/native/approve", post(approve))
         .route("/native/exchange", post(exchange))
@@ -41,6 +45,42 @@ struct Request {
     challenge: String,
 }
 async fn request_qr(State(s): State<AppState>, Json(req): Json<Request>) -> ApiResult<Json<Value>> {
+    create_qr(&s, req, None).await
+}
+
+#[derive(Deserialize)]
+struct BrowserQr {
+    origin: String,
+    challenge: String,
+}
+
+async fn browser_qr(
+    State(s): State<AppState>,
+    Json(req): Json<BrowserQr>,
+) -> ApiResult<Json<Value>> {
+    // A no-referrer policy can suppress the Origin header. This value only
+    // identifies the server in the QR payload. Never contact or redirect to it.
+    let origin = req.origin.as_str();
+    let url = Url::parse(origin).map_err(|_| INVALID)?;
+    if origin.len() > 512
+        || url.origin().ascii_serialization() != origin
+        || !(url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+    {
+        return Err(INVALID);
+    }
+    create_qr(
+        &s,
+        Request {
+            challenge: req.challenge,
+        },
+        Some(origin),
+    )
+    .await
+}
+
+async fn create_qr(s: &AppState, req: Request, origin: Option<&str>) -> ApiResult<Json<Value>> {
     if !valid(&req.challenge) {
         return Err(INVALID);
     }
@@ -48,8 +88,18 @@ async fn request_qr(State(s): State<AppState>, Json(req): Json<Request>) -> ApiR
     sqlx::query("DELETE FROM desktop_requests WHERE expires<=now()")
         .execute(&s.pool)
         .await?;
-    if sqlx::query("INSERT INTO desktop_requests(id,challenge) SELECT $1,$2 WHERE (SELECT count(*) FROM desktop_requests)<4096")
-        .bind(id).bind(req.challenge).execute(&s.pool).await?.rows_affected()==0 {return Err(BUSY);}
+    if sqlx::query("INSERT INTO desktop_requests(id,challenge,browser) SELECT $1,$2,$3 WHERE (SELECT count(*) FROM desktop_requests)<4096")
+        .bind(id).bind(req.challenge).bind(origin.is_some()).execute(&s.pool).await?.rows_affected()==0 {return Err(BUSY);}
+    if let Some(origin) = origin {
+        let code =
+            qrcode::QrCode::new(format!("pwq-desktop-v1|{origin}|{id}")).map_err(|_| INVALID)?;
+        let pixels: String = code
+            .to_colors()
+            .into_iter()
+            .map(|v| if v == qrcode::Color::Dark { '1' } else { '0' })
+            .collect();
+        return Ok(Json(json!({"id":id,"width":code.width(),"pixels":pixels})));
+    }
     Ok(Json(json!({"id":id})))
 }
 
@@ -80,13 +130,24 @@ enum Exchange {
 }
 
 async fn exchange(State(s): State<AppState>, Json(req): Json<Exchange>) -> ApiResult<Json<Value>> {
+    redeem(&s, req, false).await
+}
+
+async fn browser_exchange(
+    State(s): State<AppState>,
+    Json(req): Json<Exchange>,
+) -> ApiResult<Json<Value>> {
+    redeem(&s, req, true).await
+}
+
+async fn redeem(s: &AppState, req: Exchange, browser: bool) -> ApiResult<Json<Value>> {
     let mut tx = s.pool.begin().await?;
     let device = match req {
         Exchange::Qr { id, verifier } => {
             // Lock parent first, in the same order as approval and revocation.
             let hash = B64.encode(digest(&verifier));
-            let parent:Option<Uuid>=sqlx::query_scalar("SELECT approver FROM desktop_requests WHERE id=$1 AND challenge=$2 AND expires>now()")
-                .bind(id).bind(&hash).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
+            let parent:Option<Uuid>=sqlx::query_scalar("SELECT approver FROM desktop_requests WHERE id=$1 AND challenge=$2 AND browser=$3 AND expires>now()")
+                .bind(id).bind(&hash).bind(browser).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
             let Some(parent) = parent else {
                 return Ok(Json(json!({"pending":true})));
             };
@@ -94,16 +155,21 @@ async fn exchange(State(s): State<AppState>, Json(req): Json<Exchange>) -> ApiRe
                 .bind(parent).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
             sqlx::query("DELETE FROM desktop_requests WHERE id=$1 AND challenge=$2 AND approver=$3 AND expires>clock_timestamp() RETURNING id")
                 .bind(id).bind(hash).bind(parent).fetch_one(&mut *tx).await?;
-            let issued = make_device(&mut tx, uid, "PWQ Desktop (QR)", false).await?;
-            sqlx::query("UPDATE devices SET approved_by=$1,expires=least(expires,(SELECT expires FROM devices WHERE id=$1)) WHERE id=$2")
-                .bind(parent).bind(issued["id"].as_str().and_then(|id|Uuid::parse_str(id).ok()).ok_or(INVALID)?).execute(&mut *tx).await?;
+            let label = if browser {
+                "PWQ Browser (QR)"
+            } else {
+                "PWQ Desktop (QR)"
+            };
+            let issued = make_device(&mut tx, uid, label, false).await?;
+            sqlx::query("UPDATE devices SET approved_by=$1,browser_qr=$3,expires=least(expires,(SELECT expires FROM devices WHERE id=$1),CASE WHEN $3 THEN now()+interval '12 hours' ELSE expires END) WHERE id=$2")
+                .bind(parent).bind(issued["id"].as_str().and_then(|id|Uuid::parse_str(id).ok()).ok_or(INVALID)?).bind(browser).execute(&mut *tx).await?;
             activity::record(&mut tx, uid, "QR sign-in").await?;
             issued
         }
         Exchange::Oauth { code, verifier } => {
-            let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND expires>clock_timestamp() RETURNING user_id,platform")
-                .bind(digest(&code)).bind(B64.encode(digest(&verifier))).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
-            let issued = make_device(&mut tx, uid, &label, false).await?;
+            let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND (platform='Browser')=$3 AND expires>clock_timestamp() RETURNING user_id,platform")
+                .bind(digest(&code)).bind(B64.encode(digest(&verifier))).bind(browser).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
+            let issued = make_device(&mut tx, uid, &label, browser).await?;
             activity::record(&mut tx, uid, "Provider sign-in").await?;
             issued
         }
@@ -130,6 +196,17 @@ async fn read_json<T: serde::de::DeserializeOwned>(req: reqwest::RequestBuilder)
     serde_json::from_slice(&bytes).map_err(|_| UNAUTH)
 }
 
+async fn browser_providers() -> Json<Value> {
+    Json(json!({"enabled": enabled_providers()}))
+}
+
+fn enabled_providers() -> Vec<&'static str> {
+    PROVIDERS
+        .into_iter()
+        .filter(|p| Provider::configured(p).is_some())
+        .collect()
+}
+
 async fn providers(State(s): State<AppState>, user: User) -> ApiResult<Json<Value>> {
     user.account()?;
     let mut tx = user.begin(&s.pool).await?;
@@ -138,10 +215,7 @@ async fn providers(State(s): State<AppState>, user: User) -> ApiResult<Json<Valu
             .bind(user.id)
             .fetch_all(&mut *tx)
             .await?;
-    let enabled: Vec<_> = PROVIDERS
-        .into_iter()
-        .filter(|p| Provider::configured(p).is_some())
-        .collect();
+    let enabled = enabled_providers();
     Ok(Json(json!({"enabled":enabled,"linked":linked})))
 }
 
@@ -217,13 +291,30 @@ async fn start(
     Query(native): Query<Native>,
 ) -> ApiResult<Response> {
     native.validate()?;
-    begin(&s, &name, None, Some(native)).await
+    begin(&s, &name, None, Some(json!(native))).await
+}
+
+async fn browser_oauth(
+    State(s): State<AppState>,
+    Path(name): Path<String>,
+    Json(req): Json<Request>,
+) -> ApiResult<Response> {
+    if !valid(&req.challenge) {
+        return Err(INVALID);
+    }
+    begin(
+        &s,
+        &name,
+        None,
+        Some(json!({"browser_challenge":req.challenge})),
+    )
+    .await
 }
 async fn begin(
     s: &AppState,
     name: &str,
     user: Option<User>,
-    native: Option<Native>,
+    native: Option<Value>,
 ) -> ApiResult<Response> {
     let provider = Provider::configured(name).ok_or(MISSING)?;
     let (state, browser, verifier) = (secret(), secret(), secret());
@@ -248,7 +339,7 @@ async fn begin(
     .bind(provider.binding())
     .bind(verifier)
     .bind(user.as_ref().map(|u| u.device))
-    .bind(native.map(|n| json!(n)))
+    .bind(&native)
     .execute(&mut *tx)
     .await?
     .rows_affected()
@@ -260,7 +351,11 @@ async fn begin(
     let cookie = format!(
         "__Host-pwq-{state}={browser}; Path=/; Max-Age=300; HttpOnly; SameSite=Lax; Secure"
     );
-    let response = if user.is_some() {
+    let response = if user.is_some()
+        || native
+            .as_ref()
+            .is_some_and(|v| v.get("browser_challenge").is_some())
+    {
         Json(json!({"url":url.as_str()})).into_response()
     } else {
         Redirect::to(url.as_str()).into_response()
@@ -329,19 +424,41 @@ async fn finish(
         )
         .into_response());
     }
-    let native: Native = serde_json::from_value(native.ok_or(INVALID)?).map_err(|_| INVALID)?;
-    native.validate()?;
+    let destination = native.ok_or(INVALID)?;
+    let (challenge, label, native) = if let Some(proof) = destination["browser_challenge"].as_str()
+    {
+        if !valid(proof) {
+            return Err(INVALID);
+        }
+        (proof.to_owned(), "Browser", None)
+    } else {
+        let native: Native = serde_json::from_value(destination).map_err(|_| INVALID)?;
+        native.validate()?;
+        (
+            native.challenge.clone(),
+            native.platform.label(),
+            Some(native),
+        )
+    };
     let code = secret();
     let matched:Option<Uuid>=sqlx::query_scalar("INSERT INTO oauth_grants(code,challenge,platform,provider,subject,user_id)
         SELECT $1,$2,$3,provider,subject,user_id FROM oauth_identities WHERE provider=$4 AND subject=$5 FOR SHARE RETURNING user_id")
-        .bind(digest(&code)).bind(native.challenge).bind(native.platform.label()).bind(name).bind(subject).fetch_optional(&mut *tx).await?;
+        .bind(digest(&code)).bind(challenge).bind(label).bind(name).bind(subject).fetch_optional(&mut *tx).await?;
     let Some(uid) = matched else {
+        if native.is_none() {
+            return Ok(Redirect::to("/#signin=unlinked").into_response());
+        }
         return Ok(Html("Sign in to the <a href='/'>PWQ Server library</a> with your password and link this provider in Settings first.").into_response());
     };
     if name == "oidc" {
         hints::refresh(&mut tx, uid, &identity.groups, identity.expiry).await?;
     }
     tx.commit().await?;
+    let Some(native) = native else {
+        // Only a short-lived grant is returned. Never include a bearer token
+        // or invitation in the provider redirect or the HTTP request target.
+        return Ok(Redirect::to(&format!("/#signin={code}")).into_response());
+    };
     Ok(Redirect::to(&format!(
         "http://127.0.0.1:{}/pwq/callback?state={}&code={code}",
         native.port, native.state
