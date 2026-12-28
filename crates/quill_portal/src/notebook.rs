@@ -601,7 +601,7 @@ impl App {
                             && v["access"]["copy"] != false
                             && (!m["citations"].is_array() || m["source_version"] == v["revision"])
                     }) {
-                        self.selected = session.clone();
+                        self.select_session(session.clone());
                         self.go("Transcript");
                         self.sessions.jump = arg.to_owned();
                     } else {

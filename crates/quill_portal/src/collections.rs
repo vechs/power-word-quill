@@ -99,6 +99,14 @@ fn description(policy: &Value) -> String {
 }
 
 impl Library {
+    pub(super) fn route(&self) -> &'static str {
+        match self.scope {
+            Personal => "personal",
+            Workspace => "workspace",
+            Campaign => "transfer",
+        }
+    }
+
     fn matching(&self) -> impl Iterator<Item = &Value> {
         let q = self.filter.trim().to_lowercase();
         arr(&self.data, "pages").iter().filter(move |entry| {

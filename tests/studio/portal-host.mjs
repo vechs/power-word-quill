@@ -43,7 +43,19 @@ export async function withPreviews(run){
 
 // Use the accessible control's current binding. No private application state.
 export async function activate({evaluate,wait},label){
-    const selector=`[...document.querySelectorAll('canvas button')].find(el=>el.textContent===${JSON.stringify(label)})`
+    const selector=`[...document.querySelectorAll('button[data-control]')].find(el=>el.textContent===${JSON.stringify(label)})`
     await wait(selector+'!=null')
     await evaluate(selector+'.click()')
+}
+
+// Hit the real control at its current CSS position, including drawable rows.
+// Layout can change with the available width, font and Knowledge subview.
+export async function clickNavigation({evaluate,click,wait},label){
+    const match=`[...document.querySelectorAll('#pwq-navigation button')].find(el=>el.textContent===${JSON.stringify(label)})`
+    await wait(match+'!=null')
+    const [x,y]=await evaluate(`(()=>{
+        const r=${match}.getBoundingClientRect()
+        return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]
+    })()`)
+    await click(x,y)
 }

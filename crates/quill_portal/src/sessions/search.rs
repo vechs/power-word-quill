@@ -175,7 +175,7 @@ impl App {
                 let hit = &self.sessions.search.results["rows"][index];
                 if let Some(session) = self.search_session(hit) {
                     let target = s(hit, "line").to_owned();
-                    self.selected = session.clone();
+                    self.select_session(session.clone());
                     self.go("Transcript");
                     self.sessions.jump = target;
                 }

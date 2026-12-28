@@ -17,6 +17,10 @@ pub struct Choice {
 pub struct Node {
     /// Semantic control type.
     pub kind: String,
+    /// Static browser destination on the root only. Empty outside a signed-in view.
+    pub route: &'static str,
+    /// Opaque document-local counter invalidated on access and selection changes.
+    pub route_scope: u32,
     /// Opaque live interaction target.
     pub id: u32,
     /// Space-separated presentation roles.

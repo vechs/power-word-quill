@@ -3,7 +3,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::Arc;
 
-fn symbol(node: &Node) -> Option<Glyph> {
+pub(super) fn symbol(node: &Node) -> Option<Glyph> {
     if node.has("format-tool") {
         return quill_design::composer::FORMATS
             .iter()

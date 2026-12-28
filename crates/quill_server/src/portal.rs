@@ -147,6 +147,7 @@ impl Portal {
     fn load(directory: &Path) -> io::Result<Self> {
         let js = [
             "portal.js",
+            "drawable.js",
             "account-host.js",
             "session-host.js",
             "microphone-io.js",
@@ -239,6 +240,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         for name in [
             "portal.js",
+            "drawable.js",
             "account-host.js",
             "session-host.js",
             "microphone-io.js",

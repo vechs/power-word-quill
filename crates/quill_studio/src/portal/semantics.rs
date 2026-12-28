@@ -9,7 +9,17 @@ use web_sys::{Document, Element};
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name = pwqPresent, catch)]
-    fn present(surface: Element, login: bool, focus: u32) -> Result<(), JsValue>;
+    fn present(
+        surface: Element,
+        login: bool,
+        focus: u32,
+        route: &str,
+        scope: u32,
+    ) -> Result<(), JsValue>;
+    #[wasm_bindgen(js_name = pwqNavigationHeight)]
+    pub(super) fn navigation_height() -> f32;
+    #[wasm_bindgen(js_name = pwqPositionNavigation)]
+    pub(super) fn position_navigation(top: f32, theme: usize);
 }
 
 pub(super) fn publish(root: &Node) -> Result<(), JsValue> {
@@ -20,6 +30,8 @@ pub(super) fn publish(root: &Node) -> Result<(), JsValue> {
         element(&doc, root)?,
         root.children.iter().any(|n| n.key == "gate"),
         root.focus,
+        root.route,
+        root.route_scope,
     )
 }
 
@@ -187,7 +199,23 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             )?;
             el.append_child(&logo)?;
         } else {
-            el.append_child(&element(doc, child)?.into())?;
+            let part = element(doc, child)?;
+            if (n.has("section-tabs") || n.has("knowledge-nav"))
+                && child.kind == "button"
+                && let Some(icon) = super::controls::symbol(child)
+                && let Ok(Some(bytes)) = gpui::AssetSource::load(&quill_ui::Assets, icon.path())
+            {
+                // Only the bundled glyph catalogue can supply a navigation mask.
+                part.set_attribute("data-glyph", "")?;
+                part.set_attribute(
+                    "style",
+                    &format!(
+                        "--glyph:url(data:image/svg+xml;base64,{})",
+                        STANDARD.encode(bytes)
+                    ),
+                )?;
+            }
+            el.append_child(&part)?;
         }
     }
     Ok(el)

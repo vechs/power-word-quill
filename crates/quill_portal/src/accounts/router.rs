@@ -160,7 +160,7 @@ impl App {
         }
         if tag.starts_with("a:catalog:") && tag == format!("a:catalog:{}", self.accounts.refresh) {
             self.catalog = Value::Null;
-            self.selected = Value::Null;
+            self.select_session(Value::Null);
             self.items.clear();
             self.transcript = Value::Null;
             self.close();

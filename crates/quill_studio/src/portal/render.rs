@@ -409,6 +409,11 @@ impl Portal {
             container = container.child(n.text.clone());
         }
         for child in &n.children {
+            // The same Rust controls are hosted above the scrolling page.
+            #[cfg(target_family = "wasm")]
+            if child.has("section-tabs") || child.has("knowledge-nav") {
+                continue;
+            }
             if compact && header && matches!(child.kind.as_str(), "strong" | "small") {
                 continue;
             }
@@ -514,6 +519,23 @@ impl Render for Portal {
             .line_height(px(20.))
             .when(modal, |el| el.p_4().justify_center().items_center());
         for n in &root.children {
+            #[cfg(target_family = "wasm")]
+            if n.key == "library" {
+                let theme = self.theme;
+                // Use the actual header and notice layout rather than duplicating
+                // GPUI metrics in CSS. A 2D context cannot share the GPU canvas.
+                layout = layout.child(
+                    gpui::canvas(
+                        move |bounds, _, _| {
+                            semantics::position_navigation(bounds.origin.y.into(), theme)
+                        },
+                        |_, (), _, _| {},
+                    )
+                    .w_full()
+                    .flex_none()
+                    .h(px(semantics::navigation_height())),
+                );
+            }
             layout = layout.child(self.node(n, &root, window, cx));
         }
         layout

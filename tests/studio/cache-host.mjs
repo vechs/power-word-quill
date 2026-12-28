@@ -40,7 +40,7 @@ export async function cacheHost(origin, variant='studio-oz') {
         const page=(await demo('')).toString()
         const paths=[...page.matchAll(/"(\/demo\/portal\/[^"]+)"/g)].map(m=>m[1])
         const script=paths.find(path=>path.endsWith('/portal.js'))
-        paths.push(script.replace(/portal.js$/,'quill_studio.js'))
+        for(const file of ['quill_studio.js','drawable.js'])paths.push(script.replace(/portal.js$/,file))
         for(const path of paths){
             let data=await demo(path.slice(5))
             if(path===script){

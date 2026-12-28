@@ -171,7 +171,15 @@ Open [the portal](http://127.0.0.1:8710/) or [the classic client](http://127.0.0
 
 The browser handles sign-in fields and password completion before GPUI starts the renderer. In the workspace, Tab to the reading control and press Enter to switch to visible HTML. Use it again to return to GPUI. Rust creates the browser elements via web-sys and wasm-bindgen. Closing a dialog returns focus to the action that opened it. Test keyboard access and announcements with a screen reader on each browser before rollout.
 
-The [GPUI Kit web guide](https://gpui-kit.com/docs/webassembly/) covers WASM setup. The separate [HTML-in-Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) experiment in `tests/studio/html-canvas.html` uses a 2D canvas. It starts with ordinary buttons and draws them into the canvas only when the necessary APIs exist and painting succeeds. A missing API or failed paint leaves the same controls available as HTML. Use [the examples](https://html-in-canvas.dev/) to explore the rendering model. The live GPUI renderer has no dependency on this experimental path.
+#### Navigation and rendering
+
+The server and demo render campaign tabs, Knowledge subpages and library destinations using [HTML-in-Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) when the browser supports it. The host gives the navigation its own 2D canvas and leaves the main graphics context with GPUI. GPUI reserves the measured height below its header and notices. The browser remeasures when buttons wrap, and adjusts the backing resolution when the display scale changes.
+
+The Rust renderer creates one set of accessible buttons. Firefox and other browsers missing the drawing APIs use ordinary HTML in the same position. Forced colours, an oversized drawing surface, a lost 2D context or failed initial paint also use HTML. This fallback keeps the GPUI workspace open. The separate classic link remains available if the whole WASM application fails. See the [GPUI Kit web guide](https://gpui-kit.com/docs/webassembly/) for setup and the [drawing examples](https://html-in-canvas.dev/) for the browser API.
+
+Switching tabs or using Back and Forward within a workspace keeps the same document, GPUI canvas and WASM instance. Rust checks that the destination is still permitted before changing the page. Browser history holds a static page name and document-local counters. It cannot restore another workspace or a signed-out session. When a modal is open, close it before going back. The browser keeps the draft and the previous history entry intact.
+
+A reload starts a new runtime. External identity providers, the separate single-session editor, sign-out and the demo expiry boundary can still navigate away or reload. A link to the server opens the usual landing page. History entries do not create shareable document URLs.
 
 ### Verify changes
 
@@ -184,8 +192,11 @@ node tests/server/microphone-browser.mjs
 node tests/studio/portal.mjs --postgres
 node tests/studio/portal-access.mjs
 node tests/studio/portal-access.mjs --firefox
+node tests/studio/portal-navigation.mjs
 node tests/studio/html-canvas.mjs
 ```
+
+The navigation check uses the compiled portal and exercises the actual buttons, fallback, keyboard activation, draft protection and context loss recovery. The last command is an isolated drawing fixture that tests a forced fallback and high pixel density.
 
 ### Compare the integrated portal with classic
 
@@ -210,5 +221,6 @@ Read the visit records in `dist/portal-perf/`. Times measure navigation to two a
 
 Inspect the synthetic captures in `dist/review/` and the printed Chrome accessibility roles. Check the selected page in every screenshot after layout changes because GPUI clicks use viewport coordinates. Include keyboard, screen reader and narrow viewport checks before switching the default.
 
+Keep a copy of the approved `dist/portal-perf` directory outside the output path before rerunning. Compare at least five rounds on the same hardware and browser versions with `node tests/studio/portal-regression.mjs path/to/approved/portal-perf`. Review failures for load time, memory, static cache reuse and response sizes. The lifetime check runs on Chrome and Firefox. Pass `--chrome` or `--firefox` to run just one. Each browser alternates Transcript and Notebook 20 times within a page, then repeats the experiment with fresh document navigations in a separate profile. It samples memory every five steps and again after five seconds idle. Read `lifetime/chrome.json` and `lifetime/firefox.json` for the timings and memory samples. A single series cannot establish a leak.
 
-Keep a copy of the approved `dist/portal-perf` directory outside the output path before rerunning. Compare at least five rounds on the same hardware and browser versions with `node tests/studio/portal-regression.mjs path/to/approved/portal-perf`. Review failures for load time, memory, static cache reuse and response sizes. The Firefox lifetime check separately compares 20 in-app view changes with 20 document navigations and samples again after idle. A single run cannot establish a leak.
+The mounted timer starts at button activation. The full navigation timer starts at the new document’s time origin and includes the driver’s switch to Notebook on alternate visits. Both stop two frames after the selected tab becomes active. The test verifies the original GPUI canvas and one WASM start across tab switches and nested Knowledge history traversal. The optional 2D canvas is checked separately from GPUI.

@@ -111,6 +111,7 @@ impl App {
             .find(|v| s(v, "id") == id)
             .or_else(|| self.accounts.spaces.first())
             .cloned();
+        self.retire_history();
         let a = &mut self.accounts;
         a.filter.clear();
         a.limit = 50;
@@ -218,6 +219,7 @@ impl App {
             return;
         }
         if changed {
+            self.retire_history();
             self.close();
             if self.workspace["role"] != "owner" {
                 self.accounts.members = Value::Null;
@@ -244,7 +246,7 @@ impl App {
                 .iter()
                 .find(|v| v["id"] == id)
             {
-                self.selected = session.clone();
+                self.select_session(session.clone());
                 if self.editor()
                     && self.selected["access"]["audio"] != false
                     && self.selected["access"]["edit"] != false
@@ -267,7 +269,7 @@ impl App {
         else {
             return;
         };
-        self.selected = selection.clone();
+        self.select_session(selection.clone());
         self.go(if home {
             "Home"
         } else if self.selected["access"]["transcript"] != false {

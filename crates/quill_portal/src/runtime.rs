@@ -85,6 +85,8 @@ impl Controller {
     pub fn view(&mut self) -> Node {
         self.app.resolve_feed_jump();
         let mut root = self.app.view();
+        root.route = self.app.current_route();
+        root.route_scope = self.app.route_scope;
         let context = (self.app.generation, self.app.form_epoch);
         if context != self.context {
             self.previous.clear();
@@ -216,6 +218,7 @@ impl Controller {
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
+            "history" => self.app.restore_route(value),
             "response" => {
                 if let Ok(mut r) = serde_json::from_str::<Value>(value)
                     && let Some(id) = r["id"].as_u64().and_then(|i| u32::try_from(i).ok())

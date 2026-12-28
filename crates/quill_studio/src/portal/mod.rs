@@ -172,6 +172,20 @@ mod wasm {
         })
     }
 
+    /// Invalidate layout when browser text wraps or the viewport changes.
+    /// The chrome can resize without a controller event or a new view.
+    #[wasm_bindgen]
+    pub fn portal_resize_navigation() {
+        SESSION.with(|cell| {
+            if let Some((app, entity)) = cell.get() {
+                drop(
+                    app.clone()
+                        .update(|_, cx| entity.update(cx, |_, cx| cx.notify())),
+                );
+            }
+        });
+    }
+
     /// Dispatch a browser-native interaction through the current bindings.
     ///
     /// # Errors

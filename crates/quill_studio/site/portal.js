@@ -1,6 +1,8 @@
 // Thin browser host. GPUI owns all controls and Rust owns application state.
 // Only platform capabilities, I/O effects and their results cross this boundary.
-import init, {launch_portal, portal_event, portal_input, portal_tick} from './quill_studio.js'
+import init, {launch_portal, portal_event, portal_input, portal_tick, portal_resize_navigation} from './quill_studio.js'
+
+import {mountNavigation} from './drawable.js'
 
 performance.mark('pwq-loader')
 const demo = document.body.dataset.demo === 'true'
@@ -178,6 +180,7 @@ globalThis.studio_open = async ok => {
     } catch { failure() }
 }
 init({module_or_path:document.getElementById('pwq-binary').href})
+    .then(exports=>{performance.mark('pwq-wasm-ready'); return exports})
     .then(()=>launch_portal()).catch(failure)
 
 // The Rust renderer creates native controls. Keep them as canvas fallback
@@ -192,11 +195,84 @@ switchView.type='button'
 switchView.hidden=true
 document.body.append(switchView)
 let surface, login=false, reading=false
+// History stores only opaque view destinations. The mounted Rust controller
+// checks access again. Never resurrect account, workspace or draft snapshots.
+const documentId=performance.timeOrigin
+let destination, restoring
+function recordDestination(route,scope){
+    const sameScope=destination?.scope===scope
+    if(!restoring && sameScope && destination.route===route)return
+    const push=!restoring && sameScope && destination.route && route
+    const index=restoring?.index ?? (push?destination.index+1:0)
+    // A browser can throttle history writes. Navigation must still work.
+    try{
+        if(restoring && restoring.route!==route && sameScope && destination.route===route){
+            // Rust refused the transition (for example an unsaved draft).
+            // Return to this entry without overwriting the previous page.
+            const delta=destination.index-index
+            if(delta){history.go(delta);return}
+        }
+        const next={documentId,route,scope,index}
+        if(push)history.pushState(next,'')
+        else history.replaceState(next,'')
+        destination=next
+    }catch{ destination=undefined }
+}
+window.addEventListener('popstate',({state})=>{
+    if(!destination?.route || state?.documentId!==documentId || state.scope!==destination.scope ||
+        typeof state.route!=='string' || !Number.isSafeInteger(state.index))return
+    if(state.route===destination.route){destination=state;return}
+    restoring=state
+    try{send('history',state.route)}finally{restoring=undefined}
+})
+
+// GPUI owns the main canvas. Draw just the navigation in a 2D layer,
+// keeping the same Rust-generated elements in every presentation mode.
+const navigation=document.createElement('div')
+navigation.id='pwq-navigation'
+let disposeNav, slots=[], measured=0
+globalThis.pwqNavigationHeight=()=>measured=navigation.offsetHeight
+globalThis.pwqPositionNavigation=(y,theme)=>{
+    const top=y+'px', name=['dark','light','contrast'][theme]
+    if(navigation.style.top!==top)navigation.style.top=top
+    if(navigation.dataset.theme!==name)navigation.dataset.theme=name
+}
+const resized=()=>{
+    if(navigation.offsetHeight!==measured)portal_resize_navigation()
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(resized).observe(navigation)
+else window.addEventListener('resize',resized)
+const groups='[data-section-tabs],[data-knowledge-nav]'
+function moveNavigation(shown){
+    if(shown){
+        for(const [slot,row] of slots)slot.replaceWith(row)
+        slots=[]
+    }else if(slots.length && surface.contains(slots[0][0]))return
+    else{
+        slots=[...surface.querySelectorAll(groups)].map(row=>{
+            const slot=document.createComment('navigation')
+            row.replaceWith(slot)
+            return [slot,row]
+        })
+    }
+    if(!slots.length){
+        disposeNav?.()
+        disposeNav=undefined
+        navigation.remove()
+        return
+    }
+    const rows=slots.map(([,row])=>row)
+    if(!navigation.isConnected)document.body.append(navigation)
+    if(disposeNav)disposeNav.update(rows)
+    else disposeNav=mountNavigation(navigation,rows)
+}
+const live=el=>surface?.contains(el)||navigation.contains(el)
 const control=(root,id)=>root?.querySelector('[data-control="'+Number(id)+'"]')
 function chooseView(enabled,focus){
     reading=enabled
-    const canvas=document.querySelector('canvas')
+    const canvas=document.querySelector('body > canvas')
     const shown=!canvas||login||reading
+    moveNavigation(shown)
     if(shown){
         if(!reader.isConnected)document.body.append(reader)
         if(surface.parentNode!==reader)reader.replaceChildren(surface)
@@ -218,9 +294,12 @@ switchView.onclick=()=>{
     chooseView(!reading,true)
 }
 let returnIndex=-1
-globalThis.pwqPresent=(next,gate,focus)=>{
+globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
+    recordDestination(route,scope)
     const active=document.activeElement
     const previous=surface?.contains(active)?active:null
+    const navGroup=navigation.contains(active)?active.closest(groups):null
+    const navSelector=navGroup?.hasAttribute('data-knowledge-nav')?'[data-knowledge-nav]':'[data-section-tabs]'
     const oldLogin=login
     const buttons=surface?.querySelectorAll('button')
     const oldDialog=surface?.querySelector('[role=dialog]')
@@ -239,7 +318,15 @@ globalThis.pwqPresent=(next,gate,focus)=>{
     chooseView(reading,false)
     if(loading.hidden===false)performance.mark('pwq-presented')
     loading.hidden=true
-    if(!reader.isConnected)return
+    if(!reader.isConnected){
+        if(navGroup){
+            const group=navigation.querySelector(navSelector)
+            const matching=[...group?.querySelectorAll('button')??[]].find(b=>b.textContent===active.textContent)
+            const selected=matching || group?.querySelector('[aria-pressed=true]')
+            selected?.focus({preventScroll:true})
+        }
+        return
+    }
     const returning=oldDialog&&!dialog
     const target=control(next,focus) || control(next,previous?.dataset.control)
         || (returning && next.querySelectorAll('button')[returnIndex])
@@ -254,7 +341,7 @@ globalThis.pwqPresent=(next,gate,focus)=>{
     }
 }
 function nativeInput(el,kind,value=''){
-    if(!surface?.contains(el)||el.disabled||el.readOnly)return
+    if(!live(el)||el.disabled||el.readOnly)return
     if(demo && period!==slot()){location.reload();return}
     try{portal_input(Number(el.dataset.control),kind,value)}catch{failure()}
 }
@@ -267,7 +354,7 @@ document.addEventListener('focusin',event=>{
 })
 document.addEventListener('click',event=>{
     const el=event.target.closest('button[data-control]')
-    if(el && surface?.contains(el) && el.type!=='submit'){
+    if(el && live(el) && el.type!=='submit'){
         if(el.form)for(const field of el.form.querySelectorAll('input'))nativeInput(field,'input',field.value)
         nativeInput(el,'click')
     }

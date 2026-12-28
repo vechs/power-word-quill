@@ -1,6 +1,6 @@
 use super::*;
 impl App {
-    fn tabs(&self) -> Vec<&'static str> {
+    pub(super) fn tabs(&self) -> Vec<&'static str> {
         use quill_design::navigation::{Destination, destinations};
         let access = &self.selected["access"];
         let transcript = access["transcript"] != false;
@@ -257,6 +257,7 @@ impl App {
         *self = Self {
             demo,
             generation,
+            route_scope: self.route_scope.wrapping_add(1),
             ..Self::default()
         };
         self.effect(json!({"kind":"logout"}));
@@ -265,6 +266,7 @@ impl App {
         if !self.demo {
             return;
         }
+        self.retire_history();
         self.logged_in = true;
         if !self.tour.data.is_object() {
             self.tour.data = serde_json::from_str(tour::SAMPLE).expect("validated tour");
