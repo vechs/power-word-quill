@@ -215,6 +215,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
             attr("data-reduce-motion", "")?;
         }
     }
+    if n.has("campaign-name") {
+        attr("aria-expanded", if n.checked { "true" } else { "false" })?;
+    }
     if n.has("avatar") {
         attr("data-avatar", "")?;
         attr("aria-expanded", if n.checked { "true" } else { "false" })?;

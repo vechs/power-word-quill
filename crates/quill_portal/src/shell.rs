@@ -115,7 +115,7 @@ impl App {
     }
 
     fn library(&self) -> Node {
-        let mut layout = node("main").key("library");
+        let layout = node("main").key("library");
         if self.tab == "Preferences" {
             return layout.child(
                 node("section")
@@ -142,7 +142,7 @@ impl App {
                 } else {
                     choice
                 };
-                tabs.push(command(title, format!("tab:{choice}")).checked(
+                tabs.push(command(title, format!("tab:{choice}")).hint(title).checked(
                     choice == tab || choice == "Knowledge" && library && tab != "Notebook",
                 ));
             }
