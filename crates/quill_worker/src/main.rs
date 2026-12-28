@@ -181,29 +181,35 @@ impl Worker {
         let (format, upload) =
             timeout(Duration::from_secs(7200), self.download(job, &input)).await??;
         self.heartbeat(job, Some("preparing")).await?;
-        let mut ff = Command::new(env::var_os("PWQ_FFMPEG").unwrap_or_else(|| "ffmpeg".into()));
-        ff.args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
-            "-f",
-            format,
-            "-i",
-        ])
-        .arg(&input);
-        if let Some((start, end)) = window {
+        if let Some(format) = format {
+            let mut ff = Command::new(env::var_os("PWQ_FFMPEG").unwrap_or_else(|| "ffmpeg".into()));
             ff.args([
-                "-ss",
-                &format!("{start}ms"),
-                "-t",
-                &format!("{}ms", end - start),
-            ]);
+                "-nostdin",
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file",
+                "-f",
+                format,
+                "-i",
+            ])
+            .arg(&input);
+            if let Some((start, end)) = window {
+                ff.args([
+                    "-ss",
+                    &format!("{start}ms"),
+                    "-t",
+                    &format!("{}ms", end - start),
+                ]);
+            }
+            ff.args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+                .arg(&wave);
+            command(ff).await?;
+            tokio::fs::remove_file(input).await?;
+        } else {
+            // Canonical PCM clips already have exactly the decoder format.
+            tokio::fs::rename(input, &wave).await?;
         }
-        ff.args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
-            .arg(&wave);
-        command(ff).await?;
         self.heartbeat(job, Some("transcribing")).await?;
         let mut whisper =
             Command::new(env::var_os("PWQ_WHISPER_CLI").unwrap_or_else(|| "whisper-cli".into()));

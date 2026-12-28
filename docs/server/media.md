@@ -178,7 +178,7 @@ The default speech job uses the whole track and a worker’s configured model. Y
 
 Choose **Any compatible worker** unless you need a particular machine class. For **GPU enabled**, use a worker with a GPU-enabled whisper.cpp build, compatible drivers and `PWQ_WORKER_GPU=1`. The supplied container runs on CPU. The label is an operator declaration and does not guarantee acceleration. The **CPU** selection disables GPU use in whisper.cpp. The workspace owner can check advertised model names and compute class in **Settings → Workers**. The registered tasks always limit what a worker can claim. If no matching worker connects, the request stays queued. Upgrade every server replica before submitting targeted work, then upgrade the workers.
 
-Enter a start and end in seconds to transcribe a clip. A blank start means zero. The worker downloads the **entire recording** before FFmpeg trims it. Only use this with workers trusted to receive the whole track. Timings in the result still use the original recording clock.
+Enter a start and end in seconds to transcribe a clip. A blank start means zero. For standard 44-byte-header mono 16 kHz, 16-bit PCM WAV files, a current worker requests just the header and matching samples and skips FFmpeg. Other formats, including MP3, need the **entire recording** before trimming. A clip limits processing. The worker still has access to the complete recording. Only use workers trusted with the whole track. Timings in the result still use the original recording clock.
 
 To queue overnight work, set **Start no earlier than** in your browser's local time. You can close the tab after submitting. The server waits until that instant and a compatible worker is available. The API also accepts a Unix timestamp in milliseconds as `not_before_ms`. For example, this job requests seconds 45–90.
 
@@ -283,7 +283,7 @@ Language jobs are single-use. PWQ keeps the prompt in the queue until a worker c
 
 During a download or a model request the worker continues to check its lease. A refused renewal stops the local operation and discards the staged result. Disconnecting from Ollama cannot guarantee that a remote model has stopped computing. Transient renewal and result delivery failures get two retries. A lost response to a claim or model request does not trigger an immediate replay.
 
-An interrupted audio download can resume twice within the same lease, including after 45 seconds without data. The worker accepts the remaining bytes only if the upload ID, content type, size and exact range match the first response. It abandons the download after two hours in total. Temporary audio stays on that worker and is discarded when the job ends. A new lease starts a fresh download.
+An interrupted audio download can resume twice within the same lease, including after 45 seconds without data. The worker accepts the remaining bytes only if the upload ID, content type, size and exact range match the first response. A partial PCM download must also match the original clip’s end byte. It abandons the download after two hours in total. Temporary audio stays on that worker and is discarded when the job ends. A new lease starts a fresh download.
 
 ## Test in isolation
 
@@ -291,4 +291,4 @@ Put Node.js 24, `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` 
 
 To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads of each list (full history, speech metadata, Jobs summary). This excludes speech decoding, browser rendering and network latency between machines.
 
-Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.
+Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. A synthetic four-hour WAV test also counts the downloaded bytes when transcribing its last 30 seconds. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.
