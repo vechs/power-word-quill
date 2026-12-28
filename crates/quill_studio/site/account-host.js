@@ -170,7 +170,12 @@ function stopRelay() {
         reader.socket.close()
     }
 }
-globalThis.addEventListener?.('pagehide',stopRelay)
+globalThis.addEventListener?.('pagehide',()=>{
+    // A page can be frozen and later restored with its WASM model intact.
+    const closePanel=setup?.closePanel
+    stopRelay()
+    closePanel?.()
+})
 function notifyRelay(send,epoch,state,fields={}) {
     send('a:relay-notify',JSON.stringify({epoch,state,...fields}))
 }
@@ -180,7 +185,7 @@ async function copyRelaySetup({epoch,relay,world},send) {
         const endpoint=new URL(relay)
         if(endpoint.protocol!=='https:' || endpoint.origin!==relay || !world) throw Error()
         const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
-        const current={epoch,relay,world,token}
+        const current={epoch,relay,world,token,closePanel:()=>notifyRelay(send,epoch,'suspended')}
         setup=current
         await navigator.clipboard.writeText(JSON.stringify({pwq:1,relay,world,token}))
         if(setup===current)notifyRelay(send,epoch,'paired')

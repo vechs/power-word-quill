@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 const source=await readFile(new URL('../../crates/quill_studio/site/account-host.js',import.meta.url))
+let pagehide
+globalThis.addEventListener=(name,callback)=>{if(name==='pagehide')pagehide=callback}
 const {accountEffect}=await import('data:text/javascript;base64,'+source.toString('base64'))
 let clipboard,socket
 Object.defineProperty(globalThis,'navigator',{value:{clipboard:{writeText:v=>clipboard=v}}})
@@ -63,6 +65,13 @@ assert.ok(live.closed)
 assert.ok(socket.closed)
 socket.frame({user:'Robin',text:'Late'})
 assert.equal(events.length,0)
+await run('start')
+assert.equal(events.pop().state,'closed')
+await run('copy')
+await run('library')
+pagehide()
+assert.equal(events.pop().state,'suspended')
+assert.ok(socket.closed)
 await run('start')
 assert.equal(events.pop().state,'closed')
 console.log('Foundry browser relay setup, acknowledgment and teardown passed')

@@ -166,6 +166,7 @@ impl App {
         }
         match (s(&msg, "state"), self.get("relay-stream")) {
             ("library" | "library-ready" | "library-closed", _) => self.library_notification(msg),
+            ("suspended", _) => self.close(),
             ("paired", "copying") => self.set("relay-stream", "paired"),
             ("error", "copying") => {
                 self.set("relay-stream", "");

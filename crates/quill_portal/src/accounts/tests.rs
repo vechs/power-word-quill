@@ -576,4 +576,6 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     assert!(!contains(&app.accounts_modal(), "Navigator"));
     notify(&mut app, "library-closed", Value::Null);
     assert!(contains(&app.accounts_modal(), "Reconnect library"));
+    notify(&mut app, "suspended", Value::Null);
+    assert!(app.modal.is_empty());
 }
