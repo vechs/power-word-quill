@@ -22,6 +22,7 @@ pub mod assistant;
 mod bin_cleanup;
 /// Campaign registry and storage migration.
 pub mod campaigns;
+pub mod campaign_replica;
 pub mod chapters;
 pub mod classification;
 pub mod foundry;
