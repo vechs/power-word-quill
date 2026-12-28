@@ -37,6 +37,7 @@ fn invitation_does_not_autojoin_after_registration() {
     let mut app = App::default();
     let code = "e".repeat(64);
     app.accounts_start(json!({"origin":"https://synthetic.example","invite":code}));
+    app.accounts_action("a:signup", "");
     app.set("username", "piper");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
@@ -267,6 +268,7 @@ fn registration_uses_the_pending_url_and_login_lists_only_enabled_providers() {
     app.accounts_action("a:register", "");
     assert!(app.effects.is_empty());
     app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.accounts_action("a:signup", "");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
     assert_eq!(request(&app)["path"], "/register");
@@ -313,4 +315,94 @@ fn invitations_only_request_email_on_explicit_send_and_keep_a_manual_fallback() 
     );
     assert_eq!(app.get("delivery"), "false");
     assert!(app.get("key").ends_with("/#invite=abc"));
+}
+
+#[test]
+fn signup_is_a_separate_validated_form_and_never_submits_login_values() {
+    let mut app = App::default();
+    app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.set("username", "invalid name");
+    app.set("password", "synthetic login password");
+    app.accounts_action("a:signup", "");
+    assert!(app.accounts.registering && app.get("password").is_empty());
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:register", "");
+    assert!(app.accounts.invalid_username && app.accounts.invalid_password);
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:signin", "");
+    assert!(!app.accounts.registering && !app.accounts.invalid_username);
+    app.accounts_action("a:register", "");
+    assert!(app.effects.is_empty());
+}
+
+fn contains(root: &Node, phrase: &str) -> bool {
+    root.text.contains(phrase) || root.children.iter().any(|child| contains(child, phrase))
+}
+
+#[test]
+fn security_admin_and_campaign_have_disjoint_authorised_surfaces() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:security", "");
+    assert!(contains(&app.accounts_view(), "Devices"));
+    assert!(!contains(&app.accounts_view(), "Invite member"));
+    assert!(
+        app.effects
+            .iter()
+            .all(|e| !s(e, "path").contains("/workspaces"))
+    );
+    app.accounts_action("a:password", "");
+    assert_eq!(
+        app.accounts_modal().children[0].children[0].text,
+        "Change password"
+    );
+    app.close();
+    app.accounts_action("a:workspace-admin", "");
+    assert!(contains(&app.accounts_view(), "Invite member"));
+    assert!(!contains(&app.accounts_view(), "Change password"));
+    app.accounts_action("a:campaign-admin", "");
+    assert!(contains(&app.accounts_view(), "Session access"));
+    assert!(!contains(&app.accounts_view(), "Register worker"));
+    app.workspace["role"] = json!("viewer");
+    assert!(!contains(&app.accounts_view(), "Session access"));
+    assert!(contains(&app.accounts_view(), "Leave campaign"));
+    app.accounts.qr = true;
+    app.accounts_action("a:security", "");
+    app.restore_route("workspace-admin");
+    app.accounts_action("a:campaign-admin", "");
+    assert_eq!(app.tab, "Settings");
+}
+
+#[test]
+fn invitation_filter_preserves_scope_and_bulk_expiry_requires_live_preview() {
+    let mut app = workspace();
+    app.accounts_action(&format!("a:pending:{WORKSPACE_ONLY}"), "");
+    app.accounts_reply("a:pending", json!([]));
+    assert!(contains(&app.accounts_modal(), "Invitation scope"));
+    app.set("pending-scope", "unknown");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(app.modal, "a:pending");
+    app.set("pending-scope", "c");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/invitations?campaign_id=c"
+    );
+    app.accounts_reply(
+        "a:pending",
+        json!([{"id":"i","hold_sessions":true,"expires":"2026-01-04T08:00:00Z"}]),
+    );
+    assert!(contains(&app.accounts_modal(), "No session access"));
+    app.accounts_action("a:expire", "");
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(request(&app)["method"], "GET");
+    let revision = "a".repeat(64);
+    app.accounts_reply("a:expire", json!({"count":7,"revision":revision}));
+    assert!(contains(&app.accounts_modal(), "7 pending"));
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(
+        request(&app)["path"],
+        format!("/workspaces/w/invitations?revision={revision}")
+    );
+    assert_eq!(request(&app)["method"], "DELETE");
 }

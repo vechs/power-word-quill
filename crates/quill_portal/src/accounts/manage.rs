@@ -41,7 +41,7 @@ impl App {
     pub(super) fn settings_view(&self) -> Node {
         let a = &self.accounts;
         let mut view = vec![row(vec![
-            caption("h1", "Settings"),
+            caption("h1", "Security"),
             command("Refresh", "a:settings-refresh").glyph("refresh"),
         ])];
         if a.qr {
@@ -52,7 +52,7 @@ impl App {
             return group("", view);
         }
         view.extend([
-            caption("h3", "Security"),
+            caption("h3", "Sign-in details"),
             row(vec![
                 command("Contact email", "a:email"),
                 command("Change password", "a:password"),
@@ -99,15 +99,14 @@ impl App {
                 ]));
             }
         }
-        view.extend(self.workspace_view());
-        group("", view)
+        group("admin-page", view)
     }
     pub(super) fn manage_modal(&self) -> Node {
         let d = &self.accounts.detail;
         let current = || secret("Current password", "current");
         match self.modal.as_str() {
             "a:password" => sheet(
-                "Sign out all devices",
+                "Change password",
                 vec![
                     current(),
                     secret("New password (12 to 512 bytes)", "next"),

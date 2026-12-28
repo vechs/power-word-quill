@@ -17,6 +17,13 @@ for(const dir of paths){
         assert.deepEqual(await evaluate('[...document.querySelectorAll("form input")].map(e=>e.name)'),['username','password'])
         assert.deepEqual(await evaluate('[...document.querySelectorAll("form button")].map(e=>e.textContent)'),
             ['Sign in','Sign in with Google','Sign in with Discord','Sign in with Facebook','Single sign-on','QR login','Sign up'])
+        await evaluate('document.querySelector("[data-signup] button").click()')
+        await wait('document.querySelector("form [autocomplete=new-password]")')
+        await evaluate('document.querySelector("form button[type=submit]").click()')
+        await wait('document.querySelector("form label small") && document.querySelector("form h1").textContent==="Create account"')
+        assert.equal(await evaluate('performance.getEntriesByType("resource").some(e=>e.name.endsWith("/register"))'),false)
+        await evaluate('document.querySelector("[data-signup] button").click()')
+        await wait('document.querySelector("form [autocomplete=current-password]")')
         await wait('[...document.querySelectorAll("form [data-provider]")].every(e=>performance.getEntriesByName(location.origin+"/login-"+e.dataset.provider+".svg").some(r=>r.decodedBodySize>0))')
         for(const width of [375,1280]){
             await call('Emulation.setDeviceMetricsOverride',{width,height:960,deviceScaleFactor:1,mobile:false})

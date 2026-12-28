@@ -48,49 +48,91 @@ impl App {
         }
         .into()
     }
+    pub(super) fn campaign_admin(&self) -> Node {
+        let id = s(&self.selected, "campaign_id");
+        let mut rows = vec![
+            caption("p", "Campaign settings").class("kicker"),
+            text("h1", s(&self.selected, "campaign")),
+            text(
+                "small",
+                format!(
+                    "{} · Your role is {}",
+                    s(&self.workspace, "name"),
+                    self.role()
+                ),
+            ),
+            row(vec![
+                command("Characters", format!("a:players:{id}")),
+                command("Workspace settings", "a:workspace-admin"),
+            ]),
+        ];
+        if self.owned(id) {
+            rows.push(group("card", vec![
+                caption("h3", "Readers and invitations"),
+                caption("small", "Each member’s role sets the defaults. Limit session and track access separately from shared notes and knowledge."),
+                row(vec![
+                    command("Session access", format!("a:access:{id}")),
+                    command("Invite", format!("a:invite:{id}")),
+                    command("Pending invitations", format!("a:pending:{id}")),
+                ]),
+            ]));
+        }
+        rows.push(group(
+            "card",
+            vec![
+                caption("h3", "Membership"),
+                command(
+                    if self.owned(id) {
+                        "Transfer or delete campaign"
+                    } else {
+                        "Leave campaign"
+                    },
+                    format!("a:leave:{id}"),
+                )
+                .class("danger"),
+            ],
+        ));
+        group("admin-page", rows)
+    }
+    fn invitation_scopes(&self) -> Vec<(String, String)> {
+        let mut choices = vec![];
+        if self.workspace["role"] == "owner" {
+            for scope in [WORKSPACE_ONLY, ""] {
+                choices.push((scope.into(), self.scope_name(scope)));
+            }
+        }
+        for (id, name) in self.campaigns() {
+            if self.owned(id) {
+                choices.push((id.into(), name.into()));
+            }
+        }
+        choices
+    }
     pub(super) fn workspace_view(&self) -> Vec<Node> {
         let a = &self.accounts;
         let mut rows = vec![
-            caption("h3", "Workspaces"),
+            caption("h1", "Workspace settings"),
             row(vec![
                 command("Create workspace", "a:new-workspace"),
                 command("Join workspace", "a:join"),
             ]),
         ];
-        let owner = self.workspace["role"] == "owner";
-        let campaigns = self.campaigns();
-        if !campaigns.is_empty() || owner {
-            rows.push(caption("h3", "Campaigns"));
-            if owner {
-                rows.push(command("New Campaign", "a:new-campaign"));
-            }
-            if campaigns.len() > 1 {
-                rows.push(
-                    field("search", "campaign-search", self.get("campaign-search"))
-                        .hint("Search campaign"),
-                );
-            }
-            let search = self.get("campaign-search").trim().to_lowercase();
-            for (id, name) in campaigns {
-                if !name.to_lowercase().contains(&search) {
-                    continue;
-                }
-                let mut actions = vec![text("strong", name)];
-                if self.owned(id) {
-                    actions.extend([
-                        command("Session access", format!("a:access:{id}")),
-                        command("Invite", format!("a:invite:{id}")),
-                        command("Pending invitations", format!("a:pending:{id}")),
-                    ]);
-                }
-                actions.extend([
-                    command("Characters", format!("a:players:{id}")),
-                    command("Leave campaign", format!("a:leave:{id}")),
-                ]);
-                rows.push(group("row card", actions));
-            }
+        if self.workspace.is_null() {
+            rows.push(caption(
+                "small",
+                "Start your own workspace or join one using an invitation link.",
+            ));
+            return rows;
         }
-        if !owner {
+        let mut actions = vec![text("strong", s(&self.workspace, "name"))];
+        if self.selected["campaign_id"].is_string() {
+            actions.push(command("Campaign settings", "a:campaign-admin"));
+        }
+        if self.workspace["role"] == "owner" {
+            actions.push(command("New Campaign", "a:new-campaign"));
+        }
+        rows.push(row(actions));
+        if self.workspace["role"] != "owner" {
             return rows;
         }
         rows.push(text(
@@ -100,12 +142,7 @@ impl App {
         rows.push(row(vec![
             command("Workspace activity", "a:audit"),
             command("Invite member", format!("a:invite:{WORKSPACE_ONLY}")),
-            command(
-                "Pending workspace-only invitations",
-                format!("a:pending:{WORKSPACE_ONLY}"),
-            ),
-            command("Pending workspace invitations", "a:pending:"),
-            command("Expire all invitations", "a:expire"),
+            command("Pending invitations", format!("a:pending:{WORKSPACE_ONLY}")),
         ]));
         for m in list(&a.members) {
             let id = s(m, "user_id");
@@ -195,6 +232,10 @@ impl App {
                 ],
             ));
         }
+        rows.push(group(
+            "danger-zone",
+            vec![command("Expire all invitations", "a:expire").class("danger")],
+        ));
         rows
     }
 
@@ -243,37 +284,27 @@ impl App {
                 ],
             ),
             "a:invite" => {
-                let mut scopes = vec![(a.scope.clone(), title)];
-                if a.scope == WORKSPACE_ONLY {
-                    for (id, name) in self.campaigns() {
-                        if self.owned(id) {
-                            scopes.push((id.into(), name.into()));
-                        }
-                    }
-                    scopes.push((String::new(), self.scope_name("")));
-                }
                 let scope = self.get("scope");
                 let mut inputs = vec![
+                    selector("Scope", "scope", scope, self.invitation_scopes()),
                     selector("Role", "role", self.get("role"), options(ROLES)),
-                    selector("Scope", "scope", scope, scopes),
                 ];
-                match scope {
-                    "" => inputs.push(warn(
-                        "This role applies to all current and future campaigns.",
-                    )),
-                    WORKSPACE_ONLY => {
-                        inputs.push(warn("No campaigns are shared until separately invited."))
-                    }
-                    _ => inputs.push(selector(
+                if !matches!(scope, "" | WORKSPACE_ONLY) {
+                    inputs.push(selector(
                         "Initial session access",
                         "start",
                         self.get("start"),
                         vec![
-                            ("hold".into(), "Notebook only until configured".into()),
+                            ("hold".into(), "No sessions until granted".into()),
                             ("all".into(), "All current and future sessions".into()),
                         ],
-                    )),
+                    ));
                 }
+                inputs.push(invite_access(scope, self.get("start") == "hold"));
+                inputs.push(caption(
+                    "small",
+                    "A single recipient can accept this invitation within 24 hours.",
+                ));
                 if self.workspace["smtp_enabled"] == true {
                     inputs.push(labelled(
                         "Recipient email",
@@ -312,41 +343,50 @@ impl App {
             "a:expire" => sheet(
                 "Expire all invitations?",
                 vec![
-                    warn("This includes all pending campaign invitations in the workspace."),
-                    primary("Expire all", "a:expire-confirm"),
+                    text(
+                        "strong",
+                        format!("{} · {} pending", s(&self.workspace, "name"), d["count"]),
+                    ),
+                    warn(
+                        "This invalidates all pending invitation links across this workspace and its campaigns. Current members keep their access.",
+                    ),
+                    row(vec![
+                        command("Cancel", "close"),
+                        command("Expire all invitations", "a:expire-confirm")
+                            .class("danger")
+                            .disabled(d["count"].as_u64().unwrap_or_default() == 0),
+                    ]),
                 ],
             ),
             "a:pending" => {
-                let mut rows = vec![];
+                let mut rows = vec![labelled(
+                    "Invitation scope",
+                    select("pending-scope", &a.scope, self.invitation_scopes())
+                        .action("a:filter-pending"),
+                )];
                 for entry in list(d) {
                     let id = s(entry, "id");
                     rows.push(group(
-                        "row card",
+                        "card",
                         vec![
-                            text("strong", format!("#{} · {}", short(id), s(entry, "role"))),
-                            text(
-                                "small",
-                                format!(
-                                    "Expires {} · {}",
-                                    s(entry, "expires"),
-                                    if entry["hold_sessions"] == true {
-                                        "Notebook only"
-                                    } else {
-                                        "Role defaults"
-                                    }
-                                ),
-                            ),
-                            command("Revoke", format!("a:revoke:{id}")),
+                            text("strong", format!("{} · #{}", s(entry, "role"), short(id))),
+                            invite_access(&a.scope, entry["hold_sessions"] == true),
+                            row(vec![
+                                caption("small", "Expires"),
+                                local_time(s(entry, "expires")),
+                                node("div").class("spacer"),
+                                command("Revoke", format!("a:revoke:{id}")),
+                            ]),
                         ],
                     ));
                 }
-                if rows.is_empty() {
-                    rows.push(warn("No pending invitations."));
+                if list(d).is_empty() {
+                    rows.push(warn("No pending invitations for this scope."));
                 }
-                if rows.len() >= 50 {
+                if list(d).len() >= 50 {
                     rows.push(command("Next invitations", "a:next"));
                 }
-                dialog(&format!("Pending invitations · {title}"), rows)
+                sheet("Pending invitations", rows)
             }
             "a:revoke" => sheet(
                 "Revoke invitation?",
@@ -361,8 +401,18 @@ impl App {
             "a:remove" => sheet(
                 "Remove from workspace?",
                 vec![
-                    text("strong", s(d, "name")),
-                    primary("Remove", "a:remove-confirm"),
+                    text(
+                        "strong",
+                        format!("{} · {}", s(d, "name"), s(&self.workspace, "name")),
+                    ),
+                    caption(
+                        "p",
+                        "Removing this member revokes their access to the workspace and all its campaigns.",
+                    ),
+                    row(vec![
+                        command("Cancel", "close"),
+                        command("Remove member", "a:remove-confirm").class("danger"),
+                    ]),
                 ],
             ),
             "a:role" | "a:transfer" | "a:sso" => {
@@ -370,6 +420,14 @@ impl App {
                     "strong",
                     format!("{} · {}", s(d, "name"), s(d, "role")),
                 )];
+                rows.push(text(
+                    "small",
+                    format!(
+                        "{} · {}",
+                        s(&self.workspace, "name"),
+                        self.scope_name(s(d, "campaign_id"))
+                    ),
+                ));
                 if self.modal == "a:transfer" {
                     rows.push(warn("You will become an editor. The new owner can administer this workspace. Unused invitations expire."));
                     rows.push(labelled(
@@ -382,7 +440,13 @@ impl App {
                     } else {
                         rows.push(selector("Role", "role", self.get("role"), options(ROLES)));
                     }
-                    rows.push(warn("Switching to player or viewer cancels pending and active jobs for this member."));
+                    rows.push(text(
+                        "p",
+                        format!("New role for {} · {}", s(d, "name"), self.get("role")),
+                    ));
+                    if matches!(self.get("role"), "player" | "viewer") {
+                        rows.push(warn("Switching to player or viewer cancels pending and active jobs for this member."));
+                    }
                 }
                 rows.push(primary(
                     if self.modal == "a:transfer" {
@@ -392,7 +456,15 @@ impl App {
                     },
                     "a:role-save",
                 ));
-                sheet("Workspace membership", rows)
+                rows.push(command("Cancel", "close"));
+                sheet(
+                    if self.modal == "a:transfer" {
+                        "Transfer workspace ownership"
+                    } else {
+                        "Change member role"
+                    },
+                    rows,
+                )
             }
             "a:leave" => {
                 let mut fields = vec![warn(
@@ -424,15 +496,19 @@ impl App {
                         ));
                     }
                 }
-                fields.push(primary(
-                    if self.get("owner") == "delete" {
-                        "Delete campaign"
-                    } else {
-                        "Leave campaign"
-                    },
-                    "a:leave-confirm",
-                ));
-                dialog(&format!("Leave {title}?"), fields)
+                let action = match self.get("owner") {
+                    "delete" => "Delete campaign",
+                    "" if self.campaign_owner() => "Choose an action",
+                    "" => "Leave campaign",
+                    _ => "Transfer and leave",
+                };
+                fields.push(row(vec![
+                    command("Cancel", "close"),
+                    command(action, "a:leave-confirm")
+                        .class("danger")
+                        .disabled(self.campaign_owner() && self.get("owner").is_empty()),
+                ]));
+                dialog(&format!("{action} · {title}"), fields)
             }
             _ => self.grants_modal(),
         }
@@ -447,8 +523,21 @@ impl App {
         let d = &self.accounts.detail;
         let base = format!("{root}/invitations");
         match action {
-            "a:expire" => self.open(action),
-            "a:expire-confirm" => self.request("a:saved", "DELETE", &base, Value::Null),
+            "a:expire" if self.workspace["role"] == "owner" => {
+                self.open("a:loading");
+                self.request("a:expire","GET",&format!("{root}/invitation-summary"),Value::Null);
+            }
+            "a:expire-confirm" if self.modal == "a:expire" && d["count"].as_u64().is_some_and(|n| n>0) => {
+                if let Some(revision)=invitation(s(d,"revision"),"") {
+                    self.request("a:saved","DELETE",&format!("{base}?revision={revision}"),Value::Null);
+                }
+            }
+            "a:filter-pending" if self.modal == "a:pending" => {
+                let scope=self.get("pending-scope");
+                if self.invitation_scopes().iter().any(|(id,_)| id==scope) {
+                    self.workspace_action(&format!("a:pending:{scope}"));
+                }
+            }
             "a:limit" => {
                 self.open(action);
                 if let Some(bytes) = self.accounts.usage["owner_limit"].as_u64() {
@@ -588,11 +677,11 @@ impl App {
         match tag {
             "a:membership" => {
                 self.close();
-                self.accounts.settings = true;
+                self.accounts.return_to_workspace = true;
                 self.accounts.preferred = s(&self.workspace, "id").to_owned();
                 self.fetch_spaces();
             }
-            "a:pending" | "a:leave" => {
+            "a:pending" | "a:leave" | "a:expire" => {
                 self.accounts.detail = data;
                 self.open(tag);
             }

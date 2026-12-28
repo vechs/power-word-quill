@@ -26,8 +26,12 @@ pub(crate) struct State {
     pub(super) menu: bool,
     pub(super) focus_login: bool,
     settings: bool,
+    return_to_workspace: bool,
     providers: Value,
     optional: bool,
+    registering: bool,
+    invalid_username: bool,
+    invalid_password: bool,
     proof: String,
     provider: String,
     attempt: u64,
@@ -56,6 +60,22 @@ fn primary(name: &'static str, action: &str) -> Node {
 }
 fn secret(title: &'static str, key: &str) -> Node {
     labelled(title, field("password", key, ""))
+}
+fn local_time(value: &str) -> Node {
+    text("timestamp", value).class("local-time")
+}
+fn invite_access(scope: &str, hold: bool) -> Node {
+    caption(
+        "small",
+        match scope {
+            WORKSPACE_ONLY => "Workspace library only. No campaigns are included.",
+            "" => "The role applies to all current and future campaigns.",
+            _ if hold => "Shared notes, handouts and knowledge. No session access until granted.",
+            _ => {
+                "Shared campaign material and all current and future sessions, subject to the member’s role."
+            }
+        },
+    )
 }
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -149,18 +169,52 @@ impl App {
             }
             form = form
                 .child(caption("p", "PWQ Server").class("kicker"))
-                .child(caption("h1", "Your campaign library"));
+                .child(caption(
+                    "h1",
+                    if a.registering {
+                        "Create account"
+                    } else {
+                        "Your campaign library"
+                    },
+                ));
         }
-        form = form
-            .child(labelled(
-                "Username",
-                field("textinput", "username", self.get("username")),
-            ))
-            .child(secret("Password", "password"));
+        let mut username = labelled(
+            "Username",
+            field("textinput", "username", self.get("username")),
+        );
+        let mut password = labelled(
+            "Password",
+            field("password", "password", "").class(if a.registering {
+                "new-password"
+            } else {
+                ""
+            }),
+        );
+        if a.invalid_username {
+            username = username.child(
+                caption("small", "Use 2–80 letters (A–Z), digits or @ . _ -").class("field-error"),
+            );
+        }
+        if a.registering {
+            password = password.child(
+                caption("small", "Use a password of 12 to 512 bytes.").class(
+                    if a.invalid_password {
+                        "field-error"
+                    } else {
+                        ""
+                    },
+                ),
+            );
+        }
+        form = form.child(username).child(password);
         if self.demo {
             form = form.child(primary("Sign in", "a:login")).child(caption("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
         } else {
-            form = form.child(primary("Sign in", "a:login"));
+            form = form.child(if a.registering {
+                primary("Create account", "a:register")
+            } else {
+                primary("Sign in", "a:login")
+            });
             if a.secure {
                 form = form.child(caption("p", "Or continue with").class("separator"));
                 let enabled = arr(&a.providers, "enabled");
@@ -176,13 +230,25 @@ impl App {
                             .child(command(label, format!("a:provider:{id}")).class("provider"));
                     }
                 }
+                form = form.child(caption(
+                    "small",
+                    "QR login needs a second device already signed in to PWQ.",
+                ));
             }
-            if a.optional || !a.invite.is_empty() {
+            if a.registering {
+                form = form.child(group(
+                    "signup",
+                    vec![
+                        caption("span", "Already have an account?"),
+                        command("Sign in", "a:signin"),
+                    ],
+                ));
+            } else if a.optional || !a.invite.is_empty() {
                 form = form.child(group(
                     "signup",
                     vec![
                         caption("span", "Don't have an account?"),
-                        command("Sign up", "a:register"),
+                        command("Sign up", "a:signup"),
                     ],
                 ));
             }
@@ -199,6 +265,17 @@ impl App {
                 self.notice = "Use demo for both the username and the password.".into()
             }
             return;
+        }
+        if register {
+            self.accounts.invalid_username = !(2..=80).contains(&username.len())
+                || !username
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"@._-".contains(&c));
+            self.accounts.invalid_password = !(12..=512).contains(&password.len());
+            if self.accounts.invalid_username || self.accounts.invalid_password {
+                self.notice = "Check the highlighted fields to create your account.".into();
+                return;
+            }
         }
         if username.is_empty() || password.is_empty() {
             self.notice = "Enter a username and password.".into();

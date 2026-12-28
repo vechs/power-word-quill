@@ -7,6 +7,8 @@ use super::*;
 const TABS: &[(&str, &str)] = &[
     ("Home", "home"),
     ("Settings", "settings"),
+    ("WorkspaceAdmin", "workspace-admin"),
+    ("CampaignAdmin", "campaign-admin"),
     ("Preferences", "preferences"),
     ("Transcript", "transcript"),
     ("Notebook", "notebook"),
@@ -85,6 +87,10 @@ impl App {
         };
         let allowed = match tab {
             "Settings" => !self.demo,
+            "WorkspaceAdmin" => self.administration_available(),
+            "CampaignAdmin" => {
+                self.administration_available() && self.selected["campaign_id"].is_string()
+            }
             "Home" => !self.demo && self.workspace["id"].is_string(),
             _ if !self.selected["id"].is_string() => false,
             "Board" | "Graph" | "Timeline" => self.tabs().contains(&"Knowledge"),
@@ -124,6 +130,8 @@ mod tests {
             "transfer",
             "personal",
             "settings",
+            "workspace-admin",
+            "campaign-admin",
             "a:end",
             "tab:Audio",
             "graph?user=me",
@@ -194,6 +202,9 @@ mod tests {
         );
         let scope = app.route_scope;
         for destination in [
+            "settings",
+            "workspace-admin",
+            "campaign-admin",
             "audio",
             "transcript",
             "foundry",

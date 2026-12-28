@@ -77,7 +77,11 @@ impl App {
 
     pub(super) fn exit_preferences(&mut self) {
         let tab = std::mem::take(&mut self.accounts.return_to);
-        let destination = if self.tabs().contains(&tab.as_str())
+        let destination = if !self.demo && tab == "Settings"
+            || self.administration_available()
+                && (tab == "WorkspaceAdmin"
+                    || tab == "CampaignAdmin" && self.selected["campaign_id"].is_string())
+            || self.tabs().contains(&tab.as_str())
             || matches!(tab.as_str(), "Graph" | "Timeline" | "Board")
                 && self.tabs().contains(&"Knowledge")
         {

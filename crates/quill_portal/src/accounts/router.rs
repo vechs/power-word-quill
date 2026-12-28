@@ -19,14 +19,19 @@ impl App {
             _ => generation == self.generation && form_epoch == self.form_epoch,
         }
     }
+    pub(crate) fn administration_available(&self) -> bool {
+        self.logged_in && !self.demo && !self.accounts.qr
+    }
     pub(crate) fn accounts_load(&mut self) {
-        if self.demo || self.tab != "Settings" || self.accounts.qr {
+        if !self.administration_available() {
             return;
         }
-        for (tag, path) in [("a:devices", "/devices"), ("a:links", "/oauth/providers")] {
-            self.request(tag, "GET", path, Value::Null);
+        if self.tab == "Settings" {
+            for (tag, path) in [("a:devices", "/devices"), ("a:links", "/oauth/providers")] {
+                self.request(tag, "GET", path, Value::Null);
+            }
         }
-        if self.workspace["role"] == "owner" {
+        if self.tab == "WorkspaceAdmin" && self.workspace["role"] == "owner" {
             for (tag, path) in [
                 ("a:members", "members"),
                 ("a:hints", "role-hints"),
@@ -77,8 +82,24 @@ impl App {
         }
         match action {
             "a:show-login" if !self.logged_in => self.accounts.focus_login = true,
-            "a:forget" => self.remember_invite(String::new()),
-            "a:login" | "a:register" if !self.logged_in => self.login(action == "a:register"),
+            "a:forget" => {
+                self.remember_invite(String::new());
+                if !self.accounts.optional {
+                    self.accounts.registering = false;
+                    self.fields.remove("password");
+                }
+            }
+            "a:signup" | "a:signin" if !self.logged_in && !self.demo => {
+                self.accounts.registering = action == "a:signup"
+                    && (self.accounts.optional || !self.accounts.invite.is_empty());
+                self.accounts.invalid_username = false;
+                self.accounts.invalid_password = false;
+                self.accounts.focus_login = true;
+                self.fields.remove("password");
+                self.notice.clear();
+            }
+            "a:login" if !self.logged_in && !self.accounts.registering => self.login(false),
+            "a:register" if !self.logged_in && self.accounts.registering => self.login(true),
             "a:proof" => self.proof(value),
             "a:poll"
                 if self.modal == "a:authorization"
@@ -125,6 +146,12 @@ impl App {
             "a:security" if self.demo => self.open("a:security"),
             _ if self.demo => {}
             "a:security" => self.go("Settings"),
+            "a:workspace-admin" if self.administration_available() => self.go("WorkspaceAdmin"),
+            "a:campaign-admin"
+                if self.administration_available() && self.selected["campaign_id"].is_string() =>
+            {
+                self.go("CampaignAdmin")
+            }
             "a:refresh" => self.accounts_refresh(),
             "a:filter" => {
                 self.accounts.filter = value.into();
@@ -426,18 +453,11 @@ impl App {
                             s(info, "role")
                         ),
                     ),
-                    text(
-                        "small",
-                        format!(
-                            "Expires {} {}",
-                            s(info, "expires"),
-                            if info["hold_sessions"] == true {
-                                "· Notebook only until configured"
-                            } else {
-                                ""
-                            }
-                        ),
-                    ),
+                    invite_access(s(info, "campaign_id"), info["hold_sessions"] == true),
+                    row(vec![
+                        caption("small", "Expires"),
+                        local_time(s(info, "expires")),
+                    ]),
                     row(vec![
                         command("Decline", "a:decline"),
                         primary("Accept", "a:accept"),

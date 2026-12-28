@@ -144,7 +144,11 @@ impl App {
         self.workspace = space.unwrap_or_default();
         if self.workspace.is_null() {
             self.effect(json!({"kind":"watch","path":null}));
-            self.go("Settings");
+            self.go(if self.administration_available() {
+                "WorkspaceAdmin"
+            } else {
+                "Settings"
+            });
             self.restore_initial_route();
             self.review_invite();
             return;
@@ -217,7 +221,7 @@ impl App {
                 return;
             }
             match self.tab.as_str() {
-                "Settings" => self.accounts_load(),
+                "Settings" | "WorkspaceAdmin" => self.accounts_load(),
                 "Home" | "Notebook" | "Knowledge" | "Board" | "Graph" | "Timeline"
                     if self.selected["campaign_id"].is_string() =>
                 {
@@ -249,6 +253,7 @@ impl App {
             && !new
             && self.accounts.mic.is_none()
             && !self.accounts.settings
+            && !self.accounts.return_to_workspace
             && matches!(self.tab.as_str(), "Home" | "Preferences")
             && self.modal.is_empty()
         {
@@ -272,6 +277,10 @@ impl App {
         }
         let tab = if std::mem::take(&mut self.accounts.settings) {
             "Settings"
+        } else if std::mem::take(&mut self.accounts.return_to_workspace)
+            && self.administration_available()
+        {
+            "WorkspaceAdmin"
         } else if new {
             "Notebook"
         } else if changed || start {
@@ -326,7 +335,16 @@ impl App {
         if self.tab == "Settings" {
             return self.settings_view();
         }
-        if self.workspace.is_null() {
+        if self.tab == "WorkspaceAdmin" && self.administration_available() {
+            return group("admin-page", self.workspace_view());
+        }
+        if self.tab == "CampaignAdmin"
+            && self.administration_available()
+            && self.selected["campaign_id"].is_string()
+        {
+            return self.campaign_admin();
+        }
+        if self.workspace.is_null() || self.catalog.is_null() {
             return caption("p", "Loading your library…");
         }
         if self.selected.is_null() {
@@ -337,7 +355,7 @@ impl App {
                     if self.workspace["role"] == "owner" {
                         primary("New Campaign", "a:new-campaign")
                     } else {
-                        caption("p", "Connect your desktop or join a campaign in Settings.")
+                        command("Join workspace", "a:join")
                     },
                 ],
             );
@@ -351,13 +369,29 @@ impl App {
             .filter(|v| v["notebook"] != true && v["campaign_id"] == self.selected["campaign_id"])
             .take(5);
         let mut recent = vec![caption("h2", "Sessions")];
-        for item in sessions {
+        if self.selected["notebook"] != true && self.selected["id"].is_string() {
+            recent.push(row(vec![
+                primary(
+                    "Return to session",
+                    &format!("a:session:{}", s(&self.selected, "id")),
+                ),
+                text("strong", s(&self.selected, "name")),
+            ]));
+        }
+        for item in sessions.filter(|item| item["id"] != self.selected["id"]) {
             recent.push(
                 button(s(item, "name"), format!("a:session:{}", s(item, "id"))).class("home-link"),
             );
         }
         if recent.len() == 1 {
-            recent.push(caption("small", "None"));
+            recent.push(caption(
+                "small",
+                if self.owned(s(&self.selected, "campaign_id")) {
+                    "No sessions yet. Publish a session from the desktop app."
+                } else {
+                    "No sessions are shared with you. You can still read shared campaign material."
+                },
+            ));
         }
         groups.push(group("card", recent));
         let mut articles = self
