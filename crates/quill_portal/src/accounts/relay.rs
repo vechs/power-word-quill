@@ -5,6 +5,36 @@ mod library;
 struct LiveEvent {
     offset_ms: u64,
     body: String,
+    roll: Option<Value>,
+}
+
+// Only public roll facts cross the explicit download boundary. Never
+// forward raw frames, display names, chat, stable IDs or speaker labels.
+fn public_roll(msg: &Value) -> Option<Value> {
+    let kind = s(msg, "event_kind");
+    if !matches!(
+        kind,
+        "roll"
+            | "attack"
+            | "damage"
+            | "spell"
+            | "check"
+            | "save"
+            | "initiative"
+            | "healing"
+            | "action"
+            | "hero_point"
+    ) {
+        return None;
+    }
+    let total = msg["total"]
+        .as_i64()
+        .filter(|v| v.unsigned_abs() <= i32::MAX as u64)?;
+    let mut roll = json!({"kind":kind,"total":total});
+    if let Some(face) = msg["d20"].as_u64().filter(|v| (1..=20).contains(v)) {
+        roll["d20"] = json!(face);
+    }
+    Some(roll)
 }
 
 #[derive(Default)]
@@ -14,6 +44,9 @@ pub(super) struct Relay {
     events: std::collections::VecDeque<LiveEvent>,
     library: library::Library,
     busy: bool,
+    clock_session: String,
+    clock_sample: Option<u64>,
+    room_offset_ms: Option<u64>,
 }
 
 impl App {
@@ -34,6 +67,18 @@ impl App {
         }
     }
     pub(super) fn relay_reply(&mut self, tag: &str, mut data: Value) {
+        if tag == "a:relay-clock" {
+            if self.modal == "a:relay"
+                && data["room"].as_str().is_some_and(|v| !v.is_empty())
+                && self.selected["id"] == self.accounts.relay.clock_session
+                && let (Some(opened), Some(now)) = (data["opened"].as_u64(), data["now"].as_u64())
+                && let Some(elapsed) = now.checked_sub(opened).filter(|e| *e < 86_400_000)
+            {
+                self.accounts.relay.clock_sample = Some(elapsed);
+                self.effect(json!({"kind":"a:relay-align","epoch":self.form_epoch}));
+            }
+            return;
+        }
         if tag == "a:relay-recheck" {
             if !self.accounts.relay.busy && data != self.accounts.relay.preset {
                 self.close();
@@ -148,6 +193,29 @@ impl App {
                 self.set("relay-stream", if copy { "copying" } else { "connecting" });
                 self.notice.clear();
             }
+            "a:relay-export" if stream && self.selected["access"]["copy"] != false => {
+                let rolls = relay
+                    .events
+                    .iter()
+                    .rev()
+                    .filter_map(|e| {
+                        let mut row = e.roll.clone()?;
+                        row["offset_ms"] = json!(
+                            e.offset_ms
+                                .saturating_add(relay.room_offset_ms.unwrap_or_default())
+                        );
+                        Some(row)
+                    })
+                    .collect::<Vec<_>>();
+                if !rolls.is_empty() {
+                    let clock = if relay.room_offset_ms.is_some() {
+                        "room"
+                    } else {
+                        "listener"
+                    };
+                    self.effect(json!({"kind":"a:relay-download","data":{"version":1,"clock":clock,"rolls":rolls}}));
+                }
+            }
             "a:relay-notify" if stream => self.relay_notification(value),
             a if stream && a.starts_with("a:relay-library") => self.library_action(a),
             _ => {}
@@ -172,7 +240,40 @@ impl App {
                 self.set("relay-stream", "");
                 self.notice = "Could not copy setup. Check clipboard access.".into();
             }
-            ("connected", "connecting") => self.set("relay-stream", "connected"),
+            ("connected", "connecting") => {
+                self.set("relay-stream", "connected");
+                // Pin the optional room clock to the selected session once.
+                // Never start a microphone, join a room or adopt a later room.
+                let id = s(&self.selected, "id");
+                if self.tab == "Foundry"
+                    && self.editor()
+                    && self.selected["access"]["edit"] != false
+                    && self.selected["access"]["audio"] != false
+                    && !id.is_empty()
+                    && self.selected["notebook"] != true
+                    && self.accounts.relay.clock_session.is_empty()
+                {
+                    self.accounts.relay.clock_session = id.to_owned();
+                    self.request(
+                        "a:relay-clock",
+                        "GET",
+                        &format!("{}/microphone", self.session_path()),
+                        Value::Null,
+                    );
+                }
+            }
+            ("align", "connected") => {
+                // Align all events to the same midpoint estimate. Reject a
+                // slow sample and keep elapsed time monotonic across retries.
+                let relay = &mut self.accounts.relay;
+                if self.selected["id"] == relay.clock_session
+                    && relay.room_offset_ms.is_none()
+                    && let Some(elapsed) = relay.clock_sample.take()
+                    && let Some(rtt) = msg["roundtrip_ms"].as_u64().filter(|v| *v <= 2_000)
+                {
+                    relay.room_offset_ms = elapsed.checked_sub(rtt / 2);
+                }
+            }
             ("closed", "connecting" | "connected") => {
                 self.set("relay-stream", "paired");
                 self.notice="Relay closed. Check Foundry approval and close other subscribers before reconnecting.".into();
@@ -181,8 +282,15 @@ impl App {
                 let user = s(&msg, "user").chars().take(80).collect::<String>();
                 let body = s(&msg, "text").chars().take(500).collect::<String>();
                 let events = &mut self.accounts.relay.events;
+                let Some(offset_ms) = msg["offset_ms"].as_u64() else {
+                    return;
+                };
+                let offset_ms = events
+                    .front()
+                    .map_or(offset_ms, |last| last.offset_ms.max(offset_ms));
                 events.push_front(LiveEvent {
-                    offset_ms: msg["offset_ms"].as_u64().unwrap_or_default(),
+                    offset_ms,
+                    roll: public_roll(&msg),
                     body: format!("{user} · {body}"),
                 });
                 events.truncate(30);
@@ -283,14 +391,30 @@ impl App {
                         self.library_rows(&mut rows);
                     } else {
                         rows.push(match self.get("relay-stream") {
-                            "connected" => {
-                                caption("strong", "Connected · time since first connection")
-                            }
+                            "connected" => caption("strong", "Connected · latest 30 events"),
                             "connecting" => caption("small", "Connecting…"),
                             _ => primary("Connect after approval", "a:relay-start"),
                         });
+                        if !relay.events.is_empty() || self.get("relay-stream") == "connected" {
+                            rows.push(caption(
+                                "small",
+                                if relay.room_offset_ms.is_some() {
+                                    "Room clock · estimated from microphone room opening"
+                                } else {
+                                    "Listener clock · time since first connection"
+                                },
+                            ));
+                        }
+                        if self.selected["access"]["copy"] != false
+                            && relay.events.iter().any(|e| e.roll.is_some())
+                        {
+                            rows.push(command("Download public rolls (JSON)", "a:relay-export"));
+                        }
                         rows.extend(relay.events.iter().map(|e| {
-                            let secs = e.offset_ms / 1000;
+                            let secs = e
+                                .offset_ms
+                                .saturating_add(relay.room_offset_ms.unwrap_or_default())
+                                / 1000;
                             text("p", format!("+{}:{:02} · {}", secs / 60, secs % 60, e.body))
                         }));
                     }
