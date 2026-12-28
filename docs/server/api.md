@@ -202,7 +202,7 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 | `DELETE /{id}?base=2` | Delete one saved draft using the current revision. |
 | `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
 | `POST /copy` | Send the source `base` and draft `id`, the destination `workspace_id` and `campaign_id`, and its `target_base` revision. Receive a fresh destination draft `id` and its campaign's updated `revision`. |
-| `POST /review` | Send `base` and `id` to validate a saved draft and obtain its campaign's shared browser-enabled relay destination. The server never writes to Foundry. |
+| `POST /review` | Send `base` and `id` to validate a saved draft and obtain the campaign’s browser-enabled relay destination visible to the GM. The server never writes to Foundry. |
 
 Copying creates an independent draft, retaining the original manual or MCP attribution. The server omits relay settings, secrets, linked documents and source IDs. A copy leaves the original intact and requires a separate review to send to Foundry. Both campaigns must use the same game system and grant the signed-in user the GM role and copy permission. The destination must also allow editing and have space for another draft. The server checks both grants, plans and revisions together on submission. Relay review also requires copy permission in the original campaign.
 

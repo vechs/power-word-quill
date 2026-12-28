@@ -109,10 +109,14 @@ struct Preset {
     payer: Option<Uuid>,
 }
 impl Preset {
+    fn visible(&self, owner: bool, gm: bool) -> bool {
+        self.shared || owner || (self.payer.is_none() && gm)
+    }
+
     fn view(&self, owner: bool, gm: bool, login: bool) -> Value {
         let managed = self.payer.is_some();
         let editable = login && (owner || (gm && !managed));
-        let visible = self.shared || owner || (!managed && gm);
+        let visible = self.visible(owner, gm);
         let url = if visible { &self.relay_url } else { "" };
         let browser = ORIGINS.get().is_some_and(|origins| allowed(origins, url));
         json!({
@@ -147,9 +151,11 @@ pub(super) async fn wizard_target(
     tx: &mut auth::Tx,
     wid: Uuid,
     cid: Uuid,
+    gm: Uuid,
 ) -> ApiResult<(String, String)> {
     let destination = preset(tx, wid, cid).await?;
-    if !destination.shared
+    // A private managed preset is visible only to the owner who provisioned it.
+    if !destination.visible(destination.payer == Some(gm), true)
         || destination.world.is_empty()
         || !ORIGINS
             .get()
@@ -157,7 +163,7 @@ pub(super) async fn wizard_target(
     {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "Share a browser-enabled campaign relay before reviewing a Foundry import.",
+            "Configure an accessible browser-enabled campaign relay before reviewing a Foundry import.",
         ));
     }
     Ok((destination.world, destination.relay_url))

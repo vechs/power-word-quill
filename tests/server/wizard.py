@@ -80,7 +80,9 @@ def exercise(env, west, east):
     api(west, review, gm, body, status=409)
     relay = dict(base=0, world="synthetic", shared=False, relay_url="https://relay.example")
     api(west, campaign + "/foundry-relay", owner, relay, "PUT")
-    api(east, review, gm, body, status=409)
+    # The GM can use a private self-hosted preset without sharing it with players.
+    assert api(east, review, gm, body)["world"] == "synthetic"
+    api(east, review, player["token"], body, status=403)
     api(west, campaign + "/foundry-relay", owner, dict(relay, shared=True, base=1), "PUT")
     api(east, review, gm, dict(body, world="other"), status=422)
     seen = api(east, review, gm, body)

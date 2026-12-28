@@ -299,7 +299,7 @@ async fn review(
     let draft:Value=sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
         .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;
     let balance = validate_draft(&draft)?;
-    let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid).await?;
+    let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid, user.id).await?;
     tx.commit().await?;
     Ok(Json(
         json!({"draft":draft,"balance":balance,"world":world,"relay_url":relay_url}),
