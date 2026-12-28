@@ -130,7 +130,7 @@ async fn complete(
         )
     });
     let Some(mut new) = text
-        .and_then(|v| quill_intelligence::parse(v, &batches.first()?.sources).ok())
+        .and_then(|v| batches.first()?.proposals(v).ok())
         .filter(|items| {
             (!synthesis && question.is_empty()) || items.iter().all(|v| v.category == "Session")
         })

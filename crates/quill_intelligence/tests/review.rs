@@ -65,6 +65,23 @@ fn regrouping_counts_json_and_utf8_bytes() {
 }
 
 #[test]
+fn proposals_preserve_assigned_actors_and_require_verbatim_highlights() {
+    let mut rows = fixture(3);
+    rows[1]["actor"] = Value::Null;
+    rows[2]["actor"] = Value::Null;
+    rows[2]["tag"] = json!("rules");
+    let actor = |n| json!({"category":"Correction","actor":"Keeper","title":"Speaker","text":"In character.","status":"theory","sources":[n]});
+    let quote = |n| json!({"category":"Highlight","colour":2,"title":"Clue","text":rows[1]["text"],"status":"statement","sources":[n]});
+    let reply = json!({"claims":[actor(1),actor(2),actor(3),quote(1),quote(2),claim(1)]});
+    let batches = plan(&rows, "", 16384).expect("plan");
+    let proposals = batches[0].proposals(&reply.to_string()).expect("proposals");
+    assert_eq!(proposals.len(), 3);
+    assert_eq!(proposals[0].sources, ["private-1"]);
+    assert_eq!(proposals[1].sources, ["private-1"]);
+    assert_eq!(proposals[2].category, "Character");
+}
+
+#[test]
 fn reject_untrusted_sources_and_edits() {
     let ids = ["one".into(), "two".into()];
     for invalid in [
