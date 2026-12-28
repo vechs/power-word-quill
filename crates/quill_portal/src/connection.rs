@@ -78,22 +78,16 @@ impl App {
         )
     }
     pub(super) fn connection_details(&self) -> Node {
+        let count = arr(&self.catalog, "sessions")
+            .iter()
+            .filter(|s| s["campaign_id"] == self.selected["campaign_id"] && s["notebook"] != true)
+            .count();
+        let unit = if count == 1 { "session" } else { "sessions" };
         let mut items = vec![
             text("h3", s(&self.selected, "campaign")),
             text("p", s(&self.workspace, "name")),
             caption("strong", self.connection.state().1),
-            text(
-                "p",
-                format!(
-                    "{} · {} sessions",
-                    self.role(),
-                    arr(&self.catalog, "sessions")
-                        .iter()
-                        .filter(|s| s["campaign_id"] == self.selected["campaign_id"]
-                            && s["notebook"] != true)
-                        .count()
-                ),
-            ),
+            text("p", format!("{} · {count} {unit}", self.role())),
         ];
         if self.connection.online == Some(false) {
             items.push(caption(

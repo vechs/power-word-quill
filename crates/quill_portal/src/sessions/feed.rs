@@ -240,7 +240,11 @@ impl App {
         if count > PAGE {
             panel.push(navigation());
         } else if !query.is_empty() || events {
-            panel.push(text("small", format!("{count} matching entries")));
+            panel.push(if count == 1 {
+                caption("small", "1 matching entry")
+            } else {
+                text("small", format!("{count} matching entries"))
+            });
         }
         if let Some(day) = self.transcript["recording_date"]
             .as_str()

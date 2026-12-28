@@ -401,7 +401,7 @@ impl Desktop {
 
     fn transfer_world_button(&self, cx: &Context<Self>) -> AnyElement {
         if self.world_available() {
-            transfer_button("transfer-world", "fort.svg", tr("Open Foundry"), false)
+            transfer_button("transfer-world", "anvil.svg", tr("Open Foundry"), false)
                 .on_click(cx.listener(|app, _, _, cx| app.open_world(cx)))
                 .into_any_element()
         } else {
@@ -501,7 +501,7 @@ impl Desktop {
                 Notebook => (tr("Note"), "note.svg"),
                 Obsidian | LegendKeeper => (tr("Markdown"), "book.svg"),
                 WorldAnvil => return pane,
-                Foundry => (tr("Foundry VTT"), "fort.svg"),
+                Foundry => (tr("Foundry VTT"), "anvil.svg"),
             };
             let review = if to == Foundry {
                 tr("Publish to Foundry")

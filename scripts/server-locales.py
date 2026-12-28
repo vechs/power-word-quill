@@ -23,7 +23,7 @@ def generate():
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})
     # Browser hotkey labels shared with the session toolbar.
-    labels.update({'Find', 'Review'})
+    labels.update({'Find', 'Review', 'Campaign home'})
     # Fixed preferences and account actions in the Rust browser hosts.
     labels.update({
         'General', 'Theme', 'Hotkeys', 'Playback',

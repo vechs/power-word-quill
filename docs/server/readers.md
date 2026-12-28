@@ -4,6 +4,12 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 
 Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
+## Change campaigns and check your connection
+
+In the signed-in browser, choose the campaign name to switch campaigns. The middle button shows a cloud while connected, arrows during campaign requests and crossed-out Wi-Fi when the connection drops. Select it to check the workspace, role and session count or refresh. An arrow describes a request in progress. Wait for confirmation before leaving an edit. The browser needs a connection to save.
+
+The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Jobs and workspace navigation. The appearance switch sits beside your avatar.
+
 ## Search and review from Home
 
 In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
@@ -118,7 +124,7 @@ In the classic browser interface, use the play button to pause or resume, drag t
 
 Confirmation dialogs open inside the app. Cancel or press Escape to return to your draft. The browser may still ask for microphone access when recording or warn you before leaving a tab with unsaved changes.
 
-**Foundry events** lists the events recorded in the selected transcript with its last server update when available. Choose **Open in transcript** to see the surrounding dialogue. For a live Foundry library, connect from the desktop app.
+**Foundry** lists the events recorded in the selected transcript with its last server update when available. Choose **Open in transcript** to see the surrounding dialogue. Choose **Library and live events** for approved browser access to the relay. Scene maps and compendiums require the desktop app.
 
 ## Change a turn or export a session
 

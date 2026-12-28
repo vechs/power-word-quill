@@ -35,13 +35,6 @@ body.hybrid #pwq-reader > div {
     }
     @media (max-width:690px) {
         & .actions.section-tabs {gap:0; justify-content:space-between}
-        & .campaign-picker {flex:1 0 100%; margin-inline-end:0; & button {min-height:44px}}
-        & .actions.section-tabs:has(.campaign-picker) > button[aria-pressed][data-glyph] {
-            padding:6px; flex:auto; min-height:44px;
-            &::before {display:none}
-            &:is(:first-of-type,:nth-of-type(n+5)) {font-size:0;width:40px;flex:none}
-            &:is(:first-of-type,:nth-of-type(n+5))::before {display:inline-block;margin:0}
-        }
         & header {gap:4px; flex-wrap:nowrap}
         & header select {max-width:30vw}
     }
@@ -53,18 +46,6 @@ body.hybrid #pwq-reader > div {
         & .tag-rail button.tag-tab {width:32px; height:32px; min-height:32px}
         & .tag-rail button.tag-tab:is(:hover,:focus-visible) {width:35px}
         & .tag-rail button.tag-tab.active {width:38px}
-    }
-}
-@media(max-width:690px) {
-    body.hybrid #pwq-reader > div .actions.section-tabs:has(.campaign-picker) {
-        & > button[aria-pressed][data-glyph] {
-            font-size:0; flex:1 1 0; width:auto; min-width:36px; padding:4px;
-            &::before {display:inline-block; margin:0; width:20px; height:20px}
-        }
-        & > button[aria-pressed=true][data-glyph] {
-            font-size:var(--pwq-body); flex:1 1 auto; max-width:35%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-            &::before {display:none}
-        }
     }
 }
 body.hybrid #pwq-reader > div {

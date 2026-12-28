@@ -196,13 +196,11 @@ impl Controller {
             label.clone_into(&mut n.text);
         }
         if n.message == Some("Home") && n.action == "tab:Home" {
-            n.text = match self.labels["Home"].as_str() {
-                Some("Pos1") => "Startseite",
-                Some("行首") => "首页",
-                Some("Début") => "Accueil",
-                _ => &n.text,
-            }
-            .into();
+            // The shared Home message names a physical keyboard key.
+            self.labels["Campaign home"]
+                .as_str()
+                .unwrap_or("Home")
+                .clone_into(&mut n.text);
         }
         if (n.kind == "search" || n.kind == "button" && n.message.is_some())
             && let Some(label) = self.labels[n.hint.as_str()].as_str()
