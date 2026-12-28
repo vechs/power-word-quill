@@ -26,6 +26,7 @@ pub(crate) struct State {
     pub(super) menu: bool,
     pub(super) focus_login: bool,
     settings: bool,
+    return_to_workspace: bool,
     providers: Value,
     optional: bool,
     registering: bool,

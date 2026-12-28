@@ -308,6 +308,8 @@ pub(super) fn page<S: Clone + Send + Sync + 'static>(
             "preferences",
             "campaigns",
             "settings",
+            "workspace-admin",
+            "campaign-admin",
             "foundry",
             "audio",
             "jobs",
@@ -374,6 +376,8 @@ mod tests {
         .expect("security");
         for path in [
             "settings",
+            "workspace-admin",
+            "campaign-admin",
             "campaigns",
             "sessions",
             "preferences",

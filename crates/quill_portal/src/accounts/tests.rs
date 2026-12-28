@@ -334,3 +334,41 @@ fn signup_is_a_separate_validated_form_and_never_submits_login_values() {
     app.accounts_action("a:register", "");
     assert!(app.effects.is_empty());
 }
+
+fn contains(root: &Node, phrase: &str) -> bool {
+    root.text.contains(phrase) || root.children.iter().any(|child| contains(child, phrase))
+}
+
+#[test]
+fn security_admin_and_campaign_have_disjoint_authorised_surfaces() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:security", "");
+    assert!(contains(&app.accounts_view(), "Devices"));
+    assert!(!contains(&app.accounts_view(), "Invite member"));
+    assert!(
+        app.effects
+            .iter()
+            .all(|e| !s(e, "path").contains("/workspaces"))
+    );
+    app.accounts_action("a:password", "");
+    assert_eq!(
+        app.accounts_modal().children[0].children[0].text,
+        "Change password"
+    );
+    app.close();
+    app.accounts_action("a:workspace-admin", "");
+    assert!(contains(&app.accounts_view(), "Invite member"));
+    assert!(!contains(&app.accounts_view(), "Change password"));
+    app.accounts_action("a:campaign-admin", "");
+    assert!(contains(&app.accounts_view(), "Session access"));
+    assert!(!contains(&app.accounts_view(), "Register worker"));
+    app.workspace["role"] = json!("viewer");
+    assert!(!contains(&app.accounts_view(), "Session access"));
+    assert!(contains(&app.accounts_view(), "Leave campaign"));
+    app.accounts.qr = true;
+    app.accounts_action("a:security", "");
+    app.restore_route("workspace-admin");
+    app.accounts_action("a:campaign-admin", "");
+    assert_eq!(app.tab, "Settings");
+}

@@ -19,14 +19,19 @@ impl App {
             _ => generation == self.generation && form_epoch == self.form_epoch,
         }
     }
+    pub(crate) fn administration_available(&self) -> bool {
+        self.logged_in && !self.demo && !self.accounts.qr
+    }
     pub(crate) fn accounts_load(&mut self) {
-        if self.demo || self.tab != "Settings" || self.accounts.qr {
+        if !self.administration_available() {
             return;
         }
-        for (tag, path) in [("a:devices", "/devices"), ("a:links", "/oauth/providers")] {
-            self.request(tag, "GET", path, Value::Null);
+        if self.tab == "Settings" {
+            for (tag, path) in [("a:devices", "/devices"), ("a:links", "/oauth/providers")] {
+                self.request(tag, "GET", path, Value::Null);
+            }
         }
-        if self.workspace["role"] == "owner" {
+        if self.tab == "WorkspaceAdmin" && self.workspace["role"] == "owner" {
             for (tag, path) in [
                 ("a:members", "members"),
                 ("a:hints", "role-hints"),
@@ -141,6 +146,12 @@ impl App {
             "a:security" if self.demo => self.open("a:security"),
             _ if self.demo => {}
             "a:security" => self.go("Settings"),
+            "a:workspace-admin" if self.administration_available() => self.go("WorkspaceAdmin"),
+            "a:campaign-admin"
+                if self.administration_available() && self.selected["campaign_id"].is_string() =>
+            {
+                self.go("CampaignAdmin")
+            }
             "a:refresh" => self.accounts_refresh(),
             "a:filter" => {
                 self.accounts.filter = value.into();

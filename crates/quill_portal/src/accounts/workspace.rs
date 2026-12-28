@@ -48,49 +48,77 @@ impl App {
         }
         .into()
     }
+    pub(super) fn campaign_admin(&self) -> Node {
+        let id = s(&self.selected, "campaign_id");
+        let mut rows = vec![
+            caption("p", "Campaign settings").class("kicker"),
+            text("h1", s(&self.selected, "campaign")),
+            text(
+                "small",
+                format!(
+                    "{} · Your role is {}",
+                    s(&self.workspace, "name"),
+                    self.role()
+                ),
+            ),
+            row(vec![
+                command("Characters", format!("a:players:{id}")),
+                command("Workspace settings", "a:workspace-admin"),
+            ]),
+        ];
+        if self.owned(id) {
+            rows.push(group("card", vec![
+                caption("h3", "Readers and invitations"),
+                caption("small", "Each member’s role sets the defaults. Limit session and track access separately from shared notes and knowledge."),
+                row(vec![
+                    command("Session access", format!("a:access:{id}")),
+                    command("Invite", format!("a:invite:{id}")),
+                    command("Pending invitations", format!("a:pending:{id}")),
+                ]),
+            ]));
+        }
+        rows.push(group(
+            "card",
+            vec![
+                caption("h3", "Membership"),
+                command(
+                    if self.owned(id) {
+                        "Transfer or delete campaign"
+                    } else {
+                        "Leave campaign"
+                    },
+                    format!("a:leave:{id}"),
+                )
+                .class("danger"),
+            ],
+        ));
+        group("admin-page", rows)
+    }
     pub(super) fn workspace_view(&self) -> Vec<Node> {
         let a = &self.accounts;
         let mut rows = vec![
-            caption("h3", "Workspaces"),
+            caption("h1", "Workspace settings"),
             row(vec![
                 command("Create workspace", "a:new-workspace"),
                 command("Join workspace", "a:join"),
             ]),
         ];
-        let owner = self.workspace["role"] == "owner";
-        let campaigns = self.campaigns();
-        if !campaigns.is_empty() || owner {
-            rows.push(caption("h3", "Campaigns"));
-            if owner {
-                rows.push(command("New Campaign", "a:new-campaign"));
-            }
-            if campaigns.len() > 1 {
-                rows.push(
-                    field("search", "campaign-search", self.get("campaign-search"))
-                        .hint("Search campaign"),
-                );
-            }
-            let search = self.get("campaign-search").trim().to_lowercase();
-            for (id, name) in campaigns {
-                if !name.to_lowercase().contains(&search) {
-                    continue;
-                }
-                let mut actions = vec![text("strong", name)];
-                if self.owned(id) {
-                    actions.extend([
-                        command("Session access", format!("a:access:{id}")),
-                        command("Invite", format!("a:invite:{id}")),
-                        command("Pending invitations", format!("a:pending:{id}")),
-                    ]);
-                }
-                actions.extend([
-                    command("Characters", format!("a:players:{id}")),
-                    command("Leave campaign", format!("a:leave:{id}")),
-                ]);
-                rows.push(group("row card", actions));
-            }
+        if self.workspace.is_null() {
+            rows.push(caption(
+                "small",
+                "Start your own workspace or join one using an invitation link.",
+            ));
+            return rows;
         }
-        if !owner {
+        let mut actions = vec![text("strong", s(&self.workspace, "name"))];
+        if self.selected["campaign_id"].is_string() {
+            actions.push(command("Campaign settings", "a:campaign-admin"));
+        }
+        if self.workspace["role"] == "owner" {
+            actions.push(command("New Campaign", "a:new-campaign"));
+        }
+        rows.push(row(actions));
+        if self.workspace["role"] != "owner" {
             return rows;
         }
         rows.push(text(
@@ -588,7 +616,7 @@ impl App {
         match tag {
             "a:membership" => {
                 self.close();
-                self.accounts.settings = true;
+                self.accounts.return_to_workspace = true;
                 self.accounts.preferred = s(&self.workspace, "id").to_owned();
                 self.fetch_spaces();
             }
