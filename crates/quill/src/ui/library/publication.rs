@@ -151,6 +151,7 @@ impl Desktop {
             ))
             .whitespace_normal(),
         );
+        panel = panel.children(self.document_sync_control(local, index, cx));
         if fields.is_empty() {
             return Some(panel.child(label(tr("Published text matches"))));
         }

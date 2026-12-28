@@ -2572,5 +2572,10 @@
   "Could not download session": "Could not download session",
   "Sync private campaign data": "Sync private campaign data",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.",
-  "Review campaign data": "Review campaign data"
+  "Review campaign data": "Review campaign data",
+  "Linked private documents": "Linked private documents",
+  "Stop syncing all document text": "Stop syncing all document text",
+  "Document sync needs review. Both copies were kept.": "Document sync needs review. Both copies were kept.",
+  "Stop syncing text": "Stop syncing text",
+  "Sync title and text both ways · Only Me": "Sync title and text both ways · Only Me"
 }

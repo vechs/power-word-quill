@@ -848,6 +848,7 @@ impl Desktop {
             return;
         }
         self.server.focus_publication(self.active);
+        self.poll_document_sync(cx);
         let Some((campaign, mut engine)) = self
             .server
             .next_upload(&self.settings.root, &self.campaigns)

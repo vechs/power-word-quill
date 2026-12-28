@@ -94,6 +94,43 @@ fn summary(policy: &Scope) -> String {
 }
 
 impl Desktop {
+    pub(in crate::ui) fn document_profile(&self) -> Option<&Profile> {
+        let panel = &self.server;
+        let p = panel.current.profile.as_ref()?;
+        (Some(p.campaign) == self.active
+            && p.root == self.settings.root
+            && !p.scope.paused
+            && p.workspace.user_id.is_some_and(|id| !id.is_nil())
+            && !panel.draft.editing
+            && !panel.busy
+            && !panel.login_changed
+            && panel.client.is_some()
+            && !panel.rejected()
+            && !panel.stop.load(Ordering::Acquire))
+        .then_some(p)
+    }
+
+    pub(in crate::ui) fn save_document_profile(
+        &mut self,
+        profile: Profile,
+        cx: &mut Context<Self>,
+    ) {
+        if self.document_profile().is_some_and(|p| {
+            p.campaign == profile.campaign
+                && p.workspace.id == profile.workspace.id
+                && p.workspace.user_id == profile.workspace.user_id
+                && p.url == profile.url
+                && p.root == profile.root
+        }) && self.server.still_saved(&profile.url)
+            && self
+                .result(self.server.save_profiles(&profile), cx)
+                .is_some()
+        {
+            self.server.current.profile = Some(profile);
+            cx.notify();
+        }
+    }
+
     fn preview_outbox(&mut self, campaign: Uuid, cx: &mut Context<Self>) {
         let link = &mut self.server.current;
         let Some(profile) = link
@@ -216,6 +253,13 @@ impl Desktop {
             panel.current.progress.as_ref().filter(|_| !paused),
             |g, progress| g.child(label(progress.clone())),
         );
+        if !profile.scope.documents.is_empty() && !panel.draft.editing {
+            group = group.child(label(format!(
+                "{} · {}",
+                tr("Linked private documents"),
+                profile.scope.documents.len()
+            )));
+        }
         if profile.scope.receive_sessions && !panel.draft.editing {
             group = group.child(label(tr("Download new completed sessions")));
         }
@@ -352,6 +396,13 @@ impl Desktop {
         let mut summary = label(summary(&draft.policy))
             .whitespace_normal()
             .text_color(color(ACCENT));
+        if !draft.policy.documents.is_empty() {
+            summary = summary.child(format!(
+                " · {} · {}",
+                tr("Linked private documents"),
+                draft.policy.documents.len()
+            ));
+        }
         if draft.policy.metadata {
             summary = summary.child(format!(" · {}", tr("Sync private campaign data")));
         }
@@ -376,6 +427,18 @@ impl Desktop {
     pub(super) fn scope_form(&self, mut group: Div, cx: &Context<Self>) -> Div {
         let draft = &self.server.draft;
         let campaign = self.active;
+        if !draft.policy.documents.is_empty() {
+            group = group.child(
+                button("stop-document-sync", tr("Stop syncing all document text")).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if app.active == campaign && app.server.draft.editing {
+                            app.server.draft.policy.documents.clear();
+                            cx.notify();
+                        }
+                    }),
+                ),
+            );
+        }
         group = group.child(
             option_switch(
                 "scope-all",

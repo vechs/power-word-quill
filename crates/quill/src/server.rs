@@ -68,6 +68,15 @@ pub(crate) struct Profile {
     pub scope: Scope,
 }
 
+/// Opt-in applies to a single already published private document. Never
+/// persist the body, credentials or access grants alongside this checkpoint.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct DocumentLink {
+    pub kind: quill_design::composer::Kind,
+    pub version: u64,
+    pub digest: String,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Scope {
     // None preserves all-session publication for existing profiles. An empty
@@ -82,6 +91,8 @@ pub(crate) struct Scope {
     pub receive_sessions: bool,
     #[serde(default)]
     pub metadata: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub documents: BTreeMap<Uuid, DocumentLink>,
     pub omit_microphone: bool,
     pub omit_speaker: bool,
     pub omit_mixed: bool,

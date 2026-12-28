@@ -114,6 +114,10 @@ pub(super) struct Material {
     pub png: Option<String>,
     #[serde(default)]
     pub has_image: bool,
+    // Missing on older servers. Require an explicit negative before a
+    // background text write so that a redacted citation cannot be cleared.
+    #[serde(default, skip_serializing)]
+    pub has_source: Option<bool>,
     #[serde(default, skip_serializing)]
     pub changed_at: Option<String>,
     #[serde(default, skip_serializing)]
@@ -169,6 +173,7 @@ impl Material {
             images: Vec::new(),
             local_files: Vec::new(),
             has_image: false,
+            has_source: None,
             changed_at: None,
             pending_edits: 0,
             unread: 0,

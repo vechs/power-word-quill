@@ -23,6 +23,7 @@ pub(super) use lookup::{CampaignSearch, PendingLink};
 mod transfer;
 use board::{collection, collection_color, collection_icon, collection_name, entry_origin};
 mod discussion;
+mod document_sync;
 mod explore;
 mod map;
 pub(super) use map::SceneDraft;

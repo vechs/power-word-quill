@@ -2572,5 +2572,10 @@
   "Could not download session": "Impossible de télécharger la session",
   "Sync private campaign data": "Synchroniser les données privées de la campagne",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "Envoyer la liste des participants, le catalogue des personnages, les groupes, les chapitres et les documents de référence complets vers votre compte privé sur le serveur.",
-  "Review campaign data": "Examiner les données de la campagne"
+  "Review campaign data": "Examiner les données de la campagne",
+  "Linked private documents": "Documents privés liés",
+  "Stop syncing all document text": "Arrêter la synchronisation du texte de tous les documents",
+  "Document sync needs review. Both copies were kept.": "Vérifiez la synchronisation du document. Les deux copies sont conservées.",
+  "Stop syncing text": "Arrêter la synchronisation du texte",
+  "Sync title and text both ways · Only Me": "Synchroniser le titre et le texte dans les deux sens · Moi uniquement"
 }

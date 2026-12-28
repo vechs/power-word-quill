@@ -2572,5 +2572,10 @@
   "Could not download session": "无法下载场次",
   "Sync private campaign data": "同步私有战役数据",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "将成员名单、角色目录、群组、章节和完整参考文档上传到服务器上的个人账户。",
-  "Review campaign data": "检查战役数据"
+  "Review campaign data": "检查战役数据",
+  "Linked private documents": "已关联的私有文档",
+  "Stop syncing all document text": "停止同步所有文档文本",
+  "Document sync needs review. Both copies were kept.": "请检查文档同步。两个副本均已保留。",
+  "Stop syncing text": "停止同步文本",
+  "Sync title and text both ways · Only Me": "双向同步标题和正文 · 仅自己"
 }

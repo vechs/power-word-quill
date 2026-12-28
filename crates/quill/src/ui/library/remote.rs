@@ -201,6 +201,7 @@ pub(super) enum Action {
     Review(Box<review::Job>),
     Verify(Box<preview::Verification>),
     Save(Box<Material>, bool),
+    SyncText(document_sync::Pending),
     Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
     Unshare(Uuid, u64),
@@ -222,6 +223,7 @@ impl Action {
                     &json!({"base":base,"revealed":revealed}),
                 )?;
             }
+            Self::SyncText(pending) => pending.send(api, &path)?,
             Self::Save(item, gm) => {
                 if !item.local_files.is_empty() {
                     return Err(io::Error::from(io::ErrorKind::InvalidData).into());
@@ -361,7 +363,7 @@ impl Desktop {
         };
         let request = Uuid::new_v4();
         remote.request = request;
-        remote.writing = matches!(action, Action::Save(..));
+        remote.writing = matches!(action, Action::Save(..) | Action::SyncText(..));
         remote.reviewing = match &action {
             Action::Review(job) => Some(job.id()),
             _ => None,
@@ -471,6 +473,7 @@ impl Desktop {
             }
             return;
         }
+        let reconcile = ok && matches!(action, Action::Load | Action::SyncText(..));
         // Do not retain a prior reader check across a snapshot refresh.
         m.verified_citation = None;
         if let Action::Verify(check) = action {
@@ -493,6 +496,10 @@ impl Desktop {
                 m.discussion.acknowledge((true, cursor.id), change, cx);
             } else {
                 self.error = Some(tr("Could not update the discussion. Check access and refresh before retrying.").into());
+            }
+        } else if matches!(action, Action::SyncText(..)) {
+            if !ok {
+                self.error = Some(tr("Document sync needs review. Both copies were kept.").into());
             }
         } else if !matches!(action, Action::Load) {
             if ok {
@@ -550,6 +557,9 @@ impl Desktop {
                 .is_some_and(|d| d.items.iter().any(|v| v.id == *id && v.version == *version))
         {
             m.image = None;
+        }
+        if reconcile {
+            self.reconcile_documents(cx);
         }
     }
 }

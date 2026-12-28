@@ -49,7 +49,7 @@ impl Saved {
 }
 
 impl Panel {
-    pub(super) fn still_saved(&self, url: &str) -> bool {
+    pub(in crate::ui) fn still_saved(&self, url: &str) -> bool {
         self.account.as_deref() == Some(url)
             && Saved::read().is_some_and(|saved| {
                 saved.matches(url, self.links().filter_map(|link| link.profile.as_ref()))

@@ -2572,5 +2572,10 @@
   "Could not download session": "세션을 다운로드할 수 없습니다",
   "Sync private campaign data": "비공개 캠페인 데이터 동기화",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "참여자 명단, 캐릭터 목록, 그룹, 장 및 전체 참고 문서를 개인 서버 계정에 업로드합니다.",
-  "Review campaign data": "캠페인 데이터 검토"
+  "Review campaign data": "캠페인 데이터 검토",
+  "Linked private documents": "연결된 비공개 문서",
+  "Stop syncing all document text": "모든 문서 텍스트 동기화 중지",
+  "Document sync needs review. Both copies were kept.": "문서 동기화를 확인하세요. 두 사본 모두 보존되었습니다.",
+  "Stop syncing text": "텍스트 동기화 중지",
+  "Sync title and text both ways · Only Me": "제목과 텍스트 양방향 동기화 · 나만"
 }

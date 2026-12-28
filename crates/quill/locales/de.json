@@ -2572,5 +2572,10 @@
   "Could not download session": "Sitzung konnte nicht heruntergeladen werden",
   "Sync private campaign data": "Private Kampagnendaten synchronisieren",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "Lade die Besetzung, den Figurenkatalog, Gruppen, Kapitel und vollständige Referenzdokumente in dein privates Serverkonto hoch.",
-  "Review campaign data": "Kampagnendaten prüfen"
+  "Review campaign data": "Kampagnendaten prüfen",
+  "Linked private documents": "Verknüpfte private Dokumente",
+  "Stop syncing all document text": "Textabgleich für alle Dokumente beenden",
+  "Document sync needs review. Both copies were kept.": "Dokumentabgleich prüfen. Beide Kopien wurden beibehalten.",
+  "Stop syncing text": "Textabgleich beenden",
+  "Sync title and text both ways · Only Me": "Titel und Text in beide Richtungen abgleichen · Nur ich"
 }

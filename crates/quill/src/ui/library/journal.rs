@@ -518,6 +518,13 @@ impl Desktop {
                         .font_weight(gpui::FontWeight::BOLD),
                 ),
         );
+        if !key.0
+            && m.edit.is_none()
+            && m.share.is_none()
+            && m.book.drafts[usize::from(knowledge)].is_none()
+        {
+            page = page.children(self.publication_panel(item, 0, cx));
+        }
         if m.filters[1].tools && !key.0 && m.edit.is_none() && m.share.is_none() {
             page = page.child(self.tool_access_card(item.id, 0, true, cx));
         }

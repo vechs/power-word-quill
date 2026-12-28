@@ -2572,5 +2572,10 @@
   "Could not download session": "セッションをダウンロードできませんでした",
   "Sync private campaign data": "非公開のキャンペーンデータを同期",
   "Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.": "参加者名簿、キャラクター一覧、グループ、章、参考資料の全文をサーバー上の個人アカウントにアップロードします。",
-  "Review campaign data": "キャンペーンデータを確認"
+  "Review campaign data": "キャンペーンデータを確認",
+  "Linked private documents": "リンク済みの非公開文書",
+  "Stop syncing all document text": "すべての文書のテキスト同期を停止",
+  "Document sync needs review. Both copies were kept.": "文書の同期を確認してください。両方のコピーを保持しました。",
+  "Stop syncing text": "テキスト同期を停止",
+  "Sync title and text both ways · Only Me": "タイトルと本文を双方向に同期 · 自分のみ"
 }
