@@ -14,9 +14,10 @@ function presentGraph(root){
     const element=root.querySelector('.constellation')
     if(!element || root.querySelector('[role=dialog]'))return
     // Small viewports use the accessible list, including after a resize.
-    if(element.getBoundingClientRect().width<560 && typeof ResizeObserver==='function'){
+    const width=parseFloat(getComputedStyle(element).getPropertyValue('--pwq-graph-min'))
+    if(element.getBoundingClientRect().width<width && typeof ResizeObserver==='function'){
         pendingGraph=new ResizeObserver(()=>{
-            if(element.isConnected && element.getBoundingClientRect().width>=560){
+            if(element.isConnected && element.getBoundingClientRect().width>=width){
                 pendingGraph.disconnect()
                 presentGraph(root)
             }
@@ -27,7 +28,7 @@ function presentGraph(root){
     loadingGraph??=import(graphUrl)
     loadingGraph.then(module=>{
         graph=module
-        if(element.isConnected)return graph.show(element,root.dataset.theme)
+        if(element.isConnected)return graph.show(element,root.dataset.theme,width)
     }).catch(()=>document.body.classList.add('graph-fallback'))
 }
 const demo = document.body.dataset.demo === 'true'

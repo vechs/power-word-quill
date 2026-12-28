@@ -67,7 +67,7 @@ export async function withFirefox(url,run) {
         endpoint=await Promise.race([ready,exited.then(()=>{throw Error('geckodriver stopped')}),
             delay(10000,null,{ref:false}).then(()=>{throw Error('geckodriver startup timeout')})])
         const {sessionId,capabilities}=await post('/session',{capabilities:{alwaysMatch:{
-            browserName:'firefox','moz:firefoxOptions':{binary,args:['-headless']}
+            browserName:'firefox','moz:firefoxOptions':{binary,args:process.env.PWQ_FIREFOX_DISPLAY?[]:['-headless']}
         }}})
         session='/session/'+sessionId
         // WebDriver sizes the outer frame. Compensate for Firefox's toolbar.

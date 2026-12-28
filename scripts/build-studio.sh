@@ -39,7 +39,9 @@ if [[ ${1:-} == --hybrid ]]; then
     cp crates/quill_studio/site/graph-host.js "$out/"
 fi
 if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
-    cp crates/quill_studio/site/{portal.css,portal.js,drawable.js,account-host.js,notebook-host.js,session-host.js} "$out/"
+    cp crates/quill_studio/site/{portal.js,drawable.js,account-host.js,notebook-host.js,session-host.js} "$out/"
+    cargo run --locked --quiet -p quill_design --example portal_css > "$out/portal.css"
+    cat crates/quill_studio/site/portal.css >> "$out/portal.css"
     cp crates/quill_server/web/microphone-io.js "$out/"
     if [[ ${1:-} == --hybrid ]]; then
         cat crates/quill_studio/site/{hybrid,graph}.css >> "$out/portal.css"

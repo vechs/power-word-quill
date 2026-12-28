@@ -1,49 +1,42 @@
-html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#281925 }
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--pwq-paper) }
 body > canvas { display:block; width:100%; height:100% }
 #pwq-loading:not([hidden]) {
     position:fixed; inset:0; z-index:9999; display:grid; justify-items:center;
-    place-content:center; gap:1rem; background:#281925; color:#fff4dc;
+    place-content:center; gap:1rem; background:var(--pwq-paper); color:var(--pwq-text);
 }
 #pwq-reader,#pwq-switch {
-    font: 15px/1.5 system-ui,sans-serif; color:#fff4dc; background:#281925;
+    font: 15px/1.5 system-ui,sans-serif; color:var(--pwq-text); background:var(--pwq-paper);
     position:fixed; z-index:20; color-scheme:dark;
 }
-#pwq-switch {top:8px; left:8px; border:1px solid #ffd66b; padding:8px 14px; border-radius:8px; z-index:21}
+#pwq-switch {top:8px; left:8px; border:1px solid var(--pwq-die); padding:8px 14px; border-radius:8px; z-index:21}
 #pwq-switch:not(:focus):not([aria-pressed=true]) {transform:translateY(-150%)}
 #pwq-reader {inset:0; overflow:auto; padding:clamp(12px,3vw,36px); overflow-wrap:anywhere}
 #pwq-reader:focus {outline:none}
 #pwq-reader * {box-sizing:border-box; max-width:100%}
 #pwq-reader > div {max-width:64rem; margin:auto}
 #pwq-reader header,#pwq-reader [data-row],#pwq-reader [data-actions] {display:flex; flex-wrap:wrap; gap:.5rem; align-items:center}
-#pwq-reader header {padding:1rem 0; color:#ffd66b; border-bottom:1px solid #604854}
+#pwq-reader header {padding:1rem 0; color:var(--pwq-die); border-bottom:1px solid var(--pwq-border)}
 #pwq-reader [data-spacer] {flex:1}
 #pwq-reader :is(h1,h2,h3) {font-family:Georgia,serif;line-height:1.2}
-#pwq-reader :is(article,form,[role=dialog],fieldset) {background:#392c33; border:1px solid #604854; padding:1rem; border-radius:.8rem; margin:1rem auto}
+#pwq-reader :is(article,form,[role=dialog],fieldset) {background:var(--pwq-panel); border:1px solid var(--pwq-border); padding:1rem; border-radius:.8rem; margin:1rem auto}
 #pwq-reader :is(form,[data-intro]) {margin:5vh auto 1rem; max-width:min(27rem,100%); padding:1.6rem}
 #pwq-reader [data-intro] {padding:0;margin-bottom:0}
-#pwq-reader [data-kicker] {color:#ffd66b; margin:0}
+#pwq-reader [data-kicker] {color:var(--pwq-die); margin:0}
 #pwq-reader :is(label,small) {display:block; margin:.6rem 0}
-#pwq-reader :is(input,textarea,select,button) {font:inherit; color:inherit; background:#281925; border:1px solid #967e87; border-radius:6px; padding:.5rem; margin:.25rem 0}
+#pwq-reader :is(input,textarea,select,button) {font:inherit; color:inherit; background:var(--pwq-paper); border:1px solid var(--pwq-muted); border-radius:6px; padding:.5rem; margin:.25rem 0}
 #pwq-reader input:not([type=radio],[type=checkbox]),#pwq-reader textarea {width:100%}
 #pwq-reader textarea {min-height:7rem}
 #pwq-reader button {cursor:pointer; padding:.5rem 1rem;white-space:pre-line}
 #pwq-reader button:disabled {opacity:.65;cursor:default}
-#pwq-reader :is([data-primary],[aria-pressed=true]) {color:#281925; background:#ffd66b; font-weight:600}
-#pwq-reader :focus-visible,#pwq-switch:focus-visible {outline:3px solid #85e2cd;outline-offset:2px}
-#pwq-reader [role=alert] {padding:.7rem; background:#563346; border-left:3px solid #ffd66b}
+#pwq-reader :is([data-primary],[aria-pressed=true]) {color:var(--pwq-paper); background:var(--pwq-die); font-weight:600}
+#pwq-reader :focus-visible,#pwq-switch:focus-visible {outline:3px solid var(--pwq-quill);outline-offset:2px}
+#pwq-reader [role=alert] {padding:.7rem; background:var(--pwq-selected); border-left:3px solid var(--pwq-die)}
 body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
 
 /* Both the native fallback and the drawable use the same layout and ink. */
 #pwq-navigation {
-    --pwq-paper:#281925; --pwq-text:#fff4dc; --pwq-die:#ffd66b; --pwq-quill:#ffefac;
     font:500 14px/1.35 system-ui,sans-serif; color:var(--pwq-text);
     background:var(--pwq-paper); max-height:45dvh; overflow:auto; overscroll-behavior:contain;
-}
-#pwq-navigation[data-theme=light] {
-    --pwq-paper:#fff8e9; --pwq-text:#321e2e; --pwq-die:#603454; --pwq-quill:#a36911;
-}
-#pwq-navigation[data-theme=contrast] {
-    --pwq-paper:#000; --pwq-text:#fff; --pwq-die:#ffea4b; --pwq-quill:#83ffff;
 }
 #pwq-navigation > canvas {display:block; width:100%}
 #pwq-navigation nav {width:100%; background:var(--pwq-paper); overflow-wrap:anywhere}

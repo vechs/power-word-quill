@@ -1,6 +1,6 @@
 //! Developer Knowledge host and optional web portal renderer.
 //! Only the browser controller communicates with the server.
-use quill_design::{Palette, original_gold};
+use quill_design::studio_palette as palette;
 
 #[cfg(feature = "studio")]
 mod gallery;
@@ -22,11 +22,3 @@ mod portal;
     expect(dead_code, reason = "Native unit tests exercise only the field codecs")
 )]
 mod portal;
-
-fn palette(index: usize) -> Palette {
-    match index {
-        1 => original_gold(true),
-        2 => Palette::high_contrast(false),
-        _ => original_gold(false),
-    }
-}

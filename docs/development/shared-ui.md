@@ -224,3 +224,49 @@ Inspect the synthetic captures in `dist/review/` and the printed Chrome accessib
 Keep a copy of the approved `dist/portal-perf` directory outside the output path before rerunning. Compare at least five rounds on the same hardware and browser versions with `node tests/studio/portal-regression.mjs path/to/approved/portal-perf`. Review failures for load time, memory, static cache reuse and response sizes. The lifetime check runs on Chrome and Firefox. Pass `--chrome` or `--firefox` to run just one. Each browser alternates Transcript and Notebook 20 times within a page, then repeats the experiment with fresh document navigations in a separate profile. It samples memory every five steps and again after five seconds idle. Read `lifetime/chrome.json` and `lifetime/firefox.json` for the timings and memory samples. A single series cannot establish a leak.
 
 The mounted timer starts at button activation. The full navigation timer starts at the new document’s time origin and includes the driver’s switch to Notebook on alternate visits. Both stop two frames after the selected tab becomes active. The test verifies the original GPUI canvas and one WASM start across tab switches and nested Knowledge history traversal. The optional 2D canvas is checked separately from GPUI.
+
+## Run the hybrid portal
+
+Build the server as above. The hybrid portal uses the same account and demo endpoints as the full GPUI prototype. To run the disposable demo, use the following commands from the checkout root.
+
+```sh
+./scripts/build-studio.sh --hybrid
+PWQ_PORTAL_DIR="$PWD/dist/hybrid" PWQ_LISTEN=127.0.0.1:8711 target/server/debug/quill_server --demo-only
+```
+
+Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For the account service, set the same directory when starting the configured test server without `--demo-only`. Restart after rebuilding. Use `dist/portal` to compare the full GPUI build or unset the variable for classic. The classic escape link also works with `?classic=1`.
+
+### Keep the two renderers aligned
+
+The hybrid shell runs the Rust controller and presents its authorised controls as native HTML. Sign-in, workspace management, Transcript, Notebook, Journal, Board and Timeline work without a GPU runtime. Both builds share Rust definitions for actions, field kinds, graph layout, Knowledge cards, theme values and icon choices. The host handles browser I/O. Keep grants, server responses and storage decisions out of the skin. Change colours and dimensions in `quill_design` and regenerate the CSS through the build script. Add shared icons to the Rust catalogue.
+
+Opening Graph loads a separate versioned GPUI module. The browser keeps the module mounted for later visits within the document. Leaving Graph clears its active data and invalidates old actions. Native buttons remain available during loading, on keyboard focus, below 560 pixels of graph width and after a delivery or GPU failure. A cached module can still require initialisation after a full page reload. The server negotiates Brotli and uses immutable asset URLs while account data stays out of the static cache.
+
+Build both variants, start with clean browser profiles and use the same browser tools as the portal tests above. PostgreSQL tools must be on PATH for the persistence check.
+
+```sh
+node --test tests/studio/portal-pixels.test.mjs
+node tests/studio/hybrid-workflows.mjs --postgres
+node tests/studio/hybrid-graph.mjs
+node tests/studio/portal-parity.mjs
+node tests/studio/hybrid-perf.mjs 5
+```
+
+The Portal visual parity workflow checks the dependency boundary and compares Transcript, Journal, Board, Timeline, Notebook and Graph in Chrome and Firefox. It checks accessible controls, glyphs, overflow, colour coverage and layout. Review the paired synthetic captures in `dist/portal-parity` or the CI artifact. Text shaping and line wrapping can differ. Compare both renders against the intended design because a shared regression can affect both equally.
+
+### Compare cold and cached visits
+
+The following medians come from five rotating rounds per build on Apple Silicon macOS 27.3, using Chrome 159 and Firefox 153.8 on loopback. Each fresh profile opened the same synthetic Transcript automatically. The second visit reused its cache after opening Graph, switching to Board and returning to Graph. The benchmark waits for the view's readiness signal and two animation frames. This measures a usable demo screen with no manual login time. The first byte column starts at the initial HTML response to isolate rendering from variable profile startup delays in Firefox.
+
+| Browser | Build | Cold (ms) | From first byte (ms) | Repeat (ms) | Initial (MiB) | Graph open (MiB) | Repeat initial (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Firefox | Classic | 1544 | 91 | 40 | 982 | 1020 | 1001 |
+| Firefox | Full GPUI | 1573 | 335 | 281 | 1320 | 1407 | 1499 |
+| Firefox | Hybrid | 1346 | 94 | 40 | 999 | 1365 | 1351 |
+| Chrome | Classic | 48 | 47 | 49 | 480 | 488 | 502 |
+| Chrome | Full GPUI | 323 | 321 | 132 | 557 | 562 | 575 |
+| Chrome | Hybrid | 79 | 78 | 48 | 490 | 575 | 557 |
+
+The initial Brotli WASM transfer fell from 3,981,457 bytes to 322,376 bytes. Graph adds 2,564,943 bytes on demand. Both WASM builds transferred zero WASM bytes on the cached visit. The hybrid Graph took 207 ms in Firefox and 127 ms in Chrome on first use, then 29 ms and 58 ms respectively when revisiting within the document. The hybrid test waits for the GPUI graph draw signal. The other builds signal graph readiness through their controls.
+
+Memory includes the physical footprint of the entire isolated browser process tree, sampled after a settling delay. Compare within each browser. GPU allocations can persist after leaving Graph or reloading. These results describe the demo on this machine and exclude network latency to a remote server. The raw measurements are under `dist/hybrid-perf/`.

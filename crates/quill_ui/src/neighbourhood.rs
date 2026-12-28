@@ -67,7 +67,7 @@ pub fn neighbourhood<E: IntoElement>(
     };
     div()
         .relative()
-        .min_w(px(560.))
+        .min_w(px(quill_design::metrics::GRAPH_MIN_WIDTH))
         .w_full()
         .h(px(height))
         .min_h_full()

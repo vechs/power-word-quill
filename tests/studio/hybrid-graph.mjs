@@ -75,6 +75,29 @@ await serve(null,async url=>{
         console.log(name,'lazy graph, GPU selection, native keyboard and warm revisit passed')
     }
     await withBrowser(url+'#pwq-demo',async host=>{
+        await host.wait('document.querySelectorAll("#pwq-reader article").length===12')
+        // Delay only the graph binary in this disposable browser. Leave the
+        // graph after import but before the wasm-bindgen module is initialised.
+        await host.evaluate(`(()=>{
+            const fetchAsset=window.fetch
+            window.fetch=(path,options)=>String(path).endsWith('/quill_graph_bg.wasm')
+                ?new Promise(resolve=>window.resumeGraph=()=>resolve(fetchAsset(path,options)))
+                :fetchAsset(path,options)
+        })()`)
+        await activate(host,'Knowledge')
+        await activate(host,'Graph')
+        await host.wait('!!window.resumeGraph')
+        await activate(host,'Board')
+        await host.evaluate('window.resumeGraph()')
+        await host.wait(downloads+'===1')
+        await host.evaluate(frames)
+        assert.equal(await host.evaluate(ready),false)
+        await activate(host,'Graph')
+        await host.wait(ready)
+        assert.equal(await host.evaluate(downloads),1)
+        console.log('Navigation during compilation does not discard the next graph')
+    })
+    await withBrowser(url+'#pwq-demo',async host=>{
         await host.call('Network.enable')
         await host.call('Network.setBlockedURLs',{urls:['*quill_graph_bg.wasm*']})
         await activate(host,'Knowledge')

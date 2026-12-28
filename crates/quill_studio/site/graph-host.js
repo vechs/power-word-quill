@@ -2,7 +2,7 @@
 // The real, labelled buttons stay in the DOM for keyboard and fallback use.
 import init, {launch_graph, graph_update, graph_clear} from './quill_graph.js'
 
-let active, runtime, started=false, failed=false
+let active, runtime, minimumWidth, started=false, failed=false
 const body=document.body
 const observer=new ResizeObserver(place)
 
@@ -12,7 +12,7 @@ function place(){
     for(const [key,value] of Object.entries({x:bounds.left,y:bounds.top,w:bounds.width,h:bounds.height})){
         body.style.setProperty('--graph-'+key,value+'px')
     }
-    body.classList.toggle('graph-narrow',bounds.width<560)
+    body.classList.toggle('graph-narrow',bounds.width<minimumWidth)
 }
 
 function fallback(){
@@ -52,8 +52,9 @@ export function clear(){
     }
 }
 
-export async function show(element,theme){
+export async function show(element,theme,width){
     if(failed || !element.isConnected)return
+    minimumWidth=width
     active=element
     place()
     observer.observe(element)

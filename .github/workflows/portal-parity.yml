@@ -1,0 +1,81 @@
+name: Portal visual parity
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/quill_studio/**'
+      - 'crates/quill_design/**'
+      - 'crates/quill_ui/**'
+      - 'crates/quill_portal/**'
+      - 'crates/quill_views/**'
+      - 'crates/quill/assets/**'
+      - 'crates/quill_server/src/portal.rs'
+      - 'crates/quill_server/web/**'
+      - 'tests/studio/**'
+      - 'scripts/build-studio.sh'
+      - 'scripts/compress-portal.mjs'
+      - '.github/workflows/portal-parity.yml'
+      - 'Cargo.*'
+  push:
+    branches: ['prototype-hybrid/**']
+permissions:
+  contents: read
+concurrency:
+  group: portal-parity-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      PWQ_SERVER: target/server/debug/quill_server
+      PWQ_FIREFOX_DISPLAY: '1'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install WASM tools and browser rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen xvfb xauth libgl1-mesa-dri fonts-liberation postgresql
+          pg_config --bindir >> "$GITHUB_PATH"
+          rustup target add wasm32-unknown-unknown
+          version=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
+          cargo install --locked wasm-bindgen-cli --version "$version"
+          geckodriver --version
+          firefox --version
+          google-chrome --version
+      - name: Keep the initial Rust module independent of GPUI and GPU drivers
+        run: |
+          cargo tree --locked --target wasm32-unknown-unknown -p quill_studio --no-default-features \
+            --features hybrid --edges normal --prefix none > "$RUNNER_TEMP/hybrid-deps.txt"
+          if grep -E '^(gpui|gpui[-_][^ ]*|wgpu|quill_ui) ' "$RUNNER_TEMP/hybrid-deps.txt"; then
+            echo "Move GPU dependencies into the on-demand graph feature"
+            exit 1
+          fi
+      - name: Build the two renderers from one revision
+        run: |
+          cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir target/server
+          ./scripts/build-studio.sh --portal
+          ./scripts/build-studio.sh --hybrid
+      - name: Compare Chrome and Firefox with isolated synthetic campaigns
+        run: |
+          node --test tests/studio/portal-pixels.test.mjs
+          xvfb-run -a node tests/studio/portal-parity.mjs
+          xvfb-run -a node tests/studio/hybrid-graph.mjs
+          xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: portal-comparisons
+          path: dist/portal-parity
+          if-no-files-found: ignore
+          retention-days: 7

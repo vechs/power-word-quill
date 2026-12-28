@@ -1,0 +1,87 @@
+// Exercise actual browser forms and controls against temporary data only.
+import assert from 'node:assert/strict'
+import {withBrowser} from './browser.mjs'
+import {withFirefox} from './firefox.mjs'
+import {serve,withPreviews,activate} from './portal-host.mjs'
+
+process.env.PWQ_PORTAL_DIR='dist/hybrid'
+async function login(host,name,password){
+    await host.wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
+    await host.evaluate(`(()=>{
+        const f=document.querySelector('#pwq-reader form')
+        f.elements.username.value=${JSON.stringify(name)}
+        f.elements.password.value=${JSON.stringify(password)}
+        f.requestSubmit()
+    })()`)
+}
+async function fill({wait,evaluate},label,value){
+    const field=`[...document.querySelectorAll('[role=dialog] label')].find(l=>l.querySelector('span')?.textContent===${JSON.stringify(label)})?.querySelector('input,textarea')`
+    await wait(field)
+    await evaluate(`(()=>{
+        const el=${field}
+        el.focus()
+        el.value=${JSON.stringify(value)}
+        el.dispatchEvent(new Event('input',{bubbles:true}))
+    })()`)
+}
+const transcript='document.querySelectorAll("#pwq-reader article").length===12'
+await serve(null,async demo=>{
+    for(const browser of [withBrowser,withFirefox]){
+        await browser(demo,async host=>{
+            const {evaluate,wait,accessible}=host
+            await login(host,'demo','demo')
+            await wait(transcript)
+            for(const mode of ['dark','light','contrast','dark']){
+                if(await evaluate('document.querySelector("#pwq-reader > div").dataset.theme')!==mode)
+                    await evaluate('document.querySelector("[data-theme-cycle]").click()')
+                await wait(`document.querySelector("#pwq-reader > div").dataset.theme==='${mode}'`)
+                assert(await evaluate('document.querySelector(".sticky").style.background && document.querySelector(".classification").style.color'))
+                assert(await evaluate('!!document.querySelector(".search-field[data-glyph] input[type=search]")'))
+            }
+            if(accessible)assert.deepEqual(await accessible('#pwq-reader article button'),{role:'button',name:'Edit'})
+            await evaluate('document.querySelector("article button").focus()')
+            await activate(host,'Edit')
+            await wait('document.querySelector("[role=dialog] textarea")')
+            await activate(host,'Close')
+            await wait(transcript)
+            assert.equal(await evaluate('document.activeElement.textContent'),'Edit')
+            await activate(host,'Knowledge')
+            await activate(host,'Board')
+            await wait('document.querySelector(".lane [data-tile] .category[data-glyph]")')
+            await evaluate('history.back()')
+            await wait('document.querySelector(".note-page")')
+            await evaluate('history.forward()')
+            await wait('document.querySelector(".lanes")')
+            assert(await evaluate('!document.querySelector("canvas")'))
+            console.log(browser.name,'login, themes, modal focus and native history passed')
+        })
+    }
+})
+if(process.argv.includes('--postgres'))await withPreviews(async(url,_,password)=>{
+    await withBrowser(url,async host=>{
+        await login(host,'admin',password)
+        await activate(host,'New Campaign')
+        await fill(host,'Campaign name','Synthetic Harbour')
+        await activate(host,'Save')
+        await activate(host,'New note')
+        await fill(host,'Title','Map room')
+        await fill(host,'Text','Start at the old pier.')
+        await activate(host,'Save note')
+        await host.wait('document.querySelector(".note-page")?.textContent.includes("old pier")')
+        await activate(host,'Libraries')
+        await activate(host,'New entry')
+        await fill(host,'Title','The Lantern')
+        await fill(host,'Text','Glass Harbour signals the ferry.')
+        await activate(host,'Save')
+        await host.wait('!document.querySelector("[role=dialog]") && document.body.innerText.includes("The Lantern")')
+    })
+    await withBrowser(url,async host=>{
+        await login(host,'admin',password)
+        await activate(host,'Notebook')
+        await host.wait('document.querySelector(".note-page")?.textContent.includes("old pier")')
+        await activate(host,'Libraries')
+        await host.wait('document.body.innerText.includes("The Lantern")')
+        assert(await host.evaluate('!document.querySelector("canvas")'))
+        console.log('Hybrid workspace, campaign, saved knowledge and notebook passed across logins')
+    })
+})

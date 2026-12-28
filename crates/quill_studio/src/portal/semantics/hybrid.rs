@@ -1,7 +1,7 @@
 //! The browser skin consumes the same authorised controls, colour rules,
 //! geometry tokens and glyph choices as the full GPUI portal.
 use super::super::{controls, ink, theme};
-use quill_design::{Glyph, knowledge::KnowledgeCard, metrics};
+use quill_design::{Glyph, knowledge::KnowledgeCard};
 use quill_portal::Node;
 use wasm_bindgen::JsValue;
 use web_sys::{Document, Element};
@@ -14,22 +14,6 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     }
     if n.kind == "root" {
         let mode = theme();
-        let palette = crate::palette(mode);
-        let mut css = palette.css_variables();
-        for (token, px) in [
-            ("control", metrics::CONTROL),
-            ("touch", metrics::TOUCH),
-            ("icon", metrics::ICON),
-            ("body", metrics::BODY),
-            ("caption", metrics::CAPTION),
-            ("title", metrics::TITLE),
-            ("gap", metrics::GAP),
-            ("radius", metrics::RADIUS),
-        ] {
-            use std::fmt::Write;
-            write!(css, "--pwq-{token}:{px}px;").expect("writing to a string");
-        }
-        el.set_attribute("style", &css)?;
         el.set_attribute(
             "data-theme",
             match mode {
@@ -47,7 +31,9 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     } else if n.has("classification") {
         let colour = ink::classification(n, crate::palette(theme()));
         el.set_attribute("style", &format!("color:#{colour:06x}"))?;
-    } else if let Some(glyph) = controls::symbol(n).filter(|_| n.kind == "button") {
+    } else if n.kind == "button"
+        && let Some(glyph) = controls::symbol(n)
+    {
         super::icon(el, glyph)?;
         if n.has("line-action") || n.has("format-tool") || n.key == "close" {
             el.set_attribute("data-compact", "")?;
@@ -55,6 +41,9 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
             el.set_attribute("title", label)?;
             el.set_attribute("aria-label", label)?;
         }
+    }
+    if n.has("avatar") {
+        el.set_attribute("aria-expanded", if n.checked { "true" } else { "false" })?;
     }
     if n.key == "account-menu" {
         el.set_attribute("data-account-menu", "")?;
@@ -71,6 +60,16 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
         )?;
     }
     Ok(())
+}
+
+// Keep native search and clear behaviour. The wrapper paints the common
+// catalogue glyph without modifying its SVG or intercepting pointer events.
+pub(super) fn search_field(doc: &Document, input: &Element) -> Result<Element, JsValue> {
+    let frame = doc.create_element("span")?;
+    frame.set_attribute("class", "search-field")?;
+    super::icon(&frame, Glyph::Search)?;
+    frame.append_child(input)?;
+    Ok(frame)
 }
 
 pub(super) fn theme_button(doc: &Document, header: &Element) -> Result<(), JsValue> {

@@ -12,6 +12,8 @@ pub use palette::*;
 
 /// Logical pixels at 100% scale. Hosts apply text zoom or platform density once.
 pub mod metrics {
+    /// Smallest width of the interactive Knowledge graph.
+    pub const GRAPH_MIN_WIDTH: f32 = 560.;
     /// Compact desktop control height.
     pub const CONTROL: f32 = 26.;
     /// Minimum touch target on Android.
@@ -28,4 +30,13 @@ pub mod metrics {
     pub const GAP: f32 = 8.;
     /// Corners on cards and selection surfaces.
     pub const RADIUS: f32 = 6.;
+}
+
+/// Resolve the appearance shared by Studio, the GPU graph and browser styles.
+pub fn studio_palette(index: usize) -> Palette {
+    match index {
+        1 => original_gold(true),
+        2 => Palette::high_contrast(false),
+        _ => original_gold(false),
+    }
 }

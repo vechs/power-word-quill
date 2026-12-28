@@ -46,6 +46,13 @@ body.hybrid #pwq-reader > div {
     & :is(input,select,textarea) {font-size:var(--pwq-body); border-color:var(--stroke)}
     & :is(input,textarea)::placeholder {color:var(--pwq-muted); opacity:1}
     & :is(select,input):disabled {opacity:.65}
+    & .search-field {display:block; position:relative; color:var(--pwq-muted)}
+    & .search-field::before {
+        pointer-events:none; position:absolute; inset-inline-start:var(--pwq-gap);
+        top:50%; transform:translateY(-50%);
+    }
+    & .search-field input {padding-inline-start:calc(var(--pair) + var(--pwq-icon))}
+    & .row > .search-field {flex:1 1 240px}
     & input:is([type=radio],[type=checkbox]) {width:var(--pwq-icon); margin-inline:4px}
     & label:has(> input:is([type=radio],[type=checkbox])) {
         display:flex; flex-direction:row-reverse; justify-content:end; align-items:center; gap:4px;
@@ -87,7 +94,7 @@ body.hybrid #pwq-reader > div {
         flex-flow:column; align-items:stretch; padding:var(--pwq-gap);
         border:var(--line); border-radius:var(--pwq-radius); background:var(--pwq-sidebar);
     }
-    & [data-account-menu] button {text-align:start}
+    & [data-account-menu] button {text-align:start; width:100%}
     & :is(article,.card,.turn,fieldset,.note-secret,[role=dialog]) {
         background:var(--pwq-panel); border:var(--line);
         border-radius:var(--pwq-gap); padding:var(--pair);
@@ -100,6 +107,9 @@ body.hybrid #pwq-reader > div {
         display:flex; align-items:center; flex-wrap:wrap; gap:var(--pwq-gap);
     }
     & .row > input:not([type=checkbox],[type=radio]) {flex:1 1 180px; max-width:22rem}
+    & .row:has(+ :is(.lanes,.graph-explorer)) select {
+        flex:0 1 auto; max-width:min(180px,100%); font-size:calc(var(--pwq-body) - 1px);
+    }
     & .row > input.pwq-seek {max-width:none}
     & :is(.emoji-grid,.note-toolbar) {gap:4px}
     & .emoji-grid button {font-size:1.3em}
@@ -197,7 +207,14 @@ body.hybrid #pwq-reader > div {
     }
     & .constellation .hub {grid-column:1/-1}
     & .graph-inspector .row {gap:4px}
-    & .graph-inspector button {padding:4px 7px}
+    & .graph-inspector button {padding:4px 5px}
+}
+@media (min-width:830px) {
+    body.hybrid #pwq-reader > div {
+        & nav {height:calc(100dvh - 61px)}
+        & .row:has(+ .lanes) select:first-child {margin-inline-end:var(--pair)}
+        & .row:has(+ .graph-explorer) select {margin-inline-end:var(--pair)}
+    }
 }
 @media (min-width:1200px) {
     body.hybrid #pwq-reader > div .graph-explorer {grid-template-columns:minmax(0,1fr) 288px}
@@ -212,6 +229,7 @@ body.hybrid #pwq-reader > div {
         & main:has(>nav),& .notebook,& .event {grid-template-columns:minmax(0,1fr)}
         & nav {position:static; max-height:170px}
         & .note-index {max-height:240px}
+        & .row > :is(input,select,.search-field) {max-width:100%}
         & .lane {width:100%; min-width:0}
         & .intro {padding:var(--pwq-gap)}
         & [role=dialog] {padding:var(--space)}

@@ -248,8 +248,10 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         }
     }
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
-    if kind == "header" {
-        hybrid::theme_button(doc, &el)?;
+    match kind {
+        "header" => hybrid::theme_button(doc, &el)?,
+        "search" => return hybrid::search_field(doc, &el),
+        _ => (),
     }
     Ok(el)
 }
