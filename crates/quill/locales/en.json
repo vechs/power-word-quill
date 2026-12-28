@@ -2565,5 +2565,9 @@
   "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.",
   "To compare": "To compare",
   "Withdrawals": "Withdrawals",
-  "Work offline": "Work offline"
+  "Work offline": "Work offline",
+  "Download new completed sessions": "Download new completed sessions",
+  "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "Save selected server transcripts on this device. Downloaded copies remain after access is removed.",
+  "Session downloaded": "Session downloaded",
+  "Could not download session": "Could not download session"
 }

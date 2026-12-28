@@ -2565,5 +2565,9 @@
   "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "Esta campaña está sin conexión. Los documentos compartidos y la revisión en la nube volverán a estar disponibles al reanudar la sincronización. Las solicitudes en curso aún pueden completarse.",
   "To compare": "Por comparar",
   "Withdrawals": "Sesiones retiradas",
-  "Work offline": "Trabajar sin conexión"
+  "Work offline": "Trabajar sin conexión",
+  "Download new completed sessions": "Descargar nuevas sesiones finalizadas",
+  "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "Guardar las transcripciones seleccionadas en este dispositivo. Las copias descargadas se conservan si se retira el acceso.",
+  "Session downloaded": "Sesión descargada",
+  "Could not download session": "No se pudo descargar la sesión"
 }

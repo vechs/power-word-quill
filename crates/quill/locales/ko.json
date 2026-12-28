@@ -2565,5 +2565,9 @@
   "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "이 캠페인은 오프라인입니다. 동기화를 재개하면 공유 문서와 클라우드 검토를 다시 사용할 수 있습니다. 진행 중인 요청은 완료될 수 있습니다.",
   "To compare": "비교 대상",
   "Withdrawals": "공유 철회",
-  "Work offline": "오프라인으로 작업"
+  "Work offline": "오프라인으로 작업",
+  "Download new completed sessions": "새로 완료된 세션 다운로드",
+  "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "선택한 서버의 대화록을 이 기기에 저장합니다. 접근 권한이 없어져도 다운로드한 사본은 남습니다.",
+  "Session downloaded": "세션 다운로드 완료",
+  "Could not download session": "세션을 다운로드할 수 없습니다"
 }

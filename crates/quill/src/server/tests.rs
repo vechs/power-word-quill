@@ -72,7 +72,7 @@ fn splice_never_counts_a_row_twice() -> StorageResult<()> {
     Ok(())
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     dir: tempfile::TempDir,
     campaign: Uuid,
     session: Uuid,
@@ -82,7 +82,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn new() -> StorageResult<Self> {
+    pub(super) fn new() -> StorageResult<Self> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         let campaign = campaigns::create(root, "Ferry", "Demo")?;
@@ -207,7 +207,7 @@ fn remote_patches_use_stable_ids_and_identify_simultaneous_field_edits() -> Stor
     Ok(())
 }
 
-fn test_engine(f: &Fixture) -> StorageResult<Engine> {
+pub(super) fn test_engine(f: &Fixture) -> StorageResult<Engine> {
     let url = "http://127.0.0.1:8877";
     let workspace =
         serde_json::from_value(json!({"id":Uuid::new_v4(),"name":"Test","role":"owner"}))?;
@@ -225,6 +225,7 @@ fn test_engine(f: &Fixture) -> StorageResult<Engine> {
         live: Arc::default(),
         heads: BTreeMap::new(),
         verified_account: false,
+        transient: HashMap::new(),
         dir: f.dir.path().to_owned(),
         workspace: "demo".into(),
     })
@@ -562,21 +563,21 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_ne!(profile.directory()?, switched.directory()?);
     let mut wrong_account = Engine::new(switched, api.clone())?;
     assert!(matches!(
-        wrong_account.cycle(None)?,
+        wrong_account.cycle(None, true)?,
         Update::AccountMismatch
     ));
     let mut engine = Engine::new(profile.clone(), api)?;
     let path = format!("{}/sessions/{}/{}", engine.workspace, f.campaign, f.session);
     engine.profile.scope.sessions = Some(Default::default());
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     engine.profile.scope.sessions = None;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     let first = engine.api.get::<Remote>(&path)?;
     assert_eq!(first.version, 1);
     assert_eq!(first.lines.len(), 1);
     f.library.add_local_highlight(&f.line, 2..5)?;
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     let mark = f
         .library
         .load(false)?
@@ -589,7 +590,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .note_highlight(f.session, &mark, "Private note", "Unpublished", true)?;
     drop(engine);
     let mut engine = Engine::new(profile.clone(), connect()?)?;
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     let unchanged = engine.api.get::<Remote>(&path)?;
     assert_eq!(unchanged.version, first.version);
     assert_eq!(unchanged.lines, first.lines);
@@ -613,7 +614,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     Feed::open(&f.library, f.session)?.speech(&event, 0.)?;
     drop(engine);
     let mut engine = Engine::new(profile, connect()?)?;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     let second = engine.api.get::<Remote>(&path)?;
     assert_eq!(second.version, 2);
     assert_eq!(second.lines.len(), 3);
@@ -642,7 +643,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .send(serde_json::to_vec(&body)?)?;
     assert_eq!(Api::decode::<Committed>(response)?.version, 3);
     assert!(matches!(earlier.recheck(&engine)(), Verification::Changed));
-    let Update::Review(mut stale) = engine.cycle(None)? else {
+    let Update::Review(mut stale) = engine.cycle(None, true)? else {
         panic!("expected edit")
     };
     f.library.correct(&f.line, json!({"actor":"Scout"}))?;
@@ -652,7 +653,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         panic!("expected current server copy")
     };
     assert!(stale.apply(check, &mut engine, &f.library).is_err());
-    let Update::Review(mut proposal) = engine.cycle(None)? else {
+    let Update::Review(mut proposal) = engine.cycle(None, true)? else {
         panic!("expected fresh edit")
     };
     // Even a successful check must not cross a login generation or a
@@ -682,7 +683,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert_eq!(local.lines[0]["speaker"], "Alex");
     assert_eq!(local.lines[0]["tag"], "rules");
     assert_eq!(local.lines[0]["notes"][0]["text"], "Look here");
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     let merged = engine.api.get::<Remote>(&path)?;
     assert_eq!(merged.version, 4);
     assert_eq!(merged.lines[0]["actor"], "Scout");
@@ -720,7 +721,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         ..Scope::default()
     };
     engine.profile.apply_choices(&excluded, true);
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     assert!(
         engine
             .api
@@ -740,7 +741,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         ..Scope::default()
     };
     engine.profile.apply_choices(&policy, true);
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     assert!(
         engine
             .api
@@ -750,13 +751,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     policy.selected_recordings = Some([f.session].into_iter().collect());
     engine.profile.apply_choices(&policy, true);
     engine.profile.scope.omit_microphone = true;
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     engine.profile.scope.omit_microphone = false;
     for offset in [4194304, 4194336] {
         if offset == 4194336 {
             // Deselecting stops the next chunk and keeps the transcript live.
             engine.profile.scope.selected_recordings = Some(Default::default());
-            assert!(matches!(engine.cycle(None)?, Update::Idle));
+            assert!(matches!(engine.cycle(None, true)?, Update::Idle));
             assert!(
                 engine
                     .api
@@ -767,10 +768,10 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
             engine.profile.apply_choices(&policy, true);
         }
         assert!(
-            matches!(engine.cycle(None)?, Update::Audio("microphone", sent, 4194336) if sent == offset)
+            matches!(engine.cycle(None, true)?, Update::Audio("microphone", sent, 4194336) if sent == offset)
         );
     }
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     let tracks: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_eq!(tracks.len(), 1);
     assert_eq!(tracks[0]["size"], 4 * 1024 * 1024 + 32);
@@ -842,27 +843,27 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         [quill_core::recording::wav_header(8), b"updated!".to_vec()].concat(),
     )?;
     assert!(matches!(
-        engine.cycle(None)?,
+        engine.cycle(None, true)?,
         Update::Audio("microphone", 52, 52)
     ));
     let replacement: Vec<Value> = engine.api.get(&format!("{path}/audio"))?;
     assert_ne!(tracks[0]["upload_id"], replacement[0]["upload_id"]);
     archive::move_session(&f.library.folder, f.session, true)?;
     engine.profile.scope.sessions = Some(Default::default());
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 4);
     engine.profile.scope.sessions = Some([f.session].into_iter().collect());
     engine.profile.scope.paused = true;
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     engine.profile.scope.paused = false;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     assert!(engine.api.get::<Remote>(&path).is_err());
     archive::move_session(&f.library.folder, f.session, false)?;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 6);
     // A real public metadata change still updates the server without new dialogue.
     archive::rename_session(&f.library.folder, f.session, "Crossing")?;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     assert_eq!(engine.api.get::<Remote>(&path)?.version, 7);
     // Withdrawing an existing public mark is a real change. Preserve its
     // sibling and the withdrawn text locally, without exposing it again.
@@ -876,7 +877,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         .1;
     f.library
         .note_highlight(f.session, &shared, "", "Look here", true)?;
-    assert!(matches!(engine.cycle(None)?, Update::Uploaded));
+    assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     let withdrawn = engine.api.get::<Remote>(&path)?;
     assert_eq!(withdrawn.version, 8);
     assert_eq!(
@@ -884,7 +885,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         1
     );
     assert!(!withdrawn.lines[0].to_string().contains("Look here"));
-    assert!(matches!(engine.cycle(None)?, Update::Idle));
+    assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
         microphone_roundtrip(&engine.api, &path, workspace_id)?;
         if std::env::var_os("PWQ_TEST_REVOKE_DISPOSABLE_LOGIN").is_some() {

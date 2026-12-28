@@ -77,6 +77,8 @@ pub(crate) struct Scope {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_recordings: Option<std::collections::BTreeSet<Uuid>>,
     pub paused: bool,
+    #[serde(default)]
+    pub receive_sessions: bool,
     pub omit_microphone: bool,
     pub omit_speaker: bool,
     pub omit_mixed: bool,
@@ -479,6 +481,7 @@ pub(crate) struct Engine {
     live: Arc<Mutex<Option<(Uuid, Uuid)>>>,
     heads: BTreeMap<Uuid, Head>,
     verified_account: bool,
+    transient: HashMap<String, String>,
     dir: PathBuf,
     workspace: String,
 }
@@ -489,6 +492,7 @@ pub(crate) enum Update {
     AccountMismatch,
     AudioConflict,
     Uploaded,
+    Incoming(Box<recovery::Incoming>),
     Audio(&'static str, u64, u64),
     Review(Box<Review>),
 }
@@ -514,6 +518,7 @@ impl Engine {
             live,
             heads,
             verified_account: false,
+            transient: HashMap::new(),
             dir,
             workspace,
         })
@@ -536,20 +541,24 @@ impl Engine {
         self.api.publication_stop.load(Ordering::Acquire)
     }
 
-    pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>) -> StorageResult<Update> {
+    fn owner_matches(&self) -> StorageResult<bool> {
+        let expected = &self.profile.workspace;
+        Ok(self.api.workspaces()?.iter().any(|current| {
+            current.id == expected.id
+                && current.owns(self.profile.campaign)
+                && expected.user_id.map_or_else(
+                    || !expected.username.is_empty() && expected.username == current.username,
+                    |owner| !owner.is_nil() && Some(owner) == current.user_id,
+                )
+        }))
+    }
+
+    pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>, allow_pull: bool) -> StorageResult<Update> {
         if self.profile.scope.paused {
             return Ok(Update::Idle);
         }
         if !self.verified_account {
-            let expected = &self.profile.workspace;
-            if !self.api.workspaces()?.iter().any(|current| {
-                current.id == expected.id
-                    && current.owns(self.profile.campaign)
-                    && expected.user_id.map_or_else(
-                        || !expected.username.is_empty() && expected.username == current.username,
-                        |owner| !owner.is_nil() && Some(owner) == current.user_id,
-                    )
-            }) {
+            if !self.owner_matches()? {
                 return Ok(Update::AccountMismatch);
             }
             self.verified_account = true;
@@ -561,7 +570,7 @@ impl Engine {
             .find(|c| c.id == campaign)
             .ok_or_else(invalid)?;
         let storage = store::Library {
-            folder: self.profile.root.join(folder.name).join(".callnotes"),
+            folder: self.profile.root.join(&folder.name).join(".callnotes"),
         };
         let mut local = self.source.catalog()?;
         let cid = campaign.to_string();
@@ -724,6 +733,13 @@ impl Engine {
                 },
             )?;
             return Ok(Update::Uploaded);
+        }
+        if allow_pull
+            && self.profile.scope.receive_sessions
+            && live.is_none()
+            && let Some(staged) = self.incoming(&storage.folder, &remote, &sessions)?
+        {
+            return Ok(Update::Incoming(Box::new(staged)));
         }
         if self.profile.uploads_audio()
             && let update = audio::step(self, &storage, &sessions, &versions)?

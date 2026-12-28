@@ -215,6 +215,9 @@ impl Desktop {
             panel.current.progress.as_ref().filter(|_| !paused),
             |g, progress| g.child(label(progress.clone())),
         );
+        if profile.scope.receive_sessions && !panel.draft.editing {
+            group = group.child(label(tr("Download new completed sessions")));
+        }
         if profile.audio_enabled() {
             group = group.child(label(audio_summary(&profile.scope)).whitespace_normal());
             if !panel.draft.editing {
@@ -330,6 +333,9 @@ impl Desktop {
         let mut summary = label(summary(&draft.policy))
             .whitespace_normal()
             .text_color(color(ACCENT));
+        if draft.policy.receive_sessions {
+            summary = summary.child(format!(" · {}", tr("Download new completed sessions")));
+        }
         if draft.recordings {
             summary = summary.child(format!(" · {}", audio_summary(&draft.policy)));
             for (key, title) in TRACKS {
@@ -369,6 +375,16 @@ impl Desktop {
                 cx.notify();
             })),
         );
+        group = group.child(
+            option_switch("receive-sessions",tr("Download new completed sessions"),draft.policy.receive_sessions)
+               .on_click(cx.listener(move |app, _, _, cx| {
+                   if app.active==campaign {
+                       let policy=&mut app.server.draft.policy;
+                       policy.receive_sessions=!policy.receive_sessions;
+                       cx.notify();
+                   }
+               })),
+        ).when(draft.policy.receive_sessions,|g| g.child(label(tr("Save selected server transcripts on this device. Downloaded copies remain after access is removed.")).whitespace_normal()));
         group = group.child(
             option_switch(
                 "send-recordings",
@@ -526,58 +542,6 @@ const TRACKS: [(&str, &str); 3] = [
     ("mixed", "Legacy mixed audio"),
 ];
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn excluding_a_voice_disables_fallback_mixes_until_explicitly_enabled() {
-        for excluded in ["microphone", "speaker"] {
-            let mut draft = Draft::default();
-            draft.toggle_track(excluded);
-            assert!(!draft.policy.track(excluded));
-            assert!(!draft.policy.track("mixed"));
-            draft.toggle_track(excluded);
-            assert!(draft.policy.track(excluded));
-            assert!(!draft.policy.track("mixed"));
-            draft.toggle_track("speaker");
-            draft.toggle_track("microphone");
-            assert!(!draft.policy.has_audio());
-            draft.toggle_track("mixed");
-            assert!(draft.policy.track("mixed"));
-            assert!(!draft.policy.track("microphone"));
-            assert!(!draft.policy.track("speaker"));
-        }
-    }
-
-    #[test]
-    fn toggling_a_transcript_never_reselects_its_recording() {
-        let mut draft = Draft::default();
-        let id = Uuid::new_v4();
-        draft.policy.sessions = Some(Default::default());
-        draft.toggle_recordings();
-        let allowed = |draft: &Draft| {
-            draft
-                .policy
-                .selected_recordings
-                .as_ref()
-                .is_some_and(|ids| ids.contains(&id))
-        };
-        draft.toggle_audio(id);
-        assert!(!allowed(&draft));
-        draft.toggle_session(id);
-        assert!(!allowed(&draft));
-        draft.toggle_audio(id);
-        assert!(allowed(&draft));
-        draft.toggle_session(id);
-        draft.toggle_session(id);
-        assert!(!allowed(&draft));
-        draft.toggle_recordings();
-        draft.toggle_audio(id);
-        assert!(!allowed(&draft));
-    }
-}
-
 impl Desktop {
     pub(in crate::ui) fn connection_control(&self, cx: &Context<Self>) -> impl IntoElement {
         use quill_design::Glyph;
@@ -653,5 +617,57 @@ impl Desktop {
                     app.settings_at(SettingsPage::Devices, cx);
                 }
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excluding_a_voice_disables_fallback_mixes_until_explicitly_enabled() {
+        for excluded in ["microphone", "speaker"] {
+            let mut draft = Draft::default();
+            draft.toggle_track(excluded);
+            assert!(!draft.policy.track(excluded));
+            assert!(!draft.policy.track("mixed"));
+            draft.toggle_track(excluded);
+            assert!(draft.policy.track(excluded));
+            assert!(!draft.policy.track("mixed"));
+            draft.toggle_track("speaker");
+            draft.toggle_track("microphone");
+            assert!(!draft.policy.has_audio());
+            draft.toggle_track("mixed");
+            assert!(draft.policy.track("mixed"));
+            assert!(!draft.policy.track("microphone"));
+            assert!(!draft.policy.track("speaker"));
+        }
+    }
+
+    #[test]
+    fn toggling_a_transcript_never_reselects_its_recording() {
+        let mut draft = Draft::default();
+        let id = Uuid::new_v4();
+        draft.policy.sessions = Some(Default::default());
+        draft.toggle_recordings();
+        let allowed = |draft: &Draft| {
+            draft
+                .policy
+                .selected_recordings
+                .as_ref()
+                .is_some_and(|ids| ids.contains(&id))
+        };
+        draft.toggle_audio(id);
+        assert!(!allowed(&draft));
+        draft.toggle_session(id);
+        assert!(!allowed(&draft));
+        draft.toggle_audio(id);
+        assert!(allowed(&draft));
+        draft.toggle_session(id);
+        draft.toggle_session(id);
+        assert!(!allowed(&draft));
+        draft.toggle_recordings();
+        draft.toggle_audio(id);
+        assert!(!allowed(&draft));
     }
 }

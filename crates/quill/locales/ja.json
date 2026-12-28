@@ -2565,5 +2565,9 @@
   "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "このキャンペーンはオフラインです。同期を再開すると、共有ドキュメントとクラウドでの確認が再び利用できます。処理中のリクエストはそのまま完了する場合があります。",
   "To compare": "比較対象",
   "Withdrawals": "共有の取り消し",
-  "Work offline": "オフラインで作業"
+  "Work offline": "オフラインで作業",
+  "Download new completed sessions": "新たに終了したセッションをダウンロード",
+  "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "選択したサーバーの文字起こしをこの端末に保存します。アクセス権が削除されてもダウンロードしたコピーは残ります。",
+  "Session downloaded": "セッションをダウンロードしました",
+  "Could not download session": "セッションをダウンロードできませんでした"
 }

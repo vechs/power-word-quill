@@ -8,9 +8,11 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 
 mod documents;
+mod incoming;
 mod rooms;
 pub(crate) use documents::Document;
 use documents::{Manifest, Revision};
+pub(crate) use incoming::Incoming;
 
 #[derive(Clone)]
 pub(crate) struct Plan {

@@ -782,6 +782,16 @@ impl Desktop {
         cx.notify();
     }
 
+    fn can_receive_sessions(&self, campaign: Uuid) -> bool {
+        self.live.is_none()
+            && !self.importing_zip
+            && self.archive_load.is_none()
+            && (self.active != Some(campaign)
+                || (self.dialog.is_none()
+                    && self.review_queue.is_none()
+                    && self.playback.as_ref().is_none_or(|p| p.started.is_none())))
+    }
+
     pub(super) fn poll_server(&mut self, cx: &mut Context<Self>) {
         self.restore_settings_draft(cx);
         if self.server.rejected() {
@@ -847,8 +857,9 @@ impl Desktop {
             .filter(|l| l.started)
             .and_then(|l| self.active.map(|id| (id, l.id)));
         let stop = Arc::clone(&self.server.stop);
+        let allow_pull = self.can_receive_sessions(campaign);
         let task = self.runtime.spawn_blocking(move || {
-            let update = engine.cycle(live).ok();
+            let update = engine.cycle(live, allow_pull).ok();
             (engine, update)
         });
         cx.spawn(async move |this, cx| {
@@ -858,10 +869,12 @@ impl Desktop {
                     return;
                 }
                 v.server.syncing = false;
+                let can_receive = v.can_receive_sessions(campaign);
                 let Some(link) = v.server.publication_mut(campaign) else {
                     return;
                 };
                 let old = link.status;
+                let mut installed = false;
                 if let Some((engine, update)) = response {
                     let scope_changed = engine.scope_changed();
                     link.engine = Some(engine);
@@ -898,6 +911,18 @@ impl Desktop {
                             ("Up to date", 3)
                         }
                         Some(Update::Uploaded) => ("Synchronising…", 0),
+                        Some(Update::Incoming(staged)) => {
+                            if !can_receive {
+                                ("Synchronising…", 5)
+                            } else if let Some(folder) = v.campaigns.iter().find(|c| c.id==campaign)
+                                && let Some(engine) = link.engine.as_mut()
+                                && engine.install_session(*staged,&v.settings.root,folder).is_ok() {
+                                installed=true;
+                                ("Session downloaded", 0)
+                            } else {
+                                ("Could not download session", 15)
+                            }
+                        }
                         Some(Update::Review(review)) => {
                             link.review = Some(review);
                             ("Review server edits", 0)
@@ -912,8 +937,9 @@ impl Desktop {
                 } else {
                     link.status = "Check the URL, token and workspace access.";
                 }
-                if old != link.status {
-                    cx.notify();
+                if old != link.status { cx.notify(); }
+                if installed && v.active == Some(campaign) {
+                    v.load_archive(cx);
                 }
             });
         })

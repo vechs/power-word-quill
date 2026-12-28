@@ -2565,5 +2565,9 @@
   "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "此战役已离线。恢复同步后，即可再次使用共享文档和云端审核。正在处理的请求仍可能完成。",
   "To compare": "待比较",
   "Withdrawals": "撤回共享",
-  "Work offline": "离线工作"
+  "Work offline": "离线工作",
+  "Download new completed sessions": "下载新完成的场次",
+  "Save selected server transcripts on this device. Downloaded copies remain after access is removed.": "将选定的服务器转录保存到此设备。撤销访问权限后仍会保留下载的副本。",
+  "Session downloaded": "场次已下载",
+  "Could not download session": "无法下载场次"
 }
