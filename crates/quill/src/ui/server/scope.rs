@@ -104,6 +104,22 @@ impl Desktop {
         {
             return;
         }
+        let offline_changed = self
+            .server
+            .current
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.scope.paused != profile.scope.paused);
+        if offline_changed
+            && profile.scope.paused
+            && self.active == Some(profile.campaign)
+            && (self.materials.writing_online(cx) || self.chapters.writing_online(cx))
+        {
+            self.error =
+                Some(tr("Finish your server draft or review before working offline.").into());
+            cx.notify();
+            return;
+        }
         if self
             .result(self.server.save_profiles(&profile), cx)
             .is_none()
@@ -114,6 +130,13 @@ impl Desktop {
         // A fresh token distinguishes this scope even after a pause and resume.
         let stop = std::mem::take(&mut self.server.current.publication_stop);
         stop.store(true, Ordering::Release);
+        if offline_changed {
+            std::mem::take(&mut self.server.current.material_stop).store(true, Ordering::Release);
+            if profile.scope.paused && self.active == Some(profile.campaign) {
+                self.materials.sign_out();
+                self.chapters.close_intelligence();
+            }
+        }
         self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
         self.server.current.progress = None;
@@ -166,7 +189,7 @@ impl Desktop {
                 if paused {
                     tr("Resume sync")
                 } else {
-                    tr("Pause sync")
+                    tr("Work offline")
                 },
             )
             .on_click(cx.listener(move |app, _, _, cx| {
@@ -214,7 +237,9 @@ impl Desktop {
                 },
             )));
         }
-        group.child(controls)
+        group.child(controls).when(paused, |g| g.child(label(tr(
+            "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish."
+        )).whitespace_normal()))
     }
 
     pub(super) fn scope_summary(&self) -> Div {

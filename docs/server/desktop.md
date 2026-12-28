@@ -36,7 +36,7 @@ The track switches apply to every allowed recording. Turning off **Microphone** 
 
 Open **Connected Devices → Sharing choices** in the linked campaign to revise your selection. Choose **Save sharing choices** to apply it. Excluding a session or track stops future transfers, leaving server copies intact. This includes sessions you later move to the Bin while excluded. To withdraw a previously published session, keep it selected while moving it to the Bin and wait for sync.
 
-**Pause sync** persists across restarts. A request already in flight can complete. **Resume sync** continues the queue. Use **Sync now** for an immediate retry when idle. During audio upload, progress refers to the current track. A legacy mix can contain both sides of a conversation even with individual tracks disabled.
+**Work offline** persists for this linked campaign on this desktop across restarts. Finish any shared drafts, discussion replies or reviews first. It stops uploads, document reads, attachment requests and campaign intelligence without signing out. Existing in-flight requests may finish. Local work and other campaign links continue. **Resume sync** reconnects to shared documents and continues the queue. Use **Sync now** for an immediate retry when idle. During audio upload, progress refers to the current track. A legacy mix can contain both sides of a conversation even with individual tracks disabled.
 
 ## Review changes
 

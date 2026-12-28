@@ -33,6 +33,16 @@ enum Intent {
     Start,
     Decide(Uuid, Decision),
 }
+impl Chapters {
+    pub(in crate::ui) fn writing_online(&self, cx: &Context<Desktop>) -> bool {
+        self.intelligence.as_ref().is_some_and(|p| {
+            p.edit.is_some()
+                || p.waiting.is_some()
+                || !p.question.read(cx).as_str().trim().is_empty()
+        })
+    }
+}
+
 impl Desktop {
     fn intelligence_target(&self) -> Option<(Target, crate::server::Api, String)> {
         let campaign = self.active?;

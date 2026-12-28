@@ -124,6 +124,14 @@ pub(super) struct Materials {
 }
 
 impl Materials {
+    pub(super) fn writing_online(&self, cx: &Context<Desktop>) -> bool {
+        self.edit.as_ref().is_some_and(Editor::online)
+            || self.share.is_some()
+            || self.review.is_some()
+            || self.discussion.writing_online(cx)
+            || self.remote.as_ref().is_some_and(|r| r.writing)
+    }
+
     pub(super) fn sign_out(&mut self) {
         self.verified_citation = None;
         self.secret_confirmation = None;

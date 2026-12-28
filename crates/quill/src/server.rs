@@ -209,6 +209,12 @@ impl Api {
         })
     }
 
+    pub(crate) fn campaign_client(&self, stop: &Arc<AtomicBool>) -> Option<Self> {
+        let mut scoped = self.clone();
+        scoped.publication_stop = Arc::clone(stop);
+        scoped.check_active().ok().map(|()| scoped)
+    }
+
     pub(crate) fn active_for(&self, url: &str, stop: &Arc<AtomicBool>) -> bool {
         !self.rejected()
             && self.url == url

@@ -54,7 +54,7 @@ impl Panel {
             })
     }
 
-    fn links(&self) -> impl Iterator<Item = &Publication> {
+    pub(super) fn links(&self) -> impl Iterator<Item = &Publication> {
         std::iter::once(&self.current).chain(self.others.iter())
     }
     fn links_mut(&mut self) -> impl Iterator<Item = &mut Publication> {

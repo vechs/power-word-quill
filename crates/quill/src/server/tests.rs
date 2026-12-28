@@ -1034,6 +1034,29 @@ fn superseded_publication_cannot_admit_requests_on_an_active_login() {
 }
 
 #[test]
+fn one_offline_campaign_cannot_read_or_replay_on_resume() {
+    let login = Arc::default();
+    let api = Api::new(
+        "https://quill.example.org",
+        "ab".repeat(32),
+        Arc::clone(&login),
+    )
+    .expect("synthetic token");
+    let mut first_stop = Arc::default();
+    let first = api.campaign_client(&first_stop).expect("first");
+    let second = api.campaign_client(&Arc::default()).expect("second");
+    let cancelled = std::mem::take(&mut first_stop);
+    cancelled.store(true, Ordering::Release);
+    assert!(api.campaign_client(&cancelled).is_none());
+    assert!(first.request("materials").is_err());
+    assert!(api.request("account").is_ok() && second.request("materials").is_ok());
+    let restored = api.campaign_client(&first_stop).expect("restored");
+    assert!(restored.request("materials").is_ok() && first.request("materials").is_err());
+    login.store(true, Ordering::Release);
+    assert!(restored.request("materials").is_err() && second.request("materials").is_err());
+}
+
+#[test]
 fn only_a_rejected_login_stops_all_cached_clients() {
     let url = "https://quill.example.org";
     let stop = Arc::default();
@@ -1061,9 +1084,11 @@ fn sharing_preferences_round_trip_without_widening() -> StorageResult<()> {
             .includes(f.session)
     );
     profile.scope.sessions = Some(Default::default());
+    profile.scope.paused = true;
     profile.scope.omit_mixed = true;
     profile.scope.omit_microphone = true;
     let saved: Profile = serde_json::from_value(serde_json::to_value(&profile)?)?;
+    assert!(saved.scope.paused);
     assert!(!saved.scope.includes(f.session));
     assert!(!saved.scope.track("mixed"));
     assert!(!saved.scope.track("microphone"));
