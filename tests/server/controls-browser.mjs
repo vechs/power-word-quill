@@ -83,7 +83,7 @@ async function probe(){
     selected.access.copy=true
     const many=Array.from({length:129},(_,i)=>({...line,id:uid(),text:'Line '+i}))
     intelligenceButton(page,{...evidence,lines:many},path)
-    await page.querySelector('button').onclick()
+    await page.querySelector('[data-focused-review]').onclick()
     const longForm=$('draft'), range=longForm.querySelectorAll('select')[2]
     check(range.options.length===3 && longForm.lastElementChild.disabled,'Long session silently truncated')
     range.selectedIndex=2
@@ -95,7 +95,7 @@ async function probe(){
     $('popup').close()
     page.replaceChildren()
     intelligenceButton(page,evidence,path)
-    await page.querySelector('button').onclick()
+    await page.querySelector('[data-focused-review]').onclick()
     const rows=$('draft').querySelectorAll('input[type=checkbox]')
     const draftForm=$('draft'), menu=draftForm.querySelector('.classification-filter')
     const input=draftForm.querySelector('input[type=search]')
@@ -151,6 +151,27 @@ async function probe(){
     await submit()
     check(approved?.text==='Reviewed [2]'&&approved.line===turn[1].id&&approved.citation_lines.join()===line.id+','+turn[1].id&&approved.source_version===3&&
         approved.visibility==='private'&&approved.status==='unverified'&&approved.kind==='knowledge','Draft authority or citations')
+    const runs=[]
+    request=async(url,method,body)=>{
+        check(url===path+'/intelligence','Unexpected review endpoint')
+        if(method==='POST'){
+            check(body.tags.length===5&&!body.tags.includes('rules')&&!body.include_previous&&body.location==='workspace','Review scope')
+            check(!body.prompt&&!body.lines&&body.operation_id&&body.version===3,'Must send criteria only')
+            runs.push({...body,id:uid(),status:'running',completed:2,total:3,drafts:[]})
+            return runs[0]
+        }
+        return {version:3,runs}
+    }
+    await page.querySelector('button').onclick()
+    const review=$('draft')
+    check(review.querySelectorAll('input:checked').length===6,'Default all six classes')
+    review.querySelector('input[value=rules]').click()
+    await submit()
+    check(review.querySelector('progress')?.value===2,'Progress after submission')
+    $('popup').close()
+    await page.querySelector('button').onclick()
+    check(review.querySelector('progress')?.max===3&&runs.length===1,'Resume across dialog close')
+    $('popup').close()
     ask=beforeAsk
     refresh=beforeRefresh
     // A two-second mono PCM fixture exercises the actual browser media element.

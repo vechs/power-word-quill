@@ -45,7 +45,8 @@ function intelligenceButton(page,data,path){
         tab==='Transcript'&&page.isConnected&&eligible()&&effectiveRole()===role&&sessionPath()===path
     const stale=()=>Error(tr('Job changed. Reload the session.'))
     const actions=page.querySelector('.section-tabs')||block(page,'actions')
-    actions.append(button(tr('Campaign intelligence'),()=>{
+    actions.append(button(tr('Campaign intelligence'),()=>sessionReviews(data,path,current)))
+    const focused=actionIcon('search',tr('Review a range'),()=>{
         if(!current())throw stale()
         const purposes=[
             [tr('Session recap'),'Session','Summarise significant events and open questions in order.'],
@@ -242,5 +243,154 @@ function intelligenceButton(page,data,path){
             for(const row of evidence)list.append(el('p',citation(row)+' · '+row.text))
             source.parentElement.after(list)
         }
-    }))
+    })
+    focused.dataset.focusedReview=""
+    actions.append(focused)
+}
+
+// Session-wide reviews have a server-side cursor. The UI never has to keep
+// a tab open or reconstruct the evidence from a model's reply.
+async function sessionReviews(data,path,current){
+    if(!current())return
+    const endpoint=path+'/intelligence', form=$('draft')
+    const stale=()=>Error(tr('Job changed. Reload the session.'))
+    const marker=el('section',null,'review-history')
+    const valid=()=>current()&&$('popup').open&&form.contains(marker)
+    let history,operation,previous
+    const add=modal(tr('Campaign intelligence'),tr('Review session'),async()=>{
+        if(!valid()||!history||history.version!==data.version)throw stale()
+        const tags=selectedTags(),question=query.value.trim()
+        const body={version:data.version,tags,location:location.value,question,include_previous:!!question&&earlier.checked}
+        if(!tags.length||!matches().length)throw stale()
+        const key=JSON.stringify(body)
+        if(!await ask(tr('Process the selected dialogue?')+' '+location.selectedOptions[0].textContent+' · '+count.textContent))return false
+        if(!valid())throw stale()
+        if(previous!==key){operation=uid();previous=key}
+        await request(endpoint,'POST',{...body,operation_id:operation})
+        previous=operation=null
+        if(valid())await refresh()
+        return false
+    })
+    const submit=form.lastElementChild
+    submit.disabled=true
+    const location=add(tr('Processing'), 'workspace','select',[[tr('Workspace worker'),'workspace']])
+    const query=add(tr('Question (optional)'))
+    const earlier=add(tr('Include matching dialogue from other sessions'))
+    earlier.type='checkbox'
+    earlier.parentElement.hidden=true
+    const tags=new Map([['ic',tr('In Character')],['ooc',tr('Out of Character')],['narration',tr('Narration')],
+        ['rules',tr('Rules')],['table',tr('Table Talk')],['unclassified',tr('Unclassified')]])
+    const menu=el('details',null,'classification-filter'),summary=el('summary'),count=el('output')
+    menu.append(summary)
+    const boxes=block(menu,'classification-options')
+    for(const [key,name] of tags){
+        const label=el('label'),box=el('input')
+        box.type='checkbox';box.value=key;box.checked=true
+        label.append(box,document.createTextNode(name))
+        boxes.append(label)
+    }
+    const selectedTags=()=>Array.from(boxes.querySelectorAll('input:checked'),b=>b.value)
+    const matches=()=>{
+        const enabled=new Set(selectedTags())
+        return data.lines.filter(row=>isDialogue(row)&&enabled.has(row.tag))
+    }
+    function update(){
+        const rows=matches()
+        summary.textContent=tr('Classification')+' · '+selectedTags().length+' / 6'
+        count.textContent=rows.length+' / '+data.lines.filter(isDialogue).length+' · '+rows.reduce((n,row)=>n+promptSize(row.text),0)+' B'
+        earlier.parentElement.hidden=!query.value.trim()
+        submit.textContent=query.value.trim()?tr('Ask'):tr('Review session')
+        submit.disabled=!rows.length||!history
+    }
+    query.oninput=menu.onchange=update
+    submit.before(menu,count)
+    submit.after(marker)
+    const lines=new Map(data.lines.map(row=>[row.id,row]))
+    let sequence=0
+    async function refresh(){
+        const serial=++sequence,reply=await request(endpoint)
+        if(!valid()||serial!==sequence)return
+        if(reply.version!==data.version)throw stale()
+        history=reply
+        const chosen=location.value
+        location.options.length=1
+        if(reply.managed)location.add(new Option(tr('My allowance')+' · '+reply.remaining_bytes+' B','managed'))
+        if(reply.sponsored)location.add(new Option(tr('Workspace allowance')+' · '+reply.sponsored_remaining_bytes+' B','sponsored'))
+        location.value=chosen
+        if(!location.value)location.value='workspace'
+        marker.replaceChildren()
+        const top=block(marker)
+        top.append(el('strong',tr('Review history')),actionIcon('refresh',tr('Refresh'),refresh))
+        if(workspace.role==='owner'&&reply.managed){
+            const funding=el('details'),roles=[]
+            funding.append(el('summary',tr('Sponsor reviews')))
+            for(const [role,name] of [['gm','GM'],['editor','Editor'],['owner','Owner']]){
+                const label=el('label'),check=el('input')
+                check.type='checkbox';check.value=role
+                check.checked=reply.sponsor_roles?.includes(role)??false
+                roles.push(check);label.append(check,document.createTextNode(tr(name)));funding.append(label)
+            }
+            funding.append(button(tr('Save'),async()=>{
+                if(!valid()||!await ask(tr('Change workspace funding and cancel queued sponsored reviews?'))||!valid())return
+                await request(root()+'/intelligence-sponsor','PUT',{roles:roles.filter(n=>n.checked).map(n=>n.value)})
+                await refresh()
+            }))
+            marker.append(funding)
+        }
+        for(const run of reply.runs)draw(run)
+        update()
+    }
+    function draw(run){
+        const section=el('section'),row=block(section)
+        marker.append(section)
+        const progress=el('progress')
+        progress.max=run.total;progress.value=run.completed
+        progress.setAttribute('aria-label',tr('Review session'))
+        const statuses={queued:'Queued',running:'Running',completed:'Completed',failed:'Failed',cancelled:'Cancelled',stale:'Job changed. Reload the session.'}
+        row.append(el('strong',run.question||tr('Session recap')),el('span',tr(statuses[run.status])+' · '+run.completed+'/'+run.total))
+        async function action(action,options={}){
+            if(!valid()||!section.isConnected)throw stale()
+            const updated=await request(endpoint+'/'+encodeURIComponent(run.id),'POST',{action,...options})
+            if(!valid()||!section.isConnected)return
+            if(action==='delete'){section.remove();return}
+            if(action==='approve'||action==='reject')return updated
+            await refresh()
+        }
+        if(['queued','running'].includes(run.status)){
+            section.append(progress)
+            row.append(actionIcon('stop',tr('Cancel'),async()=>{if(await ask(tr('Cancel this job? The worker may have received its input already.')))await action('cancel')}))
+        }
+        if(run.status==='failed')row.append(actionIcon('refresh',tr('Retry now'),()=>action('retry')))
+        if(['failed','completed','cancelled'].includes(run.status))row.append(actionIcon('delete',tr('Delete'),async()=>{if(await ask(tr('Delete this review?')))await action('delete')}))
+        if(run.model) section.append(el('small',run.model+' · '+(run.input_tokens+run.output_tokens)+' '+tr('Tokens')))
+        for(const [index,draft] of run.drafts.entries()){
+            const card=el('details'),label=el('summary')
+            const title=el('input'),body=el('textarea')
+            title.value=draft.title;body.value=draft.text
+            title.setAttribute('aria-label',tr('Title'));body.setAttribute('aria-label',tr('Text'));body.rows=4
+            const decision=d=>{title.readOnly=body.readOnly=d!=='pending'
+                label.textContent=tr(draft.category)+' · '+title.value+(d==='approved'?' ✓':d==='rejected'?' ×':'')}
+            decision(draft.decision)
+            card.append(label,el('small',[tr(draft.status),draft.tag?tr(({ic:'In Character',ooc:'Out of Character',rules:'Rules',table:'Table Talk',narration:'Narration',unclassified:'Unclassified'})[draft.tag]):'',draft.actor,draft.colour].filter(Boolean).join(' · ')),title,body)
+            const evidence=el('details')
+            evidence.append(el('summary',tr('Source transcript')+' · '+draft.sources.length))
+            for(const id of draft.sources){
+                const source=lines.get(id)
+                evidence.append(el('p',source?[source.time,source.speaker,source.text].join(' · '):tr('Other session')))
+            }
+            card.append(evidence)
+            if(draft.decision==='pending'){
+                const controls=block(card)
+                controls.append(actionIcon('accept',tr('Save material'),async()=>{
+                    if(!title.value.trim()||!body.value.trim()||!await ask(tr('Save as unverified Knowledge for only me?')))return
+                    if(await action('approve',{index,title:title.value,text:body.value})){decision('approved');controls.remove()}
+                }),actionIcon('stop',tr('Reject'),async()=>{
+                    if(await action('reject',{index})){decision('rejected');controls.remove()}
+                }))
+            }
+            section.append(card)
+        }
+    }
+    update()
+    await refresh()
 }

@@ -35,3 +35,11 @@ dialog.pwq-confirm::backdrop{background:#10051199}
 }
 @media(forced-colors:active){.pwq-player input[type=range]{appearance:auto}}
 @media print{.pwq-player{display:none}}
+
+.review-history{display:grid;gap:.75rem;min-width:0}
+.review-history section{border-top:1px solid var(--edge);padding-block:.65rem;min-width:0}
+.review-history summary{padding:.4rem 0;cursor:pointer;overflow-wrap:anywhere}
+.review-history details[open]{padding-bottom:.5rem}
+.review-history input:not([type=checkbox]),.review-history textarea,.review-history progress{width:100%;box-sizing:border-box}
+.review-history .row{flex-wrap:wrap;overflow-wrap:anywhere}
+.review-history .row strong{flex:1;min-width:5em}

@@ -76,6 +76,7 @@ function button(label, run, cls) {
 // Action icons describe familiar mechanics. Decisions that change an audience
 // still name the audience and consequence in the confirmation dialog.
 const actionPaths = Object.freeze({
+    accept:'M4 12l5 5L20 6',stop:'M5 5l14 14M19 5L5 19',
     edit:'M14 5l5 5M4 20l4-1L21 6l-4-4L4 15z',
     delete:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
     refresh:'M20 10a8 8 0 1 0-1.4 7M20 4v6h-6',
