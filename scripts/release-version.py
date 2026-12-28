@@ -50,11 +50,15 @@ if args.expected is not None and current != args.expected:
     parser.error(f"expected {args.expected}, found {current}")
 
 field("Cargo.toml", manifest, current, version)
-for name in ("quill_core", "power-word-quill", "quill_web", "quill_sync"):
+for name in (
+    "power-word-quill", "quill_core", "quill_design", "quill_gallery",
+    "quill_portal", "quill_studio", "quill_sync", "quill_ui", "quill_views", "quill_web",
+):
     field("Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
-# The mobile workspace locks the path dependency at the desktop version.
-field("crates/quill_mobile/Cargo.lock", r'^name = "quill_sync"\nversion = "([^"]+)"$', current, version)
+# Android locks the shared path dependencies at the workspace version.
+for name in ("quill_design", "quill_sync", "quill_ui"):
+    field("crates/quill_mobile/Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)
 if plistlib.loads(updates[root / plist].encode())["CFBundleShortVersionString"] != version:

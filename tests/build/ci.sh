@@ -81,8 +81,10 @@ STUB
     echo 'FILEVERSION 1,2,3,0' >> platform/windows/windows.rc
     if python3 scripts/release-version.py --stamp 1.2.4 >/dev/null 2>&1; then exit 1; fi
     grep -Fxq 'version = "1.23.456"' Cargo.toml
-    grep -Fx -A1 'name = "quill_sync"' crates/quill_mobile/Cargo.lock | grep -Fxq 'version = "1.23.456"'
-    for name in power-word-quill quill_core quill_sync quill_web; do
+    for name in quill_design quill_sync quill_ui; do
+        grep -Fx -A1 "name = \"$name\"" crates/quill_mobile/Cargo.lock | grep -Fxq 'version = "1.23.456"'
+    done
+    for name in power-word-quill quill_core quill_design quill_gallery quill_portal quill_studio quill_sync quill_ui quill_views quill_web; do
         grep -Fx -A1 "name = \"$name\"" Cargo.lock | grep -Fxq 'version = "1.23.456"'
     done
 )

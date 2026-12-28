@@ -10,7 +10,7 @@ git tag -a 0.5.3 origin/main -m "Power Word Quill 0.5.3"
 git push origin refs/tags/0.5.3
 ```
 
-Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the shared app and core version, root lockfile, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **PWQ release** workflow.
+Lightweight and annotated tags work. The tagged commit must be reachable from `origin/main`. CI uses the tag to set the workspace version, matching package entries in the root and Android lockfiles, Mac app version and Windows resources in each disposable build checkout. No extra PR or version commit is required. Local builds keep the checked-in version. Moving or deleting a tag starts no builds. To retry a failed release, rerun the original **PWQ release** workflow.
 
 The release workflow builds the [WebAssembly editor](browser.md) once from the verified commit. In parallel, the five desktop jobs prepare their toolchains and compile or restore their native libraries. Each waits for the same run's successful `web-editor` upload before compiling the app, which embeds the editor. The artifact contains no session data. A failed editor job stops packaging. A retry of failed jobs can reuse the successful editor from the same run. If its three-day retention has expired, rerun all jobs.
 
