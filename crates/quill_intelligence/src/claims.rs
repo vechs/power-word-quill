@@ -1,7 +1,7 @@
 //! Model replies can propose text and classifications, never access or publication.
 use super::{citations, unfence, CATEGORIES};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -102,7 +102,12 @@ impl Proposed {
 /// Rejects oversized or malformed replies, unsupported statuses or edits and
 /// citations outside this exact batch.
 pub fn parse(text: &str, sources: &[String]) -> Result<Vec<Claim>, &'static str> {
-    if text.len() > 524288 || sources.is_empty() || sources.len() > 128 {
+    let mut seen = HashSet::new();
+    if text.len() > 524288
+        || sources.is_empty()
+        || sources.len() > 128
+        || sources.iter().any(|id| id.is_empty() || !seen.insert(id))
+    {
         return Err("Invalid model reply or source count");
     }
     let reply: Response =

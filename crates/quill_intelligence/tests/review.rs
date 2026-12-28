@@ -76,6 +76,9 @@ fn reject_untrusted_sources_and_edits() {
     ] {
         assert!(parse(&json!({"claims":[claim(1),invalid]}).to_string(), &ids).is_err())
     }
+    let answer = json!({"claims":[claim(1)]}).to_string();
+    assert!(parse(&answer, &["one".into(), "one".into()]).is_err());
+    assert!(parse(&answer, &[String::new()]).is_err());
     assert!(citations(&[4], 5, &ids).is_err());
     assert_eq!(citations(&[5, 6], 5, &ids).expect("desktop"), ids);
 }
@@ -102,4 +105,49 @@ fn synthesis_cites_only_the_originals_and_excludes_edits() {
     let merged = deduplicate(many);
     assert_eq!(merged.len(), 3);
     assert_eq!(synthesis(&merged, "", 8192).expect("grouped").len(), 3);
+}
+
+#[test]
+fn preserves_short_turn_across_batch_edges_without_fragmenting_a_monologue() {
+    for (turn, expected) in [(1, 128), (110, 128), (123, 123), (128, 128), (129, 128)] {
+        let mut rows = fixture(257);
+        for row in &mut rows[turn..] {
+            row["speaker"] = json!("B");
+        }
+        let groups = plan(&rows, "", 16384).expect("review");
+        assert_eq!(groups[0].sources.len(), expected);
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[1].sources[0], format!("private-{expected}"));
+        assert_eq!(
+            groups
+                .iter()
+                .flat_map(|b| b.sources.iter())
+                .collect::<Vec<_>>(),
+            rows.iter()
+                .map(|row| row["id"].as_str().expect("id"))
+                .collect::<Vec<_>>()
+        );
+        assert!(groups[1].prompt.contains("[[1,"));
+    }
+}
+
+#[test]
+fn considers_bytes_as_well_as_rows_and_never_splits_the_final_batch() {
+    let mut rows = fixture(24);
+    for row in &mut rows[19..] {
+        row["speaker"] = json!("B")
+    }
+    let budget = plan(&rows[..20], "", 16384).expect("reference")[0]
+        .prompt
+        .len();
+    let groups = plan(&rows, "", budget).expect("short turn");
+    assert_eq!(groups[0].sources.len(), 19);
+    assert_eq!(plan(&rows[..20], "", budget).expect("complete").len(), 1);
+    rows[19]["text"] = json!("雪".repeat(600));
+    let budget = plan(&rows[..20], "", 16384).expect("reference")[0]
+        .prompt
+        .len();
+    let groups = plan(&rows, "", budget).expect("keep large row");
+    assert_eq!(groups[0].sources.len(), 20);
+    assert!(groups.iter().all(|b| b.prompt.len() <= budget));
 }

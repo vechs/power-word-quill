@@ -15,3 +15,7 @@ rust.unsafe_code = "deny"
 clippy.correctness = { level = "deny", priority = -1 }
 clippy.suspicious = { level = "deny", priority = -1 }
 clippy.unwrap_used = "deny"
+
+[[bench]]
+name = "review"
+harness = false
