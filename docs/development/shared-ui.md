@@ -75,7 +75,7 @@ Run `cargo run --locked -p quill_studio --example knowledge`. Try searching, fol
 
 ## 6. Build and test the WebAssembly preview
 
-Use the Rust WebAssembly target and matching wasm-bindgen CLI from the [browser guide](browser.md). The optional optimised build also needs Binaryen's `wasm-opt` on PATH. Run the commands from the repository root.
+Use the Rust WebAssembly target and matching wasm-bindgen CLI from the [browser guide](browser.md). For the optimised builds, put Binaryen 133's `wasm-opt` on PATH to match CI. Ubuntu 24.04 ships version 108, which produces a module that passes validation but fails when the browser initialises the sign-in page. Run the commands from the repository root.
 
 ```sh
 ./scripts/build-studio.sh

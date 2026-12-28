@@ -18,6 +18,7 @@ on:
       - 'tests/studio/**'
       - 'scripts/build-studio.sh'
       - 'scripts/compress-portal.mjs'
+      - '.github/actions/web-tools/install-binaryen.sh'
       - '.github/workflows/portal-parity.yml'
       - 'Cargo.*'
   push:
@@ -49,7 +50,7 @@ jobs:
       - name: Install WASM tools and browser rendering dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y binaryen xvfb xauth libgl1-mesa-dri fonts-liberation postgresql
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri fonts-liberation postgresql
           pg_config --bindir >> "$GITHUB_PATH"
           rustup target add wasm32-unknown-unknown
           version=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
@@ -57,6 +58,8 @@ jobs:
           geckodriver --version
           firefox --version
           google-chrome --version
+      - name: Install the pinned WebAssembly optimiser
+        run: bash .github/actions/web-tools/install-binaryen.sh
       - name: Keep the hybrid Rust module independent of GPUI and GPU drivers
         run: |
           cargo tree --locked --target wasm32-unknown-unknown -p quill_studio --no-default-features \
