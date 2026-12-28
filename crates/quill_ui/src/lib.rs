@@ -15,7 +15,14 @@ pub struct Assets;
 
 fn icons() -> &'static HashMap<&'static str, &'static [u8]> {
     static ICONS: OnceLock<HashMap<&'static str, &'static [u8]>> = OnceLock::new();
-    ICONS.get_or_init(quill_design::icons)
+    ICONS.get_or_init(|| {
+        let mut icons = quill_design::icons();
+        icons.insert(
+            "power-word-quill.svg",
+            include_bytes!("../../quill/assets/power-word-quill.svg"),
+        );
+        icons
+    })
 }
 
 impl gpui::AssetSource for Assets {

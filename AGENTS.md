@@ -20,6 +20,8 @@ The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and e
 
 Follow [the prototype guide](docs/development/shared-ui.md). Keep gallery and Knowledge experiments outside default builds. Design tokens and controls must not import storage or network clients. Hosts supply authorised data, never credentials, to views. Exercise synthetic native and browser hosts before migrating any shipping surface.
 
+Keep the server and demo GPUI portal opt-in via `PWQ_PORTAL_DIR`. Share controls with the desktop, keep authentication and transport in the host, and expose only authorised presentation data. Preserve the classic fallback and demo isolation. Run `node tests/studio/portal-controller.mjs` and `node tests/studio/portal.mjs --postgres` after rebuilding the portal and server.
+
 ## Where to work
 
 Deny unsafe Rust by default. Put `#[allow(unsafe_code)]` directly on each audited `unsafe extern "C"` declaration or C callback. Use `#[expect(unsafe_code)]` at individual native operations, document the safety contract and keep raw pointers out of application logic. The PipeWire reader is compiled directly by rustc and needs its own lint settings. Check the native boundaries on every target. Keep private content out of new debug output.

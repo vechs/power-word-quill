@@ -4371,12 +4371,15 @@ dependencies = [
 name = "quill_studio"
 version = "0.5.2"
 dependencies = [
+ "base64",
  "gpui",
  "gpui-base",
  "gpui_platform",
  "quill_design",
  "quill_ui",
  "quill_views",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

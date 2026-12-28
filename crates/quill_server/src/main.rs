@@ -10,6 +10,7 @@ mod materials;
 mod media;
 mod operations;
 mod operator;
+mod portal;
 mod restore;
 mod schema;
 mod search;
@@ -229,7 +230,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The standalone tour exposes no account, media or administration routes.
     // Select it explicitly, before any database or storage initialisation.
     if matches!(args.as_slice(), ["--demo-only"]) {
-        let app = demo::routes()
+        let app = demo::routes(portal::Portal::configured()?.as_ref())
             .route("/health", get(|| async { StatusCode::NO_CONTENT }))
             .route("/ready", get(|| async { StatusCode::NO_CONTENT }));
         axum::serve(
@@ -246,6 +247,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !args.is_empty() {
         return operator::run(&pool, &args).await;
     }
+    let portal = portal::Portal::configured()?;
     let require_invitation = auth::invitation_policy(&env::var("PWQ_REQUIRE_INVITATION"))?;
     auth::hints::validate()?;
     schema::prepare(&pool, true).await?;
@@ -276,14 +278,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .layer(DefaultBodyLimit::max(256 * 1024))
         .merge(library::routes())
         .merge(media::routes());
-    let mut app = Router::new()
+    let mut app = portal::page(portal.as_ref(), "", include_str!("../web/index.html"))
         .route("/power-word-quill.svg", get(app_logo))
         .route("/ready", get(operations::ready))
         .route("/health", get(|| async { StatusCode::NO_CONTENT }))
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../web/index.html")) }),
-        )
         .route(
             "/invitation-tabs.js",
             get(|| async {
@@ -371,7 +369,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .nest("/api/v1", api);
     if env::var("PWQ_DEMO").as_deref() == Ok("1") {
-        app = app.merge(demo::routes());
+        app = app.merge(demo::routes(portal.as_ref()));
     }
     if let Ok(dir) = env::var("PWQ_EDITOR_DIR") {
         app = app.nest_service("/editor", ServeDir::new(dir));

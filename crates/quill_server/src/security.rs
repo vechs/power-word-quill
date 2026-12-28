@@ -109,9 +109,15 @@ async fn headers(req: Request, next: Next) -> Response {
             HeaderValue::from_static("application/json"),
         );
     }
+    let cache = if status.is_success() && response.extensions().get::<portal::Immutable>().is_some()
+    {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-store"
+    };
     let h = response.headers_mut();
     for (key, value) in [
-        ("cache-control", "no-store"),
+        ("cache-control", cache),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),

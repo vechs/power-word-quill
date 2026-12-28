@@ -95,6 +95,7 @@ function actionIcon(name,label,run,style=''){
     return b
 }
 function setActionIcon(b,name,label){
+    b.setAttribute('data-glyph',name)
     b.title=label
     b.setAttribute('aria-label',label)
     b.replaceChildren()

@@ -1,5 +1,5 @@
-//! Developer-only Knowledge host. Both platforms mount the same GPUI tree.
-//! A new host gets a new snapshot. No archive, network client or login is linked.
+//! Developer Knowledge host and optional web portal renderer.
+//! Only the browser controller communicates with the server.
 use gpui::{prelude::*, *};
 use gpui_base::input::{InputEvent, InputState, TextareaState};
 use quill_design::{Glyph, Palette, original_gold};
@@ -8,6 +8,13 @@ use quill_views::Knowledge;
 
 #[cfg(target_family = "wasm")]
 mod web;
+
+#[cfg(all(feature = "portal", any(target_family = "wasm", test)))]
+#[cfg_attr(
+    not(target_family = "wasm"),
+    expect(dead_code, reason = "Native unit tests exercise only the field codecs")
+)]
+mod portal;
 
 struct Draft {
     id: String,

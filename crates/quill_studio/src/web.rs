@@ -28,6 +28,17 @@ pub(super) fn frame(window: &Window, view: &Knowledge, editing: bool, theme: usi
 pub fn launch(snapshot: &str, read_only: bool) -> Result<(), JsError> {
     let mut model = Knowledge::from_json(snapshot).map_err(JsError::new)?;
     model.set_read_only(read_only);
+    start(Some(model));
+    Ok(())
+}
+
+#[cfg(feature = "portal")]
+#[wasm_bindgen]
+pub fn launch_portal() {
+    start(None);
+}
+
+fn start(model: Option<Knowledge>) {
     gpui_platform::web_init();
     gpui_platform::single_threaded_web()
         .with_assets(quill_ui::Assets)
@@ -49,11 +60,16 @@ pub fn launch(snapshot: &str, read_only: bool) -> Result<(), JsError> {
                 return;
             }
             let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
-                let host = cx.new(|cx| Studio::mount(model, window, cx));
+                #[cfg(feature = "portal")]
+                if model.is_none() {
+                    let host = portal::mount(window, cx);
+                    return cx.new(|cx| gpui_base::Root::new(host, window, cx));
+                }
+                let host =
+                    cx.new(|cx| Studio::mount(model.expect("Standalone snapshot"), window, cx));
                 cx.new(|cx| gpui_base::Root::new(host, window, cx))
             });
             cx.spawn(async move |_| studio_open(opening.await.is_ok()))
                 .detach();
         });
-    Ok(())
 }

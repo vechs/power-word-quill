@@ -1,0 +1,12 @@
+/* Keep native file controls, media, attributes and form submission available
+   to the controller. The only visible application surface is the GPUI canvas. */
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#281925 }
+body > canvas { display:block; width:100%; height:100% }
+#pwq-controller,body > dialog,body > .emoji-picker {
+    position:fixed !important; inset:0 auto auto -200vw !important;
+    width:100vw; height:100vh; overflow:hidden; opacity:0; pointer-events:none;
+}
+#pwq-loading:not([hidden]) {
+    position:fixed; inset:0; z-index:9999; display:grid; justify-items:center;
+    place-content:center; gap:1rem; background:#281925; color:#fff4dc;
+}

@@ -1,6 +1,6 @@
 # Shared UI experiment
 
-The experiment lives on the `prototype/ui-prototype` branch. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. The experiment must run with synthetic content and no account.
+The experiment lives on the `prototype/ui-prototype` branch. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
 ## 1. Audit the existing surfaces
 
@@ -8,7 +8,7 @@ The experiment lives on the `prototype/ui-prototype` branch. The shipping deskto
 | --- | --- | --- |
 | Desktop | GPUI, Kit Base root and text fields, window-level picker, virtual transcript | Palette, icons, controls and Knowledge presentation |
 | Browser editor | GPUI WebAssembly transcript with DOM file, search, audio and editing controls | GPUI views where text input and focus work, browser file and media integration in the host |
-| Server | HTML, JavaScript and CSS with a separate demo renderer | Design variables first, a measured Knowledge experiment before replacing any route |
+| Server | HTML, JavaScript and CSS with a separate demo renderer | Opt-in GPUI renderer for both sites with classic fallback |
 | Android | GPUI Mobile, separate Cargo workspace and Android platform services | Portable tokens and controls, adapted touch targets and navigation |
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.
@@ -88,7 +88,7 @@ Chrome used DevTools and Firefox used WebDriver. Fresh-profile startup and autom
 | Existing demo | 125,879 | 1,019 | 0 |
 | GPUI | 3,336,088 | 3,815 | 0 |
 
-The benchmark host serves the actual demo bundle and the Studio build under the same delivery policy. It precompresses text and WASM with Brotli quality 6, varies by Accept-Encoding and uses `application/wasm`. It hashes each static file independently and gives the resulting URL `Cache-Control: public, max-age=31536000, immutable`. HTML uses `no-cache` and is served again on every visit. Only the benchmark host applies these policies.
+The benchmark host serves the actual demo bundle and the Studio build under the same delivery policy. It precompresses text and WASM with Brotli quality 6, varies by Accept-Encoding and uses `application/wasm`. It hashes each static file independently and gives the resulting URL `Cache-Control: public, max-age=31536000, immutable`. HTML uses `no-cache` and is served again on every visit. These measurements cover standalone Studio. The integrated portal below has a separate asset cache and keeps HTML uncached.
 
 Server logs count response bodies, excluding headers. The existing tour embeds sample data in JavaScript. Studio fetches a separate `private, no-store` snapshot. Its repeat visit transferred 423 bytes of HTML and 3,392 bytes of JSON. A third visit in one profile per browser picked up a fourteenth entry with 3,834 bytes in total and no static requests. This tests freshness independently of a build. It does not measure disk persistence after restart, cache eviction, a forced reload, offline access or compiled code reuse.
 
@@ -108,4 +108,46 @@ Both WASM hosts already use single-threaded GPUI. The observed initial stack poi
 
 ### Adoption decision
 
-Keep the lightweight web shell and try loading GPUI on demand for Knowledge. Keep asset URLs stable across content changes. A normal [HTTP cache](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) suffices for static files. A browser may also [cache compiled WASM](https://v8.dev/blog/wasm-code-caching). A full navigation still creates a new runtime and renderer. For live updates, keep the view mounted and feed it authorised changes since the last snapshot, with a fresh snapshot on gaps. Clear view state on logout, access revocation or campaign change. These incremental updates remain future work.
+Keep the lightweight web shell available during the full portal trial. Keep asset URLs stable across content changes. A normal [HTTP cache](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) suffices for static files. A browser may also [cache compiled WASM](https://v8.dev/blog/wasm-code-caching). A full navigation still creates a new runtime and renderer. For live updates, keep the view mounted and feed it authorised changes since the last snapshot, with a fresh snapshot on gaps. Clear view state on logout, access revocation or campaign change. These incremental updates remain future work.
+
+## Try the integrated GPUI portal
+
+The portal renders the server home page and the disposable demo on a GPUI canvas. The classic client remains the default when `PWQ_PORTAL_DIR` is unset. For a local comparison, use a fresh development database and synthetic content.
+
+### Build and run
+
+Use the WebAssembly toolchain above, Node 24 and Binaryen. Build the server separately from the desktop workspace.
+
+```sh
+./scripts/build-studio.sh --portal
+cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir target/server
+export PWQ_PORTAL_DIR="$PWD/dist/portal"
+PWQ_LISTEN=127.0.0.1:8711 target/server/debug/quill_server --demo-only
+```
+
+Open [the demo](http://127.0.0.1:8711/demo) and enter `demo` in both fields. Edits stay in this tab and reset at the half hour. The standalone demo needs no database, worker or administrator password. Use [the classic tour](http://127.0.0.1:8711/demo?classic=1) to compare.
+
+For the account-backed service, configure the usual test database, media directory and first administrator password in another terminal. Run the following from the repository root.
+
+```sh
+PWQ_PORTAL_DIR="$PWD/dist/portal" PWQ_LISTEN=127.0.0.1:8710 target/server/debug/quill_server
+```
+
+Open [the portal](http://127.0.0.1:8710/) or [the classic client](http://127.0.0.1:8710/?classic=1). Use the classic link on the loading screen if WASM fails. Restart the service after a rebuild. An incomplete asset directory prevents startup.
+
+### What runs where
+
+- Rust in `quill_studio/src/portal` handles layout, navigation controls, dialogs, editing, cards, boards, timelines and graph presentation. It uses the shared palette, glyphs, controls and graph layout alongside Kit input and slider state.
+- The existing JavaScript controllers still handle authentication, API requests, demo state, media and workflow rules. A temporary offscreen DOM projects the current view into a tree with opaque action IDs. Passwords never return in that tree. Server authorisation still determines which data reaches the browser.
+- The browser keeps one GPUI runtime mounted across view changes. The demo countdown updates independently. Other changes still use whole-view snapshots. Large sessions, keyboard and assistive technology support, provider sign-in, uploads, recording and background jobs need further validation before enabling this by default.
+- The server reads five public build products and optional Brotli copies at startup. The WASM binary, JavaScript group and CSS have separate version hashes. Only versioned static assets get a one-year immutable cache policy. HTML and private API responses keep `no-store`.
+- The [single-session editor](browser.md) remains a separate target. Its browser file and playback controls do not depend on this portal.
+
+### Verify changes
+
+Run these from the repository root after both builds. The last command requires PostgreSQL tools on PATH and an unprivileged Unix account. It creates a private cluster on a temporary Unix socket and checks persistence across two fresh Chrome profiles. Omit `--postgres` for demo-only coverage.
+
+```sh
+node tests/studio/portal-controller.mjs
+node tests/studio/portal.mjs --postgres
+```

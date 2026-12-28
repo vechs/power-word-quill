@@ -3,7 +3,6 @@ use axum::{
     Json, Router,
     extract::DefaultBodyLimit,
     http::{StatusCode, header},
-    response::Html,
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -47,15 +46,14 @@ async fn snapshot(
     ))
 }
 
-pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    let index = get(|| async { Html(include_str!("../web/demo/index.html")) });
-    Router::new()
+pub(super) fn routes<S: Clone + Send + Sync + 'static>(
+    portal: Option<&super::portal::Portal>,
+) -> Router<S> {
+    super::portal::page(portal, "/demo", include_str!("../web/demo/index.html"))
         .route(
             "/demo/api/v1/native/snapshot",
             post(snapshot).layer(DefaultBodyLimit::max(1024)),
         )
-        .route("/demo", index.clone())
-        .route("/demo/", index)
         .route("/demo/power-word-quill.svg", get(super::app_logo))
         .route(
             "/demo/app.js",

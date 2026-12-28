@@ -12,6 +12,9 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+base64 = { version = "0.23", optional = true }
 gpui-base = "=1.1.0"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
 quill_design = { path = "../quill_design" }
@@ -24,3 +27,6 @@ wasm-bindgen = "0.2"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+
+[features]
+portal = ["dep:serde", "dep:serde_json", "dep:base64"]
