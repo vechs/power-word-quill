@@ -1,0 +1,46 @@
+// Exercise the real, isolated browser wizard effect with synthetic WebSockets.
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+const source=await readFile(new URL('../../crates/quill_studio/site/account-host.js',import.meta.url))
+let pagehide
+globalThis.addEventListener=(name,cb)=>{if(name==='pagehide')pagehide=cb}
+const {accountEffect}=await import('data:text/javascript;base64,'+source.toString('base64'))
+let socket,requests=0
+globalThis.WebSocket=class {
+    constructor(url) { this.url=url;socket=this;requests++;this.messages=[] }
+    send(message) { this.messages.push(JSON.parse(message)) }
+    close() { this.closed=true }
+    frame(value) { this.onmessage({data:JSON.stringify(value)}) }
+}
+const outcomes=[]
+const send=(tag,value)=>{assert.equal(tag,'a:wizard-status');outcomes.push(JSON.parse(value))}
+const draft={kind:'item',name:'Sea glass'}
+const token='a'.repeat(64),world='coast',epoch=4
+const run=(name,o={})=>accountEffect({kind:'a:wizard-'+name,epoch,relay:'https://relay.example',token,draft,world,...o},send)
+await run('open')
+await run('send',{relay:'https://user@relay.example'})
+assert.equal(requests,0)
+assert.deepEqual(outcomes.pop(),{epoch,status:'unavailable'})
+await run('send')
+assert.equal(socket.url,'wss://relay.example/v2/browser-wizard')
+socket.onopen()
+assert.deepEqual(socket.messages,[{world,token}])
+socket.frame({op:'ready'})
+assert.deepEqual(socket.messages[1],{op:'wizard',draft})
+socket.frame({op:'result',status:'created',unexpected:'excluded'})
+assert.deepEqual(outcomes.pop(),{epoch,status:'created'})
+assert.ok(socket.closed)
+await run('send')
+socket.onopen()
+socket.frame({op:'ready'})
+socket.onclose()
+assert.deepEqual(outcomes.pop(),{epoch,status:'failed'})
+assert.equal(requests,2)
+await run('send')
+socket.onopen()
+pagehide()
+socket.frame({op:'ready'})
+assert.equal(socket.messages.length,1)
+assert.deepEqual(outcomes.pop(),{epoch,status:'suspended'})
+assert.equal(outcomes.length,0)
+console.log('GM wizard socket handshake, uncertain results and page suspension passed')

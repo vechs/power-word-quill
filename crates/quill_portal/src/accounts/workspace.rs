@@ -67,6 +67,11 @@ impl App {
                 command("Workspace settings", "a:workspace-admin"),
             ]),
         ];
+        if self.wizard_available() {
+            rows.push(
+                command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::Settings.path()),
+            );
+        }
         if self.owned(id) {
             rows.push(group("card", vec![
                 caption("h3", "Readers and invitations"),

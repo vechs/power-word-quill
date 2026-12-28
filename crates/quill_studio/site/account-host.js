@@ -92,6 +92,14 @@ export async function accountEffect(effect,send) {
         case 'a:poll':
             setTimeout(()=>send('a:poll',effect.id),2000)
             break
+        case 'a:wizard-open':
+            stopWizard()
+            wizard={epoch:effect.epoch,send}
+            break
+        case 'a:wizard-send':
+            return sendWizard(effect)
+        case 'a:wizard-stop':
+            return stopWizard()
         case 'a:relay-copy':
             return copyRelaySetup(effect,send)
         case 'a:relay-start':
@@ -183,6 +191,9 @@ function stopRelay() {
 }
 globalThis.addEventListener?.('pagehide',()=>{
     // A page can be frozen and later restored with its WASM model intact.
+    const pending=wizard
+    stopWizard()
+    if(pending)pending.send('a:wizard-status',JSON.stringify({epoch:pending.epoch,status:'suspended'}))
     const closePanel=setup?.closePanel
     stopRelay()
     closePanel?.()
@@ -252,4 +263,55 @@ function connectRelay({epoch,relay,world},send,protocol) {
                 event_kind:frame.kind,total:frame.total,d20:frame.d20})
         }
     }
+}
+
+// Separate GM library token and short-lived connection. A missing receipt is
+// uncertain, even when the WebSocket closes cleanly. Never replay the draft.
+let wizard
+function stopWizard() {
+    const old=wizard
+    wizard=undefined
+    clearTimeout(old?.timeout)
+    old?.socket?.close()
+}
+function sendWizard({epoch,relay,world,token,draft}) {
+    const current=wizard
+    if(!current || current.epoch!==epoch || current.socket)return
+    let submitted=false
+    function finish(status) {
+        if(wizard!==current)return
+        stopWizard()
+        wizard={epoch,send:current.send}
+        current.send('a:wizard-status',JSON.stringify({epoch,status}))
+    }
+    const failed=()=>finish(submitted?'failed':'unavailable')
+    try {
+        const origin=new URL(relay)
+        if(origin.protocol!=='https:' || origin.origin!==relay || !world ||
+           !/^[a-f0-9]{64}$/.test(token))return failed()
+        const ws=current.socket=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-wizard')
+        current.timeout=setTimeout(failed,10000)
+        ws.onclose=ws.onerror=failed
+        ws.onopen=()=>{
+            if(wizard!==current)return
+            try {ws.send(JSON.stringify({world,token}))} catch { failed() }
+            finally {token=''}
+        }
+        ws.onmessage=({data})=>{
+            if(wizard!==current)return
+            if(typeof data!=='string' || data.length>4096)return failed()
+            try {
+                const message=JSON.parse(data)
+                if(!submitted && message.op==='ready') {
+                    submitted=true
+                    clearTimeout(current.timeout)
+                    current.timeout=setTimeout(failed,125000)
+                    ws.send(JSON.stringify({op:'wizard',draft}))
+                } else if(submitted && message.op==='result' &&
+                    ['created','rejected','conflict','failed'].includes(message.status)){
+                    finish(message.status)
+                } else failed()
+            } catch { failed() }
+        }
+    } catch {failed()}
 }

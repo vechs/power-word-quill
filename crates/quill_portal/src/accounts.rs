@@ -8,6 +8,7 @@ mod policy;
 pub(crate) mod preferences;
 mod relay;
 mod router;
+mod wizard;
 mod workspace;
 use policy::*;
 
@@ -15,6 +16,7 @@ use policy::*;
 pub(crate) struct State {
     bridge: bridge::Bridge,
     relay: relay::Relay,
+    wizard: wizard::Wizard,
     refresh: u64,
     return_to: String,
     pub(super) focus_preferences: bool,

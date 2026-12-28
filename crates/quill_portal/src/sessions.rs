@@ -180,7 +180,14 @@ impl App {
         let mut panel = vec![];
         if events {
             if self.administration_available() && self.selected["campaign_id"].is_string() {
-                panel.push(command("Library and live events", "a:relay"));
+                let mut actions = vec![command("Library and live events", "a:relay")];
+                if self.wizard_available() {
+                    actions.push(
+                        command("Campaign wizard", "a:wizard")
+                            .glyph(quill_design::Glyph::Settings.path()),
+                    );
+                }
+                panel.push(row(actions));
             }
             let mut options = vec![("".to_owned(), "All events".to_owned())];
             for line in arr(&self.transcript, "lines").iter().filter(|v| foundry(v)) {

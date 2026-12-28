@@ -363,6 +363,7 @@ impl App {
             zoom: self.zoom,
             ..Self::default()
         };
+        self.effect(json!({"kind":"a:wizard-stop"}));
         self.effect(json!({"kind":"a:relay-stop"}));
         self.effect(json!({"kind":"logout"}));
     }

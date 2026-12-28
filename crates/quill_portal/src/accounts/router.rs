@@ -145,6 +145,9 @@ impl App {
             }
             "a:security" if self.demo => self.open("a:security"),
             _ if self.demo => {}
+            a if a.starts_with("a:wizard") && self.wizard_available() => {
+                self.wizard_action(a, value)
+            }
             a if a.starts_with("a:relay") && self.administration_available() => {
                 self.relay_action(a, value)
             }
@@ -210,6 +213,10 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag.starts_with("a:wizard") {
+            self.wizard_error(tag, status, message);
+            return;
+        }
         if tag == "a:relay-clock" {
             return; // The optional microphone clock can be unavailable.
         }
@@ -247,6 +254,7 @@ impl App {
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
             t if t.starts_with("a:peer:") => self.peer_reply(t, &data, None),
+            t if t.starts_with("a:wizard") => self.wizard_reply(t, data),
             t if t.starts_with("a:relay") => self.relay_reply(t, data),
             "a:policy" => self.accounts.optional = data["require_invitation"] == false,
             "a:providers" => self.accounts.providers = data,
@@ -366,6 +374,7 @@ impl App {
         let a = &self.accounts;
         let info = &a.review;
         match self.modal.as_str() {
+            "a:wizard" => self.wizard_modal(),
             "a:relay" => self.relay_modal(),
             "a:loading" => sheet(
                 "Workspace",
