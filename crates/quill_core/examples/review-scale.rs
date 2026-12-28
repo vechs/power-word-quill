@@ -1,4 +1,8 @@
 //! Compare Review Queue scans on synthetic campaigns without touching player archives.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The review benchmark inherits dependencies used by the rest of quill_core"
+)]
 use quill_core::{
     references::{Document, Library},
     review::{scan, Entry},

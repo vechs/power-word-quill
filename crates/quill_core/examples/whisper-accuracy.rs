@@ -1,4 +1,8 @@
 //! Replay synthetic mono f32le clips through the live gate and timed CPU decoder.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The decoder fixture inherits dependencies used by the rest of quill_core"
+)]
 use quill_core::{
     speech::SpeechGate,
     whisper::{Acceleration, Whisper},

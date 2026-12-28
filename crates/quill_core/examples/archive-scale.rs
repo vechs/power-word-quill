@@ -1,4 +1,8 @@
 //! Run via scripts/benchmark-archive.py against a disposable synthetic campaign.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The archive benchmark inherits dependencies used by the rest of quill_core"
+)]
 use quill_core::{archive, campaigns::Campaign, storage::Index, transfer, StorageResult};
 use std::{env, path::Path, time::Instant};
 use uuid::Uuid;

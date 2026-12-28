@@ -1,4 +1,8 @@
 //! Command-line probe for Wayland capture sources.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The probe calls the library, which owns the portal and stream dependencies"
+)]
 
 use quill_wayland::{Capture, CaptureSource};
 use std::{error::Error, io};

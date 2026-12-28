@@ -1,4 +1,8 @@
 //! Probe the available Whisper devices and inference backend.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The device probe inherits dependencies used by the rest of quill_core"
+)]
 
 use quill_core::whisper::{available_gpus, Acceleration, Whisper};
 use std::{error::Error, ffi::CString, fs, io};

@@ -27,7 +27,7 @@ fontdb = "0.24"
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 fastrand = "2"
 gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
-gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+gpui_platform.workspace = true
 gpui-base = "=1.1.0"
 png = "0.18"
 serde = { workspace = true, features = ["rc"] }

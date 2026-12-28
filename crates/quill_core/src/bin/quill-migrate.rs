@@ -1,4 +1,8 @@
 //! Import legacy session archives into campaign storage.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The migration CLI uses the campaign API and inherits the library's other dependencies"
+)]
 
 use quill_core::campaigns::{self, Campaign};
 use std::path::PathBuf;

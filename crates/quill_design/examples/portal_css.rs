@@ -1,5 +1,9 @@
 //! Generate the styles visible before WASM starts, including native login and
 //! the navigation shared by GPUI and the hybrid host. No runtime network I/O.
+#![allow(
+    unused_crate_dependencies,
+    reason = "The CSS generator uses design tokens and inherits the library's serialisation dependencies"
+)]
 use quill_design::{journal, metrics, studio_palette};
 fn theme(index: usize) {
     let palette = studio_palette(index);

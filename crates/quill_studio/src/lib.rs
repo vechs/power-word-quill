@@ -11,6 +11,7 @@ pub use gallery::preview;
 use gallery::web;
 
 #[cfg(any(
+    all(test, not(target_family = "wasm")),
     all(test, feature = "browser"),
     all(target_family = "wasm", feature = "hybrid", not(feature = "portal"))
 ))]
@@ -20,7 +21,10 @@ mod graph_projection;
 #[path = "portal/hybrid.rs"]
 mod portal;
 
-#[cfg(all(feature = "portal", any(target_family = "wasm", test)))]
+#[cfg(any(
+    all(feature = "portal", target_family = "wasm"),
+    all(test, feature = "studio", not(target_family = "wasm"))
+))]
 #[cfg_attr(
     not(target_family = "wasm"),
     expect(dead_code, reason = "Native unit tests exercise only the field codecs")

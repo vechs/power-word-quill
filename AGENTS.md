@@ -467,6 +467,8 @@ rustc --edition 2024 --test platform/linux/pipewire/pipewire-frames.rs -o .build
 cargo test --locked -p quill_core --target-dir .build/gpui-desktop --lib assistant:: -- --ignored
 ```
 
+**Dependency checks.** Keep `unused_crate_dependencies` enabled for libraries. For [dependency checks](docs/development/testing.md#check-dependency-usage), distinguish package usage from dependencies inherited by individual examples and helper binaries. Scope any justified lint exception to the affected entry point. Check native and WebAssembly targets separately.
+
 **Nix browser builds.** Keep `wasm32-unknown-unknown`, Python 3 and the exact `wasm-bindgen-cli` version from `Cargo.lock` in both Linux and both Mac development shells. Verify `nix develop . --command ./scripts/build.sh web` without rustup or a global CLI. Build the session-free editor bundle once per release and embed it in all five desktop binaries. Keep browser build tools out of the native runtime dependencies.
 
 **Nix on Apple Silicon.** The root `flake.nix` defines both Mac shells and reads the Rust version and components from `rust-toolchain.toml`. Check `nix develop . --command rustc -V` and build the Mac release inside that shell. Keep the four Linux and Windows Rust targets, Ninja and Shaderc in `nix develop .#cross`. Preserve the host Apple Clang, Swift and SDK. GPUI still requires the Swift media helper for a complete Mac app.

@@ -16,6 +16,12 @@ The documentation check validates links in the workspace APIs. The standalone Pi
 
 The default suites skip the [disk-intensive recording test](#check-long-recordings) and three integration tests that open local sockets. The [contributor guide](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#building-and-checking-changes) covers the MCP test and the [Foundry section](https://github.com/vechs/power-word-quill/blob/main/AGENTS.md#foundry-vtt-14) covers the optional relay fixture. After building all five targets on Apple Silicon, run `bash tests/build/check.sh` to inspect the packages. Test live capture, playback and permissions on the destination OS before relying on a build for a session.
 
+## Check dependency usage
+
+With nightly Rust and `cargo-udeps` installed, run `rustup run nightly cargo udeps --locked --workspace --all-targets --all-features`. This checks the host platform. Check the [browser builds](browser.md) separately when changing WebAssembly dependencies.
+
+`cargo-udeps` 0.1.61 reports a duplicate `rustls` declaration in `quill_sync` because it counts both target configurations. Android uses Ring and other targets use AWS-LC. Keep the providers mutually exclusive. To inspect one target, run `cargo tree --locked -p quill_sync --target aarch64-linux-android -e features -i rustls` and compare it with the same command for `aarch64-apple-darwin`.
+
 ## Measure Review Queue scans
 
 Run `cargo run --release --locked -p quill_core --example review-scale` from the repository root. The fixture creates 6,000 synthetic entries across four sessions and 100 documents containing 10,000 reference terms. It checks all 600 expected corrections on every scan, then reports the median of five scans at four-second and quarter-second intervals. Fixture creation, importing documents and UI rendering are excluded.

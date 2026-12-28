@@ -12,9 +12,7 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-quill_portal = { path = "../quill_portal", optional = true }
-serde_json = { workspace = true, optional = true }
-base64 = { version = "0.23", optional = true }
+gpui_platform = { workspace = true, optional = true }
 gpui-base = { version = "=1.1.0", optional = true }
 gpui = { optional = true, path = "../../vendor/gpui/crates/gpui", default-features = false }
 quill_design = { path = "../quill_design" }
@@ -22,13 +20,18 @@ quill_ui = { optional = true, default-features = false, path = "../quill_ui" }
 quill_views = { optional = true, path = "../quill_views" }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-gpui_platform = { optional = true, path = "../../vendor/gpui/crates/gpui_platform", default-features = false }
+quill_portal = { path = "../quill_portal", optional = true }
+serde_json = { workspace = true, optional = true }
+base64 = { version = "0.23", optional = true }
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "Element", "Node"] }
 wasm-bindgen-futures = { version="0.4", optional=true }
 
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-gpui_platform = { optional = true, path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+# Native tests exercise the browser's projection and form codecs.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+quill_portal = { path = "../quill_portal" }
+serde_json.workspace = true
+base64 = "0.23"
 
 [features]
 default = ["studio"]
