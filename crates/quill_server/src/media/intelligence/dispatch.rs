@@ -48,6 +48,19 @@ pub(in crate::media) async fn claim(
         .get("PWQ-Model-Alias")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
+    let charge = region.is_some() && crate::entitlements::managed();
+    let limit = |key: &str| {
+        headers
+            .get(key)
+            .and_then(|v| v.to_str().ok()?.parse::<i32>().ok())
+    };
+    let limits = limit("PWQ-Context-Tokens").zip(limit("PWQ-Output-Tokens"));
+    if charge && (model.is_empty() || limits.is_none()) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Managed jobs require model and token limits",
+        ));
+    }
     let lease = Uuid::new_v4();
     let task:Option<(Uuid,String)>=sqlx::query_as(
  "WITH candidate AS (
@@ -60,6 +73,23 @@ pub(in crate::media) async fn claim(
  UPDATE intelligence_runs r SET lease=$3,worker_hash=$4,status='running',expires=now()+interval '2 minutes'
  FROM candidate WHERE r.id=candidate.id RETURNING r.id,r.batches->0->>'prompt'")
  .bind(workspace).bind(&region).bind(lease).bind(hash).bind(budget).bind(model).fetch_optional(&mut **tx).await?;
+    if charge && let (Some((id, _)), Some((context, output))) = (&task, limits) {
+        let reserved: bool = sqlx::query_scalar("SELECT public.pwq_reserve_model($1,$2,$3,$4,$5)")
+            .bind(id)
+            .bind(lease)
+            .bind(model)
+            .bind(context)
+            .bind(output)
+            .fetch_one(&mut **tx)
+            .await?;
+        if !reserved {
+            // Never release a prompt without a reservation. Allow an explicit
+            // retry after funding changes without starving other queued runs.
+            sqlx::query("UPDATE intelligence_runs SET status='failed',lease=NULL,worker_hash=NULL,updated=now() WHERE id=$1")
+                .bind(id).execute(&mut **tx).await?;
+            return Ok(Some(Value::Null));
+        }
+    }
     Ok(match task {
         Some((id, prompt)) => Some(json!({"id":id,"lease":lease,"kind":"llm","prompt":prompt})),
         None => region.map(|_| Value::Null),
@@ -98,6 +128,26 @@ pub(in crate::media) async fn update(
      .bind(hash).bind(row.try_get::<Uuid,_>("workspace_id")?).fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
     }
     if let Some((text, usage)) = completion {
+        // Missing counters leave the conservative reservation in place.
+        // A duplicate report cannot pass the locked lease checks above.
+        if row.try_get::<Option<&str>, _>("region")?.is_some()
+            && crate::entitlements::managed()
+            && let Some(counts) = usage
+            && let Some(alias) = &counts.model
+        {
+            let measured: bool =
+                sqlx::query_scalar("SELECT public.pwq_settle_model($1,$2,$3,$4,$5)")
+                    .bind(id)
+                    .bind(lease)
+                    .bind(alias)
+                    .bind(i32::try_from(counts.input_tokens).map_err(|_| INVALID)?)
+                    .bind(i32::try_from(counts.output_tokens).map_err(|_| INVALID)?)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !measured {
+                return Err(INVALID);
+            }
+        }
         complete(&mut tx, id, text, usage).await?;
         crate::changes::account(&mut tx, user).await?;
     } else {

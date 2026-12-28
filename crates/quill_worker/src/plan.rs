@@ -57,9 +57,12 @@ pub(super) fn offer(
         }
     }
     if let Some(language) = language {
+        let (context, output) = language.token_limits();
         request = request
             .header("PWQ-Intelligence", "1")
             .header("PWQ-Model-Alias", language.label())
+            .header("PWQ-Context-Tokens", context)
+            .header("PWQ-Output-Tokens", output)
             .header("PWQ-Prompt-Bytes", language.prompt_bytes());
         names.push("llm");
     }

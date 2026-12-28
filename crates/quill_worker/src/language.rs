@@ -116,6 +116,10 @@ impl Language {
     pub(super) fn label(&self) -> &str {
         &self.label
     }
+    pub(super) fn token_limits(&self) -> (usize, usize) {
+        (self.context, self.output)
+    }
+
     pub(super) fn prompt_bytes(&self) -> usize {
         (self.context - self.output - 256).min(131072)
     }
