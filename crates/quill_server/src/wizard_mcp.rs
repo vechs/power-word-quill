@@ -140,6 +140,20 @@ async fn call(
             if !args.is_object() {
                 return Ok(error(-32602, "Expected a JSON object"));
             }
+            if entitlements::managed()
+                && !sqlx::query_scalar::<_, bool>(
+                    "SELECT public.pwq_admit_call($1,$2,'wizard','mcp')",
+                )
+                .bind(user.id)
+                .bind(c)
+                .fetch_one(&mut *tx)
+                .await?
+            {
+                return Err(ApiError(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Tool allowance exhausted. Retry in a minute.",
+                ));
+            }
             let scope = tools::Scope {
                 w,
                 c,

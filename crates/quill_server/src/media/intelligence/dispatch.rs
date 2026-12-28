@@ -61,6 +61,10 @@ pub(in crate::media) async fn claim(
             "Managed jobs require model and token limits",
         ));
     }
+    if charge && !super::models(tx).await?.iter().any(|alias| alias == model) {
+        // An unpriced worker cannot consume or fail a job for another worker.
+        return Ok(Some(Value::Null));
+    }
     let lease = Uuid::new_v4();
     let task:Option<(Uuid,String)>=sqlx::query_as(
  "WITH candidate AS (

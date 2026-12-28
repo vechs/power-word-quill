@@ -54,7 +54,16 @@ fn too_large() -> ApiError {
         "Narrow the selected transcript or question.",
     )
 }
-fn models() -> Vec<String> {
+async fn models(tx: &mut Tx) -> ApiResult<Vec<String>> {
+    if crate::entitlements::managed() {
+        return Ok(sqlx::query_scalar("SELECT public.pwq_model_aliases()")
+            .fetch_one(&mut **tx)
+            .await?);
+    }
+    Ok(configured_models())
+}
+
+fn configured_models() -> Vec<String> {
     env::var("PWQ_MANAGED_MODELS")
         .unwrap_or_default()
         .split(',')
@@ -172,9 +181,11 @@ async fn list(
     } else {
         vec![]
     };
+    let aliases = models(&mut tx).await?;
+    let available = !crate::entitlements::managed() || !aliases.is_empty();
     tx.commit().await?;
     Ok(Json(
-        json!({"members":members,"models":models(),"version":version,"runs":runs,"managed":own.is_some(),"sponsored":sponsor.is_some(),
+        json!({"members":members,"models":aliases,"version":version,"runs":runs,"managed":available && own.is_some(),"sponsored":available && sponsor.is_some(),
  "remaining_bytes":own.map(|v|v.remaining),"sponsored_remaining_bytes":sponsor.map(|v|v.remaining),"sponsor_roles":roles}),
     ))
 }
@@ -202,13 +213,6 @@ async fn start(
     Path(key @ (w, c, t)): Path<Key>,
     Json(mut spec): Json<Spec>,
 ) -> ApiResult<Json<Value>> {
-    if spec
-        .model
-        .as_ref()
-        .is_some_and(|v| spec.location == "workspace" || !models().contains(v))
-    {
-        return Err(INVALID);
-    }
     spec.question = spec.question.trim().to_owned();
     if spec.operation_id.is_nil()
         || spec.question.len() > 4096
@@ -244,6 +248,20 @@ async fn start(
     if prior!=fingerprint{return Err(changed())}
     return finish(tx,key,user.id,id).await
  }
+    if spec.location != "workspace" {
+        let aliases = models(&mut tx).await?;
+        if crate::entitlements::managed() && aliases.is_empty() {
+            return Err(ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Managed models are unavailable",
+            ));
+        }
+        if spec.model.as_ref().is_some_and(|v| !aliases.contains(v)) {
+            return Err(INVALID);
+        }
+    } else if spec.model.is_some() {
+        return Err(INVALID);
+    }
     check_capacity(&mut tx, user.id).await?;
     let lines:Value=sqlx::query_scalar("SELECT body->'lines' FROM sessions WHERE (workspace_id,campaign_id,id,version)=($1,$2,$3,$4) AND body->>'live'='false' AND NOT deleted")
   .bind(w).bind(c).bind(t).bind(spec.version).fetch_optional(&mut *tx).await?.ok_or_else(changed)?;
