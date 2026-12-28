@@ -2461,5 +2461,15 @@
   "Choose a valid UTF-8 Markdown or JSON file.": "UTF-8 の有効な Markdown または JSON ファイルを選択してください。",
   "Hide this block again? Readers may have already saved a copy.": "このブロックを再び非表示にしますか？ 閲覧者がすでにコピーを保存している可能性があります。",
   "Reveal this block to everyone who can read the note?": "ノートを閲覧できる全員にこのブロックを公開しますか？",
-  "Select a range to send": "送信する範囲を選択"
+  "Select a range to send": "送信する範囲を選択",
+  "Approve as private, unverified Knowledge": "未確認の非公開の知識として承認",
+  "Ask a question": "質問する",
+  "Ask a question or leave blank for a recap": "質問を入力、または空欄で要約を作成",
+  "Include other sessions": "他のセッションを含める",
+  "My allowance": "自分の利用枠",
+  "Review unavailable. Refresh before trying again.": "レビューできません。更新してから再試行してください。",
+  "Send question": "質問を送信",
+  "Send selected server dialogue to the chosen worker. No local files or audio.": "選択したサーバー上の会話を指定のワーカーに送信します。ローカルファイルや音声は送信しません。",
+  "Workspace allowance": "ワークスペースの利用枠",
+  "Workspace worker": "ワークスペースのワーカー"
 }

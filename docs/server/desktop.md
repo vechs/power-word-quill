@@ -16,6 +16,14 @@ Each link checks only its own local campaign archive. A damaged or unavailable a
 
 By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
 
+## Review a server session
+
+Open a completed, shared session and choose **Curate → Campaign intelligence**. This loads your server review history. It does not submit work. You need permission to read, copy and edit that session.
+
+Choose a workspace worker or an available personal or sponsored allowance. All six dialogue classifications start selected. Select **Review session** for a recap or enter a question and choose **Send question**. Only questions let you opt into other sessions. The worker uses the server copy, so finish syncing corrections before submission. Local files and audio stay out of the request.
+
+Refresh to see progress or reopen the same review on another device. Select a run and use the arrows to inspect each suggestion. Matching timestamps jump to your local transcript. Other sources show their identifiers. The check mark saves one pending suggestion as private, unverified Knowledge on the server. The cross rejects it. Cross-session answers are read-only. If the request fails, refresh the history before trying again to avoid duplicate work.
+
 ## Choose recordings
 
 Enabling **Upload completed recordings** starts with **Selected recordings only** and no audio selected. Click **Audio** next to each session whose recording you want to share. Only shared transcripts have an audio switch. Check the number of selected recordings and the track switches before confirming. For example, share every transcript, enable **Audio** on the first session only and leave only **Speaker audio** on to share that session’s Discord recording.

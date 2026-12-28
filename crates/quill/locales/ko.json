@@ -2461,5 +2461,15 @@
   "Choose a valid UTF-8 Markdown or JSON file.": "유효한 UTF-8 Markdown 또는 JSON 파일을 선택하세요.",
   "Hide this block again? Readers may have already saved a copy.": "이 블록을 다시 숨길까요? 독자가 이미 사본을 저장했을 수 있습니다.",
   "Reveal this block to everyone who can read the note?": "노트를 읽을 수 있는 모든 사람에게 이 블록을 공개할까요?",
-  "Select a range to send": "보낼 범위 선택"
+  "Select a range to send": "보낼 범위 선택",
+  "Approve as private, unverified Knowledge": "미확인 비공개 지식으로 승인",
+  "Ask a question": "질문하기",
+  "Ask a question or leave blank for a recap": "질문을 입력하거나 요약하려면 비워 두세요",
+  "Include other sessions": "다른 세션 포함",
+  "My allowance": "내 할당량",
+  "Review unavailable. Refresh before trying again.": "검토할 수 없습니다. 새로 고친 후 다시 시도하세요.",
+  "Send question": "질문 보내기",
+  "Send selected server dialogue to the chosen worker. No local files or audio.": "선택한 서버 대화를 지정한 워커에 보냅니다. 로컬 파일이나 오디오는 보내지 않습니다.",
+  "Workspace allowance": "작업 공간 할당량",
+  "Workspace worker": "작업 공간 워커"
 }

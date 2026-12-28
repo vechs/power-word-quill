@@ -110,7 +110,7 @@ pub(super) struct Materials {
     tool_access_panel: Option<Uuid>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
     confirm: Option<(Key, u64, bool)>,
-    selection: Option<Uuid>,
+    pub(super) selection: Option<Uuid>,
     remote: Option<Remote>,
     image: Option<(Key, u64, Arc<gpui::Image>)>,
     gallery: gallery::Gallery,

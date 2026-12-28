@@ -2461,5 +2461,15 @@
   "Choose a valid UTF-8 Markdown or JSON file.": "Choose a valid UTF-8 Markdown or JSON file.",
   "Hide this block again? Readers may have already saved a copy.": "Hide this block again? Readers may have already saved a copy.",
   "Reveal this block to everyone who can read the note?": "Reveal this block to everyone who can read the note?",
-  "Select a range to send": "Select a range to send"
+  "Select a range to send": "Select a range to send",
+  "Approve as private, unverified Knowledge": "Approve as private, unverified Knowledge",
+  "Ask a question": "Ask a question",
+  "Ask a question or leave blank for a recap": "Ask a question or leave blank for a recap",
+  "Include other sessions": "Include other sessions",
+  "My allowance": "My allowance",
+  "Review unavailable. Refresh before trying again.": "Review unavailable. Refresh before trying again.",
+  "Send question": "Send question",
+  "Send selected server dialogue to the chosen worker. No local files or audio.": "Send selected server dialogue to the chosen worker. No local files or audio.",
+  "Workspace allowance": "Workspace allowance",
+  "Workspace worker": "Workspace worker"
 }

@@ -1,4 +1,5 @@
 mod export;
+mod intelligence;
 use super::*;
 pub(super) use export::Popup;
 use serde::Deserialize;
@@ -12,6 +13,7 @@ pub(super) struct Chapters {
     snapshot: Option<(Scope, Snapshot)>,
     drafts: BTreeMap<Scope, export::Stage>,
     to_obsidian: bool,
+    intelligence: Option<intelligence::Panel>,
     jobs: BTreeMap<Scope, Pending>,
 }
 
@@ -42,9 +44,14 @@ impl Chapters {
             .map(|m| m.title.as_str())
     }
 
+    pub(super) fn close_intelligence(&mut self) {
+        self.intelligence = None;
+    }
+
     pub(super) fn clear_snapshot(&mut self) {
         // Drafts are scoped by library path and session. Keep unconfirmed work.
         self.snapshot = None;
+        self.intelligence = None;
     }
 
     pub(super) fn drop_review(&mut self, library: &Library, id: Uuid) {
@@ -419,6 +426,7 @@ impl Desktop {
         let busy = self.chapters.jobs.get(&scope);
         let panel = panel
             .child(self.curate_review(&scope, campaign.id, cx))
+            .children(self.server_intelligence(cx))
             .when_some(busy, |p, job| {
                 p.child(label(job.message)).when(job.reviewing, |p| {
                     p.children(self.assistant_activity("stop-obsidian-review", cx))

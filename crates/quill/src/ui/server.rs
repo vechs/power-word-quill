@@ -334,6 +334,7 @@ impl Desktop {
         self.server.client = None;
         self.server.choices = None;
         self.materials.sign_out();
+        self.chapters.close_intelligence();
         cx.notify();
         false
     }
@@ -738,6 +739,7 @@ impl Desktop {
             }
         }
         self.materials.sign_out();
+        self.chapters.close_intelligence();
         self.result(result, cx);
         self.server.busy = true;
         self.server.current.status = "Signing out…";
@@ -772,6 +774,7 @@ impl Desktop {
         if self.server.rejected() {
             if !self.server.stop.swap(true, Ordering::AcqRel) {
                 self.materials.sign_out();
+                self.chapters.close_intelligence();
                 self.server.syncing = false;
                 self.server.busy = false;
                 self.server.choices = None;

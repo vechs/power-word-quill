@@ -2461,5 +2461,15 @@
   "Choose a valid UTF-8 Markdown or JSON file.": "请选择有效的 UTF-8 Markdown 或 JSON 文件。",
   "Hide this block again? Readers may have already saved a copy.": "再次隐藏此区块？读者可能已保存副本。",
   "Reveal this block to everyone who can read the note?": "向所有能阅读此笔记的人显示此区块？",
-  "Select a range to send": "选择要发送的范围"
+  "Select a range to send": "选择要发送的范围",
+  "Approve as private, unverified Knowledge": "批准为私密、未经核实的知识",
+  "Ask a question": "提问",
+  "Ask a question or leave blank for a recap": "输入问题或留空以生成摘要",
+  "Include other sessions": "包括其他场次",
+  "My allowance": "我的额度",
+  "Review unavailable. Refresh before trying again.": "无法审核。请刷新后重试。",
+  "Send question": "发送问题",
+  "Send selected server dialogue to the chosen worker. No local files or audio.": "将所选服务器对话发送至指定处理节点。不发送本地文件或音频。",
+  "Workspace allowance": "工作区额度",
+  "Workspace worker": "工作区处理节点"
 }

@@ -279,6 +279,32 @@ impl Api {
         )
     }
 
+    pub(crate) fn intelligence(
+        &self,
+        workspace: Uuid,
+        campaign: Uuid,
+        session: Uuid,
+        command: &quill_sync::intelligence::Command,
+    ) -> io::Result<quill_sync::intelligence::History> {
+        self.check_active()?;
+        let history = command
+            .execute(
+                &self.agent,
+                &self.url,
+                &self.token,
+                workspace,
+                campaign,
+                session,
+            )
+            .inspect_err(|error| {
+                if error.kind() == io::ErrorKind::PermissionDenied {
+                    self.rejected.store(true, Ordering::Release);
+                }
+            })?;
+        self.check_active()?;
+        Ok(history)
+    }
+
     pub fn workspaces(&self) -> StorageResult<Vec<Workspace>> {
         self.get("workspaces")
     }

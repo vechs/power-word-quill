@@ -2461,5 +2461,15 @@
   "Choose a valid UTF-8 Markdown or JSON file.": "Selecciona un archivo Markdown o JSON válido en UTF-8.",
   "Hide this block again? Readers may have already saved a copy.": "¿Volver a ocultar este bloque? Es posible que los lectores ya hayan guardado una copia.",
   "Reveal this block to everyone who can read the note?": "¿Mostrar este bloque a todas las personas que pueden leer la nota?",
-  "Select a range to send": "Seleccionar el intervalo que se enviará"
+  "Select a range to send": "Seleccionar el intervalo que se enviará",
+  "Approve as private, unverified Knowledge": "Aprobar como conocimiento privado sin verificar",
+  "Ask a question": "Hacer una pregunta",
+  "Ask a question or leave blank for a recap": "Haz una pregunta o deja el campo vacío para obtener un resumen",
+  "Include other sessions": "Incluir otras sesiones",
+  "My allowance": "Mi cuota",
+  "Review unavailable. Refresh before trying again.": "Revisión no disponible. Actualiza antes de volver a intentarlo.",
+  "Send question": "Enviar pregunta",
+  "Send selected server dialogue to the chosen worker. No local files or audio.": "Envía el diálogo seleccionado del servidor al procesador elegido. No se envían archivos locales ni audio.",
+  "Workspace allowance": "Cuota del espacio de trabajo",
+  "Workspace worker": "Procesador del espacio de trabajo"
 }
