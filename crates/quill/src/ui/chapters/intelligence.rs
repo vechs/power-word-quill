@@ -22,6 +22,7 @@ impl Target {
 pub(super) struct Panel {
     target: Target,
     question: Field,
+    edit: Option<(Uuid, usize, Field, Field)>,
     _changes: gpui::Subscription,
     review: Review,
     waiting: Option<Uuid>,
@@ -73,6 +74,7 @@ impl Desktop {
             self.chapters.intelligence = Some(Panel {
                 target: target.clone(),
                 question,
+                edit: None,
                 _changes: changes,
                 review: Review::default(),
                 waiting: None,
@@ -82,6 +84,24 @@ impl Desktop {
             return;
         };
         if panel.waiting.is_some() {
+            return;
+        }
+        if let Intent::Decide(id, Decision::Approve(i)) = intent
+            && let Some((_, _, title, text)) = panel
+                .edit
+                .as_ref()
+                .filter(|(run, index, _, _)| *run == id && *index == i)
+            && !panel.review.history.as_mut().is_some_and(|history| {
+                history.edit(
+                    id,
+                    i,
+                    Some(title.read(cx).as_str()),
+                    Some(text.read(cx).as_str()),
+                )
+            })
+        {
+            self.error = Some(tr("Check the title and text size.").into());
+            cx.notify();
             return;
         }
         let command = match intent {
@@ -100,6 +120,7 @@ impl Desktop {
         };
         let Some(command) = command else { return };
         let request = Uuid::new_v4();
+        panel.edit = None;
         panel.waiting = Some(request);
         cx.notify();
         let task = self.runtime.spawn_blocking(move || {
@@ -355,14 +376,59 @@ impl Desktop {
                 )));
             }
         }
+        let editing = panel
+            .edit
+            .as_ref()
+            .filter(|(run, index, _, _)| *run == id && *index == i);
+        if draft.decision == "pending" && editing.is_none() {
+            nav = nav.child(
+                tool_button("edit-proposal", "edit.svg", tr("Edit suggestion")).on_click(
+                    cx.listener(move |app, _, _, cx| {
+                        if let Some(panel) = &mut app.chapters.intelligence
+                            && let Some(draft) = panel
+                                .review
+                                .run()
+                                .filter(|r| r.id == id)
+                                .and_then(|r| r.drafts.get(i))
+                        {
+                            panel.edit = Some((
+                                id,
+                                i,
+                                field(draft.title.clone(), cx),
+                                field(draft.text.clone(), cx),
+                            ));
+                            cx.notify()
+                        }
+                    }),
+                ),
+            );
+        }
         body = body
             .child(nav)
-            .child(
-                label(draft.title.clone())
-                    .whitespace_normal()
-                    .text_color(color(ACCENT)),
-            )
-            .child(div().whitespace_normal().child(draft.text.clone()));
+            .child(label(draft.details(|key| tr(key))).whitespace_normal());
+        if let Some((_, _, title, text)) = editing {
+            body = body
+                .child(fields::input("draft-title", title, tr("Title")))
+                .child(fields::field_view(text, tr("Text"), true, false))
+                .child(
+                    button("cancel-proposal-edit", tr("Cancel")).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            if let Some(panel) = &mut app.chapters.intelligence {
+                                panel.edit = None;
+                                cx.notify()
+                            }
+                        },
+                    )),
+                );
+        } else {
+            body = body
+                .child(
+                    label(draft.title.clone())
+                        .whitespace_normal()
+                        .text_color(color(ACCENT)),
+                )
+                .child(div().whitespace_normal().child(draft.text.clone()));
+        }
         let mut sources = div().flex().flex_wrap().gap_1();
         for (n, source) in draft.sources.iter().enumerate() {
             if self
@@ -395,7 +461,7 @@ impl Desktop {
                     .gap_1()
                     .items_center()
                     .child(
-                        label(tr("Approve as private, unverified Knowledge"))
+                        label(tr("Save as private Knowledge"))
                             .whitespace_normal()
                             .flex_1(),
                     )

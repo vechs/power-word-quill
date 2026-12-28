@@ -22,7 +22,7 @@ Open a completed, shared session and choose **Curate → Campaign intelligence**
 
 Choose a workspace worker or an available personal or sponsored allowance. All six dialogue classifications start selected. Select **Review session** for a recap or enter a question and choose **Send question**. Only questions let you opt into other sessions. The worker uses the server copy, so finish syncing corrections before submission. Local files and audio stay out of the request.
 
-Refresh to see progress or reopen the same review on another device. Select a run and use the arrows to inspect each suggestion. Matching timestamps jump to your local transcript. Other sources show their identifiers. The check mark saves one pending suggestion as private, unverified Knowledge on the server. The cross rejects it. Cross-session answers are read-only. If the request fails, refresh the history before trying again to avoid duplicate work.
+Refresh to see progress or reopen the same review on another device. Select a run and use the arrows to inspect each suggestion. Matching timestamps jump to your local transcript. Other sources show their identifiers. Use the pencil to adjust a pending title or text. The check mark saves the displayed suggestion as private Knowledge with its source status, such as a character statement or theory. Refreshing or leaving discards unapproved changes. The cross rejects it. Cross-session answers are read-only. If the request fails, refresh the history before trying again to avoid duplicate work.
 
 ## Choose recordings
 

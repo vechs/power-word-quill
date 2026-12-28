@@ -2462,7 +2462,7 @@
   "Hide this block again? Readers may have already saved a copy.": "このブロックを再び非表示にしますか？ 閲覧者がすでにコピーを保存している可能性があります。",
   "Reveal this block to everyone who can read the note?": "ノートを閲覧できる全員にこのブロックを公開しますか？",
   "Select a range to send": "送信する範囲を選択",
-  "Approve as private, unverified Knowledge": "未確認の非公開の知識として承認",
+  "Save as private Knowledge": "非公開の知識として保存",
   "Ask a question": "質問する",
   "Ask a question or leave blank for a recap": "質問を入力、または空欄で要約を作成",
   "Include other sessions": "他のセッションを含める",

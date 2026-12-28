@@ -2462,7 +2462,7 @@
   "Hide this block again? Readers may have already saved a copy.": "再次隐藏此区块？读者可能已保存副本。",
   "Reveal this block to everyone who can read the note?": "向所有能阅读此笔记的人显示此区块？",
   "Select a range to send": "选择要发送的范围",
-  "Approve as private, unverified Knowledge": "批准为私密、未经核实的知识",
+  "Save as private Knowledge": "保存为私密知识",
   "Ask a question": "提问",
   "Ask a question or leave blank for a recap": "输入问题或留空以生成摘要",
   "Include other sessions": "包括其他场次",

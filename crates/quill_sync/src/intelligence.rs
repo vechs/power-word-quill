@@ -67,6 +67,17 @@ pub struct Draft {
     pub category: String,
     /// Generated content.
     pub text: String,
+    /// How the source presents the claim.
+    #[serde(default)]
+    status: String,
+    /// Optional proposed classification for a correction.
+    tag: Option<String>,
+    /// Optional actor suggestion.
+    actor: Option<String>,
+    /// Swatch number, independent of palette.
+    colour: Option<u8>,
+    #[serde(skip)]
+    edited: bool,
     /// Evidence IDs, resolved against visible transcript rows only.
     pub sources: Vec<Uuid>,
     /// Current server decision.
@@ -246,6 +257,36 @@ impl History {
             ),
         })
     }
+    /// Stage a private edit to a pending proposal. No network access.
+    pub fn edit(
+        &mut self,
+        id: Uuid,
+        index: usize,
+        title: Option<&str>,
+        text: Option<&str>,
+    ) -> bool {
+        if self.decide(id, Decision::Approve(index)).is_none() {
+            return false;
+        }
+        let Some(draft) = self
+            .runs
+            .iter_mut()
+            .find(|r| r.id == id)
+            .and_then(|run| run.drafts.get_mut(index))
+        else {
+            return false;
+        };
+        let title = title.unwrap_or(&draft.title).trim();
+        let text = text.unwrap_or(&draft.text).trim();
+        if title.is_empty() || text.is_empty() || title.len() > 240 || text.len() > 4096 {
+            return false;
+        }
+        draft.edited = true;
+        draft.title = title.into();
+        draft.text = text.into();
+        true
+    }
+
     /// Build a decision against an exact run and pending proposal only.
     pub fn decide(&self, id: Uuid, decision: Decision) -> Option<Command> {
         let run = self
@@ -265,7 +306,12 @@ impl History {
                 } else {
                     "reject"
                 };
-                json!({"action":action,"index":index})
+                let draft = &run.drafts[index];
+                if draft.edited && matches!(decision, Decision::Approve(_)) {
+                    json!({"action":action,"index":index,"title":draft.title,"text":draft.text})
+                } else {
+                    json!({"action":action,"index":index})
+                }
             }
             _ => return None,
         };
@@ -319,6 +365,44 @@ impl Review {
 }
 
 impl Draft {
+    /// Localise static metadata only. Keep actor names out of the message catalogue.
+    pub fn details(&self, tr: impl Fn(&'static str) -> &'static str) -> String {
+        let category = match self.category.as_str() {
+            "Event" => "Timeline",
+            "Session" => "Session",
+            "Character" => "Character",
+            "Monster" => "Monster",
+            "Location" => "Location",
+            "Item" => "Item",
+            "Quest" => "Quest",
+            "Faction" => "Faction",
+            "Lore" => "Lore",
+            "Highlight" => "Highlight",
+            "Correction" => "Edit suggestion",
+            _ => "Knowledge",
+        };
+        let status = match self.status.as_str() {
+            "statement" => "Character statement",
+            "theory" => "Player theory",
+            "contradictory" => "Contradiction",
+            _ => "Unverified",
+        };
+        let mut parts = vec![tr(category).to_owned(), tr(status).to_owned()];
+        if let Some((_, label)) = TAGS
+            .iter()
+            .find(|(key, _)| Some(*key) == self.tag.as_deref())
+        {
+            parts.push(tr(label).into());
+        }
+        if let Some(actor) = &self.actor {
+            parts.push(actor.to_owned());
+        }
+        if let Some(colour) = self.colour {
+            parts.push(format!("{} {colour}", tr("Highlight colour")));
+        }
+        parts.join(" · ")
+    }
+
     /// Decision label for a reviewed or read-only draft.
     pub fn label(&self) -> &'static str {
         match self.decision.as_str() {
@@ -379,7 +463,26 @@ mod tests {
         assert!(h.decide(id, Decision::Reject(1)).is_none());
         assert!(h.decide(id, Decision::Retry).is_none());
         let mut h = h;
+        assert!(!h.edit(id, 1, Some("Wrong"), None));
+        assert!(!h.edit(id, 0, Some("  "), None));
+        assert!(h.edit(id, 0, None, Some("Updated clue")));
+        assert_eq!(
+            h.decide(id, Decision::Approve(0))
+                .expect("approval")
+                .data
+                .expect("body")["text"],
+            "Updated clue"
+        );
+        assert!(
+            h.decide(id, Decision::Reject(0))
+                .expect("reject")
+                .data
+                .expect("body")
+                .get("text")
+                .is_none()
+        );
         h.runs[0].drafts[0].decision = "read_only".into();
+        assert!(!h.edit(id, 0, None, Some("Do not send")));
         assert!(h.decide(id, Decision::Approve(0)).is_none());
         h.runs[0].drafts[0].decision = "pending".into();
         h.version += 1;

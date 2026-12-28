@@ -10,6 +10,8 @@ pub(super) struct Panel {
     review: Review,
     question: String,
     input: Option<u64>,
+    editing: Option<(uuid::Uuid, usize, bool)>,
+    invalid: bool,
     waiting: Option<Receiver<History>>,
 }
 
@@ -30,6 +32,9 @@ impl Reader {
             return;
         };
         if panel.waiting.is_none() && self.remote && self.page == Page::Review {
+            panel.input = None;
+            panel.editing = None;
+            panel.invalid = false;
             panel.waiting = Some(client.intelligence(
                 self.state.account_id.clone(),
                 session.clone(),
@@ -61,6 +66,29 @@ impl Reader {
             }
         }
     }
+    fn edit_proposal(&mut self, id: uuid::Uuid, index: usize, title: bool) {
+        #[cfg(target_os = "android")]
+        if let Some(panel) = &mut self.intelligence
+            && let Some(draft) = panel
+                .review
+                .run()
+                .filter(|r| r.id == id)
+                .and_then(|r| r.drafts.get(index))
+        {
+            let token = uuid::Uuid::new_v4().as_u128() as u64;
+            let (hint, value) = if title {
+                (tr("Title"), &draft.title)
+            } else {
+                (tr("Text"), &draft.text)
+            };
+            if android::edit(token, hint, value, !title) {
+                panel.input = Some(token);
+                panel.editing = Some((id, index, title));
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = (id, index, title);
+    }
     pub(super) fn accept_question(&mut self, token: u64, text: Option<&str>) -> bool {
         let Some(panel) = self
             .intelligence
@@ -70,6 +98,18 @@ impl Reader {
             return false;
         };
         panel.input = None;
+        panel.invalid = false;
+        if let Some((id, i, title)) = panel.editing.take() {
+            if panel.review.selected == Some(id)
+                && panel.review.index == i
+                && let Some(text) = text
+            {
+                panel.invalid = !panel.review.history.as_mut().is_some_and(|history| {
+                    history.edit(id, i, title.then_some(text), (!title).then_some(text))
+                });
+            }
+            return true;
+        }
         if let Some(text) = text {
             panel.question = text.trim().to_owned();
         }
@@ -285,8 +325,31 @@ impl Reader {
                 }
                 body = body
                     .child(nav)
+                    .child(label(draft.details(tr)))
                     .child(label(draft.title.clone()).text_color(rgb(GOLD)))
                     .child(div().child(draft.text.clone()));
+                if draft.decision == "pending" {
+                    body = body.child(
+                        row()
+                            .child(action(
+                                "edit-title",
+                                format!("✎ {}", tr("Title")),
+                                false,
+                                cx,
+                                move |r| r.edit_proposal(id, i, true),
+                            ))
+                            .child(action(
+                                "edit-body",
+                                format!("✎ {}", tr("Text")),
+                                false,
+                                cx,
+                                move |r| r.edit_proposal(id, i, false),
+                            )),
+                    );
+                    if panel.invalid {
+                        body = body.child(label(tr("Check the title and text size.")))
+                    }
+                }
                 let mut sources = row();
                 for (n, source) in draft.sources.iter().enumerate() {
                     let source = source.to_string();
@@ -314,7 +377,7 @@ impl Reader {
                 {
                     body = body.child(
                         row()
-                            .child(label(tr("Approve as private, unverified Knowledge")).flex_1())
+                            .child(label(tr("Save as private Knowledge")).flex_1())
                             .child(approve)
                             .children(decision(
                                 "reject-draft",

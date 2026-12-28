@@ -19,7 +19,7 @@ On a completed server session, select **Review session** and tap the star beside
 
 Use the [same review options as desktop](desktop.md#review-a-server-session). Choose the processing destination, deselect unwanted classifications and tap **Review session**. To ask a question instead, tap **Ask a question**, enter your question and then tap **Send question**. Turn on **Include other sessions** for permitted earlier dialogue.
 
-Tap refresh to check progress. Open a result and use the arrows to review one proposal at a time. Tap a matching timestamp to check its source. The check mark creates private Knowledge on the server. The cross rejects the suggestion. Closing the panel leaves the server job running. The phone keeps no offline copy of the proposals.
+Tap refresh to check progress. Open a result and use the arrows to review one proposal at a time. Tap a matching timestamp to check its source. Tap the title or text pencil to adjust a pending suggestion. The check mark saves the displayed version as private Knowledge on the server. Refreshing, leaving the review or switching devices discards edits you haven’t approved. The cross rejects the suggestion. Closing the panel leaves the server job running. The phone keeps no offline copy of the proposals.
 
 ### Correct a server transcript
 
