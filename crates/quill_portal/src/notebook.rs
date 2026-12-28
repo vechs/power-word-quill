@@ -68,7 +68,7 @@ fn join(values: &[&str]) -> String {
         .collect::<Vec<_>>()
         .join(" · ")
 }
-fn matches_query(m: &Value, q: &str) -> bool {
+pub(crate) fn matches_query(m: &Value, q: &str) -> bool {
     q.is_empty()
         || [
             "title",
@@ -220,7 +220,7 @@ impl App {
             version(m) == a.base && m["author"] == a.author && (m["local"] == true) == a.local
         })
     }
-    fn owned_note(&self, item: &Value) -> bool {
+    pub(crate) fn owned_note(&self, item: &Value) -> bool {
         self.role() != "viewer" && item["author"] == self.workspace["user_id"]
     }
     fn can_reveal(&self, item: &Value) -> bool {

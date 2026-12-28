@@ -4,6 +4,12 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 
 Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
+## Search and review from Home
+
+In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
+
+Choose **Search** to find session titles and words in visible Notebook and Knowledge entries, including tags and image descriptions. The same query searches dialogue on the server using transcript filters. Choose a result to open the document or jump to the line. **Clear** returns to recent activity. Search excludes device-only notes, secret blocks, discussion bodies and other campaigns. **Refresh** reloads the campaign and clears the search.
+
 ## Notebook and Knowledge in the browser
 
 On a phone, select a Notebook title to read it and choose **All notes** to return. The second line shows where the note lives and who can read it. In the editor, choose **Override** to change an inherited audience. **Preview as** lets you check a campaign member's view. New or edited secret blocks stay hidden until saved and explicitly revealed. Use **Details, images and links** for sources, categories and attachments.

@@ -402,6 +402,13 @@ impl App {
             text("h1", s(&self.selected, "campaign")),
             command("Refresh", "a:refresh").glyph("refresh"),
         ])];
+        groups.push(self.home_search());
+        if self.home_searching() {
+            return group("campaign-home", groups);
+        }
+        if let Some(inbox) = self.campaign_inbox(!self.accounts.invite.is_empty()) {
+            groups.push(inbox);
+        }
         let sessions = arr(&self.catalog, "sessions")
             .iter()
             .filter(|v| v["notebook"] != true && v["campaign_id"] == self.selected["campaign_id"])
@@ -470,7 +477,7 @@ impl App {
                                 s(item, "visibility"),
                                 s(item, "changed_at")
                             ),
-                            format!("read:{}", s(item, "id")),
+                            format!("home:material:{}", s(item, "id")),
                         )
                         .class("home-link"),
                     );

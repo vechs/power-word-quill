@@ -1,6 +1,7 @@
 //! Campaign queries and saved searches. Restrict navigation to currently
 //! authorised catalogue entries, including after a permission change.
 use super::*;
+mod home;
 
 #[derive(Default)]
 pub(super) struct Search {
