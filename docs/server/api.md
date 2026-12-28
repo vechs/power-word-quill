@@ -124,6 +124,23 @@ Connect to `/api/v1/events` over WSS. Send a first JSON message containing `toke
 
 For a correction based on a timed speech job, send the normal edit fields (`operation_id`, `base` and `changes`) plus `job_id`, `track` and `upload_id` to `/edit/speech`. The caller must own the job and still have access to the transcript and track. The same transaction checks the original recording and session version before writing. HTTP 412 means the job or its source is unavailable. On a stale version (409), fetch the current session and review again. Never retry a failed speech save through the ordinary edit endpoint. Older servers do not support this route.
 
+### Account capabilities
+
+Call `GET /api/v1/capabilities` with an interactive account bearer on the configured server base path. The server derives the account from the login and responds with `Cache-Control: private, no-store`. Refresh after a plan change, on return from billing, or when switching accounts. Discard stale responses after sign-out. A successful response contains the following fields.
+
+| Field | Meaning in version 1 |
+| --- | --- |
+| `version`, `deployment`, `tier` | Contract version, `self_hosted` or `managed`, and a nullable display name. Never branch on a tier name. |
+| `capabilities` | Boolean hints for `billing`, `managed_intelligence`, `managed_foundry_relay`, `campaign_wizard`, `developer_api` and `hosted_mcp`. |
+| `storage` | Account `used_bytes` and `limit_bytes`. Null means unavailable. Workspace recording limits still apply. |
+| `campaigns` | `owned` excludes memberships. A null `limit` means no account ownership cap. |
+| `intelligence` | `monthly_bytes`, `used_bytes`, `monthly_usd_micros` and `used_usd_micros` for the UTC month. A null money limit means the provider does not meter spending here. Usage includes outstanding reservations. |
+| `billing` | Portal availability, subscription status, validity and grace dates, and an ordered list of plan summaries with checkout availability. The response excludes private customer and price identifiers. |
+
+Use this information to present options. The server rechecks the operation, relevant payer, role and resource permissions independently. For example, an owner can sponsor a review for another account. A personal plan alone never grants access to a campaign. If discovery fails, keep billing controls hidden and allow a retry.
+
+Migration 0047 supplies the self-hosted provider by default. It requires no billing configuration or remote entitlement service. Replicas select their provider at startup using the writer database contract and refuse incompatible versions. Apply matching migrations before switching providers. Changes to account allowances take effect on subsequent requests.
+
 ### Choosing an invitation scope
 
 Always set `campaign_id` explicitly when creating an invitation. The browser defaults to **Workspace only**. Existing API clients that omit the field request the broadest scope.

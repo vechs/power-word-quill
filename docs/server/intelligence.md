@@ -35,6 +35,12 @@ A workspace worker consumes no managed allowance. Its operator covers any provid
 
 Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed question, including any matching dialogue from other sessions. The current-session selection count excludes those extra bytes. Repeated instructions and synthesis steps do not consume extra allowance. The server settles the reservation once on success. Failed and cancelled work releases it. Retrying requires sufficient remaining allowance. Removing a completed review does not refund it. Monthly accounting uses UTC. Provider token counts, when available, are separate from this allowance.
 
+### Check your plan
+
+On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. Use **Refresh** after a subscription change. The server confirms the change with the payment provider before applying it. Self-hosted users do not need a billing account.
+
+When a provider also meters cost, each managed worker call reserves a maximum cost before receiving a prompt. Reported input and output token counts settle the reservation at the rates in effect when the call started. Retries and synthesis can incur additional costs. A missing usage report can leave a reservation outstanding even if the review failed and its input bytes were released. The displayed amount is budget usage, not a provider invoice.
+
 ## Configure workers
 
 For a self-hosted installation, [register a workspace worker](media.md#register-a-worker) and [configure a language model](deploy.md#optional-inference-worker). Use Ollama or an OpenAI-compatible Chat Completions endpoint. Speech jobs and [optional speaker grouping](media.md#optional-speaker-grouping) use separate capabilities. For Discord, prefer [Craig](https://craig.chat/) tracks with verified participant labels over diarisation. Keep existing desktop and microphone array attribution when available.
@@ -68,4 +74,4 @@ In **Sessions → Campaign intelligence**, a workspace owner with an active allo
 
 Usage counts source bytes in UTC calendar months. The service checks the payer’s remaining credit and the individual limit in the same transaction. Workspace limits count that member’s sponsored work across the workspace. The payer’s overall limit applies across workspaces. A player can use sponsored processing only with the necessary transcript, copying and edit permissions. They cannot submit arbitrary worker jobs.
 
-To offer a choice of managed models, set `PWQ_MANAGED_MODELS` on every API replica to a comma-separated list of public aliases. Set `PWQ_LLM_MODEL_LABEL` on each corresponding regional worker. An explicit choice waits for a matching worker. Leave the list unset for automatic dispatch. Avoid advertising absent workers.
+For a self-hosted server offering a choice of managed models, set `PWQ_MANAGED_MODELS` on every API replica to a comma-separated list of public aliases. Set `PWQ_LLM_MODEL_LABEL` on each corresponding regional worker. An explicit choice waits for a matching worker. Leave the list unset for automatic dispatch. A managed entitlement provider supplies its own model catalogue and ignores this alias list. Avoid advertising absent workers.
