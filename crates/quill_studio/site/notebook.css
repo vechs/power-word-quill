@@ -24,3 +24,21 @@ body.hybrid #pwq-reader > div {
         & .reply-bar {padding-block:var(--pwq-gap)}
     }
 }
+
+body.hybrid #pwq-reader > div [role=dialog] {
+    & .composer-heading {
+        display:flex; flex-wrap:wrap; gap:var(--pwq-gap); align-items:end;
+        padding-block:var(--pwq-gap); position:sticky; top:0; z-index:1;
+        background:var(--pwq-panel); border-bottom:var(--line);
+    }
+    & .composer-heading > label:first-child {flex:1 1 60%}
+    & .composer-heading > label:first-child input {width:100%}
+    & .composer-heading select {max-width:100%}
+    & .composer-heading ~ label textarea {min-height:clamp(8rem,30dvh,25rem); width:100%}
+    & .composer-heading ~ .note-toolbar {gap:var(--pwq-gap)}
+    @media (max-width:829px) {
+        & .composer-heading > label:first-child {flex-basis:55%}
+        & .composer-heading > select {flex:1 1 120px}
+        & .composer-heading ~ .note-toolbar button {min-width:44px}
+    }
+}

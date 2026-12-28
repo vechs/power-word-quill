@@ -67,6 +67,7 @@ impl App {
         self.leave_review();
         self.notebook.review = Review::default();
         self.notebook.confirmation = None;
+        self.park_draft();
         self.notebook.draft = editor::Draft::default();
         self.notebook.discussion = discussion::Discussion::default();
     }

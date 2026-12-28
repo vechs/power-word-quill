@@ -26,6 +26,7 @@ pub(crate) struct State {
     members: Vec<Value>,
     images: HashMap<String, String>,
     draft: editor::Draft,
+    parked: Option<editor::Parked>,
     discussion: discussion::Discussion,
     review: review::Review,
     anchor: Anchor,
@@ -254,6 +255,7 @@ impl App {
             return self.journal_new_entry().into_iter().collect();
         }
         let mut actions = vec![command("New note", "n:new").glyph("add").class("primary")];
+        actions.extend(self.resume_action());
         if !arr(&self.transcript, "references").is_empty()
             && self.selected["access"]["copy"] != false
         {
@@ -539,6 +541,7 @@ impl App {
             "n:members" => self.notebook.members = data.as_array().cloned().unwrap_or_default(),
             "n:saved" => {
                 let id = self.notebook.anchor.id.clone();
+                self.notebook.draft.saved = true;
                 let journal = self.journal_tab() || self.tab == "Foundry";
                 self.close();
                 if journal {

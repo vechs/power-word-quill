@@ -285,6 +285,7 @@ fn demo_file_effect_is_bound_to_the_original_draft_and_survives_tab_reload() {
     c.effects();
     click(&mut c, "tab:Notebook");
     click(&mut c, "n:new");
+    click(&mut c, "n:advanced");
     let stale = find(&c.view(), "n:cover").expect("cover");
     c.input(stale, "click", "");
     assert!(
@@ -295,6 +296,7 @@ fn demo_file_effect_is_bound_to_the_original_draft_and_survives_tab_reload() {
     click(&mut c, "close");
     click(&mut c, "n:new");
     click(&mut c, "n:home");
+    click(&mut c, "n:advanced");
     assert!(!c.input(stale, "change", "ignored"));
     for (key, val) in [
         ("n:title", "The chart"),
@@ -509,4 +511,36 @@ fn journal_comment_shortcuts_recheck_targets_and_never_post_immediately() {
                 .all(|e| e["kind"] != "request" || e["method"] == "GET")
         );
     }
+}
+
+#[test]
+fn a_reader_preview_has_no_edit_fields_and_hides_unpublished_blocks() {
+    let mut a = app();
+    a.notebook_action("n:edit:item", "");
+    a.notebook.members = vec![json!({"user_id":"sam","name":"Sam","role":"member"})];
+    a.notebook_action("n:preview", "");
+    a.set("n:reader", "sam");
+    let preview = a.note_editor();
+    assert!(contains_text(&preview, "On the pier"));
+    assert!(!contains_text(&preview, "Bell"));
+    assert!(!format!("{preview:?}").contains("n:title"));
+    a.set("n:visibility", "private");
+    assert!(!contains_text(&a.note_editor(), "On the pier"));
+}
+
+#[test]
+fn drafts_resume_only_in_the_same_session_role_and_revision() {
+    let mut a = app();
+    a.notebook_action("n:edit:item", "");
+    a.set("n:text", "My changes");
+    a.close();
+    assert!(a.resume_action().is_some());
+    a.notebook_action("n:resume", "");
+    assert_eq!(a.get("n:text"), "My changes");
+    a.close();
+    a.workspace["role"] = json!("member");
+    assert!(a.resume_action().is_none());
+    a.workspace["role"] = json!("gm");
+    a.items[0]["version"] = json!(8);
+    assert!(a.resume_action().is_none());
 }

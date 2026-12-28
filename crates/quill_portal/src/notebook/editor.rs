@@ -5,12 +5,22 @@ use quill_design::composer::{Audience, Destination, Kind, MAX_SECRETS};
 pub(super) struct Draft {
     secrets: Vec<String>,
     illustrations: Vec<String>,
+    pub(super) saved: bool,
+    advanced: bool,
     related: bool,
     preview: bool,
     policy: Value,
     selection: (usize, usize),
     evidence: bool,
     reviewed: Option<Value>,
+}
+// One volatile draft only. Never persist editor fields to browser storage or
+// offer them in a different account, campaign, session, role or revision.
+pub(super) struct Parked {
+    draft: Draft,
+    anchor: Anchor,
+    session: Value,
+    fields: HashMap<String, String>,
 }
 fn choices(values: &[&str]) -> Vec<(String, String)> {
     values
@@ -36,6 +46,41 @@ fn default(body: &Value, key: &str, fallback: &str) -> String {
 }
 
 impl App {
+    pub(super) fn park_draft(&mut self) {
+        if self.modal != "n:edit"
+            || self.notebook.draft.saved
+            || self.get("n:title").is_empty() && self.get("n:text").is_empty()
+        {
+            return;
+        }
+        self.notebook.draft.preview = false;
+        self.notebook.draft.reviewed = None;
+        self.notebook.parked = Some(Parked {
+            draft: std::mem::take(&mut self.notebook.draft),
+            anchor: std::mem::take(&mut self.notebook.anchor),
+            session: self.selected["id"].clone(),
+            fields: std::mem::take(&mut self.fields),
+        });
+    }
+    pub(crate) fn resume_action(&self) -> Option<Node> {
+        let p = self.notebook.parked.as_ref()?;
+        let anchor = &p.anchor;
+        if anchor.scope != self.note_scope()
+            || anchor.role != self.role()
+            || p.session != self.selected["id"]
+            || self.role() == "viewer"
+            || (p.fields.get("n:home").is_some_and(|v| v == "true") && !self.private_allowed())
+            || (anchor.base > 0
+                && !self.note(&anchor.id).is_some_and(|m| {
+                    self.owned_note(m)
+                        && version(m) == anchor.base
+                        && (m["local"] == true) == anchor.local
+                }))
+        {
+            return None;
+        }
+        Some(command("Resume draft", "n:resume"))
+    }
     pub(crate) fn new_note(&mut self, line: &str, quote: &str) {
         self.edit_note(&Value::Null, line);
         if self.modal == "n:edit" && !quote.is_empty() {
@@ -249,6 +294,50 @@ impl App {
         let knowledge = kind == Kind::Knowledge;
         let home = selected(self, "n:home");
         let destination = Destination::new(home, self.demo);
+        if draft.preview {
+            let mut choices = vec![("".into(), "My view".into())];
+            if !home {
+                choices.extend(
+                    self.recipients()
+                        .map(|m| (s(m, "user_id").to_owned(), s(m, "name").to_owned())),
+                );
+            }
+            let reader = self.get("n:reader");
+            let mut view = vec![prose::toolbar("n", true)];
+            if choices.len() > 1 {
+                view.push(labelled("Preview as", select("n:reader", reader, choices)));
+            }
+            if !reader.is_empty()
+                && !self.recipients().any(|m| {
+                    m["user_id"] == reader
+                        && match self.audience() {
+                            "campaign" => true,
+                            "selected" => selected(self, &format!("n:recipients:{reader}")),
+                            "gm" => m["role"] == "gm",
+                            _ => false,
+                        }
+                })
+            {
+                view.push(caption("small", "This reader cannot see the entry."));
+                return sheet("Preview", view);
+            }
+            view.push(text("h1", self.get("n:title")));
+            view.extend(self.note_preview(old));
+            // Edited secrets become hidden on save. Unedited, previously revealed
+            // blocks remain visible to the current audience.
+            if let Some(item) = old {
+                for block in arr(item, "secrets") {
+                    let id = s(block, "id");
+                    if block["revealed"] == true
+                        && draft.secrets.iter().any(|v| v == id)
+                        && self.get(&format!("n:block:{id}")) == s(block, "text")
+                    {
+                        view.push(text("p", s(block, "text")).class("note-secret"));
+                    }
+                }
+            }
+            return sheet("Preview", view);
+        }
         let mut form = vec![];
         let mut audience = vec![
             command(destination.label_key(), "n:home")
@@ -266,10 +355,36 @@ impl App {
                     .hint("Who can read this?"),
             );
             if draft.policy["visibility"].is_string() {
-                audience.push(flag(self, "n:inherit", "Inherit permissions"));
+                audience.push(command(
+                    if selected(self, "n:inherit") {
+                        "Override"
+                    } else {
+                        "Inherit"
+                    },
+                    "n:override",
+                ));
+                audience.push(text(
+                    "small",
+                    format!(
+                        "{} · {}",
+                        s(&self.selected, "campaign"),
+                        if selected(self, "n:inherit") {
+                            "Inherited"
+                        } else {
+                            "Custom"
+                        }
+                    ),
+                ));
             }
         }
-        form.push(row(audience));
+        let mut top = vec![
+            input(self, "n:title", "Title"),
+            command(kind.save_key(), "n:save")
+                .glyph("accept")
+                .class("primary"),
+        ];
+        top.extend(audience);
+        form.push(group("composer-heading", top));
         if self.demo {
             form.push(caption(
                 "small",
@@ -277,6 +392,11 @@ impl App {
             ));
         }
         if self.audience() == "selected" {
+            let count = self
+                .recipients()
+                .filter(|m| selected(self, &format!("n:recipients:{}", s(m, "user_id"))))
+                .count();
+            form.push(text("small", format!("{count} selected readers")));
             for m in self.recipients() {
                 form.push(flag(
                     self,
@@ -292,15 +412,21 @@ impl App {
             "Type",
             select("n:kind", kind.key(), kinds).disabled(editing || draft.evidence),
         ));
-        form.push(input(self, "n:title", "Title"));
-        form.push(prose::toolbar("n", draft.preview));
-        if draft.preview {
-            form.extend(self.note_preview(old));
-            return sheet("Preview", form);
-        }
+        form.push(prose::toolbar("n", false));
         let mut body = field("textarea", "n:text", self.get("n:text"));
         (body.start, body.end) = draft.selection;
         form.push(labelled("Text", body));
+        form.push(row(vec![
+            command("Details, images and links", "n:advanced").checked(draft.advanced),
+            command("Discard draft", "n:discard").class("danger"),
+        ]));
+        form.push(caption(
+            "small",
+            "Closing keeps one unsaved draft in this tab until reload.",
+        ));
+        if !draft.advanced {
+            return sheet(kind.title_key(editing), form);
+        }
         form.push(input(self, "n:tags", "Tags, separated by commas"));
         form.push(labelled(
             "Cover PNG · up to 2048 × 2048 and 512 KiB",
@@ -448,11 +574,6 @@ impl App {
             "Source transcript",
             select("n:line", self.get("n:line"), lines).disabled(draft.evidence),
         ));
-        form.push(
-            command(kind.save_key(), "n:save")
-                .glyph("accept")
-                .class("primary"),
-        );
         sheet(kind.title_key(editing), form)
     }
     pub(super) fn recipients(&self) -> impl Iterator<Item = &Value> {
@@ -466,6 +587,25 @@ impl App {
     pub(super) fn editor_action(&mut self, op: &str, id: &str, _: &str, value: &str) {
         match op {
             "new" => self.new_note("", ""),
+            "resume" if self.resume_action().is_some() => {
+                let Some(parked) = self.notebook.parked.take() else {
+                    return;
+                };
+                self.open("n:edit");
+                self.fields = parked.fields;
+                self.notebook.draft = parked.draft;
+                self.notebook.anchor = parked.anchor;
+                self.load_members();
+            }
+            "discard" => {
+                self.notebook.draft.saved = true;
+                self.close();
+            }
+            "advanced" => self.notebook.draft.advanced = !self.notebook.draft.advanced,
+            "override" => {
+                self.set("n:audience-chosen", true);
+                toggle(self, "n:inherit");
+            }
             "audience" => self.set("n:audience-chosen", true),
             "edit" => {
                 if let Some(item) = self.note(id).cloned() {
@@ -505,7 +645,10 @@ impl App {
                 toggle(self, "n:home")
             }
             "related" => self.notebook.draft.related = !self.notebook.draft.related,
-            "preview" => self.notebook.draft.preview = !self.notebook.draft.preview,
+            "preview" => {
+                self.set("n:reader", "");
+                self.notebook.draft.preview = !self.notebook.draft.preview;
+            }
             "selection" => {
                 if let Some((a, b)) = value.split_once(',') {
                     self.notebook.draft.selection =
