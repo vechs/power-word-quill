@@ -104,6 +104,8 @@ Confirmation dialogs open inside the app. Cancel or press Escape to return to yo
 
 ## Change a turn or export a session
 
+Find in a session and **Search campaign** both support keyboard suggestions. Type `?` to see the filters available at each scope. Choose **Back to results** to reopen the last campaign query while access and revisions are unchanged. Opening another result in the same session preserves playback. Switching sessions closes the previous recording.
+
 On a phone, open the magnifying glass for Find and the three dots for session tools, export or additional row actions. **Edit** starts on **This entry**. Choose **From here** or **Whole turn** before editing a repeated label. The preview counts entries hidden by search and shows examples. A marker starts a new turn.
 
 In the classic signed-in transcript, the pencil (**Edit**) changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.

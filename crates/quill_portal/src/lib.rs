@@ -70,6 +70,9 @@ impl App {
         self.notice.clear();
     }
     fn close(&mut self) {
+        if self.modal.starts_with("s:query") {
+            self.reset_find_draft();
+        }
         if self.modal.starts_with("n:") {
             self.notebook_close();
         }

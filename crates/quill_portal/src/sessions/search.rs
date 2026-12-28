@@ -11,7 +11,7 @@ pub(super) struct Search {
     signature: Vec<Value>,
 }
 impl App {
-    fn search_scope(&self) -> impl Iterator<Item = &Value> {
+    pub(super) fn search_scope(&self) -> impl Iterator<Item = &Value> {
         arr(&self.catalog, "sessions").iter().filter(|v| {
             v["campaign_id"] == self.selected["campaign_id"]
                 && v["notebook"] != true
@@ -62,6 +62,10 @@ impl App {
         let key = format!("{}/{}", s(&self.selected, "campaign_id"), s(hit, "session"));
         self.search_scope().find(|v| v["id"] == key)
     }
+    pub(super) fn current_search(&self) -> bool {
+        self.sessions.search.results.is_object()
+            && self.search_signature() == self.sessions.search.signature
+    }
     pub(super) fn search_modal(&self) -> Node {
         if self.modal == "s:query-delete" {
             return sheet(
@@ -75,17 +79,16 @@ impl App {
         let search = &self.sessions.search;
         let mut view = vec![
             row(vec![
-                field("textinput", "query", self.get("query"))
-                    .hint("Search campaign")
-                    .action("s:query-run"),
+                self.session_find(),
                 command("Search", "s:query-run")
                     .class("primary")
                     .glyph("search"),
                 command("Save current search", "s:query-save").glyph("bookmark"),
             ]),
+            command("Find in this session", "s:query-local"),
             caption(
                 "small",
-                "OR · -speaker:\"…\" · actor:\"…\" · session:\"…\" · chapter:\"…\" · scene:\"…\" · source:microphone · is:flagged · tag:ic · has:highlight · colour:1",
+                "Type ? for filters · OR · -speaker:\"…\" · actor:\"…\" · session:\"…\" · chapter:\"…\" · scene:\"…\" · source:microphone · is:flagged · tag:ic · has:highlight · colour:1",
             ),
         ];
         if !rows(&search.saved).is_empty() {
@@ -104,7 +107,10 @@ impl App {
         }
         if search.results.is_object() && self.search_signature() == search.signature {
             let matches = arr(&search.results, "rows");
-            view.push(text("strong", format!("Results · {}", search.query)));
+            view.push(text(
+                "strong",
+                format!("{} results on this page · {}", matches.len(), search.query),
+            ));
             if matches.is_empty() {
                 view.push(caption("small", "No matches."));
             }
@@ -142,10 +148,15 @@ impl App {
             s(&self.selected, "campaign_id")
         );
         let saved = format!("{path}es");
-        if cmd == "query" {
+        if matches!(cmd, "query" | "query-return") {
             self.open_session("s:query");
-            self.set("query", self.sessions.query.clone());
-            self.sessions.search = Search::default();
+            self.sessions.find = Default::default();
+            if cmd == "query-return" && self.current_search() {
+                self.set("query", self.sessions.search.query.clone());
+            } else {
+                self.set("query", self.sessions.query.clone());
+                self.sessions.search = Search::default();
+            }
             self.request("s:query-saved", "GET", &saved, Value::Null);
             return;
         }
@@ -156,6 +167,11 @@ impl App {
             .iter()
             .find(|q| q["id"] == self.get("saved"));
         match cmd {
+            "query-local" => {
+                let query = self.get("query").to_string();
+                self.close();
+                self.sessions_action("s:search", &query);
+            }
             "query-run" | "query-select" | "query-next" => {
                 let mut body = json!({});
                 let query = match cmd {
@@ -181,6 +197,7 @@ impl App {
                     self.notice = "Enter a search query.".into();
                     return;
                 }
+                self.sessions.find = Default::default();
                 self.set("query", &query);
                 body["query"] = json!(&query);
                 let ticket = format!("s:query-results:{}", self.uid());
@@ -211,8 +228,15 @@ impl App {
                 let hit = &self.sessions.search.results["rows"][index];
                 if let Some(session) = self.search_session(hit) {
                     let target = s(hit, "line").to_owned();
-                    self.select_session(session.clone());
-                    self.go("Transcript");
+                    if session["id"] == self.selected["id"] {
+                        self.close();
+                    } else {
+                        let session = session.clone();
+                        let search = std::mem::take(&mut self.sessions.search);
+                        self.select_session(session);
+                        self.go("Transcript");
+                        self.sessions.search = search;
+                    }
                     self.sessions.jump = target;
                 }
             }
@@ -274,6 +298,37 @@ mod tests {
         assert!(app.sessions.query.is_empty());
     }
 
+    #[test]
+    fn campaign_find_shares_completions_and_reopens_only_authorised_results() {
+        let mut app = App {
+            tab: "Transcript".into(),
+            selected: json!({"campaign_id":"c","id":"c/s"}),
+            catalog: json!({"sessions":[{"campaign_id":"c","id":"c/s","name":"Fog"}]}),
+            ..Default::default()
+        };
+        app.search_action("query", 0, "");
+        app.find_input("input", "?");
+        assert!(
+            !app.session_find()
+                .options
+                .iter()
+                .any(|o| o.value == "confidence:")
+        );
+        app.find_input("input", "session:");
+        app.find_input("choose", "0");
+        assert_eq!(app.get("query"), r#"session:"Fog""#);
+        app.find_input("enter", "");
+        let tag = app.sessions.search.ticket.clone();
+        app.search_reply(&tag, json!({"rows":[{"session":"s","line":"a"}]}));
+        app.sessions.audio = json!({"at":39});
+        app.search_action("query-open", 0, "");
+        assert!(app.current_search());
+        assert_eq!(app.sessions.audio["at"], 39);
+        app.search_action("query-return", 0, "");
+        assert_eq!(app.get("query"), r#"session:"Fog""#);
+        app.catalog["sessions"][0]["access"] = json!({"transcript":false});
+        assert!(!app.current_search());
+    }
     #[test]
     fn late_queries_and_revoked_readers_cannot_repopulate_search() {
         let mut app = App {

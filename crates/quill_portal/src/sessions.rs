@@ -264,6 +264,11 @@ impl App {
                 }
                 actions.push(icon("Export", "s:export", Glyph::Export));
             }
+            if self.current_search() {
+                actions.push(
+                    command("Back to results", "s:query-return").glyph(Glyph::Previous.path()),
+                );
+            }
             search.push(icon("Search campaign", "s:query", Glyph::Bookmark));
         }
         search.push(self.session_picker());

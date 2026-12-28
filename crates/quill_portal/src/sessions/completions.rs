@@ -13,7 +13,26 @@ pub(super) struct Draft {
 }
 
 impl App {
+    pub(crate) fn reset_find_draft(&mut self) {
+        self.sessions.find = Draft::default();
+    }
+
     fn suggests(&self, field: &str) -> bool {
+        if self.modal == "s:query" {
+            return matches!(
+                field,
+                "speaker"
+                    | "actor"
+                    | "tag"
+                    | "session"
+                    | "has"
+                    | "colour"
+                    | "source"
+                    | "chapter"
+                    | "scene"
+                    | "is"
+            );
+        }
         let lines = arr(&self.transcript, "lines");
         match field {
             "title" | "topic" => false,
@@ -40,7 +59,9 @@ impl App {
     }
 
     fn suggestions(&self, input: &str) -> Vec<(String, String)> {
-        if !self.modal.is_empty() || self.selected["access"]["transcript"] == false {
+        if (!self.modal.is_empty() && self.modal != "s:query")
+            || self.selected["access"]["transcript"] == false
+        {
             return Vec::new();
         }
         if input.trim() == "?" {
@@ -107,12 +128,20 @@ impl App {
                     add(day, day);
                 }
             }
+            "session" if self.modal == "s:query" => {
+                for session in self.search_scope().take(512) {
+                    let name = s(session, "name");
+                    if !name.contains('"') {
+                        add(&tools::literal(name), name);
+                    }
+                }
+            }
             "session" => {
                 let name = s(&self.selected, "name");
                 add(&tools::literal(name), name);
             }
             "actor" | "speaker" | "chapter" | "scene" | "reference" => {
-                if field == "actor" {
+                if field == "actor" && self.modal != "s:query" {
                     add("*", "Any assigned actor");
                 }
                 // Use already loaded names. Never fetch private rosters or
@@ -128,7 +157,7 @@ impl App {
                         continue;
                     }
                     let name = s(record, key);
-                    if !name.trim().is_empty() {
+                    if !name.trim().is_empty() && (self.modal != "s:query" || !name.contains('"')) {
                         names.entry(name.to_lowercase()).or_insert(name);
                     }
                 }
@@ -144,11 +173,19 @@ impl App {
 
     pub(super) fn session_find(&self) -> Node {
         let draft = &self.sessions.find;
-        let value = draft.input.as_ref().unwrap_or(&self.sessions.query);
+        let (value, hint, action) = if self.modal == "s:query" {
+            (self.get("query"), "Search campaign", "s:query-run")
+        } else {
+            (
+                draft.input.as_deref().unwrap_or(&self.sessions.query),
+                "Find dialogue, speakers or actors",
+                "s:search",
+            )
+        };
         let mut input = field("search", "session-filter", value)
-            .hint("Find dialogue, speakers or actors")
+            .hint(hint)
             .class("session-find")
-            .action("s:search");
+            .action(action);
         if draft.input.is_some() && !draft.dismissed {
             input.options = self
                 .suggestions(value)
@@ -166,6 +203,14 @@ impl App {
     }
 
     fn type_find(&mut self, value: &str) {
+        if self.modal == "s:query" {
+            self.set("query", value);
+            self.sessions.find = Draft {
+                input: Some(value.to_owned()),
+                ..Default::default()
+            };
+            return;
+        }
         let pending = value.trim() == "?"
             || term(value).is_some_and(|(_, start, partial)| {
                 if !value[..start].ends_with(':') && advanced::Query::compile(value).is_err() {
@@ -189,11 +234,17 @@ impl App {
     }
 
     pub(crate) fn find_input(&mut self, event: &str, value: &str) -> bool {
-        if !self.modal.is_empty() || self.selected["access"]["transcript"] == false {
+        if (!self.modal.is_empty() && self.modal != "s:query")
+            || self.selected["access"]["transcript"] == false
+        {
             return false;
         }
         if event == "input" {
             self.type_find(value);
+            return true;
+        }
+        if self.modal == "s:query" && event == "enter" && self.sessions.find.input.is_none() {
+            self.search_action("query-run", 0, "");
             return true;
         }
         let draft = &self.sessions.find;
@@ -226,8 +277,12 @@ impl App {
                 return true;
             }
         } else if event == "enter" && input.trim() != "?" {
-            let input = input.to_owned();
-            self.sessions_action("s:search", &input);
+            if self.modal == "s:query" {
+                self.search_action("query-run", 0, "");
+            } else {
+                let input = input.to_owned();
+                self.sessions_action("s:search", &input);
+            }
             return true;
         }
         false
