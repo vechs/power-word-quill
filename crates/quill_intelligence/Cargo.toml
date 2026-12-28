@@ -1,0 +1,17 @@
+# Also built as a path dependency of the independent server image.
+[package]
+name = "quill_intelligence"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+# No workspace inheritance in the independent image.
+rust.unsafe_code = "deny"
+clippy.correctness = { level = "deny", priority = -1 }
+clippy.suspicious = { level = "deny", priority = -1 }
+clippy.unwrap_used = "deny"

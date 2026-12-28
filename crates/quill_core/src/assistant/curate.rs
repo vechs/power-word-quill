@@ -37,12 +37,7 @@ fn collect(
     lines: &[Row],
     drafts: &mut Vec<Draft>,
 ) -> StorageResult<()> {
-    let text = response.trim();
-    let text = text
-        .strip_prefix("```json")
-        .or_else(|| text.strip_prefix("```"))
-        .and_then(|s| s.strip_suffix("```"))
-        .unwrap_or(text);
+    let text = quill_intelligence::unfence(response);
     let answer: Answer = serde_json::from_str(text).map_err(|_| {
         invalid("The assistant did not return valid journal suggestions. Try another model.")
     })?;
@@ -50,6 +45,12 @@ fn collect(
         .first()
         .and_then(|v| v[0].as_u64())
         .unwrap_or_default() as usize;
+    let available = lines
+        .iter()
+        .skip(first.saturating_sub(1))
+        .take(batch.len())
+        .map(|row| row.id)
+        .collect::<Vec<_>>();
     for note in answer.notes {
         let title = if note.section == "Session" {
             "Session"
@@ -74,17 +75,8 @@ fn collect(
                 "Invalid note, title or section in the assistant response.",
             ));
         }
-        let mut ids = Vec::new();
-        for n in note.sources {
-            if !(first..first + batch.len()).contains(&n) || n == 0 || n > lines.len() {
-                return Err(invalid(
-                    "The assistant cited a line outside the reviewed passage.",
-                ));
-            }
-            if !ids.contains(&lines[n - 1].id) {
-                ids.push(lines[n - 1].id);
-            }
-        }
+        let ids = quill_intelligence::citations(&note.sources, first, &available)
+            .map_err(|_| invalid("The assistant cited a line outside the reviewed passage."))?;
         // Preserve chronology across batches and show exactly one decision per file.
         if let Some(existing) = drafts
             .iter_mut()
@@ -159,28 +151,29 @@ fn generate_with(
     while start < lines.len() {
         job.check(None)?;
         let mut batch = Vec::new();
-        let mut size = 0;
+        let mut budget = quill_intelligence::EvidenceBudget::new(limit);
         let mut terms = HashSet::new();
         for (index, row) in lines.iter().enumerate().skip(start) {
-            let mut entry = vec![
-                json!(index + 1),
-                json!(row.speaker),
-                json!(row.actor),
+            let mut entry = quill_intelligence::evidence(
+                index + 1,
+                &row.speaker,
+                row.actor.as_deref(),
                 if row.foundry.is_some() {
-                    json!("public event")
+                    "public event"
                 } else {
-                    json!(row.tag)
+                    &row.tag
                 },
-                json!(row.text),
-            ];
+                &row.text,
+            );
             for id in std::iter::once(&row.id).chain(&row.absorbed) {
                 if let Some(labels) = anchors.get(id) {
-                    entry.push(json!(labels));
+                    entry
+                        .as_array_mut()
+                        .expect("evidence is an array")
+                        .push(json!(labels));
                 }
             }
-            let entry = Value::Array(entry);
-            size += entry.to_string().len() + 1;
-            if !batch.is_empty() && size > limit {
+            if !budget.admit(&entry) {
                 break;
             }
             if !parts.is_empty() {

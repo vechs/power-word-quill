@@ -4319,6 +4319,7 @@ dependencies = [
  "dirs",
  "earshot",
  "jiff",
+ "quill_intelligence",
  "regex",
  "ring",
  "roxmltree",
@@ -4335,6 +4336,14 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "quill_intelligence"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

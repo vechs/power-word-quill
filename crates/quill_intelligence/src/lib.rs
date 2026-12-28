@@ -1,0 +1,95 @@
+//! Pure campaign evidence planning and review. No credentials, filesystem, storage or I/O.
+//! Callers must supply only evidence authorised for this specific run.
+#![deny(unsafe_code, missing_docs, missing_debug_implementations)]
+#![warn(clippy::missing_errors_doc, clippy::unwrap_used)]
+
+mod claims;
+mod plan;
+
+pub use claims::{deduplicate, parse, Claim};
+pub use plan::{plan, synthesis, Batch};
+
+use serde_json::{json, Value};
+
+/// Omit IDs and annotations from model input. The local one-based number
+/// only has meaning together with the caller's exact batch manifest.
+pub fn evidence(number: usize, speaker: &str, actor: Option<&str>, tag: &str, text: &str) -> Value {
+    json!([number, speaker, actor, tag, text])
+}
+
+/// Return the original IDs for all and only the numbered sources in a
+/// passage. Desktop numbers are session-relative, server numbers batch-relative.
+///
+/// # Errors
+/// Rejects empty, missing and out-of-range citations, including zero.
+pub fn citations<T: Clone + Eq>(
+    numbers: &[usize],
+    first: usize,
+    ids: &[T],
+) -> Result<Vec<T>, &'static str> {
+    if first == 0 || numbers.is_empty() || numbers.len() > ids.len() {
+        return Err("Invalid citation count");
+    }
+    let mut selected = Vec::new();
+    for &n in numbers {
+        let id = n
+            .checked_sub(first)
+            .and_then(|i| ids.get(i))
+            .ok_or("Invalid citation")?;
+        if !selected.contains(id) {
+            selected.push(id.clone());
+        }
+    }
+    Ok(selected)
+}
+
+/// Extract plain JSON from models that enclose a reply in a Markdown fence.
+pub fn unfence(text: &str) -> &str {
+    let trimmed = text.trim();
+    trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```"))
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(trimmed)
+}
+
+/// The category names exposed by PWQ's journal.
+pub const CATEGORIES: [&str; 9] = [
+    "Session",
+    "Character",
+    "Monster",
+    "Lore",
+    "Location",
+    "Faction",
+    "Item",
+    "Quest",
+    "Event",
+];
+
+/// Control the size of a compact array of evidence without dropping any row
+/// between batches. The first single row may exceed the desktop's soft budget.
+#[derive(Debug)]
+pub struct EvidenceBudget {
+    bytes: usize,
+    remaining: usize,
+}
+
+impl EvidenceBudget {
+    /// Start an empty batch.
+    pub fn new(limit: usize) -> Self {
+        Self {
+            bytes: 0,
+            remaining: limit,
+        }
+    }
+    /// Try to append one element, including a separator. On failure start a new batch.
+    pub fn admit(&mut self, row: &Value) -> bool {
+        let cost = row.to_string().len() + 1;
+        if self.bytes > 0 && cost > self.remaining {
+            return false;
+        }
+        self.bytes += cost;
+        self.remaining = self.remaining.saturating_sub(cost);
+        true
+    }
+}

@@ -1,0 +1,105 @@
+//! End-to-end planning and verification on synthetic, non-sensitive evidence.
+use quill_intelligence::{citations, deduplicate, parse, plan, synthesis};
+use serde_json::{json, Value};
+use std::time::Instant;
+
+fn fixture(count: usize) -> Vec<Value> {
+    (0..count)
+        .map(|i| {
+            json!({
+                "id":format!("private-{i}"),
+                "speaker":"A","actor":"Archivist","tag":"ic",
+                "text":format!("The archive opened at 疆 \"{i}\"."),
+                "notes":["discard-me"],"privateScope":"discard-me",
+            })
+        })
+        .collect()
+}
+
+fn claim(n: usize) -> Value {
+    json!({"category":"Character","title":"Archivist","text":"Opened the library.","sources":[n],"status":"statement"})
+}
+
+#[test]
+fn review_preserves_all_entries_including_four_line_tail() {
+    let rows = fixture(2564);
+    let start = Instant::now();
+    let batches = plan(&rows, "", 24000).expect("plan");
+    let elapsed = start.elapsed();
+    assert_eq!(batches.len(), 21);
+    assert_eq!(batches.last().expect("tail").sources.len(), 4);
+    assert_eq!(
+        batches
+            .iter()
+            .flat_map(|batch| &batch.sources)
+            .collect::<Vec<_>>(),
+        rows.iter()
+            .map(|v| v["id"].as_str().expect("id"))
+            .collect::<Vec<_>>()
+    );
+    for batch in &batches {
+        assert!(batch.prompt.len() <= 24000);
+        assert!(!batch.prompt.contains("discard-me"));
+        assert!(!batch.prompt.contains("private-"));
+    }
+    eprintln!(
+        "{} rows, {} ranges, {} prompt bytes planned in {elapsed:?}",
+        rows.len(),
+        batches.len(),
+        batches.iter().map(|v| v.prompt.len()).sum::<usize>()
+    );
+}
+
+#[test]
+fn regrouping_counts_json_and_utf8_bytes() {
+    let rows = fixture(2);
+    let min = plan(&rows[..1], "Question", 131072).expect("single")[0]
+        .prompt
+        .len();
+    assert!(plan(&rows, "Question", min - 1).is_err());
+    let groups = plan(&rows, "Question", min).expect("exact");
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[1].prompt.len(), min);
+    assert!(groups[1].prompt.contains("[[1,"));
+    assert!(plan(&[rows[0].clone(), rows[0].clone()], "", 8192).is_err());
+}
+
+#[test]
+fn reject_untrusted_sources_and_edits() {
+    let ids = ["one".into(), "two".into()];
+    for invalid in [
+        claim(0),
+        claim(3),
+        json!({"sources":[1],"status":"confirmed","category":"Session","title":"X","text":"True!"}),
+        json!({"sources":[1,2],"category":"Correction","actor":"Someone","title":"X","text":"Y","status":"unverified"}),
+        json!({"sources":[1],"category":"Highlight","colour":11,"title":"X","text":"Y","status":"unverified"}),
+    ] {
+        assert!(parse(&json!({"claims":[claim(1),invalid]}).to_string(), &ids).is_err())
+    }
+    assert!(citations(&[4], 5, &ids).is_err());
+    assert_eq!(citations(&[5, 6], 5, &ids).expect("desktop"), ids);
+}
+
+#[test]
+fn synthesis_cites_only_the_originals_and_excludes_edits() {
+    let raw = json!({"claims":[claim(2),claim(1),
+        {"sources":[1],"category":"Correction","actor":"Keeper","tag":"ic","title":"X","text":"repair","status":"unverified"},
+        {"sources":[2],"category":"Highlight","colour":1,"title":"X","text":"passage","status":"unverified"}]});
+    let claims =
+        deduplicate(parse(&raw.to_string(), &["one".into(), "two".into()]).expect("claims"));
+    assert_eq!(claims.len(), 3);
+    let groups = synthesis(&claims, "", 8192).expect("synthesis");
+    assert_eq!(groups.len(), 1);
+    assert!(!groups[0].prompt.contains("repair"));
+    assert!(!groups[0].prompt.contains("passage"));
+    assert_eq!(groups[0].sources, ["two", "one"]);
+    let mut many = vec![];
+    for i in 0..300 {
+        many.extend(
+            parse(&json!({"claims":[claim(1)]}).to_string(), &[i.to_string()]).expect("parse"),
+        );
+    }
+    let merged = deduplicate(many);
+    assert_eq!(merged.len(), 3);
+    assert_eq!(synthesis(&merged, "", 8192).expect("grouped").len(), 3);
+}
