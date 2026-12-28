@@ -14,7 +14,23 @@ Use the desktop as the source for one or more campaigns in a single PWQ Server w
 
 Each link checks only its own local campaign archive. A damaged or unavailable archive in another campaign won’t interrupt this link. To link another campaign, switch to it, open **Connected Devices → Share another campaign**, check the destination and confirm its sharing choices. The same signed-in account and workspace serve all links. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
 
-By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies, private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
+By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies stay local unless you opt into private campaign data. Private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
+
+## Choose what to synchronise
+
+The cloud button between the campaign name and the edit pencil opens the connection controls. The arrows indicate active transfers. Choose **Work offline** to pause this link. Resume it before reviewing changes. Pausing does not sign you out.
+
+In **Connected Devices → Sharing choices**, choose separately whether to receive sessions and replicate private campaign data.
+
+- **Download new completed sessions** installs selected, completed transcripts from this campaign one at a time. PWQ checks access and the revision again after staging. Existing sessions, Bin entries and previous publication checkpoints take precedence. Use recovery to bring audio to a fresh desktop. Copies already installed remain on disk if access changes.
+- **Sync private campaign data** sends your roster, default actors, actor catalogue, groups, selected casts, chapters, scenes and current imported reference text. This requires campaign ownership and a matching server campaign. Other campaign members cannot read this data. The server operator can read it. Leave it off for sensitive documents. PWQ excludes vault mappings, vault copies, archived reference editions and local capture settings.
+- **Review campaign data** shows a comparison when the server has a different version. Stop recording, check the differences, then choose **Keep desktop version**, **Server copy** or **Merge** when independent changes can be combined. **Apply choices** checks both versions again. The choice applies to the entire section, including changes beyond the preview. PWQ keeps the previous local value in the link database before replacing it.
+
+### Private document links
+
+After publishing a matching plain private document, choose **Sync title and text both ways · Only Me** for that document. PWQ checks linked documents while the campaign is active. A change to just one copy can update the other. Changes to both keep both copies. Choose **Review server edits** to stage the server text in the local editor and review before saving. **Stop syncing text** leaves both copies intact.
+
+This link covers title and body only. Attachments, sensitive blocks, audience, relationships and citations still use the reviewed publication and recovery workflows. Removing an entry from one device does not silently delete the other copy.
 
 ## Review a server session
 
@@ -50,7 +66,7 @@ When the status bar shows **Review server edits**, open **Settings → Connected
 - **Apply choices** rechecks permission to copy the session, its version and the reviewed rows before saving the selected corrections to your local journal. If access was withdrawn or the server copy changed, PWQ discards the comparison and requests a fresh sync. A connection failure keeps your choices for another attempt. Switching campaigns or starting a recording during this check leaves the comparison pending. The next sync publishes the combined copy against the reviewed version. Desktop-only changes remain in place. This can replace server-only entries and edits. To investigate first, leave the review pending.
 - **Recheck** fetches a fresh comparison. Use it if someone edited the session while the review was open.
 
-The desktop journal remains authoritative. Sync never automatically imports remote-only sessions. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
+The desktop journal remains authoritative. Automatic imports of new completed sessions are off by default. Moving a previously published session into the Bin removes it from the shared catalogue when sync next succeeds. Restoring it on the same linked desktop republishes it. Wait for sync before emptying the Bin. If a server edit intervenes, restore the session, review the changes and move it to the Bin again.
 
 <!-- coderabbit-ai-generated:v1 -->
 

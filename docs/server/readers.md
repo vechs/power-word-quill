@@ -6,13 +6,19 @@ Your [campaign access](collaboration.md#choose-session-access) determines which 
 
 ## Change campaigns and check your connection
 
-In the signed-in browser, choose the campaign name to switch campaigns. The middle button shows a cloud while connected, arrows during campaign requests and crossed-out Wi-Fi when the connection drops. Select it to check the workspace, role and session count or refresh. An arrow describes a request in progress. Wait for confirmation before leaving an edit. The browser needs a connection to save.
+In the signed-in browser, choose the campaign name to switch campaigns. The middle button shows a cloud while connected, arrows during campaign requests and crossed-out Wi-Fi when the connection drops. Select it to check the workspace, role and session count or refresh. An arrow describes a request in progress. Wait for confirmation before leaving an edit. The browser needs a connection to publish.
+
+### Correct dialogue while disconnected
+
+Open a completed session you can copy and edit, then choose **Work offline** on the cloud button. PWQ remembers the pause for this campaign. Save speech corrections while the transcript is open. Wait for the browser to confirm storage before closing the tab. Only encrypted correction drafts persist in the browser. Reopening the transcript requires a connection. Clearing site data or signing out can remove unpublished work.
+
+Select **Resume sync** and open **Review changes**. Choose the values to keep for each conflict and acknowledge rows that have disappeared or become read-only. **Save to server** submits the reviewed changes against the latest authorised revision. Reconnecting alone does not publish anything.
 
 The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Jobs and workspace navigation. The appearance switch sits beside your avatar.
 
 ## Search and review from Home
 
-In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
+In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, pending offline corrections, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
 
 Choose **Search** to find session titles and words in visible Notebook and Knowledge entries, including tags and image descriptions. The same query searches dialogue on the server using transcript filters. Choose a result to open the document or jump to the line. **Clear** returns to recent activity. Search excludes device-only notes, secret blocks, discussion bodies and other campaigns. **Refresh** reloads the campaign and clears the search.
 
@@ -55,7 +61,7 @@ If another edit arrives first, your draft stays private. Once the latest editabl
 
 This also works for the text and colour of an existing highlight. The comparison always starts from the server swatch, even if this phone displays another colour. The app never retries a new highlight automatically. If **Compare** is unavailable, check access and reopen the current row before retrying. Deleted, moved or ambiguous highlights cannot be restored from the sheet.
 
-Unsaved corrections do not survive changing accounts or sessions, or closing the app. Foundry events, live sessions, offline copies and Local Sync are read-only.
+Open the completed session online first so Android can check access and save the permitted rows. Use the cloud button to choose **Work offline** for this campaign. Choose **Save private copy** to keep an encrypted speech correction across restarts. The saved copy is a draft. Resume sync, compare with the current server text and select the fields to apply before choosing **Save to server**. Access changes can remove drafts. Unsaved editor fields can disappear when changing accounts, switching sessions or closing the app. Foundry events, live sessions and Local Sync remain read-only.
 
 Android downloads sessions only where your campaign access allows both transcript reading and copying. For view-only access, use the browser. The campaign owner can change [permissions](api.md) there. An edit grant and audio access are independent. If permissions change during playback, the next catalogue refresh closes the player and refreshes the available controls.
 

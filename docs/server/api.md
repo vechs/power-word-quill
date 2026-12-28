@@ -282,7 +282,7 @@ Session annotations require transcript access. Browser logins can use `?view=tru
 
 Knowledge entries accept optional story dates in `event_date` and `event_end` using Gregorian `YYYY-MM-DD`. The end requires a start and cannot precede it. Quest entries also accept `progress` as `open`, `active`, `blocked` or `done`. Omitted fields survive older clients’ edits. Send `null` to clear a field. Changing a Quest to another category clears its progress.
 
-A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. For multiple lines in a Knowledge entry, supply an ordered `citation_lines` array of 1–128 unique line IDs that includes the primary `line`. All must belong to the same session and published revision. The server looks up timestamps and returns the ordered `citations` array of `{line, time}` only to readers allowed to copy that session. Omitting the array while editing the same primary preserves existing citations. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
+For a new document, `create_only: true` rejects a previously deleted ID as well as an existing ID. Check for `create_only: true` on the campaign sync manifest before using this option with an older deployment. A material write uses `base: 0` on creation and the current material version on updates. All types can stand alone. For a transcript citation, supply both `session` and `line` along with the published `source_version` to detect changes. For multiple lines in a Knowledge entry, supply an ordered `citation_lines` array of 1–128 unique line IDs that includes the primary `line`. All must belong to the same session and published revision. The server looks up timestamps and returns the ordered `citations` array of `{line, time}` only to readers allowed to copy that session. Omitting the array while editing the same primary preserves existing citations. Optional knowledge categories are `Session`, `Character`, `Monster`, `Lore`, `Location`, `Faction`, `Item`, `Quest` and `Event` (Timeline). Claims default to unverified.
 
 An optional note or handout cover `png` is base64 with limits of 512 KiB decoded and 2048 pixels per side. Omit it to retain the current image or send an empty string to clear it. Lists return `has_image` for the cover. Readers must validate the image before rendering it.
 
@@ -347,3 +347,23 @@ Send `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block
 Use a browser login with session edit and unrestricted recording access. Under `/workspaces/{w}/sessions/{c}/{s}/microphone`, GET returns the active room ID, opening and current server times in Unix milliseconds, and consent statuses. Owner or GM POST opens a room for 24 hours. DELETE on `/{room}` revokes it. The browser invitation fragment is `#mic={w}/{c}/{s}/{room}`. Keep credentials in the authorization header.
 
 POST on `/{room}` with `{"action":"consent","consent":true,"label":"River"}` creates a take. Keep the returned draft key out of logs and URLs. Use the returned take ID in the actions `tick`, `stop`, `approve` and `discard`. A stopped, approved take can upload only to its assigned `pwq-mic-` name with the take ID as Upload-Id. Use the standard audio chunk protocol with a canonical 16 kHz mono PCM16 WAV. The first chunk must contain the entire 44-byte header. A completed track adds `room` and `opened_ms` to the audio manifest. Sample zero represents that room clock. Access is rechecked on every chunk and after storage I/O.
+
+## Campaign replication
+
+Apply migrations 0048 and 0049 before linking updated clients. Under `/api/v1/workspaces/{w}/campaigns/{c}` the following endpoints require a current authorisation check on every request.
+
+| Request | Result |
+| --- | --- |
+| `GET /sync` | Version 1 inventory scoped to the authenticated account, workspace and campaign. Revisions are opaque strings. A cursor describes only that visible inventory. |
+| `GET /sync?cursor=…` | If unchanged, retain the inventory. Otherwise replace it with the returned inventory. |
+| `POST /sync` | Supply `version`, `account`, `workspace`, `campaign` and a `known` map from the previous inventory. Apply changed `resources` and evict `removed` keys only against that same checkpoint. |
+| `GET /sync/{kind}` | Read the current owner's private version and body for a metadata section. |
+| `PUT /sync/{kind}` | Submit `account`, a fresh UUID `operation`, integer `base` (zero for creation) and the projected `body`. Retry the same operation with the same payload after a lost response. Re-read after a 409. |
+
+Inventories require copy permission. They cover completed sessions, permitted recording tracks, cloneable documents and their attachment and discussion revisions. Notifications invalidate a checkpoint. They never grant access to a resource. The server retains the latest per-resource change stamp. It can determine removals from the caller’s prior keys without distributing a history of deleted IDs. A lost permission, failed request or changed account must never be interpreted as an instruction to delete the original archive.
+
+Metadata sections are `roster`, `actors`, `chapters`, `references` and `foundry`. The last accepts only document and revision identifiers. Only the author, while still an owner, can retrieve a section. Keep each sync request within 16 MiB and each comparison within 100,000 known keys. The dedicated media, recovery and document APIs still control content downloads. Use `GET /recovery?attachments=true` only for an explicit image request, paging by `after` one document at a time.
+
+Send `documents: true` with a plain-text `POST /search` query for up to 100 visible document IDs alongside the dialogue page. Intersect hits with the current authorised document list. Titles, body and tags are indexed. Secret block text is excluded.
+
+Run `python3 tests/server/replication.py` with the server binary available, and `python3 tests/server/desktop.py` for the native client round trip. After building the hybrid portal, run `node tests/studio/session-offline.mjs --firefox` with Chrome, Firefox and geckodriver installed.
