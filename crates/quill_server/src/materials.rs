@@ -158,6 +158,8 @@ async fn unshare(
 
 #[derive(Deserialize)]
 struct Material {
+    #[serde(default)]
+    create_only: bool,
     inherit_epoch: Option<i64>,
     base: i64,
     kind: String,
@@ -244,6 +246,7 @@ async fn write_material(
         || item.text.trim().is_empty()
         || item.text.len() > 1_048_576
         || item.base < 0
+        || (item.create_only && item.base != 0)
     {
         return Err(INVALID);
     }
@@ -306,6 +309,11 @@ async fn write_material(
             None => false,
         };
         lock_material_id(tx, wid, cid, id).await?;
+        if item.create_only && sqlx::query_scalar::<_,bool>(
+            "SELECT EXISTS(SELECT FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2 AND material_id=$3)"
+        ).bind(wid).bind(cid).bind(id).fetch_one(&mut **tx).await? {
+            return Err(ApiError(StatusCode::CONFLICT,"Material changed or unavailable"));
+        }
         let previous: Option<i64> = sqlx::query_scalar(
             "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2
              AND material_id=$3 RETURNING version",

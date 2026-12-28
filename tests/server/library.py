@@ -151,6 +151,7 @@ def exercise_review(call, materials, item, player, gm, viewer, editor):
     call(presence, token, dict(join, base=4), method="PUT", status=404)
     assert not call(path + "?base=4", gm)["proposals"]
     call(note + "?base=4", gm, method="DELETE", status=204)
+    call(note, gm, dict(shared,create_only=True), method="PUT",status=409)
     call(note, gm, shared, method="PUT")
     call(path + "?base=5&revision=1", gm, status=404)
     call(note + "?base=5", gm, method="DELETE", status=204)

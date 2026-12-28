@@ -112,7 +112,7 @@ async fn manifest(
     }
     type DocumentHead = (Uuid, i64, bool, Option<Uuid>, Option<Uuid>);
     let documents: Vec<DocumentHead> = sqlx::query_as(
-      "SELECT d.id,d.version,d.body ? 'png',h.stamp,a.stamp FROM materials d
+      "SELECT d.id,d.version,(d.body ? 'png' OR d.body ? 'image_data'),h.stamp,a.stamp FROM materials d
        LEFT JOIN replication_heads h ON (h.workspace_id,h.campaign_id,h.kind,h.id)=(d.workspace_id,d.campaign_id,'document',d.id)
        LEFT JOIN replication_heads a ON (a.workspace_id,a.campaign_id,a.kind,a.id)=(d.workspace_id,d.campaign_id,'discussion',d.id)
        WHERE d.workspace_id=$1 AND d.campaign_id=$2 AND d.allow_clone AND
@@ -158,7 +158,7 @@ async fn manifest(
     }
     Ok(private(
         json!({"version":1,"account":user.id,"workspace":w,"campaign":c,"name":name,"cursor":digest,
-      "unchanged":same,"resources":heads,"removed":removed}),
+      "create_only":true,"unchanged":same,"resources":heads,"removed":removed}),
     ))
 }
 
