@@ -208,6 +208,54 @@ impl Reader {
                         )
                     }),
             )
+            .when_some(
+                self.campaign
+                    .as_ref()
+                    .filter(|_| self.remote && !self.state.account_id.is_empty()),
+                |bar, id| {
+                    let paused = self.state.campaign_paused(id);
+                    let connected = self.state.status == Status::Connected && !paused;
+                    let glyph = if self.state.loading && !paused {
+                        Glyph::CloudDownload
+                    } else if connected {
+                        Glyph::CloudConnected
+                    } else {
+                        Glyph::CloudOffline
+                    };
+                    let action = if paused {
+                        tr("Resume sync")
+                    } else {
+                        tr("Work offline")
+                    };
+                    let scope = self.state.account_id.clone();
+                    let id = id.clone();
+                    bar.child(
+                        icons
+                            .tinted_icon_button(
+                                "campaign-connection",
+                                action,
+                                glyph.path(),
+                                if connected {
+                                    palette.die
+                                } else {
+                                    palette.muted
+                                },
+                            )
+                            .size(px(metrics::TOUCH))
+                            .on_click(cx.listener(move |reader, _, _, cx| {
+                                if reader.remote
+                                    && reader.dialog.is_none()
+                                    && reader.campaign.as_ref() == Some(&id)
+                                    && reader.state.account_id == scope
+                                    && let Some(client) = &reader.client
+                                {
+                                    client.campaign_connection(&scope, &id, Some(!paused));
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                },
+            )
             .child(icon("Settings", Glyph::Settings, |reader| {
                 reader.goto(Page::Settings)
             }))

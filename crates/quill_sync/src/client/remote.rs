@@ -5,6 +5,7 @@ pub(crate) mod audio;
 pub(crate) mod edits;
 pub(crate) mod intelligence;
 pub(crate) mod materials;
+pub(crate) mod offline;
 pub(crate) mod preferences;
 use super::*;
 use std::net::ToSocketAddrs;
@@ -211,6 +212,7 @@ impl Remote {
                 return Err(invalid());
             }
             ui.account_id = saved.scope();
+            ui.offline = cache.read("offline")?.unwrap_or_default();
             ui.paired = true;
             ui.workspace = Some(saved.workspace.clone());
             index = cache.read("index")?.unwrap_or_default();
@@ -248,7 +250,7 @@ impl Remote {
 
     fn run(mut self, rx: &mpsc::Receiver<Action>) {
         loop {
-            let online = self.account.is_some() && self.reader.network.active;
+            let online = self.account.is_some() && self.reader.network.active && !self.paused();
             let timeout = if !online {
                 Duration::from_secs(60)
             } else if self.socket.is_some() {
@@ -306,6 +308,16 @@ impl Remote {
             self.stop_review(None);
         }
         match action {
+            Action::Campaign(account, campaign, pause) => {
+                self.choose_campaign(&account, &campaign, pause)?
+            }
+            Action::Preferences(_)
+            | Action::JoinReview(_)
+            | Action::Intelligence(_)
+            | Action::Audio(_)
+            | Action::Correct(_)
+                if self.paused() => {}
+
             Action::Preferences(request) => self.preferences(*request),
             Action::JoinReview(lease) => self.join_review(lease)?,
             Action::LeaveReview(id) => self.stop_review(Some(id)),
@@ -398,8 +410,12 @@ impl Remote {
                 self.refresh = Instant::now();
             }
             Action::Open(id) => {
+                if let Some((cid, _)) = id.as_deref().and_then(|s| s.split_once('/')) {
+                    self.choose_campaign(&self.reader.ui.account_id.clone(), cid, None)?;
+                }
                 self.reader.action(Action::Open(id))?;
-                self.reader.ui.loading = self.reader.ui.session.is_some()
+                self.reader.ui.loading = !self.paused()
+                    && self.reader.ui.session.is_some()
                     && (self.reader.network.active || self.reader.saved.revision.is_empty());
                 self.refresh = Instant::now();
             }
@@ -410,6 +426,9 @@ impl Remote {
     }
 
     fn tick(&mut self) -> io::Result<()> {
+        if self.paused() {
+            return Ok(());
+        }
         if Instant::now() < self.refresh {
             let Some(ws) = &mut self.socket else {
                 return Ok(());

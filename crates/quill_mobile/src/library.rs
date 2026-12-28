@@ -70,6 +70,9 @@ impl Reader {
                         if s.campaign.as_ref() != Some(&key) {
                             if let Some(c) = &s.client {
                                 c.close_session();
+                                if s.remote {
+                                    c.campaign_connection(&s.state.account_id, &key, None);
+                                }
                             }
                             s.campaign = Some(key.clone());
                             s.reference = None;
@@ -112,7 +115,8 @@ impl Reader {
                 .enumerate()
                 .map(|(i, session)| {
                     let saved = self.state.cached.contains(&session.id);
-                    let online = self.state.status == Status::Connected;
+                    let online = self.state.status == Status::Connected
+                        && !self.state.campaign_paused(&session.campaign_id);
                     let id = session.id.clone();
                     let status = if self.opening.as_ref() == Some(&id) {
                         "Opening…"

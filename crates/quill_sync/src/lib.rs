@@ -152,6 +152,9 @@ pub struct Workspace {
 /// Snapshot for a read-only companion UI.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
+    #[cfg(feature = "server-client")]
+    /// Encrypted per-account connection preferences, without server credentials.
+    pub offline: client::remote::offline::Offline,
     /// Account scope for device-only data, including origin, user and workspace.
     /// Empty without a verified server identity.
     #[cfg(feature = "server-client")]

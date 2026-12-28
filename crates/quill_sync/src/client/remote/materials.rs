@@ -1013,7 +1013,10 @@ impl Remote {
     }
 
     pub(super) fn material_request(&mut self, request: Request) -> io::Result<()> {
-        if request.account.is_empty() || request.account != self.reader.ui.account_id {
+        if (self.reader.ui.campaign_paused(&request.campaign) && !self.paused())
+            || request.account.is_empty()
+            || request.account != self.reader.ui.account_id
+        {
             return Ok(());
         }
         let watch = matches!(request.operation, Operation::Watch);
