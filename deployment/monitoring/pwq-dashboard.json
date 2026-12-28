@@ -248,6 +248,39 @@
       "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
       "options": {},
       "targets": [{"refId": "A", "expr": "max(pwq_cluster_pending_deletions{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Queued chunks", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Campaign intelligence",
+      "description": "One run per review or question. Overdue runs take precedence over expired leases.",
+      "id": 20,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 0, "y": 44, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max by (state) (pwq_cluster_intelligence_runs{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "{{state}}", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Oldest intelligence step",
+      "description": "Queue wait since the last step completed or a retry was requested. Excludes overdue work.",
+      "id": 21,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 8, "y": 44, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max(pwq_cluster_intelligence_oldest_queue_seconds{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "Wait", "instant": false, "range": true}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Intelligence worker leases",
+      "description": "Live leases, not distinct workers. Managed includes sponsored work.",
+      "id": 22,
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "gridPos": {"x": 16, "y": 44, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "No sample"}, "overrides": []},
+      "options": {},
+      "targets": [{"refId": "A", "expr": "max by (pool) (pwq_cluster_intelligence_leases{job=\"pwq\",installation=\"$installation\"})", "legendFormat": "{{pool}}", "instant": false, "range": true}]
     }
   ]
 }

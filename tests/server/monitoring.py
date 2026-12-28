@@ -66,6 +66,9 @@ def test_rules():
         series("pwq_cluster_pending_deletions", "0x14 1x5", **base),
         series("pwq_cluster_jobs", one, **base, state="scheduled"),
         series("pwq_cluster_oldest_queue_seconds", "600x20", **base),
+        series("pwq_cluster_intelligence_oldest_queue_seconds", "600x20", **base),
+        series("pwq_cluster_intelligence_runs", one, **base, state="running"),
+        series("pwq_cluster_intelligence_runs", "0x13 1x6", **base, state="expired"),
     ], {})
     scenario([
         series("up", one, **designated), series("pwq_cluster_sample_up", one, **designated),
@@ -79,6 +82,9 @@ def test_rules():
         series("pwq_cluster_workspaces", one, **designated, pressure="high"),
         series("pwq_cluster_workspaces", one, **designated, pressure="full"),
         series("pwq_cluster_oldest_queue_seconds", "601x20", **designated),
+        series("pwq_cluster_intelligence_oldest_queue_seconds", "601x20", **designated),
+        series("pwq_cluster_intelligence_runs", one, **designated, state="expired"),
+        series("pwq_cluster_intelligence_runs", one, **designated, state="overdue"),
         series("pwq_cluster_jobs", one, **designated, state="expired"),
         series("pwq_cluster_pending_deletions", one, **designated),
         series("pwq_cluster_stale_uploads", one, **designated),
@@ -88,6 +94,8 @@ def test_rules():
         "PWQMediaFailures": [dict(designated, operation="purge")],
         "PWQRecordingPressure": [dict(designated, pressure=p) for p in ("high", "full")],
         "PWQRecordingMaintenance": [designated], "PWQDeletionBacklog": [designated],
+        "PWQIntelligenceBacklog": [designated],
+        "PWQIntelligenceInterrupted": [dict(designated, state=state) for state in ("expired", "overdue")],
         "PWQInferenceBacklog": [designated], "PWQExpiredLeases": [dict(designated, state="expired")],
     })
     scenario([series("up", one, **base), series("pwq_cluster_stale_staged_chunks", one, **base)],
@@ -167,6 +175,7 @@ def check_dashboard():
         inputs.append(series("up", "1x20", **labels))
         inputs.append(series("pwq_cluster_reserved_bytes", f"{amount}x20", **labels))
         inputs.append(series("pwq_event_subscriptions", f"{amount}x20", **labels))
+        inputs.append(series("pwq_cluster_intelligence_oldest_queue_seconds", f"{amount}x20", **labels))
     with tempfile.TemporaryDirectory() as temp:
         rules = [{"record": name, "expr": expr} for name, expr in expressions.items()]
         rules_file = Path(temp) / "dashboard.rules.yaml"
@@ -174,6 +183,7 @@ def check_dashboard():
         checks = [{"expr": queries[key], "eval_time": "10m", "exp_samples": [{"labels": "{}", "value": value}]}
                   for key, value in [(("Reachable replicas", "Reachable"), 2),
                                      (("Shared recording reservations", "Reserved"), 100),
+                                     (("Oldest intelligence step", "Wait"), 100),
                                      (("Event subscriptions", "Subscriptions"), 200)]]
         fixture = Path(temp) / "dashboard.test.yaml"
         # promtool 2.45 does not inherit evaluation_interval for input samples.

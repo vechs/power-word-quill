@@ -66,6 +66,18 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check worker connectivity and lease recovery before manually retrying work.
+      - alert: PWQIntelligenceBacklog
+        expr: pwq_cluster_intelligence_oldest_queue_seconds{job="pwq"} > 600
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Check review demand, regional routing, prompt budgets and worker availability.
+      - alert: PWQIntelligenceInterrupted
+        expr: pwq_cluster_intelligence_runs{job="pwq",state=~"expired|overdue"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check campaign review deadlines, worker connectivity and lease renewal.
       - alert: PWQRecordingMaintenance
         expr: |
           pwq_cluster_stale_uploads{job="pwq"} > 0

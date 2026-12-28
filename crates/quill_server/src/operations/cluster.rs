@@ -91,18 +91,34 @@ async fn collect(pool: &PgPool) -> Result<String, sqlx::Error> {
         .await?;
     tx.commit().await?;
     let mut output = String::new();
-    for (name, help, label, columns) in [
+    for (name, help, label, prefix, columns) in [
         (
             "workspaces",
             "Workspaces by effective recording limit pressure.",
             "pressure",
-            ["unlimited", "normal", "high", "full"],
+            "",
+            &["unlimited", "normal", "high", "full"][..],
         ),
         (
             "jobs",
             "Outstanding inference jobs by scheduling and lease state.",
             "state",
-            ["queued", "scheduled", "running", "expired"],
+            "",
+            &["queued", "scheduled", "running", "expired"],
+        ),
+        (
+            "intelligence_runs",
+            "Outstanding campaign intelligence runs by queue, lease and deadline state.",
+            "state",
+            "intelligence_",
+            &["queued", "running", "expired", "overdue"],
+        ),
+        (
+            "intelligence_leases",
+            "Live campaign intelligence leases by worker pool, including sponsorship in managed.",
+            "pool",
+            "intelligence_",
+            &["workspace", "managed"],
         ),
     ] {
         writeln!(
@@ -111,7 +127,7 @@ async fn collect(pool: &PgPool) -> Result<String, sqlx::Error> {
         )
         .expect("format metrics");
         for column in columns {
-            let value: i64 = row.try_get(column)?;
+            let value: i64 = row.try_get(format!("{prefix}{column}").as_str())?;
             writeln!(output, "pwq_cluster_{name}{{{label}=\"{column}\"}} {value}")
                 .expect("format metrics");
         }
@@ -144,6 +160,10 @@ async fn collect(pool: &PgPool) -> Result<String, sqlx::Error> {
         (
             "oldest_queue_seconds",
             "Time since the oldest due inference job became eligible.",
+        ),
+        (
+            "intelligence_oldest_queue_seconds",
+            "Wait since the oldest pending campaign intelligence step entered the queue.",
         ),
         ("workers_registered", "Workers with active credentials."),
         (

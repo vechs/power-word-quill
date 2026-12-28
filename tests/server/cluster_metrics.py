@@ -75,6 +75,23 @@ def check(env, lint):
                 CASE WHEN n=3 THEN now()+interval '1 hour' WHEN n=4 THEN now()-interval '1 hour' END,
                 'private-prompt'
             FROM sessions s CROSS JOIN users u CROSS JOIN generate_series(1,4) n;
+        -- Synthetic workspace and managed leases use distinct pools. The
+        -- second workspace worker is active even though its poll is old.
+        INSERT INTO intelligence_runs(id, workspace_id, campaign_id, session_id, requester, version,
+                operation_id, fingerprint, location, region, question, tags, anchors, batches, total,
+                bytes, status, lease, worker_hash, expires, created, updated, deadline, model)
+            SELECT gen_random_uuid(), s.workspace_id, s.campaign_id, s.id, u.id, 1,
+                gen_random_uuid(), 'private-fingerprint', CASE n WHEN 2 THEN 'sponsored' WHEN 3 THEN 'managed' ELSE 'workspace' END,
+                'private-region', 'private-question', '{}', '{}', '["private-batch"]', 3, 17,
+                CASE WHEN n=1 THEN 'queued' WHEN n=7 THEN 'completed' WHEN n=8 THEN 'failed'
+                     WHEN n=9 THEN 'cancelled' WHEN n=10 THEN 'stale' ELSE 'running' END,
+                CASE WHEN n BETWEEN 2 AND 6 THEN gen_random_uuid() END,
+                CASE WHEN n=4 THEN '2'::bytea ELSE 'private-hash'::bytea END,
+                CASE WHEN n=5 THEN now()-interval '1 minute' ELSE now()+interval '1 minute' END,
+                now()-interval '4 hours', now()-interval '2 minutes',
+                CASE WHEN n=6 THEN now()-interval '1 minute' ELSE now()+interval '1 hour' END,
+                'private-model'
+            FROM sessions s CROSS JOIN users u CROSS JOIN generate_series(1,10) n;
     """)
     with monitor(env, "0") as (host, scrape):
         verify(scrape())
@@ -89,12 +106,23 @@ def check(env, lint):
                 assert f'pwq_cluster_{name}{{{values[0]}="{value}"}} 1' in body.splitlines()
         for name, expected in dict(reserved_bytes=80, received_bytes=25, pending_uploads=1,
                                    stale_uploads=1, stale_staged_chunks=1, pending_deletions=0,
-                                   workers_registered=2, workers_recent=1).items():
+                                   workers_registered=2, workers_recent=2).items():
             assert f"pwq_cluster_{name} {expected}" in body.splitlines()
         age, = (int(row.split()[-1]) for row in body.splitlines() if row.startswith("pwq_cluster_oldest_queue_seconds "))
         assert 3600 <= age < 3650
+        for group, label, counts in [
+            ("runs", "state", dict(queued=1, running=3, expired=1, overdue=1)),
+            ("leases", "pool", dict(workspace=1, managed=2)),
+        ]:
+            for value, count in counts.items():
+                assert f'pwq_cluster_intelligence_{group}{{{label}="{value}"}} {count}' in body.splitlines()
+        wait, = (int(row.split()[-1]) for row in body.splitlines()
+                 if row.startswith("pwq_cluster_intelligence_oldest_queue_seconds "))
+        assert 120 <= wait < 170
         for private in [workspace, operator["name"], operator["owner"], operator["password"],
-                        "private-track", "private-digest", "private-worker", "private-prompt"]:
+                        "private-track", "private-digest", "private-worker", "private-prompt",
+                        "private-fingerprint", "private-region", "private-question", "private-batch",
+                        "private-hash", "private-model"]:
             assert private not in body
 
         # Lock a sampled resource. Scrapes must remain independent of SQL,
@@ -110,10 +138,11 @@ def check(env, lint):
                 failed = wait_for(scrape, 0)
                 verify(failed)
                 assert "pwq_cluster_reserved_bytes" not in failed
+                assert "pwq_cluster_intelligence_" not in failed
                 assert probe(host + "/ready") == 204
                 # A recent staged write protects its upload from idle cleanup,
                 # even if the last acknowledged bytes arrived nine days ago.
-                sql(env, "UPDATE audio_staging SET touched=now()")
+                sql(env, "UPDATE audio_staging SET touched=now(); DELETE FROM intelligence_runs")
             finally:
                 holder.stdin.close()
                 holder.wait(timeout=5)
@@ -121,6 +150,9 @@ def check(env, lint):
         assert "pwq_cluster_reserved_bytes 80" in recovered
         assert "pwq_cluster_stale_uploads 0" in recovered
         assert "pwq_cluster_stale_staged_chunks 0" in recovered
+        assert "pwq_cluster_workers_recent 1" in recovered
+        samples = [line for line in recovered.splitlines() if line.startswith("pwq_cluster_intelligence_")]
+        assert len(samples) == 7 and all(line.endswith(" 0") for line in samples)
     print("Private aggregate cluster gauges, nonblocking scrapes, timeout and recovery passed")
 
 

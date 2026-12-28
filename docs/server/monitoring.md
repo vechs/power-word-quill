@@ -68,8 +68,22 @@ After the first scrape, expect one target with a value of 1. A host browser cann
 | Recording maintenance | Incomplete uploads and uncommitted writes can survive an interruption. Run the [offline media audit](media.md#audit-and-clean-up-recordings) to review work idle for seven days. A recently staged chunk protects its upload. The sampler reads only PostgreSQL and cannot find untracked files. |
 | Deletion backlog | The durable deletion queue has remained nonempty for ten minutes. Check whether the count is falling and inspect purge errors and bucket access. A large active deletion can also trigger this warning. Do not clear intents manually. |
 | Inference backlog or expired leases | Check job demand, configured models, permissions and workers assigned to the affected installation. A future scheduled job or the absence of workers alone does not trigger an alert. |
+| Campaign intelligence backlog | An intelligence step has waited over ten minutes for three consecutive minutes. Verify worker compatibility, prompt capacity, regional routing and permissions. |
+| Interrupted campaign intelligence | A run has had an expired lease or passed its deadline for at least five minutes. Check worker connectivity and renewal. Review progress and current access before asking the requester to retry. |
 
 All thresholds are starting points. Verify them against normal load and your own recovery goals. Keep monitoring outside the failure domain of the service where practical.
+
+## Monitor campaign intelligence
+
+Enable [cluster sampling](deploy.md#monitor-shared-recording-and-worker-capacity) on a trusted replica. The private dashboard separates campaign reviews and questions from individual speech and language jobs. Each intelligence run counts once, even when it takes many model calls.
+
+| Gauge | Interpretation |
+| --- | --- |
+| `pwq_cluster_intelligence_runs` | Counts by `state`. Runs waiting for their next step are `queued`. A current lease is `running`, a missing or lapsed lease on a running task is `expired`. Once the overall deadline passes, outstanding runs count only as `overdue` until retired. |
+| `pwq_cluster_intelligence_oldest_queue_seconds` | Wait for the oldest queued step since submission, the last successful step or a manual retry. Zero when no steps are queued. |
+| `pwq_cluster_intelligence_leases` | Current leases by `pool`. The `managed` pool includes sponsored runs. The `workspace` pool covers registered workspace workers. Several workers may share a managed credential, so this measures busy slots only. |
+
+The existing recent-worker gauge includes registered workspace workers with a current intelligence lease. Managed workers are outside the workspace registry. An idle managed pool can have zero leases while healthy. No account, workspace, model, provider, prompt, answer, source, token or billing details appear in these gauges. The scrape target’s region identifies the reporting replica. Review execution can happen in a different region. The supplied dashboard takes the maximum across replicas for one installation to avoid double-counting the shared queue.
 
 ## Measure filesystem capacity
 

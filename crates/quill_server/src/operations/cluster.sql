@@ -44,10 +44,31 @@ WITH usage AS (
            coalesce(floor(extract(epoch FROM now()-min(ready_at)
                FILTER (WHERE status='queued' AND ready_at<=now()))),0)::bigint AS oldest_queue_seconds
     FROM active
+), reviews AS (
+    -- "updated" is reset on every new step and manual retry. The original
+    -- creation time would count time spent successfully processing evidence.
+    SELECT workspace_id, worker_hash, updated, location='workspace' AS local_worker,
+           CASE WHEN deadline<=now() THEN 'overdue'
+                WHEN status='queued' THEN 'queued'
+                WHEN expires>now() AND lease IS NOT NULL AND worker_hash IS NOT NULL THEN 'running'
+                ELSE 'expired' END AS state
+    FROM intelligence_runs WHERE status IN ('queued','running')
+), intelligence AS (
+    SELECT count(*) FILTER (WHERE state='queued') AS intelligence_queued,
+           count(*) FILTER (WHERE state='running') AS intelligence_running,
+           count(*) FILTER (WHERE state='expired') AS intelligence_expired,
+           count(*) FILTER (WHERE state='overdue') AS intelligence_overdue,
+           count(*) FILTER (WHERE state='running' AND local_worker) AS intelligence_workspace,
+           count(*) FILTER (WHERE state='running' AND NOT local_worker) AS intelligence_managed,
+           greatest(0,floor(extract(epoch FROM now()-min(updated)
+                FILTER (WHERE state='queued'))))::bigint AS intelligence_oldest_queue_seconds
+    FROM reviews
 ), workers AS (
     SELECT count(*) AS workers_registered,
            count(*) FILTER (WHERE last_seen>=now()-interval '5 minutes' OR
-                 id IN (SELECT worker_id FROM active WHERE status='running' AND expires>now())) AS workers_recent
+                 id IN (SELECT worker_id FROM active WHERE status='running' AND expires>now()) OR
+                 (workspace_id,token_hash) IN (SELECT workspace_id,worker_hash FROM reviews
+                      WHERE local_worker AND state='running')) AS workers_recent
     FROM inference_workers WHERE token_hash IS NOT NULL
 )
-SELECT * FROM space CROSS JOIN maintenance CROSS JOIN jobs CROSS JOIN workers
+SELECT * FROM space CROSS JOIN maintenance CROSS JOIN jobs CROSS JOIN intelligence CROSS JOIN workers
