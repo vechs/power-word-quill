@@ -2,6 +2,25 @@
 
 A GM can now [create a campaign](../server/collaboration.md), invite players, prepare a private note and share a handout before the first recording. The recording computer can be switched off throughout. See the [reader guide](../server/readers.md) for the signed-in browser workflow and the [API guide](../server/api.md) for permission checks and test commands.
 
+## Campaign synchronisation
+
+Use the [desktop linking guide](../server/desktop.md), [reader guide](../server/readers.md) and [replication protocol](../server/api.md#campaign-replication) together. Each row identifies a boundary to check before extending a client.
+
+| Phase | Available path | Boundary |
+| --- | --- | --- |
+| 1. Inventory | Account, workspace and campaign identity plus resource revisions | No content or credentials in the manifest |
+| 2. Change tracking | Durable PostgreSQL stamps, conditional reads and incremental removals | Latest state only. A disconnected reader presents its previous keys |
+| 3. Desktop | Local archive, opt-in receipt of new sessions and a durable metadata queue | Preserve local history and never infer deletion from an absent folder |
+| 4. Documents | Reviewed batch creation, private text links, relationship and PNG recovery | Rich documents and handouts require reviewed sharing |
+| 5. Campaign data | Owner roster, actors, casts, groups, chapters, scenes and reference text | Device details, vaults and archived editions stay local |
+| 6. Conflict review | Compare copies, check versions and merge independent metadata changes | Conflicting lists require an explicit section choice |
+| 7. Connection | Persistent per-campaign controls on desktop, Android and the hybrid portal | Pausing leaves other campaigns and account login intact |
+| 8. Offline changes | Private Android speech drafts and encrypted browser speech and writing drafts | Reopening the web app requires connectivity. No queued automatic publication |
+| 9. Permissions | Inventory filtering, copy checks, revalidation and eviction of inaccessible drafts | Withdrawal cannot erase independent copies already exported |
+| 10. Discovery | Indexed document text, campaign dialogue search and inbox links to pending edits | Home uses the current visible inventory |
+| 11. Providers | Scope and revision comparisons, reviewed Foundry imports, event-driven browser refresh | A fresh authorised provider read remains necessary. Scene maps require manual review |
+| 12. Operations | Two-replica restart, concurrent update and revocation fixtures, bounded API requests | Exercise real deployment capacity, backups and regional failover separately |
+
 ## Implementation after 0.6.4
 
 The middle column describes working paths in the source tree. An installation running 0.6.4 needs a newer server build to use these changes. The public tour uses disposable sample data and has its own views. Desktop, Android and the WebAssembly session editor have separate interfaces.
@@ -17,7 +36,7 @@ The middle column describes working paths in the source tree. An installation ru
 | 7. Intelligence | Review selected evidence before a worker request and save private, unverified drafts with checked sources | Multi-session reconciliation, model evaluation and broader Assistant and MCP support |
 | 8. Foundry VTT | Review recorded public roll events and connect them to Knowledge | Live world browsing, linked identities and GM-reviewed publishing through the connector |
 | 9. Transfers | Review one Markdown, Obsidian Markdown or JSON file at a time and export permitted text | Bulk vault transfers, reusable mappings and live provider synchronisation |
-| 10. Operations | Transactional changes, replica notifications, database migrations, indexed search and automated recovery checks | Durable offline cursors, regional deployment tests and repeatable end-to-end performance measurements |
+| 10. Operations | Transactional changes, replica notifications, database migrations, indexed search and automated recovery checks | Regional deployment tests and repeatable end-to-end performance measurements |
 
 ### Checks for each phase
 

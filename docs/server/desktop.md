@@ -28,6 +28,10 @@ In **Connected Devices → Sharing choices**, choose separately whether to recei
 
 ### Private document links
 
+For a linked campaign, choose the upload icon labelled **Sync notes and Knowledge** in Notebook or Knowledge. Check the account and destination, select individual entries or a page, then choose **Confirm**. The selection starts empty. PWQ creates **Only Me** copies and links matching titles and bodies. A batch can finish partially. Refresh and review before retrying. The uploader will not overwrite a server entry or restore a deleted ID.
+
+The batch picker excludes handouts, unsaved drafts, files, tags, links, source citations, imported origins and other richer content. Use reviewed sharing for those documents.
+
 After publishing a matching plain private document, choose **Sync title and text both ways · Only Me** for that document. PWQ checks linked documents while the campaign is active. A change to just one copy can update the other. Changes to both keep both copies. Choose **Review server edits** to stage the server text in the local editor and review before saving. **Stop syncing text** leaves both copies intact.
 
 This link covers title and body only. Attachments, sensitive blocks, audience, relationships and citations still use the reviewed publication and recovery workflows. Removing an entry from one device does not silently delete the other copy.

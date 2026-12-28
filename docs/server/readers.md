@@ -26,6 +26,8 @@ Choose **Search** to find session titles and words in visible Notebook and Knowl
 
 On a phone, select a Notebook title to read it and choose **All notes** to return. The second line shows where the note lives and who can read it. In the editor, choose **Override** to change an inherited audience. **Preview as** lets you check a campaign member's view. New or edited secret blocks stay hidden until saved and explicitly revealed. Use **Details, images and links** for sources, categories and attachments.
 
+When editing your own existing **Only Me** note or Knowledge entry with copy access, choose **Save text offline** to keep the title and body in encrypted browser storage. The original remains on the server. After reconnecting, reopen the document and confirm **Restore text** to stage it in the editor. If someone changed the revision, compare and copy the wanted changes manually. Save to the server separately. **Discard browser draft** removes the local text. Signing out clears drafts. Images, secret blocks and metadata are excluded.
+
 Closing the editor keeps one unfinished Notebook or campaign Knowledge draft in memory in this tab. Choose **Resume draft** in the same campaign and session. Closing a different draft replaces it. A changed role or document version prevents resuming. Reloading, changing campaigns or signing out can discard it. Choose **Discard draft** to close without keeping the current work.
 
 - **Journal** puts the article first on phones. Toggle **Collections**, **Sources** or **Discussion** above it.

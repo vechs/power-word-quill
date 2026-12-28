@@ -20,9 +20,9 @@ pub mod actors;
 pub mod archive;
 pub mod assistant;
 mod bin_cleanup;
+pub mod campaign_replica;
 /// Campaign registry and storage migration.
 pub mod campaigns;
-pub mod campaign_replica;
 pub mod chapters;
 pub mod classification;
 pub mod foundry;
