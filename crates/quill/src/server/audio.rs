@@ -152,6 +152,7 @@ pub(super) fn step(
             if after.modified()? != modified || after.len() != size {
                 return Err(invalid().into());
             }
+            let _write = api.activity.upload();
             let request = api
                 .agent
                 .put(api.request(&route)?)

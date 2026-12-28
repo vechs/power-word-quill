@@ -577,3 +577,81 @@ mod tests {
         assert!(!allowed(&draft));
     }
 }
+
+impl Desktop {
+    pub(in crate::ui) fn connection_control(&self, cx: &Context<Self>) -> impl IntoElement {
+        use quill_design::Glyph;
+        let active = self.active;
+        let panel = &self.server;
+        let link = active.and_then(|id| panel.publication(id));
+        let profile = link
+            .and_then(|l| l.profile.as_ref())
+            .filter(|p| p.root == self.settings.root);
+        let paused = profile.is_some_and(|p| p.scope.paused);
+        let linked = profile.is_some()
+            && panel.client.is_some()
+            && !panel.rejected()
+            && !panel.login_changed;
+        let action = if panel.account_name().is_none() {
+            tr("Sign in")
+        } else if !linked {
+            tr("Connected Devices")
+        } else if link.is_some_and(|l| l.review.is_some()) {
+            tr("Review server edits")
+        } else if paused {
+            tr("Resume sync")
+        } else {
+            tr("Work offline")
+        };
+        let offline = !linked || paused || link.is_some_and(|l| l.status == "Offline · retrying");
+        let icon = if offline {
+            Glyph::CloudOffline
+        } else {
+            match link.map_or((false, false), |l| l.direction) {
+                (true, true) => Glyph::CloudExchange,
+                (false, true) => Glyph::CloudUpload,
+                (true, false) => Glyph::CloudDownload,
+                _ => Glyph::CloudConnected,
+            }
+        };
+        let hint = format!("{} · {action}", tr("PWQ Server"));
+        control("campaign-connection")
+            .flex_none()
+            .rounded_none()
+            .w(px(29.))
+            .h(ui_px(28.))
+            .p_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .aria_label(hint.clone())
+            .child(glyph(icon.path(), 18., if offline { MUTED } else { DIE }))
+            .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(hint.clone().into())).into())
+            .on_click(cx.listener(move |app, _, _, cx| {
+                if active != app.active || app.dialog.is_some() {
+                    return;
+                }
+                app.menu = None;
+                if app.server.account_name().is_none() {
+                    app.open_sign_in(cx);
+                    return;
+                }
+                app.server.focus_publication(active);
+                if linked
+                    && app.server.current.review.is_none()
+                    && app.server.client.is_some()
+                    && !app.server.rejected()
+                    && !app.server.login_changed
+                    && let Some(mut p) = app.server.current.profile.clone()
+                    && Some(p.campaign) == active
+                    && p.root == app.settings.root
+                    && p.scope.paused == paused
+                {
+                    p.scope.paused = !paused;
+                    app.save_publication(p, cx);
+                } else {
+                    app.settings_at(SettingsPage::Devices, cx);
+                }
+            }))
+    }
+}

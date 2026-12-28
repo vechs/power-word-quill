@@ -20,6 +20,8 @@ use std::{
 };
 use uuid::Uuid;
 
+mod activity;
+pub(crate) use activity::Activity;
 mod audio;
 #[cfg(target_os = "macos")]
 pub(crate) mod keychain;
@@ -178,6 +180,7 @@ pub(crate) fn credential(url: &str) -> String {
 // not derive Debug or Serialize, or make another keyring request per view.
 #[derive(Clone)]
 pub(crate) struct Api {
+    pub(crate) activity: Arc<Activity>,
     agent: ureq::Agent,
     url: String,
     token: Arc<zeroize::Zeroizing<String>>,
@@ -210,6 +213,7 @@ impl Api {
             rejected: Arc::default(),
             stop,
             publication_stop: Arc::default(),
+            activity: Arc::default(),
             agent: ureq::Agent::config_builder()
                 .max_redirects(0)
                 .timeout_global(Some(Duration::from_secs(45)))
@@ -291,6 +295,9 @@ impl Api {
     }
 
     fn get_payload(&self, path: &str) -> StorageResult<Vec<u8>> {
+        // Keep idle revision and upload offset polling visually quiet.
+        let _read = (!path.contains("/catalog?revisions=") && !path.contains("/uploads/"))
+            .then(|| self.activity.download());
         Self::payload(
             self.agent
                 .get(self.request(path)?)
@@ -339,6 +346,7 @@ impl Api {
         path: &str,
         data: &Value,
     ) -> StorageResult<T> {
+        let _write = self.activity.upload();
         let payload = serde_json::to_vec(data)?;
         if payload.len() > 64 * 1024 * 1024 {
             return Err(invalid().into());
@@ -356,6 +364,7 @@ impl Api {
     }
 
     pub(crate) fn remove_material(&self, path: &str) -> StorageResult<()> {
+        let _write = self.activity.upload();
         let response = self
             .agent
             .delete(self.request(path)?)
@@ -369,6 +378,7 @@ impl Api {
     }
 
     fn delete(&self, path: &str) -> StorageResult<u64> {
+        let _write = self.activity.upload();
         let request = self
             .agent
             .delete(self.request(path)?)
@@ -516,6 +526,10 @@ impl Engine {
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
         self.api.publication_stop = publication_stop;
+    }
+
+    pub fn observe(&mut self, activity: &Arc<Activity>) {
+        self.api.activity = Arc::clone(activity);
     }
 
     pub fn scope_changed(&self) -> bool {

@@ -51,6 +51,8 @@ struct Publication {
     progress: Option<String>,
     next: Instant,
     engine: Option<Engine>,
+    activity: Arc<crate::server::Activity>,
+    direction: (bool, bool),
     publication_stop: Arc<AtomicBool>,
     // Separate from the upload generation. Changing the audio selection
     // must never close a shared editor. Going offline invalidates both.
@@ -69,6 +71,8 @@ impl Default for Publication {
             progress: None,
             next: Instant::now(),
             engine: None,
+            activity: Arc::default(),
+            direction: (false, false),
             publication_stop: Arc::default(),
             material_stop: Arc::default(),
             outbox: None,
@@ -802,6 +806,12 @@ impl Desktop {
             return;
         }
         self.apply_appearance(cx);
+        let link = &mut self.server.current;
+        let direction = link.activity.state();
+        if direction != link.direction {
+            link.direction = direction;
+            cx.notify();
+        }
         if self.server.can_manage()
             && !self.server.busy
             && std::time::Instant::now() >= self.server.next_check
@@ -1505,14 +1515,16 @@ impl Panel {
         if Arc::ptr_eq(&self.stop, stop) {
             return Some(api.clone());
         }
-        self.links().find(|link| {
+        let link = self.links().find(|link| {
             Arc::ptr_eq(&link.material_stop, stop)
                 && link
                     .profile
                     .as_ref()
                     .is_some_and(|p| !p.scope.paused && p.url == url)
         })?;
-        api.campaign_client(stop)
+        let mut api = api.campaign_client(stop)?;
+        api.activity = Arc::clone(&link.activity);
+        Some(api)
     }
 
     // Reading campaign materials is independent of becoming its publisher.

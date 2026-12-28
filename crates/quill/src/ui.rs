@@ -3455,6 +3455,9 @@ impl Desktop {
                                             cx,
                                         ),
                                     )
+                                    .when(!self.settings.demo && self.demo.is_none(), |row| {
+                                        row.child(self.connection_control(cx))
+                                    })
                                     .child({
                                         // Reserve a fixed place even before the first campaign exists.
                                         let active =
