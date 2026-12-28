@@ -70,7 +70,7 @@ export async function withBrowser(url, run, deviceScaleFactor = 1) {
             await wait('location.href.split("#")[0] === '+JSON.stringify(destination.split('#')[0])+' && !!document.body')
         }
         await visit(url)
-        return run({evaluate,click,wait,capture,call,visit})
+        return run({evaluate,click,wait,capture,call,visit,pid:child.pid})
     }
     try {
         return await Promise.race([measure(),exited.then(()=>{throw Error('Chrome stopped')}),

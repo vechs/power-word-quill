@@ -359,6 +359,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         )
         .route(
+            "/microphone-io.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/microphone-io.js"),
+                )
+            }),
+        )
+        .route(
             "/pcm.js",
             get(|| async {
                 (

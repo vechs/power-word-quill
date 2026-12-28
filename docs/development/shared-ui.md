@@ -8,7 +8,7 @@ The experiment lives on the `prototype/ui-prototype` branch. The shipping deskto
 | --- | --- | --- |
 | Desktop | GPUI, Kit Base root and text fields, window-level picker, virtual transcript | Palette, icons, controls and Knowledge presentation |
 | Browser editor | GPUI WebAssembly transcript with DOM file, search, audio and editing controls | GPUI views where text input and focus work, browser file and media integration in the host |
-| Server | HTML, JavaScript and CSS with a separate demo renderer | Opt-in GPUI renderer for both sites with classic fallback |
+| Server | Classic HTML and JavaScript by default. The prototype uses a GPUI canvas. | The server and tour share Rust application models and controls. |
 | Android | GPUI Mobile, separate Cargo workspace and Android platform services | Portable tokens and controls, adapted touch targets and navigation |
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.
@@ -138,9 +138,12 @@ Open [the portal](http://127.0.0.1:8710/) or [the classic client](http://127.0.0
 ### What runs where
 
 - Rust in `quill_studio/src/portal` handles layout, navigation controls, dialogs, editing, cards, boards, timelines and graph presentation. It uses the shared palette, glyphs, controls and graph layout alongside Kit input and slider state.
-- The existing JavaScript controllers still handle authentication, API requests, demo state, media and workflow rules. A temporary offscreen DOM projects the current view into a tree with opaque action IDs. Passwords never return in that tree. Server authorisation still determines which data reaches the browser.
-- The browser keeps one GPUI runtime mounted across view changes. The demo countdown updates independently. Other changes still use whole-view snapshots. Large sessions, keyboard and assistive technology support, provider sign-in, uploads, recording and background jobs need further validation before enabling this by default.
-- The server reads five public build products and optional Brotli copies at startup. The WASM binary, JavaScript group and CSS have separate version hashes. Only versioned static assets get a one-year immutable cache policy. HTML and private API responses keep `no-store`.
+- `quill_portal` owns navigation, forms and actions for sign-in, invitations, workspace access, notebooks, libraries, transfers, session review and jobs. It has no GPUI dependency. The tour uses the same actions against a synthetic Rust data source. The browser commits a tour edit to tab storage before Rust reports success.
+- GPUI receives Rust presentation values directly. No hidden DOM or JavaScript view snapshot sits behind the canvas. Each action handle belongs to a rendered control. Switching pages or closing a form retires its handles. The model checks the workspace and request context before accepting a response. Server permissions remain authoritative.
+- Use `command`, `caption`, `sheet` and `labelled` for fixed messages from the server language catalogues. Use `button`, `text`, `dialog` and `label` for dynamic names and document content. Missing translations use English.
+- JavaScript starts WASM and provides browser services, including same-origin network requests, cross-tab messaging, Web Crypto, tab storage, IndexedDB, timers, files and media. The separate classic client loads only on the fallback path. File choosers and download links are created on demand.
+- The server reads the public WASM, JavaScript and CSS assets and optional Brotli copies at startup. Each asset group has a version hash. Only versioned static assets get a one-year immutable cache policy. HTML and private API responses keep `no-store`.
+- Large sessions, keyboard and assistive technology support, live provider sign-in, recording and worker execution need further validation before enabling this by default. The browser smoke test covers a synthetic demo and a password login on a temporary server.
 - The [single-session editor](browser.md) remains a separate target. Its browser file and playback controls do not depend on this portal.
 
 ### Verify changes
@@ -148,6 +151,30 @@ Open [the portal](http://127.0.0.1:8710/) or [the classic client](http://127.0.0
 Run these from the repository root after both builds. The last command requires PostgreSQL tools on PATH and an unprivileged Unix account. It creates a private cluster on a temporary Unix socket and checks persistence across two fresh Chrome profiles. Omit `--postgres` for demo-only coverage.
 
 ```sh
-node tests/studio/portal-controller.mjs
+cargo test --locked -p quill_portal
+node tests/studio/notebook-host.mjs
+node tests/server/microphone-browser.mjs
 node tests/studio/portal.mjs --postgres
 ```
+
+### Compare the integrated portal with classic
+
+Use the integrated portal benchmark for the server UI. The earlier Studio benchmark opens a standalone Journal with different data. Build the portal and server first. Set `PWQ_SERVER` if the executable is somewhere other than `target/server/debug/quill_server`. Firefox requires geckodriver on PATH.
+
+```sh
+node tests/studio/portal-perf.mjs 5
+node tests/studio/portal-perf.mjs 5 --firefox
+```
+
+Each round uses a fresh browser profile per client, opens the synthetic demo transcript and visits Graph. The next two visits use the same tab and HTTP cache. Both clients get Brotli and immutable versioned assets through the test host. The test fails if a repeat visit requests an immutable asset again. The capacity probe instruments only the benchmark copy of the WASM loader.
+
+For a second comparison using the server's actual response headers, run the local prototype at `http://127.0.0.1:8710/` with a synthetic demo at `http://127.0.0.1:8711/demo`. Use isolated test instances. These Chrome checks cover the signed-out page and the tour.
+
+```sh
+node tests/studio/portal-direct.mjs 5
+node tests/studio/portal-review.mjs
+```
+
+Read the visit records in `dist/portal-perf/`. Times measure navigation to two animation frames after each view's readiness signal. They include browser automation delays. Compare clients within the same browser. After 650 ms the harness samples the dedicated browser process tree. On macOS use the summed physical footprint in MiB. RSS can double-count shared pages. WASM capacity is already part of the process and does not indicate live allocations.
+
+Inspect the synthetic captures in `dist/review/` and the printed Chrome accessibility roles. Check the selected page in every screenshot after layout changes because GPUI clicks use viewport coordinates. Include keyboard, screen reader and narrow viewport checks before switching the default.

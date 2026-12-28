@@ -1,5 +1,6 @@
 //! Account screens and workspace state. No DOM or credential storage dependency.
 use super::*;
+mod bridge;
 mod grants;
 mod library;
 mod manage;
@@ -10,6 +11,7 @@ use policy::*;
 
 #[derive(Default)]
 pub(crate) struct State {
+    bridge: bridge::Bridge,
     refresh: u64,
     mic: Option<(String, String)>,
     origin: String,
@@ -42,11 +44,11 @@ pub(crate) struct State {
     scope: String,
 }
 
-fn primary(name: &str, action: &str) -> Node {
-    button(name, action).class("primary")
+fn primary(name: &'static str, action: &str) -> Node {
+    command(name, action).class("primary")
 }
-fn secret(title: &str, key: &str) -> Node {
-    label(title, field("password", key, ""))
+fn secret(title: &'static str, key: &str) -> Node {
+    labelled(title, field("password", key, ""))
 }
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -80,6 +82,7 @@ impl App {
         self.accounts.invite = invitation(s(&boot, "invite"), &self.accounts.origin)
             .unwrap_or_default()
             .into();
+        self.effect(json!({"kind":"a:connect","find":boot["authenticated"]!=true && s(&boot,"signin").is_empty() && !self.accounts.invite.is_empty()}));
         if boot["authenticated"] == true {
             self.fetch_spaces();
             return;
@@ -116,38 +119,38 @@ impl App {
             gate = gate.child(group(
                 "intro",
                 vec![
-                    text("p", "A sample campaign").class("kicker"),
-                    text("h1", "The Lantern Coast"),
-                    text("p", "The last ferry slips out of Glass Harbour. Above you, the lighthouse goes dark."),
-                    text("p", "Pick up the party’s trail in the transcript, inspect the harbour chart and trace the clues on the graph."),
+                    caption("p", "A sample campaign").class("kicker"),
+                    caption("h1", "The Lantern Coast"),
+                    caption("p", "The last ferry slips out of Glass Harbour. Above you, the lighthouse goes dark."),
+                    caption("p", "Pick up the party’s trail in the transcript, inspect the harbour chart and trace the clues on the graph."),
                 ],
             ));
             form = form
-                .child(text("h2", "Try the demo"))
-                .child(text("p", "Use demo for both fields."));
+                .child(caption("h2", "Try the demo"))
+                .child(caption("p", "Use demo for both fields."));
         } else {
             if !a.invite.is_empty() {
                 gate = gate.child(row(vec![
-                    text("p", "Sign in or register to review your invitation."),
-                    button("Dismiss", "a:forget"),
+                    caption("p", "Sign in or register to review your invitation."),
+                    command("Dismiss", "a:forget"),
                 ]));
             }
             form = form
-                .child(text("p", "PWQ Server").class("kicker"))
-                .child(text("h1", "Your campaign library"));
+                .child(caption("p", "PWQ Server").class("kicker"))
+                .child(caption("h1", "Your campaign library"));
         }
         form = form
-            .child(label(
+            .child(labelled(
                 "Username",
                 field("textinput", "username", self.get("username")),
             ))
             .child(secret("Password", "password"));
         if self.demo {
-            form = form.child(primary("Sign in", "a:login")).child(text("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
+            form = form.child(primary("Sign in", "a:login")).child(caption("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
         } else {
             if a.invite.is_empty() {
                 form = form.child(node("label").children(vec![
-                    text("span", "Invitation code"),
+                    caption("span", "Invitation code"),
                     text(
                         "small",
                         if a.optional {
@@ -161,10 +164,10 @@ impl App {
             }
             form = form.child(row(vec![
                 primary("Sign in", "a:login"),
-                button("Create account", "a:register"),
+                command("Create account", "a:register"),
             ]));
             if a.secure {
-                let mut buttons = vec![button("QR login", "a:provider:qr")];
+                let mut buttons = vec![command("QR login", "a:provider:qr")];
                 for key in arr(&a.providers, "enabled")
                     .iter()
                     .filter_map(Value::as_str)
@@ -219,6 +222,7 @@ impl App {
     }
     fn remember_invite(&mut self, code: String) {
         self.effect(json!({"kind":"a:invite","code":code}));
+        self.accounts.bridge.pending = None;
         self.accounts.invite = code;
         self.accounts.review = Value::Null;
     }

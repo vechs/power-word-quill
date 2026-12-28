@@ -22,6 +22,13 @@ impl App {
         }
         tabs
     }
+    fn editor_available(&self) -> bool {
+        !self.demo
+            && self.editor_available
+            && self.selected["id"].is_string()
+            && self.selected["access"]["transcript"] != false
+            && self.selected["access"]["copy"] != false
+    }
     fn library_tab(&self) -> bool {
         matches!(
             self.tab.as_str(),
@@ -30,6 +37,9 @@ impl App {
     }
     pub(super) fn go(&mut self, tab: &str) {
         self.close();
+        if self.tab == "Collections" && tab != "Collections" {
+            self.collections = collections::Library::default();
+        }
         self.generation += 1;
         self.drawer = false;
         if !self.demo {
@@ -72,14 +82,14 @@ impl App {
         let mut layout = node("main").key("library");
         let mut sections = vec![];
         let library = self.library_tab();
-        if !self.demo && (!library || self.drawer) {
+        if !self.demo && self.tab != "Collections" && (!library || self.drawer) {
             layout.children.push(self.accounts_nav());
         }
         let tab = self.tab.as_str();
-        if self.selected.is_object() && tab != "Settings" {
+        if self.selected.is_object() && !matches!(tab, "Settings" | "Collections") {
             let mut tabs = vec![];
             if library && !self.demo {
-                tabs.push(button("Campaigns", "drawer").checked(self.drawer));
+                tabs.push(command("Campaigns", "drawer").checked(self.drawer));
             }
             if library || self.demo {
                 tabs.push(text("h2", s(&self.selected, "campaign")));
@@ -90,10 +100,13 @@ impl App {
                 ]);
             }
             for choice in self.tabs() {
-                tabs.push(button(choice, format!("tab:{choice}")).checked(
+                tabs.push(command(choice, format!("tab:{choice}")).checked(
                     choice == tab
                         || !self.demo && choice == "Knowledge" && library && tab != "Notebook",
                 ));
+            }
+            if tab != "Home" && self.editor_available() {
+                tabs.push(command("Open editor", "editor"));
             }
             if matches!(tab, "Notebook" | "Knowledge") {
                 tabs.extend(self.notebook_actions());
@@ -103,14 +116,14 @@ impl App {
                 let mut tools: Vec<_> = ["Knowledge", "Board", "Graph", "Timeline"]
                     .into_iter()
                     .map(|mode| {
-                        button(
+                        command(
                             if mode == "Knowledge" { "Journal" } else { mode },
                             format!("tab:{mode}"),
                         )
                         .checked(mode == tab)
                     })
                     .collect();
-                tools.push(button("Transfer", "collection:campaign"));
+                tools.push(command("Transfer", "collection:campaign"));
                 sections.push(group("actions knowledge-nav", tools));
             }
             if self.demo && tab == "Transcript" {
@@ -121,6 +134,7 @@ impl App {
             "Notebook" | "Knowledge" => self.notebook_view(),
             "Board" | "Graph" | "Timeline" => self.knowledge_view(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_view(),
+            "Collections" => self.collections_view(),
             _ => self.accounts_view(),
         });
         layout.child(
@@ -133,14 +147,15 @@ impl App {
         let mut root = node("root");
         if !self.modal.is_empty() {
             let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
                 Some(b's') => self.sessions_modal(),
                 Some(b'a') => self.accounts_modal(),
-                _ => dialog(
+                _ => sheet(
                     "Reset demo",
                     vec![
-                        text("p", "Discard your demo changes and start again?"),
-                        button("Reset now", "reset").class("primary"),
+                        caption("p", "Discard your demo changes and start again?"),
+                        command("Reset now", "reset").class("primary"),
                     ],
                 ),
             };
@@ -154,19 +169,19 @@ impl App {
         }
         let mut header = node("header")
             .child(node("img").class("app-logo"))
-            .child(text("strong", "Power Word Quill"));
+            .child(caption("strong", "Power Word Quill"));
         if self.demo {
             header
                 .children
-                .push(text("span", "Demo").class("demo-badge"));
+                .push(caption("span", "Demo").class("demo-badge"));
         }
         header.children.push(node("div").class("spacer"));
         if self.demo && self.logged_in {
             header.children.push(node("small").children(vec![
-                text("text", "Resets in "),
+                caption("text", "Resets in "),
                 text("timestamp", &self.tour.clock).key("clock"),
             ]));
-            header.children.push(button("Reset now", "reset?"));
+            header.children.push(command("Reset now", "reset?"));
         }
         header.children.extend(self.accounts_header());
         root.children.push(header);
@@ -181,6 +196,12 @@ impl App {
     }
     pub(super) fn action(&mut self, action: &str, value: &str) {
         match action {
+            "editor-ready" if !self.demo => self.editor_available = true,
+            "editor" if self.editor_available() => {
+                if let Some((campaign, session)) = s(&self.selected, "id").split_once('/') {
+                    self.effect(json!({"kind":"editor","params":{"workspace":self.workspace["id"],"campaign":campaign,"session":session}}));
+                }
+            }
             "drawer" => self.drawer = !self.drawer,
             "close" | "escape" => self.accounts_action("a:escape", ""),
             "reset?" if self.demo => self.open("reset"),
@@ -188,7 +209,18 @@ impl App {
                 self.tour.data = Value::Null;
                 self.enter_demo();
             }
-            "watch" if !self.demo => self.accounts_refresh(),
+            "watch" if !self.demo => {
+                self.accounts_refresh();
+                if self.tab == "Collections" {
+                    self.collections_refresh();
+                }
+            }
+            _ if !self.demo
+                && self.logged_in
+                && (action.starts_with("collection:") || action.starts_with("c:")) =>
+            {
+                self.collections_action(action, value)
+            }
             "error" => value.clone_into(&mut self.notice),
             "k:search" => self.knowledge.offset = 0,
             _ if action.starts_with("k:") => self.knowledge_action(action, value),
@@ -207,6 +239,7 @@ impl App {
                 self.graph_start();
             }
             "transcript" => self.transcript = data,
+            _ if tag.starts_with("c:") => self.collections_reply(tag, data),
             _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
             _ if tag.starts_with("s:") => self.sessions_reply(tag, data),
             _ if tag.starts_with("n:") => self.notebook_reply(tag, data),

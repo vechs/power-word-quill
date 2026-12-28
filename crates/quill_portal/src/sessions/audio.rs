@@ -38,7 +38,7 @@ impl App {
     }
     pub(super) fn audio_view(&self) -> Node {
         if !self.can_hear_session() {
-            return text("p", "Audio unavailable.");
+            return caption("p", "Audio unavailable.");
         }
         let mut page = vec![];
         if self.can_edit_session() {
@@ -50,7 +50,7 @@ impl App {
             page.push(group(
                 "card",
                 vec![
-                    text("h2", "Share a recording with this campaign"),
+                    caption("h2", "Share a recording with this campaign"),
                     row(vec![
                         field("textinput", "track-name", name).hint("Track name, e.g. microphone"),
                         button(
@@ -74,11 +74,11 @@ impl App {
             page.push(row(vec![
                 text("strong", s(t, "track")),
                 text("small", format!("{mb:.1} MB")),
-                button("Play", format!("s:play:{i}")).class("cue"),
+                command("Play", format!("s:play:{i}")).class("cue"),
             ]));
         }
         if rows(&self.sessions.tracks).is_empty() {
-            page.push(text("p", "No recordings available."));
+            page.push(caption("p", "No recordings available."));
         }
         group("", page)
     }

@@ -149,6 +149,7 @@ impl Portal {
             "portal.js",
             "account-host.js",
             "session-host.js",
+            "microphone-io.js",
             "notebook-host.js",
             "quill_studio.js",
         ]
@@ -240,6 +241,7 @@ mod tests {
             "portal.js",
             "account-host.js",
             "session-host.js",
+            "microphone-io.js",
             "notebook-host.js",
             "portal.css",
             "quill_studio.js",

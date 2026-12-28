@@ -20,7 +20,7 @@ The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and e
 
 Follow [the prototype guide](docs/development/shared-ui.md). Keep gallery and Knowledge experiments outside default builds. Design tokens and controls must not import storage or network clients. Hosts supply authorised data, never credentials, to views. Exercise synthetic native and browser hosts before migrating any shipping surface.
 
-Keep the server and demo GPUI portal opt-in via `PWQ_PORTAL_DIR`. Share controls with the desktop, keep authentication and transport in the host, and expose only authorised presentation data. Preserve the classic fallback and demo isolation. Run `node tests/studio/portal-controller.mjs` and `node tests/studio/portal.mjs --postgres` after rebuilding the portal and server.
+Keep the server and demo GPUI portal opt-in via `PWQ_PORTAL_DIR`. Put portable workflow state and decisions in `quill_portal`, rendering in `quill_studio` and browser I/O in the host. Keep credentials out of view values. Send effects and results across the browser boundary, never a projected DOM. Preserve the separate classic fallback and demo isolation. Use fixed message constructors only for UI strings. Run `cargo test --locked -p quill_portal`, `node tests/studio/notebook-host.mjs` and `node tests/studio/portal.mjs --postgres` after rebuilding the portal and server.
 
 ## Where to work
 

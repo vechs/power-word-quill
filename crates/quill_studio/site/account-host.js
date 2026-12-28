@@ -19,6 +19,32 @@ export function accountBoot() {
 
 export async function accountEffect(effect,send) {
     switch(effect.kind) {
+        case 'a:connect':
+            connect(send)
+            if(effect.find)find()
+            break
+        case 'a:ready':
+            ready=true
+            tabs?.postMessage('ready')
+            break
+        case 'a:find':
+            find()
+            break
+        case 'a:respond':
+            channels.get(effect.id)?.postMessage(effect.message)
+            if(effect.done)release(effect.id)
+            break
+        case 'a:send': {
+            const finish = result => {
+                clearTimeout(timeout)
+                peer.onmessage=null
+                send('a:result',JSON.stringify(result))
+            }
+            timeout=setTimeout(()=>finish({status:408}),10000)
+            peer.onmessage=({data})=>finish(data)
+            peer.postMessage(effect.message)
+            break
+        }
         case 'a:invite':
             if (effect.code) sessionStorage.setItem(invite,effect.code)
             else sessionStorage.removeItem(invite)
@@ -64,3 +90,51 @@ export async function accountEffect(effect,send) {
             break
     }
 }
+
+// Transfer only message ports through the shared worker. Requests and
+// replies travel directly between the two tabs over the resulting channel.
+const channels=new Map()
+let tabs,peer,ready=false,nextId=0,lookup=0,timeout
+function release(id){
+    channels.get(id)?.close()
+    channels.delete(id)
+}
+function connect(send){
+    addEventListener('hashchange',()=>{
+        if(location.hash.startsWith('#invite=')){
+            const code=location.hash.slice(8)
+            history.replaceState(null,'',location.pathname)
+            send('a:fragment',code)
+        }
+    })
+    try { tabs=new SharedWorker('/invitation-tabs.js').port } catch { return }
+    tabs.onmessage=({ports:[channel]})=>{
+        channel.postMessage(ready)
+        if(!ready)return channel.close()
+        const id=++nextId
+        channels.set(id,channel)
+        channel.onmessage=({data})=>send('a:channel',JSON.stringify({action:data.action,invitation:data.invitation,id}))
+        setTimeout(()=>{
+            if(!channels.has(id))return
+            release(id)
+            send('a:drop',String(id))
+        },300000)
+    }
+    addEventListener('pagehide',()=>tabs.postMessage('leave'))
+    addEventListener('pageshow',()=>{if(ready)tabs.postMessage('ready')})
+    function findPeer(){
+        const key=++lookup
+        clearTimeout(timeout)
+        peer?.close()
+        const {port1,port2}=new MessageChannel()
+        port1.onmessage=({ports:[port]})=>{
+            port1.close()
+            if(!port||key!==lookup)return port?.close()
+            peer=port
+            send('a:found','')
+        }
+        tabs.postMessage('find',[port2])
+    }
+    find=findPeer
+}
+let find=()=>{}

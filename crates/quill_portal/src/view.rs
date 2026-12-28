@@ -25,6 +25,8 @@ pub struct Node {
     pub key: String,
     /// User-visible text.
     pub text: String,
+    /// Catalogue key for fixed interface text only. Never set on user content.
+    pub message: Option<&'static str>,
     /// Accessible description or placeholder.
     pub hint: String,
     /// Optional shared glyph name.
@@ -153,12 +155,31 @@ pub(crate) fn label(title: &str, child: Node) -> Node {
     node("label").child(text("span", title)).child(child)
 }
 pub(crate) fn dialog(title: &str, children: Vec<Node>) -> Node {
+    dialog_with_heading(text("h2", title), children)
+}
+fn dialog_with_heading(heading: Node, children: Vec<Node>) -> Node {
     node("dialog")
         .key("popup")
         .child(row(vec![
-            text("h2", title),
+            heading,
             node("div").class("spacer"),
-            button("Close", "close").key("close"),
+            command("Close", "close").key("close"),
         ]))
         .child(group("", children).key("draft"))
+}
+
+pub(crate) fn caption(kind: &str, message: &'static str) -> Node {
+    Node {
+        message: Some(message),
+        ..text(kind, message)
+    }
+}
+pub(crate) fn command(message: &'static str, action: impl Into<String>) -> Node {
+    caption("button", message).action(action)
+}
+pub(crate) fn labelled(title: &'static str, child: Node) -> Node {
+    node("label").child(caption("span", title)).child(child)
+}
+pub(crate) fn sheet(title: &'static str, children: Vec<Node>) -> Node {
+    dialog_with_heading(caption("h2", title), children)
 }

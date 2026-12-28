@@ -159,3 +159,170 @@ fn pending_pair_must_match_the_preview() {
     a.notebook_action("n:yes", "");
     assert!(a.effects.is_empty());
 }
+
+#[test]
+fn preview_uses_unsaved_images_without_publishing() {
+    fn collect<'a>(node: &'a Node, images: &mut Vec<&'a str>) {
+        if node.kind == "img" {
+            images.push(&node.value);
+        }
+        for child in &node.children {
+            collect(child, images);
+        }
+    }
+    let mut a = app();
+    a.items[0]["images"] = json!([{"id":"map","alt":"The coastline"}]);
+    a.notebook_action("n:edit:item", "");
+    a.set("n:cover", "cover-bytes");
+    a.set("n:png:map", "map-bytes");
+    a.effects.clear();
+    a.notebook_action("n:preview", "");
+    let editor = a.note_editor();
+    let mut images = vec![];
+    collect(&editor, &mut images);
+    assert_eq!(
+        images,
+        [
+            "data:image/png;base64,cover-bytes",
+            "data:image/png;base64,map-bytes"
+        ]
+    );
+    assert!(a.effects.is_empty());
+}
+
+#[test]
+fn demo_private_notes_stay_out_of_the_real_browser_store_and_shared_items() {
+    let mut a = app();
+    a.demo = true;
+    a.tour.data = json!({"items":a.items});
+    a.notebook_load();
+    assert!(a.effects.is_empty());
+    a.new_note("", "The tide is turning.");
+    a.set("n:title", "My observations");
+    a.notebook_action("n:home", "");
+    a.effects.clear();
+    a.notebook_action("n:save", "");
+    assert_eq!(a.effects.len(), 1);
+    assert_eq!(a.effects[0]["kind"], "save");
+    assert_eq!(a.effects[0]["confirm"], true);
+    assert!(a.tour.data["localNotes"].is_null());
+    let (data, tag, reply) = a.tour.pending.take().expect("staged demo change");
+    assert_eq!(data["items"], a.tour.data["items"]);
+    assert_eq!(data["localNotes"][0]["visibility"], "private");
+    a.tour.data = data;
+    a.notebook_reply(&tag, reply);
+    assert_eq!(a.notebook.private[0]["title"], "My observations");
+    assert!(a.effects.iter().all(|e| e["kind"] != "n:local"));
+}
+
+#[test]
+fn alert_must_still_identify_the_same_comment() {
+    let mut a = app();
+    a.items[0]["alerts"] = json!([{"id":"original","seq":75}]);
+    a.notebook_action("n:discussion:item:75", "");
+    let effect = a.effects.last().expect("read thread");
+    assert!(s(effect, "path").ends_with("after=50"));
+    let tag = s(effect, "tag").to_owned();
+    a.notebook_reply(&tag, json!({"comments":[{"id":"replacement","seq":75}]}));
+    assert!(a.notice.contains("unavailable"));
+}
+
+#[test]
+fn server_limits_reject_without_clearing_the_draft() {
+    let mut a = app();
+    a.new_note("", "At dusk");
+    a.set("n:title", "The tide");
+    a.set("n:tags", "x".repeat(65));
+    a.effects.clear();
+    a.notebook_action("n:save", "");
+    assert!(a.notice.contains("tags"));
+    assert!(a.effects.is_empty());
+    assert_eq!(a.get("n:text"), "At dusk");
+}
+
+#[test]
+fn undo_attachment_changes_preserves_existing_bytes_and_drops_the_citation() {
+    let mut a = app();
+    let m = &mut a.items[0];
+    m["has_image"] = json!(true);
+    m["images"] = json!([{"id":"map","alt":"The coastline"}]);
+    m["line"] = json!("line");
+    m["session"] = json!("session");
+    m["source_version"] = json!(3);
+    a.notebook_action("n:edit:item", "");
+    a.set("n:remove-cover", true);
+    a.set("n:cover", "new");
+    a.notebook_action("n:picked-cover", "");
+    a.notebook_action("n:clear-cover", "");
+    a.set("n:png:map", "updated");
+    a.notebook_action("n:clear-image:map", "");
+    a.set("n:line", "");
+    a.effects.clear();
+    a.notebook_action("n:save", "");
+    let write = &a.effects[0];
+    assert!(s(write, "path").ends_with("/item/illustrated"));
+    let body = &write["body"];
+    assert!(body.get("png").is_none());
+    assert!(body["images"][0].get("png").is_none());
+    for field in ["line", "session", "source_version"] {
+        assert_eq!(body.get(field), Some(&Value::Null));
+    }
+}
+
+#[test]
+fn demo_file_effect_is_bound_to_the_original_draft_and_survives_tab_reload() {
+    fn find(view: &Node, k: &str) -> Option<u32> {
+        if view.action == k || view.key == k {
+            return Some(view.id);
+        }
+        view.children.iter().find_map(|child| find(child, k))
+    }
+    fn click(c: &mut Controller, k: &str) {
+        let id = find(&c.view(), k).expect("visible action");
+        assert!(c.input(id, "click", ""));
+    }
+    let mut c = Controller::start(json!({"demo":true,"auto":true,"slot":8}));
+    c.effects();
+    click(&mut c, "tab:Notebook");
+    click(&mut c, "n:new");
+    let stale = find(&c.view(), "n:cover").expect("cover");
+    c.input(stale, "click", "");
+    assert!(
+        c.effects()
+            .iter()
+            .any(|e| e["kind"] == "file" && e["id"] == stale)
+    );
+    click(&mut c, "close");
+    click(&mut c, "n:new");
+    click(&mut c, "n:home");
+    assert!(!c.input(stale, "change", "ignored"));
+    for (key, val) in [
+        ("n:title", "The chart"),
+        ("n:text", "At low tide"),
+        ("n:cover", "synthetic-png"),
+    ] {
+        let id = find(&c.view(), key).expect("draft input");
+        c.input(id, "change", val);
+    }
+    click(&mut c, "n:save");
+    let effects = c.effects();
+    assert!(
+        effects
+            .iter()
+            .all(|e| e["kind"] != "request" && e["kind"] != "n:local")
+    );
+    let saved = effects
+        .iter()
+        .find(|e| e["kind"] == "save" && e["confirm"] == true)
+        .expect("durable tab update");
+    assert_eq!(saved["data"]["localNotes"][0]["png"], "synthetic-png");
+    let mut fresh = Controller::start(json!({"demo":true,"saved":saved,"slot":8}));
+    click(&mut fresh, "tab:Notebook");
+    assert!(
+        find(
+            &fresh.view(),
+            &format!("n:edit:{}", s(&saved["data"]["localNotes"][0], "id"))
+        )
+        .is_some()
+    );
+}

@@ -9,9 +9,9 @@ impl App {
         let mut controls = vec![];
         if !self.demo {
             if !a.invite.is_empty() {
-                controls.push(button("Review invitation", "a:review"));
+                controls.push(command("Review invitation", "a:review"));
             }
-            controls.push(button("Libraries", "collection:personal"));
+            controls.push(command("Libraries", "collection:personal"));
             if !a.spaces.is_empty() {
                 let options = a
                     .spaces
@@ -44,10 +44,10 @@ impl App {
         if a.menu {
             controls.push(
                 row(vec![
-                    button("Profile", "a:profile"),
-                    button("Preferences", "a:preferences"),
-                    button("Security", "a:security"),
-                    button("Sign out", "a:signout"),
+                    command("Profile", "a:profile"),
+                    command("Preferences", "a:preferences"),
+                    command("Security", "a:security"),
+                    command("Sign out", "a:signout"),
                 ])
                 .key("account-menu"),
             );
@@ -79,7 +79,7 @@ impl App {
         }
         for (i, (name, sessions)) in grouped.into_iter().enumerate() {
             if i >= self.accounts.limit.max(50) {
-                choices.push(button("Show more", "a:more"));
+                choices.push(command("Show more", "a:more"));
                 break;
             }
             choices.push(button(name, format!("a:home:{}", s(sessions[0], "id"))));
@@ -96,7 +96,7 @@ impl App {
             }
         }
         node("nav").children(vec![
-            text("h2", "Sessions"),
+            caption("h2", "Sessions"),
             field("search", "filter", &self.accounts.filter)
                 .hint("Find a session")
                 .action("a:filter"),
@@ -123,15 +123,19 @@ impl App {
         self.close();
         self.catalog = Value::Null;
         self.selected = Value::Null;
-        self.items.clear();
-        self.transcript = Value::Null;
-        self.tab = "Home".into();
+        // Retire private data and stop media immediately, including while
+        // the next catalogue is still loading or the connection is offline.
+        self.notebook = notebook::State::default();
+        self.sessions = sessions::State::default();
+        self.knowledge = knowledge::Knowledge::default();
         self.workspace = space.unwrap_or_default();
         if self.workspace.is_null() {
+            self.effect(json!({"kind":"watch","path":null}));
             self.go("Settings");
             self.review_invite();
             return;
         }
+        self.go("Home");
         self.effect(json!({"kind":"watch","path":self.root()}));
         self.accounts_refresh();
     }
@@ -279,37 +283,37 @@ impl App {
             return self.settings_view();
         }
         if self.workspace.is_null() {
-            return text("p", "Loading your library…");
+            return caption("p", "Loading your library…");
         }
         if self.selected.is_null() {
             return group(
                 "",
                 vec![
-                    text("h1", "Your library is ready"),
+                    caption("h1", "Your library is ready"),
                     if self.workspace["role"] == "owner" {
                         primary("New Campaign", "a:new-campaign")
                     } else {
-                        text("p", "Connect your desktop or join a campaign in Settings.")
+                        caption("p", "Connect your desktop or join a campaign in Settings.")
                     },
                 ],
             );
         }
         let mut groups = vec![row(vec![
             text("h1", s(&self.selected, "campaign")),
-            button("Refresh", "a:refresh").glyph("refresh"),
+            command("Refresh", "a:refresh").glyph("refresh"),
         ])];
         let sessions = arr(&self.catalog, "sessions")
             .iter()
             .filter(|v| v["notebook"] != true && v["campaign_id"] == self.selected["campaign_id"])
             .take(5);
-        let mut recent = vec![text("h2", "Sessions")];
+        let mut recent = vec![caption("h2", "Sessions")];
         for item in sessions {
             recent.push(
                 button(s(item, "name"), format!("a:session:{}", s(item, "id"))).class("home-link"),
             );
         }
         if recent.len() == 1 {
-            recent.push(text("small", "None"));
+            recent.push(caption("small", "None"));
         }
         groups.push(group("card", recent));
         let mut articles = self

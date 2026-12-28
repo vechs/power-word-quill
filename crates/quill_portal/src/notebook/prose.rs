@@ -18,7 +18,7 @@ impl App {
         };
         text("img", alt).value(value)
     }
-    pub(super) fn note_prose(&self, item: &Value) -> Vec<Node> {
+    pub(crate) fn note_prose(&self, item: &Value) -> Vec<Node> {
         let mut images = arr(item, "images").iter().collect::<Vec<_>>();
         let mut out = vec![];
         for line in s(item, "text").lines() {
@@ -67,7 +67,7 @@ fn paragraph(line: &str) -> Node {
     node(kind).children(parts)
 }
 
-pub(super) fn format(value: &str, start: usize, end: usize, mark: &str) -> String {
+pub(crate) fn format(value: &str, start: usize, end: usize, mark: &str) -> String {
     let offset = |index| {
         let mut utf16 = 0;
         for (i, ch) in value.char_indices() {

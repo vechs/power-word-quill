@@ -82,4 +82,4 @@ async function probe(){
     await source.close()
 }
 
-await checkBrowser('Microphone',probe,{extra:['microphone.js','pcm.js'],options:['--autoplay-policy=no-user-gesture-required']})
+await checkBrowser('Microphone',probe,{extra:['microphone.js','microphone-io.js','pcm.js'],options:['--autoplay-policy=no-user-gesture-required']})

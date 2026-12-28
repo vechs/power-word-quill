@@ -12,14 +12,14 @@ fn interval(start: &str, end: &str) -> Option<(u32, u32)> {
 }
 
 impl App {
-    fn job_version(&self) -> u64 {
+    pub(super) fn job_version(&self) -> u64 {
         self.selected["revision"]
             .as_u64()
             .or_else(|| s(&self.selected, "revision").parse().ok())
             .unwrap_or_default()
     }
 
-    fn worker_access(&self) -> bool {
+    pub(super) fn worker_access(&self) -> bool {
         !self.demo
             && self.can_edit_session()
             && self.can_copy_session()
@@ -30,14 +30,14 @@ impl App {
 
     pub(super) fn job_view(&self) -> Node {
         if !self.worker_access() {
-            return text("p", "Worker jobs unavailable.");
+            return caption("p", "Worker jobs unavailable.");
         }
         let mut panel = vec![
             row(vec![
-                button("Submit a job", "s:job").class("primary"),
-                button("Refresh", "s:refresh").glyph("refresh"),
+                command("Submit a job", "s:job").class("primary"),
+                command("Refresh", "s:refresh").glyph("refresh"),
             ]),
-            text(
+            caption(
                 "small",
                 "Only you can see your results. Review them before editing the transcript.",
             ),
@@ -47,21 +47,21 @@ impl App {
             let status = s(job, "status");
             let mut actions = vec![];
             match status {
-                "queued" | "running" => actions.push(button("Cancel", format!("s:cancel:{id}"))),
+                "queued" | "running" => actions.push(command("Cancel", format!("s:cancel:{id}"))),
                 _ => {
                     if status == "completed" {
-                        actions.push(button("Full text", format!("s:result:{id}")));
+                        actions.push(command("Full text", format!("s:result:{id}")));
                         if job["has_speech"] == true {
-                            actions.push(button("Review segments", format!("s:segments:{id}")));
+                            actions.push(command("Review segments", format!("s:segments:{id}")));
                         }
                     }
                     if matches!(status, "cancelled" | "failed")
                         && job["version"] == self.job_version()
                         && job["upload_id"].is_string()
                     {
-                        actions.push(button("Retry now", format!("s:retry:{id}")));
+                        actions.push(command("Retry now", format!("s:retry:{id}")));
                     }
-                    actions.push(button("Remove", format!("s:delete:{id}")).glyph("delete"));
+                    actions.push(command("Remove", format!("s:delete:{id}")).glyph("delete"));
                 }
             }
             let mut card = vec![
@@ -87,7 +87,7 @@ impl App {
                 row(actions),
             ];
             if job["version"] != self.job_version() {
-                card.push(text(
+                card.push(caption(
                     "small",
                     "This job belongs to an earlier transcript revision.",
                 ));
@@ -99,6 +99,17 @@ impl App {
 
     pub(super) fn job_modal(&self) -> Node {
         match self.modal.as_str() {
+            "s:job" if self.get("awaiting-job") == "true" => sheet(
+                "Check submission",
+                vec![
+                    caption(
+                        "p",
+                        "Waiting for a receipt. Check here before creating another job.",
+                    ),
+                    text("p", self.get("prompt")),
+                    command("Check jobs", "s:receipt").class("primary"),
+                ],
+            ),
             "s:job" => {
                 let tracks = rows(&self.sessions.tracks);
                 let options = if tracks.is_empty() {
@@ -106,56 +117,36 @@ impl App {
                 } else {
                     opt(&["whisper", "rewhisper", "llm"])
                 };
-                let mut fields = vec![label("Task", select("kind", self.get("kind"), options))];
+                let mut fields = vec![labelled("Task", select("kind", self.get("kind"), options))];
                 if self.get("kind") == "llm" {
-                    fields.push(label(
+                    fields.push(labelled(
                         "Prompt sent to the worker",
                         field("textarea", "prompt", self.get("prompt")),
                     ));
                 } else {
                     fields.extend([
-                        text("small","The worker can access the complete recording even for a selected range."),
-                        label("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
-                        label("Speech model",select("model",self.get("model"),opt(&["default","small","medium","turbo","large"]))),
-                        label("Worker",select("compute",self.get("compute"),opt(&["any","cpu","gpu"]))),
+                        caption("small","The worker can access the complete recording even for a selected range."),
+                        labelled("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
+                        labelled("Speech model",select("model",self.get("model"),opt(&["default","small","medium","turbo","large"]))),
+                        labelled("Worker",select("compute",self.get("compute"),opt(&["any","cpu","gpu"]))),
                         indicator("diarise","Group voices for this job (diarisation)",self.get("diarise")=="true"),
-                        text("small","Anonymous suggestions only. Leave off for separate tracks or existing speaker labels."),
-                        label("Start in seconds (optional)",field("number","start",self.get("start"))),
-                        label("End in seconds (optional)",field("number","end",self.get("end"))),
+                        caption("small","Anonymous suggestions only. Leave off for separate tracks or existing speaker labels."),
+                        labelled("Start in seconds (optional)",field("number","start",self.get("start"))),
+                        labelled("End in seconds (optional)",field("number","end",self.get("end"))),
                     ]);
                 }
-                fields.push(label(
+                fields.push(labelled(
                     "Start no earlier than (local time, optional)",
                     field("datetime-local", "schedule", self.get("schedule")),
                 ));
-                fields.push(button("Submit", "s:submit").class("primary"));
-                dialog("Send to a registered worker", fields)
+                fields.push(command("Submit", "s:submit").class("primary"));
+                sheet("Send to a registered worker", fields)
             }
-            "s:result" => {
-                let mut parts = vec![];
-                let job = &self.sessions.details;
-                if let Some(result) = job["result"].as_str() {
-                    parts.push(text("p", result));
-                }
-                if self.sessions.audio.is_object() {
-                    parts.push(self.player_view());
-                }
-                for (i, segment) in arr(job, "segments").iter().enumerate() {
-                    let at = segment["start_ms"].as_u64().unwrap_or(0);
-                    let stamp = format!("{}:{:02}.{:03}", at / 60000, at / 1000 % 60, at % 1000);
-                    parts.push(row(vec![
-                        button(stamp, format!("s:segment:{i}"))
-                            .class("cue")
-                            .disabled(job["current_audio"] != true),
-                        text("p", s(segment, "text")),
-                    ]));
-                }
-                dialog("Worker result", parts)
-            }
-            "s:control" => dialog(
+            "s:result" => self.speech_view(),
+            "s:control" => sheet(
                 "Confirm job change",
                 vec![
-                    text(
+                    caption(
                         "p",
                         "Cancelling does not revoke input already sent. Retrying sends the original recording and settings.",
                     ),
@@ -168,6 +159,7 @@ impl App {
 
     fn submit_job(&mut self, stamp: Option<u64>) {
         if self.modal != "s:job"
+            || self.get("awaiting-job") == "true"
             || !self.session_current()
             || !self.worker_access()
             || self.get("job-version") != self.job_version().to_string()
@@ -229,6 +221,8 @@ impl App {
             );
             return;
         }
+        // A dropped response does not necessarily mean the write failed.
+        self.set("awaiting-job", "true");
         self.request(
             "s:submitted",
             "POST",
@@ -244,6 +238,19 @@ impl App {
             return;
         }
         match cmd {
+            "receipt"
+                if self.modal == "s:job"
+                    && self.get("awaiting-job") == "true"
+                    && self.session_current() =>
+            {
+                self.session_get(
+                    "s:receipt",
+                    &format!("/job-receipts/{}", self.sessions.operation),
+                );
+            }
+            "poll" if self.tab == "Jobs" && value == path => {
+                self.session_get("s:jobs", "/jobs?summary=true")
+            }
             "refresh" => self.session_get("s:jobs", "/jobs?summary=true"),
             "job" => {
                 let track = s(&self.sessions.tracks[0], "track").to_owned();
@@ -273,6 +280,7 @@ impl App {
                 let suffix = if cmd == "result" { "?result=true" } else { "" };
                 self.session_get("s:detail", &format!("/jobs/{arg}{suffix}"));
             }
+            _ if cmd == "compare" || cmd.starts_with("speech-") => self.compare_action(cmd, value),
             "segment" => {
                 let job = &self.sessions.details;
                 if job["current_audio"] == true
@@ -310,7 +318,35 @@ impl App {
 
     pub(super) fn job_reply(&mut self, tag: &str, data: Value) {
         match tag {
-            "s:jobs" => self.sessions.jobs = data,
+            "s:jobs" if self.tab == "Jobs" && self.worker_access() => {
+                let ms = rows(&data)
+                    .iter()
+                    .filter_map(|job| job["check_after_ms"].as_u64())
+                    .min()
+                    .map(|delay| delay.saturating_add(250).clamp(1000, 86_400_000));
+                self.effect(json!({"kind":"s:job-timer","ms":ms,"path":self.session_path()}));
+                self.sessions.jobs = data;
+            }
+            "s:receipt"
+                if self.modal == "s:job"
+                    && self.get("awaiting-job") == "true"
+                    && self.session_current() =>
+            {
+                if data["id"].is_string()
+                    && data["version"] == self.job_version()
+                    && matches!(
+                        s(&data, "status"),
+                        "queued" | "running" | "completed" | "failed" | "cancelled"
+                    )
+                {
+                    self.close();
+                    self.notice = format!("Job received · {}", s(&data, "status"));
+                    self.session_get("s:jobs", "/jobs?summary=true");
+                } else {
+                    self.notice =
+                        "No matching receipt yet. Check again before creating another job.".into();
+                }
+            }
             "s:detail"
                 if rows(&self.sessions.jobs).iter().any(|job| {
                     ["id", "track", "upload_id", "version"]
@@ -318,6 +354,7 @@ impl App {
                         .all(|k| job[k] == data[k])
                 }) =>
             {
+                self.sessions.comparison = compare::Comparison::default();
                 self.sessions.details = data;
                 self.open_session("s:result");
             }
@@ -341,6 +378,39 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_job_reply_can_only_check_same_receipt() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"a/b","revision":"3"}),
+            ..App::default()
+        };
+        app.sessions_action("s:job", "");
+        app.set("prompt", "Recap");
+        app.sessions_action("s:submit", "");
+        app.sessions_action("s:submit", "");
+        assert_eq!(app.effects.len(), 1);
+        let op = app.effects[0]["body"]["operation_id"]
+            .as_str()
+            .expect("job")
+            .to_owned();
+        app.sessions_action("s:receipt", "");
+        assert_eq!(
+            app.effects[1]["path"],
+            format!("{}/job-receipts/{op}", app.session_path())
+        );
+        app.sessions_reply(
+            "s:receipt",
+            json!({"id":"job","version":2,"status":"queued"}),
+        );
+        assert_eq!(app.modal, "s:job");
+        app.sessions_reply(
+            "s:receipt",
+            json!({"id":"job","version":3,"status":"queued"}),
+        );
+        assert!(app.modal.is_empty());
+    }
     #[test]
     fn speech_windows_are_bounded_milliseconds() {
         assert_eq!(interval("", "30.05"), Some((0, 30050)));

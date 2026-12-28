@@ -41,28 +41,28 @@ impl App {
     pub(super) fn settings_view(&self) -> Node {
         let a = &self.accounts;
         let mut view = vec![row(vec![
-            text("h1", "Settings"),
-            button("Refresh", "a:settings-refresh").glyph("refresh"),
+            caption("h1", "Settings"),
+            command("Refresh", "a:settings-refresh").glyph("refresh"),
         ])];
         if a.qr {
-            view.push(text(
+            view.push(caption(
                 "p",
                 "Sign in with a password or linked provider to manage account security.",
             ));
             return group("", view);
         }
         view.extend([
-            text("h3", "Security"),
+            caption("h3", "Security"),
             row(vec![
-                button("Contact email", "a:email"),
-                button("Change password", "a:password"),
-                button("My characters", "a:players:"),
-                button("Account activity", "a:activity"),
+                command("Contact email", "a:email"),
+                command("Change password", "a:password"),
+                command("My characters", "a:players:"),
+                command("Account activity", "a:activity"),
             ]),
-            text("h3", "Devices"),
+            caption("h3", "Devices"),
             row(vec![
-                button("New device token", "a:new-device"),
-                button("Sign out other devices", "a:others"),
+                command("New device token", "a:new-device"),
+                command("Sign out other devices", "a:others"),
             ]),
             field("search", "device-search", self.get("device-search"))
                 .hint("Find a device by name or #reference"),
@@ -76,7 +76,7 @@ impl App {
                 text("small", device_info(device, &a.devices)),
             ];
             if device["current"] != true {
-                card.push(button("Revoke", format!("a:device:{}", s(device, "id"))));
+                card.push(command("Revoke", format!("a:device:{}", s(device, "id"))));
             }
             view.push(group("row card", card));
         }
@@ -106,24 +106,24 @@ impl App {
         let d = &self.accounts.detail;
         let current = || secret("Current password", "current");
         match self.modal.as_str() {
-            "a:password" => dialog(
+            "a:password" => sheet(
                 "Sign out all devices",
                 vec![
                     current(),
                     secret("New password (12 to 512 bytes)", "next"),
                     secret("Repeat new password", "again"),
-                    text(
+                    caption(
                         "p",
                         "All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.",
                     ),
                     primary("Change password and sign out", "a:change-password"),
                 ],
             ),
-            "a:email" => dialog(
+            "a:email" => sheet(
                 "Contact email",
                 vec![
-                    label("Contact email", field("email", "email", self.get("email"))),
-                    text(
+                    labelled("Contact email", field("email", "email", self.get("email"))),
+                    caption(
                         "small",
                         "For contact only. This does not change your login or password recovery.",
                     ),
@@ -131,40 +131,40 @@ impl App {
                     primary("Save", "a:save-email"),
                 ],
             ),
-            "a:others" => dialog(
+            "a:others" => sheet(
                 "Keep only this browser session",
                 vec![
                     current(),
-                    text(
+                    caption(
                         "p",
                         "Other browsers, app tokens and QR sessions will be signed out. Downloaded copies remain on those devices.",
                     ),
                     primary("Sign out other devices", "a:logout-others"),
                 ],
             ),
-            "a:device" => dialog(
+            "a:device" => sheet(
                 "Revoke this login?",
                 vec![
                     text("strong", device_title(d)),
                     text("small", device_info(d, &self.accounts.devices)),
-                    text("p", "This also ends any QR logins approved by this device."),
+                    caption("p", "This also ends any QR logins approved by this device."),
                     primary("Revoke", "a:revoke-device"),
                 ],
             ),
-            "a:new-device" => dialog(
+            "a:new-device" => sheet(
                 "Connect a device",
                 vec![
-                    label(
+                    labelled(
                         "Device name",
                         field("textinput", "device", self.get("device")),
                     ),
                     primary("Create token", "a:create-device"),
                 ],
             ),
-            "a:show-key" => dialog(
+            "a:show-key" => sheet(
                 "Single-use key",
                 vec![
-                    text("p", "Save this key now. It cannot be displayed again."),
+                    caption("p", "Save this key now. It cannot be displayed again."),
                     text("p", self.get("key")),
                     primary("Copy", "a:copy"),
                 ],
@@ -202,10 +202,10 @@ impl App {
                     ));
                 }
                 if rows.is_empty() {
-                    rows.push(text("p", "No activity recorded yet."));
+                    rows.push(caption("p", "No activity recorded yet."));
                 }
                 if self.modal == "a:audit" && rows.len() >= 50 {
-                    rows.push(button("Earlier activity", "a:earlier"));
+                    rows.push(command("Earlier activity", "a:earlier"));
                 }
                 dialog(
                     if self.modal == "a:audit" {

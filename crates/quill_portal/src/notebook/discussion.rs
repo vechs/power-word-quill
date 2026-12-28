@@ -8,6 +8,7 @@ pub(super) struct Discussion {
     emojis: Vec<Value>,
     after: usize,
     ticket: String,
+    alert: Option<Value>,
     retry: Option<(String, Value)>,
     parent: Option<Value>,
     target: Option<String>,
@@ -85,6 +86,16 @@ impl App {
         };
         if kind == "load" {
             if ticket == current.ticket {
+                if let Some(alert) = &current.alert
+                    && !arr(&data, "comments")
+                        .iter()
+                        .any(|c| c["id"] == alert["id"] && c["seq"] == alert["seq"])
+                {
+                    current.data = Value::Null;
+                    self.notice =
+                        "The original comment is unavailable. Reopen the discussion.".into();
+                    return;
+                }
                 current.data = data;
             }
             return;
@@ -103,6 +114,7 @@ impl App {
                 let current = &mut self.notebook.discussion;
                 current.parent = None;
                 current.retry = None;
+                current.alert = None;
                 current.after = page(total(&current.data) + 1);
             }
         }
@@ -135,10 +147,25 @@ impl App {
             if !self.anchor_note(id) || self.notebook.anchor.local {
                 return;
             }
+            let seq = arg.parse::<usize>().unwrap_or_default();
+            let alert = if seq > 0 {
+                let Some(alert) = self.anchored().and_then(|m| {
+                    arr(m, "alerts")
+                        .iter()
+                        .find(|v| v["seq"] == seq && v["id"].is_string())
+                }) else {
+                    self.notice = "This notification changed. Reopen the discussion.".into();
+                    return;
+                };
+                Some(alert.clone())
+            } else {
+                None
+            };
             self.open("n:discussion");
             self.effect(json!({"kind":"n:chord"}));
             self.notebook.discussion = Discussion {
-                after: page(arg.parse().unwrap_or_default()),
+                after: page(seq),
+                alert,
                 ..Default::default()
             };
             self.load_members();
@@ -157,6 +184,7 @@ impl App {
             "chord" => self.effect(json!({"kind":"n:chord","shift":self.get("n:chord")=="shift"})),
             "shift" => self.set("n:chord", arg),
             "page" => {
+                self.notebook.discussion.alert = None;
                 self.notebook.discussion.after = arg.parse().unwrap_or_default();
                 self.load_thread();
             }
@@ -274,16 +302,16 @@ impl App {
             );
         }
         if !readonly {
-            choices.push(button("Add reaction", format!("n:thread:pick:{id}")).glyph("emoji-add"));
+            choices.push(command("Add reaction", format!("n:thread:pick:{id}")).glyph("emoji-add"));
         }
         group("reaction-row", choices)
     }
     fn emoji_menu(&self, target: &str) -> Node {
         let mut body = vec![
-            button("Back to discussion", "n:thread:cancel"),
+            command("Back to discussion", "n:thread:cancel"),
             row(vec![
                 input(self, "n:emoji", "System emoji"),
-                button("React", "n:thread:emoji").class("primary"),
+                command("React", "n:thread:emoji").class("primary"),
             ]),
         ];
         let mut palette = vec![];
@@ -303,26 +331,26 @@ impl App {
                 ),
             ];
             if self.editor() {
-                line.push(button("Remove", format!("n:thread:remove:{name}")).glyph("delete"));
+                line.push(command("Remove", format!("n:thread:remove:{name}")).glyph("delete"));
             }
             body.push(row(line));
         }
         if self.editor() {
-            body.push(text("h3", "Campaign emoji"));
+            body.push(caption("h3", "Campaign emoji"));
             body.push(input(self, "n:emoji-name", "Name"));
-            body.push(label(
+            body.push(labelled(
                 "PNG · 96 × 96 or smaller",
                 field("file", "n:emoji-png", ""),
             ));
-            body.push(button("Upload emoji", "n:thread:upload"));
+            body.push(command("Upload emoji", "n:thread:upload"));
         }
-        dialog("Add reaction", body)
+        sheet("Add reaction", body)
     }
     pub(super) fn thread_view(&self) -> Node {
         let Some(m) = self.anchored() else {
-            return dialog(
+            return sheet(
                 "Discussion",
-                vec![text("p", "This entry changed. Reopen the discussion.")],
+                vec![caption("p", "This entry changed. Reopen the discussion.")],
             );
         };
         let d = &self.notebook.discussion;
@@ -341,7 +369,7 @@ impl App {
                 },
                 "n:thread:follow",
             ),
-            button("Refresh", format!("n:thread:page:{}", d.after)).glyph("refresh"),
+            command("Refresh", format!("n:thread:page:{}", d.after)).glyph("refresh"),
         ];
         if comments.iter().any(|v| v["unread"] == true)
             && let Some(c) = comments.last()
@@ -367,6 +395,12 @@ impl App {
                 text("strong", format!("#{} · {name}", c["seq"])),
                 text("small", s(c, "created_at")),
             ];
+            if d.alert
+                .as_ref()
+                .is_some_and(|a| a["id"] == c["id"] && a["seq"] == c["seq"])
+            {
+                header.push(caption("strong", "Selected comment"));
+            }
             if c["unread"] == true {
                 header.push(text(
                     "strong",
@@ -378,7 +412,7 @@ impl App {
                 ));
             }
             if write {
-                header.push(button("Reply", format!("n:thread:reply:{}", s(c, "id"))));
+                header.push(command("Reply", format!("n:thread:reply:{}", s(c, "id"))));
             }
             if let Some(n) = c["reply_to_seq"].as_u64() {
                 header.push(button(
@@ -396,7 +430,7 @@ impl App {
         let mut pager = vec![text("small", format!("{count} comments"))];
         if d.after > 0 {
             pager.push(
-                button(
+                command(
                     "Previous",
                     format!("n:thread:page:{}", d.after.saturating_sub(COMMENT_PAGE)),
                 )
@@ -405,23 +439,23 @@ impl App {
         }
         if data["more"] == true {
             pager.push(
-                button("Next", format!("n:thread:page:{}", d.after + COMMENT_PAGE)).glyph("next"),
+                command("Next", format!("n:thread:page:{}", d.after + COMMENT_PAGE)).glyph("next"),
             );
-            pager.push(button("Latest", format!("n:thread:page:{}", page(count))));
+            pager.push(command("Latest", format!("n:thread:page:{}", page(count))));
         }
         body.push(row(pager));
         if write {
             if let Some(p) = &d.parent {
                 body.push(row(vec![
                     text("small", format!("Replying to #{}", p["seq"])),
-                    button("Cancel reply", "n:thread:reply"),
+                    command("Cancel reply", "n:thread:reply"),
                 ]));
             }
             let mut input =
                 field("textarea", "n:comment", self.get("n:comment")).action("n:comment");
             input.submit = true;
             input.shift = self.get("n:chord") == "shift";
-            body.push(label("Add a comment", input));
+            body.push(labelled("Add a comment", input));
             let mut choices = vec![("".into(), "Mention someone (optional)".into())];
             choices.extend(
                 self.recipients()
@@ -438,7 +472,7 @@ impl App {
                     ],
                 )
                 .action("n:thread:chord"),
-                button("Post comment", "n:comment").class("primary"),
+                command("Post comment", "n:comment").class("primary"),
             ]));
         }
         dialog(s(m, "title"), body)

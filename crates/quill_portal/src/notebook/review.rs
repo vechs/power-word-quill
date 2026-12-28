@@ -248,9 +248,9 @@ impl App {
     }
     pub(super) fn review_view(&self) -> Node {
         let Some(m) = self.anchored() else {
-            return dialog(
+            return sheet(
                 "Review",
-                vec![text("p", "This entry changed. Reopen the review.")],
+                vec![caption("p", "This entry changed. Reopen the review.")],
             );
         };
         let r = &self.notebook.review;
@@ -278,7 +278,7 @@ impl App {
         }
         let proposals = arr(&r.list, "proposals");
         if !matches!(r.mode, Mode::List) {
-            children.push(button("Back", "n:review:list"));
+            children.push(command("Back", "n:review:list"));
             if !r.comparison.is_null() {
                 for k in ["title", "text"] {
                     if !r.comparison[k].is_string() || r.comparison[k] == m[k] {
@@ -307,24 +307,24 @@ impl App {
                 children.push(button(label, "n:review:decide").class("primary"));
             }
         } else if r.list.is_null() {
-            children.push(button("Refresh", "n:review:list").glyph("refresh"));
+            children.push(command("Refresh", "n:review:list").glyph("refresh"));
         } else if !owner && proposals.is_empty() {
             children.extend([
                 input(self, "n:title", "Title"),
-                label("Text", field("textarea", "n:text", self.get("n:text"))),
-                text(
+                labelled("Text", field("textarea", "n:text", self.get("n:text"))),
+                caption(
                     "small",
                     "Only the author can publish your suggested changes.",
                 ),
-                button("Send to author", "n:review:propose").class("primary"),
+                command("Send to author", "n:review:propose").class("primary"),
             ]);
         } else {
             children.push(row(vec![
-                text("h3", "Pending suggestions"),
-                button("Refresh", "n:review:list").glyph("refresh"),
+                caption("h3", "Pending suggestions"),
+                command("Refresh", "n:review:list").glyph("refresh"),
             ]));
             if proposals.is_empty() {
-                children.push(text("small", "Nothing pending."));
+                children.push(caption("small", "Nothing pending."));
             }
             let joint = owner && proposals.len() > 1;
             for p in proposals {
@@ -341,12 +341,12 @@ impl App {
             }
             if joint {
                 children.push(
-                    button("Compare together", "n:review:pair")
+                    command("Compare together", "n:review:pair")
                         .disabled(self.review_pair().len() != 2),
                 );
             }
             if owner {
-                children.push(text("h3", "Private text history"));
+                children.push(caption("h3", "Private text history"));
                 let history = arr(&r.list, "history");
                 for entry in history {
                     let n = &entry["revision"];
@@ -363,13 +363,13 @@ impl App {
                 if history.len() == 25
                     && let Some(old) = history.last()
                 {
-                    children.push(button(
+                    children.push(command(
                         "Older versions",
                         format!("n:review:list:{}", old["revision"]),
                     ));
                 }
                 if r.before.is_some() {
-                    children.push(button("Newest versions", "n:review:list"));
+                    children.push(command("Newest versions", "n:review:list"));
                 }
             }
         }

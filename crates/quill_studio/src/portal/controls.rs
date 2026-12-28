@@ -24,7 +24,7 @@ fn symbol(node: &Node) -> Option<Glyph> {
         "highlight" => Glyph::Quill,
         _ if node.key == "close" => Glyph::Close,
         _ if node.has("cue") => Glyph::Play,
-        _ => match node.text.as_str() {
+        _ => match node.message.unwrap_or_default() {
             "Home" => Glyph::Home,
             "Sessions" | "Transcript" => Glyph::Headphones,
             "Knowledge" | "Graph" => Glyph::Graph,

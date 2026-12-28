@@ -4,8 +4,12 @@ use std::collections::HashMap;
 
 mod discussion;
 mod editor;
-mod prose;
+pub(crate) mod prose;
 #[path = "../../quill_server/src/material_protocol.rs"]
+#[expect(
+    dead_code,
+    reason = "The portal uses the shared discussion rules but edits secrets as partial wire payloads."
+)]
 mod protocol;
 mod review;
 
@@ -68,10 +72,18 @@ impl App {
         .to_string()
     }
     fn private_allowed(&self) -> bool {
-        !self.demo && self.selected["access"]["copy"] != false && self.tab != "Knowledge"
+        self.selected["access"]["copy"] != false
+            && self.tab != "Knowledge"
+            && self.workspace["user_id"].is_string()
+            && self.workspace["id"].is_string()
+            && self.selected["campaign_id"].is_string()
     }
     fn local_note(&mut self, change: &Value) {
         if !self.private_allowed() {
+            return;
+        }
+        if self.demo {
+            self.demo_local_note(change);
             return;
         }
         let tag = if change.is_null() {
@@ -80,6 +92,36 @@ impl App {
             format!("n:local-saved:{}:{}", self.form_epoch, self.note_scope())
         };
         self.effect(json!({"kind":"n:local","scope":self.note_scope(),"change":change,"tag":tag}))
+    }
+    // Demo notes live only in this tab's disposable snapshot. Acknowledge writes
+    // through the same host transaction as every other tour change.
+    fn demo_local_note(&mut self, change: &Value) {
+        let mut notes = arr(&self.tour.data, "localNotes").to_vec();
+        if change.is_null() {
+            self.notebook.private = notes;
+            return;
+        }
+        if self.tour.pending.is_some() {
+            self.notice = "Wait for the current save to finish.".into();
+            return;
+        }
+        let current = notes.iter().find(|m| m["id"] == change["id"]);
+        if current.map_or(0, version) != change["base"].as_u64().unwrap_or_default() {
+            self.notice = "This note changed. Reopen it before saving.".into();
+            return;
+        }
+        notes.retain(|m| m["id"] != change["id"]);
+        if change["item"].is_object() {
+            notes.insert(0, change["item"].clone());
+        }
+        let mut data = self.tour.data.clone();
+        data["localNotes"] = Value::Array(notes);
+        self.effect(json!({"kind":"save","slot":self.tour.slot,"data":data,"confirm":true}));
+        self.tour.pending = Some((
+            data,
+            format!("n:form:{}:n:saved", self.form_epoch),
+            Value::Null,
+        ));
     }
     pub(crate) fn notebook_load(&mut self) {
         let scope = self.note_scope();
@@ -170,7 +212,7 @@ impl App {
             return vec![];
         }
         let mut actions = vec![
-            button(
+            command(
                 if self.tab == "Knowledge" {
                     "New entry"
                 } else {
@@ -183,7 +225,7 @@ impl App {
         if !arr(&self.transcript, "references").is_empty()
             && self.selected["access"]["copy"] != false
         {
-            actions.push(button("Note from reference", "n:reference"));
+            actions.push(command("Note from reference", "n:reference"));
         }
         actions
     }
@@ -295,7 +337,7 @@ impl App {
         for block in arr(m, "secrets") {
             let shown = block["revealed"] == true;
             let mut header = vec![
-                text("strong", "Secret block"),
+                caption("strong", "Secret block"),
                 text(
                     "small",
                     if shown {
@@ -339,7 +381,7 @@ impl App {
         }
         let mut actions = vec![];
         if m["local"] != true {
-            actions.push(button("Discussion", format!("n:discussion:{id}")));
+            actions.push(command("Discussion", format!("n:discussion:{id}")));
             for alert in arr(m, "alerts") {
                 actions.push(button(
                     format!(
@@ -365,7 +407,7 @@ impl App {
                 ));
             }
             if m["kind"] == "knowledge" && self.role() != "viewer" {
-                actions.push(button("Note from knowledge", format!("n:copy:{id}")));
+                actions.push(command("Note from knowledge", format!("n:copy:{id}")));
             }
             if m["session"].is_string() {
                 for line in if arr(m, "citations").is_empty() {
@@ -380,12 +422,12 @@ impl App {
                 }
             }
             if self.owned_note(m) && m["visibility"] != "private" {
-                actions.push(button("Stop sharing", format!("n:unshare:{id}")));
+                actions.push(command("Stop sharing", format!("n:unshare:{id}")));
             }
         }
         if self.owned_note(m) {
-            actions.push(button("Edit", format!("n:edit:{id}")).glyph("edit"));
-            actions.push(button("Remove", format!("n:delete:{id}")).glyph("delete"));
+            actions.push(command("Edit", format!("n:edit:{id}")).glyph("edit"));
+            actions.push(command("Remove", format!("n:delete:{id}")).glyph("delete"));
         }
         body.push(row(actions));
         node("article").children(body)
@@ -395,22 +437,33 @@ impl App {
 impl App {
     pub(crate) fn notebook_modal(&self) -> Node {
         if let Some((msg, _)) = &self.notebook.confirmation {
-            return dialog(
+            return sheet(
                 "Confirm",
                 vec![
                     text("p", msg),
                     row(vec![
-                        button("Cancel", "n:cancel"),
-                        button("Confirm", "n:yes").class("primary"),
+                        command("Cancel", "n:cancel"),
+                        command("Confirm", "n:yes").class("primary"),
                     ]),
                 ],
             );
         }
         match self.modal.as_str() {
+            "n:confirm" => sheet(
+                "Notebook",
+                vec![text(
+                    "p",
+                    if self.notice.is_empty() {
+                        "Saving changes…"
+                    } else {
+                        "Close this dialog and review the entry before retrying."
+                    },
+                )],
+            ),
             "n:edit" | "n:reference" => self.note_editor(),
             "n:discussion" => self.thread_view(),
             "n:review" => self.review_view(),
-            _ => dialog("Notebook", vec![text("p", "Please reopen this entry.")]),
+            _ => sheet("Notebook", vec![caption("p", "Please reopen this entry.")]),
         }
     }
 
@@ -533,7 +586,7 @@ impl App {
                 }
             }
             "source" => {
-                if let Some(m) = self.note(id) {
+                if let Some(m) = self.note(id).filter(|m| m["local"] != true) {
                     let sid = format!("{}/{}", s(&self.selected, "campaign_id"), s(m, "session"));
                     if let Some(session) = arr(&self.catalog, "sessions").iter().find(|v| {
                         v["id"] == sid
@@ -583,7 +636,7 @@ impl App {
                         &format!("{url}?base={base}"),
                         Value::Null,
                     ),
-                    "unshare" => self.note_request(
+                    "unshare" if m["local"] != true => self.note_request(
                         "n:saved",
                         "PUT",
                         &format!("{url}/unshare"),

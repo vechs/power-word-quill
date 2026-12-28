@@ -13,6 +13,7 @@ struct Binding {
 #[derive(Default)]
 pub struct Controller {
     app: App,
+    labels: Value,
     sequence: u32,
     previous: HashMap<String, u32>,
     bindings: HashMap<u32, Binding>,
@@ -27,10 +28,35 @@ impl std::fmt::Debug for Controller {
             .finish_non_exhaustive()
     }
 }
+// Reuse the server catalogues and match browser language preference order.
+// Keep only the active language, and avoid parsing for the English default.
+fn labels(languages: &[Value]) -> Value {
+    for code in languages.iter().filter_map(Value::as_str) {
+        let code = code
+            .split('-')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let key = match code.as_str() {
+            "en" => break,
+            "zh" => "zh-CN",
+            "de" | "es" | "fr" | "ja" | "ko" => &code,
+            _ => continue,
+        };
+        let mut catalog: Value =
+            serde_json::from_str(include_str!("../../quill_server/web/messages.json"))
+                .expect("validated language catalogues");
+        return catalog[key].take();
+    }
+    Value::Null
+}
 impl Controller {
     /// Construct one host. A demo never reads an authenticated server session.
     pub fn start(boot: Value) -> Self {
-        let mut this = Self::default();
+        let mut this = Self {
+            labels: labels(arr(&boot, "languages")),
+            ..Self::default()
+        };
         this.app.demo = boot["demo"] == true;
         if this.app.demo {
             this.app.tour.slot = boot["slot"].as_i64().unwrap_or_default();
@@ -86,6 +112,11 @@ impl Controller {
         });
         next.insert(name, id);
         n.id = id;
+        if let Some(key) = n.message
+            && let Some(label) = self.labels[key].as_str()
+        {
+            label.clone_into(&mut n.text);
+        }
         if n.focused {
             *focus = id;
         }
@@ -152,6 +183,10 @@ impl Controller {
                     action = &self.primary;
                 }
             }
+            "selection" | "bold" | "italic" | "preview" if key == "c:text" => {
+                self.app.action(&format!("c:{event}"), value);
+                return event != "selection";
+            }
             "selection" | "bold" | "italic" | "preview" if key == "n:text" => {
                 self.app.action(&format!("n:{event}:{key}"), value);
                 return event != "selection";
@@ -188,6 +223,7 @@ impl Controller {
                         } else {
                             request["generation"] == self.app.generation
                                 && (matches!(tag, "items" | "transcript")
+                                    || tag.starts_with("c:load:")
                                     || request["form_epoch"] == self.app.form_epoch)
                         }
                     {
@@ -195,6 +231,8 @@ impl Controller {
                             self.app.reply(tag, r["data"].take());
                         } else if tag.starts_with("a:") {
                             self.app.accounts_error(tag, status, s(&r, "error"));
+                        } else if tag.starts_with("c:") {
+                            self.app.collections_error(tag, s(&r, "error"));
                         } else {
                             self.app.notice = s(&r, "error").into();
                         }
@@ -233,6 +271,11 @@ impl Controller {
                     continue;
                 }
                 if !self.app.demo {
+                    // The catalogue socket may schedule another read before a
+                    // previous one completes. Only the newest view may win.
+                    if matches!(s(&e, "tag"), "items" | "transcript") {
+                        self.pending.retain(|_, prior| prior["tag"] != e["tag"]);
+                    }
                     self.sequence += 1;
                     e["id"] = json!(self.sequence);
                     self.pending.insert(self.sequence,json!({"tag":e["tag"],"workspace":e["workspace"],"generation":e["generation"],"form_epoch":e["form_epoch"]}));
@@ -256,5 +299,110 @@ impl Controller {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn find<'a>(node: &'a Node, action: &str) -> Option<&'a Node> {
+        if node.action == action {
+            return Some(node);
+        }
+        node.children.iter().find_map(|child| find(child, action))
+    }
+
+    #[test]
+    fn graph_navigation_uses_local_data_and_retires_old_handles() {
+        let mut c = Controller::start(json!({"demo":true,"auto":true,"slot":42}));
+        let go = find(&c.view(), "tab:Graph").expect("graph tab").id;
+        assert!(c.input(go, "click", ""));
+        let root = c.view();
+        assert!(!c.input(go, "click", ""));
+        assert!(find(&root, "k:focus").expect("entry choices").options.len() >= 10);
+        assert_eq!(
+            c.bindings
+                .values()
+                .filter(|b| b.action.starts_with("k:node:"))
+                .count(),
+            8
+        );
+        assert!(c.effects().iter().all(|e| e["kind"] != "request"));
+    }
+
+    #[test]
+    fn password_does_not_round_trip_through_the_view() {
+        let mut c = Controller::start(json!({"demo":true}));
+        c.view();
+        let handle = *c
+            .bindings
+            .iter()
+            .find(|(_, b)| b.kind == "password")
+            .expect("password field")
+            .0;
+        assert!(!c.input(handle, "input", "synthetic-secret"));
+        assert!(!format!("{:?}", c.view()).contains("synthetic-secret"));
+        assert!(!format!("{c:?}").contains("synthetic-secret"));
+        assert!(c.bindings.contains_key(&handle));
+    }
+
+    #[test]
+    fn translate_fixed_labels_without_changing_names_or_actions() {
+        let mut c =
+            Controller::start(json!({"demo":true,"auto":true,"languages":["xx","de-DE","en"]}));
+        c.app.selected["campaign"] = json!("Notebook");
+        let page = c.view();
+        let tab = find(&page, "tab:Notebook").expect("notebook tab");
+        assert_eq!(tab.text, c.labels["Notebook"]);
+        assert_ne!(tab.text, "Notebook");
+        let mut name = text("h2", "Notebook");
+        c.bind(&mut name, &mut HashMap::new(), &mut 0);
+        assert_eq!(name.text, "Notebook");
+    }
+    #[test]
+    fn expired_tour_is_not_restored() {
+        let c =
+            Controller::start(json!({"demo":true,"slot":2,"saved":{"slot":1,"data":{"lines":[]}}}));
+        assert!(!c.app.logged_in);
+        assert!(c.app.tour.data.is_null());
+    }
+
+    #[test]
+    fn older_refresh_cannot_replace_newer_data_or_another_workspace() {
+        let mut c = Controller::default();
+        c.app.workspace = json!({"id":"one"});
+        let refresh = |c: &mut Controller| {
+            c.app.request("items", "GET", "/test", Value::Null);
+            c.effects()[0]["id"].clone()
+        };
+        let first = refresh(&mut c);
+        let second = refresh(&mut c);
+        let reply = |c: &mut Controller, id: Value, title: &str| {
+            c.event(
+                "response",
+                &json!({"id":id,"status":200,"data":[{"title":title}]}).to_string(),
+            );
+        };
+        reply(&mut c, second, "latest");
+        reply(&mut c, first, "obsolete");
+        assert_eq!(c.app.items[0]["title"], "latest");
+        let third = refresh(&mut c);
+        c.app.workspace = json!({"id":"two"});
+        c.app.items.clear();
+        reply(&mut c, third, "unrelated");
+        assert!(c.app.items.is_empty());
+    }
+
+    #[test]
+    fn embedded_editor_requires_copy_and_transcript_access() {
+        let mut c = Controller::default();
+        c.app.selected = json!({"id":"c/s","access":{"copy":false}});
+        c.event("editor-ready", "");
+        c.event("editor", "");
+        assert!(c.effects().is_empty());
+        c.app.selected["access"]["copy"] = json!(true);
+        c.event("editor", "");
+        assert_eq!(c.effects()[0]["params"]["session"], "s");
     }
 }

@@ -1,18 +1,32 @@
 //! Per-session intelligence requests and review decisions.
 use super::*;
+const SPONSORS: [(&str, &str); 3] = [("gm", "GM"), ("editor", "Editor"), ("owner", "Owner")];
 impl App {
-    fn chosen_tags(&self) -> Vec<&'static str> {
+    fn may_sponsor(&self) -> bool {
+        self.workspace["role"] == "owner" && self.sessions.reviews["managed"] == true
+    }
+    fn sponsor_checked(&self, role: &str) -> bool {
+        self.fields.get(&format!("sponsor-{role}")).map_or_else(
+            || {
+                arr(&self.sessions.reviews, "sponsor_roles")
+                    .iter()
+                    .any(|v| v == role)
+            },
+            |v| v == "true",
+        )
+    }
+    pub(super) fn chosen_tags(&self) -> Vec<&'static str> {
         TAGS.iter()
             .filter_map(|(key, _)| (self.get(key) == "true").then_some(*key))
             .collect()
     }
     pub(super) fn review_modal(&self) -> Node {
         if self.modal == "s:review-confirm" {
-            return dialog(
+            return sheet(
                 "Confirm review",
                 vec![
                     text("p", self.get("summary")),
-                    button("Confirm", "s:review-send").class("primary"),
+                    command("Confirm", "s:review-send").class("primary"),
                 ],
             );
         }
@@ -35,13 +49,13 @@ impl App {
         }
         let tags = self.chosen_tags();
         let mut parts = vec![
-            label(
+            labelled(
                 "Processing",
                 select("location", self.get("location"), locations),
             ),
-            label(
+            labelled(
                 "Question (optional)",
-                field("textinput", "question", self.get("question")),
+                field("search", "question", self.get("question")),
             ),
         ];
         if !self.get("question").trim().is_empty() {
@@ -71,8 +85,20 @@ impl App {
             )
             .class("primary")
             .disabled(chosen == 0 || history["version"] != self.transcript["version"]),
-            button("Refresh", "s:review-refresh").glyph("refresh"),
+            command("Refresh", "s:review-refresh").glyph("refresh"),
         ]));
+        if self.may_sponsor() {
+            let mut roles = vec![caption("strong", "Sponsor reviews")];
+            for (role, name) in SPONSORS {
+                roles.push(indicator(
+                    &format!("sponsor-{role}"),
+                    name,
+                    self.sponsor_checked(role),
+                ));
+            }
+            roles.push(command("Save", "s:review-sponsor"));
+            parts.push(row(roles));
+        }
         for (i, run) in arr(history, "runs").iter().enumerate() {
             let mut header = vec![text(
                 "strong",
@@ -85,12 +111,12 @@ impl App {
                 ),
             )];
             if matches!(s(run, "status"), "running" | "queued") {
-                header.push(button("Cancel", format!("s:review-cancel:{i}")));
+                header.push(command("Cancel", format!("s:review-cancel:{i}")));
             } else {
                 if run["status"] == "failed" {
-                    header.push(button("Retry", format!("s:review-retry:{i}")));
+                    header.push(command("Retry", format!("s:review-retry:{i}")));
                 }
-                header.push(button("Delete", format!("s:review-delete:{i}")).glyph("delete"));
+                header.push(command("Delete", format!("s:review-delete:{i}")).glyph("delete"));
             }
             parts.push(row(header));
             for (index, draft) in arr(run, "drafts").iter().enumerate() {
@@ -116,8 +142,8 @@ impl App {
                         ));
                     }
                     card.push(row(vec![
-                        button("Save material", format!("s:review-approve:{key}")).glyph("accept"),
-                        button("Reject", format!("s:review-reject:{key}")),
+                        command("Save material", format!("s:review-approve:{key}")).glyph("accept"),
+                        command("Reject", format!("s:review-reject:{key}")),
                     ]));
                 } else {
                     card.push(text("p", s(draft, "title")));
@@ -133,13 +159,13 @@ impl App {
                             format!("{} · {} · {}", s(line, "time"), who(line), s(line, "text")),
                         ));
                     } else {
-                        card.push(text("small", "Other session"));
+                        card.push(caption("small", "Other session"));
                     }
                 }
                 parts.push(group("card", card));
             }
         }
-        dialog("Campaign intelligence", parts)
+        sheet("Campaign intelligence", parts)
     }
 
     pub(super) fn review_action(&mut self, cmd: &str, arg: &str) {
@@ -167,6 +193,17 @@ impl App {
             let Some(body) = self.sessions.changes.first() else {
                 return;
             };
+            if body["roles"].is_array() {
+                if self.may_sponsor() {
+                    self.request(
+                        "s:reviewed",
+                        "PUT",
+                        &format!("{}/intelligence-sponsor", self.root()),
+                        body.clone(),
+                    );
+                }
+                return;
+            }
             if let Some(id) = body["review_id"].as_str() {
                 path.push('/');
                 path.push_str(id);
@@ -174,13 +211,33 @@ impl App {
             self.request("s:reviewed", "POST", &path, body["change"].clone());
             return;
         }
-        let (summary, change) = if cmd == "review-start" {
+        if self.modal != "s:reviews" {
+            return;
+        }
+        let (summary, change) = if cmd == "review-sponsor" && self.may_sponsor() {
+            let roles = SPONSORS
+                .into_iter()
+                .filter_map(|(role, _)| self.sponsor_checked(role).then_some(role))
+                .collect::<Vec<_>>();
+            (
+                String::from("Change workspace funding and cancel queued sponsored reviews?"),
+                json!({"roles":roles}),
+            )
+        } else if cmd == "review-start" {
             let question = self.get("question").trim();
             let tags = self.chosen_tags();
             let location = self.get("location");
+            let scope = if !question.is_empty() && self.get("earlier") == "true" {
+                "including matching dialogue from other sessions"
+            } else {
+                "from this session"
+            };
+            if tags.is_empty() {
+                return;
+            }
             (
                 format!(
-                    "Send dialogue classified {} for processing via {location}?",
+                    "Send dialogue classified {} {scope} for processing via {location}?",
                     tags.join(", ")
                 ),
                 json!({"change":{"operation_id":self.sessions.operation,"tags":tags,"question":question,"location":location,"include_previous":!question.is_empty()&&self.get("earlier")=="true","version":self.sessions.revision}}),
@@ -236,5 +293,29 @@ impl App {
         self.sessions.changes = vec![change];
         self.set("summary", summary);
         self.modal = "s:review-confirm".into();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sponsorship_needs_workspace_ownership_at_confirmation() {
+        let mut app = App {
+            workspace: json!({"role":"owner"}),
+            transcript: json!({"version":3}),
+            ..App::default()
+        };
+        app.open_session("s:reviews");
+        app.sessions.reviews = json!({"version":3,"managed":true,"sponsor_roles":["gm"]});
+        app.set("sponsor-editor", true);
+        app.review_action("review-sponsor", "");
+        assert!(app.effects.is_empty());
+        app.workspace["role"] = json!("gm");
+        app.review_action("review-send", "");
+        assert!(app.effects.is_empty());
+        app.workspace["role"] = json!("owner");
+        app.review_action("review-send", "");
+        assert_eq!(app.effects[0]["body"], json!({"roles":["gm","editor"]}));
     }
 }

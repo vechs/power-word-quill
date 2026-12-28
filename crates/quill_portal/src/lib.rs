@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use std::collections::HashMap;
 mod accounts;
+mod collections;
 mod knowledge;
 mod notebook;
 mod runtime;
@@ -23,11 +24,13 @@ fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 #[derive(Default)]
 pub(crate) struct App {
     accounts: accounts::State,
+    collections: collections::Library,
     notebook: notebook::State,
     sessions: sessions::State,
     tour: tour::Tour,
     now: String,
     drawer: bool,
+    editor_available: bool,
     generation: u64,
     form_epoch: u64,
     demo: bool,

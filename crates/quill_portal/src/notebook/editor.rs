@@ -175,10 +175,10 @@ impl App {
                     .map(|t| (t.into(), t.into())),
             );
         }
-        dialog(
+        sheet(
             "Note from reference",
             vec![
-                label(
+                labelled(
                     "Reference",
                     select(
                         "n:ref",
@@ -190,13 +190,43 @@ impl App {
                     )
                     .action("n:ref"),
                 ),
-                label(
+                labelled(
                     "Article",
                     select("n:article", self.get("n:article"), articles),
                 ),
-                button("Continue", "n:cite").class("primary"),
+                command("Continue", "n:cite").class("primary"),
             ],
         )
+    }
+    fn note_preview(&self, old: Option<&Value>) -> Vec<Node> {
+        let mut view = vec![];
+        let draft = &self.notebook.draft;
+        let mut preview = json!({
+            "title":self.get("n:title"), "text":self.get("n:text"), "png":self.get("n:cover"),
+            "id":self.notebook.anchor.id, "version":self.notebook.anchor.base
+        });
+        if !self.get("n:cover").is_empty() {
+            view.push(self.note_image(&preview, None));
+        } else if let Some(m) = old
+            && m["has_image"] == true
+            && !selected(self, "n:remove-cover")
+        {
+            view.push(self.note_image(m, None));
+        }
+        let mut images = Vec::new();
+        for id in &draft.illustrations {
+            let previous =
+                old.and_then(|v| arr(v, "images").iter().find(|i| i["id"] == id.as_str()));
+            let mut png = self.get(&format!("n:png:{id}"));
+            if png.is_empty() {
+                let Some(prev) = previous else { continue };
+                png = s(prev, "png");
+            }
+            images.push(json!({"id":id,"png":png,"alt":self.get(&format!("n:alt:{id}"))}));
+        }
+        preview["images"] = Value::Array(images);
+        view.extend(self.note_prose(&preview));
+        view
     }
     pub(super) fn note_editor(&self) -> Node {
         if self.modal == "n:reference" {
@@ -254,32 +284,36 @@ impl App {
         if self.editor() {
             kinds.push(("handout".into(), "Handout".into()));
         }
-        form.push(label(
+        form.push(labelled(
             "Type",
             select("n:kind", kind, kinds).disabled(editing || draft.evidence),
         ));
         form.push(input(self, "n:title", "Title"));
         form.push(self.note_toolbar(draft.preview));
         if draft.preview {
-            form.extend(self.note_prose(&json!({"text":self.get("n:text")})));
-            return dialog("Preview", form);
+            form.extend(self.note_preview(old));
+            return sheet("Preview", form);
         }
         let mut body = field("textarea", "n:text", self.get("n:text"));
         (body.start, body.end) = draft.selection;
-        form.push(label("Text", body));
+        form.push(labelled("Text", body));
         form.push(input(self, "n:tags", "Tags, separated by commas"));
-        form.push(label(
+        form.push(labelled(
             "Cover PNG · up to 2048 × 2048 and 512 KiB",
-            field("file", "n:cover", "").hint(if self.get("n:cover").is_empty() {
-                "Choose PNG"
-            } else {
-                "Replace selected PNG"
-            }),
+            field("file", "n:cover", "").action("n:picked-cover").hint(
+                if self.get("n:cover").is_empty() {
+                    "Choose PNG"
+                } else {
+                    "Replace selected PNG"
+                },
+            ),
         ));
-        if old.is_some_and(|m| m["has_image"] == true) {
+        if !self.get("n:cover").is_empty() {
+            form.push(command("Clear selected PNG", "n:clear-cover"));
+        } else if old.is_some_and(|m| m["has_image"] == true) {
             form.push(flag(self, "n:remove-cover", "Remove current image"));
         }
-        form.push(button("Related entries", "n:related").checked(draft.related));
+        form.push(command("Related entries", "n:related").checked(draft.related));
         if draft.related {
             for other in self
                 .items
@@ -295,14 +329,28 @@ impl App {
         }
         if !knowledge {
             for id in &draft.illustrations {
-                form.push(row(vec![
-                    field("file", &format!("n:png:{id}"), "").hint("Choose PNG"),
+                let key = format!("n:png:{id}");
+                let chosen = !self.get(&key).is_empty();
+                let existing = old
+                    .is_some_and(|m| arr(m, "images").iter().any(|img| img["id"] == id.as_str()));
+                let mut images = vec![
+                    field("file", &key, "").hint(if chosen {
+                        "Replace selected PNG"
+                    } else if existing {
+                        "Replace PNG"
+                    } else {
+                        "Choose PNG"
+                    }),
                     input(self, &format!("n:alt:{id}"), "Description"),
-                    button("Remove", format!("n:no-image:{id}")),
-                ]));
+                    command("Remove", format!("n:no-image:{id}")),
+                ];
+                if chosen && existing {
+                    images.push(command("Undo replacement", format!("n:clear-image:{id}")));
+                }
+                form.push(row(images));
             }
             form.push(
-                button("Add illustration", "n:add-image").disabled(draft.illustrations.len() >= 4),
+                command("Add illustration", "n:add-image").disabled(draft.illustrations.len() >= 4),
             );
             if self.role() == "gm" {
                 for id in &draft.secrets {
@@ -310,24 +358,28 @@ impl App {
                     form.push(group(
                         "note-secret",
                         vec![
-                            label("Secret block", field("textarea", &key, self.get(&key))),
-                            button("Remove", format!("n:no-block:{id}")),
+                            labelled("Secret block", field("textarea", &key, self.get(&key))),
+                            command("Remove", format!("n:no-block:{id}")),
                         ],
                     ));
                 }
-                form.push(button("Add secret block", "n:add-block").glyph("eye-closed"));
-                form.push(text("small", "New or edited secrets start hidden."));
+                form.push(
+                    command("Add secret block", "n:add-block")
+                        .glyph("eye-closed")
+                        .disabled(draft.secrets.len() >= 32),
+                );
+                form.push(caption("small", "New or edited secrets start hidden."));
             }
         } else {
             let mut states = choices(&["unverified", "theory", "statement", "contradiction"]);
             if self.editor() {
                 states.push(("confirmed".into(), "Confirmed".into()));
             }
-            form.push(label(
+            form.push(labelled(
                 "Claim status",
                 select("n:status", self.get("n:status"), states),
             ));
-            form.push(label(
+            form.push(labelled(
                 "Category",
                 select(
                     "n:category",
@@ -346,7 +398,7 @@ impl App {
                 ),
             ));
             if self.get("n:category") == "Quest" {
-                form.push(label(
+                form.push(labelled(
                     "Progress",
                     select(
                         "n:progress",
@@ -357,13 +409,13 @@ impl App {
             }
         }
         if knowledge || self.demo {
-            form.push(label(
+            form.push(labelled(
                 "Event date",
                 field("date", "n:event_date", self.get("n:event_date")),
             ));
         }
         if knowledge && !self.demo {
-            form.push(label(
+            form.push(labelled(
                 "End date",
                 field("date", "n:event_end", self.get("n:event_end")),
             ));
@@ -388,11 +440,11 @@ impl App {
         {
             lines.push((self.get("n:line").into(), "Original source".into()));
         }
-        form.push(label(
+        form.push(labelled(
             "Source transcript",
             select("n:line", self.get("n:line"), lines).disabled(draft.evidence),
         ));
-        form.push(button("Save material", "n:save").class("primary"));
+        form.push(command("Save material", "n:save").class("primary"));
         dialog(
             if editing {
                 "Edit material"
@@ -404,7 +456,7 @@ impl App {
     }
     pub(super) fn note_toolbar(&self, preview: bool) -> Node {
         if preview {
-            return button("Edit", "n:preview");
+            return command("Edit", "n:preview");
         }
         row([
             ("H", "heading"),
@@ -486,7 +538,7 @@ impl App {
                 };
                 self.set("n:text", prose::format(self.get("n:text"), a, b, mark));
             }
-            "add-block" => {
+            "add-block" if self.role() == "gm" && self.notebook.draft.secrets.len() < 32 => {
                 let id = self.uid();
                 self.notebook.draft.secrets.push(id);
             }
@@ -496,7 +548,12 @@ impl App {
                 self.set("n:text", format!("{}\n![[image:{id}]]", self.get("n:text")));
                 self.notebook.draft.illustrations.push(id);
             }
+            "picked-cover" => self.set("n:remove-cover", false),
+            "clear-cover" => self.set("n:cover", ""),
+            "clear-image" => self.set(&format!("n:png:{id}"), ""),
             "no-image" => {
+                self.fields.remove(&format!("n:png:{id}"));
+                self.fields.remove(&format!("n:alt:{id}"));
                 self.notebook.draft.illustrations.retain(|v| v != id);
                 self.set(
                     "n:text",
@@ -542,6 +599,15 @@ impl App {
         if home && !self.private_allowed() {
             return Err("Private storage is unavailable.");
         }
+        if !matches!(audience, "campaign" | "private" | "selected" | "gm")
+            || audience == "gm" && self.role() != "gm"
+        {
+            return Err("Choose a valid audience for this entry.");
+        }
+        if !matches!(kind, "note" | "knowledge" | "handout") || kind == "handout" && !self.editor()
+        {
+            return Err("Choose a material type you can create.");
+        }
         let mut recipients = vec![];
         if audience == "selected" {
             for member in self.recipients() {
@@ -565,12 +631,24 @@ impl App {
                 tags.push(t);
             }
         }
+        if tags.len() > 32
+            || tags
+                .iter()
+                .any(|t| t.len() > 64 || t.chars().any(char::is_control))
+        {
+            return Err(
+                "Use up to 32 tags of up to 64 UTF-8 bytes each, without control characters.",
+            );
+        }
         let related = self
             .items
             .iter()
             .map(|m| s(m, "id"))
             .filter(|id| selected(self, &format!("n:related:{id}")))
             .collect::<Vec<_>>();
+        if related.len() > 64 {
+            return Err("Choose up to 64 related entries.");
+        }
         let mut payload = json!({"title":title,"text":body,"kind":kind,"visibility":audience,"recipients":recipients,"tags":tags,"related":related,"base":anchor.base});
         let line = self.get("n:line");
         if !line.is_empty() {
@@ -591,6 +669,12 @@ impl App {
                 payload["source_version"] = self.transcript["version"].clone();
             }
             payload["line"] = json!(line);
+        } else if old.is_some_and(|m| m["line"].is_string()) {
+            // The tour merges edits into an existing object. Omitting these
+            // keys would silently retain a citation the author detached.
+            for k in ["line", "session", "source_version"] {
+                payload[k] = Value::Null;
+            }
         }
         if !home && selected(self, "n:inherit") {
             payload["inherit_epoch"] = self.notebook.draft.policy["version"].clone();
@@ -637,6 +721,9 @@ impl App {
                 let content = self.get(&format!("n:block:{id}"));
                 if content.trim().is_empty() {
                     return Err("Fill in or remove empty secret blocks.");
+                }
+                if content.len() > 16384 {
+                    return Err("Keep each secret block within 16 KiB.");
                 }
                 secrets.push(json!({"id":id,"text":content}));
             }

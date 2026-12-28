@@ -74,10 +74,19 @@ async function request({id,method,path,body},deliver) {
 function pickFile(e,deliver){
     const picker=document.createElement('input')
     picker.type='file'
-    picker.accept='image/png'
+    const importing=e.key==='c:import'
+    picker.accept=importing?'.md,.markdown,.json':'image/png'
     picker.onchange=async()=>{
         const file=picker.files[0]
         if(!file)return
+        if(importing){
+            try {
+                if(!file.size || file.size>2097152)throw Error()
+                const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+                deliver('file:'+e.id,JSON.stringify({name:file.name,text}))
+            } catch { deliver('error','Choose a UTF-8 Markdown or JSON file up to 2 MiB.') }
+            return
+        }
         try {
             if (file.size>524288 || file.type!=='image/png')throw Error()
             const head=new DataView(await file.slice(0,24).arrayBuffer())
@@ -115,6 +124,15 @@ async function effect(e,deliver){
         }
         if(e.kind!=='n:chord')return
     }
+    if(e.kind==='download'){
+        const link=document.createElement('a')
+        link.href=URL.createObjectURL(new Blob([e.text],{type:'application/octet-stream'}))
+        link.download=e.name
+        link.click()
+        setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+        return
+    }
+    if(e.kind==='editor')return location.assign('/editor/?'+new URLSearchParams(e.params))
     if(e.kind==='login')return sessionStorage.setItem('pwq.token',e.token)
     if(e.kind==='watch')return watch(e.path)
     if(e.kind==='request')return request(e,deliver)
@@ -149,7 +167,10 @@ globalThis.studio_open = async ok => {
             const {accountBoot}=await import('./account-host.js')
             boot={demo,origin:location.origin,authenticated:!!token(),...accountBoot()}
         }
+        boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
+        if(!demo)fetch('/editor/index.html',{method:'HEAD',redirect:'error'})
+            .then(r=>{if(r.ok)send('editor-ready')}).catch(()=>{})
         loading.hidden=true
         document.addEventListener('keydown',event=>{
             if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented)send('escape')

@@ -30,6 +30,7 @@ if [[ "${1:-}" == --oz || ${1:-} == --portal ]]; then
 fi
 if [[ ${1:-} == --portal ]]; then
     cp crates/quill_studio/site/{portal.css,portal.js,account-host.js,notebook-host.js,session-host.js} "$out/"
+    cp crates/quill_server/web/microphone-io.js "$out/"
     node scripts/compress-portal.mjs "$out"
     echo "Restart the server with PWQ_PORTAL_DIR=$PWD/$out"
     exit 0

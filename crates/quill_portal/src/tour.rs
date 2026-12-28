@@ -145,7 +145,7 @@ fn update_item(
             if body.get("png").is_some() {
                 item["cover"] = Value::Null;
             }
-            item["has_image"] = json!(item["png"].is_string() || item["cover"].is_string());
+            item["has_image"] = json!(!s(&item, "png").is_empty() || item["cover"].is_string());
             if let Some(images) = item["images"].as_array_mut() {
                 for image in images {
                     if image["png"].is_null()

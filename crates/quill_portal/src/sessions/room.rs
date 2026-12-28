@@ -74,17 +74,17 @@ impl App {
     pub(super) fn mic_view(&self) -> Node {
         let room = &self.sessions.room;
         if !room.watching {
-            return button("Microphone room", "s:mic-open");
+            return command("Microphone room", "s:mic-open");
         }
         let data = &room.snapshot;
-        let mut panel = vec![text("h2", "Microphone room")];
+        let mut panel = vec![caption("h2", "Microphone room")];
         if data.is_null() {
-            panel.push(text("small", "Checking room status…"));
+            panel.push(caption("small", "Checking room status…"));
         } else if data["room"].is_null() {
             if data["host"] == true {
-                panel.push(button("Open room for 24 hours", "s:mic-create").class("primary"));
+                panel.push(command("Open room for 24 hours", "s:mic-create").class("primary"));
             } else {
-                panel.push(text("p", "Ask the owner or GM to open a room."));
+                panel.push(caption("p", "Ask the owner or GM to open a room."));
             }
         } else {
             let mine = room.mine();
@@ -93,19 +93,19 @@ impl App {
                     "strong",
                     format!("Recording locally · {} s", room.elapsed),
                 ));
-                panel.push(button("Stop microphone", "s:mic-stop").class("primary"));
+                panel.push(command("Stop microphone", "s:mic-stop").class("primary"));
             } else {
                 if data["host"] == true {
                     panel.push(row(vec![
-                        button("Copy invitation link", "s:mic-invite"),
-                        button("Revoke room", "s:mic-revoke"),
+                        command("Copy invitation link", "s:mic-invite"),
+                        command("Revoke room", "s:mic-revoke"),
                     ]));
                 }
                 if !room.pending.is_empty() {
-                    panel.push(text("small", "Waiting for this operation to complete."));
+                    panel.push(caption("small", "Waiting for this operation to complete."));
                 } else if mine.is_null() {
-                    panel.push(text("p","Others see your track label and recording status. Audio stays encrypted on this browser until you upload it. Keep this view open."));
-                    panel.push(label(
+                    panel.push(caption("p","Others see your track label and recording status. Audio stays encrypted on this browser until you upload it. Keep this view open."));
+                    panel.push(labelled(
                         "Public track label",
                         field("textinput", "mic-label", self.get("mic-label")),
                     ));
@@ -115,12 +115,12 @@ impl App {
                         self.get("consent") == "true",
                     ));
                     panel.push(
-                        button("Start microphone", "s:mic-start")
+                        command("Start microphone", "s:mic-start")
                             .class("primary")
                             .disabled(self.get("consent") != "true"),
                     );
                 } else if mine["state"] == "uploaded" {
-                    panel.push(text("p", "Shared with the session."));
+                    panel.push(caption("p", "Shared with the session."));
                 } else {
                     let meta = &data["meta"];
                     if meta["count"].is_u64() {
@@ -131,11 +131,11 @@ impl App {
                                 meta["count"], meta["gaps"]
                             ),
                         ));
-                        panel.push(button("Upload saved audio", "s:mic-upload").class("primary"));
+                        panel.push(command("Upload saved audio", "s:mic-upload").class("primary"));
                     } else {
-                        panel.push(text("p","No local audio found. Return to the original browser to recover a draft."));
+                        panel.push(caption("p","No local audio found. Return to the original browser to recover a draft."));
                     }
-                    panel.push(button("Discard take", "s:mic-discard"));
+                    panel.push(command("Discard take", "s:mic-discard"));
                 }
             }
             for p in arr(data, "participants") {
@@ -147,7 +147,7 @@ impl App {
             }
         }
         if room.recording.is_empty() {
-            panel.push(button("Leave room", "s:mic-close"));
+            panel.push(command("Leave room", "s:mic-close"));
         }
         group("card", panel)
     }

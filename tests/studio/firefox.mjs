@@ -2,7 +2,7 @@
 // HTTP cache for repeat visits, never a contributor's personal profile.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -58,7 +58,7 @@ export async function withFirefox(url,run) {
         })
         endpoint=await Promise.race([ready,exited.then(()=>{throw Error('geckodriver stopped')}),
             delay(10000,null,{ref:false}).then(()=>{throw Error('geckodriver startup timeout')})])
-        const {sessionId}=await post('/session',{capabilities:{alwaysMatch:{
+        const {sessionId,capabilities}=await post('/session',{capabilities:{alwaysMatch:{
             browserName:'firefox','moz:firefoxOptions':{binary,args:['-headless']}
         }}})
         session='/session/'+sessionId
@@ -66,7 +66,8 @@ export async function withFirefox(url,run) {
         const {width,height}=await evaluate('({width:1360+outerWidth-innerWidth,height:850+outerHeight-innerHeight})')
         await post('/window/rect',{width,height})
         await visit(url)
-        return await run({evaluate,click,wait,visit})
+        const capture=async file=>writeFile(file,Buffer.from(await request('GET','/screenshot'),'base64'))
+        return await run({evaluate,click,wait,visit,capture,pid:capabilities['moz:processID']})
     }finally{
         if(session)await request('DELETE','').catch(()=>{})
         if(child.pid && child.exitCode===null){

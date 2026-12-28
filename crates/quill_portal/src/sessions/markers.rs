@@ -3,22 +3,22 @@ use super::*;
 impl App {
     pub(super) fn annotation_modal(&self) -> Node {
         match self.modal.as_str() {
-            "s:export" => dialog(
+            "s:export" => sheet(
                 "Export transcript",
                 vec![
                     select("format", self.get("format"), opt(&["txt", "csv", "srt"])),
-                    text(
+                    caption(
                         "small",
                         "Includes speakers and actors. Check the dialogue for secrets.",
                     ),
-                    button("Download", "s:download").class("primary"),
+                    command("Download", "s:download").class("primary"),
                 ],
             ),
-            "s:delete-marker" => dialog("Remove marker?", vec![button("Remove", "s:mark-delete")]),
+            "s:delete-marker" => sheet("Remove marker?", vec![command("Remove", "s:mark-delete")]),
             "s:marker" => {
                 let mut children = vec![
-                    label("Title", field("textinput", "title", self.get("title"))),
-                    label(
+                    labelled("Title", field("textinput", "title", self.get("title"))),
+                    labelled(
                         "Type",
                         select("kind", self.get("kind"), opt(&["chapter", "scene", "flag"]))
                             .disabled(!self.get("entry").is_empty()),
@@ -33,7 +33,7 @@ impl App {
                                 .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().into())),
                         );
                     }
-                    children.push(label(
+                    children.push(labelled(
                         "Reviewer",
                         select("assignee", self.get("assignee"), opts),
                     ));
@@ -43,8 +43,8 @@ impl App {
                         self.get("resolved") == "true",
                     ));
                 }
-                children.push(button("Save", "s:mark-save").class("primary"));
-                dialog("Session marker", children)
+                children.push(command("Save", "s:mark-save").class("primary"));
+                sheet("Session marker", children)
             }
             _ => {
                 let markers = arr(&self.sessions.markers, "annotations");
@@ -65,15 +65,15 @@ impl App {
                                 format!("{} · {} · {}", s(line, "time"), status, s(entry, "title")),
                                 format!("s:jump:{i}"),
                             ),
-                            button("Edit", format!("s:marker:{i}:{j}")).glyph("edit"),
-                            button("Remove", format!("s:delete-marker:{i}:{j}")).glyph("delete"),
+                            command("Edit", format!("s:marker:{i}:{j}")).glyph("edit"),
+                            command("Remove", format!("s:delete-marker:{i}:{j}")).glyph("delete"),
                         ]));
                     }
                 }
                 if entries.is_empty() {
-                    entries.push(text("p", "No markers yet."));
+                    entries.push(caption("p", "No markers yet."));
                 }
-                dialog("Chapters & review", entries)
+                sheet("Chapters & review", entries)
             }
         }
     }

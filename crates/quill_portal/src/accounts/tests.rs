@@ -144,3 +144,59 @@ fn socket_changes_preserve_drafts_until_access_changes() {
     assert!(app.modal.is_empty());
     assert!(app.fields.is_empty());
 }
+
+#[test]
+fn peer_can_only_accept_its_own_preview_once() {
+    let mut app = workspace();
+    let code = "a".repeat(64);
+    let event =
+        |action: &str, key: &str| json!({"id":7,"action":action,"invitation":key}).to_string();
+    app.accounts_action("a:channel", &event("accept", &code));
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:channel", &event("preview", &code));
+    assert_eq!(request(&app)["path"], "/join/preview");
+    app.accounts_reply("a:peer:7:preview", json!({"workspace":"Coast"}));
+    app.accounts_action("a:channel", &event("accept", &"b".repeat(64)));
+    assert_eq!(request(&app)["path"], "/join/preview");
+    app.accounts_action("a:channel", &event("accept", &code));
+    assert_eq!(request(&app)["path"], "/join");
+    let count = app.effects.len();
+    app.accounts_action("a:channel", &event("accept", &code));
+    assert_eq!(app.effects.len(), count);
+}
+#[test]
+fn replacing_a_link_invalidates_the_old_preview_without_dropping_other_forms() {
+    let mut app = workspace();
+    app.accounts_action("a:fragment", &"a".repeat(64));
+    let first = app.form_epoch;
+    app.accounts_action("a:fragment", &"b".repeat(64));
+    assert!(!app.accounts_current("a:preview", app.generation, first));
+    app.open("a:new-workspace");
+    app.set("name", "Coast");
+    app.accounts_action("a:fragment", &"c".repeat(64));
+    assert_eq!(app.get("name"), "Coast");
+    assert_eq!(app.modal, "a:new-workspace");
+}
+#[test]
+fn new_tab_requires_an_explicit_decision_and_never_receives_a_token() {
+    let mut app = App::default();
+    let key = "a".repeat(64);
+    app.accounts_action("a:fragment", &key);
+    app.accounts_action("a:found", "");
+    app.accounts_action("a:result", r#"{"result":{"workspace":"Coast"}}"#);
+    assert_eq!(app.modal, "a:review");
+    assert!(!app.logged_in);
+    assert!(
+        app.effects
+            .iter()
+            .all(|e| e["kind"] != "request" && e["message"]["action"] != "accept")
+    );
+    app.accounts_action("a:accept", "");
+    assert!(
+        app.effects
+            .iter()
+            .any(|e| e["message"]["action"] == "accept" && e["message"]["invitation"] == key)
+    );
+    app.accounts_action("a:result", r#"{"result":{"id":"w"}}"#);
+    assert!(app.modal.is_empty() && app.accounts.invite.is_empty() && !app.logged_in);
+}

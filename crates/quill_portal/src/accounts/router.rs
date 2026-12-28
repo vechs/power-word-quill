@@ -4,6 +4,9 @@ impl App {
     /// A workspace switch is checked by the host before this finer guard.
     /// Account-wide events and the current catalogue may outlive a dialog.
     pub(crate) fn accounts_current(&self, tag: &str, generation: u64, form_epoch: u64) -> bool {
+        if tag.starts_with("a:peer:") {
+            return self.logged_in;
+        }
         if let Some(ticket) = tag.strip_prefix("a:catalog:") {
             return ticket.parse::<u64>().ok() == Some(self.accounts.refresh);
         }
@@ -35,6 +38,9 @@ impl App {
         }
     }
     pub(crate) fn accounts_action(&mut self, action: &str, value: &str) {
+        if !self.demo && self.bridge_action(action, value) {
+            return;
+        }
         if action == "a:menu" {
             self.accounts.menu = !self.accounts.menu;
             return;
@@ -144,6 +150,10 @@ impl App {
         }
     }
     pub(crate) fn accounts_error(&mut self, tag: &str, status: u16, message: &str) {
+        if tag.starts_with("a:peer:") {
+            self.peer_reply(tag, &Value::Null, Some(status));
+            return;
+        }
         if tag == "a:end" {
             self.logout();
             return;
@@ -166,6 +176,7 @@ impl App {
     }
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            t if t.starts_with("a:peer:") => self.peer_reply(t, &data, None),
             "a:policy" => self.accounts.optional = data["require_invitation"] == false,
             "a:providers" => self.accounts.providers = data,
             "a:login" => self.logged_in(&data, false),
@@ -177,6 +188,7 @@ impl App {
             }
             "a:spaces" => {
                 self.logged_in = true;
+                self.effect(json!({"kind":"a:ready"}));
                 self.accounts.spaces = list(&data).to_vec();
                 let id = std::mem::take(&mut self.accounts.preferred);
                 self.profile = self.accounts.spaces.first().cloned().unwrap_or_default();
@@ -252,7 +264,7 @@ impl App {
         let a = &self.accounts;
         let info = &a.review;
         match self.modal.as_str() {
-            "a:loading" => dialog(
+            "a:loading" => sheet(
                 "Workspace",
                 vec![text(
                     "p",
@@ -263,10 +275,10 @@ impl App {
                     },
                 )],
             ),
-            "a:authorization" if a.provider == "qr" => dialog(
+            "a:authorization" if a.provider == "qr" => sheet(
                 "QR login",
                 vec![
-                    text(
+                    caption(
                         "p",
                         "Scan with PWQ on your phone and compare the code before approving.",
                     ),
@@ -274,29 +286,29 @@ impl App {
                     text("strong", short(&a.qr_id).to_uppercase()),
                 ],
             ),
-            "a:authorization" => dialog(
+            "a:authorization" => sheet(
                 "Sign in",
-                vec![text("p", "Opening your identity provider…")],
+                vec![caption("p", "Opening your identity provider…")],
             ),
-            "a:signout" => dialog(
+            "a:signout" => sheet(
                 "Sign out of Power Word Quill?",
                 vec![primary("Sign out", "a:end")],
             ),
-            "a:profile" => dialog(
+            "a:profile" => sheet(
                 "Profile",
                 vec![
                     text("small", format!("@{}", s(&self.profile, "username"))),
-                    label(
+                    labelled(
                         "Display name",
                         field("textinput", "display_name", self.get("display_name")),
                     ),
                     primary("Save", "a:save-profile"),
                 ],
             ),
-            "a:preferences" => dialog(
+            "a:preferences" => sheet(
                 "Preferences",
                 vec![
-                    label(
+                    labelled(
                         "Default sharing",
                         select(
                             "visibility",
@@ -311,48 +323,51 @@ impl App {
                             .to_vec(),
                         ),
                     ),
-                    text(
+                    caption(
                         "small",
                         "GM only falls back to Only me outside your GM campaigns.",
                     ),
                     primary("Save", "a:save-profile"),
                 ],
             ),
-            "a:security" => dialog(
+            "a:security" => sheet(
                 "Security",
-                vec![text("p", "Security settings are unavailable in the demo.")],
+                vec![caption(
+                    "p",
+                    "Security settings are unavailable in the demo.",
+                )],
             ),
-            "a:new-campaign" => dialog(
+            "a:new-campaign" => sheet(
                 "New Campaign",
                 vec![
-                    label(
+                    labelled(
                         "Campaign name",
                         field("textinput", "name", self.get("name")),
                     ),
                     primary("Save", "a:save-campaign"),
                 ],
             ),
-            "a:new-workspace" => dialog(
+            "a:new-workspace" => sheet(
                 "Create workspace",
                 vec![
-                    label(
+                    labelled(
                         "Workspace name",
                         field("textinput", "name", self.get("name")),
                     ),
                     primary("Create", "a:save-workspace"),
                 ],
             ),
-            "a:join" => dialog(
+            "a:join" => sheet(
                 "Join workspace",
                 vec![
-                    label(
+                    labelled(
                         "Invitation code or link",
                         field("textinput", "join", self.get("join")),
                     ),
                     primary("Review invitation", "a:submit-code"),
                 ],
             ),
-            "a:review" => dialog(
+            "a:review" => sheet(
                 "Review invitation",
                 vec![
                     text("strong", s(info, "workspace")),
@@ -384,7 +399,7 @@ impl App {
                         ),
                     ),
                     row(vec![
-                        button("Decline", "a:decline"),
+                        command("Decline", "a:decline"),
                         primary("Accept", "a:accept"),
                     ]),
                 ],

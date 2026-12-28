@@ -1,8 +1,11 @@
 //! Portable session controller. All writes use a reviewed resource and revision.
 use super::*;
 mod audio;
+mod compare;
 mod dialogue;
+mod focused;
 mod room;
+mod search;
 use dialogue::{TAGS, foundry, rows};
 
 #[derive(Default)]
@@ -26,6 +29,9 @@ pub(crate) struct State {
     listen: Value,
     play: Option<(String, u64)>,
     room: room::Room,
+    search: search::Search,
+    comparison: compare::Comparison,
+    focus: focused::Focus,
 }
 
 fn tags() -> Vec<(String, String)> {
@@ -137,10 +143,14 @@ impl App {
         let mut panel = vec![];
         if !self.demo {
             let mut actions = vec![];
+            if !events {
+                actions.push(command("Search campaign", "s:query").glyph("search"));
+            }
             if !events && self.can_copy_session() {
-                actions.push(button("Export", "s:export"));
-                if self.can_edit_session() {
-                    actions.push(button("Campaign intelligence", "s:reviews"));
+                actions.push(command("Export", "s:export"));
+                if self.worker_access() && self.transcript["version"] == self.job_version() {
+                    actions.push(command("Campaign intelligence", "s:reviews"));
+                    actions.push(command("Review a range", "s:focus").glyph("search"));
                 }
             }
             if !events
@@ -152,10 +162,10 @@ impl App {
                         path == &self.session_path() && version == &self.transcript["version"]
                     })
             {
-                actions.push(button("Undo cascade", "s:undo"));
+                actions.push(command("Undo cascade", "s:undo"));
             }
             if !events && self.can_edit_session() {
-                actions.push(button("Chapters & review", "s:annotations"));
+                actions.push(command("Chapters & review", "s:annotations"));
             }
             if !actions.is_empty() {
                 panel.push(row(actions));
@@ -226,7 +236,7 @@ impl App {
             }
             count += 1;
             if count > limit {
-                panel.push(button("Show more", "s:more"));
+                panel.push(command("Show more", "s:more"));
                 break;
             }
             if let Some(marker) = line["marker"].as_str() {
@@ -256,20 +266,20 @@ impl App {
             let editable = !is_event && self.can_edit_session();
             let notes = self.can_copy_session() && self.role() != "viewer";
             if editable {
-                head.push(button("Edit", format!("s:edit:{i}")).glyph("edit"));
+                head.push(command("Edit", format!("s:edit:{i}")).glyph("edit"));
                 if !self.demo {
-                    head.push(button("Cascade…", format!("s:cascade:{i}")));
+                    head.push(command("Cascade…", format!("s:cascade:{i}")));
                 }
-                head.push(button("Highlight", format!("s:highlight:{i}")).glyph("highlight"));
+                head.push(command("Highlight", format!("s:highlight:{i}")).glyph("highlight"));
             }
             if !self.demo && !events && self.can_edit_session() {
-                head.push(button("Marker", format!("s:marker:{i}")));
+                head.push(command("Marker", format!("s:marker:{i}")));
             }
             if events {
-                head.push(button("Open in transcript", format!("s:jump:{i}")));
+                head.push(command("Open in transcript", format!("s:jump:{i}")));
             }
             if notes {
-                head.push(button("Add note", format!("s:note:{i}")).glyph("note"));
+                head.push(command("Add note", format!("s:note:{i}")).glyph("note"));
             }
             for link in links {
                 head.push(button(
@@ -301,12 +311,12 @@ impl App {
                 }
                 if editable {
                     controls.push(
-                        button("Edit highlight", format!("s:highlight:{i}:{j}")).glyph("edit"),
+                        command("Edit highlight", format!("s:highlight:{i}:{j}")).glyph("edit"),
                     );
                 }
                 if notes {
                     controls.push(
-                        button("Note from highlight", format!("s:note:{i}:{j}")).glyph("note"),
+                        command("Note from highlight", format!("s:note:{i}:{j}")).glyph("note"),
                     );
                 }
                 card = card.child(row(controls));
@@ -314,7 +324,7 @@ impl App {
             panel.push(card);
         }
         if count == 0 {
-            panel.push(text("p", "No matching lines."));
+            panel.push(caption("p", "No matching lines."));
         }
         group("session", panel)
     }
@@ -344,20 +354,28 @@ impl App {
             self.notice = "The transcript changed. Reopen this entry.".into();
             return;
         }
-        self.request("s:saved","POST",&format!("{}/edit",self.sessions.path),json!({"operation_id":self.sessions.operation,"base":self.sessions.revision,"changes":edits}));
+        let mut body =
+            json!({"operation_id":self.sessions.operation,"base":self.sessions.revision});
+        body["changes"] = Value::Array(edits);
+        self.request(
+            "s:saved",
+            "POST",
+            &format!("{}/edit", self.sessions.path),
+            body,
+        );
     }
 
     fn edit_modal(&self) -> Node {
         let input = |key: &str| field("textinput", key, self.get(key));
         let submit = |title: &str| button(title, "s:save").class("primary");
         match self.modal.as_str() {
-            "s:edit" => dialog(
+            "s:edit" => sheet(
                 "Edit transcript",
                 vec![
-                    label("Speaker", input("speaker")),
-                    label("Actor", input("actor")),
-                    label("Tag", select("tag", self.get("tag"), tags())),
-                    label("Dialogue", field("textarea", "text", self.get("text"))),
+                    labelled("Speaker", input("speaker")),
+                    labelled("Actor", input("actor")),
+                    labelled("Tag", select("tag", self.get("tag"), tags())),
+                    labelled("Dialogue", field("textarea", "text", self.get("text"))),
                     submit("Save changes"),
                 ],
             ),
@@ -375,48 +393,48 @@ impl App {
                     })
                     .collect();
                 let mut controls = vec![
-                    label(
+                    labelled(
                         "Highlight visible to session readers",
                         field("textarea", "text", self.get("text")),
                     ),
-                    label(
+                    labelled(
                         "Sticky note colour",
                         select("colour", self.get("colour"), options),
                     ),
                     submit("Save highlight"),
                 ];
                 if !self.get("note").is_empty() {
-                    controls.push(button("Remove highlight", "s:remove"));
+                    controls.push(command("Remove highlight", "s:remove"));
                 }
-                dialog("Highlight this line", controls)
+                sheet("Highlight this line", controls)
             }
-            "s:remove" => dialog(
+            "s:remove" => sheet(
                 "Remove this shared highlight?",
                 vec![submit("Remove highlight")],
             ),
-            "s:cascade" => dialog(
+            "s:cascade" => sheet(
                 "Cascade",
                 vec![
-                    label(
+                    labelled(
                         "Type",
                         select("key", self.get("key"), opt(&["speaker", "actor", "tag"])),
                     ),
                     match self.get("key") {
-                        "tag" => label("Classification", select("tag", self.get("tag"), tags())),
-                        "actor" => label("Actor", input("actor")),
+                        "tag" => labelled("Classification", select("tag", self.get("tag"), tags())),
+                        "actor" => labelled("Actor", input("actor")),
                         _ => group(
                             "",
                             vec![
-                                label("Speaker", input("speaker")),
+                                labelled("Speaker", input("speaker")),
                                 indicator("whole", "Whole turn", self.get("whole") == "true"),
                             ],
                         ),
                     },
-                    text("small", "Includes matching entries hidden by search."),
+                    caption("small", "Includes matching entries hidden by search."),
                     submit("Review changes"),
                 ],
             ),
-            _ => dialog(
+            _ => sheet(
                 "Review changes",
                 vec![
                     text(
@@ -505,24 +523,26 @@ impl App {
 
     pub(crate) fn sessions_modal(&self) -> Node {
         match self.modal.as_str() {
-            "s:room-confirm" => dialog(
+            "s:query" | "s:query-delete" => self.search_modal(),
+            "s:room-confirm" => sheet(
                 "Microphone room",
                 vec![
                     text("p", self.get("question")),
-                    button("Confirm", "s:mic-confirm"),
+                    command("Confirm", "s:mic-confirm"),
                 ],
             ),
-            "s:replace" => dialog(
+            "s:replace" => sheet(
                 "Replace this audio track?",
                 vec![
                     text("strong", self.get("track-name")),
-                    button("Replace", "s:replace"),
+                    command("Replace", "s:replace"),
                 ],
             ),
             "s:edit" | "s:highlight" | "s:remove" | "s:confirm" | "s:cascade" => self.edit_modal(),
             "s:annotations" | "s:marker" | "s:delete-marker" | "s:export" => {
                 self.annotation_modal()
             }
+            v if v.starts_with("s:focus") => self.focus_modal(),
             _ => self.job_modal(),
         }
     }
@@ -535,6 +555,7 @@ impl App {
         let line = &self.transcript["lines"][index];
         let j = tokens.next().and_then(|v| v.parse::<usize>().ok());
         match cmd {
+            _ if cmd.starts_with("query") => self.search_action(cmd, index, value),
             _ if cmd.starts_with("mic-") => self.mic_action(cmd, value),
             "kind" => {
                 value.clone_into(&mut self.sessions.kind);
@@ -599,12 +620,15 @@ impl App {
             "save" => self.edit_save(),
             "annotations" | "marker" | "mark-save" | "delete-marker" | "mark-delete" | "export"
             | "download" => self.annotation_action(cmd, index, j),
+            _ if cmd.starts_with("focus") => self.focus_action(cmd),
             _ => self.job_action(cmd, arg, value),
         }
     }
 
     pub(crate) fn sessions_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "s:comparison" => self.comparison_reply(&data),
+            _ if tag.starts_with("s:query-") => self.search_reply(tag, data),
             _ if tag.starts_with("s:mic-") => self.mic_reply(tag, data),
             "s:items" => self.items = rows(&data).to_vec(),
             "s:saved" => {
@@ -635,6 +659,7 @@ impl App {
                 self.session_get("s:markers", "/annotations?view=true");
             }
             "s:file" => self.download_transcript(&data),
+            v if v.starts_with("s:focus-") => self.focus_reply(tag, &data),
             _ => self.job_reply(tag, data),
         }
     }

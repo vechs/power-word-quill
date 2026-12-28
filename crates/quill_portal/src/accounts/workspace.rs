@@ -51,18 +51,18 @@ impl App {
     pub(super) fn workspace_view(&self) -> Vec<Node> {
         let a = &self.accounts;
         let mut rows = vec![
-            text("h3", "Workspaces"),
+            caption("h3", "Workspaces"),
             row(vec![
-                button("Create workspace", "a:new-workspace"),
-                button("Join workspace", "a:join"),
+                command("Create workspace", "a:new-workspace"),
+                command("Join workspace", "a:join"),
             ]),
         ];
         let owner = self.workspace["role"] == "owner";
         let campaigns = self.campaigns();
         if !campaigns.is_empty() || owner {
-            rows.push(text("h3", "Campaigns"));
+            rows.push(caption("h3", "Campaigns"));
             if owner {
-                rows.push(button("New Campaign", "a:new-campaign"));
+                rows.push(command("New Campaign", "a:new-campaign"));
             }
             if campaigns.len() > 1 {
                 rows.push(
@@ -78,14 +78,14 @@ impl App {
                 let mut actions = vec![text("strong", name)];
                 if self.owned(id) {
                     actions.extend([
-                        button("Session access", format!("a:access:{id}")),
-                        button("Invite", format!("a:invite:{id}")),
-                        button("Pending invitations", format!("a:pending:{id}")),
+                        command("Session access", format!("a:access:{id}")),
+                        command("Invite", format!("a:invite:{id}")),
+                        command("Pending invitations", format!("a:pending:{id}")),
                     ]);
                 }
                 actions.extend([
-                    button("Characters", format!("a:players:{id}")),
-                    button("Leave campaign", format!("a:leave:{id}")),
+                    command("Characters", format!("a:players:{id}")),
+                    command("Leave campaign", format!("a:leave:{id}")),
                 ]);
                 rows.push(group("row card", actions));
             }
@@ -98,14 +98,14 @@ impl App {
             format!("{} · Members", s(&self.workspace, "name")),
         ));
         rows.push(row(vec![
-            button("Workspace activity", "a:audit"),
-            button("Invite member", format!("a:invite:{WORKSPACE_ONLY}")),
-            button(
+            command("Workspace activity", "a:audit"),
+            command("Invite member", format!("a:invite:{WORKSPACE_ONLY}")),
+            command(
                 "Pending workspace-only invitations",
                 format!("a:pending:{WORKSPACE_ONLY}"),
             ),
-            button("Pending workspace invitations", "a:pending:"),
-            button("Expire all invitations", "a:expire"),
+            command("Pending workspace invitations", "a:pending:"),
+            command("Expire all invitations", "a:expire"),
         ]));
         for m in list(&a.members) {
             let id = s(m, "user_id");
@@ -127,13 +127,13 @@ impl App {
                         format!("a:sso:{id}"),
                     ));
                 }
-                card.push(button("Change role", format!("a:role:{id}")));
+                card.push(command("Change role", format!("a:role:{id}")));
                 if m["campaign_id"].is_null() {
-                    card.push(button("Transfer ownership", format!("a:transfer:{id}")));
+                    card.push(command("Transfer ownership", format!("a:transfer:{id}")));
                 }
             }
             if m["protected"] != true {
-                card.push(button("Remove", format!("a:remove:{id}")).glyph("delete"));
+                card.push(command("Remove", format!("a:remove:{id}")).glyph("delete"));
             }
             rows.push(group("row card", card));
         }
@@ -146,7 +146,7 @@ impl App {
             .into_iter()
             .flatten()
             .min();
-            rows.push(text("h3", "Workspace usage"));
+            rows.push(caption("h3", "Workspace usage"));
             rows.push(group(
                 "card",
                 vec![
@@ -171,13 +171,13 @@ impl App {
                         "small",
                         format!("Workspace ID · {}", s(&self.workspace, "id")),
                     ),
-                    button("Recording limit", "a:limit"),
+                    command("Recording limit", "a:limit"),
                 ],
             ));
         }
         rows.push(row(vec![
-            text("h3", "Workers"),
-            button("Register worker", "a:new-worker"),
+            caption("h3", "Workers"),
+            command("Register worker", "a:new-worker"),
         ]));
         for w in list(&a.workers) {
             let labels = arr(w, "capabilities")
@@ -191,7 +191,7 @@ impl App {
                 vec![
                     text("strong", s(w, "name")),
                     text("small", labels),
-                    button("Revoke", format!("a:worker:{}", s(w, "id"))),
+                    command("Revoke", format!("a:worker:{}", s(w, "id"))),
                 ],
             ));
         }
@@ -204,10 +204,10 @@ impl App {
         let title = self.scope_name(&a.scope);
         let warn = |message: &str| text("p", message);
         match self.modal.as_str() {
-            "a:new-worker" => dialog(
+            "a:new-worker" => sheet(
                 "Register worker",
                 vec![
-                    label("Worker name", field("textinput", "name", self.get("name"))),
+                    labelled("Worker name", field("textinput", "name", self.get("name"))),
                     selector(
                         "Tasks",
                         "tasks",
@@ -221,17 +221,17 @@ impl App {
                     primary("Create token", "a:worker-new"),
                 ],
             ),
-            "a:worker" => dialog(
+            "a:worker" => sheet(
                 "Revoke worker?",
                 vec![
                     text("strong", s(d, "name")),
                     primary("Revoke", "a:worker-delete"),
                 ],
             ),
-            "a:limit" => dialog(
+            "a:limit" => sheet(
                 "Workspace recording limit",
                 vec![
-                    label("Limit in MiB", field("number", "limit", self.get("limit"))),
+                    labelled("Limit in MiB", field("number", "limit", self.get("limit"))),
                     text(
                         "small",
                         format!(
@@ -275,9 +275,9 @@ impl App {
                     )),
                 }
                 inputs.push(primary("Create invitation", "a:create-invitation"));
-                dialog("New invitation", inputs)
+                sheet("New invitation", inputs)
             }
-            "a:invited" => dialog(
+            "a:invited" => sheet(
                 "Single-use invitation",
                 vec![
                     text("p", self.get("key")),
@@ -286,10 +286,10 @@ impl App {
                         format!("Expires in 24 hours · #{}", self.get("reference")),
                     ),
                     primary("Copy link", "a:copy"),
-                    button("Copy code", "a:copy-code"),
+                    command("Copy code", "a:copy-code"),
                 ],
             ),
-            "a:expire" => dialog(
+            "a:expire" => sheet(
                 "Expire all invitations?",
                 vec![
                     warn("This includes all pending campaign invitations in the workspace."),
@@ -316,7 +316,7 @@ impl App {
                                     }
                                 ),
                             ),
-                            button("Revoke", format!("a:revoke:{id}")),
+                            command("Revoke", format!("a:revoke:{id}")),
                         ],
                     ));
                 }
@@ -324,11 +324,11 @@ impl App {
                     rows.push(warn("No pending invitations."));
                 }
                 if rows.len() >= 50 {
-                    rows.push(button("Next invitations", "a:next"));
+                    rows.push(command("Next invitations", "a:next"));
                 }
                 dialog(&format!("Pending invitations · {title}"), rows)
             }
-            "a:revoke" => dialog(
+            "a:revoke" => sheet(
                 "Revoke invitation?",
                 vec![
                     text(
@@ -338,7 +338,7 @@ impl App {
                     primary("Revoke", "a:revoke-confirm"),
                 ],
             ),
-            "a:remove" => dialog(
+            "a:remove" => sheet(
                 "Remove from workspace?",
                 vec![
                     text("strong", s(d, "name")),
@@ -352,7 +352,7 @@ impl App {
                 )];
                 if self.modal == "a:transfer" {
                     rows.push(warn("You will become an editor. The new owner can administer this workspace. Unused invitations expire."));
-                    rows.push(label(
+                    rows.push(labelled(
                         "Type TRANSFER to confirm",
                         field("textinput", "confirmation", self.get("confirmation")),
                     ));
@@ -372,7 +372,7 @@ impl App {
                     },
                     "a:role-save",
                 ));
-                dialog("Workspace membership", rows)
+                sheet("Workspace membership", rows)
             }
             "a:leave" => {
                 let mut fields = vec![warn(
@@ -398,7 +398,7 @@ impl App {
                     ));
                     if self.get("owner") == "delete" {
                         fields.push(warn("This permanently removes all server sessions, recordings, notes, discussions and jobs for everyone."));
-                        fields.push(label(
+                        fields.push(labelled(
                             "Type DELETE to confirm",
                             field("textinput", "confirmation", self.get("confirmation")),
                         ));

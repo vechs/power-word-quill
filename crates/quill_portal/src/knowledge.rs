@@ -61,7 +61,11 @@ impl App {
         }
     }
     pub(super) fn graph_start(&mut self) {
+        self.knowledge
+            .history
+            .retain(|id| self.items.iter().any(|i| i["id"] == *id));
         if !self.items.iter().any(|i| i["id"] == self.knowledge.center) {
+            self.knowledge.offset = 0;
             self.knowledge.center = self
                 .items
                 .iter()
@@ -93,7 +97,7 @@ impl App {
             })
             .collect::<Vec<_>>();
         if items.is_empty() {
-            return page.child(text("p", "No matching materials."));
+            return page.child(caption("p", "No matching materials."));
         }
         match self.tab.as_str() {
             "Timeline" => {
@@ -145,8 +149,9 @@ impl App {
                                 || shared_source(center, other))
                     })
                     .collect();
+                let offset = k.offset.min(edges.len().saturating_sub(1) / 8 * 8);
                 let mut controls = vec![
-                    button("Back", "k:back").disabled(k.history.is_empty()),
+                    command("Back", "k:back").disabled(k.history.is_empty()),
                     select(
                         "k:center",
                         id,
@@ -157,12 +162,12 @@ impl App {
                     )
                     .action("k:focus")
                     .hint("Centre graph on entry"),
-                    button("Open entry", format!("read:{id}")).class("primary"),
+                    command("Open entry", format!("read:{id}")).class("primary"),
                 ];
                 if edges.len() > 8 {
                     controls.extend([
-                        button("Previous", "k:prev").disabled(k.offset == 0),
-                        button("Next", "k:more").disabled(k.offset + 8 >= edges.len()),
+                        command("Previous", "k:prev").disabled(offset == 0),
+                        command("Next", "k:more").disabled(offset + 8 >= edges.len()),
                     ]);
                 }
                 let mut nodes = vec![
@@ -172,7 +177,7 @@ impl App {
                     )
                     .class("hub"),
                 ];
-                for other in edges.iter().skip(k.offset).take(8) {
+                for other in edges.iter().skip(offset).take(8) {
                     let label = if related(center, other) {
                         "↔ Related"
                     } else if related(other, center) {

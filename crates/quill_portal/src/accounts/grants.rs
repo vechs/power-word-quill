@@ -79,7 +79,7 @@ impl App {
                 .all(|k| self.account_checked(k))
     }
     fn grant_fields(&self, member: &Value) -> Vec<Node> {
-        let mut fields = vec![label(
+        let mut fields = vec![labelled(
             "Member",
             select(
                 "grant",
@@ -123,7 +123,7 @@ impl App {
             };
             fields.push(label(title, check(key, enabled)));
         }
-        fields.push(text("small", "Copy restrictions keep sessions in the browser. Readers can still retain text or audio they receive. Notebook audiences remain separate."));
+        fields.push(caption("small", "Copy restrictions keep sessions in the browser. Readers can still retain text or audio they receive. Notebook audiences remain separate."));
         if self.guard_publish(member) {
             fields.push(label(
                 &format!(
@@ -195,7 +195,7 @@ impl App {
         if self.modal == "a:access" {
             let fields = self.policy_member().map_or_else(
                 || {
-                    vec![text(
+                    vec![caption(
                         "p",
                         "Invite a member before configuring their session access.",
                     )]
@@ -220,14 +220,14 @@ impl App {
         }
         let mut rows = vec![];
         if !a.scope.is_empty() {
-            rows.push(text("h3", "Campaign members"));
+            rows.push(caption("h3", "Campaign members"));
             for player in list(&a.detail) {
                 let mut card = vec![
                     text("strong", s(player, "name")),
                     text("small", format!("@{}", s(player, "username"))),
                 ];
                 if !player["mine"].is_null() || self.owned(&a.scope) {
-                    card.push(button(
+                    card.push(command(
                         "Remove from campaign",
                         format!("a:unassign:{}", s(player, "id")),
                     ));
@@ -243,7 +243,7 @@ impl App {
                 return dialog(&scope, rows);
             }
         }
-        rows.push(text("h3", "My characters"));
+        rows.push(caption("h3", "My characters"));
         for player in list(&a.characters) {
             if list(&a.detail).iter().any(|v| v["mine"] == player["id"]) {
                 continue;
@@ -253,16 +253,16 @@ impl App {
                 text("small", short(s(player, "id"))),
             ];
             if !a.scope.is_empty() {
-                card.push(button("Add", format!("a:assign:{}", s(player, "id"))));
+                card.push(command("Add", format!("a:assign:{}", s(player, "id"))));
             } else if player["assigned"] != true {
                 card.push(
-                    button("Delete", format!("a:delete-character:{}", s(player, "id")))
+                    command("Delete", format!("a:delete-character:{}", s(player, "id")))
                         .glyph("delete"),
                 );
             }
             rows.push(group("row card", card));
         }
-        rows.push(label(
+        rows.push(labelled(
             "New private character",
             field("textinput", "name", self.get("name")),
         ));
