@@ -180,16 +180,54 @@ async fn reserve_delivery(tx: &mut Tx, wid: Uuid, actor: Uuid) -> ApiResult<bool
     }
     Ok(allowed)
 }
+// The workspace owner can expire links across all scopes, including campaigns
+// they no longer administer. Reveal only a count and an opaque revision.
+pub(super) async fn summary(
+    State(state): State<AppState>,
+    user: User,
+    Path(wid): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = user.owner(&state.pool, wid).await?;
+    let (count, revision): (i64, String) = sqlx::query_as(
+        "SELECT count(*), encode(sha256(convert_to(coalesce(string_agg(id::text, ',' ORDER BY id),''),'UTF8')), 'hex')
+         FROM invitations WHERE workspace_id=$1 AND expires>statement_timestamp()"
+    ).bind(wid).fetch_one(&mut *tx).await?;
+    Ok(Json(json!({"count":count,"revision":revision})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Expiry {
+    revision: Option<String>,
+}
+
 pub(super) async fn clear(
     State(state): State<AppState>,
     user: User,
     Path(wid): Path<Uuid>,
+    Query(preview): Query<Expiry>,
 ) -> ApiResult<StatusCode> {
     let mut tx = user.owner(&state.pool, wid).await?;
-    sqlx::query("DELETE FROM invitations WHERE workspace_id=$1")
-        .bind(wid)
-        .execute(&mut *tx)
-        .await?;
+    if let Some(expected) = preview.revision {
+        // Check the rows actually deleted, including redemptions that raced
+        // with confirmation. A mismatch rolls back the entire transaction.
+        let actual: String = sqlx::query_scalar(
+            "WITH removed AS (DELETE FROM invitations WHERE workspace_id=$1 AND expires>statement_timestamp() RETURNING id)
+             SELECT encode(sha256(convert_to(coalesce(string_agg(id::text, ',' ORDER BY id),''),'UTF8')), 'hex') FROM removed"
+        ).bind(wid).fetch_one(&mut *tx).await?;
+        if actual != expected {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Invitations changed. Review the new count before expiring them.",
+            ));
+        }
+    } else {
+        // Classic clients do not yet request an expiry preview.
+        sqlx::query("DELETE FROM invitations WHERE workspace_id=$1")
+            .bind(wid)
+            .execute(&mut *tx)
+            .await?;
+    }
     admin::audit(
         &mut tx,
         wid,

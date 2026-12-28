@@ -144,6 +144,18 @@ def check(env, west, east):
     api(west, path + "/" + page[-1]["id"], owner, method="DELETE", status=204)
     rest = api(east, path + "?after=" + page[-1]["id"], owner)
     assert len(rest) == 1 and issued == {x["id"] for x in page + rest}
+    summary = workspace + "/invitation-summary"
+    api(west, summary, guest, status=403)
+    preview = api(west, summary, owner)
+    assert set(preview) == {"count", "revision"} and preview["count"] == 50
+    # Replacing one link leaves the count unchanged and invalidates the preview.
+    api(west, path + "/" + rest[0]["id"], owner, method="DELETE", status=204)
+    api(east, path, owner, dict(role="viewer"))
+    api(east, path + "?revision=" + preview["revision"], owner, method="DELETE", status=409)
+    updated = api(west, summary, owner)
+    assert updated["count"] == 50 and updated["revision"] != preview["revision"]
+    api(west, path + "?revision=" + updated["revision"], owner, method="DELETE", status=204)
+    assert not api(east, path, owner)
     campaign_lifecycle(owner, password, west, east)
     print("Scoped invitations, secret-free review, racing revocation, delegation and paging passed")
 
