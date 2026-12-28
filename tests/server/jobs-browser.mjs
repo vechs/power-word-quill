@@ -20,7 +20,7 @@ async function probe(){
     const published=structuredClone(selected)
     tab='Jobs'
     const speech={id:uid(),kind:'rewhisper',status:'completed',version:3,track:'speaker',
-        upload_id:uid(),has_speech:true}
+        upload_id:uid(),has_speech:true,diarise:true}
     const unrelated={id:uid(),kind:'llm',version:3,status:'queued'}
     const tracks=[{track:'speaker',upload_id:speech.upload_id}]
     const body='<b>Untrusted text</b>'
@@ -58,7 +58,7 @@ async function probe(){
         if(url===path+'/jobs/'+speech.id){
             reads++
             return {...speech,current_audio:true,segments:Array.from({length:26},(_,i)=>(
-                {start_ms:i*1000,text:'Passage '+i,words:[]}))}
+                {start_ms:i*1000,speaker_number:3,text:'Passage '+i,words:[]}))}
         }
         throw Error('Unexpected fetch')
     }
@@ -87,6 +87,7 @@ async function probe(){
     await next.onclick()
     const row=card.querySelector('.speech-segment')
     check(row.textContent.endsWith('Passage 15'),'Wrong page')
+    check(row.querySelector('strong').textContent===tr('Speaker {number}').replace('{number}',3),'Anonymous group missing')
     const audio=playing=card.querySelector('audio')
     const stamp=row.querySelector('button')
     check(stamp.getAttribute('aria-label')===tr('Play from {time}').replace('{time}','00:00:15'),'Playback label')
@@ -117,15 +118,22 @@ async function probe(){
     const [task,track,model,hardware]=$('draft').querySelectorAll('select')
     check(track.selectedOptions[0].text===tr('Speaker audio') && track.value==='speaker','Localised track ID')
     check($('heading').textContent===tr('Send to a registered worker') && task.labels[0].textContent.startsWith(tr('Task')),'Job form')
+    const groups=$('draft').querySelector('input[type=checkbox]')
+    check(!groups.checked && !groups.disabled,'Diarisation must start off')
+    groups.checked=true
+    track.onchange()
+    check(!groups.checked,'Switched tracks without clearing diarisation')
+    groups.checked=true
     task.value='llm'
     task.onchange()
-    check(model.disabled && track.disabled && hardware.disabled,'Hidden job fields still enabled')
+    check(groups.disabled && !groups.checked && model.disabled && track.disabled && hardware.disabled,'Hidden job fields still enabled')
     task.value='rewhisper'
     task.onchange()
+    groups.checked=true
     model.value='turbo'
     hardware.value='gpu'
     await $('draft').onsubmit({preventDefault(){}})
-    check(submission.kind==='rewhisper' && submission.model==='turbo' && submission.track==='speaker' &&
+    check(submission.diarise===true && submission.kind==='rewhisper' && submission.model==='turbo' && submission.track==='speaker' &&
         submission.upload_id===speech.upload_id && submission.compute==='gpu' && submission.version===3,'Changed wire values')
     check(!$('popup').open && writes===1,'Confirmed submission did not close')
     const previous=submission.operation_id
@@ -133,11 +141,13 @@ async function probe(){
     interrupted='invalid'
     await submit.onclick()
     const form=$('draft'), type=form.querySelector('select')
+    check(!form.querySelector('input[type=checkbox]').checked,'Reused consent on a new job')
     type.value='llm'
     type.onchange()
     const prompt=form.querySelector('textarea')
     prompt.value='What happened at the harbour?'
     await form.onsubmit({preventDefault(){}})
+    check(!('diarise' in submission),'LLM job should have no speech options')
     check(writes===2 && $('popup').open && !type.disabled && !prompt.readOnly && form.querySelectorAll('select')[1].disabled,
         'Rejected prompt could not be corrected or changed track visibility')
     interrupted=true

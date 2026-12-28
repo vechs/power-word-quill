@@ -1463,6 +1463,9 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
         audio.currentTime=start/1000
         await audio.play()
     }
+    if(detail.diarise)panel.append(el('small',segments.some(s=>s.speaker_number)?
+        tr('Speaker numbers are suggestions for this job only. Existing labels are unchanged.'):
+        tr('No clear speaker groups'),'muted'))
     const low=segments.filter(s=>s.words.some(uncertain))
     const controls=block(panel,'row')
     const count=el('small')
@@ -1556,6 +1559,9 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
                 target.title=hint
                 target.setAttribute('aria-label',hint)
                 phrase.append(target,' ')
+            }
+            if(detail.diarise&&Number.isInteger(segment.speaker_number)){
+                phrase.prepend(el('strong',tr('Speaker {number}').replace('{number}',segment.speaker_number)),' · ')
             }
             for(const [left,right] of differences.get(segment)??[]){
                 const pair=el('span',null,'speech-difference')
@@ -1738,9 +1744,10 @@ async function jobs(page,path,version,access,reader){
                 }
                 const body=jobSpec(kind.value,version,tracks[track.selectedIndex],prompt.value,
                     model.value,compute.value,start.value,end.value,scheduled.value)
+                if(body.kind!=='llm'&&diarise.checked)body.diarise=true
                 operation=uid()
                 body.operation_id=operation
-                const fields=[kind,track,model,compute,start,end,scheduled]
+                const fields=[kind,track,model,compute,start,end,scheduled,diarise]
                 for(const field of fields)field.disabled=true
                 prompt.readOnly=true
                 const controller=new AbortController()
@@ -1770,6 +1777,13 @@ async function jobs(page,path,version,access,reader){
             const track=add(tr('Recording'),tracks[0]?.track,'select',tracks.map(t=>[trackLabel(t.track),t.track]))
             const model=add(tr('Speech model'),'','select',[[tr('Worker default'),''],'small','medium','turbo','large'])
             const compute=add(tr('Worker'),'','select',[[tr('Any compatible worker'),''],['CPU','cpu'],[tr('GPU enabled'),'gpu']])
+            const diarise=add(tr('Group voices for this job (diarisation)'))
+            diarise.type='checkbox'
+            diarise.parentElement.className='voice-groups'
+            diarise.parentElement.prepend(diarise)
+            const groups=el('small',tr('Anonymous suggestions only. Leave off for separate tracks or existing speaker labels.'),'muted')
+            diarise.parentElement.after(groups)
+            track.onchange=()=>{diarise.checked=false}
             const start=add(tr('Start in seconds (optional)'))
             const end=add(tr('End in seconds (optional)'))
             for(const input of [start,end]) Object.assign(input,{type:'number',min:0,step:0.001})
@@ -1780,7 +1794,9 @@ async function jobs(page,path,version,access,reader){
             scheduled.type='datetime-local'
             kind.onchange=()=>{
                 const llm=kind.value==='llm'
-                for(const field of [track,model,compute,start,end]){
+                groups.hidden=llm
+                if(llm)diarise.checked=false
+                for(const field of [track,model,compute,start,end,diarise]){
                     field.parentElement.hidden=llm
                     field.disabled=llm
                 }
@@ -1805,6 +1821,8 @@ function jobCard(path,version,job,history,update,review){
     card.setAttribute('aria-labelledby',heading.id)
     card.append(heading)
     const plan=[job.model,job.compute?.toUpperCase()]
+    if(job.diarise)plan.push(tr('Diarisation'))
+    if(job.diarise&&job.status==='completed'&&!job.has_speech)plan.push(tr('No clear speaker groups'))
     if(job.started_ms && job.status==='completed')plan.push(new Date(job.started_ms).toLocaleString(language))
     if(job.start_ms!=null)plan.push(job.start_ms/1000+'–'+job.end_ms/1000+' s')
     if(job.not_before_ms)plan.push(tr('Scheduled for {time}').replace('{time}',new Date(job.not_before_ms).toLocaleString(language)))

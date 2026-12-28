@@ -110,6 +110,9 @@ dialog:has(.note-fields){width:min(94vw,48rem)}
 .job .speech-review .row{justify-content:flex-start}
 .job .speech-review .row button,.job .speech-time{min-height:2.2rem}
 .job .speech-segment p{min-width:0}
+.job .speech-segment strong{color:var(--gold)}
+#draft .voice-groups:not([hidden]){display:flex;align-items:center;gap:.55rem}
+#draft .voice-groups input{width:1.1rem;height:1.1rem;flex:none;accent-color:var(--gold)}
 .speech-review{margin:.85rem 0}
 .speech-review audio{width:100%;max-width:38rem}
 .speech-review .muted{margin:.5rem 0;min-height:1.5em}

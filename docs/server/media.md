@@ -186,6 +186,30 @@ To queue overnight work, set **Start no earlier than** in your browser's local t
 {"kind":"rewhisper","track":"speaker","model":"turbo","compute":"gpu","start_ms":45000,"end_ms":90000}
 ```
 
+### Optional speaker grouping
+
+**For Discord, prefer [Craig](https://craig.chat/) and its separate track for each participant over diarisation.** Confirm which track belongs to each speaker. Let participants know before recording and before submitting any audio for remote processing. If PWQ already has speaker labels from desktop Discord capture, a calibrated tabletop microphone array or dedicated microphone tracks, keep those labels.
+
+For a shared recording without reliable attribution, open **Jobs → Submit a job**, select **Whisper** or **Rewhisper**, choose the recording and enable **Group voices for this job (diarisation)**. This option starts off for every new request. Changing tracks clears it. A retry of the same request keeps its setting.
+
+In **Review segments**, listen at a timestamp and compare the anonymous suggestions. **Speaker 1** identifies a possible group for this job only. Numbers can change between jobs. Overlap, rapid speaker changes and unclear matches leave a passage unlabelled. If you recognise a voice, edit the transcript yourself. Grouping never replaces speaker names or changes the transcript.
+
+#### Configure a local diariser
+
+The standard worker image does not bundle a diarisation model. A request with `"diarise":true` waits for a speech worker that advertises `diarisation` and the requested speech model. Operators can use the optional [Python adapter](https://github.com/vechs/power-word-quill/blob/main/scripts/diarise.py) on a source-built worker or in a custom worker image.
+
+1. Install `pyannote.audio` in a dedicated Python environment. Follow the [Community-1 model card](https://huggingface.co/pyannote/speaker-diarization-community-1) to accept its terms and download the complete pipeline for offline use. Keep download credentials out of the running worker.
+2. Put the executable `diarise.py` beside the downloaded model directory named `community-1`. Make the model readable by the worker account. Start the worker with the environment’s Python first on `PATH` and set `PWQ_DIARISER` to the absolute path of the executable. In a container these paths must be inside the container.
+3. Test with a short synthetic recording and confirm that the job returns numbered groups. An adapter error fails the request. Cancel a waiting request and resubmit without grouping if the appropriate worker is unavailable.
+
+A different trusted local executable can accept two positional arguments, the selected mono 16 kHz WAV and a destination JSON path. It runs with only `PATH` inherited. Restrict its network and filesystem access separately. The worker passes no transcript, roster or server tokens to the executable. Write a sorted array of at most 65,536 turns (8 MiB maximum) with positive durations in milliseconds relative to the clip and anonymous integer IDs from 1 to 64.
+
+```json
+[{"start_ms":100,"end_ms":2500,"speaker_number":1},{"start_ms":2600,"end_ms":3900,"speaker_number":2}]
+```
+
+The worker reports a segment’s optional `speaker_number` only when one turn covers more than half the segment and no other turn intersects it. The server rejects these group labels on jobs without explicit opt-in. Model output, original WAV and adapter files in the temporary job directory are discarded when work finishes. Only use an adapter you trust to handle audio privately.
+
 ### Track, cancel or retry
 
 If the reply gets lost, the server may already have your job. After 30 seconds without confirmation, or when the connection fails, **Check jobs** replaces **Submit**. Copy any prompt you still need before checking. The browser looks up this exact submission, even if it has left the recent jobs list. A confirmed receipt closes the form and refreshes the list. If a receipt is not available yet, you can check again without resending the prompt. Closing the form does not cancel the job. Avoid creating a second job until you have checked for the first one. PWQ keeps no local copy of the prompt.
