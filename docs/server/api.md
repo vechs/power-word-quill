@@ -19,6 +19,7 @@ python3 tests/server/accounts.py
 python3 tests/server/invitations.py
 python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
+python3 tests/server/wizard.py  # Two replicas, campaign grants and plan checks
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/cluster_metrics.py --lint  # Drop --lint if promtool is unavailable
 python3 tests/server/failover.py  # Requires pg_basebackup and psql
@@ -188,6 +189,42 @@ Open **Search campaign** in a transcript to search across the recordings you can
 - Under `/workspaces/{w}/campaigns/{c}`, send `POST /search` with JSON `{"query":"tag:ic"}`. If `more` is true, repeat with `after` set to the last row’s `[session,ordinal]`. Each page returns up to 50 previews of 240 characters. The PostgreSQL index covers the first 32,768 characters of each line and up to 160 characters per speaker and actor name.
 - `GET /searches` lists the current account’s saved queries. `POST /searches` accepts the same query and returns its ID. `DELETE /searches/{id}` removes it. Each account may save 50 queries per campaign, up to 512 bytes each. Saved terms are stored on the server. Results are never saved with them.
 - All four operations require an interactive login and current transcript access. Every results page checks the current session allowlist. Audio, old revisions, notes and references are outside the transcript index. This is a subset of the desktop search syntax.
+
+## Campaign wizard
+
+All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{cid}/wizard`. Use a signed-in account with the effective **GM** role in that campaign. Workspace or campaign ownership alone does not grant access. Delegated device tokens cannot author or review drafts.
+
+| Request | Behaviour |
+| --- | --- |
+| `GET` | Read the selected game system, supported systems, campaign wizard revision and draft list. New campaigns start with an empty system and revision zero. |
+| `PUT` | Choose a supported system with `{"base":0,"system":"pf2e"}`. Remove existing drafts before switching. |
+| `POST` | Send `base` and `draft`. Omit `id` for a new draft or include the existing UUID to replace one. |
+| `DELETE /{id}?base=2` | Delete one saved draft using the current revision. |
+| `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
+| `POST /copy` | Send the source `base` and draft `id`, the destination `workspace_id` and `campaign_id`, and its `target_base` revision. Receive a fresh destination draft `id` and its campaign's updated `revision`. |
+| `POST /review` | Send `base` and `id` to validate a saved draft and obtain its campaign's shared browser-enabled relay destination. The server never writes to Foundry. |
+
+Copying creates an independent draft, retaining the original manual or MCP attribution. The server omits relay settings, secrets, linked documents and source IDs. A copy leaves the original intact and requires a separate review to send to Foundry. Both campaigns must use the same game system and grant the signed-in user the GM role and copy permission. The destination must also allow editing and have space for another draft. The server checks both grants, plans and revisions together on submission. Relay review also requires copy permission in the original campaign.
+
+A campaign holds up to 100 drafts. Edits, deletions and system selections each advance one campaign-wide revision and return the updated list. On a revision conflict, fetch the current list and review changes before resubmitting. The server assigns draft IDs, preserves the original manual or MCP attribution and derives balance on every read. Never include credentials, a destination or a calculated balance in the draft.
+
+Pathfinder Second Edition accepts equipment, monsters and encounters. For example, after selecting the system, send this request to create a two-creature encounter.
+
+```json
+{
+  "base": 1,
+  "draft": {
+    "system": "pf2e", "kind": "encounter", "name": "At the gate",
+    "description": "Two sentries block the road.",
+    "party_level": 3, "party_size": 4,
+    "creatures": [{"name": "Sentry", "level": 3, "count": 2}]
+  }
+}
+```
+
+This example costs 80 XP and falls within the Moderate budget. The server uses the [GM Core encounter tables](https://2e.aonprd.com/Rules.aspx?ID=2716) and reports the first budget that fits the group. Creatures must be within four levels of the party. The estimate does not account for terrain or tactics.
+
+Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1` on **every replica** requires an unexpired intelligence plan for the campaign owner. Ownership defaults to the workspace owner until transferred. An invited GM's personal plan cannot substitute for the owner's. A successful plan check grants no additional role or publication rights.
 
 ## Session permissions
 
