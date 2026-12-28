@@ -315,6 +315,10 @@ impl App {
 
     pub(super) fn job_action(&mut self, cmd: &str, arg: &str, value: &str) {
         let path = self.session_path();
+        if cmd.starts_with("review") && self.role() == "player" && self.can_copy_session() {
+            self.review_action(cmd, arg);
+            return;
+        }
         if !self.worker_access() {
             self.audio_action(cmd, arg, value);
             return;

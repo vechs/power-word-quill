@@ -14,6 +14,10 @@ const MAX_STEPS: usize = 512;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/workspaces/{wid}/review-budget",
+            axum::routing::put(funding::budget),
+        )
+        .route(
             "/workspaces/{wid}/sessions/{cid}/{sid}/intelligence",
             get(list).post(start),
         )
@@ -30,6 +34,8 @@ pub(super) fn routes() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 struct Spec {
     operation_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
     version: i64,
     tags: Vec<String>,
     location: String,
@@ -48,8 +54,33 @@ fn too_large() -> ApiError {
         "Narrow the selected transcript or question.",
     )
 }
+fn models() -> Vec<String> {
+    env::var("PWQ_MANAGED_MODELS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|v| {
+            !v.is_empty()
+                && v.len() <= 80
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
+        })
+        .take(24)
+        .map(str::to_owned)
+        .collect()
+}
 async fn access(s: &AppState, user: &User, (w, c, t): Key) -> ApiResult<Tx> {
-    let (tx, p) = user.session(&s.pool, w, c, t, true).await?;
+    let (mut tx, p) = user.session(&s.pool, w, c, t, false).await?;
+    let m = user.lock_workspace(&mut tx, w).await?;
+    let role = m.check(c, false)?;
+    if role == "viewer"
+        || role == "player"
+            && funding::balance(&mut tx, w, c, user.id, true, false)
+                .await?
+                .is_none()
+    {
+        return Err(DENIED);
+    }
     p.job(None)?;
     Ok(tx)
 }
@@ -129,9 +160,21 @@ async fn list(
     .bind(user.id)
     .fetch_optional(&mut *tx)
     .await?;
+    let members: Vec<Value> = if own.is_some()
+        && user.lock_workspace(&mut tx, w).await?.role == "owner"
+    {
+        sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.username,'workspace',b.monthly_bytes,'campaign',a.monthly_bytes)
+        FROM memberships m JOIN users u ON m.user_id=u.id
+        LEFT JOIN review_budgets b ON b.workspace_id=m.workspace_id AND b.recipient=m.user_id AND b.campaign_id IS NULL
+        LEFT JOIN review_budgets a ON a.workspace_id=m.workspace_id AND a.recipient=m.user_id AND a.campaign_id=$2
+        WHERE m.workspace_id=$1 AND m.user_id<>$3 ORDER BY u.username")
+        .bind(w).bind(c).bind(user.id).fetch_all(&mut *tx).await?
+    } else {
+        vec![]
+    };
     tx.commit().await?;
     Ok(Json(
-        json!({"version":version,"runs":runs,"managed":own.is_some(),"sponsored":sponsor.is_some(),
+        json!({"members":members,"models":models(),"version":version,"runs":runs,"managed":own.is_some(),"sponsored":sponsor.is_some(),
  "remaining_bytes":own.map(|v|v.remaining),"sponsored_remaining_bytes":sponsor.map(|v|v.remaining),"sponsor_roles":roles}),
     ))
 }
@@ -159,6 +202,13 @@ async fn start(
     Path(key @ (w, c, t)): Path<Key>,
     Json(mut spec): Json<Spec>,
 ) -> ApiResult<Json<Value>> {
+    if spec
+        .model
+        .as_ref()
+        .is_some_and(|v| spec.location == "workspace" || !models().contains(v))
+    {
+        return Err(INVALID);
+    }
     spec.question = spec.question.trim().to_owned();
     if spec.operation_id.is_nil()
         || spec.question.len() > 4096
@@ -180,6 +230,9 @@ async fn start(
     }
     let mut tx = access(&s, &user, key).await?;
     expire(&mut tx, Some(user.id)).await?;
+    if spec.location != "sponsored" {
+        user.lock_workspace(&mut tx, w).await?.check(c, true)?;
+    }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("review/{}", user.id))
         .execute(&mut *tx)
@@ -242,11 +295,11 @@ async fn start(
     }
     let id = Uuid::new_v4();
     let region = funding::reserve(&mut tx, key, user.id, id, &spec.location, bytes as i64).await?;
-    sqlx::query("INSERT INTO intelligence_runs(id,workspace_id,campaign_id,session_id,requester,version,operation_id,fingerprint,location,region,question,tags,anchors,batches,total,bytes)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
+    sqlx::query("INSERT INTO intelligence_runs(id,workspace_id,campaign_id,session_id,requester,version,operation_id,fingerprint,location,region,question,tags,anchors,batches,total,bytes,requested_model)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
  .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.version).bind(spec.operation_id).bind(fingerprint)
  .bind(spec.location).bind(region).bind(spec.question).bind(spec.tags).bind(anchors)
- .bind(sqlx::types::Json(&batches)).bind(batches.len() as i32).bind(bytes as i64).execute(&mut *tx).await?;
+ .bind(sqlx::types::Json(&batches)).bind(batches.len() as i32).bind(bytes as i64).bind(spec.model).execute(&mut *tx).await?;
     finish(tx, key, user.id, id).await
 }
 

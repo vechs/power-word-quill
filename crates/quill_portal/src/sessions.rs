@@ -262,6 +262,12 @@ impl App {
                     actions.push(icon("Campaign intelligence", "s:reviews", Glyph::Spark));
                     actions.push(icon("Review a range", "s:focus", Glyph::Search));
                 }
+                if self.role() == "player"
+                    && self.selected["access"]["edit"] != false
+                    && self.selected["live"] != true
+                {
+                    actions.push(icon("Campaign intelligence", "s:reviews", Glyph::Spark));
+                }
                 actions.push(icon("Export", "s:export", Glyph::Export));
             }
             if self.current_search() {

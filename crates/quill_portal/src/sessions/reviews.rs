@@ -32,7 +32,19 @@ impl App {
         }
         let history = &self.sessions.reviews;
         let mut locations = vec![("workspace".into(), "Workspace worker".into())];
-        if history["managed"] == true {
+        if self.role() == "player" {
+            locations.clear();
+            if history["sponsored"] != true {
+                return sheet(
+                    "Campaign intelligence",
+                    vec![caption(
+                        "p",
+                        "Ask the workspace owner for a sponsored review budget.",
+                    )],
+                );
+            }
+        }
+        if self.role() != "player" && history["managed"] == true {
             locations.push((
                 "managed".into(),
                 format!("My allowance · {} B", history["remaining_bytes"]),
@@ -58,6 +70,21 @@ impl App {
                 field("search", "question", self.get("question")),
             ),
         ];
+        if !arr(history, "models").is_empty()
+            && (history["managed"] == true || history["sponsored"] == true)
+        {
+            let mut options = vec![("".into(), "Any eligible worker".into())];
+            options.extend(
+                arr(history, "models")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|m| (m.into(), m.into())),
+            );
+            parts.push(labelled(
+                "Managed model",
+                select("managed-model", self.get("managed-model"), options),
+            ));
+        }
         if !self.get("question").trim().is_empty() {
             parts.push(indicator(
                 "earlier",
@@ -117,6 +144,34 @@ impl App {
             }
             roles.push(command("Save", "s:review-sponsor"));
             parts.push(row(roles));
+            let members = arr(history, "members");
+            if !members.is_empty() {
+                let mut options = vec![("".into(), "Select member".into())];
+                for m in members {
+                    let cap = |k| {
+                        m.get(k)
+                            .and_then(Value::as_i64)
+                            .map_or_else(|| "inherit".into(), |n| format!("{n} B"))
+                    };
+                    options.push((
+                        s(m, "id").into(),
+                        format!(
+                            "{} · workspace {} · campaign {}",
+                            s(m, "name"),
+                            cap("workspace"),
+                            cap("campaign")
+                        ),
+                    ));
+                }
+                parts.push(group("card",vec![
+                    caption("strong","Monthly allowance per member"),
+                    labelled("Member",select("budget-person",self.get("budget-person"),options)),
+                    labelled("Scope",select("budget-scope",self.get("budget-scope"),vec![("".into(),"This campaign".into()),("workspace".into(),"Entire workspace".into())])),
+                    labelled("Source bytes per UTC month",field("textinput","member-cap",self.get("member-cap"))),
+                    caption("small","A campaign limit overrides the workspace default. Enter 0 to block sponsorship. Your monthly plan remains the overall limit."),
+                    command("Set allowance","s:review-budget")
+                ]));
+            }
         }
         for (i, run) in arr(history, "runs").iter().enumerate() {
             let mut header = vec![text(
@@ -190,7 +245,14 @@ impl App {
     pub(super) fn review_action(&mut self, cmd: &str, arg: &str) {
         if cmd == "reviews" {
             self.open_session("s:reviews");
-            self.set("location", "workspace");
+            self.set(
+                "location",
+                if self.role() == "player" {
+                    "sponsored"
+                } else {
+                    "workspace"
+                },
+            );
             for (key, _) in TAGS {
                 self.set(key, "true");
             }
@@ -216,6 +278,15 @@ impl App {
             let Some(body) = self.sessions.changes.first() else {
                 return;
             };
+            if body["recipient"].is_string() && self.may_sponsor() {
+                self.request(
+                    "s:reviewed",
+                    "PUT",
+                    &format!("{}/review-budget", self.root()),
+                    body.clone(),
+                );
+                return;
+            }
             if body["roles"].is_array() {
                 if self.may_sponsor() {
                     self.request(
@@ -237,7 +308,32 @@ impl App {
         if self.modal != "s:reviews" {
             return;
         }
-        let (summary, change) = if cmd == "review-sponsor" && self.may_sponsor() {
+        let (summary, change) = if cmd == "review-budget" && self.may_sponsor() {
+            let Some(person) = arr(&self.sessions.reviews, "members")
+                .iter()
+                .find(|m| m["id"] == self.get("budget-person"))
+            else {
+                self.notice = "Choose a member.".into();
+                return;
+            };
+            let Ok(limit) = self.get("member-cap").trim().parse::<u64>() else {
+                self.notice = "Enter a non-negative number of bytes.".into();
+                return;
+            };
+            let workspace = self.get("budget-scope") == "workspace";
+            let label = if workspace {
+                "this workspace"
+            } else {
+                s(&self.selected, "campaign")
+            };
+            (
+                format!(
+                    "Set {}’s limit to {limit} bytes per month for {label}? This cancels their pending sponsored reviews in that scope.",
+                    s(person, "name")
+                ),
+                json!({"recipient":person["id"],"campaign":(!workspace).then_some(&self.selected["campaign_id"]),"monthly_bytes":limit}),
+            )
+        } else if cmd == "review-sponsor" && self.may_sponsor() {
             let roles = SPONSORS
                 .into_iter()
                 .filter_map(|(role, _)| self.sponsor_checked(role).then_some(role))
@@ -266,7 +362,7 @@ impl App {
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                json!({"change":{"operation_id":self.sessions.operation,"tags":tags,"question":question,"location":location,"include_previous":!question.is_empty()&&self.get("earlier")=="true","version":self.sessions.revision}}),
+                json!({"change":{"model":(location!="workspace" && !self.get("managed-model").is_empty()).then(||self.get("managed-model")),"operation_id":self.sessions.operation,"tags":tags,"question":question,"location":location,"include_previous":!question.is_empty()&&self.get("earlier")=="true","version":self.sessions.revision}}),
             )
         } else {
             let Some(action) = cmd.strip_prefix("review-") else {

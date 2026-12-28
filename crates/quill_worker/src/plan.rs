@@ -59,6 +59,7 @@ pub(super) fn offer(
     if let Some(language) = language {
         request = request
             .header("PWQ-Intelligence", "1")
+            .header("PWQ-Model-Alias", language.label())
             .header("PWQ-Prompt-Bytes", language.prompt_bytes());
         names.push("llm");
     }

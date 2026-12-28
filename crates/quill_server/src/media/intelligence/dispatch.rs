@@ -44,18 +44,22 @@ pub(in crate::media) async fn claim(
         None
     };
     // Avoid a global queue scan for each idle worker poll.
+    let model = headers
+        .get("PWQ-Model-Alias")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
     let lease = Uuid::new_v4();
     let task:Option<(Uuid,String)>=sqlx::query_as(
  "WITH candidate AS (
     SELECT id FROM intelligence_runs r WHERE status='queued' AND deadline>now()
     AND ((location='workspace' AND workspace_id=$1) OR (location<>'workspace' AND region=$2))
-    AND octet_length(batches->0->>'prompt')<=$5 AND pwq_run_current(r)
+    AND (requested_model IS NULL OR requested_model=$6) AND octet_length(batches->0->>'prompt')<=$5 AND pwq_run_current(r)
     AND pwq_run_funded(r)
     ORDER BY (question<>'' OR updated<now()-interval '1 minute') DESC,updated,id
     LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE intelligence_runs r SET lease=$3,worker_hash=$4,status='running',expires=now()+interval '2 minutes'
  FROM candidate WHERE r.id=candidate.id RETURNING r.id,r.batches->0->>'prompt'")
- .bind(workspace).bind(&region).bind(lease).bind(hash).bind(budget).fetch_optional(&mut **tx).await?;
+ .bind(workspace).bind(&region).bind(lease).bind(hash).bind(budget).bind(model).fetch_optional(&mut **tx).await?;
     Ok(match task {
         Some((id, prompt)) => Some(json!({"id":id,"lease":lease,"kind":"llm","prompt":prompt})),
         None => region.map(|_| Value::Null),
