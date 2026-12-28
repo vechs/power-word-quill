@@ -872,6 +872,7 @@ impl Desktop {
                         }
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
+                        Some(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
                         Some(Update::Idle) => {
                             if link.status != "Up to date" {
                                 link.last_synced = Some(

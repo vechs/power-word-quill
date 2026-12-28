@@ -12,6 +12,7 @@ fn valid_links(links: &[Profile]) -> bool {
     links.iter().all(|p| {
         p.url == first.url
             && p.workspace.id == first.workspace.id
+            && p.workspace.user_id == first.workspace.user_id
             && p.root == first.root
             && seen.insert(p.campaign)
             && p.workspace.owns(p.campaign)
@@ -39,6 +40,7 @@ impl Saved {
                 expected.url == p.url
                     && expected.root == p.root
                     && expected.workspace.id == p.workspace.id
+                    && expected.workspace.user_id == p.workspace.user_id
                     && expected.recordings == p.recordings
                     && expected.scope == p.scope
             })

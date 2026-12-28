@@ -224,6 +224,7 @@ fn test_engine(f: &Fixture) -> StorageResult<Engine> {
         source: Arc::clone(&f.source),
         live: Arc::default(),
         heads: BTreeMap::new(),
+        verified_account: false,
         dir: f.dir.path().to_owned(),
         workspace: "demo".into(),
     })
@@ -556,6 +557,14 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         recordings: true,
         scope: Scope::default(),
     };
+    let mut switched = profile.clone();
+    switched.workspace.user_id = Some(Uuid::new_v4());
+    assert_ne!(profile.directory()?, switched.directory()?);
+    let mut wrong_account = Engine::new(switched, api.clone())?;
+    assert!(matches!(
+        wrong_account.cycle(None)?,
+        Update::AccountMismatch
+    ));
     let mut engine = Engine::new(profile.clone(), api)?;
     let path = format!("{}/sessions/{}/{}", engine.workspace, f.campaign, f.session);
     engine.profile.scope.sessions = Some(Default::default());

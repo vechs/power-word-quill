@@ -35,6 +35,8 @@ pub(crate) struct Workspace {
     pub name: String,
     pub role: String,
     #[serde(default)]
+    pub user_id: Option<Uuid>,
+    #[serde(default)]
     pub username: String,
     #[serde(default)]
     pub owned_campaigns: Vec<Uuid>,
@@ -129,9 +131,15 @@ impl Profile {
     }
 
     fn directory(&self) -> StorageResult<PathBuf> {
-        Ok(Settings::path()?
+        let mut directory = Settings::path()?
             .with_file_name("server-sync")
-            .join(digest(self.url.as_bytes()))
+            .join(digest(self.url.as_bytes()));
+        // Earlier profiles lack account IDs. Keep their existing checkpoints
+        // for those links only. New accounts never reuse another user's queue.
+        if let Some(account) = self.workspace.user_id {
+            directory = directory.join("accounts").join(account.to_string());
+        }
+        Ok(directory
             .join(self.workspace.id.to_string())
             .join(self.campaign.to_string()))
     }
@@ -459,6 +467,7 @@ pub(crate) struct Engine {
     source: Arc<dyn quill_sync::Library>,
     live: Arc<Mutex<Option<(Uuid, Uuid)>>>,
     heads: BTreeMap<Uuid, Head>,
+    verified_account: bool,
     dir: PathBuf,
     workspace: String,
 }
@@ -466,6 +475,7 @@ pub(crate) struct Engine {
 pub(crate) enum Update {
     Idle,
     Missing,
+    AccountMismatch,
     AudioConflict,
     Uploaded,
     Audio(&'static str, u64, u64),
@@ -492,12 +502,16 @@ impl Engine {
             source,
             live,
             heads,
+            verified_account: false,
             dir,
             workspace,
         })
     }
 
     pub fn apply_scope(&mut self, profile: &Profile, publication_stop: Arc<AtomicBool>) {
+        if !Arc::ptr_eq(&self.api.publication_stop, &publication_stop) {
+            self.verified_account = false;
+        }
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
         self.api.publication_stop = publication_stop;
@@ -510,6 +524,20 @@ impl Engine {
     pub fn cycle(&mut self, live: Option<(Uuid, Uuid)>) -> StorageResult<Update> {
         if self.profile.scope.paused {
             return Ok(Update::Idle);
+        }
+        if !self.verified_account {
+            let expected = &self.profile.workspace;
+            if !self.api.workspaces()?.iter().any(|current| {
+                current.id == expected.id
+                    && current.owns(self.profile.campaign)
+                    && expected.user_id.map_or_else(
+                        || !expected.username.is_empty() && expected.username == current.username,
+                        |owner| !owner.is_nil() && Some(owner) == current.user_id,
+                    )
+            }) {
+                return Ok(Update::AccountMismatch);
+            }
+            self.verified_account = true;
         }
         *self.live.lock().map_err(|_| invalid())? = live;
         let campaign = self.profile.campaign;
