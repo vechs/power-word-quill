@@ -153,6 +153,7 @@ jobs:
           ./scripts/build-studio.sh --hybrid
           node tests/studio/signin.mjs
           node tests/studio/wizard-host.mjs
+          node tests/studio/billing-host.mjs
           node tests/studio/relay-host.mjs
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs

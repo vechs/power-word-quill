@@ -94,3 +94,28 @@
         }
     }
 }
+
+/* Managed plans use the same responsive preferences controls. */
+#pwq-reader > div [data-preferences] {
+    & [data-pref-tabs]:has(> :nth-child(5)) {grid-template-columns:repeat(5,minmax(0,1fr))}
+    & .plan-panel {
+        display:flex; flex-direction:column; gap:var(--space);
+        padding-block:var(--space); overflow-wrap:anywhere;
+        & .plan-metrics,& .plan-offers {
+            display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));
+            gap:var(--space);
+        }
+        & .plan-metric,& .plan-offer {
+            background:var(--pwq-paper); padding:var(--space);border-radius:var(--pwq-gap);
+            display:flex; flex-direction:column; gap:var(--pwq-gap);
+        }
+        & progress {width:100%;height:.75rem; accent-color:var(--pwq-accent)}
+        & .quota-warning {color:var(--pwq-danger);font-weight:650}
+        & .plan-offer button {margin-block-start:auto}
+        & .plan-offer strong {color:var(--pwq-accent)}
+        & button {min-height:44px;white-space:normal}
+    }
+    @media (width < 460px) {
+        & [data-pref-tabs]:has(> :nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+}
