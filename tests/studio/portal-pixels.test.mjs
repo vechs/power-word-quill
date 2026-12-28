@@ -17,9 +17,15 @@ test('losing a colour, removing content or moving panels fails parity',()=>{
 
 test('browser skins use the Rust palette and shared icon masks',async()=>{
     const {readFile}=await import('node:fs/promises')
-    for(const name of ['portal','hybrid','graph','journal','board','timeline']){
+    for(const name of ['portal','hybrid','graph','journal','board','timeline','sessions-toolbar','sessions-tools','sessions-rows']){
         const css=await readFile(new URL('../../crates/quill_studio/site/'+name+'.css',import.meta.url),'utf8')
         assert.doesNotMatch(css,/#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})\b|\b(?:rgba?|hsla?)\(|data:image/i,
             'Define colours and icons in quill_design instead of '+name+'.css')
     }
+})
+
+test('closed Sessions tools do not hide a regression that adds an entire sidebar',()=>{
+    const closed={...view,sidebar:[0,0]}
+    assert.deepEqual(drift(closed,{...closed,sidebar:[2,1]}),[])
+    assert.match(drift(closed,view).join(),/sidebar/)
 })

@@ -117,16 +117,17 @@ impl App {
         let mut layout = node("main").key("library");
         let mut sections = vec![];
         let library = self.library_tab();
-        if !self.demo && self.tab != "Collections" && (!library || self.drawer) {
+        let workspace = library || self.tab == "Transcript";
+        if !self.demo && self.tab != "Collections" && (!workspace || self.drawer) {
             layout.children.push(self.accounts_nav());
         }
         let tab = self.tab.as_str();
         if self.selected.is_object() && !matches!(tab, "Settings" | "Collections") {
             let mut tabs = vec![];
-            if library && !self.demo {
+            if workspace && !self.demo {
                 tabs.push(command("Campaigns", "drawer").checked(self.drawer));
             }
-            if library || self.demo {
+            if workspace || self.demo {
                 tabs.push(text("h2", s(&self.selected, "campaign")));
             } else if tab != "Home" {
                 sections.extend([
@@ -135,7 +136,13 @@ impl App {
                 ]);
             }
             for choice in self.tabs() {
-                tabs.push(command(choice, format!("tab:{choice}")).checked(
+                // Keep existing transcript routes and history tokens stable.
+                let title = if choice == "Transcript" {
+                    quill_design::navigation::Destination::Sessions.title()
+                } else {
+                    choice
+                };
+                tabs.push(command(title, format!("tab:{choice}")).checked(
                     choice == tab || choice == "Knowledge" && library && tab != "Notebook",
                 ));
             }
@@ -148,9 +155,6 @@ impl App {
             sections.push(group("actions section-tabs", tabs));
             if library && tab != "Notebook" {
                 sections.push(self.knowledge_header());
-            }
-            if self.demo && tab == "Transcript" {
-                sections.push(text("h1", s(&self.selected, "name")));
             }
         }
         sections.push(match tab {

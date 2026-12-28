@@ -11,6 +11,7 @@ on:
       - 'crates/quill/assets/**'
       - 'crates/quill/src/ui/**'
       - 'crates/quill_sync/src/knowledge/**'
+      - 'crates/quill_core/src/search/**'
       - 'crates/quill_server/src/portal.rs'
       - 'crates/quill_server/web/**'
       - 'tests/studio/**'

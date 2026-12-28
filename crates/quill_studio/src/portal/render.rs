@@ -315,9 +315,27 @@ impl Portal {
                 .border_color(rgb(p.border))
                 .gap_0();
         }
+        if n.has("tag-rail") {
+            container = container
+                .absolute()
+                .top_0()
+                .right_0()
+                .w(px(12.))
+                .items_start()
+                .gap_0();
+        }
+        if n.has("turn-heading") {
+            container = container.w_full().gap_1();
+        }
+        if n.has("line-meta") {
+            container = container.gap_1();
+        }
         if n.has("speech") {
             container = container
-                .px_3()
+                .relative()
+                .min_h(px(62.))
+                .pl_3()
+                .pr(px(25.))
                 .py_2()
                 .gap_1()
                 .when(n.has("continuation"), |v| {
@@ -535,6 +553,37 @@ impl Portal {
                 container = container.border_l_2().border_color(rgb(p.accent)).p_3();
             }
         }
+        if n.has("line-source") || n.has("roll-label") {
+            let ink = if n.has("line-source") {
+                p.muted
+            } else {
+                p.accent
+            };
+            container = container
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .when_some(controls::symbol(n), |v, g| {
+                    v.child(self.ui().glyph(g.path(), 14., ink))
+                });
+        } else if n.has("tag-tab") {
+            // Non-editors receive a colour-only marker beside the plain label.
+            return div()
+                .w(px(if n.checked { 19. } else { 12. }))
+                .h(px(10.))
+                .bg(rgb(classification(n, p)))
+                .into_any_element();
+        } else if n.has("line-marker") || n.has("recording-day") {
+            return container
+                .flex_row()
+                .items_center()
+                .py_0()
+                .text_size(px(12.))
+                .text_color(rgb(p.muted))
+                .child(n.text.clone())
+                .child(div().flex_1().h(px(1.)).bg(rgb(p.border)))
+                .into_any_element();
+        }
         if n.has("graph-badge") {
             let tint = controls::collection_colour(n, p.sidebar, p);
             container = container
@@ -612,6 +661,9 @@ impl Portal {
                         .child(child.text.clone()),
                 );
                 continue;
+            }
+            if n.has("turn-heading") && child.has("classification") {
+                container = container.child(div().flex_1());
             }
             let mut element = self.node(child, n, window, cx);
             if n.has("graph-stage") && child.has("row") {

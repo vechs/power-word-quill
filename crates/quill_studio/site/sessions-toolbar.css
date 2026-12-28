@@ -1,0 +1,33 @@
+/* The transcript owns the local search, session selector and scoped commands. */
+body.hybrid #pwq-reader > div {
+    & .session-toolbar {
+        display:grid; gap:var(--pwq-gap); max-width:none;
+        margin-inline:calc(-1 * var(--inset)); padding:0 var(--inset) var(--space);
+        border-bottom:var(--line);
+    }
+    & .transcript-actions {gap:4px}
+    & .transcript-actions h1 {
+        flex:1 0 auto; font:700 var(--pwq-title)/1.35 Georgia,serif;
+    }
+    & .transcript-actions button, & .transcript-search button {
+        border:1px solid transparent; background:transparent; color:var(--pwq-muted);
+        padding:4px 8px; min-height:30px;
+    }
+    & .transcript-actions button:is(.review-trigger,[aria-pressed=true],:hover),
+    & .transcript-search button:hover {color:var(--pwq-accent)}
+    & .transcript-actions button:is([aria-pressed=true],:hover), & .transcript-search button:hover {
+        background:var(--pwq-panel); border-color:var(--pwq-border);
+    }
+    & .transcript-search .search-field {flex:1 1 14rem}
+    & .transcript-search :is(input,select) {
+        background:var(--pwq-panel); border:1px solid transparent;
+        min-height:28px; padding-block:2px;
+    }
+    & .transcript-search select {max-width:min(36%,22rem); text-overflow:ellipsis}
+    & .session-feed {display:flex; flex-direction:column; gap:var(--pwq-gap)}
+    @media (max-width:560px) {
+        & .transcript-search select {max-width:100%; flex:1 1 auto}
+        & .transcript-search .search-field {flex-basis:100%}
+        & .session-toolbar button, & .transcript-search :is(select,input) {min-height:40px}
+    }
+}

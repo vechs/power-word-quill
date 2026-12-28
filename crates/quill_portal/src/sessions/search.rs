@@ -18,6 +18,31 @@ impl App {
                 && v["access"]["transcript"] != false
         })
     }
+    pub(super) fn session_picker(&self) -> Node {
+        let options = self
+            .search_scope()
+            .map(|v| (s(v, "id").to_owned(), s(v, "name").to_owned()))
+            .collect();
+        select("session-picker", s(&self.selected, "id"), options)
+            .hint("Session")
+            .action("s:session")
+    }
+
+    pub(super) fn switch_session(&mut self, id: &str) {
+        if self.demo
+            || self.tab != "Transcript"
+            || !self.modal.is_empty()
+            || self.selected["id"] == id
+        {
+            return;
+        }
+        let selected = self.search_scope().find(|v| v["id"] == id).cloned();
+        if let Some(session) = selected {
+            self.select_session(session);
+            self.go("Transcript");
+        }
+    }
+
     fn search_signature(&self) -> Vec<Value> {
         self.search_scope()
             .map(|v| json!([v["id"], v["revision"], v["access"]["revision"]]))
@@ -109,6 +134,7 @@ impl App {
         let saved = format!("{path}es");
         if cmd == "query" {
             self.open_session("s:query");
+            self.set("query", self.sessions.query.clone());
             self.sessions.search = Search::default();
             self.request("s:query-saved", "GET", &saved, Value::Null);
             return;
@@ -213,6 +239,31 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn picker_only_switches_to_readable_sessions_in_this_campaign() {
+        let mut app = App {
+            tab: "Transcript".into(),
+            selected: json!({"campaign_id":"c","id":"c/a"}),
+            catalog: json!({"sessions":[
+                {"id":"c/a","campaign_id":"c","name":"A"},
+                {"id":"c/n","campaign_id":"c","notebook":true},
+                {"id":"c/r","campaign_id":"c","access":{"transcript":false}},
+                {"id":"d/a","campaign_id":"d"},
+                {"id":"c/b","campaign_id":"c","name":"B"}
+            ]}),
+            ..Default::default()
+        };
+        assert_eq!(app.session_picker().options.len(), 2);
+        for id in ["c/n", "c/r", "d/a", "c/missing"] {
+            app.switch_session(id);
+            assert_eq!(app.selected["id"], "c/a");
+        }
+        app.sessions.query = "temporary".into();
+        app.switch_session("c/b");
+        assert_eq!(app.selected["id"], "c/b");
+        assert!(app.sessions.query.is_empty());
+    }
+
     #[test]
     fn late_queries_and_revoked_readers_cannot_repopulate_search() {
         let mut app = App {

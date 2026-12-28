@@ -7,7 +7,7 @@ import {readFile} from 'node:fs/promises'
 async function measure(png, colours, top) {
     const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0))
     const image = await createImageBitmap(new Blob([bytes], {type:'image/png'}))
-    // Compare the Knowledge viewport only. Native title bars and the account
+    // Compare the workspace viewport only. Native title bars and the account
     // header have different heights. Sample the same logical pixels at 1x or 2x.
     const cropped=top!=null
     const {width,height} = cropped ? {width:1360,height:684} : image
@@ -15,7 +15,7 @@ async function measure(png, colours, top) {
     if(cropped){
         const scale=image.width/width
         if(![1,2].includes(scale) || top<0 || (height+top)*scale>image.height)
-            throw Error('Invalid Knowledge viewport at '+top+' in '+image.width+'x'+image.height)
+            throw Error('Invalid workspace viewport at '+top+' in '+image.width+'x'+image.height)
         ctx.imageSmoothingEnabled=false
         ctx.drawImage(image,0,top*scale,image.width,height*scale,0,0,width,height)
     }else ctx.drawImage(image,0,0)
@@ -86,6 +86,9 @@ export function drift(reference,candidate){
     if(reference.width!==candidate.width || reference.height!==candidate.height)
         problems.push('screenshot dimensions')
     for(const [metric,{left,right,area,moved}] of Object.entries(differences(reference,candidate))){
+        // Sessions can have its tools closed. A handful of antialiased
+        // pixels on the edge of a button do not constitute a sidebar.
+        if(metric==='sidebar' && !left && right<32)continue
         if(!left || !right){
             problems.push(metric+' absent')
             continue

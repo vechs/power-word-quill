@@ -12,7 +12,7 @@ import {differences,drift,screenshot} from './portal-pixels.mjs'
 
 const out='dist/portal-parity'
 const screens=[
-    ['Transcript'], ['Journal','Knowledge'], ['Board','Board'],
+    ['Sessions'], ['Journal','Knowledge'], ['Board','Board'],
     ['Timeline','Timeline'], ['Notebook','Notebook'], ['Graph','Knowledge','Graph']
 ]
 
@@ -69,6 +69,7 @@ const record=process.argv.includes('--record')
 if(record)assert(native,'Pass PWQ_DESKTOP_CAPTURES from tests/studio/desktop.sh')
 const approved=record?{}:JSON.parse(await readFile(baseline,'utf8'))
 const required={
+    Sessions:['.session-toolbar input[type=search]','.session-feed .turn','.tag-rail .active','.roll'],
     Journal:['.journal-collections','.journal-article img','.journal-inspector'],
     Board:['.lanes .lane-header','.lane-cards [data-tile]'],
     Timeline:['.story .moment','.story-inspector'],
@@ -109,6 +110,7 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                 const old=reference.get(page)
                 if(!isDeepStrictEqual(controls,old.controls)){
                     const i=controls.findIndex((control,i)=>!isDeepStrictEqual(control,old.controls[i]))
+                    console.error('Control mismatch',old.controls[i],controls[i])
                     failures.push(browser+' '+page+' control '+(i<0?controls.length:i)+' label, state or glyph')
                 }
                 const colours=await evaluate('('+palette+')()')
@@ -122,7 +124,9 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                         for(const issue of drift(approved[page],current))failures.push('desktop '+page+' '+issue)
                     }
                     a=approved[page]
-                    const top=await evaluate('Math.round(document.querySelector("[data-knowledge-nav]").getBoundingClientRect().top)')
+                    const top=page==='Sessions'
+                        ?await evaluate('Math.round(document.querySelector("[data-section-tabs]").getBoundingClientRect().bottom)')
+                        :await evaluate('Math.round(document.querySelector("[data-knowledge-nav]").getBoundingClientRect().top)')
                     b=await screenshot(evaluate,path,colours,top)
                 }else{
                     a=await screenshot(evaluate,old.path,colours)
@@ -138,4 +142,4 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
     if(record && browser==='chrome')await writeFile(baseline,JSON.stringify(approved)+'\n')
     await writeFile(out+'/'+browser+'.json',JSON.stringify(report,null,2)+'\n')
 }
-assert.deepEqual(failures,[],'Review matching GPUI and hybrid captures under '+out+'\n'+failures.join('\n'))
+assert.deepEqual(failures,[],'Review desktop, GPUI and hybrid captures under '+out+'\n'+failures.join('\n'))

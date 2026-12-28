@@ -151,7 +151,7 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
                 "button"
             },
         )?;
-        if n.checked || n.has("active") || n.action.starts_with("tab:") {
+        if n.checked || n.has("active") || n.has("tag-tab") || n.action.starts_with("tab:") {
             attr(
                 "aria-pressed",
                 if n.checked || n.has("active") {

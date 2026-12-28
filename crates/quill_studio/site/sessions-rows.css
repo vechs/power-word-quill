@@ -1,0 +1,67 @@
+/* Fixed-height classification tabs start at the turn edge. Longer lines and
+   open notes stay below the rail. Rust supplies the same inks as GPUI. */
+body.hybrid #pwq-reader > div .session {
+    & :is(.recording-day,.line-marker) {
+        display:flex; align-items:center; gap:var(--pwq-gap); padding:0;
+        font:500 var(--pwq-caption)/1.35 system-ui,sans-serif; color:var(--pwq-muted);
+    }
+    & :is(.recording-day,.line-marker)::after {
+        content:""; flex:1; border-block-start:var(--line);
+    }
+    & .chapter-label {
+        font-size:var(--pwq-caption); color:var(--pwq-muted);
+        padding-inline-start:var(--pwq-gap); border-inline-start:var(--line);
+        margin-inline-start:4px;
+    }
+    & .turn {position:relative; overflow:visible}
+    & .turn article.speech {
+        position:relative; padding:var(--pwq-gap) 25px var(--pwq-gap) var(--space);
+        min-height:62px; overflow-wrap:anywhere;
+    }
+    & article :is(.line-meta,.turn-heading) {gap:4px; min-height:0}
+    & article .turn-heading {flex:0 0 100%; min-height:19px}
+    & article .classification {margin-inline-start:auto; font-size:var(--pwq-caption)}
+    & article .speaker-name {font-weight:700}
+    & article .spacer {flex:1}
+    & article .line-source {color:var(--pwq-muted); display:flex; align-items:center}
+    & article .line-source::before {margin-inline-end:3px; width:13px; height:13px}
+    & .speech :is(time,button.cue) {
+        font:600 var(--pwq-caption)/1.5 ui-monospace,monospace; color:color-mix(in srgb,var(--pwq-die),var(--pwq-text));
+        background:none; padding:0; border:0; min-height:22px;
+    }
+    & .speech button.cue:hover {text-decoration:underline}
+    & .line-actor {font-size:calc(var(--pwq-body) - 1px); font-weight:500; margin-inline-end:var(--space)}
+    & .line-action[data-compact] {width:23px; height:23px; min-height:23px}
+    & .line-action[aria-pressed=true] {color:var(--pwq-accent)}
+    & article p {line-height:1.5}
+    & p .sticky {
+        color:var(--pwq-text);
+        border-inline-start:0; border-block-end:1px solid var(--ink); border-radius:0; padding:0;
+    }
+    & .tag-rail {
+        position:absolute; inset-block-start:0; inset-inline-end:0;
+        display:flex; flex-direction:column; align-items:flex-start; width:12px;
+    }
+    & .tag-rail .tag-tab {
+        display:block; flex:none; font-size:0; color:transparent; padding:0; border:0;
+        width:12px; height:10px; min-height:0; border-radius:0;
+        background:var(--tab-ink);
+    }
+    & article:first-child .tag-tab:first-child {border-start-end-radius:calc(var(--pwq-gap) - 1px)}
+    & .tag-rail button.tag-tab:is(:hover,:focus-visible) {width:16px; z-index:1}
+    & .tag-rail .tag-tab.active {width:19px; border-end-end-radius:2px; border-start-end-radius:2px}
+    & article.roll {
+        margin-block:4px; border-color:var(--pwq-foundry); padding:var(--space); gap:var(--pwq-gap);
+    }
+    & .roll .line-meta {gap:var(--pwq-gap)}
+    & .roll .roll-result {font-variant-numeric:tabular-nums}
+    & .roll .roll-label {color:var(--pwq-foundry)}
+    & .roll .roll-label::before {vertical-align:-2px}
+    @media(pointer:coarse) {
+        & .turn article.speech:has(.tag-rail button) {min-height:145px; padding-inline-end:32px}
+        & .tag-rail:has(button) {width:24px}
+        & .tag-rail button.tag-tab {width:24px; height:24px}
+        & .tag-rail button.tag-tab:is(:hover,:focus-visible,.active) {width:28px}
+        & .line-action[data-compact] {width:32px; height:32px}
+    }
+}

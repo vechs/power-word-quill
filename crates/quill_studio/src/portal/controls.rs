@@ -174,13 +174,29 @@ impl Portal {
                 .border_color(rgb(p.accent))
                 .text_color(rgb(p.accent))
                 .child(label.clone())
+        } else if n.has("tag-tab") {
+            ui.control(key)
+                .p_0()
+                .flex_none()
+                .h(px(10.))
+                .w(px(if n.checked { 19. } else { 12. }))
+                .rounded_none()
+                .when(n.value == "ic", |el| el.rounded_tr_md())
+                .bg(rgb(ink::classification(n, p)))
+                .when(!n.checked, |el| el.hover(|h| h.w(px(16.))))
         } else if n.has("line-action")
             && let Some(icon) = glyph
         {
-            ui.icon_button(key, label.clone(), icon.path())
-                .size(px(30.))
-                .items_center()
-                .justify_center()
+            ui.tinted_icon_button(
+                key,
+                label.clone(),
+                icon.path(),
+                if active { p.accent } else { p.muted },
+            )
+            .size(px(23.))
+            .flex()
+            .items_center()
+            .justify_center()
         } else if tab {
             ui.choice(key, label.clone(), glyph.map(Glyph::path), active)
                 .px_3()
@@ -207,7 +223,10 @@ impl Portal {
         let help = label.clone();
         control
             .when(
-                n.has("tool-icon") || n.has("line-action") || n.has("format-tool"),
+                n.has("tool-icon")
+                    || n.has("line-action")
+                    || n.has("format-tool")
+                    || n.has("tag-tab"),
                 |el| el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into()),
             )
             .when(parent.has("journal-collection"), |v| {

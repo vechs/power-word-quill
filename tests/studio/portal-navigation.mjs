@@ -11,13 +11,13 @@ const active='document.querySelector("#pwq-navigation [data-section-tabs] [aria-
 const button='#pwq-navigation [data-section-tabs] button'
 async function check(host,name){
     const {evaluate,wait,call,key,capture}=host
-    await wait(active+'==="Transcript"')
+    await wait(active+'==="Sessions"')
     const available=await evaluate("typeof CanvasRenderingContext2D.prototype.drawElementImage==='function' && typeof HTMLCanvasElement.prototype.requestPaint==='function'")
     if(available)await wait(mode+'==="canvas"')
     else assert.equal(await evaluate(mode),'html')
     await evaluate("window.portalGPU=document.querySelector('body > canvas'),window.portalNav=document.querySelector('#pwq-navigation canvas'),true")
-    await clickNavigation(host,'Transcript')
-    await wait("document.activeElement.textContent==='Transcript'")
+    await clickNavigation(host,'Sessions')
+    await wait("document.activeElement.textContent==='Sessions'")
     const press=async(k,v,legacy)=>{
         if(key)return key(v)
         for(const type of ['keyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:k,code:k,windowsVirtualKeyCode:legacy,
@@ -29,7 +29,7 @@ async function check(host,name){
     await wait(active+'==="Notebook"')
     assert.equal(await evaluate('document.activeElement.textContent'),'Notebook')
     assert.equal(await evaluate("window.portalNav===document.querySelector('#pwq-navigation canvas')"),true)
-    if(host.accessible)assert.deepEqual(await host.accessible(button),{role:'button',name:'Transcript'})
+    if(host.accessible)assert.deepEqual(await host.accessible(button),{role:'button',name:'Sessions'})
 
     await clickNavigation(host,'New note')
     await wait('document.querySelector("canvas [role=dialog]")')
@@ -39,7 +39,7 @@ async function check(host,name){
     await press('Escape','\uE00C',27)
     await wait(active+'==="Notebook"')
     await evaluate('history.back()')
-    await wait(active+'==="Transcript"')
+    await wait(active+'==="Sessions"')
     await clickNavigation(host,'Knowledge')
     await clickNavigation(host,'Graph')
     await wait('document.querySelector(\'canvas select[aria-label="Centre graph on entry"]\')')

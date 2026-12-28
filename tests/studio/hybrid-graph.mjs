@@ -135,7 +135,7 @@ await serve(null,async url=>{
         await host.wait('document.body.matches(".hybrid.graph-fallback")')
         assert.equal(await host.evaluate(ready),false)
         await keyboardNeighbour(host)
-        await activate(host,'Transcript')
+        await activate(host,'Sessions')
         await host.wait('document.querySelectorAll("#pwq-reader article").length===12')
         console.log('Chrome blocked graph module, DOM fallback and navigation passed')
     })

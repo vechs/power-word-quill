@@ -35,7 +35,17 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     } else if n.has("classification") {
         let colour = ink::classification(n, crate::palette(theme()));
         el.set_attribute("style", &format!("color:#{colour:06x}"))?;
-    } else if (n.kind == "button" || n.has("graph-badge"))
+    } else if n.has("tag-tab") {
+        let colour = ink::classification(n, crate::palette(theme()));
+        el.set_attribute("style", &format!("--tab-ink:#{colour:06x}"))?;
+        el.set_attribute("title", &n.text)?;
+        if n.kind != "button" {
+            el.set_attribute("aria-hidden", "true")?;
+        }
+    } else if (n.kind == "button"
+        || n.has("graph-badge")
+        || n.has("line-source")
+        || n.has("roll-label"))
         && let Some(glyph) = controls::symbol(n)
     {
         super::icon(el, glyph)?;
@@ -45,6 +55,14 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
             el.set_attribute("title", label)?;
             el.set_attribute("aria-label", label)?;
         }
+    }
+    if n.has("line-source") {
+        el.set_attribute("role", "img")?;
+        el.set_attribute("title", &n.hint)?;
+    }
+    if n.has("tag-rail") {
+        el.set_attribute("role", "group")?;
+        el.set_attribute("aria-label", "Classification")?;
     }
     if n.has("avatar") {
         el.set_attribute("aria-expanded", if n.checked { "true" } else { "false" })?;

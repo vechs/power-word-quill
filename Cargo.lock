@@ -4839,6 +4839,7 @@ dependencies = [
 name = "quill_portal"
 version = "0.5.2"
 dependencies = [
+ "jiff",
  "quill_design",
  "serde",
  "serde_json",

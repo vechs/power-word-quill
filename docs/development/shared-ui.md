@@ -1,6 +1,6 @@
 # Shared UI experiment
 
-The experiment lives on the `prototype/ui-prototype` branch. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
+The current experiment lives on `prototype-hybrid/ui-prototype`. The earlier full GPUI experiment remains on `prototype/ui-prototype`. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
 ## 1. Audit the existing surfaces
 
@@ -8,7 +8,7 @@ The experiment lives on the `prototype/ui-prototype` branch. The shipping deskto
 | --- | --- | --- |
 | Desktop | GPUI, Kit Base root and text fields, window-level picker, virtual transcript | Palette, icons, controls and Knowledge presentation |
 | Browser editor | GPUI WebAssembly transcript with DOM file, search, audio and editing controls | GPUI views where text input and focus work, browser file and media integration in the host |
-| Server | Classic HTML and JavaScript by default. The prototype uses a GPUI canvas. | The server and tour share Rust application models and controls. |
+| Server | Classic HTML and JavaScript by default. The hybrid uses native HTML with a lazy GPUI graph. The full GPUI build uses a canvas throughout the workspace. | The server and tour share Rust application models and controls. |
 | Android | GPUI Mobile, separate Cargo workspace and Android platform services | Portable tokens and controls, adapted touch targets and navigation |
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.
@@ -238,7 +238,7 @@ Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For 
 
 ### Keep the two renderers aligned
 
-The hybrid shell runs the Rust controller and presents its authorised controls as native HTML. Sign-in, workspace management, Transcript, Notebook, Journal, Board and Timeline work without a GPU runtime. Both builds share Rust definitions for actions, field kinds, graph layout, Knowledge cards, theme values and icon choices. The host handles browser I/O. Keep grants, server responses and storage decisions out of the skin. Change colours and dimensions in `quill_design` and regenerate the CSS through the build script. Add shared icons to the Rust catalogue.
+The hybrid shell runs the Rust controller and presents its authorised controls as native HTML. Sign-in, workspace management, Sessions, Notebook, Journal, Board and Timeline work without a GPU runtime. Both builds share Rust definitions for actions, field kinds, graph layout, Knowledge cards, theme values and icon choices. The host handles browser I/O. Keep grants, server responses and storage decisions out of the skin. Change colours and dimensions in `quill_design` and regenerate the CSS through the build script. Add shared icons to the Rust catalogue.
 
 Opening Graph loads a separate versioned GPUI module. The browser keeps the module mounted for later visits within the document. Leaving Graph clears its active data and invalidates old actions. Native buttons remain available during loading, on keyboard focus, below 560 pixels of graph width and after a delivery or GPU failure. A cached module can still require initialisation after a full page reload. The server negotiates Brotli and uses immutable asset URLs while account data stays out of the static cache.
 
@@ -248,11 +248,42 @@ Build both variants, start with clean browser profiles and use the same browser 
 node --test tests/studio/portal-pixels.test.mjs
 node tests/studio/hybrid-workflows.mjs --postgres
 node tests/studio/hybrid-graph.mjs
+node tests/studio/knowledge-events.mjs
 node tests/studio/portal-parity.mjs
 node tests/studio/hybrid-perf.mjs 5
 ```
 
-The Portal visual parity workflow checks the dependency boundary and compares Transcript, Journal, Board, Timeline, Notebook and Graph in Chrome and Firefox. It checks accessible controls, glyphs, overflow, colour coverage and layout. Review the paired synthetic captures in `dist/portal-parity` or the CI artifact. Text shaping and line wrapping can differ. Compare both renders against the intended design because a shared regression can affect both equally.
+The Portal visual parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook still uses the full GPUI browser as its visual reference. Text shaping and line wrapping can differ.
+
+### Review the five workspaces
+
+Use **Sessions** to switch transcripts within the current campaign. The search box runs the desktop Find parser locally over the selected transcript. Try `speaker:Robin tag:(ic narration)`, `has:highlight colour:1` or `chapter:"The last ferry"` in the demo. Some filters require extra metadata. For example, the portal reports that it lacks the roster when asked for `speaker:@gm`. Campaign-wide server search retains its own supported fields. **Review** lists unresolved flags, unidentified speakers, unclassified speech and in-character lines with missing actors. A classification change in a shared session opens a review before saving. The unfiltered demo applies the change immediately. Use the pencil for a single line.
+
+**Session tools** opens References, Highlights, Actors and Curate beside the transcript. Use them to find mentions, revisit highlighted passages, filter by actor or jump to a chapter. The panel operates on shared session data. Local recording, microphone setup for desktop capture, the local reference library and vault publication remain separate.
+
+| Knowledge view | Shared presentation | Browser behaviour |
+| --- | --- | --- |
+| Journal | Collection order, icons, current selection, links and column widths | Read an illustrated entry, follow linked titles and inspect discussion or sources. |
+| Board | Collection and status grouping, priority and lane rules | Focus one column, switch card density and hide empty columns. |
+| Graph | Node cards, directed edges, placement and bounded path search | Open neighbours or layers, find a route and return to a prior selection. Browser views last for this visit. |
+| Timeline | Date validation, ordering, overlapping intervals and page size | Switch between story and recording time, narrow the range or select a month and day. A recording time without a date stays undated. |
+
+The browser uses only the entries authorised for that account. Controls for local archives, manual graph arrangement, private relationship editing or external transfers can differ. Neither the shared layout nor a hidden control grants permission.
+
+### Compare with a fresh Mac render
+
+Run the following on macOS with the two browser builds and test server binary ready. Use a fresh output directory. The capture command builds a separate hidden-window configuration of the real desktop and loads the bundled Lantern Coast fixture in a temporary directory. It needs a graphical login and a working Metal device.
+
+```sh
+export PWQ_DESKTOP_CAPTURES=dist/desktop-parity
+bash tests/studio/desktop.sh "$PWQ_DESKTOP_CAPTURES"
+node tests/studio/portal-parity.mjs
+node tests/studio/workspace-report.mjs
+```
+
+Open `dist/portal-parity/workspaces.html` locally. The report embeds the synthetic PNGs. Click an image to enlarge it or use the arrow keys to change views. To include earlier browser captures, set `PWQ_PREVIOUS_CAPTURES` to a separate directory with matching hybrid PNG filenames.
+
+The checked-in `tests/studio/desktop-reference.json` contains colour and ink counts for a 10 × 10 grid over the first 1360 × 684 logical pixels below the app navigation. CI uses this small reference without a Mac GPU. Setting `PWQ_DESKTOP_CAPTURES` also checks the freshly rendered desktop against it. Review the actual images for missing content, clipping and unexpected layout changes. Only after accepting a new desktop design, run `node tests/studio/portal-parity.mjs --record` with that variable set, inspect the updated reference and rerun without the flag. Keep screenshots under `dist/`.
 
 ### Compare cold and cached visits
 
@@ -260,13 +291,15 @@ The following medians come from five rotating rounds per build on Apple Silicon 
 
 | Browser | Build | Cold (ms) | From first byte (ms) | Repeat (ms) | Initial (MiB) | Graph open (MiB) | Repeat initial (MiB) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Firefox | Classic | 1544 | 91 | 40 | 982 | 1020 | 1001 |
-| Firefox | Full GPUI | 1573 | 335 | 281 | 1320 | 1407 | 1499 |
-| Firefox | Hybrid | 1346 | 94 | 40 | 999 | 1365 | 1351 |
-| Chrome | Classic | 48 | 47 | 49 | 480 | 488 | 502 |
-| Chrome | Full GPUI | 323 | 321 | 132 | 557 | 562 | 575 |
-| Chrome | Hybrid | 79 | 78 | 48 | 490 | 575 | 557 |
+| Firefox | Classic | 1178 | 94 | 40 | 981 | 1020 | 1032 |
+| Firefox | Full GPUI | 1598 | 349 | 282 | 1319 | 1415 | 1511 |
+| Firefox | Hybrid | 1231 | 98 | 44 | 1010 | 1394 | 1373 |
+| Chrome | Classic | 51 | 46 | 49 | 483 | 490 | 506 |
+| Chrome | Full GPUI | 331 | 328 | 135 | 560 | 574 | 587 |
+| Chrome | Hybrid | 86 | 85 | 47 | 494 | 607 | 581 |
 
-The initial Brotli WASM transfer fell from 3,981,457 bytes to 322,376 bytes. Graph adds 2,564,943 bytes on demand. Both WASM builds transferred zero WASM bytes on the cached visit. The hybrid Graph took 207 ms in Firefox and 127 ms in Chrome on first use, then 29 ms and 58 ms respectively when revisiting within the document. The hybrid test waits for the GPUI graph draw signal. The other builds signal graph readiness through their controls.
+The initial Brotli WASM transfer was 4,000,253 bytes for full GPUI and 422,410 bytes for hybrid. Graph adds 2,571,498 bytes on demand. Both WASM builds transferred zero WASM bytes on the cached visit. The hybrid Graph took 223 ms in Firefox and 129 ms in Chrome on first use, then 28 ms and 63 ms respectively when revisiting within the document. The hybrid test waits for the GPUI graph draw signal. The other builds signal graph readiness through their controls.
+
+Before the Sessions and Knowledge changes, the hybrid shell transferred 322,376 bytes. Its time from first byte was 94 ms in Firefox and 78 ms in Chrome. The new views added about 100 KB to that initial download and measured 4 ms and 7 ms slower respectively. Graph remains the main memory cost. With Graph open, Chrome used 33 MiB more than full GPUI and Firefox used 21 MiB less.
 
 Memory includes the physical footprint of the entire isolated browser process tree, sampled after a settling delay. Compare within each browser. GPU allocations can persist after leaving Graph or reloading. These results describe the demo on this machine and exclude network latency to a remote server. The raw measurements are under `dist/hybrid-perf/`.

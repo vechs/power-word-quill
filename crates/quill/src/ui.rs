@@ -3962,16 +3962,20 @@ impl Desktop {
     }
 
     fn inspector_panel(&self, content: Stateful<Div>, cx: &Context<Self>) -> Div {
-        let tabs = [
-            (Page::Reference, tr("References")),
-            (Page::Highlights, tr("Highlights")),
-            (Page::Actors, tr("Actors")),
-            (Page::Curate, tr("Curate")),
-        ];
+        use quill_design::navigation::SessionTool;
+        let tabs = SessionTool::ALL.map(|tool| {
+            let page = match tool {
+                SessionTool::References => Page::Reference,
+                SessionTool::Highlights => Page::Highlights,
+                SessionTool::Actors => Page::Actors,
+                SessionTool::Curate => Page::Curate,
+            };
+            (page, tr(tool.title()))
+        });
         div()
             .flex()
             .flex_col()
-            .w(px(400.))
+            .w(px(SessionTool::WIDTH))
             .flex_none()
             .bg(color(SIDEBAR))
             .border_l_1()

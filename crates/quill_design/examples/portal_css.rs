@@ -27,6 +27,10 @@ fn main() {
         ("search-width", Header::FIELD),
         ("search-height", Header::HEIGHT),
         ("graph-min", metrics::GRAPH_MIN_WIDTH),
+        (
+            "session-tools",
+            quill_design::navigation::SessionTool::WIDTH,
+        ),
         ("journal-index", journal::INDEX_WIDTH),
         ("journal-compact", journal::COMPACT_WIDTH),
         ("journal-aside", journal::ASIDE_WIDTH),

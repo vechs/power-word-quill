@@ -49,7 +49,7 @@ await serve(null, url => withBrowser(url, async browser => {
     await delay(500)
     const frame = async () => (await call("Page.captureScreenshot",{clip:{x:10,y:150,width:1200,height:600,scale:1}})).data
     const transcript = await frame()
-    await press(213,267)
+    await press(1221,279) // First speech row's edit pencil in the 1360px GPUI canvas.
     await wait('document.querySelector("canvas [role=dialog]")')
     assert.ok(await frame() !== transcript,'editing changes the canvas')
     for (const type of ['keyDown','keyUp'])

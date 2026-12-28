@@ -1,5 +1,6 @@
 //! Portable session controller. All writes use a reviewed resource and revision.
 use super::*;
+mod advanced;
 mod audio;
 mod compare;
 mod dialogue;
@@ -7,6 +8,7 @@ mod feed;
 mod focused;
 mod room;
 mod search;
+mod tools;
 use dialogue::{TAGS, foundry, rows};
 
 #[derive(Default)]
@@ -15,6 +17,7 @@ pub(crate) struct State {
     page: usize,
     pub(super) focus_offset: Option<usize>,
     query: String,
+    expanded_notes: std::collections::HashSet<String>,
     kind: String,
     tracks: Value,
     jobs: Value,
@@ -32,6 +35,8 @@ pub(crate) struct State {
     play: Option<(String, u64)>,
     room: room::Room,
     search: search::Search,
+    tools: tools::Tools,
+    review_page: usize,
     comparison: compare::Comparison,
     focus: focused::Focus,
 }
@@ -106,9 +111,25 @@ impl App {
         );
     }
 
+    // The tour carries chapter anchors inline. Present them through the same
+    // revision-bound annotation view as a signed-in session, including after edits.
+    fn demo_annotations(&mut self) {
+        let annotations = arr(&self.transcript, "lines")
+            .iter()
+            .filter_map(|line| {
+                let title = line["marker"].as_str()?.trim();
+                (!title.is_empty())
+                    .then(|| json!({"line":line["id"],"kind":"chapter","title":title}))
+            })
+            .collect::<Vec<_>>();
+        self.sessions.markers =
+            json!({"version":self.transcript["version"],"annotations":annotations});
+    }
+
     pub(crate) fn sessions_load(&mut self) {
         self.sessions = State::default();
         if self.demo {
+            self.demo_annotations();
             return;
         }
         match self.tab.as_str() {
@@ -139,61 +160,161 @@ impl App {
     fn lines_view(&self) -> Node {
         let events = self.tab == "Foundry";
         let mut panel = vec![];
-        if !self.demo {
-            let mut actions = vec![];
-            if !events {
-                actions.push(command("Search campaign", "s:query").glyph("search"));
-            }
-            if !events && self.can_copy_session() {
-                actions.push(command("Export", "s:export"));
-                if self.worker_access() && self.transcript["version"] == self.job_version() {
-                    actions.push(command("Campaign intelligence", "s:reviews"));
-                    actions.push(command("Review a range", "s:focus").glyph("search"));
-                }
-            }
-            if !events
-                && self
-                    .sessions
-                    .undo
-                    .as_ref()
-                    .is_some_and(|(path, version, _)| {
-                        path == &self.session_path() && version == &self.transcript["version"]
-                    })
-            {
-                actions.push(command("Undo cascade", "s:undo"));
-            }
-            if !events && self.can_edit_session() {
-                actions.push(command("Chapters & review", "s:annotations"));
-            }
-            if !actions.is_empty() {
-                panel.push(row(actions));
-            }
-        }
-        let lines = arr(&self.transcript, "lines");
         if events {
             let mut options = vec![("".to_owned(), "All events".to_owned())];
-            for line in lines.iter().filter(|v| foundry(v)) {
+            for line in arr(&self.transcript, "lines").iter().filter(|v| foundry(v)) {
                 let kind = event_kind(line);
                 if !options.iter().any(|(v, _)| v == kind) {
                     options.push((kind.into(), kind.into()));
                 }
             }
             panel.push(select("event-kind", &self.sessions.kind, options).action("s:kind"));
+            panel.push(
+                field("search", "session-filter", &self.sessions.query)
+                    .hint("Find recorded events")
+                    .action("s:search"),
+            );
+        } else {
+            panel.push(self.transcript_toolbar());
         }
-        panel.push(
-            field("search", "session-filter", &self.sessions.query)
-                .hint(if events {
-                    "Find recorded events"
-                } else {
-                    "Find dialogue, speakers or actors"
-                })
-                .action("s:search"),
-        );
         if self.sessions.audio.is_object() {
             panel.push(self.player_view());
         }
-        self.feed(&mut panel, events);
+        if events {
+            self.feed(&mut panel, true);
+        } else {
+            let mut feed = vec![];
+            self.feed(&mut feed, false);
+            panel.push(self.with_session_tools(group("session-feed", feed)));
+        }
         group("session", panel)
+    }
+
+    fn transcript_toolbar(&self) -> Node {
+        use quill_design::Glyph;
+        let icon = |title, action, glyph: Glyph| {
+            command(title, action)
+                .glyph(glyph.path())
+                .hint(title)
+                .class("tool-icon")
+        };
+        let mut actions = vec![
+            caption("h1", "Transcript"),
+            self.session_tools_button(),
+            command("Review", "s:queue")
+                .glyph(Glyph::Checklist.path())
+                .class("review-trigger"),
+        ];
+        let mut search = vec![
+            field("search", "session-filter", &self.sessions.query)
+                .hint("Find dialogue, speakers or actors")
+                .action("s:search"),
+        ];
+        if !self.demo {
+            if self.can_edit_session() {
+                if self
+                    .sessions
+                    .undo
+                    .as_ref()
+                    .is_some_and(|(path, version, _)| {
+                        path == &self.session_path() && version == &self.transcript["version"]
+                    })
+                {
+                    actions.push(icon("Undo cascade", "s:undo", Glyph::History));
+                }
+                actions.push(
+                    icon("Chapters & review", "s:annotations", Glyph::Bookmark)
+                        .disabled(self.sessions.markers["version"] != self.transcript["version"]),
+                );
+            }
+            if self.can_copy_session() {
+                if self.worker_access() && self.transcript["version"] == self.job_version() {
+                    actions.push(icon("Campaign intelligence", "s:reviews", Glyph::Spark));
+                    actions.push(icon("Review a range", "s:focus", Glyph::Search));
+                }
+                actions.push(icon("Export", "s:export", Glyph::Export));
+            }
+            search.push(icon("Search campaign", "s:query", Glyph::Bookmark));
+        }
+        search.push(self.session_picker());
+        group(
+            "session-toolbar",
+            vec![
+                group("row transcript-actions", actions),
+                group("row transcript-search", search),
+            ],
+        )
+    }
+
+    // Keep the review list on demand. Resolved flags and stale annotations
+    // must never retarget the new revision, even when line positions match.
+    fn review_queue(&self) -> Node {
+        use std::collections::HashSet;
+        if !self.session_current() || self.selected["access"]["transcript"] == false {
+            return sheet(
+                "Review",
+                vec![caption(
+                    "p",
+                    "The transcript has changed. Reopen the review queue.",
+                )],
+            );
+        }
+        let flags: HashSet<_> = arr(&self.sessions.markers, "annotations")
+            .iter()
+            .filter(|m| {
+                self.sessions.markers["version"] == self.transcript["version"]
+                    && m["kind"] == "flag"
+                    && m["resolved"] != true
+            })
+            .filter_map(|m| m["line"].as_str())
+            .collect();
+        let mut choices = vec![];
+        let mut count = 0usize;
+        for (i, line) in arr(&self.transcript, "lines").iter().enumerate() {
+            let issue = if flags.contains(s(line, "id")) {
+                "Flagged"
+            } else if foundry(line) {
+                continue;
+            } else if s(line, "speaker").trim().is_empty() {
+                "Missing speaker"
+            } else if s(line, "tag") == "ic" && s(line, "actor").trim().is_empty() {
+                "Missing actor"
+            } else if classification(s(line, "tag")) == "Unclassified" {
+                "Unclassified"
+            } else {
+                continue;
+            };
+            if count / feed::PAGE == self.sessions.review_page {
+                let label = format!("{} · {issue} · {}", s(line, "time"), who(line));
+                choices.push(group(
+                    "card",
+                    vec![
+                        button(label, format!("s:locate:{i}")),
+                        text("p", s(line, "text").chars().take(200).collect::<String>()),
+                    ],
+                ));
+            }
+            count += 1;
+        }
+        if count == 0 {
+            choices.push(caption("p", "No entries need review."));
+        } else if count > feed::PAGE {
+            let page = self.sessions.review_page;
+            choices.insert(
+                0,
+                row(vec![
+                    command("Previous", format!("s:queue:{}", page.saturating_sub(1)))
+                        .disabled(page == 0),
+                    text(
+                        "small",
+                        format!("{} / {}", page + 1, count.div_ceil(feed::PAGE)),
+                    ),
+                    command("Next", format!("s:queue:{}", page + 1))
+                        .disabled(page + 1 >= count.div_ceil(feed::PAGE)),
+                ]),
+            );
+        }
+        sheet("Review", choices)
     }
 
     fn open_session(&mut self, modal: &str) {
@@ -306,7 +427,14 @@ impl App {
                 vec![
                     text(
                         "p",
-                        format!("Publish {} corrections?", self.sessions.changes.len()),
+                        match self.get("classification") {
+                            "" => format!("Publish {} corrections?", self.sessions.changes.len()),
+                            tag => format!(
+                                "Apply {} to {} entries from this line onwards? This includes matching entries hidden by search.",
+                                classification(tag),
+                                self.sessions.changes.len()
+                            ),
+                        },
                     ),
                     submit("Confirm"),
                 ],
@@ -390,6 +518,7 @@ impl App {
 
     pub(crate) fn sessions_modal(&self) -> Node {
         match self.modal.as_str() {
+            "s:queue" => self.review_queue(),
             "s:query" | "s:query-delete" => self.search_modal(),
             "s:room-confirm" => sheet(
                 "Microphone room",
@@ -424,6 +553,29 @@ impl App {
         match cmd {
             _ if cmd.starts_with("query") => self.search_action(cmd, index, value),
             _ if cmd.starts_with("mic-") => self.mic_action(cmd, value),
+            "tools" => self.tools_action(arg, j),
+            "session" => self.switch_session(value),
+            "queue"
+                if self.tab == "Transcript" && self.selected["access"]["transcript"] != false =>
+            {
+                if arg.is_empty() {
+                    self.open_session("s:queue");
+                    self.sessions.review_page = 0;
+                } else if self.modal == "s:queue"
+                    && index < arr(&self.transcript, "lines").len().div_ceil(feed::PAGE)
+                {
+                    self.sessions.review_page = index;
+                }
+            }
+            "locate"
+                if self.modal == "s:queue"
+                    && self.session_current()
+                    && self.selected["access"]["transcript"] != false
+                    && line["id"].is_string() =>
+            {
+                self.sessions.jump = s(line, "id").into();
+                self.close();
+            }
             "kind" => {
                 value.clone_into(&mut self.sessions.kind);
                 self.sessions.page = 0;
@@ -458,6 +610,13 @@ impl App {
                     line["recording_offset_ms"].as_u64().unwrap_or(0),
                 ));
                 self.session_get("s:cue", "/audio");
+            }
+            "classify" => self.classify_turn(index, j),
+            "notes" if line["id"].is_string() && !arr(line, "notes").is_empty() => {
+                let id = s(line, "id");
+                if !self.sessions.expanded_notes.remove(id) {
+                    self.sessions.expanded_notes.insert(id.to_owned());
+                }
             }
             "edit" | "highlight" | "cascade"
                 if self.can_edit_session() && line.is_object() && !foundry(line) =>
@@ -521,7 +680,9 @@ impl App {
                 {
                     self.selected["revision"] = data["version"].clone();
                     self.transcript = data;
-                    if !self.demo {
+                    if self.demo {
+                        self.demo_annotations();
+                    } else {
                         self.session_get("s:markers", "/annotations?view=true");
                     }
                 }
@@ -540,3 +701,56 @@ impl App {
 mod jobs;
 mod markers;
 mod reviews;
+
+#[cfg(test)]
+mod toolbar_tests {
+    use super::*;
+
+    fn has_intent(node: &Node, action: &str) -> bool {
+        node.action == action || node.children.iter().any(|n| has_intent(n, action))
+    }
+
+    #[test]
+    fn permission_changes_and_stale_revisions_invalidate_review_actions() {
+        let mut app = App {
+            selected: json!({"id":"c/s","access":{"edit":false,"copy":false}}),
+            tab: "Transcript".into(),
+            transcript: json!({"version":1,"lines":[
+                {"id":"a","speaker":"GM","tag":"narration"},
+                {"id":"b","speaker":"Robin","tag":"ic"},
+                {"id":"c","source":"Foundry"},
+                {"id":"d","speaker":"GM","tag":"rules"},
+                {"id":"e","speaker":"Taylor","tag":"unclassified"}
+            ]}),
+            ..Default::default()
+        };
+        let toolbar = app.transcript_toolbar();
+        for action in ["s:export", "s:reviews", "s:annotations", "s:focus"] {
+            assert!(!has_intent(&toolbar, action));
+        }
+        app.sessions.markers = json!({"version":1,"annotations":[
+            {"kind":"flag","line":"a"},{"kind":"flag","line":"d","resolved":true}
+        ]});
+        app.sessions_action("s:queue", "");
+        let review = app.review_queue();
+        for i in 0..5 {
+            assert_eq!(
+                has_intent(&review, &format!("s:locate:{i}")),
+                matches!(i, 0 | 1 | 4)
+            );
+        }
+        app.selected["access"]["transcript"] = json!(false);
+        assert!(!has_intent(&app.review_queue(), "s:locate:1"));
+        app.sessions_action("s:locate:1", "");
+        assert!(app.sessions.jump.is_empty());
+        app.selected["access"]["transcript"] = json!(true);
+        app.transcript["version"] = json!(2);
+        app.sessions_action("s:locate:1", "");
+        assert!(app.sessions.jump.is_empty());
+        app.sessions_action("s:queue", "");
+        assert!(!has_intent(&app.review_queue(), "s:locate:0"));
+        app.sessions_action("s:locate:1", "");
+        assert_eq!(app.sessions.jump, "b");
+        assert!(app.modal.is_empty());
+    }
+}

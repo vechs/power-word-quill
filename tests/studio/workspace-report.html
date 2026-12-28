@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Power Word Quill · Desktop and hybrid browser</title>
+<style>
+*{box-sizing:border-box}
+body{background:#191219;color:#fff4dc;font:15px/1.5 system-ui;margin:0 auto;padding:26px 3vw;max-width:2300px}
+h1{font:700 clamp(26px,3vw,37px) Georgia,serif;margin:0}
+small{display:block;color:#ffd66b;letter-spacing:.14em;font:600 12px system-ui;text-transform:uppercase;margin-bottom:6px}
+header,section,nav,aside{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+header,section{justify-content:space-between}
+section{margin:20px 0 12px;padding:10px 0;border-block:1px solid #503c47}
+button,select{font:inherit;border-radius:6px;color:inherit;background:#372934;border:1px solid transparent;cursor:pointer;padding:7px 13px}
+button:hover,select:hover{border-color:#ffd66b}
+button:focus-visible,select:focus-visible{outline:2px solid #ffd66b;outline-offset:2px}
+button[aria-pressed=true]{background:#ffd66b;color:#281925;font-weight:600}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{min-width:0;margin:0}
+figcaption{font-size:14px;font-weight:600;margin:4px 0 9px}
+img{width:100%;display:block;border-radius:7px;outline:1px solid #55444b;cursor:zoom-in}
+main.one{display:block;max-width:1500px;margin:auto}
+main.one img{cursor:zoom-out}
+p{max-width:100ch;margin-block:20px 6px}
+footer{color:#cbbabf;font-size:13px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header>
+<div><small>Power Word Quill &nbsp; / &nbsp; The Lantern Coast</small><h1>Desktop and browser</h1></div>
+<aside><label for="host">Browser</label><select id="host"><option>Chrome</option><option>Firefox</option></select></aside>
+</header>
+<section><nav aria-label="Workspace"></nav><aside id="modes" aria-label="Comparison"></aside></section>
+<main></main>
+<p id="description" aria-live="polite"></p>
+<footer>Actual synthetic demo renders at 1360 × 850 logical pixels. Click a screenshot to enlarge. Use ← and → to change pages and Escape to compare both.</footer>
+<script>
+const data=___CAPTURES___
+const descriptions={
+    Sessions:'Compare the speaker blocks, classification tabs and Foundry events. The browser uses the selected session and shows tools allowed by its permissions.',
+    Journal:'Compare collections, the illustrated article, linked names and discussion. The browser identifies demo participants and displays UTC times.',
+    Board:'Compare grouping, column widths, illustrations, dates and link counts. Desktop also shows discussion counts.',
+    Graph:'Both views use the same GPUI drawing code. The browser loads it on demand and keeps navigation and the inspector in HTML.',
+    Timeline:'Compare event order, dates, the vertical track and the story inspector. The browser uses native selectors for the calendar.'
+}
+const pages=Object.keys(descriptions)
+const modes=['Compare','Desktop','Browser']
+if(data.EarlierChromeJournal)modes.push('Before & after')
+let page=0,mode=0
+const by=s=>document.querySelector(s)
+function buttons(selector,names,current,choose){
+    by(selector).replaceChildren(...names.map((name,index)=>{
+        const button=document.createElement('button')
+        button.textContent=name
+        button.setAttribute('aria-pressed',index===current)
+        button.onclick=()=>{choose(index);draw();by(selector).children[index].focus()}
+        return button
+    }))
+}
+function draw(){
+    const title=pages[page],host=by('#host').value
+    buttons('nav',pages,page,i=>page=i)
+    buttons('#modes',modes,mode,i=>mode=i)
+    const native=['Desktop','macOS · GPUI'],current=[host,host+' · Hybrid'],before=['Earlier'+host,host+' · Previous hybrid']
+    const shown=[[native,current],[native],[current],[before,current],[before]][mode]
+    by('main').className=shown.length===1?'one':''
+    by('main').replaceChildren(...shown.map(([key,label])=>{
+        const figure=document.createElement('figure'),caption=document.createElement('figcaption'),image=new Image()
+        caption.textContent=label+'  /  '+title
+        image.alt=caption.textContent
+        image.src=data[key+title]
+        image.onclick=()=>{mode=shown.length===1?(mode===4?3:0):key==='Desktop'?1:key===host?2:4;draw()}
+        figure.append(caption,image)
+        return figure
+    }))
+    by('#description').textContent=descriptions[title]
+}
+by('#host').onchange=draw
+document.onkeydown=e=>{
+    if(e.target.tagName==='SELECT'||e.metaKey||e.altKey||e.ctrlKey)return
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft')page=(page+(e.key==='ArrowRight'?1:pages.length-1))%pages.length
+    else if(e.key==='Escape')mode=0
+    else return
+    draw()
+}
+draw()
+</script>
+</html>

@@ -263,9 +263,9 @@ body.hybrid #pwq-reader > div {
         & button:hover {color:var(--pwq-text)}
     }
     @media (min-width:1150px) {
-        & .actions.section-tabs:has(+ .knowledge-nav) {
+        & .actions.section-tabs:has(h2) {
             padding-top:var(--pair);
-            & h2 {flex:0 1 43%; margin-inline-end:0}
+            & h2 {flex:0 1 42%; max-width:42%; margin-inline-end:0}
         }
     }
     & .actions.knowledge-nav {

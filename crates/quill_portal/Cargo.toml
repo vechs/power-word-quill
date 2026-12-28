@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+jiff.workspace = true
 quill_design = { path = "../quill_design" }
 serde_json.workspace = true
 serde.workspace = true

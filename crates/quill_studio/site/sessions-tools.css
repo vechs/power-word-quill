@@ -1,0 +1,51 @@
+/* Same tab order and width as the GPUI inspector. Use the available feed
+   width so the panel still fits beside a campaign drawer or at high zoom. */
+body.hybrid #pwq-reader > div .session-tools-layout {
+    container:session / inline-size;
+    display:flex; flex-wrap:wrap; gap:var(--pair); align-items:start;
+    & > .session-feed {flex:1 1 min(100%,350px)}
+    & .session-tools {
+        display:flex; flex-direction:column; gap:var(--pwq-gap);
+        flex:none; width:min(var(--pwq-session-tools),43%); padding:var(--pair);
+        background:var(--pwq-sidebar); border-inline-start:var(--line);
+        position:sticky; top:0; max-height:100dvh; overflow:auto;
+        overflow-wrap:anywhere; scrollbar-width:thin;
+    }
+    & .session-tools > * {flex:none}
+    & .tools-tabs {
+        display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0;
+        padding:4px; background:var(--pwq-paper); border-radius:var(--pwq-gap);
+    }
+    & .tools-tabs button {
+        font-size:13px; color:var(--pwq-muted); background:transparent;
+        padding:4px 0; border-color:transparent;
+    }
+    & .tools-tabs button[aria-pressed=true] {
+        background:var(--pwq-border); color:var(--pwq-text); border-color:transparent;
+    }
+    & .tools-tabs button:enabled:hover {border-color:var(--pwq-accent)}
+    & .session-tools h2 {font:700 21px/1.4 Georgia,serif; margin-block:var(--pwq-gap)}
+    & .tool-header {padding-block-start:var(--pwq-gap); border-block-start:var(--line)}
+    & .tool-header strong {flex:1; color:var(--pwq-text)}
+    & .tool-search {text-align:start; background:transparent; border-color:transparent}
+    & .row > .tool-search {flex:1}
+    & .tool-highlight {
+        display:grid; gap:var(--pwq-gap); padding:var(--space); background:var(--pwq-panel);
+        border:var(--line); border-radius:var(--pwq-radius);
+    }
+    & .tool-highlight .sticky {
+        color:var(--pwq-text); border-inline-start:2px solid var(--ink);
+        border-radius:var(--pwq-radius); padding:4px var(--pwq-gap);
+    }
+    & .tool-highlight small {flex:1}
+    & .tool-highlight p {font-size:var(--pwq-caption); white-space:pre-wrap; border-block-start:var(--line); padding-block-start:var(--pwq-gap)}
+}
+@container session (width < 870px) {
+    body.hybrid #pwq-reader > div .session-tools-layout .session-tools {
+        order:-1; width:100%; max-height:42dvh; position:static; border-inline-start:0;
+        border-block-end:var(--line);
+    }
+}
+@container session (width < 410px) {
+    body.hybrid #pwq-reader > div .session-tools-layout .tools-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

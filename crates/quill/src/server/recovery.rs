@@ -502,6 +502,18 @@ pub(crate) fn demo_session(
     if lines.is_empty() || lines.len() > 2048 {
         return Err(invalid().into());
     }
+    // The tour uses local wall times. Keep the recorded day and clock
+    // consistent with the browser even when opened in another time zone.
+    let start = sample["recording_date"].as_str().and_then(|day| {
+        let clock = lines.first()?["time"].as_str()?;
+        let local =
+            jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", format!("{day} {clock}")).ok()?;
+        let timestamp = jiff::tz::TimeZone::system()
+            .to_ambiguous_timestamp(local)
+            .unambiguous()
+            .ok()?;
+        Some((timestamp.as_millisecond() - 978_307_200_000) as f64 / 1000.)
+    });
     let mut first = None;
     for row in &mut lines {
         if row["source"] == "Foundry" {
@@ -547,7 +559,7 @@ pub(crate) fn demo_session(
         version: 1,
         live: false,
         name: serde_json::from_value(sample["name"].take())?,
-        session_start: None,
+        session_start: start,
         lines,
     };
     session.write(library, store::now())

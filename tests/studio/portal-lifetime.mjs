@@ -30,7 +30,7 @@ function children(root){
 // can still be instantiated more than once without another network request.
 const canvas="document.querySelector('body > canvas')"
 async function rememberDocument({evaluate,wait}){
-    await wait(ready('Transcript'))
+    await wait(ready('Sessions'))
     return evaluate(`(()=>{
         window.pwqProbeCanvas=${canvas}
         return performance.timeOrigin
@@ -51,7 +51,7 @@ async function checkHistory(host){
         await assertMounted(host)
     }
     for(const [direction,labels] of [
-        ['back',['Board','Journal','Transcript']],
+        ['back',['Board','Journal','Sessions']],
         ['forward',['Journal','Board','Graph']]
     ]){
         for(const label of labels){
@@ -88,9 +88,9 @@ async function measure(url,name,browser){
                 samples.push(row)
                 console.log(name,JSON.stringify(row))
             }
-            await sample(0,'Transcript')
+            await sample(0,'Sessions')
             for(let i=1;i<=20;i++){
-                const target=i%2?'Notebook':'Transcript'
+                const target=i%2?'Notebook':'Sessions'
                 if(mode==='navigate'){
                     await visit(url+'?lifetime='+i+'#pwq-demo')
                     const time=await rememberDocument(host)
@@ -102,7 +102,7 @@ async function measure(url,name,browser){
                 // memory sampling delays and subsequent WebDriver assertions.
                 const elapsed=await evaluate(`new Promise((resolve,reject)=>{
                     const start=${mode==='switch'?'performance.now()':'0'};
-                    ${mode==='switch'||target!=='Transcript'?button(target)+'.click()':''}
+                    ${mode==='switch'||target!=='Sessions'?button(target)+'.click()':''}
                     function frame(){
                         if(${ready(target)})requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(performance.now()-start)))
                         else if(performance.now()-start>10000)reject(Error('View not ready'))
@@ -116,7 +116,7 @@ async function measure(url,name,browser){
                 if(i%5===0)await sample(i,target)
             }
             await delay(5000)
-            await sample('idle','Transcript')
+            await sample('idle','Sessions')
             if(mode==='switch')await checkHistory(host)
         })
     }

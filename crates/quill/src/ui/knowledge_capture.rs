@@ -33,12 +33,16 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 break;
             }
         }
-        for page in KnowledgePage::ALL
-            .into_iter()
-            .filter(|p| *p != KnowledgePage::Transfer)
-        {
-            weak.update(cx, |v, cx| v.capture_tab(page, cx))
-                .expect("select Knowledge page");
+        for page in std::iter::once(None).chain(
+            KnowledgePage::ALL
+                .into_iter()
+                .filter(|p| *p != KnowledgePage::Transfer)
+                .map(Some),
+        ) {
+            if let Some(tab) = page {
+                weak.update(cx, |v, cx| v.capture_tab(tab, cx))
+                    .expect("select Knowledge page");
+            }
             for _ in 0..4 {
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
@@ -58,7 +62,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
     view
 }
 
-fn capture(window: &Window, page: KnowledgePage) -> Result<(), Box<dyn std::error::Error>> {
+fn capture(window: &Window, page: Option<KnowledgePage>) -> Result<(), Box<dyn std::error::Error>> {
     let image = window.render_to_image()?;
     let size = image.size();
     let mut bytes = image.into_bytes();
@@ -69,7 +73,7 @@ fn capture(window: &Window, page: KnowledgePage) -> Result<(), Box<dyn std::erro
         PathBuf::from(std::env::var_os("PWQ_KNOWLEDGE_CAPTURES").ok_or("Missing output folder")?);
     let file = std::fs::File::create_new(dir.join(format!(
         "desktop-{}.png",
-        page.as_str().to_ascii_lowercase()
+        page.map_or("Sessions", |p| p.as_str()).to_ascii_lowercase()
     )))?;
     let mut encoder = png::Encoder::new(
         std::io::BufWriter::new(file),

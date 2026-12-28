@@ -49,6 +49,41 @@ pub fn destinations(sessions: bool, foundry: bool) -> impl Iterator<Item = Desti
         })
 }
 
+/// Session inspector destinations shared between native and browser hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SessionTool {
+    /// Session reference catalogue.
+    #[default]
+    References,
+    /// Marked transcript passages.
+    Highlights,
+    /// Active session cast.
+    Actors,
+    /// Session chapters and campaign review.
+    Curate,
+}
+impl SessionTool {
+    /// Desktop inspector width in logical pixels.
+    pub const WIDTH: f32 = 400.;
+    /// Tab order in both hosts.
+    pub const ALL: [Self; 4] = [
+        Self::References,
+        Self::Highlights,
+        Self::Actors,
+        Self::Curate,
+    ];
+
+    /// Text catalogue key.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::References => "References",
+            Self::Highlights => "Highlights",
+            Self::Actors => "Actors",
+            Self::Curate => "Curate",
+        }
+    }
+}
+
 /// Knowledge navigation shared between native and browser hosts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum KnowledgePage {
