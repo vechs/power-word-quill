@@ -314,6 +314,9 @@ impl App {
             command("Settings", "tab:Settings")
         });
         let mut toolbar = vec![command("Refresh", "c:refresh").glyph("refresh")];
+        if scope == Campaign && self.wizard_available() {
+            toolbar.push(command("Campaign wizard drafts", "a:wizard"));
+        }
         let mut content = vec![group("row transfer-scopes", tabs)];
         if library.data.is_null() {
             content.push(row(toolbar));

@@ -166,10 +166,41 @@ impl App {
                 fields::details(&mut rows, w.selected());
                 rows.push(row(vec![
                     command("Edit", "a:wizard-edit"),
+                    command("Copy via Transfer", "a:wizard-destinations"),
                     command("Delete", "a:wizard-delete").class("danger"),
                     command("Review for Foundry", "a:wizard-review")
                         .disabled(!self.accounts.secure),
                 ]));
+            }
+            Step::Destinations => {
+                rows.push(back());
+                rows.push(caption("h3", "Choose a destination"));
+                rows.push(text("strong", s(&w.selected()["draft"], "name")));
+                if w.destinations.is_empty() {
+                    rows.push(caption("p","No other eligible campaigns. Choose the same game system in another campaign where you are GM."));
+                }
+                for (i, dest) in w.destinations.iter().enumerate() {
+                    rows.push(
+                        button(
+                            format!("{} · {}", s(dest, "workspace"), s(dest, "campaign")),
+                            format!("a:wizard-target:{i}"),
+                        )
+                        .class("foundry-entry"),
+                    );
+                }
+            }
+            Step::ConfirmCopy => {
+                rows.push(back());
+                if let Some(dest) = w.destination() {
+                    rows.push(caption("h3", "Copy this saved draft?"));
+                    rows.push(text("strong", s(&w.selected()["draft"], "name")));
+                    rows.push(text(
+                        "p",
+                        format!("To {} · {}", s(dest, "workspace"), s(dest, "campaign")),
+                    ));
+                    rows.push(caption("p", "The destination GMs can read and edit the new copy. The original stays here and nothing is sent to Foundry."));
+                    rows.push(primary("Confirm copy", "a:wizard-transfer"));
+                }
             }
             Step::Delete => {
                 rows.push(text("strong", s(&w.selected()["draft"], "name")));

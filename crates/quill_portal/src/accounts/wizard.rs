@@ -11,6 +11,8 @@ enum Step {
     Templates,
     Edit,
     Review,
+    Destinations,
+    ConfirmCopy,
     Delete,
     Authorise,
     Sending,
@@ -27,11 +29,16 @@ pub(super) struct Wizard {
     kind: String,
     creatures: usize,
     templates: Value,
+    destinations: Vec<Value>,
+    target: Option<usize>,
     approved: Value,
     outcome: String,
     mcp: String,
 }
 impl Wizard {
+    fn destination(&self) -> Option<&Value> {
+        self.target.and_then(|i| self.destinations.get(i))
+    }
     fn drafts(&self) -> &[Value] {
         arr(&self.data, "drafts")
     }
@@ -44,8 +51,10 @@ impl Wizard {
 
 impl App {
     pub(crate) fn wizard_available(&self) -> bool {
-        matches!(self.tab.as_str(), "Foundry" | "CampaignAdmin")
-            && self.administration_available()
+        matches!(
+            self.tab.as_str(),
+            "Foundry" | "CampaignAdmin" | "Collections"
+        ) && self.administration_available()
             && self.role() == "gm"
             && !s(&self.selected, "campaign_id").is_empty()
     }
@@ -74,6 +83,8 @@ impl App {
         w.step = Step::List;
         w.mcp.clear();
         w.templates = Value::Null;
+        w.destinations.clear();
+        w.target = None;
         w.selected = None;
         w.approved = Value::Null;
         let system = if w.data["system"] == "" {
@@ -230,6 +241,30 @@ impl App {
                 }
                 self.wizard_request(action, "POST", "", body);
             }
+            "a:wizard-destinations" if step == Step::Review => {
+                self.wizard_request(action, "GET", "/destinations", Value::Null);
+            }
+            a if step == Step::Destinations && a.starts_with("a:wizard-target:") => {
+                if let Ok(i) = a.trim_start_matches("a:wizard-target:").parse::<usize>()
+                    && i < w.destinations.len()
+                {
+                    self.accounts.wizard.target = Some(i);
+                    self.accounts.wizard.step = Step::ConfirmCopy;
+                }
+            }
+            "a:wizard-transfer" if step == Step::ConfirmCopy => {
+                if let Some(dest) = w.destination() {
+                    self.wizard_request(
+                        action,
+                        "POST",
+                        "/copy",
+                        json!({
+                            "base":base,"id":selected["id"],"workspace_id":dest["workspace_id"],
+                            "campaign_id":dest["campaign_id"],"target_base":dest["revision"]
+                        }),
+                    );
+                }
+            }
             "a:wizard-delete" if step == Step::Review => self.accounts.wizard.step = Step::Delete,
             "a:wizard-confirm" if step == Step::Delete => {
                 let Some(id) = s(selected, "id").parse::<uuid::Uuid>().ok() else {
@@ -290,6 +325,26 @@ impl App {
                     self.effect(json!({"kind":"a:wizard-send","epoch":self.form_epoch,"relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"token":key}));
                 }
             }
+            "a:wizard-destinations" => {
+                w.destinations = data
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|target| {
+                        target["system"] == w.data["system"]
+                            && target["campaign_id"] != w.campaign
+                            && target["campaign_id"].is_string()
+                            && target["workspace_id"].is_string()
+                            && target["revision"].is_u64()
+                    })
+                    .cloned()
+                    .collect();
+                w.step = Step::Destinations;
+            }
+            "a:wizard-transfer" => {
+                self.wizard_list();
+                self.notice = "Draft copied. Open the destination campaign to review it.".into();
+            }
             "a:wizard-find" => w.templates = data,
             "a:wizard-issue" => {
                 w.mcp = s(&data, "token").to_owned();
@@ -332,7 +387,7 @@ impl App {
         }
         self.accounts.wizard.pending.clear();
         self.fields.remove("wizard-token");
-        if tag == "a:wizard-load" || status == 403 {
+        if tag == "a:wizard-load" || tag == "a:wizard-transfer" || status == 403 {
             self.close();
         }
         self.notice = if tag == "a:wizard-find" {

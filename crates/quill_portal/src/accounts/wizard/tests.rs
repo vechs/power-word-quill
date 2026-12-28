@@ -114,3 +114,40 @@ fn gm_must_approve_the_exact_destination_and_draft_twice() {
         assert!(app.effects.is_empty());
     }
 }
+
+#[test]
+fn copy_requires_matching_destination_and_confirmation_of_both_revisions() {
+    let mut app = open();
+    app.tab = "Collections".into();
+    app.accounts.wizard.data["drafts"] = json!([{"id":"x","draft":{"kind":"item","name":"Flute"}}]);
+    app.accounts_action("a:wizard-view:0", "");
+    app.accounts_action("a:wizard-destinations", "");
+    assert_eq!(
+        last(&app)["path"],
+        "/workspaces/w/campaigns/c/wizard/destinations"
+    );
+    app.accounts_reply(
+        "a:wizard-destinations",
+        json!([
+            {"campaign_id":"c","workspace_id":"w","system":"pf2e","revision":1},
+            {"campaign_id":"d","workspace_id":"z","system":"other","revision":9},
+            {"campaign_id":"e","workspace_id":"z","campaign":"Bay","system":"pf2e","revision":7}
+        ]),
+    );
+    assert_eq!(app.accounts.wizard.destinations.len(), 1);
+    app.effects.clear();
+    app.accounts_action("a:wizard-transfer", "");
+    app.accounts_action("a:wizard-target:0", "");
+    assert!(app.effects.is_empty());
+    assert!(format!("{:?}", app.accounts_modal()).contains("Bay"));
+    app.accounts_action("a:wizard-transfer", "");
+    assert_eq!(last(&app)["path"], "/workspaces/w/campaigns/c/wizard/copy");
+    assert_eq!(
+        last(&app)["body"],
+        json!({"base":2,"id":"x","campaign_id":"e","workspace_id":"z","target_base":7})
+    );
+    app.accounts_reply("a:wizard-transfer", json!({"revision":8,"id":"new"}));
+    assert_eq!(app.accounts.wizard.data["revision"], 2);
+    app.accounts_action("a:wizard-transfer", "");
+    assert_eq!(app.effects.len(), 1);
+}
