@@ -3,7 +3,12 @@
 use super::*;
 use std::rc::Rc;
 
-impl Node {
+trait Presentation {
+    fn horizontal(&self) -> bool;
+    fn inline_text(&self) -> Option<StyledText>;
+    fn is_board(&self) -> bool;
+}
+impl Presentation for Node {
     fn horizontal(&self) -> bool {
         self.kind == "header"
             || matches!(self.key.as_str(), "account" | "account-menu")

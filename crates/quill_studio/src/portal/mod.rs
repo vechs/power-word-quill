@@ -3,9 +3,8 @@
 use super::palette;
 use gpui::{prelude::*, *};
 use quill_design::Glyph;
+use quill_portal::{Controller, Node};
 use quill_ui::Controls;
-mod model;
-use model::Node;
 
 mod controls;
 mod fields;
@@ -22,6 +21,8 @@ impl Render for Countdown {
 
 #[derive(Default)]
 pub(super) struct Portal {
+    controller: Controller,
+    images: std::collections::HashMap<u32, std::sync::Arc<Image>>,
     theme: usize,
     countdown: Option<Entity<Countdown>>,
     fields: Fields,
@@ -38,10 +39,16 @@ impl Portal {
 }
 
 #[cfg(target_family = "wasm")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_name = pwqPortalAction)]
-    fn dispatch(id: u32, action: &str, value: &str);
+fn dispatch(id: u32, action: &str, value: &str) {
+    // GPUI is still borrowing its application while notifying controls.
+    // Process the intent on the next microtask, entirely within Rust.
+    let action = action.to_owned();
+    let value = value.to_owned();
+    wasm_bindgen_futures::spawn_local(async move {
+        if wasm::update(|model| model.input(id, &action, &value)).is_err() {
+            wasm::portal_failed();
+        }
+    });
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -53,6 +60,15 @@ mod wasm {
     use std::{cell::OnceCell, rc::Rc};
     use wasm_bindgen::prelude::*;
 
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_name = pwqEffects)]
+        fn effects(payload: &str);
+        #[wasm_bindgen(js_name = pwqFailure)]
+        pub(super) fn portal_failed();
+        #[wasm_bindgen(js_name = pwqNow)]
+        fn now() -> String;
+    }
     thread_local! {
         static SESSION: OnceCell<(AsyncWindowContext, Entity<Portal>)> = const { OnceCell::new() };
     }
@@ -73,6 +89,7 @@ mod wasm {
             if let Some((app, entity)) = cell.get() {
                 // A tick arriving as the window closes is obsolete.
                 drop(app.clone().update(|_, cx| {
+                    entity.update(cx, |host, _| host.controller.clock(label));
                     if let Some(clock) = entity.read(cx).countdown.clone() {
                         clock.update(cx, |clock, cx| {
                             label.clone_into(&mut clock.0);
@@ -84,28 +101,57 @@ mod wasm {
         });
     }
 
-    /// Replace the current presentation without restarting GPUI.
-    ///
-    /// # Errors
-    /// The host has not opened yet, closed, or supplied an invalid presentation.
-    #[wasm_bindgen]
-    pub fn portal_update(snapshot: &str) -> Result<(), JsError> {
-        let root: Node =
-            serde_json::from_str(snapshot).map_err(|_| JsError::new("Invalid view"))?;
+    pub(super) fn update(run: impl FnOnce(&mut Controller) -> bool) -> Result<(), JsError> {
         SESSION.with(|cell| {
             let (app, entity) = cell.get().ok_or_else(|| JsError::new("Not ready"))?;
-            app.clone()
+            let pending = app
+                .clone()
                 .update(|window, cx| {
                     entity.update(cx, |host, cx| {
-                        host.countdown = None;
-                        host.focus = (root.focus != 0).then_some(root.focus);
-                        host.sync_fields(&root, window, cx);
-                        host.root = Rc::new(root);
-                        cx.notify();
-                    });
+                        host.controller.time(&now());
+                        let repaint = run(&mut host.controller);
+                        let pending = host.controller.effects();
+                        if repaint {
+                            let root = host.controller.view();
+                            host.focus = (root.focus != 0).then_some(root.focus);
+                            host.sync_fields(&root, window, cx);
+                            host.countdown = None;
+                            host.images.clear();
+                            host.root = Rc::new(root);
+                            cx.notify();
+                        }
+                        pending
+                    })
                 })
-                .map_err(|_| JsError::new("Window closed"))
+                .map_err(|_| JsError::new("Window closed"))?;
+            if !pending.is_empty() {
+                effects(&serde_json::Value::Array(pending).to_string());
+            }
+            Ok(())
         })
+    }
+
+    /// Deliver browser capabilities at startup or complete a platform effect.
+    ///
+    /// # Errors
+    /// The host has not opened, closed or supplied invalid startup data.
+    #[wasm_bindgen]
+    pub fn portal_event(action: &str, value: &str) -> Result<(), JsError> {
+        if action == "boot" {
+            let boot =
+                serde_json::from_str(value).map_err(|_| JsError::new("Invalid configuration"))?;
+            update(|model| {
+                *model = Controller::start(boot);
+                true
+            })
+        } else if let Some(id) = action.strip_prefix("file:").and_then(|n| n.parse().ok()) {
+            update(|model| model.input(id, "change", value))
+        } else {
+            update(|model| {
+                model.event(action, value);
+                true
+            })
+        }
     }
 }
 

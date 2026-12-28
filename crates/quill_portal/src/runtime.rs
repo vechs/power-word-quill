@@ -1,0 +1,260 @@
+//! Rust host contract. Only effect arguments and results cross the platform
+//! boundary. Action handles are valid only for the current set of controls.
+use super::*;
+use std::collections::BTreeMap;
+#[derive(Default)]
+struct Binding {
+    action: String,
+    key: String,
+    kind: String,
+    checked: bool,
+}
+/// A single authenticated or disposable application, independent of its view.
+#[derive(Default)]
+pub struct Controller {
+    app: App,
+    sequence: u32,
+    previous: HashMap<String, u32>,
+    bindings: HashMap<u32, Binding>,
+    pending: BTreeMap<u32, Value>,
+    primary: String,
+    context: (u64, u64),
+}
+impl std::fmt::Debug for Controller {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Controller")
+            .field("demo", &self.app.demo)
+            .finish_non_exhaustive()
+    }
+}
+impl Controller {
+    /// Construct one host. A demo never reads an authenticated server session.
+    pub fn start(boot: Value) -> Self {
+        let mut this = Self::default();
+        this.app.demo = boot["demo"] == true;
+        if this.app.demo {
+            this.app.tour.slot = boot["slot"].as_i64().unwrap_or_default();
+            this.app.tour.clock = s(&boot, "clock").into();
+            if boot["saved"]["slot"] == this.app.tour.slot
+                && boot["saved"]["data"]["lines"].is_array()
+            {
+                this.app.tour.data = boot["saved"]["data"].clone();
+                this.app.enter_demo();
+            } else if boot["auto"] == true {
+                this.app.enter_demo();
+            }
+        }
+        this.app.accounts_start(boot);
+        this
+    }
+    /// Update host time for demo comment timestamps.
+    pub fn time(&mut self, now: &str) {
+        now.clone_into(&mut self.app.now);
+    }
+    /// Keep the countdown available for subsequent full paints.
+    pub fn clock(&mut self, label: &str) {
+        label.clone_into(&mut self.app.tour.clock);
+    }
+    /// Get the live view and discard actions for removed controls.
+    pub fn view(&mut self) -> Node {
+        let mut root = self.app.view();
+        let context = (self.app.generation, self.app.form_epoch);
+        if context != self.context {
+            self.previous.clear();
+            self.context = context;
+        }
+        let mut next = HashMap::new();
+        self.bindings.clear();
+        self.primary.clear();
+        let mut focus = 0;
+        self.bind(&mut root, &mut next, &mut focus);
+        root.focus = focus;
+        self.previous = next;
+        root
+    }
+    fn bind(&mut self, n: &mut Node, next: &mut HashMap<String, u32>, focus: &mut u32) {
+        let mut name = format!("{}|{}|{}", n.kind, n.key, n.action);
+        if n.key.is_empty() && n.action.is_empty() {
+            name.push_str(&next.len().to_string());
+        }
+        if next.contains_key(&name) {
+            name.push_str(&format!("|{}", next.len()));
+        }
+        let id = self.previous.remove(&name).unwrap_or_else(|| {
+            self.sequence += 1;
+            self.sequence
+        });
+        next.insert(name, id);
+        n.id = id;
+        if n.focused {
+            *focus = id;
+        }
+        if n.kind == "password" {
+            n.value.clear();
+            n.checked = !self.app.get(&n.key).is_empty();
+        }
+        if n.kind == "file" {
+            n.text = n.hint.clone();
+        }
+        if !n.disabled && !n.readonly {
+            if n.kind == "button" && n.has("primary") && self.primary.is_empty() {
+                self.primary.clone_from(&n.action);
+            }
+            if !n.action.is_empty() || !n.key.is_empty() {
+                self.bindings.insert(
+                    id,
+                    Binding {
+                        action: n.action.clone(),
+                        key: n.key.clone(),
+                        kind: n.kind.clone(),
+                        checked: n.checked,
+                    },
+                );
+            }
+        }
+        for child in &mut n.children {
+            self.bind(child, next, focus);
+        }
+    }
+    /// Interpret a GPUI control event. Stale handles are inert.
+    pub fn input(&mut self, id: u32, event: &str, value: &str) -> bool {
+        let Some(b) = self.bindings.get(&id) else {
+            return false;
+        };
+        let key = &b.key;
+        let mut action = b.action.as_str();
+        let mut arg = value;
+        match event {
+            "focus" => return false,
+            "click" if b.kind == "file" => {
+                self.app.effect(json!({"kind":"file","id":id,"key":key}));
+                return false;
+            }
+            "click" if matches!(b.kind.as_str(), "checkbox" | "radio") => {
+                arg = if b.checked && b.kind == "checkbox" {
+                    "false"
+                } else {
+                    "true"
+                };
+                self.app.set(key, arg);
+            }
+            "input" | "change" => {
+                if self.app.get(key) == value && event == "input" {
+                    return false;
+                }
+                self.app.set(key, value);
+                if event == "input" && !matches!(b.kind.as_str(), "search" | "range") {
+                    return false;
+                }
+            }
+            "enter" | "shift-enter" => {
+                if action.is_empty() {
+                    action = &self.primary;
+                }
+            }
+            "selection" | "bold" | "italic" | "preview" if key == "n:text" => {
+                self.app.action(&format!("n:{event}:{key}"), value);
+                return event != "selection";
+            }
+            "click" => {}
+            _ => return false,
+        }
+        if !action.is_empty() {
+            self.app.action(action, arg);
+        }
+        true
+    }
+    /// Complete an effect or deliver an event from the platform.
+    pub fn event(&mut self, action: &str, value: &str) {
+        match action {
+            "response" => {
+                if let Ok(mut r) = serde_json::from_str::<Value>(value)
+                    && let Some(id) = r["id"].as_u64().and_then(|i| u32::try_from(i).ok())
+                    && let Some(request) = self.pending.remove(&id)
+                {
+                    let tag = s(&request, "tag");
+                    let status = r["status"].as_u64().unwrap_or(0) as u16;
+                    if status == 401 && r["expired"] == true {
+                        self.app.logout();
+                        self.app.notice = "Your server session ended. Sign in again.".into();
+                        self.pending.clear();
+                    } else if request["workspace"] == self.app.workspace["id"]
+                        && if tag.starts_with("a:") {
+                            self.app.accounts_current(
+                                tag,
+                                request["generation"].as_u64().unwrap_or_default(),
+                                request["form_epoch"].as_u64().unwrap_or_default(),
+                            )
+                        } else {
+                            request["generation"] == self.app.generation
+                                && (matches!(tag, "items" | "transcript")
+                                    || request["form_epoch"] == self.app.form_epoch)
+                        }
+                    {
+                        if (200..300).contains(&status) {
+                            self.app.reply(tag, r["data"].take());
+                        } else if tag.starts_with("a:") {
+                            self.app.accounts_error(tag, status, s(&r, "error"));
+                        } else {
+                            self.app.notice = s(&r, "error").into();
+                        }
+                    }
+                }
+            }
+            "stored" => {
+                if let Some((data, tag, reply)) = self.app.tour.pending.take() {
+                    if value == "ok" {
+                        self.app.tour.data = data;
+                        self.app.items = arr(&self.app.tour.data, "items").to_vec();
+                        self.app.reply(&tag, reply);
+                    } else {
+                        self.app.notice =
+                            "Unable to save the demo. Check tab storage or reset the demo.".into();
+                    }
+                }
+            }
+            "logout" => {
+                self.pending.clear();
+                self.app.logout();
+            }
+            _ => self.app.action(action, value),
+        }
+    }
+    /// Resolve tour requests locally. Return only browser I/O and server effects.
+    pub fn effects(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        while !self.app.effects.is_empty() {
+            for mut e in std::mem::take(&mut self.app.effects) {
+                if e["kind"] != "request" {
+                    if e["kind"] == "logout" {
+                        self.pending.clear();
+                    }
+                    out.push(e);
+                    continue;
+                }
+                if !self.app.demo {
+                    self.sequence += 1;
+                    e["id"] = json!(self.sequence);
+                    self.pending.insert(self.sequence,json!({"tag":e["tag"],"workspace":e["workspace"],"generation":e["generation"],"form_epoch":e["form_epoch"]}));
+                    out.push(e);
+                    continue;
+                }
+                let mut data = self.app.tour.data.clone();
+                let method = s(&e, "method");
+                let tag = s(&e, "tag");
+                match tour::route(&mut data, method, s(&e, "path"), &e["body"], &self.app.now) {
+                    Err(message) => self.app.notice = message,
+                    Ok(result) if method == "GET" => self.app.reply(tag, result),
+                    Ok(_) if self.app.tour.pending.is_some() => {
+                        self.app.notice = "Wait for the current save to finish.".into()
+                    }
+                    Ok(result) => {
+                        out.push(json!({"kind":"save","slot":self.app.tour.slot,"data":data,"confirm":true}));
+                        self.app.tour.pending = Some((data, tag.into(), result));
+                    }
+                }
+            }
+        }
+        out
+    }
+}

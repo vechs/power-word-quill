@@ -1,0 +1,302 @@
+//! Account screens and workspace state. No DOM or credential storage dependency.
+use super::*;
+mod grants;
+mod library;
+mod manage;
+mod policy;
+mod router;
+mod workspace;
+use policy::*;
+
+#[derive(Default)]
+pub(crate) struct State {
+    refresh: u64,
+    mic: Option<(String, String)>,
+    origin: String,
+    invite: String,
+    secure: bool,
+    qr: bool,
+    menu: bool,
+    settings: bool,
+    providers: Value,
+    optional: bool,
+    proof: String,
+    provider: String,
+    attempt: u64,
+    qr_id: String,
+    qr_image: String,
+    spaces: Vec<Value>,
+    preferred: String,
+    new_campaign: String,
+    limit: usize,
+    filter: String,
+    review: Value,
+    devices: Value,
+    usage: Value,
+    members: Value,
+    workers: Value,
+    links: Value,
+    hints: Value,
+    detail: Value,
+    characters: Value,
+    scope: String,
+}
+
+fn primary(name: &str, action: &str) -> Node {
+    button(name, action).class("primary")
+}
+fn secret(title: &str, key: &str) -> Node {
+    label(title, field("password", key, ""))
+}
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+fn short(v: &str) -> String {
+    v.chars().take(8).collect()
+}
+fn options(v: &[&str]) -> Vec<(String, String)> {
+    v.iter().map(|s| (s.to_string(), s.to_string())).collect()
+}
+
+impl App {
+    pub(crate) fn accounts_start(&mut self, mut boot: Value) {
+        if let Value::String(origin) = boot["origin"].take() {
+            self.accounts.origin = origin;
+        }
+        self.accounts.secure = boot["secure"] == true;
+        if self.demo {
+            return;
+        }
+        if let [wid, cid, sid, room] = s(&boot, "mic").split('/').collect::<Vec<_>>().as_slice()
+            && [wid, cid, sid, room]
+                .iter()
+                .all(|key| uuid::Uuid::parse_str(key).is_ok_and(|uuid| uuid.to_string() == **key))
+        {
+            self.accounts.preferred = (*wid).into();
+            self.accounts.mic = Some((format!("{cid}/{sid}"), (*room).into()));
+        }
+        self.accounts.qr = boot["qr"] == true;
+        self.accounts.settings = boot["account"] == true;
+        self.accounts.invite = invitation(s(&boot, "invite"), &self.accounts.origin)
+            .unwrap_or_default()
+            .into();
+        if boot["authenticated"] == true {
+            self.fetch_spaces();
+            return;
+        }
+        self.request("a:policy", "GET", "/registration", Value::Null);
+        if self.accounts.secure {
+            self.request("a:providers", "GET", "/browser/providers", Value::Null);
+        }
+        let code = s(&boot, "signin");
+        if !code.is_empty() {
+            let verifier = s(&boot, "verifier");
+            if code == "unlinked" {
+                self.notice = "Sign in with your password and link this provider first.".into();
+            } else if invitation(code, "").is_none() || verifier.is_empty() {
+                self.notice = "Sign-in expired. Please try again.".into();
+            } else {
+                self.request(
+                    "a:login",
+                    "POST",
+                    "/browser/exchange",
+                    json!({"method":"oauth","code":code,"verifier":verifier}),
+                );
+            }
+        }
+    }
+    fn fetch_spaces(&mut self) {
+        self.request("a:spaces", "GET", "/workspaces", Value::Null);
+    }
+    pub(crate) fn accounts_login(&self) -> Node {
+        let a = &self.accounts;
+        let mut gate = node("main").key("gate");
+        let mut form = node("form").key("login").class("card");
+        if self.demo {
+            gate = gate.child(group(
+                "intro",
+                vec![
+                    text("p", "A sample campaign").class("kicker"),
+                    text("h1", "The Lantern Coast"),
+                    text("p", "The last ferry slips out of Glass Harbour. Above you, the lighthouse goes dark."),
+                    text("p", "Pick up the party’s trail in the transcript, inspect the harbour chart and trace the clues on the graph."),
+                ],
+            ));
+            form = form
+                .child(text("h2", "Try the demo"))
+                .child(text("p", "Use demo for both fields."));
+        } else {
+            if !a.invite.is_empty() {
+                gate = gate.child(row(vec![
+                    text("p", "Sign in or register to review your invitation."),
+                    button("Dismiss", "a:forget"),
+                ]));
+            }
+            form = form
+                .child(text("p", "PWQ Server").class("kicker"))
+                .child(text("h1", "Your campaign library"));
+        }
+        form = form
+            .child(label(
+                "Username",
+                field("textinput", "username", self.get("username")),
+            ))
+            .child(secret("Password", "password"));
+        if self.demo {
+            form = form.child(primary("Sign in", "a:login")).child(text("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
+        } else {
+            if a.invite.is_empty() {
+                form = form.child(node("label").children(vec![
+                    text("span", "Invitation code"),
+                    text(
+                        "small",
+                        if a.optional {
+                            "Optional for new accounts"
+                        } else {
+                            "New accounts only"
+                        },
+                    ),
+                    field("textinput", "invitation", self.get("invitation")),
+                ]));
+            }
+            form = form.child(row(vec![
+                primary("Sign in", "a:login"),
+                button("Create account", "a:register"),
+            ]));
+            if a.secure {
+                let mut buttons = vec![button("QR login", "a:provider:qr")];
+                for key in arr(&a.providers, "enabled")
+                    .iter()
+                    .filter_map(Value::as_str)
+                {
+                    if let Some(name) = provider(key) {
+                        buttons.push(button(name, format!("a:provider:{key}")));
+                    }
+                }
+                form = form.child(row(buttons));
+            }
+        }
+        gate.child(form)
+    }
+    fn login(&mut self, register: bool) {
+        let username = self.get("username").trim().to_owned();
+        let password = self.fields.remove("password").unwrap_or_default();
+        if self.demo {
+            if username == "demo" && password == "demo" {
+                self.enter_demo()
+            } else {
+                self.notice = "Use demo for both the username and the password.".into()
+            }
+            return;
+        }
+        if username.is_empty() || password.is_empty() {
+            self.notice = "Enter a username and password.".into();
+            return;
+        }
+        let mut data = json!({"username":username,"password":password});
+        if register {
+            let raw = if self.accounts.invite.is_empty() {
+                self.get("invitation").trim()
+            } else {
+                &self.accounts.invite
+            };
+            if !raw.is_empty() {
+                let Some(code) = invitation(raw, &self.accounts.origin) else {
+                    self.notice = "Check the invitation link or code.".into();
+                    return;
+                };
+                data["invitation"] = json!(code);
+                data["defer_join"] = json!(true);
+                self.remember_invite(code.to_owned());
+            }
+        }
+        self.request(
+            "a:login",
+            "POST",
+            if register { "/register" } else { "/login" },
+            data,
+        );
+    }
+    fn remember_invite(&mut self, code: String) {
+        self.effect(json!({"kind":"a:invite","code":code}));
+        self.accounts.invite = code;
+        self.accounts.review = Value::Null;
+    }
+    fn review_invite(&mut self) {
+        if !self.accounts.invite.is_empty() {
+            self.request(
+                "a:preview",
+                "POST",
+                "/join/preview",
+                json!({"invitation":self.accounts.invite}),
+            );
+        }
+    }
+    fn logged_in(&mut self, data: &Value, qr: bool) {
+        if self.logged_in || s(data, "token").is_empty() {
+            return;
+        }
+        self.close();
+        self.logged_in = true;
+        self.accounts.qr = qr;
+        self.accounts.proof.clear();
+        self.effect(json!({"kind":"a:qr-flag","qr":qr}));
+        self.effect(json!({"kind":"login","token":data["token"]}));
+        self.fetch_spaces();
+    }
+    fn proof(&mut self, value: &str) {
+        if self.logged_in || self.modal != "a:authorization" {
+            return;
+        }
+        let Ok(data) = serde_json::from_str::<Value>(value) else {
+            return;
+        };
+        if data["attempt"] != self.accounts.attempt {
+            return;
+        }
+        self.accounts.proof = s(&data, "verifier").to_owned();
+        let key = &self.accounts.provider;
+        let attempt = self.accounts.attempt;
+        if key == "qr" {
+            self.request(
+                &format!("a:qr:{attempt}"),
+                "POST",
+                "/browser/qr",
+                json!({"challenge":data["challenge"],"origin":self.accounts.origin}),
+            );
+        } else if provider(key).is_some() {
+            self.request(
+                &format!("a:oauth:{attempt}"),
+                "POST",
+                &format!("/browser/oauth/{key}"),
+                json!({"challenge":data["challenge"]}),
+            );
+        }
+    }
+    fn auth_reply(&mut self, tag: &str, data: &Value) {
+        if self.modal != "a:authorization"
+            || self.logged_in
+            || tag.rsplit(':').next().and_then(|v| v.parse::<u64>().ok())
+                != Some(self.accounts.attempt)
+        {
+            return;
+        }
+        if tag.starts_with("a:oauth:") {
+            self.effect(
+                json!({"kind":"a:redirect","url":data["url"],"verifier":self.accounts.proof}),
+            );
+        } else {
+            if tag.starts_with("a:qr:") {
+                self.accounts.qr_id = s(data, "id").into();
+                self.effect(json!({"kind":"a:qr","width":data["width"],"pixels":data["pixels"],"id":data["id"]}));
+            } else if data["pending"] != true {
+                self.logged_in(data, true);
+                return;
+            }
+            self.effect(json!({"kind":"a:poll","id":self.accounts.qr_id}));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

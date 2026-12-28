@@ -1,27 +1,160 @@
-// Browser APIs and the existing server controllers own I/O. Keep the Rust
-// renderer mounted while the active account, route and authorised data change.
-import init, {launch_portal, portal_update, portal_tick} from './quill_studio.js'
-import {connectPortal} from './portal-controller.js'
+// Thin browser host. GPUI owns all controls and Rust owns application state.
+// Only platform capabilities, I/O effects and their results cross this boundary.
+import init, {launch_portal, portal_event, portal_tick} from './quill_studio.js'
 
+const demo = document.body.dataset.demo === 'true'
 const loading = document.getElementById('pwq-loading')
 const fallback = new URL(location.href)
 fallback.searchParams.set('classic','1')
-const link = loading.querySelector('a')
-if (link) link.href = fallback.href
-function failed() {
+loading.querySelector('a').href = fallback.href
+const failure = globalThis.pwqFailure = () => {
     loading.hidden = false
     loading.firstChild.textContent = 'Unable to display this view. '
 }
-globalThis.studio_open = ok => {
-    if (!ok) return failed()
+const now = globalThis.pwqNow = () => new Date().toISOString()
+const demoKey = 'pwq.lantern-demo.v1'
+const token = () => demo ? null : sessionStorage.getItem('pwq.token')
+const slot = () => Math.floor(Date.now()/1800000)
+const period = slot()
+function clock(){
+    const remaining = Math.ceil(((period+1)*1800000-Date.now())/1000)
+    return [Math.floor(remaining/60),remaining%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+let epoch = 0, socket, timer
+function send(action,value='') {
+    if(demo && period!==slot()){ location.reload(); return }
+    try { portal_event(action,value) } catch { failure() }
+}
+function watch(path) {
+    clearTimeout(timer)
+    socket?.close()
+    socket = null
+    if (!path || !token()) return
+    const ws = socket = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/v1/events')
+    ws.onopen=()=>{if(ws===socket)ws.send(JSON.stringify({token:token(),wid:path.split('/').pop()}))}
+    ws.onmessage=()=>{
+        if(ws!==socket)return
+        clearTimeout(timer)
+        timer=setTimeout(()=>send('watch'),200)
+    }
+    ws.onclose=()=>{
+        if(ws!==socket)return
+        clearTimeout(timer)
+        timer=setTimeout(()=>{if(ws===socket)watch(path)},3000)
+        send('watch')
+    }
+}
+function base64(blob) {
+    return new Promise((resolve,reject)=>{
+        const reader = new FileReader()
+        reader.onload=()=>resolve(reader.result.split(',')[1])
+        reader.onerror=()=>reject(reader.error)
+        reader.readAsDataURL(blob)
+    })
+}
+async function request({id,method,path,body},deliver) {
+    const secret=token()
+    const headers = new Headers()
+    if (secret) headers.set('Authorization','Bearer '+secret)
+    if (body!=null) headers.set('Content-Type','application/json')
+    let result
     try {
-        globalThis.pwqPortalAction = connectPortal(json => {
+        const url=new URL('/api/v1'+path,location.origin)
+        if(url.origin!==location.origin || !url.pathname.startsWith('/api/v1/'))throw Error()
+        const response=await fetch(url,{method,headers,body:body==null?undefined:JSON.stringify(body),
+            cache:'no-store',mode:'same-origin',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(60000)})
+        const type=response.headers.get('Content-Type')||''
+        const data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
+            type.includes('json') ? await response.json() : await response.text()
+        result={id,status:response.status,data,expired:response.status===401 && !!secret,
+            error:typeof data?.error==='string'?data.error:'Request failed ('+response.status+')'}
+    } catch { result={id,status:0,error:'The server could not be reached. Try again.'} }
+    if(secret===token())deliver('response',JSON.stringify(result))
+}
+function pickFile(e,deliver){
+    const picker=document.createElement('input')
+    picker.type='file'
+    picker.accept='image/png'
+    picker.onchange=async()=>{
+        const file=picker.files[0]
+        if(!file)return
+        try {
+            if (file.size>524288 || file.type!=='image/png')throw Error()
+            const head=new DataView(await file.slice(0,24).arrayBuffer())
+            if(head.getUint32(0)!==0x89504e47 || head.getUint32(4)!==0x0d0a1a0a ||
+               head.getUint32(16)>2048 || head.getUint32(20)>2048)throw Error()
+            deliver('file:'+e.id,await base64(file))
+        } catch { deliver('error','Choose a PNG up to 2048 × 2048 pixels and 512 KiB.') }
+    }
+    picker.click()
+}
+async function effect(e,deliver){
+    if(e.kind==='logout'){
+        epoch++
+        if(demo)sessionStorage.removeItem(demoKey)
+        else{
+            sessionStorage.removeItem('pwq.token')
+            sessionStorage.removeItem('pwq.qr')
+            watch(null)
+            const {sessionEffect}=await import('./session-host.js')
+            await sessionEffect({kind:'s:stop'},()=>{},'')
+        }
+        location.replace(location.pathname)
+        return
+    }
+    if(e.kind==='file')return pickFile(e,deliver)
+    if(demo){
+        if(e.kind==='save'){
+            if(e.slot!==slot())return location.reload()
             try {
-                portal_update(json)
-                loading.hidden = true
-            } catch { failed() }
-        }, portal_tick)
-    } catch { failed() }
+                sessionStorage.setItem(demoKey,JSON.stringify({slot:e.slot,data:e.data}))
+                if(e.confirm)deliver('stored','ok')
+            } catch {
+                deliver(e.confirm?'stored':'error','Tab storage is full or disabled.')
+            }
+        }
+        if(e.kind!=='n:chord')return
+    }
+    if(e.kind==='login')return sessionStorage.setItem('pwq.token',e.token)
+    if(e.kind==='watch')return watch(e.path)
+    if(e.kind==='request')return request(e,deliver)
+    if(e.kind.startsWith('a:'))return (await import('./account-host.js')).accountEffect(e,deliver)
+    if(e.kind.startsWith('s:'))return (await import('./session-host.js')).sessionEffect(e,deliver,token())
+    if(e.kind.startsWith('n:'))return (await import('./notebook-host.js')).notebookEffect(e,deliver)
+}
+globalThis.pwqEffects = json => {
+    const generation=epoch
+    const deliver=(action,value)=>{if(epoch===generation)send(action,value)}
+    queueMicrotask(()=>{
+        for(const e of JSON.parse(json)){
+            if(epoch!==generation)break
+            effect(e,deliver).catch(()=>deliver('error','This browser operation could not be completed.'))
+        }
+    })
+}
+globalThis.studio_open = async ok => {
+    if (!ok) return failure()
+    try {
+        let boot
+        if(demo) {
+            const auto=location.hash==='#pwq-demo'
+            if(auto)history.replaceState(null,'',location.pathname+location.search)
+            let saved
+            try {saved=JSON.parse(sessionStorage.getItem(demoKey))} catch { /* start at sign-in */ }
+            boot={demo,auto,saved,slot:period,clock:clock()}
+            const tick=()=>{if(slot()!==period)location.reload();else portal_tick(clock())}
+            setInterval(tick,1000)
+            window.addEventListener('pageshow',tick)
+        }else{
+            const {accountBoot}=await import('./account-host.js')
+            boot={demo,origin:location.origin,authenticated:!!token(),...accountBoot()}
+        }
+        portal_event('boot',JSON.stringify(boot))
+        loading.hidden=true
+        document.addEventListener('keydown',event=>{
+            if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented)send('escape')
+        })
+    } catch { failure() }
 }
 init({module_or_path:document.getElementById('pwq-binary').href})
-    .then(() => launch_portal()).catch(failed)
+    .then(()=>launch_portal()).catch(failure)

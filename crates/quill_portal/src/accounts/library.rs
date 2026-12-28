@@ -1,0 +1,375 @@
+use super::*;
+
+impl App {
+    pub(crate) fn accounts_header(&self) -> Vec<Node> {
+        if !self.logged_in {
+            return vec![];
+        }
+        let a = &self.accounts;
+        let mut controls = vec![];
+        if !self.demo {
+            if !a.invite.is_empty() {
+                controls.push(button("Review invitation", "a:review"));
+            }
+            controls.push(button("Libraries", "collection:personal"));
+            if !a.spaces.is_empty() {
+                let options = a
+                    .spaces
+                    .iter()
+                    .map(|v| (s(v, "id").into(), s(v, "name").into()))
+                    .collect();
+                controls.push(
+                    select("workspace", s(&self.workspace, "id"), options)
+                        .action("a:switch")
+                        .hint("Workspace"),
+                );
+            }
+        }
+        let name = [
+            s(&self.profile, "display_name"),
+            s(&self.profile, "username"),
+            s(&self.workspace, "display_name"),
+            s(&self.workspace, "username"),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or(if self.demo { "Demo" } else { "Account" });
+        controls.push(
+            button(initials(name), "a:menu")
+                .class("avatar")
+                .key("manage")
+                .checked(a.menu)
+                .hint(format!("{name} · Account settings")),
+        );
+        if a.menu {
+            controls.push(
+                row(vec![
+                    button("Profile", "a:profile"),
+                    button("Preferences", "a:preferences"),
+                    button("Security", "a:security"),
+                    button("Sign out", "a:signout"),
+                ])
+                .key("account-menu"),
+            );
+        }
+        vec![row(controls).key("account")]
+    }
+    pub(crate) fn accounts_nav(&self) -> Node {
+        let query = self.accounts.filter.trim().to_lowercase();
+        let mut choices = vec![];
+        if self.workspace["role"] == "owner" {
+            choices.push(button("+ New Campaign", "a:new-campaign"));
+        }
+        let mut grouped: Vec<(&str, Vec<&Value>)> = vec![];
+        let mut index = std::collections::HashMap::new();
+        for session in arr(&self.catalog, "sessions") {
+            if !query.is_empty()
+                && ![s(session, "campaign"), s(session, "name")]
+                    .iter()
+                    .any(|name| name.to_lowercase().contains(&query))
+            {
+                continue;
+            }
+            let cid = s(session, "campaign_id");
+            let i = *index.entry(cid).or_insert_with(|| {
+                grouped.push((s(session, "campaign"), vec![]));
+                grouped.len() - 1
+            });
+            grouped[i].1.push(session);
+        }
+        for (i, (name, sessions)) in grouped.into_iter().enumerate() {
+            if i >= self.accounts.limit.max(50) {
+                choices.push(button("Show more", "a:more"));
+                break;
+            }
+            choices.push(button(name, format!("a:home:{}", s(sessions[0], "id"))));
+            for item in sessions {
+                let title = if item["live"] == true {
+                    format!("{} · Live", s(item, "name"))
+                } else {
+                    s(item, "name").to_owned()
+                };
+                choices.push(
+                    button(title, format!("a:session:{}", s(item, "id")))
+                        .checked(item["id"] == self.selected["id"]),
+                );
+            }
+        }
+        node("nav").children(vec![
+            text("h2", "Sessions"),
+            field("search", "filter", &self.accounts.filter)
+                .hint("Find a session")
+                .action("a:filter"),
+            group("", choices).key("sessions"),
+        ])
+    }
+    pub(super) fn switch_space(&mut self, id: &str) {
+        let space = self
+            .accounts
+            .spaces
+            .iter()
+            .find(|v| s(v, "id") == id)
+            .or_else(|| self.accounts.spaces.first())
+            .cloned();
+        let a = &mut self.accounts;
+        a.filter.clear();
+        a.limit = 50;
+        a.menu = false;
+        a.members = Value::Null;
+        a.usage = Value::Null;
+        a.hints = Value::Null;
+        a.workers = Value::Null;
+        a.detail = Value::Null;
+        self.close();
+        self.catalog = Value::Null;
+        self.selected = Value::Null;
+        self.items.clear();
+        self.transcript = Value::Null;
+        self.tab = "Home".into();
+        self.workspace = space.unwrap_or_default();
+        if self.workspace.is_null() {
+            self.go("Settings");
+            self.review_invite();
+            return;
+        }
+        self.effect(json!({"kind":"watch","path":self.root()}));
+        self.accounts_refresh();
+    }
+    pub(crate) fn accounts_refresh(&mut self) {
+        if self.logged_in && !self.demo && !self.workspace.is_null() {
+            self.accounts.refresh += 1;
+            self.request(
+                &format!("a:catalog:{}", self.accounts.refresh),
+                "GET",
+                &format!("{}/catalog?view=true", self.root()),
+                Value::Null,
+            );
+        }
+    }
+    pub(super) fn apply_catalog(&mut self, mut catalog: Value) {
+        let role = self.role();
+        let workspace_role = s(&self.workspace, "role").to_owned();
+        if let Some(value) = catalog.get("role") {
+            self.workspace["role"] = value.clone();
+        }
+        // A notebook-only grant supplies a campaign handle, never a session.
+        let notebooks = arr(&catalog,"notebooks").iter().map(|v| {
+            json!({
+                "id":format!("notebook/{}",s(v,"campaign_id")),
+                "campaign_id":v["campaign_id"],"campaign":v["campaign"],
+                "name":"Notebook","notebook":true,"revision":v["revision"],
+                "access":{"revision":v["revision"],"transcript":false,"audio":false,"copy":false,"edit":false}
+            })
+        }).collect::<Vec<_>>();
+        if let Some(rows) = catalog["sessions"].as_array_mut() {
+            rows.extend(notebooks);
+        }
+        let sessions = arr(&catalog, "sessions");
+        let cid = std::mem::take(&mut self.accounts.new_campaign);
+        let created = sessions.iter().find(|v| s(v, "campaign_id") == cid);
+        let selected = created
+            .or_else(|| sessions.iter().find(|v| v["id"] == self.selected["id"]))
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .find(|v| v["campaign_id"] == self.selected["campaign_id"])
+            })
+            .or_else(|| sessions.first())
+            .cloned()
+            .unwrap_or_default();
+        let start = self.catalog.is_null();
+        let changed =
+            self.selected["id"] != selected["id"] || self.selected["access"] != selected["access"];
+        let new = created.is_some();
+        let revised = self.selected["revision"] != selected["revision"];
+        self.selected = selected;
+        self.catalog = catalog;
+        let changed =
+            changed || role != self.role() || workspace_role != s(&self.workspace, "role");
+        if !changed && !new && !start {
+            // Keep the current page, search, unsaved fields and audio playback.
+            // An access change above still invalidates the entire page.
+            if !self.modal.is_empty() {
+                return;
+            }
+            match self.tab.as_str() {
+                "Settings" => self.accounts_load(),
+                "Home" | "Notebook" | "Knowledge" | "Board" | "Graph" | "Timeline"
+                    if self.selected["campaign_id"].is_string() =>
+                {
+                    self.request("items", "GET", &self.materials_path(), Value::Null);
+                }
+                "Transcript" | "Foundry"
+                    if revised && self.selected["access"]["transcript"] != false =>
+                {
+                    self.request(
+                        "transcript",
+                        "GET",
+                        &format!("{}?view=true", self.session_path()),
+                        Value::Null,
+                    );
+                }
+                _ => {}
+            }
+            return;
+        }
+        if changed {
+            self.close();
+            if self.workspace["role"] != "owner" {
+                self.accounts.members = Value::Null;
+                self.accounts.usage = Value::Null;
+                self.accounts.workers = Value::Null;
+                self.accounts.hints = Value::Null;
+            }
+        }
+        let tab = if std::mem::take(&mut self.accounts.settings) {
+            "Settings"
+        } else if new {
+            "Notebook"
+        } else if changed || start {
+            "Home"
+        } else {
+            &self.tab
+        }
+        .to_owned();
+        if self.modal.is_empty() {
+            self.go(&tab);
+        }
+        if start && let Some((id, room)) = self.accounts.mic.take() {
+            if let Some(session) = arr(&self.catalog, "sessions")
+                .iter()
+                .find(|v| v["id"] == id)
+            {
+                self.selected = session.clone();
+                if self.editor()
+                    && self.selected["access"]["audio"] != false
+                    && self.selected["access"]["edit"] != false
+                {
+                    self.go("Audio");
+                    self.open_room_link(&room);
+                    return;
+                }
+            }
+            self.notice =
+                "This microphone invitation requires access to the session and recordings.".into();
+        } else if start {
+            self.review_invite();
+        }
+    }
+    pub(super) fn choose(&mut self, id: &str, home: bool) {
+        let Some(selection) = arr(&self.catalog, "sessions")
+            .iter()
+            .find(|v| s(v, "id") == id)
+        else {
+            return;
+        };
+        self.selected = selection.clone();
+        self.go(if home {
+            "Home"
+        } else if self.selected["access"]["transcript"] != false {
+            "Transcript"
+        } else if self.selected["access"]["audio"] != false {
+            "Audio"
+        } else {
+            "Notebook"
+        });
+    }
+    pub(crate) fn accounts_view(&self) -> Node {
+        if self.tab == "Settings" {
+            return self.settings_view();
+        }
+        if self.workspace.is_null() {
+            return text("p", "Loading your library…");
+        }
+        if self.selected.is_null() {
+            return group(
+                "",
+                vec![
+                    text("h1", "Your library is ready"),
+                    if self.workspace["role"] == "owner" {
+                        primary("New Campaign", "a:new-campaign")
+                    } else {
+                        text("p", "Connect your desktop or join a campaign in Settings.")
+                    },
+                ],
+            );
+        }
+        let mut groups = vec![row(vec![
+            text("h1", s(&self.selected, "campaign")),
+            button("Refresh", "a:refresh").glyph("refresh"),
+        ])];
+        let sessions = arr(&self.catalog, "sessions")
+            .iter()
+            .filter(|v| v["notebook"] != true && v["campaign_id"] == self.selected["campaign_id"])
+            .take(5);
+        let mut recent = vec![text("h2", "Sessions")];
+        for item in sessions {
+            recent.push(
+                button(s(item, "name"), format!("a:session:{}", s(item, "id"))).class("home-link"),
+            );
+        }
+        if recent.len() == 1 {
+            recent.push(text("small", "None"));
+        }
+        groups.push(group("card", recent));
+        let mut articles = self
+            .items
+            .iter()
+            .filter(|item| item["local"] != true)
+            .collect::<Vec<_>>();
+        articles.sort_by(|a, b| s(b, "changed_at").cmp(s(a, "changed_at")));
+        for (heading, kind) in [
+            ("Session recap", "Session"),
+            ("Quests", "Quest"),
+            ("Handouts", "handout"),
+            ("Notes", "note"),
+            ("GM preparation", "prep"),
+        ] {
+            let mut section = vec![text("h2", heading)];
+            for item in &articles {
+                let prep = item["visibility"] == "gm"
+                    || (item["visibility"] == "private"
+                        && arr(item, "tags").iter().any(|t| {
+                            t.as_str()
+                                .is_some_and(|tag| tag.eq_ignore_ascii_case("prep"))
+                        }));
+                let show = if prep {
+                    kind == "prep" && self.role() == "gm"
+                } else {
+                    item["kind"] == kind
+                        || (item["kind"] == "knowledge"
+                            && item["category"] == kind
+                            && item["progress"] != "done")
+                };
+                if show {
+                    section.push(
+                        button(
+                            format!(
+                                "{}\n{} · {}",
+                                s(item, "title"),
+                                s(item, "visibility"),
+                                s(item, "changed_at")
+                            ),
+                            format!("read:{}", s(item, "id")),
+                        )
+                        .class("home-link"),
+                    );
+                    if kind == "Session" {
+                        section.push(text(
+                            "p",
+                            s(item, "text").chars().take(300).collect::<String>(),
+                        ));
+                        break;
+                    }
+                    if section.len() >= 5 {
+                        break;
+                    }
+                }
+            }
+            if section.len() > 1 {
+                groups.push(group("card", section));
+            }
+        }
+        group("campaign-home", groups)
+    }
+}

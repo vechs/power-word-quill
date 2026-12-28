@@ -1,0 +1,113 @@
+//! Portable application state and intent handling for PWQ Server and the tour.
+//! UI hosts supply platform effects. Models do not depend on a browser or GPUI.
+use serde_json::{Value, json};
+use std::collections::HashMap;
+mod accounts;
+mod knowledge;
+mod notebook;
+mod runtime;
+mod sessions;
+mod shell;
+mod tour;
+pub use runtime::Controller;
+mod view;
+use view::*;
+pub use view::{Choice, Node};
+fn s<'a>(v: &'a Value, key: &str) -> &'a str {
+    v[key].as_str().unwrap_or_default()
+}
+fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v[key].as_array().map_or(&[], Vec::as_slice)
+}
+
+#[derive(Default)]
+pub(crate) struct App {
+    accounts: accounts::State,
+    notebook: notebook::State,
+    sessions: sessions::State,
+    tour: tour::Tour,
+    now: String,
+    drawer: bool,
+    generation: u64,
+    form_epoch: u64,
+    demo: bool,
+    knowledge: knowledge::Knowledge,
+    logged_in: bool,
+    tab: String,
+    profile: Value,
+    workspace: Value,
+    catalog: Value,
+    selected: Value,
+    transcript: Value,
+    items: Vec<Value>,
+    notice: String,
+    modal: String,
+    fields: HashMap<String, String>,
+    effects: Vec<Value>,
+}
+impl App {
+    fn get(&self, key: &str) -> &str {
+        self.fields.get(key).map_or("", String::as_str)
+    }
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Draft setters accept booleans, integers and strings uniformly"
+    )]
+    fn set(&mut self, key: &str, value: impl ToString) {
+        self.fields.insert(key.to_owned(), value.to_string());
+    }
+    fn open(&mut self, modal: &str) {
+        self.form_epoch += 1;
+        self.fields.clear();
+        modal.clone_into(&mut self.modal);
+        self.notice.clear();
+    }
+    fn close(&mut self) {
+        if self.modal.starts_with("n:") {
+            self.notebook_close();
+        }
+        self.open("");
+    }
+    fn uid(&self) -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+    fn root(&self) -> String {
+        format!("/workspaces/{}", s(&self.workspace, "id"))
+    }
+    fn session_path(&self) -> String {
+        format!("{}/sessions/{}", self.root(), s(&self.selected, "id"))
+    }
+    fn materials_path(&self) -> String {
+        format!(
+            "{}/campaigns/{}/materials",
+            self.root(),
+            s(&self.selected, "campaign_id")
+        )
+    }
+    fn role(&self) -> String {
+        let id = s(&self.selected, "campaign_id");
+        let role = self.catalog["campaign_roles"][id]
+            .as_str()
+            .or_else(|| self.workspace["campaign_roles"][id].as_str())
+            .unwrap_or_else(|| s(&self.workspace, "role"));
+        let grants = self.catalog["owned_campaigns"]
+            .as_array()
+            .or_else(|| self.workspace["owned_campaigns"].as_array());
+        if role != "gm" && grants.is_some_and(|g| g.iter().any(|v| v == id)) {
+            "owner".into()
+        } else {
+            role.into()
+        }
+    }
+    fn editor(&self) -> bool {
+        matches!(self.role().as_str(), "owner" | "gm" | "editor")
+    }
+    fn effect(&mut self, e: Value) {
+        self.effects.push(e);
+    }
+    fn request(&mut self, tag: &str, method: &str, path: &str, body: Value) {
+        let mut request = json!({"kind":"request","tag":tag,"method":method,"path":path,"generation":self.generation,"form_epoch":self.form_epoch,"workspace":self.workspace["id"]});
+        request["body"] = body;
+        self.effect(request);
+    }
+}

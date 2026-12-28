@@ -145,10 +145,16 @@ impl Portal {
     }
 
     fn load(directory: &Path) -> io::Result<Self> {
-        let js = ["portal.js", "portal-controller.js", "quill_studio.js"]
-            .into_iter()
-            .map(|name| Asset::load(directory, name, "text/javascript"))
-            .collect::<io::Result<_>>()?;
+        let js = [
+            "portal.js",
+            "account-host.js",
+            "session-host.js",
+            "notebook-host.js",
+            "quill_studio.js",
+        ]
+        .into_iter()
+        .map(|name| Asset::load(directory, name, "text/javascript"))
+        .collect::<io::Result<_>>()?;
         Ok(Self {
             scripts: Group::new(js),
             style: Group::new(vec![Asset::load(directory, "portal.css", "text/css")?]),
@@ -160,25 +166,27 @@ impl Portal {
         })
     }
 
-    fn render(&self, classic: &str, prefix: &str) -> String {
-        // Both the HTTP policy and the demo's additional meta policy apply.
-        // Leave the classic tour's network prohibition untouched.
-        let scripts = format!(
-            r#"<link rel="stylesheet" href="{prefix}/portal/{}/portal.css">
+    fn render(&self, prefix: &str) -> String {
+        let demo = if prefix.is_empty() { "false" } else { "true" };
+        let policy = if prefix.is_empty() {
+            ""
+        } else {
+            r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'">"#
+        };
+        format!(
+            r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{policy}<title>Power Word Quill</title>
+<link rel="icon" href="{prefix}/power-word-quill.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{prefix}/portal/{}/portal.css">
 <link id="pwq-binary" rel="preload" as="fetch" type="application/wasm" crossorigin href="{prefix}/portal/{}/quill_studio_bg.wasm">
 <script type="module" src="{prefix}/portal/{}/portal.js"></script>
-<script type="module""#,
-            self.style.digest, self.binary.digest, self.scripts.digest
-        );
-        classic
-            .replacen("connect-src 'none'", "connect-src 'self'", 1)
-            .replacen("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", 1)
-            .replacen("style-src 'self'", "style-src 'self' 'unsafe-inline'", 1)
-            .replacen("<script type=\"module\"", &scripts, 1)
-            .replacen("<body>", "<body><div id=\"pwq-controller\">", 1)
-            .replacen("</body>", r#"</div>
+</head><body data-demo="{demo}">
 <div id="pwq-loading" role="status">Opening Power Word Quill… <a href="?classic=1">Open classic interface</a></div>
-</body>"#, 1)
+</body></html>"#,
+            self.style.digest, self.binary.digest, self.scripts.digest
+        )
     }
 }
 
@@ -192,7 +200,7 @@ pub(super) fn page<S: Clone + Send + Sync + 'static>(
         for group in [&bundle.binary, &bundle.style, &bundle.scripts] {
             app = group.attach(app, prefix);
         }
-        Bytes::from(bundle.render(classic, prefix))
+        Bytes::from(bundle.render(prefix))
     } else {
         Bytes::from_static(classic.as_bytes())
     };
@@ -230,7 +238,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         for name in [
             "portal.js",
-            "portal-controller.js",
+            "account-host.js",
+            "session-host.js",
+            "notebook-host.js",
             "portal.css",
             "quill_studio.js",
             BINARY,
@@ -264,7 +274,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn opt_in_wraps_each_controller_and_preserves_classic_and_demo_boundaries() {
+    async fn opt_in_uses_only_the_wasm_shell_and_preserves_classic_and_demo_boundaries() {
         let dir = fixture();
         let bundle = Portal::load(dir.path()).expect("portal");
         let demo = crate::security::protect(crate::demo::routes(Some(&bundle))).expect("security");
@@ -281,20 +291,17 @@ mod tests {
                 original
             );
             let html = text(load(&full, route, "").await).await;
-            assert!(html.contains("<body><div id=\"pwq-controller\">"));
+            assert!(!html.contains("pwq-controller"));
+            assert!(!html.contains("<form"));
             assert!(html.contains("id=\"pwq-loading\""));
             assert!(html.contains("href=\"?classic=1\""));
             assert!(html.contains(&format!("id=\"pwq-binary\" rel=\"preload\" as=\"fetch\" type=\"application/wasm\" crossorigin href=\"{prefix}/portal/{}/{BINARY}\"", bundle.binary.digest)));
             let script = format!("{prefix}/portal/{}/portal.js", bundle.scripts.digest);
-            assert!(
-                html.find(&script).expect("bootstrap")
-                    < html.find(&format!("{prefix}/app.js")).expect("controller")
-            );
+            assert!(html.contains(&script));
+            assert!(!html.contains("/app.js"));
             assert_eq!(text(load(&full, &script, "br").await).await, "portal.js");
             if !prefix.is_empty() {
-                assert!(html.contains("form-action 'none'"));
-                assert!(html.contains("connect-src 'self'"));
-                assert!(html.contains("'wasm-unsafe-eval'"));
+                assert!(html.contains("data-demo=\"true\""));
                 let response = load(&demo, route, "").await;
                 assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
                 assert_eq!(text(response).await, html);
@@ -350,7 +357,7 @@ mod tests {
             };
             assert_eq!(text(response).await, expected);
         }
-        fs::write(dir.path().join("portal-controller.js"), "new").expect("rebuild JS");
+        fs::write(dir.path().join("account-host.js"), "new").expect("rebuild JS");
         let next = Portal::load(dir.path()).expect("new bundle");
         assert_ne!(next.scripts.digest, bundle.scripts.digest);
         assert_eq!(next.binary.digest, bundle.binary.digest);

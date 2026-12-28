@@ -1,0 +1,613 @@
+//! Campaign notebook. Browser storage and server publications are disjoint.
+use super::*;
+use std::collections::HashMap;
+
+mod discussion;
+mod editor;
+mod prose;
+#[path = "../../quill_server/src/material_protocol.rs"]
+mod protocol;
+mod review;
+
+#[derive(Default)]
+pub(crate) struct State {
+    scope: String,
+    private: Vec<Value>,
+    current: String,
+    unread: bool,
+    members: Vec<Value>,
+    images: HashMap<String, String>,
+    draft: editor::Draft,
+    discussion: discussion::Discussion,
+    review: review::Review,
+    anchor: Anchor,
+    confirmation: Option<(String, String)>,
+}
+
+#[derive(Default)]
+struct Anchor {
+    id: String,
+    base: u64,
+    role: String,
+    scope: String,
+    author: String,
+    local: bool,
+}
+fn version(item: &Value) -> u64 {
+    item["version"].as_u64().unwrap_or_default()
+}
+fn has(item: &Value, key: &str, id: &str) -> bool {
+    arr(item, key).iter().any(|x| x == id)
+}
+fn destination(item: &Value) -> &str {
+    if item["local"] == true {
+        "Private on this device"
+    } else {
+        s(item, "visibility")
+    }
+}
+fn join(values: &[&str]) -> String {
+    values
+        .iter()
+        .copied()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+fn image_key(item: &Value, slot: &str) -> String {
+    format!("{}:{}:{slot}", s(item, "id"), version(item))
+}
+
+impl App {
+    fn note_scope(&self) -> String {
+        json!([
+            self.workspace["user_id"],
+            self.workspace["id"],
+            self.selected["campaign_id"]
+        ])
+        .to_string()
+    }
+    fn private_allowed(&self) -> bool {
+        !self.demo && self.selected["access"]["copy"] != false && self.tab != "Knowledge"
+    }
+    fn local_note(&mut self, change: &Value) {
+        if !self.private_allowed() {
+            return;
+        }
+        let tag = if change.is_null() {
+            format!("n:private:{}:{}", self.generation, self.note_scope())
+        } else {
+            format!("n:local-saved:{}:{}", self.form_epoch, self.note_scope())
+        };
+        self.effect(json!({"kind":"n:local","scope":self.note_scope(),"change":change,"tag":tag}))
+    }
+    pub(crate) fn notebook_load(&mut self) {
+        let scope = self.note_scope();
+        if scope != self.notebook.scope {
+            self.notebook = State {
+                scope,
+                ..State::default()
+            };
+        }
+        self.notebook.images.clear();
+        self.notebook.private.clear();
+        if self.private_allowed() {
+            self.local_note(&Value::Null);
+        }
+    }
+
+    fn load_members(&mut self) {
+        self.notebook.members.clear();
+        self.note_request(
+            "n:members",
+            "GET",
+            &format!(
+                "{}/members?campaign_id={}",
+                self.root(),
+                s(&self.selected, "campaign_id")
+            ),
+            Value::Null,
+        );
+    }
+    fn entries(&self) -> impl Iterator<Item = &Value> {
+        let private = if self.private_allowed() && self.note_scope() == self.notebook.scope {
+            self.notebook.private.as_slice()
+        } else {
+            &[]
+        };
+        private.iter().chain(&self.items)
+    }
+    fn note(&self, id: &str) -> Option<&Value> {
+        self.entries().find(|m| m["id"] == id)
+    }
+    fn anchor_note(&mut self, id: &str) -> bool {
+        let Some(m) = self.note(id) else { return false };
+        let anchor = Anchor {
+            id: id.to_owned(),
+            base: version(m),
+            role: self.role(),
+            scope: self.note_scope(),
+            author: s(m, "author").to_owned(),
+            local: m["local"] == true,
+        };
+        self.notebook.anchor = anchor;
+        self.notebook.confirmation = None;
+        true
+    }
+    fn anchored(&self) -> Option<&Value> {
+        let a = &self.notebook.anchor;
+        if a.scope != self.note_scope() || a.role != self.role() {
+            return None;
+        }
+        self.note(&a.id).filter(|m| {
+            version(m) == a.base && m["author"] == a.author && (m["local"] == true) == a.local
+        })
+    }
+    fn owned_note(&self, item: &Value) -> bool {
+        self.role() != "viewer" && item["author"] == self.workspace["user_id"]
+    }
+    fn can_reveal(&self, item: &Value) -> bool {
+        item["local"] != true && self.role() == "gm" && self.owned_note(item)
+    }
+    fn note_endpoint(&self) -> String {
+        format!("{}/{}", self.materials_path(), self.notebook.anchor.id)
+    }
+    fn confirm_note(&mut self, message: impl Into<String>, action: &str) {
+        self.notebook.confirmation = Some((message.into(), action.into()));
+        if self.modal.is_empty() {
+            self.open("n:confirm");
+        }
+    }
+
+    pub(crate) fn open_note(&mut self, id: &str) {
+        self.go("Notebook");
+        self.notebook.current = id.to_owned();
+        self.notebook.unread = false;
+        self.set("n:filter", "");
+    }
+    pub(crate) fn notebook_actions(&self) -> Vec<Node> {
+        if self.role() == "viewer" {
+            return vec![];
+        }
+        let mut actions = vec![
+            button(
+                if self.tab == "Knowledge" {
+                    "New entry"
+                } else {
+                    "New material"
+                },
+                "n:new",
+            )
+            .class("primary"),
+        ];
+        if !arr(&self.transcript, "references").is_empty()
+            && self.selected["access"]["copy"] != false
+        {
+            actions.push(button("Note from reference", "n:reference"));
+        }
+        actions
+    }
+    pub(crate) fn notebook_view(&self) -> Node {
+        let q = self.get("n:filter").trim().to_lowercase();
+        let unread: u64 = self.entries().filter_map(|m| m["unread"].as_u64()).sum();
+        let filter = self.notebook.unread && unread > 0;
+        let mut side = vec![
+            field("search", "n:filter", self.get("n:filter"))
+                .hint("Search notebook")
+                .action("n:filter"),
+            button(format!("Unread · {unread}"), "n:unread").checked(filter),
+        ];
+        let matches = self
+            .entries()
+            .filter(|m| {
+                (!filter || m["unread"].as_u64().unwrap_or(0) > 0)
+                    && (q.is_empty()
+                        || [
+                            "title",
+                            "text",
+                            "category",
+                            "kind",
+                            "status",
+                            "visibility",
+                            "event_date",
+                            "event_end",
+                            "progress",
+                        ]
+                        .iter()
+                        .any(|k| s(m, k).to_lowercase().contains(&q))
+                        || arr(m, "tags")
+                            .iter()
+                            .any(|v| v.as_str().unwrap_or_default().to_lowercase().contains(&q))
+                        || arr(m, "images")
+                            .iter()
+                            .any(|v| s(v, "alt").to_lowercase().contains(&q)))
+            })
+            .collect::<Vec<_>>();
+        let active = matches
+            .iter()
+            .find(|m| m["id"] == self.notebook.current)
+            .or_else(|| matches.first());
+        for m in &matches {
+            let mut subtitle = join(&[s(m, "kind"), destination(m)]);
+            for (key, label) in [("unread", "unread"), ("pending_edits", "pending")] {
+                if let Some(n) = m[key].as_u64().filter(|n| *n > 0) {
+                    subtitle.push_str(&format!(" · {n} {label}"));
+                }
+            }
+            side.push(
+                button(
+                    format!("{}\n{subtitle}", s(m, "title")),
+                    format!("n:read:{}", s(m, "id")),
+                )
+                .checked(active.is_some_and(|v| v["id"] == m["id"])),
+            );
+        }
+        let card = active.map_or_else(
+            || {
+                text(
+                    "p",
+                    if q.is_empty() {
+                        "Add a personal note or share a handout."
+                    } else {
+                        "No matching materials."
+                    },
+                )
+            },
+            |m| self.note_card(m),
+        );
+        group(
+            "notebook",
+            vec![group("note-index", side), group("note-page", vec![card])],
+        )
+    }
+
+    fn note_card(&self, m: &Value) -> Node {
+        let id = s(m, "id");
+        let mut body = vec![
+            text(
+                "p",
+                join(&[
+                    s(m, "kind"),
+                    s(m, "category"),
+                    destination(m),
+                    s(m, "status"),
+                ]),
+            )
+            .class("kicker"),
+            text("h1", s(m, "title")),
+        ];
+        let dates = join(&[s(m, "event_date"), s(m, "event_end"), s(m, "progress")]);
+        if !dates.is_empty() {
+            body.push(text("small", dates));
+        }
+        if m["has_image"] == true {
+            body.push(self.note_image(m, None));
+        }
+        body.extend(self.note_prose(m));
+        let tags = arr(m, "tags")
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|t| format!("#{t}"))
+            .collect::<Vec<_>>();
+        if !tags.is_empty() {
+            body.push(text("p", tags.join("   ")).class("note-tags"));
+        }
+        for block in arr(m, "secrets") {
+            let shown = block["revealed"] == true;
+            let mut header = vec![
+                text("strong", "Secret block"),
+                text(
+                    "small",
+                    if shown {
+                        "Visible to readers"
+                    } else {
+                        "Hidden from players"
+                    },
+                ),
+            ];
+            if self.can_reveal(m) {
+                header.push(
+                    button(
+                        if shown { "Hide" } else { "Reveal" },
+                        format!("n:secret:{id}:{}", s(block, "id")),
+                    )
+                    .glyph(if shown { "eye" } else { "eye-closed" }),
+                );
+            }
+            body.push(group(
+                "note-secret",
+                vec![row(header), text("p", s(block, "text"))],
+            ));
+        }
+        for (label, back) in [("Related", false), ("Backlinks", true)] {
+            let mut links = vec![text("small", label)];
+            for other in self.entries().filter(|o| {
+                if back {
+                    has(o, "related", id)
+                } else {
+                    has(m, "related", s(o, "id"))
+                }
+            }) {
+                links.push(button(
+                    format!("↗ {}", s(other, "title")),
+                    format!("n:link:{}", s(other, "id")),
+                ));
+            }
+            if links.len() > 1 {
+                body.push(row(links));
+            }
+        }
+        let mut actions = vec![];
+        if m["local"] != true {
+            actions.push(button("Discussion", format!("n:discussion:{id}")));
+            for alert in arr(m, "alerts") {
+                actions.push(button(
+                    format!(
+                        "{} #{}",
+                        if alert["mention"] == true {
+                            "@You"
+                        } else {
+                            "Comment"
+                        },
+                        alert["seq"]
+                    ),
+                    format!("n:discussion:{id}:{}", alert["seq"]),
+                ));
+            }
+            if !self.demo && self.role() != "viewer" {
+                actions.push(button(
+                    if self.owned_note(m) {
+                        "Review & history"
+                    } else {
+                        "Suggest changes"
+                    },
+                    format!("n:review:{id}"),
+                ));
+            }
+            if m["kind"] == "knowledge" && self.role() != "viewer" {
+                actions.push(button("Note from knowledge", format!("n:copy:{id}")));
+            }
+            if m["session"].is_string() {
+                for line in if arr(m, "citations").is_empty() {
+                    std::slice::from_ref(m)
+                } else {
+                    arr(m, "citations")
+                } {
+                    actions.push(button(
+                        format!("Source · {}", s(line, "time")),
+                        format!("n:source:{id}:{}", s(line, "line")),
+                    ));
+                }
+            }
+            if self.owned_note(m) && m["visibility"] != "private" {
+                actions.push(button("Stop sharing", format!("n:unshare:{id}")));
+            }
+        }
+        if self.owned_note(m) {
+            actions.push(button("Edit", format!("n:edit:{id}")).glyph("edit"));
+            actions.push(button("Remove", format!("n:delete:{id}")).glyph("delete"));
+        }
+        body.push(row(actions));
+        node("article").children(body)
+    }
+}
+
+impl App {
+    pub(crate) fn notebook_modal(&self) -> Node {
+        if let Some((msg, _)) = &self.notebook.confirmation {
+            return dialog(
+                "Confirm",
+                vec![
+                    text("p", msg),
+                    row(vec![
+                        button("Cancel", "n:cancel"),
+                        button("Confirm", "n:yes").class("primary"),
+                    ]),
+                ],
+            );
+        }
+        match self.modal.as_str() {
+            "n:edit" | "n:reference" => self.note_editor(),
+            "n:discussion" => self.thread_view(),
+            "n:review" => self.review_view(),
+            _ => dialog("Notebook", vec![text("p", "Please reopen this entry.")]),
+        }
+    }
+
+    // An acknowledgement from a closed draft must never close its replacement.
+    fn note_request(&mut self, tag: &str, method: &str, path: &str, body: Value) {
+        self.request(
+            &format!("n:form:{}:{tag}", self.form_epoch),
+            method,
+            path,
+            body,
+        );
+    }
+    pub(crate) fn notebook_reply(&mut self, tag: &str, data: Value) {
+        let tag = if let Some(rest) = tag.strip_prefix("n:form:") {
+            let Some((epoch, tag)) = rest.split_once(':') else {
+                return;
+            };
+            if epoch.parse::<u64>().ok() != Some(self.form_epoch) {
+                return;
+            }
+            tag
+        } else {
+            tag
+        };
+        match tag {
+            "n:members" => self.notebook.members = data.as_array().cloned().unwrap_or_default(),
+            "n:saved" => {
+                let id = self.notebook.anchor.id.clone();
+                let journal = self.tab == "Knowledge" || self.tab == "Foundry";
+                self.close();
+                if journal {
+                    self.go("Knowledge");
+                    self.notebook.current = id;
+                    self.notebook.unread = false;
+                } else {
+                    self.open_note(&id);
+                }
+            }
+            _ if tag.starts_with("n:image:") => {
+                if let Some(png) = data.as_str() {
+                    self.notebook.images.insert(tag[8..].into(), png.into());
+                }
+            }
+            _ if tag.starts_with("n:thread:") => self.thread_reply(tag, data),
+            _ if tag.starts_with("n:review:") => self.review_reply(tag, data),
+            _ => self.editor_reply(tag, &data),
+        }
+    }
+
+    pub(crate) fn notebook_action(&mut self, action: &str, value: &str) {
+        if action == "n:yes" {
+            if let Some((_, a)) = self.notebook.confirmation.take() {
+                self.notebook_action(&a, "");
+            }
+            return;
+        }
+        if action == "n:cancel" {
+            self.notebook.confirmation = None;
+            if self.modal == "n:confirm" {
+                self.close();
+            }
+            return;
+        }
+        if action == "n:error" {
+            self.notice = value.into();
+            return;
+        }
+        if action == format!("n:private:{}:{}", self.generation, self.note_scope())
+            && self.private_allowed()
+        {
+            self.notebook.private = serde_json::from_str::<Vec<Value>>(value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|v| v["local"] == true && v["author"] == self.workspace["user_id"])
+                .collect();
+            return;
+        }
+        if action == format!("n:local-saved:{}:{}", self.form_epoch, self.note_scope()) {
+            self.notebook_reply("n:saved", Value::Null);
+            return;
+        }
+        let mut parts = action.splitn(4, ':').skip(1);
+        let (op, id, arg) = (
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+        );
+        match op {
+            "unread" => self.notebook.unread = !self.notebook.unread,
+            "link" | "read" => {
+                if op == "link" {
+                    self.set("n:filter", "");
+                    self.notebook.unread = false;
+                }
+                self.notebook.current = id.into();
+                self.notebook.images.clear();
+            }
+            "image" => {
+                let mut pair = arg.split(':');
+                let (base, slot) = (
+                    pair.next().unwrap_or_default(),
+                    pair.next().unwrap_or_default(),
+                );
+                if let Some(m) = self.note(id)
+                    && version(m).to_string() == base
+                    && m["local"] != true
+                    && (slot == "cover" || arr(m, "images").iter().any(|i| i["id"] == slot))
+                {
+                    let route = if slot == "cover" {
+                        "image".into()
+                    } else {
+                        format!("images/{slot}")
+                    };
+                    self.request(
+                        action,
+                        "GET",
+                        &format!("{}/{id}/{route}?base={base}", self.materials_path()),
+                        Value::Null,
+                    );
+                }
+            }
+            "source" => {
+                if let Some(m) = self.note(id) {
+                    let sid = format!("{}/{}", s(&self.selected, "campaign_id"), s(m, "session"));
+                    if let Some(session) = arr(&self.catalog, "sessions").iter().find(|v| {
+                        v["id"] == sid
+                            && v["access"]["transcript"] != false
+                            && v["access"]["copy"] != false
+                            && (!m["citations"].is_array() || m["source_version"] == v["revision"])
+                    }) {
+                        self.selected = session.clone();
+                        self.go("Transcript");
+                        self.sessions.jump = arg.to_owned();
+                    } else {
+                        self.notice = "This source changed or is unavailable.".into();
+                    }
+                }
+            }
+            "delete" | "unshare" | "secret" if self.anchor_note(id) => {
+                let message = match op {
+                    "secret"
+                        if self.anchored().is_some_and(|m| {
+                            arr(m, "secrets")
+                                .iter()
+                                .any(|b| b["id"] == arg && b["revealed"] == true)
+                        }) =>
+                    {
+                        "Hide this block? Readers may have saved a copy."
+                    }
+                    "secret" => "Reveal this block to everyone who can read this entry?",
+                    "unshare" => "Make this entry private and clear comments and reactions?",
+                    _ => "Remove this entry and its discussion?",
+                };
+                self.confirm_note(message, &format!("n:perform:{op}:{arg}"));
+            }
+            "perform" => {
+                let Some(m) = self.anchored().filter(|m| self.owned_note(m)) else {
+                    self.notice = "The entry changed. Reopen it.".into();
+                    return;
+                };
+                let url = self.note_endpoint();
+                let base = version(m);
+                match id {
+                    "delete" if m["local"] == true => {
+                        self.local_note(&json!({"base":base,"id":m["id"]}))
+                    }
+                    "delete" => self.note_request(
+                        "n:saved",
+                        "DELETE",
+                        &format!("{url}?base={base}"),
+                        Value::Null,
+                    ),
+                    "unshare" => self.note_request(
+                        "n:saved",
+                        "PUT",
+                        &format!("{url}/unshare"),
+                        json!({"base":base}),
+                    ),
+                    "secret" if self.can_reveal(m) => {
+                        if let Some(b) = arr(m, "secrets").iter().find(|b| b["id"] == arg) {
+                            self.note_request(
+                                "n:saved",
+                                "PUT",
+                                &format!("{url}/secrets/{arg}"),
+                                json!({"base":base,"revealed":b["revealed"]!=true}),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "discussion" | "thread" | "comment" => self.thread_action(op, id, arg),
+            "review" => self.note_review_action(id, arg),
+            _ => self.editor_action(op, id, arg, value),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

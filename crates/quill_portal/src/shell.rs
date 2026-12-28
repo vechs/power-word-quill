@@ -1,0 +1,242 @@
+use super::*;
+impl App {
+    fn tabs(&self) -> Vec<&'static str> {
+        if self.demo {
+            return vec!["Transcript", "Notebook", "Board", "Graph", "Timeline"];
+        }
+        let mut tabs = vec!["Home"];
+        let access = &self.selected["access"];
+        let transcript = access["transcript"] != false;
+        if transcript {
+            tabs.push("Transcript");
+        }
+        tabs.extend(["Notebook", "Knowledge"]);
+        if transcript {
+            tabs.push("Foundry");
+        }
+        if access["audio"] != false {
+            tabs.push("Audio");
+        }
+        if self.editor() && transcript && access["copy"] != false && access["edit"] != false {
+            tabs.push("Jobs");
+        }
+        tabs
+    }
+    fn library_tab(&self) -> bool {
+        matches!(
+            self.tab.as_str(),
+            "Knowledge" | "Notebook" | "Board" | "Graph" | "Timeline"
+        )
+    }
+    pub(super) fn go(&mut self, tab: &str) {
+        self.close();
+        self.generation += 1;
+        self.drawer = false;
+        if !self.demo {
+            self.effect(json!({"kind":"s:stop"}));
+        }
+        tab.clone_into(&mut self.tab);
+        if self.demo {
+            self.items = arr(&self.tour.data, "items").to_vec();
+            self.transcript = self.tour.data.clone();
+            self.transcript["campaign_id"] = json!("coast");
+            self.graph_start();
+        } else {
+            self.items.clear();
+            self.transcript = Value::Null;
+            let access = &self.selected["access"];
+            let read = access["transcript"] != false && self.selected["id"].is_string();
+            if read
+                && (matches!(tab, "Transcript" | "Foundry")
+                    || (self.library_tab() && access["copy"] != false))
+            {
+                self.request(
+                    "transcript",
+                    "GET",
+                    &format!("{}?view=true", self.session_path()),
+                    Value::Null,
+                );
+            }
+            if self.selected["campaign_id"].is_string() && (self.library_tab() || tab == "Home") {
+                self.request("items", "GET", &self.materials_path(), Value::Null);
+            }
+        }
+        match tab {
+            "Notebook" | "Knowledge" => self.notebook_load(),
+            "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_load(),
+            "Home" | "Settings" => self.accounts_load(),
+            _ => {}
+        }
+    }
+    fn library(&self) -> Node {
+        let mut layout = node("main").key("library");
+        let mut sections = vec![];
+        let library = self.library_tab();
+        if !self.demo && (!library || self.drawer) {
+            layout.children.push(self.accounts_nav());
+        }
+        let tab = self.tab.as_str();
+        if self.selected.is_object() && tab != "Settings" {
+            let mut tabs = vec![];
+            if library && !self.demo {
+                tabs.push(button("Campaigns", "drawer").checked(self.drawer));
+            }
+            if library || self.demo {
+                tabs.push(text("h2", s(&self.selected, "campaign")));
+            } else if tab != "Home" {
+                sections.extend([
+                    text("p", s(&self.selected, "campaign")).class("kicker"),
+                    text("h1", s(&self.selected, "name")),
+                ]);
+            }
+            for choice in self.tabs() {
+                tabs.push(button(choice, format!("tab:{choice}")).checked(
+                    choice == tab
+                        || !self.demo && choice == "Knowledge" && library && tab != "Notebook",
+                ));
+            }
+            if matches!(tab, "Notebook" | "Knowledge") {
+                tabs.extend(self.notebook_actions());
+            }
+            sections.push(group("actions section-tabs", tabs));
+            if !self.demo && library && tab != "Notebook" {
+                let mut tools: Vec<_> = ["Knowledge", "Board", "Graph", "Timeline"]
+                    .into_iter()
+                    .map(|mode| {
+                        button(
+                            if mode == "Knowledge" { "Journal" } else { mode },
+                            format!("tab:{mode}"),
+                        )
+                        .checked(mode == tab)
+                    })
+                    .collect();
+                tools.push(button("Transfer", "collection:campaign"));
+                sections.push(group("actions knowledge-nav", tools));
+            }
+            if self.demo && tab == "Transcript" {
+                sections.push(text("h1", s(&self.selected, "name")));
+            }
+        }
+        sections.push(match tab {
+            "Notebook" | "Knowledge" => self.notebook_view(),
+            "Board" | "Graph" | "Timeline" => self.knowledge_view(),
+            "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_view(),
+            _ => self.accounts_view(),
+        });
+        layout.child(
+            node("section")
+                .key("page")
+                .child(group("", sections).key("view")),
+        )
+    }
+    pub(super) fn view(&self) -> Node {
+        let mut root = node("root");
+        if !self.modal.is_empty() {
+            let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'n') => self.notebook_modal(),
+                Some(b's') => self.sessions_modal(),
+                Some(b'a') => self.accounts_modal(),
+                _ => dialog(
+                    "Reset demo",
+                    vec![
+                        text("p", "Discard your demo changes and start again?"),
+                        button("Reset now", "reset").class("primary"),
+                    ],
+                ),
+            };
+            if !self.notice.is_empty() {
+                sheet.children.insert(
+                    1.min(sheet.children.len()),
+                    text("p", &self.notice).key("problem"),
+                );
+            }
+            return root.child(sheet);
+        }
+        let mut header = node("header")
+            .child(node("img").class("app-logo"))
+            .child(text("strong", "Power Word Quill"));
+        if self.demo {
+            header
+                .children
+                .push(text("span", "Demo").class("demo-badge"));
+        }
+        header.children.push(node("div").class("spacer"));
+        if self.demo && self.logged_in {
+            header.children.push(node("small").children(vec![
+                text("text", "Resets in "),
+                text("timestamp", &self.tour.clock).key("clock"),
+            ]));
+            header.children.push(button("Reset now", "reset?"));
+        }
+        header.children.extend(self.accounts_header());
+        root.children.push(header);
+        if !self.notice.is_empty() {
+            root.children.push(text("p", &self.notice).key("notice"));
+        }
+        root.child(if self.logged_in {
+            self.library()
+        } else {
+            self.accounts_login()
+        })
+    }
+    pub(super) fn action(&mut self, action: &str, value: &str) {
+        match action {
+            "drawer" => self.drawer = !self.drawer,
+            "close" | "escape" => self.accounts_action("a:escape", ""),
+            "reset?" if self.demo => self.open("reset"),
+            "reset" if self.demo => {
+                self.tour.data = Value::Null;
+                self.enter_demo();
+            }
+            "watch" if !self.demo => self.accounts_refresh(),
+            "error" => value.clone_into(&mut self.notice),
+            "k:search" => self.knowledge.offset = 0,
+            _ if action.starts_with("k:") => self.knowledge_action(action, value),
+            _ if action.starts_with("read:") => self.open_note(&action[5..]),
+            _ if action.starts_with("tab:") => self.go(&action[4..]),
+            _ if action.starts_with("a:") => self.accounts_action(action, value),
+            _ if action.starts_with("s:") => self.sessions_action(action, value),
+            _ if action.starts_with("n:") => self.notebook_action(action, value),
+            _ => {}
+        }
+    }
+    pub(super) fn reply(&mut self, tag: &str, data: Value) {
+        match tag {
+            "items" => {
+                self.items = data.as_array().cloned().unwrap_or_default();
+                self.graph_start();
+            }
+            "transcript" => self.transcript = data,
+            _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
+            _ if tag.starts_with("s:") => self.sessions_reply(tag, data),
+            _ if tag.starts_with("n:") => self.notebook_reply(tag, data),
+            _ => {}
+        }
+    }
+    pub(super) fn logout(&mut self) {
+        let demo = self.demo;
+        let generation = self.generation + 1;
+        *self = Self {
+            demo,
+            generation,
+            ..Self::default()
+        };
+        self.effect(json!({"kind":"logout"}));
+    }
+    pub(super) fn enter_demo(&mut self) {
+        if !self.demo {
+            return;
+        }
+        self.logged_in = true;
+        if !self.tour.data.is_object() {
+            self.tour.data = serde_json::from_str(tour::SAMPLE).expect("validated tour");
+            self.tour.data["profile"] = json!({"username":"demo","display_name":"","default_visibility":"private","version":0});
+            self.effect(json!({"kind":"save","slot":self.tour.slot,"data":self.tour.data}));
+        }
+        self.profile = self.tour.data["profile"].clone();
+        self.workspace = json!({"id":"sample","user_id":"demo","role":"gm"});
+        self.selected = json!({"campaign_id":"coast","id":format!("coast/{}",s(&self.tour.data,"id")),"campaign":self.tour.data["campaign"],"name":self.tour.data["name"]});
+        self.catalog = json!({"sessions":[self.selected]});
+        self.go("Transcript");
+    }
+}

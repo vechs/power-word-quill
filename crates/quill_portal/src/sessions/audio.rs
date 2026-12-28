@@ -1,0 +1,183 @@
+//! Playback is tied to an upload and a recording offset, never a wall time.
+use super::*;
+fn clock(seconds: f64) -> String {
+    let n = seconds as u64;
+    format!("{}:{:02}", n / 60, n % 60)
+}
+pub(super) fn track_key(track: &str) -> bool {
+    (1..=80).contains(&track.len())
+        && track
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+impl App {
+    pub(super) fn player_view(&self) -> Node {
+        let audio = &self.sessions.audio;
+        let at = audio["at"].as_f64().unwrap_or(0.);
+        let duration = audio["total"].as_f64().unwrap_or(0.).max(0.);
+        let mut seek = field("range", "playback", at.to_string())
+            .class("pwq-seek")
+            .hint("Playback position")
+            .action("s:seek");
+        seek.min = "0".into();
+        seek.max = duration.to_string();
+        seek.step = "0.1".into();
+        row(vec![
+            button(
+                if audio["paused"] == true {
+                    "Play"
+                } else {
+                    "Pause"
+                },
+                "s:toggle",
+            ),
+            text("small", clock(at)),
+            seek,
+            text("small", clock(duration)),
+        ])
+    }
+    pub(super) fn audio_view(&self) -> Node {
+        if !self.can_hear_session() {
+            return text("p", "Audio unavailable.");
+        }
+        let mut page = vec![];
+        if self.can_edit_session() {
+            page.push(self.mic_view());
+            let name = self.get("track-name").trim();
+            let replacing = rows(&self.sessions.tracks)
+                .iter()
+                .any(|v| v["track"] == name);
+            page.push(group(
+                "card",
+                vec![
+                    text("h2", "Share a recording with this campaign"),
+                    row(vec![
+                        field("textinput", "track-name", name).hint("Track name, e.g. microphone"),
+                        button(
+                            if replacing {
+                                "Choose replacement…"
+                            } else {
+                                "Choose audio and upload…"
+                            },
+                            "s:upload",
+                        )
+                        .class("primary"),
+                    ]),
+                ],
+            ));
+        }
+        if self.sessions.audio.is_object() {
+            page.push(self.player_view());
+        }
+        for (i, t) in rows(&self.sessions.tracks).iter().enumerate() {
+            let mb = t["size"].as_f64().unwrap_or_default() / 1048576.;
+            page.push(row(vec![
+                text("strong", s(t, "track")),
+                text("small", format!("{mb:.1} MB")),
+                button("Play", format!("s:play:{i}")).class("cue"),
+            ]));
+        }
+        if rows(&self.sessions.tracks).is_empty() {
+            page.push(text("p", "No recordings available."));
+        }
+        group("", page)
+    }
+    pub(super) fn audio_action(&mut self, cmd: &str, arg: &str, value: &str) {
+        if !self.can_hear_session() {
+            return;
+        }
+        match cmd {
+            "upload" | "replace" if self.can_edit_session() && self.tab == "Audio" => {
+                let name = self.get("track-name").trim().to_owned();
+                if !track_key(&name) {
+                    self.notice =
+                        "Use 1–80 letters, digits, underscores or hyphens for this track.".into();
+                    return;
+                }
+                let previous = rows(&self.sessions.tracks)
+                    .iter()
+                    .find(|v| v["track"] == name)
+                    .map(|v| s(v, "upload_id").to_string());
+                if cmd == "upload"
+                    && let Some(prev) = previous
+                {
+                    self.open_session("s:replace");
+                    self.set("track-name", name);
+                    self.set("previous", prev);
+                    return;
+                }
+                if cmd == "replace"
+                    && (self.modal != "s:replace"
+                        || previous.as_deref() != Some(self.get("previous"))
+                        || !self.session_current())
+                {
+                    return;
+                }
+                self.effect(json!({"kind":"s:upload","path":format!("{}/audio/{name}",self.session_path()),"previous":previous,"upload":self.uid()}));
+                self.close();
+            }
+            "uploaded" => {
+                self.notice = format!("Upload · {value}%");
+                if value == "100" {
+                    self.session_get("s:tracks", "/audio");
+                }
+            }
+            "upload-error" => {
+                self.notice = "Unable to upload audio. Check the file and refresh tracks.".into()
+            }
+            "media-error" => {
+                self.sessions.audio = Value::Null;
+                self.notice = "Unable to play this recording.".into();
+            }
+            "play" => self.start_play(arg.parse().unwrap_or(usize::MAX), 0),
+            "seek" | "toggle" => self.effect(json!({"kind":format!("s:{cmd}"),"at":value})),
+            "progress" => self.sessions.audio = serde_json::from_str(value).unwrap_or_default(),
+            _ => {}
+        }
+    }
+    pub(super) fn start_play(&mut self, index: usize, offset: u64) {
+        let track = &self.sessions.tracks[index];
+        let key = s(track, "track");
+        if !track_key(key) || !self.can_hear_session() {
+            return;
+        }
+        let path = format!("{}/audio/{key}", self.session_path());
+        let tag = format!("s:listen:{}", self.uid());
+        self.sessions.listen =
+            json!({"kind":"s:play","tag":tag,"path":path,"upload":track["upload_id"],"at":offset});
+        self.request(&tag, "POST", &format!("{path}/listen"), Value::Null);
+    }
+    pub(super) fn audio_reply(&mut self, tag: &str, data: Value) {
+        if !self.can_hear_session() {
+            return;
+        }
+        match tag {
+            "s:tracks" => self.sessions.tracks = data,
+            "s:cue" => {
+                self.sessions.tracks = data;
+                if let Some((source, at)) = self.sessions.play.take() {
+                    let preferred = match source.as_str() {
+                        "Discord" | "speaker" => "speaker",
+                        "microphone" | "Microphone" => "microphone",
+                        _ => "mixed",
+                    };
+                    let tracks = rows(&self.sessions.tracks);
+                    if let Some(i) = tracks
+                        .iter()
+                        .position(|v| v["track"] == preferred)
+                        .or_else(|| tracks.iter().position(|v| v["track"] == "mixed"))
+                    {
+                        self.start_play(i, at);
+                    } else {
+                        self.notice = "No recording matches this entry.".into();
+                    }
+                }
+            }
+            _ if self.sessions.listen["tag"] == tag => {
+                let effect = self.sessions.listen.take();
+                self.effect(effect);
+            }
+            _ => {}
+        }
+    }
+}

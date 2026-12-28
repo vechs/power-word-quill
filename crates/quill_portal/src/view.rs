@@ -1,0 +1,164 @@
+//! Lightweight display values and control constructors shared by host renderers.
+#[derive(Default, Debug, Clone)]
+/// Selection in a list.
+pub struct Choice {
+    /// Display label.
+    pub label: String,
+    /// Current value or selection identifier.
+    pub value: String,
+    /// Disable activation.
+    pub disabled: bool,
+    /// Whether the option is selected.
+    pub selected: bool,
+}
+
+#[derive(Default, Debug, Clone)]
+/// Portable presentation element with no platform handles.
+pub struct Node {
+    /// Semantic control type.
+    pub kind: String,
+    /// Opaque live interaction target.
+    pub id: u32,
+    /// Space-separated presentation roles.
+    pub class: String,
+    /// Stable application field or region key.
+    pub key: String,
+    /// User-visible text.
+    pub text: String,
+    /// Accessible description or placeholder.
+    pub hint: String,
+    /// Optional shared glyph name.
+    pub glyph: String,
+    /// Current value or selection identifier.
+    pub value: String,
+    /// Toggle state or presence of a masked value.
+    pub checked: bool,
+    /// Disable activation.
+    pub disabled: bool,
+    /// Prevent editing.
+    pub readonly: bool,
+    /// Allow more than one selection.
+    pub multiple: bool,
+    /// Handle the comment submission chord.
+    pub submit: bool,
+    /// Require Shift for submission.
+    pub shift: bool,
+    /// Selection start in UTF-16 units.
+    pub start: usize,
+    /// Selection end in UTF-16 units.
+    pub end: usize,
+    /// Lower bound.
+    pub min: String,
+    /// Upper bound.
+    pub max: String,
+    /// Step for a numeric control.
+    pub step: String,
+    /// Current keyboard or scroll target.
+    pub focus: u32,
+    /// Available selection choices.
+    pub options: Vec<Choice>,
+    /// Nested content in presentation order.
+    pub children: Vec<Node>,
+    /// Intent to emit on activation.
+    pub action: String,
+    /// Request focus on presentation.
+    pub focused: bool,
+}
+
+impl Node {
+    /// Check one semantic style token.
+    pub fn has(&self, name: &str) -> bool {
+        self.class.split_ascii_whitespace().any(|v| v == name)
+    }
+    pub(crate) fn key(mut self, v: impl Into<String>) -> Self {
+        self.key = v.into();
+        self
+    }
+    pub(crate) fn class(mut self, v: impl Into<String>) -> Self {
+        self.class = v.into();
+        self
+    }
+    pub(crate) fn glyph(mut self, v: impl Into<String>) -> Self {
+        self.glyph = v.into();
+        self
+    }
+    pub(crate) fn hint(mut self, v: impl Into<String>) -> Self {
+        self.hint = v.into();
+        self
+    }
+    pub(crate) fn value(mut self, v: impl Into<String>) -> Self {
+        self.value = v.into();
+        self
+    }
+    pub(crate) fn action(mut self, v: impl Into<String>) -> Self {
+        self.action = v.into();
+        self
+    }
+    pub(crate) fn checked(mut self, v: bool) -> Self {
+        self.checked = v;
+        self
+    }
+    pub(crate) fn disabled(mut self, v: bool) -> Self {
+        self.disabled = v;
+        self
+    }
+    pub(crate) fn child(mut self, v: Node) -> Self {
+        self.children.push(v);
+        self
+    }
+    pub(crate) fn children(mut self, v: Vec<Node>) -> Self {
+        self.children.extend(v);
+        self
+    }
+}
+pub(crate) fn node(kind: &str) -> Node {
+    Node {
+        kind: kind.into(),
+        ..Node::default()
+    }
+}
+pub(crate) fn text(kind: &str, label: impl Into<String>) -> Node {
+    Node {
+        text: label.into(),
+        ..node(kind)
+    }
+}
+pub(crate) fn group(class: &str, children: Vec<Node>) -> Node {
+    node("div").class(class).children(children)
+}
+pub(crate) fn row(children: Vec<Node>) -> Node {
+    group("row", children)
+}
+pub(crate) fn button(label: impl Into<String>, action: impl Into<String>) -> Node {
+    text("button", label).action(action)
+}
+pub(crate) fn field(kind: &str, key: &str, value: impl Into<String>) -> Node {
+    node(kind).key(key).value(value)
+}
+pub(crate) fn select(key: &str, value: &str, options: Vec<(String, String)>) -> Node {
+    Node {
+        options: options
+            .into_iter()
+            .map(|(v, label)| Choice {
+                selected: v == value,
+                value: v,
+                label,
+                disabled: false,
+            })
+            .collect(),
+        ..field("select", key, value)
+    }
+}
+pub(crate) fn label(title: &str, child: Node) -> Node {
+    node("label").child(text("span", title)).child(child)
+}
+pub(crate) fn dialog(title: &str, children: Vec<Node>) -> Node {
+    node("dialog")
+        .key("popup")
+        .child(row(vec![
+            text("h2", title),
+            node("div").class("spacer"),
+            button("Close", "close").key("close"),
+        ]))
+        .child(group("", children).key("draft"))
+}

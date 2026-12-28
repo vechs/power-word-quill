@@ -6,6 +6,8 @@ use std::sync::Arc;
 fn symbol(node: &Node) -> Option<Glyph> {
     Some(match node.glyph.as_str() {
         "edit" => Glyph::Edit,
+        "home" => Glyph::Home,
+        "globe" => Glyph::Globe,
         "refresh" => Glyph::Refresh,
         "delete" => Glyph::Bin,
         "accept" => Glyph::Check,
@@ -165,7 +167,7 @@ impl Portal {
             .into_any_element()
     }
 
-    pub(super) fn image(&self, n: &Node) -> AnyElement {
+    pub(super) fn image(&mut self, n: &Node) -> AnyElement {
         let ui = self.ui();
         if n.has("app-logo") {
             return img("power-word-quill.svg")
@@ -173,15 +175,32 @@ impl Portal {
                 .flex_none()
                 .into_any_element();
         }
-        // Decode once per snapshot, including on hover and scroll repaints.
-        let Some(image) = n.image.get_or_init(|| {
-            n.value
-                .strip_prefix("data:image/png;base64,")
-                .filter(|s| s.len() <= 16 * 1024 * 1024)
-                .and_then(|s| STANDARD.decode(s).ok())
-                .map(|raw| Arc::new(Image::from_bytes(ImageFormat::PNG, raw)))
-        }) else {
-            return ui.caption(n.text.clone()).into_any_element();
+        // Retain decoded images only for this authorised view.
+        let image = if let Some(image) = self.images.get(&n.id) {
+            Arc::clone(image)
+        } else {
+            let bytes = match n.value.as_str() {
+                "/demo/chart.png" => {
+                    include_bytes!("../../../quill_server/web/demo/chart.png").to_vec()
+                }
+                "/demo/beacon.png" => {
+                    include_bytes!("../../../quill_server/web/demo/beacon.png").to_vec()
+                }
+                _ => {
+                    let Some(raw) = n
+                        .value
+                        .strip_prefix("data:image/png;base64,")
+                        .filter(|v| v.len() <= 16 * 1024 * 1024)
+                        .and_then(|v| STANDARD.decode(v).ok())
+                    else {
+                        return ui.caption(n.text.clone()).into_any_element();
+                    };
+                    raw
+                }
+            };
+            let image = Arc::new(Image::from_bytes(ImageFormat::PNG, bytes));
+            self.images.insert(n.id, Arc::clone(&image));
+            image
         };
         let id = n.id;
         div()
@@ -192,11 +211,7 @@ impl Portal {
             .overflow_hidden()
             .aria_label(n.text.clone())
             .on_click(move |_, _, _| dispatch(id, "click", ""))
-            .child(
-                img(Arc::clone(image))
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            )
+            .child(img(image).size_full().object_fit(ObjectFit::Contain))
             .into_any_element()
     }
 

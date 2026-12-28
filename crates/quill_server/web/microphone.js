@@ -361,3 +361,7 @@ export async function show({path,title,request,button,el,ask,expected,valid,refr
         },4000)
     }catch(e){error.textContent=e.message}
 }
+
+// Shared media and encrypted draft primitives. Importing these helpers never
+// opens a room, starts a microphone or invokes the classic interface.
+export const draftIO = {database, expire, read, erase, cryptoKey, params, save, Clock, wav, chunks}

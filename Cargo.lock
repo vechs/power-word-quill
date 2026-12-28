@@ -4368,6 +4368,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "quill_portal"
+version = "0.5.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "unicode-properties",
+ "unicode-segmentation",
+ "uuid",
+]
+
+[[package]]
 name = "quill_studio"
 version = "0.5.2"
 dependencies = [
@@ -4376,11 +4387,12 @@ dependencies = [
  "gpui-base",
  "gpui_platform",
  "quill_design",
+ "quill_portal",
  "quill_ui",
  "quill_views",
- "serde",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

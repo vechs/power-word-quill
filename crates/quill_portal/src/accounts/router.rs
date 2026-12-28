@@ -1,0 +1,395 @@
+use super::*;
+
+impl App {
+    /// A workspace switch is checked by the host before this finer guard.
+    /// Account-wide events and the current catalogue may outlive a dialog.
+    pub(crate) fn accounts_current(&self, tag: &str, generation: u64, form_epoch: u64) -> bool {
+        if let Some(ticket) = tag.strip_prefix("a:catalog:") {
+            return ticket.parse::<u64>().ok() == Some(self.accounts.refresh);
+        }
+        match tag {
+            "a:spaces" | "a:identity" | "a:policy" | "a:providers" | "a:password-changed"
+            | "a:end" => true,
+            "a:members" | "a:devices" | "a:hints" | "a:workers" | "a:usage" | "a:links" => {
+                generation == self.generation
+            }
+            _ => generation == self.generation && form_epoch == self.form_epoch,
+        }
+    }
+    pub(crate) fn accounts_load(&mut self) {
+        if self.demo || self.tab != "Settings" || self.accounts.qr {
+            return;
+        }
+        for (tag, path) in [("a:devices", "/devices"), ("a:links", "/oauth/providers")] {
+            self.request(tag, "GET", path, Value::Null);
+        }
+        if self.workspace["role"] == "owner" {
+            for (tag, path) in [
+                ("a:members", "members"),
+                ("a:hints", "role-hints"),
+                ("a:workers", "workers"),
+                ("a:usage", "usage"),
+            ] {
+                self.request(tag, "GET", &format!("{}/{path}", self.root()), Value::Null);
+            }
+        }
+    }
+    pub(crate) fn accounts_action(&mut self, action: &str, value: &str) {
+        if action == "a:menu" {
+            self.accounts.menu = !self.accounts.menu;
+            return;
+        }
+        self.accounts.menu = false;
+        if action == "a:escape" {
+            self.close();
+            return;
+        }
+        match action {
+            "a:forget" => self.remember_invite(String::new()),
+            "a:login" | "a:register" if !self.logged_in => self.login(action == "a:register"),
+            "a:proof" => self.proof(value),
+            "a:poll"
+                if self.modal == "a:authorization"
+                    && value == self.accounts.qr_id
+                    && !value.is_empty()
+                    && !self.logged_in =>
+            {
+                self.request(
+                    &format!("a:exchange:{}", self.accounts.attempt),
+                    "POST",
+                    "/browser/exchange",
+                    json!({"method":"qr","id":value,"verifier":self.accounts.proof}),
+                );
+            }
+            a if a.starts_with("a:image:")
+                && self.modal == "a:authorization"
+                && a[8..] == self.accounts.qr_id =>
+            {
+                self.accounts.qr_image = value.into()
+            }
+            a if a.starts_with("a:provider:") && !self.logged_in && !self.demo => {
+                self.open("a:authorization");
+                self.accounts.provider = a[11..].into();
+                self.accounts.attempt += 1;
+                self.accounts.qr_image.clear();
+                self.accounts.qr_id.clear();
+                self.effect(json!({"kind":"a:proof","attempt":self.accounts.attempt}));
+            }
+            _ if !self.logged_in => {}
+            "a:signout" => self.open("a:signout"),
+            "a:end" if self.demo => self.logout(),
+            "a:end" => self.request("a:end", "POST", "/logout", Value::Null),
+            "a:profile" | "a:preferences" => {
+                self.request(action, "GET", "/account/settings", Value::Null)
+            }
+            "a:save-profile" => {
+                self.request(
+                    "a:saved-profile",
+                    "PUT",
+                    "/account/settings",
+                    json!({"display_name":self.get("display_name").trim(),"default_visibility":self.get("visibility"),"base":self.profile["version"]}),
+                );
+            }
+            "a:security" if self.demo => self.open("a:security"),
+            _ if self.demo => {}
+            "a:security" => self.go("Settings"),
+            "a:refresh" => self.accounts_refresh(),
+            "a:filter" => {
+                self.accounts.filter = value.into();
+                self.accounts.limit = 50;
+            }
+            "a:more" => self.accounts.limit = self.accounts.limit.max(50) + 50,
+            "a:switch" => self.switch_space(value),
+            a if a.starts_with("a:home:") => self.choose(&a[7..], true),
+            a if a.starts_with("a:session:") => self.choose(&a[10..], false),
+            "a:new-campaign" | "a:new-workspace" | "a:join" => self.open(action),
+            "a:save-campaign" | "a:save-workspace" => {
+                let name = self.get("name").trim();
+                if name.is_empty() {
+                    self.notice = "Enter a name.".into();
+                    return;
+                }
+                let path = if action == "a:save-campaign" {
+                    format!("{}/campaigns", self.root())
+                } else {
+                    "/workspaces".into()
+                };
+                self.request(action, "POST", &path, json!({"name":name}));
+            }
+            "a:submit-code" => {
+                if let Some(code) = invitation(self.get("join"), &self.accounts.origin) {
+                    self.remember_invite(code.to_owned());
+                    self.close();
+                    self.review_invite();
+                } else {
+                    self.notice = "Check the invitation link or code.".into()
+                }
+            }
+            "a:review" => self.review_invite(),
+            "a:accept" | "a:decline"
+                if self.modal == "a:review" && !self.accounts.invite.is_empty() =>
+            {
+                self.request(
+                    action,
+                    "POST",
+                    if action == "a:accept" {
+                        "/join"
+                    } else {
+                        "/join/decline"
+                    },
+                    json!({"invitation":self.accounts.invite}),
+                );
+            }
+            _ => self.manage_action(action, value),
+        }
+    }
+    pub(crate) fn accounts_error(&mut self, tag: &str, status: u16, message: &str) {
+        if tag == "a:end" {
+            self.logout();
+            return;
+        }
+        if tag.starts_with("a:catalog:") && tag == format!("a:catalog:{}", self.accounts.refresh) {
+            self.catalog = Value::Null;
+            self.selected = Value::Null;
+            self.items.clear();
+            self.transcript = Value::Null;
+            self.close();
+            self.go("Home");
+        }
+        if matches!(tag, "a:preview" | "a:accept" | "a:decline") && status == 404 {
+            self.remember_invite(String::new());
+            self.close();
+        }
+        if !matches!(tag, "a:policy" | "a:providers") {
+            self.notice = message.into();
+        }
+    }
+    pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
+        match tag {
+            "a:policy" => self.accounts.optional = data["require_invitation"] == false,
+            "a:providers" => self.accounts.providers = data,
+            "a:login" => self.logged_in(&data, false),
+            t if ["a:oauth:", "a:qr:", "a:exchange:"]
+                .iter()
+                .any(|p| t.starts_with(p)) =>
+            {
+                self.auth_reply(t, &data)
+            }
+            "a:spaces" => {
+                self.logged_in = true;
+                self.accounts.spaces = list(&data).to_vec();
+                let id = std::mem::take(&mut self.accounts.preferred);
+                self.profile = self.accounts.spaces.first().cloned().unwrap_or_default();
+                if self.profile.is_null() {
+                    self.request("a:identity", "GET", "/account/settings", Value::Null);
+                }
+                self.switch_space(&id);
+            }
+            "a:identity" => self.profile = data,
+            t if t.starts_with("a:catalog:") => {
+                if t == format!("a:catalog:{}", self.accounts.refresh) {
+                    self.apply_catalog(data);
+                }
+            }
+            "a:profile" | "a:preferences" => {
+                self.open(tag);
+                self.set("display_name", s(&data, "display_name"));
+                self.set("visibility", s(&data, "default_visibility"));
+                self.profile = data;
+            }
+            "a:saved-profile" => {
+                self.profile["version"] = data["version"].clone();
+                self.profile["display_name"] = json!(self.get("display_name").trim());
+                self.profile["default_visibility"] = json!(self.get("visibility"));
+                for space in self
+                    .accounts
+                    .spaces
+                    .iter_mut()
+                    .chain(std::iter::once(&mut self.workspace))
+                {
+                    if !space.is_null() {
+                        for key in ["display_name", "default_visibility"] {
+                            space[key] = self.profile[key].clone();
+                        }
+                    }
+                }
+                self.close();
+            }
+            "a:end" => self.logout(),
+            "a:save-campaign" => {
+                self.accounts.new_campaign = s(&data, "id").into();
+                self.accounts.filter.clear();
+                self.close();
+                self.accounts_refresh();
+            }
+            "a:preview" => {
+                self.accounts.review = data;
+                self.open("a:review");
+            }
+            "a:save-workspace" | "a:accept" | "a:departed" => {
+                self.close();
+                if tag == "a:accept" {
+                    self.remember_invite(String::new());
+                }
+                self.accounts.preferred = s(&data, "id").into();
+                self.fetch_spaces();
+            }
+            "a:decline" => {
+                self.close();
+                self.remember_invite(String::new());
+                self.notice = "Invitation declined.".into();
+            }
+            "a:devices" => self.accounts.devices = data,
+            "a:members" => self.accounts.members = data,
+            "a:hints" => self.accounts.hints = data,
+            "a:links" => self.accounts.links = data,
+            "a:workers" => self.accounts.workers = data,
+            "a:usage" => self.accounts.usage = data,
+            _ => self.manage_reply(tag, data),
+        }
+    }
+    pub(crate) fn accounts_modal(&self) -> Node {
+        let a = &self.accounts;
+        let info = &a.review;
+        match self.modal.as_str() {
+            "a:loading" => dialog(
+                "Workspace",
+                vec![text(
+                    "p",
+                    if self.notice.is_empty() {
+                        "Loading…"
+                    } else {
+                        "Close to try again."
+                    },
+                )],
+            ),
+            "a:authorization" if a.provider == "qr" => dialog(
+                "QR login",
+                vec![
+                    text(
+                        "p",
+                        "Scan with PWQ on your phone and compare the code before approving.",
+                    ),
+                    node("img").value(&a.qr_image),
+                    text("strong", short(&a.qr_id).to_uppercase()),
+                ],
+            ),
+            "a:authorization" => dialog(
+                "Sign in",
+                vec![text("p", "Opening your identity provider…")],
+            ),
+            "a:signout" => dialog(
+                "Sign out of Power Word Quill?",
+                vec![primary("Sign out", "a:end")],
+            ),
+            "a:profile" => dialog(
+                "Profile",
+                vec![
+                    text("small", format!("@{}", s(&self.profile, "username"))),
+                    label(
+                        "Display name",
+                        field("textinput", "display_name", self.get("display_name")),
+                    ),
+                    primary("Save", "a:save-profile"),
+                ],
+            ),
+            "a:preferences" => dialog(
+                "Preferences",
+                vec![
+                    label(
+                        "Default sharing",
+                        select(
+                            "visibility",
+                            self.get("visibility"),
+                            [
+                                ("private", "Only me"),
+                                ("selected", "Individual members"),
+                                ("campaign", "Campaign members"),
+                                ("gm", "GM only"),
+                            ]
+                            .map(|(k, v)| (k.to_string(), v.to_string()))
+                            .to_vec(),
+                        ),
+                    ),
+                    text(
+                        "small",
+                        "GM only falls back to Only me outside your GM campaigns.",
+                    ),
+                    primary("Save", "a:save-profile"),
+                ],
+            ),
+            "a:security" => dialog(
+                "Security",
+                vec![text("p", "Security settings are unavailable in the demo.")],
+            ),
+            "a:new-campaign" => dialog(
+                "New Campaign",
+                vec![
+                    label(
+                        "Campaign name",
+                        field("textinput", "name", self.get("name")),
+                    ),
+                    primary("Save", "a:save-campaign"),
+                ],
+            ),
+            "a:new-workspace" => dialog(
+                "Create workspace",
+                vec![
+                    label(
+                        "Workspace name",
+                        field("textinput", "name", self.get("name")),
+                    ),
+                    primary("Create", "a:save-workspace"),
+                ],
+            ),
+            "a:join" => dialog(
+                "Join workspace",
+                vec![
+                    label(
+                        "Invitation code or link",
+                        field("textinput", "join", self.get("join")),
+                    ),
+                    primary("Review invitation", "a:submit-code"),
+                ],
+            ),
+            "a:review" => dialog(
+                "Review invitation",
+                vec![
+                    text("strong", s(info, "workspace")),
+                    text(
+                        "p",
+                        format!(
+                            "@{} · {} · {}",
+                            s(info, "username"),
+                            if info["campaign_id"] == WORKSPACE_ONLY {
+                                "Workspace only"
+                            } else {
+                                info["campaign"]
+                                    .as_str()
+                                    .unwrap_or("All current and future campaigns")
+                            },
+                            s(info, "role")
+                        ),
+                    ),
+                    text(
+                        "small",
+                        format!(
+                            "Expires {} {}",
+                            s(info, "expires"),
+                            if info["hold_sessions"] == true {
+                                "· Notebook only until configured"
+                            } else {
+                                ""
+                            }
+                        ),
+                    ),
+                    row(vec![
+                        button("Decline", "a:decline"),
+                        primary("Accept", "a:accept"),
+                    ]),
+                ],
+            ),
+            _ => self.manage_modal(),
+        }
+    }
+}

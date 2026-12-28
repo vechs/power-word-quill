@@ -1,0 +1,348 @@
+//! Account security and device administration.
+use super::*;
+
+fn device_title(d: &Value) -> String {
+    format!(
+        "{} · #{}{}",
+        s(d, "label"),
+        short(s(d, "id")),
+        if d["current"] == true {
+            " · Current"
+        } else {
+            ""
+        }
+    )
+}
+
+fn device_info(device: &Value, devices: &Value) -> String {
+    let mut parts = vec![
+        match s(device, "kind") {
+            "browser" => "Browser",
+            "qr" => "QR login",
+            _ => "App or token",
+        }
+        .to_owned(),
+    ];
+    if let Some(parent) = list(devices)
+        .iter()
+        .find(|v| v["id"] == device["approved_by"])
+    {
+        parts.push(format!("Approved by {}", device_title(parent)));
+    }
+    for (key, label) in [("created", "Connected"), ("expires", "Expires")] {
+        if let Some(time) = device[key].as_str() {
+            parts.push(format!("{label} {time}"));
+        }
+    }
+    parts.join(" · ")
+}
+
+impl App {
+    pub(super) fn settings_view(&self) -> Node {
+        let a = &self.accounts;
+        let mut view = vec![row(vec![
+            text("h1", "Settings"),
+            button("Refresh", "a:settings-refresh").glyph("refresh"),
+        ])];
+        if a.qr {
+            view.push(text(
+                "p",
+                "Sign in with a password or linked provider to manage account security.",
+            ));
+            return group("", view);
+        }
+        view.extend([
+            text("h3", "Security"),
+            row(vec![
+                button("Contact email", "a:email"),
+                button("Change password", "a:password"),
+                button("My characters", "a:players:"),
+                button("Account activity", "a:activity"),
+            ]),
+            text("h3", "Devices"),
+            row(vec![
+                button("New device token", "a:new-device"),
+                button("Sign out other devices", "a:others"),
+            ]),
+            field("search", "device-search", self.get("device-search"))
+                .hint("Find a device by name or #reference"),
+        ]);
+        for device in list(&a.devices)
+            .iter()
+            .filter(|d| device_matches(d, self.get("device-search")))
+        {
+            let mut card = vec![
+                text("strong", device_title(device)),
+                text("small", device_info(device, &a.devices)),
+            ];
+            if device["current"] != true {
+                card.push(button("Revoke", format!("a:device:{}", s(device, "id"))));
+            }
+            view.push(group("row card", card));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for key in arr(&a.links, "enabled")
+            .iter()
+            .chain(arr(&a.links, "linked"))
+            .filter_map(Value::as_str)
+        {
+            if let Some(name) = provider(key)
+                && ids.insert(key)
+            {
+                let linked = arr(&a.links, "linked").iter().any(|k| k == key);
+                view.push(row(vec![
+                    text("strong", name),
+                    button(
+                        if linked { "Unlink" } else { "Link" },
+                        format!("a:link:{key}"),
+                    ),
+                ]));
+            }
+        }
+        view.extend(self.workspace_view());
+        group("", view)
+    }
+    pub(super) fn manage_modal(&self) -> Node {
+        let d = &self.accounts.detail;
+        let current = || secret("Current password", "current");
+        match self.modal.as_str() {
+            "a:password" => dialog(
+                "Sign out all devices",
+                vec![
+                    current(),
+                    secret("New password (12 to 512 bytes)", "next"),
+                    secret("Repeat new password", "again"),
+                    text(
+                        "p",
+                        "All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.",
+                    ),
+                    primary("Change password and sign out", "a:change-password"),
+                ],
+            ),
+            "a:email" => dialog(
+                "Contact email",
+                vec![
+                    label("Contact email", field("email", "email", self.get("email"))),
+                    text(
+                        "small",
+                        "For contact only. This does not change your login or password recovery.",
+                    ),
+                    current(),
+                    primary("Save", "a:save-email"),
+                ],
+            ),
+            "a:others" => dialog(
+                "Keep only this browser session",
+                vec![
+                    current(),
+                    text(
+                        "p",
+                        "Other browsers, app tokens and QR sessions will be signed out. Downloaded copies remain on those devices.",
+                    ),
+                    primary("Sign out other devices", "a:logout-others"),
+                ],
+            ),
+            "a:device" => dialog(
+                "Revoke this login?",
+                vec![
+                    text("strong", device_title(d)),
+                    text("small", device_info(d, &self.accounts.devices)),
+                    text("p", "This also ends any QR logins approved by this device."),
+                    primary("Revoke", "a:revoke-device"),
+                ],
+            ),
+            "a:new-device" => dialog(
+                "Connect a device",
+                vec![
+                    label(
+                        "Device name",
+                        field("textinput", "device", self.get("device")),
+                    ),
+                    primary("Create token", "a:create-device"),
+                ],
+            ),
+            "a:show-key" => dialog(
+                "Single-use key",
+                vec![
+                    text("p", "Save this key now. It cannot be displayed again."),
+                    text("p", self.get("key")),
+                    primary("Copy", "a:copy"),
+                ],
+            ),
+            "a:link" => {
+                let key = self.get("provider");
+                let linked = arr(&self.accounts.links, "linked").iter().any(|k| k == key);
+                dialog(
+                    provider(key).unwrap_or("Provider"),
+                    vec![
+                        text(
+                            "p",
+                            if linked {
+                                "Stop new sign-ins with this identity? Existing devices will remain signed in."
+                            } else {
+                                "Link an identity you control to this account?"
+                            },
+                        ),
+                        primary(if linked { "Unlink" } else { "Link" }, "a:change-link"),
+                    ],
+                )
+            }
+            "a:activity" | "a:audit" => {
+                let mut rows = vec![];
+                for event in list(d) {
+                    let message = ["actor", "action", "subject", "previous", "next"]
+                        .into_iter()
+                        .map(|key| s(event, key))
+                        .filter(|v| !v.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    rows.push(group(
+                        "card",
+                        vec![text("small", s(event, "at")), text("p", message)],
+                    ));
+                }
+                if rows.is_empty() {
+                    rows.push(text("p", "No activity recorded yet."));
+                }
+                if self.modal == "a:audit" && rows.len() >= 50 {
+                    rows.push(button("Earlier activity", "a:earlier"));
+                }
+                dialog(
+                    if self.modal == "a:audit" {
+                        "Workspace activity"
+                    } else {
+                        "Account activity"
+                    },
+                    rows,
+                )
+            }
+            _ => self.workspace_modal(),
+        }
+    }
+    pub(super) fn manage_action(&mut self, action: &str, _value: &str) {
+        match action {
+            "a:settings-refresh" => self.accounts_load(),
+            "a:email" => self.request(action, "GET", "/account/email", Value::Null),
+            "a:activity" => self.request(action, "GET", "/account/activity", Value::Null),
+            "a:audit" | "a:earlier" => {
+                let mut path = format!("{}/audit", self.root());
+                if action == "a:earlier"
+                    && let Some(last) = list(&self.accounts.detail).last()
+                {
+                    path.push_str(&format!(
+                        "?before={}",
+                        last["id"]
+                            .as_str()
+                            .map_or_else(|| last["id"].to_string(), str::to_owned)
+                    ));
+                }
+                self.request("a:audit", "GET", &path, Value::Null);
+            }
+            "a:password" | "a:others" | "a:new-device" => self.open(action),
+            "a:change-password" => {
+                if self.get("next") != self.get("again") {
+                    self.notice = "New passwords must match.".into();
+                    return;
+                }
+                if !(12..=512).contains(&self.get("next").len()) {
+                    self.notice = "Use a password of 12 to 512 bytes.".into();
+                    return;
+                }
+                self.request(
+                    "a:password-changed",
+                    "POST",
+                    "/account/password",
+                    json!({"current":self.get("current"),"replacement":self.get("next")}),
+                );
+                self.fields.clear();
+            }
+            "a:save-email" => {
+                self.request(
+                    "a:saved",
+                    "POST",
+                    "/account/email",
+                    json!({"current":self.get("current"),"email":self.get("email").trim()}),
+                );
+                self.fields.remove("current");
+            }
+            "a:logout-others" => {
+                self.request(
+                    "a:saved",
+                    "POST",
+                    "/account/logout-others",
+                    json!({"current":self.get("current")}),
+                );
+                self.fields.remove("current");
+            }
+            "a:create-device" => self.request(
+                "a:key",
+                "POST",
+                "/devices",
+                json!({"label":self.get("device").trim()}),
+            ),
+            "a:copy" => self.effect(json!({"kind":"a:copy","value":self.get("key")})),
+            "a:copied" => self.notice = "Copied.".into(),
+            "a:revoke-device" => self.request(
+                "a:saved",
+                "DELETE",
+                &format!("/devices/{}", s(&self.accounts.detail, "id")),
+                Value::Null,
+            ),
+            a if a.starts_with("a:device:") => {
+                let Some(device) = list(&self.accounts.devices)
+                    .iter()
+                    .find(|d| d["current"] != true && d["id"] == a[9..])
+                else {
+                    return;
+                };
+                self.accounts.detail = device.clone();
+                self.open("a:device");
+            }
+            a if a.starts_with("a:link:") && provider(&a[7..]).is_some() => {
+                self.open("a:link");
+                self.set("provider", &a[7..]);
+            }
+            "a:change-link" => {
+                let key = self.get("provider");
+                if provider(key).is_none() {
+                    return;
+                }
+                let linked = arr(&self.accounts.links, "linked").iter().any(|v| v == key);
+                self.request(
+                    if linked { "a:saved" } else { "a:redirect" },
+                    if linked { "DELETE" } else { "POST" },
+                    &format!("/oauth/link/{key}"),
+                    Value::Null,
+                );
+            }
+            _ => self.workspace_action(action),
+        }
+    }
+    pub(super) fn manage_reply(&mut self, tag: &str, data: Value) {
+        match tag {
+            "a:email" => {
+                self.open(tag);
+                self.set("email", s(&data, "email"));
+            }
+            "a:activity" | "a:audit" => {
+                self.open(tag);
+                self.accounts.detail = data;
+            }
+            "a:saved" => {
+                self.close();
+                self.accounts_load();
+            }
+            "a:password-changed" => {
+                self.logout();
+                self.notice = "Password changed. Sign in again on each device.".into();
+            }
+            "a:key" => {
+                self.open("a:show-key");
+                self.set("key", s(&data, "token"));
+                self.accounts_load();
+            }
+            "a:redirect" => self.effect(json!({"kind":"a:redirect","url":data["url"]})),
+            _ => self.workspace_reply(tag, data),
+        }
+    }
+}

@@ -1,0 +1,583 @@
+//! Workspace-scoped controls. Server responses are authoritative, including
+//! effective campaign roles, membership revisions and scoped invitations.
+use super::*;
+const ROLES: &[&str] = &["viewer", "player", "editor", "gm"];
+
+fn size(bytes: &Value) -> String {
+    bytes.as_u64().map_or_else(
+        || "Unlimited".into(),
+        |n| format!("{:.2} MiB", n as f64 / 1048576.),
+    )
+}
+
+fn selector(title: &str, key: &str, value: &str, choices: Vec<(String, String)>) -> Node {
+    label(title, select(key, value, choices))
+}
+
+fn query(scope: &str) -> String {
+    if scope.is_empty() {
+        String::new()
+    } else {
+        format!("?campaign_id={scope}")
+    }
+}
+
+impl App {
+    fn campaigns(&self) -> std::collections::BTreeMap<&str, &str> {
+        arr(&self.catalog, "sessions")
+            .iter()
+            .map(|v| (s(v, "campaign_id"), s(v, "campaign")))
+            .collect()
+    }
+    pub(super) fn owned(&self, id: &str) -> bool {
+        self.catalog["campaign_roles"][id]
+            .as_str()
+            .or_else(|| self.workspace["campaign_roles"][id].as_str())
+            .unwrap_or_else(|| s(&self.workspace, "role"))
+            == "owner"
+            || self.catalog["owned_campaigns"]
+                .as_array()
+                .or_else(|| self.workspace["owned_campaigns"].as_array())
+                .is_some_and(|rows| rows.iter().any(|v| v == id))
+    }
+    pub(super) fn scope_name(&self, id: &str) -> String {
+        match id {
+            WORKSPACE_ONLY => "Workspace only",
+            "" => "All current and future campaigns",
+            _ => self.campaigns().get(id).copied().unwrap_or("Campaign"),
+        }
+        .into()
+    }
+    pub(super) fn workspace_view(&self) -> Vec<Node> {
+        let a = &self.accounts;
+        let mut rows = vec![
+            text("h3", "Workspaces"),
+            row(vec![
+                button("Create workspace", "a:new-workspace"),
+                button("Join workspace", "a:join"),
+            ]),
+        ];
+        let owner = self.workspace["role"] == "owner";
+        let campaigns = self.campaigns();
+        if !campaigns.is_empty() || owner {
+            rows.push(text("h3", "Campaigns"));
+            if owner {
+                rows.push(button("New Campaign", "a:new-campaign"));
+            }
+            if campaigns.len() > 1 {
+                rows.push(
+                    field("search", "campaign-search", self.get("campaign-search"))
+                        .hint("Search campaign"),
+                );
+            }
+            let search = self.get("campaign-search").trim().to_lowercase();
+            for (id, name) in campaigns {
+                if !name.to_lowercase().contains(&search) {
+                    continue;
+                }
+                let mut actions = vec![text("strong", name)];
+                if self.owned(id) {
+                    actions.extend([
+                        button("Session access", format!("a:access:{id}")),
+                        button("Invite", format!("a:invite:{id}")),
+                        button("Pending invitations", format!("a:pending:{id}")),
+                    ]);
+                }
+                actions.extend([
+                    button("Characters", format!("a:players:{id}")),
+                    button("Leave campaign", format!("a:leave:{id}")),
+                ]);
+                rows.push(group("row card", actions));
+            }
+        }
+        if !owner {
+            return rows;
+        }
+        rows.push(text(
+            "h3",
+            format!("{} · Members", s(&self.workspace, "name")),
+        ));
+        rows.push(row(vec![
+            button("Workspace activity", "a:audit"),
+            button("Invite member", format!("a:invite:{WORKSPACE_ONLY}")),
+            button(
+                "Pending workspace-only invitations",
+                format!("a:pending:{WORKSPACE_ONLY}"),
+            ),
+            button("Pending workspace invitations", "a:pending:"),
+            button("Expire all invitations", "a:expire"),
+        ]));
+        for m in list(&a.members) {
+            let id = s(m, "user_id");
+            let mut card = vec![
+                text("strong", s(m, "name")),
+                text(
+                    "small",
+                    format!(
+                        "{} · {}",
+                        s(m, "role"),
+                        self.scope_name(s(m, "campaign_id"))
+                    ),
+                ),
+            ];
+            if m["role"] != "owner" {
+                if let Some(hint) = list(&a.hints).iter().find(|v| v["user_id"] == id) {
+                    card.push(button(
+                        format!("Review SSO · {}", s(hint, "role")),
+                        format!("a:sso:{id}"),
+                    ));
+                }
+                card.push(button("Change role", format!("a:role:{id}")));
+                if m["campaign_id"].is_null() {
+                    card.push(button("Transfer ownership", format!("a:transfer:{id}")));
+                }
+            }
+            if m["protected"] != true {
+                card.push(button("Remove", format!("a:remove:{id}")).glyph("delete"));
+            }
+            rows.push(group("row card", card));
+        }
+        let usage = &a.usage;
+        if !usage.is_null() {
+            let ceiling = [
+                usage["owner_limit"].as_u64(),
+                usage["operator_limit"].as_u64(),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            rows.push(text("h3", "Workspace usage"));
+            rows.push(group(
+                "card",
+                vec![
+                    text(
+                        "p",
+                        format!(
+                            "{} members · {} sessions · {} tracks",
+                            usage["members"], usage["sessions"], usage["tracks"]
+                        ),
+                    ),
+                    text(
+                        "p",
+                        format!(
+                            "{} stored · {} reserved · {} incomplete uploads · {} limit",
+                            size(&usage["received"]),
+                            size(&usage["reserved"]),
+                            usage["pending"],
+                            size(&json!(ceiling))
+                        ),
+                    ),
+                    text(
+                        "small",
+                        format!("Workspace ID · {}", s(&self.workspace, "id")),
+                    ),
+                    button("Recording limit", "a:limit"),
+                ],
+            ));
+        }
+        rows.push(row(vec![
+            text("h3", "Workers"),
+            button("Register worker", "a:new-worker"),
+        ]));
+        for w in list(&a.workers) {
+            let labels = arr(w, "capabilities")
+                .iter()
+                .chain(arr(w, "models"))
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            rows.push(group(
+                "row card",
+                vec![
+                    text("strong", s(w, "name")),
+                    text("small", labels),
+                    button("Revoke", format!("a:worker:{}", s(w, "id"))),
+                ],
+            ));
+        }
+        rows
+    }
+
+    pub(super) fn workspace_modal(&self) -> Node {
+        let a = &self.accounts;
+        let d = &a.detail;
+        let title = self.scope_name(&a.scope);
+        let warn = |message: &str| text("p", message);
+        match self.modal.as_str() {
+            "a:new-worker" => dialog(
+                "Register worker",
+                vec![
+                    label("Worker name", field("textinput", "name", self.get("name"))),
+                    selector(
+                        "Tasks",
+                        "tasks",
+                        self.get("tasks"),
+                        vec![
+                            ("whisper,rewhisper".into(), "Whisper and Rewhisper".into()),
+                            ("llm".into(), "Language model".into()),
+                            ("whisper,rewhisper,llm".into(), "All".into()),
+                        ],
+                    ),
+                    primary("Create token", "a:worker-new"),
+                ],
+            ),
+            "a:worker" => dialog(
+                "Revoke worker?",
+                vec![
+                    text("strong", s(d, "name")),
+                    primary("Revoke", "a:worker-delete"),
+                ],
+            ),
+            "a:limit" => dialog(
+                "Workspace recording limit",
+                vec![
+                    label("Limit in MiB", field("number", "limit", self.get("limit"))),
+                    text(
+                        "small",
+                        format!(
+                            "Server limit · {}. The lower limit applies. Clear to remove your limit, or enter zero to prevent new uploads.",
+                            size(&a.usage["operator_limit"])
+                        ),
+                    ),
+                    primary("Save limit", "a:limit-save"),
+                ],
+            ),
+            "a:invite" => {
+                let mut scopes = vec![(a.scope.clone(), title)];
+                if a.scope == WORKSPACE_ONLY {
+                    for (id, name) in self.campaigns() {
+                        if self.owned(id) {
+                            scopes.push((id.into(), name.into()));
+                        }
+                    }
+                    scopes.push((String::new(), self.scope_name("")));
+                }
+                let scope = self.get("scope");
+                let mut inputs = vec![
+                    selector("Role", "role", self.get("role"), options(ROLES)),
+                    selector("Scope", "scope", scope, scopes),
+                ];
+                match scope {
+                    "" => inputs.push(warn(
+                        "This role applies to all current and future campaigns.",
+                    )),
+                    WORKSPACE_ONLY => {
+                        inputs.push(warn("No campaigns are shared until separately invited."))
+                    }
+                    _ => inputs.push(selector(
+                        "Initial session access",
+                        "start",
+                        self.get("start"),
+                        vec![
+                            ("hold".into(), "Notebook only until configured".into()),
+                            ("all".into(), "All current and future sessions".into()),
+                        ],
+                    )),
+                }
+                inputs.push(primary("Create invitation", "a:create-invitation"));
+                dialog("New invitation", inputs)
+            }
+            "a:invited" => dialog(
+                "Single-use invitation",
+                vec![
+                    text("p", self.get("key")),
+                    text(
+                        "small",
+                        format!("Expires in 24 hours · #{}", self.get("reference")),
+                    ),
+                    primary("Copy link", "a:copy"),
+                    button("Copy code", "a:copy-code"),
+                ],
+            ),
+            "a:expire" => dialog(
+                "Expire all invitations?",
+                vec![
+                    warn("This includes all pending campaign invitations in the workspace."),
+                    primary("Expire all", "a:expire-confirm"),
+                ],
+            ),
+            "a:pending" => {
+                let mut rows = vec![];
+                for entry in list(d) {
+                    let id = s(entry, "id");
+                    rows.push(group(
+                        "row card",
+                        vec![
+                            text("strong", format!("#{} · {}", short(id), s(entry, "role"))),
+                            text(
+                                "small",
+                                format!(
+                                    "Expires {} · {}",
+                                    s(entry, "expires"),
+                                    if entry["hold_sessions"] == true {
+                                        "Notebook only"
+                                    } else {
+                                        "Role defaults"
+                                    }
+                                ),
+                            ),
+                            button("Revoke", format!("a:revoke:{id}")),
+                        ],
+                    ));
+                }
+                if rows.is_empty() {
+                    rows.push(warn("No pending invitations."));
+                }
+                if rows.len() >= 50 {
+                    rows.push(button("Next invitations", "a:next"));
+                }
+                dialog(&format!("Pending invitations · {title}"), rows)
+            }
+            "a:revoke" => dialog(
+                "Revoke invitation?",
+                vec![
+                    text(
+                        "strong",
+                        format!("{} · #{}", title, short(self.get("revoke"))),
+                    ),
+                    primary("Revoke", "a:revoke-confirm"),
+                ],
+            ),
+            "a:remove" => dialog(
+                "Remove from workspace?",
+                vec![
+                    text("strong", s(d, "name")),
+                    primary("Remove", "a:remove-confirm"),
+                ],
+            ),
+            "a:role" | "a:transfer" | "a:sso" => {
+                let mut rows = vec![text(
+                    "strong",
+                    format!("{} · {}", s(d, "name"), s(d, "role")),
+                )];
+                if self.modal == "a:transfer" {
+                    rows.push(warn("You will become an editor. The new owner can administer this workspace. Unused invitations expire."));
+                    rows.push(label(
+                        "Type TRANSFER to confirm",
+                        field("textinput", "confirmation", self.get("confirmation")),
+                    ));
+                } else {
+                    if self.modal == "a:sso" {
+                        rows.push(text("p", format!("Single sign-on recommends changing this role to {}. This will remain until changed manually.", self.get("role"))));
+                    } else {
+                        rows.push(selector("Role", "role", self.get("role"), options(ROLES)));
+                    }
+                    rows.push(warn("Switching to player or viewer cancels pending and active jobs for this member."));
+                }
+                rows.push(primary(
+                    if self.modal == "a:transfer" {
+                        "Transfer workspace"
+                    } else {
+                        "Save role"
+                    },
+                    "a:role-save",
+                ));
+                dialog("Workspace membership", rows)
+            }
+            "a:leave" => {
+                let mut fields = vec![warn(
+                    "You will lose access on all your devices. Local copies are unchanged.",
+                )];
+                if self.campaign_owner() {
+                    let mut choices = vec![("".into(), "Choose an action".into())];
+                    for member in list(d)
+                        .iter()
+                        .filter(|v| v["user_id"] != self.workspace["user_id"])
+                    {
+                        choices.push((
+                            s(member, "user_id").into(),
+                            format!("Transfer to {}", s(member, "name")),
+                        ));
+                    }
+                    choices.push(("delete".into(), "Delete all campaign data".into()));
+                    fields.push(selector(
+                        "Campaign ownership",
+                        "owner",
+                        self.get("owner"),
+                        choices,
+                    ));
+                    if self.get("owner") == "delete" {
+                        fields.push(warn("This permanently removes all server sessions, recordings, notes, discussions and jobs for everyone."));
+                        fields.push(label(
+                            "Type DELETE to confirm",
+                            field("textinput", "confirmation", self.get("confirmation")),
+                        ));
+                    }
+                }
+                fields.push(primary(
+                    if self.get("owner") == "delete" {
+                        "Delete campaign"
+                    } else {
+                        "Leave campaign"
+                    },
+                    "a:leave-confirm",
+                ));
+                dialog(&format!("Leave {title}?"), fields)
+            }
+            _ => self.grants_modal(),
+        }
+    }
+    fn campaign_owner(&self) -> bool {
+        list(&self.accounts.detail)
+            .iter()
+            .any(|m| m["user_id"] == self.workspace["user_id"] && m["campaign_owner"] == true)
+    }
+    pub(super) fn workspace_action(&mut self, action: &str) {
+        let root = self.root();
+        let d = &self.accounts.detail;
+        let base = format!("{root}/invitations");
+        match action {
+            "a:expire" => self.open(action),
+            "a:expire-confirm" => self.request("a:saved", "DELETE", &base, Value::Null),
+            "a:limit" => {
+                self.open(action);
+                if let Some(bytes) = self.accounts.usage["owner_limit"].as_u64() {
+                    self.set("limit", bytes as f64 / 1048576.);
+                }
+            }
+            "a:limit-save" => {
+                let bytes = if self.get("limit").is_empty() {
+                    Value::Null
+                } else if let Some(bytes) = self.get("limit").parse::<f64>().ok().map(|v| (v * 1048576.).round()).filter(|v| (0.0..=9007199254740991.).contains(v)) {
+                    json!(bytes as u64)
+                } else {
+                    self.notice = "Enter a valid size in MiB.".into();
+                    return;
+                };
+                self.request("a:saved", "PUT", &format!("{root}/usage"), json!({"expected":self.accounts.usage["owner_limit"],"bytes":bytes}));
+            }
+            "a:new-worker" => {
+                self.open(action);
+                self.set("tasks", "whisper,rewhisper");
+            }
+            "a:worker-new" => self.request("a:key", "POST", &format!("{root}/workers"), json!({"name":self.get("name"),"capabilities":self.get("tasks").split(',').collect::<Vec<_>>()})),
+            "a:worker-delete" => self.request("a:saved", "DELETE", &format!("{root}/workers/{}", s(d, "id")), Value::Null),
+            "a:role-save" => {
+                let transfer = self.modal == "a:transfer";
+                let mut patch = json!({"role":self.get("role"),"expected_role":d["role"],"campaign_id":d["campaign_id"]});
+                if transfer {
+                    if self.get("confirmation") != "TRANSFER" {
+                        self.notice = "Type TRANSFER to confirm.".into();
+                        return;
+                    }
+                    patch["confirmation"] = json!("TRANSFER");
+                }
+                if self.modal == "a:sso" {
+                    patch["suggestion"] = json!(self.get("suggestion"));
+                }
+                self.request("a:membership", "PATCH", &format!("{root}/members/{}", s(d, "user_id")), patch);
+            }
+            "a:remove-confirm" => self.request("a:saved", "DELETE", &format!("{root}/members/{}", s(d, "user_id")), Value::Null),
+            "a:create-invitation" => {
+                let scope = self.get("scope");
+                self.request(
+                    "a:invited",
+                    "POST",
+                    &base,
+                    json!({"role":self.get("role"),"campaign_id":(!scope.is_empty()).then_some(scope),"hold_sessions":!scope.is_empty() && scope!=WORKSPACE_ONLY && self.get("start")=="hold"}),
+                );
+            }
+            "a:copy-code" => self.effect(json!({"kind":"a:copy","value":self.get("code")})),
+            "a:revoke-confirm" => self.request("a:saved", "DELETE", &format!("{base}/{}{}", self.get("revoke"), query(&self.accounts.scope)), Value::Null),
+            "a:next" => {
+                let scope = &self.accounts.scope;
+                if let Some(last) = list(d).last() {
+                    self.request("a:pending", "GET", &format!("{base}{}{}after={}", query(scope), if scope.is_empty() { "?" } else { "&" }, s(last, "id")), Value::Null);
+                }
+            }
+            "a:leave-confirm" => {
+                let body = if self.campaign_owner() {
+                    let id = self.get("owner");
+                    if id == "delete" && self.get("confirmation") == "DELETE" {
+                        json!({"action":"delete","confirmation":"DELETE"})
+                    } else if list(d).iter().any(|m| m["user_id"] == id && m["user_id"] != self.workspace["user_id"]) {
+                        json!({"action":"transfer","successor":id})
+                    } else {
+                        self.notice = "Choose a successor or confirm deletion by typing DELETE.".into();
+                        return;
+                    }
+                } else {
+                    json!({"action":"leave"})
+                };
+                self.request("a:departed", "POST", &format!("{root}/campaigns/{}/leave", self.accounts.scope), body);
+            }
+            _ => {
+                let Some((op, id)) = action.rsplit_once(':') else { return };
+                match op {
+                    "a:invite" => {
+                        self.accounts.scope = id.into();
+                        self.open(op);
+                        self.set("role", "viewer");
+                        self.set("scope", id);
+                        self.set("start", "hold");
+                    }
+                    "a:pending" => {
+                        self.open("a:loading");
+                        self.accounts.scope = id.into();
+                        self.request(op, "GET", &format!("{base}{}", query(id)), Value::Null);
+                    }
+                    "a:revoke" => {
+                        self.open(op);
+                        self.set("revoke", id);
+                    }
+                    "a:worker" => {
+                        if let Some(worker) = list(&self.accounts.workers).iter().find(|v| v["id"] == id) {
+                            self.accounts.detail = worker.clone();
+                            self.open(op);
+                        }
+                    }
+                    "a:role" | "a:transfer" | "a:sso" | "a:remove" => {
+                        let Some(m) = list(&self.accounts.members).iter().find(|v| v["user_id"] == id) else { return };
+                        self.accounts.detail = m.clone();
+                        self.open(op);
+                        if op == "a:sso" {
+                            let Some(hint) = list(&self.accounts.hints).iter().find(|v| v["user_id"] == id).cloned() else {
+                                self.close();
+                                return;
+                            };
+                            self.set("role", s(&hint, "role"));
+                            self.set("suggestion", s(&hint, "id"));
+                        } else {
+                            let role = if op == "a:transfer" { "owner" } else { s(&self.accounts.detail, "role") }.to_owned();
+                            self.set("role", role);
+                        }
+                    }
+                    "a:leave" => {
+                        self.open("a:loading");
+                        self.accounts.scope = id.into();
+                        self.request(op, "GET", &format!("{root}/members?campaign_id={id}"), Value::Null);
+                    }
+                    _ => self.grants_action(action),
+                }
+            }
+        }
+    }
+    pub(super) fn workspace_reply(&mut self, tag: &str, data: Value) {
+        match tag {
+            "a:membership" => {
+                self.close();
+                self.accounts.settings = true;
+                self.accounts.preferred = s(&self.workspace, "id").to_owned();
+                self.fetch_spaces();
+            }
+            "a:pending" | "a:leave" => {
+                self.accounts.detail = data;
+                self.open(tag);
+            }
+            "a:invited" => {
+                self.open(tag);
+                self.set(
+                    "key",
+                    format!(
+                        "{}/#invite={}",
+                        self.accounts.origin,
+                        s(&data, "invitation")
+                    ),
+                );
+                self.set("code", s(&data, "invitation"));
+                self.set("reference", short(s(&data, "id")));
+            }
+            _ => self.grants_reply(tag, data),
+        }
+    }
+}

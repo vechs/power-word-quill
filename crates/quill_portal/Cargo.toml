@@ -1,0 +1,16 @@
+[package]
+name = "quill_portal"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+serde.workspace = true
+unicode-properties = "0.1"
+unicode-segmentation = "1"
+uuid = { workspace = true, features = ["js"] }
