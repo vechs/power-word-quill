@@ -335,6 +335,12 @@ impl Panel {
         self.drafts.remove(&key);
     }
 
+    pub(super) fn writing_online(&self, cx: &Context<Desktop>) -> bool {
+        self.drafts
+            .iter()
+            .any(|(key, draft)| key.0 && !draft.field.read(cx).as_str().trim().is_empty())
+    }
+
     pub fn disconnect(&mut self) {
         self.jump = None;
         self.drafts.retain(|key, _| !key.0);

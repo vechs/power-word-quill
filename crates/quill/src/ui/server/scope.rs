@@ -94,6 +94,61 @@ fn summary(policy: &Scope) -> String {
 }
 
 impl Desktop {
+    fn preview_outbox(&mut self, campaign: Uuid, cx: &mut Context<Self>) {
+        let link = &mut self.server.current;
+        let Some(profile) = link
+            .profile
+            .as_ref()
+            .filter(|p| {
+                p.campaign == campaign
+                    && p.scope.paused
+                    && p.root == self.settings.root
+                    && !link.scanning
+            })
+            .cloned()
+        else {
+            return;
+        };
+        let generation = Arc::clone(&link.publication_stop);
+        let live = self
+            .live
+            .as_ref()
+            .filter(|l| l.started)
+            .and_then(|l| self.active.map(|id| (id, l.id)));
+        link.scanning = true;
+        link.outbox = None;
+        cx.notify();
+        let task = self
+            .runtime
+            .spawn_blocking(move || profile.pending_sessions(live).ok());
+        cx.spawn(async move |this, cx| {
+            let result = task.await.ok().flatten();
+            let _ = this.update(cx, |app, cx| {
+                if let Some(link) = app.server.publication_mut(campaign)
+                    && Arc::ptr_eq(&generation, &link.publication_stop)
+                {
+                    link.scanning = false;
+                    link.outbox = Some(result.map_or_else(
+                        || tr("Could not check local changes.").to_owned(),
+                        |changes| {
+                            format!(
+                                "{} {} · {} {} · {} {}",
+                                tr("New sessions"),
+                                changes.new,
+                                tr("To compare"),
+                                changes.changed,
+                                tr("Withdrawals"),
+                                changes.withdrawals
+                            )
+                        },
+                    ));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn save_publication(&mut self, profile: Profile, cx: &mut Context<Self>) {
         if self.server.current.review.is_some()
             || !self.server.current.profile.as_ref().is_some_and(|p| {
@@ -102,6 +157,22 @@ impl Desktop {
                     && profile.workspace.id == p.workspace.id
             })
         {
+            return;
+        }
+        let offline_changed = self
+            .server
+            .current
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.scope.paused != profile.scope.paused);
+        if offline_changed
+            && profile.scope.paused
+            && self.active == Some(profile.campaign)
+            && (self.materials.writing_online(cx) || self.chapters.writing_online(cx))
+        {
+            self.error =
+                Some(tr("Finish your server draft or review before working offline.").into());
+            cx.notify();
             return;
         }
         if self
@@ -114,9 +185,18 @@ impl Desktop {
         // A fresh token distinguishes this scope even after a pause and resume.
         let stop = std::mem::take(&mut self.server.current.publication_stop);
         stop.store(true, Ordering::Release);
+        if offline_changed {
+            std::mem::take(&mut self.server.current.material_stop).store(true, Ordering::Release);
+            if profile.scope.paused && self.active == Some(profile.campaign) {
+                self.materials.sign_out();
+                self.chapters.close_intelligence();
+            }
+        }
         self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
         self.server.current.progress = None;
+        self.server.current.scanning = false;
+        self.server.current.outbox = None;
         self.server.current.next = Instant::now();
         self.poll_server(cx);
         cx.notify();
@@ -140,6 +220,32 @@ impl Desktop {
             if !panel.draft.editing {
                 group = mixed_warning(group, &profile.scope);
             }
+        }
+        if paused && !panel.draft.editing {
+            group = group.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(
+                        button(
+                            "inspect-outbox",
+                            if panel.current.scanning {
+                                tr("Checking…")
+                            } else {
+                                tr("Check local changes")
+                            },
+                        )
+                        .when(panel.current.scanning, |b| b.aria_disabled(true))
+                        .on_click(
+                            cx.listener(move |app, _, _, cx| app.preview_outbox(campaign, cx)),
+                        ),
+                    )
+                    .when_some(panel.current.outbox.clone(), |row, result| {
+                        row.child(label(result).whitespace_normal())
+                    }),
+            );
         }
         if panel.current.review.is_some() || panel.client.is_none() {
             return group;
@@ -166,7 +272,7 @@ impl Desktop {
                 if paused {
                     tr("Resume sync")
                 } else {
-                    tr("Pause sync")
+                    tr("Work offline")
                 },
             )
             .on_click(cx.listener(move |app, _, _, cx| {
@@ -214,7 +320,9 @@ impl Desktop {
                 },
             )));
         }
-        group.child(controls)
+        group.child(controls).when(paused, |g| g.child(label(tr(
+            "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish."
+        )).whitespace_normal()))
     }
 
     pub(super) fn scope_summary(&self) -> Div {

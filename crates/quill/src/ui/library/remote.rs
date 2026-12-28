@@ -11,6 +11,7 @@ pub(super) struct Target {
     pub url: String,
     pub name: String,
     workspace: Uuid,
+    account: Option<Uuid>,
     campaign: Uuid,
     pub(super) stop: Arc<AtomicBool>,
 }
@@ -25,6 +26,7 @@ impl Target {
             url: url.to_owned(),
             name: workspace.name.clone(),
             workspace: workspace.id,
+            account: workspace.user_id,
             campaign,
             stop,
         })
@@ -32,6 +34,7 @@ impl Target {
     pub(super) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.stop, &other.stop)
             && self.workspace == other.workspace
+            && self.account == other.account
             && self.url == other.url
             && self.campaign == other.campaign
     }
@@ -125,7 +128,9 @@ impl Snapshot {
             .ok()?
             .into_iter()
             .find(|a| {
-                a.id == target.workspace && a.campaign_id.is_none_or(|id| id == target.campaign)
+                a.id == target.workspace
+                    && target.account.is_none_or(|id| id == a.user_id)
+                    && a.campaign_id.is_none_or(|id| id == target.campaign)
             })?;
         let mut members: Vec<Member> = api
             .get(&format!(

@@ -52,6 +52,11 @@ struct Publication {
     next: Instant,
     engine: Option<Engine>,
     publication_stop: Arc<AtomicBool>,
+    // Separate from the upload generation. Changing the audio selection
+    // must never close a shared editor. Going offline invalidates both.
+    material_stop: Arc<AtomicBool>,
+    outbox: Option<String>,
+    scanning: bool,
     review: Option<Box<Review>>,
     status: &'static str,
 }
@@ -65,6 +70,9 @@ impl Default for Publication {
             next: Instant::now(),
             engine: None,
             publication_stop: Arc::default(),
+            material_stop: Arc::default(),
+            outbox: None,
+            scanning: false,
             review: None,
             status: "",
         }
@@ -868,6 +876,7 @@ impl Desktop {
                         }
                         Some(Update::AudioConflict) => ("Recording changed on server", 15),
                         Some(Update::Missing) => ("Session missing on server", 5),
+                        Some(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
                         Some(Update::Idle) => {
                             if link.status != "Up to date" {
                                 link.last_synced = Some(
@@ -1489,10 +1498,21 @@ impl Desktop {
 
 impl Panel {
     pub(super) fn client_for(&self, url: &str, stop: &Arc<AtomicBool>) -> Option<Api> {
-        self.client
+        let api = self
+            .client
             .as_ref()
-            .filter(|api| api.active_for(url, stop))
-            .cloned()
+            .filter(|api| api.active_for(url, &self.stop))?;
+        if Arc::ptr_eq(&self.stop, stop) {
+            return Some(api.clone());
+        }
+        self.links().find(|link| {
+            Arc::ptr_eq(&link.material_stop, stop)
+                && link
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| !p.scope.paused && p.url == url)
+        })?;
+        api.campaign_client(stop)
     }
 
     // Reading campaign materials is independent of becoming its publisher.
@@ -1511,12 +1531,13 @@ impl Panel {
         if self.stop.load(Ordering::Acquire) {
             return None;
         }
-        let (url, workspace) = if self.current.profile.is_some() {
-            let profile = self.publication(campaign)?.profile.as_ref()?;
-            if profile.root != root {
+        let (url, workspace, stop) = if self.current.profile.is_some() {
+            let link = self.publication(campaign)?;
+            let profile = link.profile.as_ref()?;
+            if profile.root != root || profile.scope.paused {
                 return None;
             }
-            (&profile.url, &profile.workspace)
+            (&profile.url, &profile.workspace, &link.material_stop)
         } else {
             let choices = self.choices.as_ref()?;
             (
@@ -1524,10 +1545,11 @@ impl Panel {
                 choices.workspaces.iter().find(|w| {
                     Some(w.id) == selection && !w.departed_campaigns.contains(&campaign)
                 })?,
+                &self.stop,
             )
         };
-        self.client_for(url, &self.stop)?;
-        Some((url, workspace, Arc::clone(&self.stop)))
+        self.client_for(url, stop)?;
+        Some((url, workspace, Arc::clone(stop)))
     }
 }
 
