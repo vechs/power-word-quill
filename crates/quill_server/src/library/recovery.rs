@@ -87,13 +87,15 @@ pub(super) async fn page(
                         FROM jsonb_array_elements_text(d.body->'related') AS rel(link)
                         JOIN permitted peer ON peer.id=rel.link::uuid),
             'session',s.id,'line',CASE WHEN s.id IS NOT NULL THEN d.body->'line' END,
-            'time',CASE WHEN s.id IS NOT NULL THEN d.body->'time' END))
+            'time',CASE WHEN s.id IS NOT NULL THEN d.body->'time' END,
+            'citations',CASE WHEN s.id IS NOT NULL THEN d.body->'citations' END))
           FROM materials d JOIN permitted USING(id)
           LEFT JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=
             (d.workspace_id,d.campaign_id,(d.body->>'session')::uuid)
             AND NOT s.deleted AND s.summary->>'live'='false'
+            AND s.version=(d.body->>'source_version')::bigint
           WHERE d.workspace_id=$1 AND d.campaign_id=$2
-            AND ($5::uuid IS NULL OR d.id>$5) ORDER BY d.id LIMIT 16",
+            AND ($5::uuid IS NULL OR d.id>$5) ORDER BY d.id LIMIT 8",
     )
     .bind(wid)
     .bind(cid)
@@ -110,7 +112,7 @@ pub(super) async fn page(
             .and_then(|s| Uuid::parse_str(s).ok())
             .is_some_and(|id| policy.can_cite(id))
         {
-            for key in ["session", "line", "time"] {
+            for key in ["session", "line", "time", "citations"] {
                 body.remove(key);
             }
         }

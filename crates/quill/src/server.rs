@@ -255,9 +255,11 @@ impl Api {
         quill_sync::signin::device_authorization(&self.token)
     }
 
-    fn decode<T: DeserializeOwned>(
-        mut response: ureq::http::Response<ureq::Body>,
-    ) -> StorageResult<T> {
+    fn decode<T: DeserializeOwned>(response: ureq::http::Response<ureq::Body>) -> StorageResult<T> {
+        Ok(serde_json::from_slice(&Self::payload(response)?)?)
+    }
+
+    fn payload(mut response: ureq::http::Response<ureq::Body>) -> StorageResult<Vec<u8>> {
         if !response.status().is_success() {
             return Err(invalid().into());
         }
@@ -266,11 +268,15 @@ impl Api {
             .with_config()
             .limit(64 * 1024 * 1024)
             .read_to_vec()?;
-        Ok(serde_json::from_slice(&bytes)?)
+        Ok(bytes)
     }
 
     pub(crate) fn get<T: DeserializeOwned>(&self, path: &str) -> StorageResult<T> {
-        Self::decode(
+        Ok(serde_json::from_slice(&self.get_payload(path)?)?)
+    }
+
+    fn get_payload(&self, path: &str) -> StorageResult<Vec<u8>> {
+        Self::payload(
             self.agent
                 .get(self.request(path)?)
                 .header("Authorization", self.bearer()?)

@@ -7,7 +7,10 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
 
+mod documents;
 mod rooms;
+pub(crate) use documents::Document;
+use documents::{Manifest, Revision};
 
 #[derive(Clone)]
 pub(crate) struct Plan {
@@ -16,12 +19,15 @@ pub(crate) struct Plan {
     pub name: String,
     pub sessions: Vec<Session>,
     pub rooms: bool,
+    pub documents: bool,
+    revision: Option<Revision>,
     reviewed: BTreeMap<String, Vec<Track>>,
 }
 
 #[derive(Default)]
 pub(crate) struct Progress {
     sessions: AtomicUsize,
+    documents: AtomicUsize,
     bytes: AtomicU64,
     cancelled: AtomicBool,
 }
@@ -32,6 +38,10 @@ impl Progress {
             self.sessions.load(Ordering::Relaxed),
             self.bytes.load(Ordering::Relaxed),
         )
+    }
+
+    pub(crate) fn documents_done(&self) -> usize {
+        self.documents.load(Ordering::Relaxed)
     }
 
     pub(crate) fn cancel(&self) {
@@ -145,6 +155,7 @@ struct Inventory {
     #[serde(flatten)]
     catalog: Catalog,
     recordings: Option<BTreeMap<String, Vec<Track>>>,
+    recovery: Option<Manifest>,
 }
 
 impl Inventory {
@@ -164,23 +175,29 @@ impl Inventory {
 
 impl Api {
     pub(crate) fn recovery_options(&self, workspace: Uuid) -> StorageResult<Vec<Plan>> {
-        let mut inventory: Inventory =
-            self.get(&format!("workspaces/{workspace}/catalog?recordings=true"))?;
+        let mut inventory: Inventory = self.get(&format!(
+            "workspaces/{workspace}/catalog?recordings=true&recovery=true"
+        ))?;
         if inventory.catalog.id != workspace.to_string() {
             return Err(invalid().into());
         }
-        let mut plans = BTreeMap::new();
+        let mut plans = inventory.plans(workspace)?;
         for session in std::mem::take(&mut inventory.catalog.sessions)
             .into_iter()
             .filter(|s| !s.live)
         {
             let id = Uuid::parse_str(&session.campaign_id)?;
+            if inventory.recovery.is_some() && !plans.contains_key(&id) {
+                return Err(invalid().into());
+            }
             let plan = plans.entry(id).or_insert_with(|| Plan {
                 workspace,
                 id,
                 name: session.campaign.clone(),
                 sessions: Vec::new(),
                 rooms: false,
+                documents: false,
+                revision: None,
                 reviewed: BTreeMap::new(),
             });
             let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
@@ -222,7 +239,9 @@ impl Plan {
         progress: &Progress,
     ) -> StorageResult<Staged> {
         progress.check()?;
-        if self.sessions.is_empty() || campaigns::load(root)?.iter().any(|c| c.id == self.id) {
+        if (self.sessions.is_empty() && self.revision.is_none())
+            || campaigns::load(root)?.iter().any(|c| c.id == self.id)
+        {
             return Err(invalid().into());
         }
         archive::directory(root)?;
@@ -234,6 +253,7 @@ impl Plan {
         };
         archive::directory(&library.folder)?;
         let workspace = self.workspace;
+        let documents = self.download_documents(api, progress)?;
         let mut seen = BTreeSet::new();
         let mut missing_clock = false;
         let fallback = store::now();
@@ -298,11 +318,17 @@ impl Plan {
         // Compare again after the longest step, especially when a recording
         // was replaced or a campaign was revoked during a large download.
         let recordings = audio || self.rooms;
-        let query = if recordings { "?recordings=true" } else { "" };
+        let query = match (recordings, self.revision.is_some()) {
+            (true, true) => "?recordings=true&recovery=true",
+            (true, false) => "?recordings=true",
+            (false, true) => "?recovery=true",
+            (false, false) => "",
+        };
         let mut current: Inventory = api.get(&format!("workspaces/{workspace}/catalog{query}"))?;
         if current.catalog.id != workspace.to_string() {
             return Err(invalid().into());
         }
+        self.check_revision(&current)?;
         let available = std::mem::take(&mut current.catalog.sessions)
             .into_iter()
             .map(|session| (session.id.clone(), session))
@@ -320,6 +346,11 @@ impl Plan {
                 }
             }
         }
+        if self.documents {
+            crate::ui::recover_documents(&library.folder, documents)?;
+        }
+        self.record_snapshot(&library.folder, api, audio)?;
+        progress.check()?;
         Ok(Staged {
             staging,
             missing_clock,

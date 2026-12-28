@@ -879,6 +879,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
         microphone_roundtrip(&engine.api, &path, workspace_id)?;
         if std::env::var_os("PWQ_TEST_REVOKE_DISPOSABLE_LOGIN").is_some() {
+            recover_notebook_only(&engine.api, workspace_id)?;
             let latest = Review::new(f.snapshot()?, &engine.api.get(&path)?, &[])?;
             assert!(matches!(
                 latest.recheck(&engine)(),
@@ -889,6 +890,90 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
             assert!(engine.api.rejected());
         }
     }
+    Ok(())
+}
+
+// Disposable owner fixture only. Cover page boundaries, permission changes,
+// zero-session recovery and a fresh private install against real PostgreSQL.
+fn recover_notebook_only(api: &Api, workspace: Uuid) -> StorageResult<()> {
+    let post = |route: &str, data: Value| -> StorageResult<Value> {
+        Api::decode(
+            api.agent
+                .post(api.request(route)?)
+                .header("Authorization", api.bearer()?)
+                .header("Content-Type", "application/json")
+                .send(serde_json::to_vec(&data)?)?,
+        )
+    };
+    let mut created = post(
+        &format!("workspaces/{workspace}/campaigns"),
+        json!({"name":"Glass Harbour"}),
+    )?;
+    let campaign: Uuid = serde_json::from_value(created["id"].take())?;
+    let path = format!("workspaces/{workspace}/campaigns/{campaign}/materials");
+    let defaults = |base, allow| {
+        post(
+            "collections",
+            json!({
+                "workspace":workspace,"campaign":campaign,"action":"defaults","base":base,
+                "access":"members","inherited":false,"clone":allow
+            }),
+        )
+    };
+    defaults(0, true)?;
+    let mut previous = vec![];
+    for n in 0..18 {
+        let id = Uuid::new_v4();
+        api.put(
+            &format!("{path}/{id}"),
+            &json!({
+                "base":0,"inherit_epoch":1,"visibility":"campaign","kind":"note",
+                "title":format!("Entry {n}"),"text":"The tide rises.","related":previous
+            }),
+        )?;
+        previous = vec![id];
+    }
+    let mut plan = api
+        .recovery_options(workspace)?
+        .into_iter()
+        .find(|p| p.id == campaign)
+        .ok_or_else(invalid)?;
+    assert!(plan.sessions.is_empty() && !plan.documents);
+    assert_eq!(plan.document_count(), 18);
+    let empty = tempfile::tempdir()?;
+    let copy = plan
+        .stage(api, empty.path(), false)?
+        .install(empty.path())?;
+    assert!(
+        !empty
+            .path()
+            .join(copy.name)
+            .join(".callnotes/Notebook.json")
+            .exists()
+    );
+    plan.documents = true;
+    let destination = tempfile::tempdir()?;
+    let copy = plan
+        .stage(api, destination.path(), false)?
+        .install(destination.path())?;
+    let folder = destination.path().join(copy.name).join(".callnotes");
+    let book: Value = store::read(&folder.join("Notebook.json"))?.ok_or_else(invalid)?;
+    let items = book["items"].as_array().ok_or_else(invalid)?;
+    assert_eq!(items.len(), 18);
+    assert_eq!(
+        items.iter().filter(|item| item["links"].is_array()).count(),
+        17
+    );
+    let stamp: Value = store::read(&folder.join("recovery.json"))?.ok_or_else(invalid)?;
+    assert_eq!(
+        stamp["documents"].as_object().ok_or_else(invalid)?.len(),
+        18
+    );
+    assert_eq!(stamp["campaign"], json!(campaign));
+    defaults(1, false)?;
+    let revoked = tempfile::tempdir()?;
+    assert!(plan.stage(api, revoked.path(), false).is_err());
+    assert!(campaigns::load(revoked.path())?.is_empty());
     Ok(())
 }
 

@@ -33,6 +33,14 @@ impl Desktop {
                     tr("Sessions"),
                     plan.sessions.len()
                 )));
+            if plan.documents {
+                row = row.child(label(format!(
+                    "{} · {} / {}",
+                    tr("Documents"),
+                    progress.documents_done(),
+                    plan.document_count()
+                )));
+            }
             if total > 0 {
                 row = row.child(label(format!(
                     "{} · {} / {}",
@@ -83,7 +91,7 @@ impl Desktop {
         if let Some(plan) = state.selected.and_then(|i| state.plans.get(i)) {
             let id = plan.id;
             let summary = tr(
-                "Creates a new local campaign from completed sessions. Private notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.",
+                "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.",
             );
             let download = option_switch(
                 "restore-recordings",
@@ -96,9 +104,33 @@ impl Desktop {
             }));
             body = body
                 .child(heading(tr("Recover from server")))
-                .child(label(format!("{} · {}", plan.name, plan.sessions.len())))
-                .child(label(summary).whitespace_normal())
-                .child(download);
+                .child(label(format!(
+                    "{} · {} {}",
+                    plan.name,
+                    tr("Sessions"),
+                    plan.sessions.len()
+                )))
+                .child(label(summary).whitespace_normal());
+            if plan.document_count() > 0 {
+                let toggle = option_switch(
+                    "restore-documents",
+                    tr("Copy permitted notes, handouts and Knowledge"),
+                    plan.documents,
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if let Some(current) = app.server.recovery.plans.iter_mut().find(|p| p.id == id)
+                    {
+                        current.documents = !current.documents;
+                        cx.notify();
+                    }
+                }));
+                body = body.child(div().flex().items_center().gap_2().flex_wrap()
+                    .child(toggle).child(label(plan.document_count().to_string())))
+                    .child(label(tr("Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.")).whitespace_normal());
+            }
+            if !plan.sessions.is_empty() {
+                body = body.child(download);
+            }
             if plan.has_rooms() {
                 body = body.child(
                     option_switch(
@@ -141,7 +173,14 @@ impl Desktop {
                 body = body.child(
                     button(
                         ("recovery-plan", index),
-                        format!("{} · {}", plan.name, plan.sessions.len()),
+                        format!(
+                            "{} · {} {} · {} {}",
+                            plan.name,
+                            tr("Sessions"),
+                            plan.sessions.len(),
+                            tr("Documents"),
+                            plan.document_count()
+                        ),
                     )
                     .on_click(cx.listener(move |app, _, _, cx| {
                         app.server.recovery.selected = Some(index);
@@ -207,7 +246,7 @@ impl Desktop {
                 if let Some(mut plans) = result {
                     plans.retain(|p| !app.campaigns.iter().any(|c| c.id == p.id));
                     if plans.is_empty() {
-                        app.inform(tr("No new campaigns with completed sessions."), cx);
+                        app.inform(tr("No new campaigns available."), cx);
                     }
                     app.server.recovery.plans = plans;
                 } else {
@@ -260,10 +299,10 @@ impl Desktop {
             .runtime
             .spawn_blocking(move || plan.stage_with_progress(&api, &target, audio, &worker).ok());
         cx.spawn(async move |this, cx| {
-            let mut last = (0, 0);
+            let mut last = ((0, 0), 0);
             while !task.is_finished() {
                 cx.background_executor().timer(Duration::from_millis(350)).await;
-                let completed = progress.completed();
+                let completed = (progress.completed(), progress.documents_done());
                 if completed != last {
                     last = completed;
                     let _ = this.update(cx, |app, cx| {

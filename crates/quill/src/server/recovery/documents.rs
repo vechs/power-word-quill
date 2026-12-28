@@ -1,0 +1,296 @@
+//! Recovery uses a revision vector scoped to one server, account, workspace
+//! and campaign. It records what was copied without turning recovery into a
+//! subscription, publishing any local drafts or retaining the account token.
+use super::*;
+use quill_design::composer::Kind;
+use quill_sync::knowledge::ClaimStatus;
+
+#[derive(Deserialize)]
+pub(super) struct Manifest {
+    version: u32,
+    account: Uuid,
+    campaigns: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    id: Uuid,
+    name: String,
+    grant: Option<Uuid>,
+    documents: BTreeMap<Uuid, u64>,
+}
+
+#[derive(Clone)]
+pub(super) struct Revision {
+    account: Uuid,
+    grant: Option<Uuid>,
+    documents: BTreeMap<Uuid, u64>,
+}
+
+// This is deliberately not a deserialised desktop notebook. No local paths,
+// author, access, secret blocks, images or tools can be supplied by a server.
+#[derive(Deserialize)]
+pub(crate) struct Document {
+    pub id: Uuid,
+    version: u64,
+    pub kind: Kind,
+    pub title: String,
+    pub text: String,
+    pub category: Option<String>,
+    #[serde(default)]
+    pub status: ClaimStatus,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub session: Option<Uuid>,
+    pub line: Option<Uuid>,
+    pub time: Option<String>,
+    #[serde(default)]
+    pub citations: Vec<Citation>,
+    pub event_date: Option<String>,
+    pub event_end: Option<String>,
+    pub progress: Option<String>,
+    #[serde(default)]
+    pub related: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Citation {
+    pub line: Uuid,
+    pub time: String,
+}
+
+impl Inventory {
+    pub(super) fn plans(&mut self, workspace: Uuid) -> StorageResult<BTreeMap<Uuid, Plan>> {
+        let mut plans = BTreeMap::new();
+        let Some(manifest) = &mut self.recovery else {
+            return Ok(plans);
+        };
+        if manifest.version != 1 || manifest.account.is_nil() {
+            return Err(invalid().into());
+        }
+        for entry in std::mem::take(&mut manifest.campaigns) {
+            if entry.id.is_nil()
+                || plans.contains_key(&entry.id)
+                || entry.name.trim().is_empty()
+                || entry
+                    .documents
+                    .iter()
+                    .any(|(id, rev)| id.is_nil() || *rev == 0)
+            {
+                return Err(invalid().into());
+            }
+            plans.insert(
+                entry.id,
+                Plan {
+                    workspace,
+                    id: entry.id,
+                    name: entry.name,
+                    rooms: false,
+                    documents: false,
+                    sessions: vec![],
+                    reviewed: BTreeMap::new(),
+                    revision: Some(Revision {
+                        account: manifest.account,
+                        grant: entry.grant,
+                        documents: entry.documents,
+                    }),
+                },
+            );
+        }
+        Ok(plans)
+    }
+}
+
+impl Plan {
+    pub(crate) fn document_count(&self) -> usize {
+        self.revision.as_ref().map_or(0, |rev| rev.documents.len())
+    }
+
+    pub(super) fn check_revision(&self, current: &Inventory) -> StorageResult<()> {
+        let Some(revision) = &self.revision else {
+            return Ok(());
+        };
+        let manifest = current.recovery.as_ref().ok_or_else(invalid)?;
+        let entry = manifest
+            .campaigns
+            .iter()
+            .find(|entry| entry.id == self.id)
+            .ok_or_else(invalid)?;
+        let campaign = self.id.to_string();
+        // The caller compares each reviewed session and recording. Also
+        // reject newly completed sessions and any changed or revoked grant.
+        if manifest.version != 1
+            || revision.account != manifest.account
+            || entry.name != self.name
+            || entry.grant != revision.grant
+            || (self.documents && entry.documents != revision.documents)
+            || current
+                .catalog
+                .sessions
+                .iter()
+                .filter(|s| s.campaign_id == campaign && !s.live)
+                .count()
+                != self.sessions.len()
+        {
+            return Err(invalid().into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn download_documents(
+        &self,
+        api: &Api,
+        progress: &Progress,
+    ) -> StorageResult<Vec<Document>> {
+        if !self.documents {
+            return Ok(vec![]);
+        }
+        let workspace = self.workspace;
+        let campaign = self.id;
+        self.collect_pages(progress, |after| {
+            let cursor = after.map_or_else(String::new, |id| format!("?after={id}"));
+            api.get_payload(&format!(
+                "workspaces/{workspace}/campaigns/{campaign}/recovery{cursor}"
+            ))
+        })
+    }
+
+    fn collect_pages(
+        &self,
+        progress: &Progress,
+        mut get: impl FnMut(Option<Uuid>) -> StorageResult<Vec<u8>>,
+    ) -> StorageResult<Vec<Document>> {
+        let revision = self.revision.as_ref().ok_or_else(invalid)?;
+        let mut documents = vec![];
+        let mut expected = revision.documents.iter();
+        let mut after = None;
+        let mut budget = 64 * 1024 * 1024usize;
+        while expected.len() > 0 {
+            progress.check()?;
+            let payload = get(after)?;
+            budget = budget.checked_sub(payload.len()).ok_or_else(invalid)?;
+            let page: Vec<Document> = serde_json::from_slice(&payload)?;
+            if page.is_empty() || page.len() > 16 {
+                return Err(invalid().into());
+            }
+            for doc in page {
+                if expected.next() != Some((&doc.id, &doc.version))
+                    || doc.text.len() > 1_048_576
+                    || doc.title.len() > 240
+                    || doc.citations.len() > 128
+                    || doc.related.len() > 128
+                    || doc.line.is_some() != doc.session.is_some()
+                    || doc
+                        .session
+                        .is_some_and(|id| !self.reviewed.contains_key(&format!("{}/{id}", self.id)))
+                    || doc
+                        .related
+                        .iter()
+                        .any(|id| *id == doc.id || !revision.documents.contains_key(id))
+                {
+                    return Err(invalid().into());
+                }
+                after = Some(doc.id);
+                documents.push(doc);
+                progress.documents.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        Ok(documents)
+    }
+
+    pub(super) fn record_snapshot(
+        &self,
+        folder: &Path,
+        api: &Api,
+        audio: bool,
+    ) -> StorageResult<()> {
+        let Some(revision) = &self.revision else {
+            return Ok(());
+        };
+        let sessions = self
+            .sessions
+            .iter()
+            .map(|s| (&s.id, &s.revision))
+            .collect::<BTreeMap<_, _>>();
+        let tracks = self
+            .reviewed
+            .iter()
+            .map(|(id, tracks)| {
+                (
+                    id,
+                    tracks
+                        .iter()
+                        .filter(|t| if t.room.is_some() { self.rooms } else { audio })
+                        .map(|t| t.upload_id)
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        store::write(
+            &folder.join("recovery.json"),
+            &json!({
+                "version":1, "origin_hash":digest(api.url.as_bytes()),
+                "workspace":self.workspace,"campaign":self.id,"account":revision.account,
+                "grant":revision.grant,"sessions":sessions,"tracks":tracks,
+                "documents":self.documents.then_some(&revision.documents)
+            }),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn campaign_checkpoint_rejects_missing_permissions_new_sessions_and_account_switches()
+    -> StorageResult<()> {
+        let workspace = Uuid::new_v4();
+        let cid = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let data = json!({"id":workspace,"name":"Harbour","sessions":[],"references":[],
+            "recovery":{"version":1,"account":Uuid::new_v4(),"campaigns":[
+                {"id":cid,"name":"Coast","grant":null,"documents":{id.to_string():2}}
+            ]}
+        });
+        let mut inventory: Inventory = serde_json::from_value(data.clone())?;
+        let mut plan = inventory
+            .plans(workspace)?
+            .remove(&cid)
+            .ok_or_else(invalid)?;
+        plan.documents = true;
+        let mut current: Inventory = serde_json::from_value(data)?;
+        plan.check_revision(&current)?;
+        current.catalog.sessions.push(Session {
+            campaign_id: cid.to_string(),
+            ..Default::default()
+        });
+        assert!(plan.check_revision(&current).is_err());
+        current.catalog.sessions.clear();
+        current.recovery.as_mut().ok_or_else(invalid)?.campaigns[0]
+            .documents
+            .clear();
+        assert!(plan.check_revision(&current).is_err());
+        plan.documents = false;
+        plan.check_revision(&current)?;
+        current.recovery.as_mut().ok_or_else(invalid)?.account = Uuid::new_v4();
+        assert!(plan.check_revision(&current).is_err());
+
+        let progress = Progress::default();
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(b"[]".to_vec()))
+                .is_err()
+        );
+        let stale = json!([{"id":id,"version":3,"kind":"note","title":"Bell","text":"A bell."}]);
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&stale)?))
+                .is_err()
+        );
+        let invalid_link = json!([{"id":id,"version":2,"kind":"note","title":"Bell","text":"Ring","related":[Uuid::new_v4()]}]);
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&invalid_link)?))
+                .is_err()
+        );
+        Ok(())
+    }
+}
