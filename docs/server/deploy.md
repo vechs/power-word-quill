@@ -64,7 +64,15 @@ By default, new accounts require a valid invitation. For public sign-up, set `PW
 Set up HTTPS first. [Register a worker](media.md#register-a-worker) with the tasks it can run. In your Compose directory, copy `worker.env.example` to `worker.env` with mode 600. Set `PWQ_SERVER_URL` to the externally reachable HTTPS origin and `PWQ_WORKER_TOKEN` to that worker's own token. Keep worker credentials separate from database and administrator credentials.
 
 - **Whisper and Rewhisper** run on the CPU with the included whisper.cpp and FFmpeg. Supply the model files in `./models/` or set `PWQ_MODELS_DIR` in `.env` to their host directory. Use paths inside the read-only mount in `worker.env`, for example `PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin`.
-- **Language model** jobs require a separate Ollama service. In `worker.env`, set `PWQ_OLLAMA_MODEL` and a reachable HTTPS `PWQ_OLLAMA_URL` ending in `/api/generate`. The container's loopback address points to the worker itself. If you choose only this task, you can omit the Whisper models.
+- **Language model** jobs require a separate model endpoint. Choose one backend per worker. The worker sends the prompt and selected evidence to that endpoint. Confirm where the model runs and which data the operator keeps before enabling jobs. A language-only worker needs no Whisper model files.
+    - For [Ollama](https://docs.ollama.com/api/generate), set `PWQ_OLLAMA_MODEL` and a reachable HTTPS `PWQ_OLLAMA_URL` ending in `/api/generate`. This is the default provider.
+    - For a service implementing [Chat Completions](https://developers.openai.com/api/reference/resources/chat), set `PWQ_LLM_PROVIDER=openai-compatible`, `PWQ_OPENAI_MODEL` and the full `PWQ_OPENAI_URL`, for example `https://model.example.org/v1/chat/completions`. It must accept `max_completion_tokens` and return one completed assistant message. Set `PWQ_OPENAI_API_KEY` on the worker only if that endpoint uses bearer authentication. There is no automatic fallback to another service.
+
+Use HTTPS without embedded credentials, query parameters or redirects. Plain HTTP is limited to loopback, which points to the worker itself inside a container.
+
+Set `PWQ_LLM_CONTEXT_TOKENS` (default 32,768) and `PWQ_LLM_OUTPUT_TOKENS` (default 4,096) to fit the deployed model. The worker advertises a conservative UTF-8 prompt budget of one byte per remaining token after reserving the output limit and 256 template tokens, capped at 128 KiB. These are planning limits. Providers may tokenize differently. Ollama receives both limits as [model parameters](https://docs.ollama.com/modelfile). Chat endpoints must configure their context window separately. The worker rejects oversized prompts and replies marked incomplete.
+
+If the provider reports both input and output token counts, the worker returns those counts with a public model label. Set `PWQ_LLM_MODEL_LABEL` to use an alias. Otherwise the worker uses the configured model name when it contains only ASCII letters, digits, periods, underscores, colons and dashes, up to 160 bytes with no leading period. It falls back to the provider name for complex names or paths.
 
 ```sh
 docker compose -f compose.yaml -f worker.yaml pull

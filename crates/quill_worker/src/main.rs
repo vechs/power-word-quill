@@ -1,10 +1,10 @@
 //! Outbound PWQ inference worker. Reads only the input for its current lease.
 mod download;
+mod language;
 mod plan;
 mod speech;
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::Deserialize;
-use serde_json::json;
 use speech::Completion;
 use std::{
     env,
@@ -34,6 +34,7 @@ struct Worker {
     server: Url,
     token: String,
     http: Client,
+    language: Option<language::Language>,
 }
 #[derive(Deserialize)]
 struct Job {
@@ -141,6 +142,7 @@ impl Worker {
             server,
             token,
             http,
+            language: language::Language::load()?,
         })
     }
     fn request(&self, job: &Job, action: &str) -> Result<RequestBuilder> {
@@ -153,35 +155,6 @@ impl Worker {
         Ok(req
             .bearer_auth(&self.token)
             .header("Job-Lease", job.lease.to_string()))
-    }
-    async fn llm(&self, job: &Job) -> Result<String> {
-        let url = endpoint(
-            &env::var("PWQ_OLLAMA_URL")
-                .unwrap_or_else(|_| "http://127.0.0.1:11434/api/generate".into()),
-        )?;
-        let model = env::var("PWQ_OLLAMA_MODEL")?;
-        let prompt = job.prompt.as_ref().ok_or("Missing prompt")?;
-        let mut reply = self
-            .http
-            .post(url)
-            .json(&json!({"model":model,"prompt":prompt,"stream":false}))
-            .timeout(Duration::from_secs(1800))
-            .send()
-            .await?
-            .error_for_status()?;
-        #[derive(Deserialize)]
-        struct Output {
-            response: String,
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = reply.chunk().await? {
-            if bytes.len() + chunk.len() > LIMIT {
-                return Err("Worker result too large".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let result: Output = serde_json::from_slice(&bytes)?;
-        Ok(result.response)
     }
     async fn heartbeat(&self, job: &Job, phase: Option<&str>) -> Result<()> {
         let req = self.request(job, "heartbeat")?;
@@ -274,13 +247,16 @@ impl Worker {
         .await?
     }
     async fn once(&self) -> Result<bool> {
-        let job: Option<Job> = plan::offer(self.http.post(self.server.join("claim")?))
-            .bearer_auth(&self.token)
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
+        let job: Option<Job> = plan::offer(
+            self.http.post(self.server.join("claim")?),
+            self.language.as_ref(),
+        )
+        .bearer_auth(&self.token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
         let Some(job) = job else { return Ok(false) };
         // Keep the renewals active across *all* blocking stages, including
         // audio transfer and an Ollama reply. A lost lease drops the job.
@@ -295,7 +271,7 @@ impl Worker {
         let work = async {
             match job.kind.as_str() {
                 "whisper" | "rewhisper" => self.speech(&job).await,
-                "llm" => self.llm(&job).await.map(|text| Completion::new(text, None)),
+                "llm" => self.llm(&job).await,
                 _ => Err("Unknown capability".into()),
             }
         };
@@ -326,7 +302,7 @@ impl Worker {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let Ok(worker) = Worker::new() else {
-        eprintln!("Set PWQ_SERVER_URL and PWQ_WORKER_TOKEN to connect.");
+        eprintln!("Check PWQ_SERVER_URL, PWQ_WORKER_TOKEN and the language model configuration.");
         return ExitCode::FAILURE;
     };
     let once = env::args().nth(1).as_deref() == Some("--once");

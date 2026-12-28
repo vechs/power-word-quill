@@ -41,7 +41,10 @@ fn compute() -> &'static str {
     }
 }
 
-pub(super) fn offer(request: RequestBuilder) -> RequestBuilder {
+pub(super) fn offer(
+    mut request: RequestBuilder,
+    language: Option<&super::language::Language>,
+) -> RequestBuilder {
     let mut names = Vec::new();
     for kind in ["whisper", "rewhisper"] {
         if model(kind, None).is_some() {
@@ -53,7 +56,10 @@ pub(super) fn offer(request: RequestBuilder) -> RequestBuilder {
             names.push(name);
         }
     }
-    if configured("PWQ_OLLAMA_MODEL").is_some() {
+    if let Some(language) = language {
+        request = request
+            .header("PWQ-Intelligence", "1")
+            .header("PWQ-Prompt-Bytes", language.prompt_bytes());
         names.push("llm");
     }
     if diariser().is_some() {

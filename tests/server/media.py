@@ -33,7 +33,8 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        assert body == {"model": "test", "prompt": "Summarise the crossing.", "stream": False}
+        assert body == {"model": "test", "prompt": "Summarise the crossing.", "stream": False,
+                        "options": {"num_ctx": 32768, "num_predict": 4096}}
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b'{"response":"The ferry docked."}')
@@ -137,7 +138,8 @@ def test(base, password):
     assert call(jobs)[0]["status"] == "cancelled"
 
     def run(worker, **config):
-        env = dict(os.environ, PWQ_SERVER_URL=base, PWQ_WORKER_TOKEN=worker["token"], **config)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("PWQ_LLM_", "PWQ_OPENAI_", "PWQ_OLLAMA_"))}
+        env.update(PWQ_SERVER_URL=base, PWQ_WORKER_TOKEN=worker["token"], **config)
         subprocess.run(["quill_worker", "--once"], check=True, env=env, timeout=90)
         assert call(jobs)[0]["status"] == "completed"
 

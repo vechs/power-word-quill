@@ -106,10 +106,63 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1],sys.argv[-1])
             api.shutdown()
 
 
+def chat_provider():
+    """Separate the worker lease and model key, including metadata on completion."""
+    job, lease = str(uuid.uuid4()), str(uuid.uuid4())
+    calls = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/v1/chat/completions":
+                assert self.headers["Authorization"] == "Bearer model-key"
+                assert self.headers.get("Job-Lease") is None
+                assert json.loads(body) == dict(model="local/demo", stream=False,
+                    messages=[dict(role="user", content="Which ferry?")], max_completion_tokens=256)
+                data = dict(choices=[dict(message=dict(content="The blue ferry."), finish_reason="stop")],
+                            usage=dict(prompt_tokens=10, completion_tokens=4, model="hidden"),
+                            server_id="ignored")
+                calls.append("model")
+            else:
+                assert self.headers["Authorization"] == "Bearer worker_synthetic"
+                if self.path == "/api/v1/worker/claim":
+                    assert self.headers["PWQ-Intelligence"] == "1"
+                    assert self.headers["PWQ-Prompt-Bytes"] == "7680"
+                    data = dict(id=job, lease=lease, kind="llm", prompt="Which ferry?")
+                    calls.append("claim")
+                else:
+                    assert self.path == f"/api/v1/worker/{job}/complete"
+                    assert self.headers["Job-Lease"] == lease
+                    assert json.loads(body) == dict(result="The blue ferry.",
+                        usage=dict(input_tokens=10, output_tokens=4, model="demo"))
+                    data = None
+                    calls.append("complete")
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as api:
+        threading.Thread(target=api.serve_forever, daemon=True).start()
+        origin = f"http://127.0.0.1:{api.server_port}"
+        try:
+            env = dict(PATH=os.environ["PATH"], PWQ_SERVER_URL=origin, PWQ_WORKER_TOKEN="worker_synthetic",
+                       PWQ_LLM_PROVIDER="openai-compatible", PWQ_OPENAI_MODEL="local/demo",
+                       PWQ_OPENAI_API_KEY="model-key", PWQ_OPENAI_URL=origin + "/v1/chat/completions",
+                       PWQ_LLM_CONTEXT_TOKENS="8192", PWQ_LLM_OUTPUT_TOKENS="256", PWQ_LLM_MODEL_LABEL="demo")
+            subprocess.run(["quill_worker", "--once"], env=env, check=True, timeout=12)
+            assert calls == ["claim", "model", "complete"]
+        finally:
+            api.shutdown()
+
+
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("--slow", action="store_true", help="Also test a stalled request across lease checks")
     options = parser.parse_args()
+    chat_provider()
     if options.slow:
         exercise("stalled")
     for scenario in ["resume", "replaced", "offset", "cancelled"]:

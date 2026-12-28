@@ -175,12 +175,15 @@ pub(super) fn read(path: &Path, upload_id: Uuid, result: &str) -> Option<Speech>
 pub(super) struct Completion {
     result: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) usage: Option<super::language::Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     speech: Option<Speech>,
 }
 impl Completion {
     pub(super) fn new(text: String, speech: Option<Speech>) -> Self {
         Self {
             result: Some(text),
+            usage: None,
             speech,
         }
     }
