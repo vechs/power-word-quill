@@ -225,6 +225,7 @@ pub(super) fn test_engine(f: &Fixture) -> StorageResult<Engine> {
         live: Arc::default(),
         heads: BTreeMap::new(),
         verified_account: false,
+        metadata_checked: None,
         transient: HashMap::new(),
         dir: f.dir.path().to_owned(),
         workspace: "demo".into(),
@@ -573,6 +574,55 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     engine.profile.scope.sessions = None;
     assert!(matches!(engine.cycle(None, true)?, Update::Uploaded));
     assert!(matches!(engine.cycle(None, true)?, Update::Idle));
+    // Exercise the actual desktop projection, including a restart, a
+    // conditional fetch, a competing writer and a stale review.
+    let mut linked = profile.clone();
+    linked.scope.metadata = true;
+    let mut publisher = Engine::new(linked.clone(), connect()?)?;
+    assert!(matches!(publisher.cycle(None, true)?, Update::Idle));
+    let route = format!("{}/campaigns/{}/sync", engine.workspace, f.campaign);
+    let index: Value = engine.api.get(&route)?;
+    for key in ["actors", "roster", "chapters", "references"] {
+        assert_eq!(index["resources"][key], "1");
+    }
+    let mut restarted = Engine::new(linked.clone(), connect()?)?;
+    assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
+    let send = |base, name| {
+        engine.api.put(
+            &format!("{route}/roster"),
+            &json!({
+                "account":linked.workspace.user_id,"operation":Uuid::new_v4(),"base":base,
+                "body":{"members":[name],"gm":null,"defaults":{}}
+            }),
+        )
+    };
+    assert_eq!(send(1, "Robin")?, 2);
+    restarted.metadata_checked = None;
+    assert!(matches!(
+        restarted.cycle(None, true)?,
+        Update::MetadataReview
+    ));
+    let comparison = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    assert!(comparison.verify(&linked, &engine.api));
+    assert_eq!(send(2, "Sam")?, 3);
+    assert!(!comparison.verify(&linked, &engine.api));
+    restarted.metadata_checked = None;
+    assert!(matches!(
+        restarted.cycle(None, true)?,
+        Update::MetadataReview
+    ));
+    assert!(
+        comparison
+            .apply(&linked, metadata::Choice::Desktop)
+            .is_err()
+    );
+    let comparison = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    assert!(comparison.verify(&linked, &engine.api));
+    comparison.apply(&linked, metadata::Choice::Desktop)?;
+    restarted.metadata_checked = None;
+    assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
+    let index: Value = engine.api.get(&route)?;
+    assert_eq!(index["resources"]["roster"], "4");
     let first = engine.api.get::<Remote>(&path)?;
     assert_eq!(first.version, 1);
     assert_eq!(first.lines.len(), 1);

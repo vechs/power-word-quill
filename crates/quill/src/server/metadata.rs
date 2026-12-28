@@ -1,0 +1,301 @@
+//! Owner-only opt-in. A private link's outbox can survive a restart or a
+//! dropped response. A remote value never replaces local data on the worker.
+use super::*;
+use quill_core::campaign_replica::{self, Ledger, State};
+use quill_sync::replication::{Manifest, merge};
+use std::collections::BTreeSet;
+
+const KINDS: [&str; 4] = ["roster", "actors", "chapters", "references"];
+
+#[derive(Deserialize)]
+struct Reply {
+    account: Uuid,
+    workspace: Uuid,
+    campaign: Uuid,
+    kind: String,
+    version: u64,
+    body: Value,
+}
+
+fn path(profile: &Profile) -> String {
+    format!(
+        "workspaces/{}/campaigns/{}/sync",
+        profile.workspace.id, profile.campaign
+    )
+}
+fn remote(api: &Api, p: &Profile, kind: &str, version: u64) -> StorageResult<Value> {
+    let value: Reply = api.get(&format!("{}/{kind}", path(p)))?;
+    if Some(value.account) != p.workspace.user_id
+        || value.workspace != p.workspace.id
+        || value.campaign != p.campaign
+        || value.kind != kind
+        || value.version != version
+    {
+        return Err(invalid().into());
+    }
+    Ok(value.body)
+}
+
+fn selected(profile: &Profile, heads: &BTreeMap<Uuid, Head>, folder: &Path) -> BTreeSet<Uuid> {
+    heads
+        .iter()
+        .filter(|(id, h)| {
+            !h.deleted && profile.scope.includes(**id) && archive::package(folder, **id).is_dir()
+        })
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+// Narrowing the shared session list must not remove the other sessions' data.
+fn keep_unselected(kind: &str, new: &mut Value, prior: &Value, ids: &BTreeSet<Uuid>) {
+    let (target, old) = match kind {
+        "chapters" => (new, prior),
+        "actors" => (&mut new["stages"], &prior["stages"]),
+        _ => return,
+    };
+    if let (Some(target), Some(old)) = (target.as_object_mut(), old.as_object()) {
+        for (key, value) in old {
+            if Uuid::parse_str(key).is_ok_and(|k| !ids.contains(&k)) {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+impl Engine {
+    pub(super) fn replicate_metadata(
+        &self,
+        folder: &campaigns::Campaign,
+        storage: &store::Library,
+    ) -> StorageResult<bool> {
+        let profile = &self.profile;
+        let account = profile.workspace.user_id.ok_or_else(invalid)?;
+        let db = Ledger::open(&self.dir)?;
+        let ids = selected(profile, &self.heads, &storage.folder);
+        let route = path(profile);
+        let (epoch, checkpoint) = db.read("inventory")?;
+        let previous = checkpoint
+            .base
+            .map(serde_json::from_value::<Manifest>)
+            .transpose()?
+            .filter(|m| {
+                m.matches(
+                    &account.to_string(),
+                    &profile.workspace.id.to_string(),
+                    &profile.campaign.to_string(),
+                ) && m
+                    .cursor
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            });
+        let request = previous
+            .as_ref()
+            .map_or_else(|| route.clone(), |m| format!("{route}?cursor={}", m.cursor));
+        let manifest: Manifest = self.api.get(&request)?;
+        if !manifest.matches(
+            &account.to_string(),
+            &profile.workspace.id.to_string(),
+            &profile.campaign.to_string(),
+        ) || !manifest.removed.is_empty()
+        {
+            return Err(invalid().into());
+        }
+        let manifest = if manifest.unchanged {
+            previous
+                .filter(|m| m.cursor == manifest.cursor && manifest.resources.is_empty())
+                .ok_or_else(invalid)?
+        } else {
+            db.save(
+                "inventory",
+                epoch,
+                &State {
+                    base: Some(serde_json::to_value(&manifest)?),
+                    ..State::default()
+                },
+            )?;
+            manifest
+        };
+        let mut review = false;
+        for kind in KINDS {
+            let (mut generation, mut state) = db.read(kind)?;
+            let version = manifest
+                .resources
+                .get(kind)
+                .map(|v| v.parse::<u64>())
+                .transpose()?
+                .unwrap_or(0);
+            if version < state.version {
+                return Err(invalid().into());
+            }
+            let mut local = campaign_replica::snapshot(folder, &storage.folder, &ids, kind)?;
+            if let Some(base) = &state.base {
+                keep_unselected(kind, &mut local, base, &ids);
+            }
+            if version != state.version {
+                let remote = if let Some((v, prior, _)) = &state.review
+                    && *v == version
+                    && prior == &local
+                {
+                    review = true;
+                    continue;
+                } else {
+                    remote(&self.api, profile, kind, version)?
+                };
+                if remote == local || state.pending.as_ref().is_some_and(|(_, v)| *v == remote) {
+                    state = State {
+                        base: Some(remote),
+                        version,
+                        ..State::default()
+                    };
+                    db.save(kind, generation, &state)?;
+                } else {
+                    state.review = Some((version, local, remote));
+                    state.pending = None;
+                    db.save(kind, generation, &state)?;
+                    review = true;
+                }
+                continue;
+            }
+            if state.base.as_ref() == Some(&local) {
+                if state.pending.take().is_some() {
+                    db.save(kind, generation, &state)?;
+                }
+                continue;
+            }
+            // A new choice of scope or local change supersedes unsent content.
+            if !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
+                state.pending = Some((Uuid::new_v4(), local.clone()));
+                generation = db.save(kind, generation, &state)?;
+            }
+            let operation = state.pending.as_ref().ok_or_else(invalid)?.0;
+            let next = self.api.put(
+                &format!("{route}/{kind}"),
+                &json!({"operation":operation,"account":account,"base":version,"body":local}),
+            )?;
+            if version.checked_add(1) != Some(next) {
+                return Err(invalid().into());
+            }
+            db.save(
+                kind,
+                generation,
+                &State {
+                    version: next,
+                    base: Some(local),
+                    ..State::default()
+                },
+            )?;
+        }
+        Ok(review)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Choice {
+    Desktop,
+    Server,
+    Merge,
+}
+#[derive(Clone)]
+pub(crate) struct Comparison {
+    pub kind: &'static str,
+    pub local: Value,
+    pub remote: Value,
+    pub merged: Option<Value>,
+    generation: i64,
+    version: u64,
+    dir: PathBuf,
+}
+impl Profile {
+    pub(crate) fn metadata_comparison(&self) -> StorageResult<Option<Comparison>> {
+        let dir = self.directory()?;
+        let db = Ledger::open(&dir)?;
+        for kind in KINDS {
+            let (generation, state) = db.read(kind)?;
+            if let Some((version, local, remote)) = state.review {
+                let merged = state
+                    .base
+                    .and_then(|b| merge(&b, &local, &remote))
+                    .filter(|v| v != &local && v != &remote);
+                return Ok(Some(Comparison {
+                    kind,
+                    local,
+                    remote,
+                    merged,
+                    generation,
+                    version,
+                    dir,
+                }));
+            }
+        }
+        Ok(None)
+    }
+}
+impl Comparison {
+    pub(crate) fn current(&self, p: &Profile) -> bool {
+        p.scope.metadata && !p.scope.paused && p.directory().is_ok_and(|d| d == self.dir)
+    }
+    pub(crate) fn verify(&self, p: &Profile, api: &Api) -> bool {
+        self.current(p)
+            && remote(api, p, self.kind, self.version).is_ok_and(|value| value == self.remote)
+    }
+    pub(crate) fn apply(&self, p: &Profile, choice: Choice) -> StorageResult<()> {
+        if !self.current(p) {
+            return Err(invalid().into());
+        }
+        let db = Ledger::open(&self.dir)?;
+        let (generation, state) = db.read(self.kind)?;
+        if generation != self.generation
+            || !state
+                .review
+                .is_some_and(|(v, l, r)| v == self.version && l == self.local && r == self.remote)
+        {
+            return Err(invalid().into());
+        }
+        let c = campaigns::load(&p.root)?
+            .into_iter()
+            .find(|c| c.id == p.campaign)
+            .ok_or_else(invalid)?;
+        let folder = p.root.join(&c.name).join(".callnotes");
+        let heads = store::read(&self.dir.join("heads.json"))?.unwrap_or_default();
+        let ids = selected(p, &heads, &folder);
+        let mut local = campaign_replica::snapshot(&c, &folder, &ids, self.kind)?;
+        if let Some(base) = &state.base {
+            keep_unselected(self.kind, &mut local, base, &ids);
+        }
+        if local != self.local {
+            return Err(invalid().into());
+        }
+        let mut target = match choice {
+            Choice::Desktop => local.clone(),
+            Choice::Server => self.remote.clone(),
+            Choice::Merge => self.merged.clone().ok_or_else(invalid)?,
+        };
+        keep_unselected(self.kind, &mut target, &self.remote, &ids);
+        if !matches!(choice, Choice::Desktop) {
+            db.backup(self.kind, &local)?;
+            campaign_replica::apply(&p.root, &c, &folder, &ids, self.kind, &target)?;
+        }
+        let mut next = State {
+            base: Some(self.remote.clone()),
+            version: self.version,
+            ..State::default()
+        };
+        if target != self.remote {
+            next.pending = Some((Uuid::new_v4(), target));
+        }
+        db.save(self.kind, generation, &next)?;
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn excluding_a_session_preserves_its_server_chapters() {
+        let (one, two) = (Uuid::new_v4(), Uuid::new_v4());
+        let old = json!({one.to_string():[1],two.to_string():[2]});
+        let mut incoming = json!({});
+        keep_unselected("chapters", &mut incoming, &old, &[one].into());
+        assert_eq!(incoming, json!({two.to_string():[2]}));
+    }
+}

@@ -484,6 +484,7 @@ pub(crate) struct Engine {
     live: Arc<Mutex<Option<(Uuid, Uuid)>>>,
     heads: BTreeMap<Uuid, Head>,
     verified_account: bool,
+    metadata_checked: Option<std::time::Instant>,
     transient: HashMap<String, String>,
     dir: PathBuf,
     workspace: String,
@@ -522,6 +523,7 @@ impl Engine {
             live,
             heads,
             verified_account: false,
+            metadata_checked: None,
             transient: HashMap::new(),
             dir,
             workspace,
@@ -531,6 +533,7 @@ impl Engine {
     pub fn apply_scope(&mut self, profile: &Profile, publication_stop: Arc<AtomicBool>) {
         if !Arc::ptr_eq(&self.api.publication_stop, &publication_stop) {
             self.verified_account = false;
+            self.metadata_checked = None;
         }
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
@@ -754,9 +757,15 @@ impl Engine {
         if live.is_none()
             && self.profile.scope.metadata
             && !versions.is_empty()
-            && self.replicate_metadata(&folder, &storage)?
+            && self
+                .metadata_checked
+                .is_none_or(|t| t.elapsed().as_secs() >= 30)
         {
-            return Ok(Update::MetadataReview);
+            let review = self.replicate_metadata(&folder, &storage)?;
+            self.metadata_checked = Some(std::time::Instant::now());
+            if review {
+                return Ok(Update::MetadataReview);
+            }
         }
         Ok(if missing {
             Update::Missing
