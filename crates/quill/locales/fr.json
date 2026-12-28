@@ -2551,5 +2551,19 @@
   "Email delivery unconfirmed. Share the link manually.": "Envoi non confirmé. Partagez le lien manuellement.",
   "Applies to dialogue edits and discussions. The other key combination adds a new line.": "Concerne les modifications de dialogue et les discussions. L’autre combinaison insère un saut de ligne.",
   "Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.": "Utilisez une lettre, un chiffre, Space, ArrowLeft ou ArrowRight. Videz un champ pour supprimer le raccourci. Les raccourcis sont désactivés pendant la saisie.",
-  "Choose how many seconds to skip during playback, from 1 to 300.": "Choisissez la durée du saut pendant la lecture, de 1 à 300 secondes."
+  "Choose how many seconds to skip during playback, from 1 to 300.": "Choisissez la durée du saut pendant la lecture, de 1 à 300 secondes.",
+  "Check local changes": "Vérifier les modifications locales",
+  "Checking…": "Vérification…",
+  "Copy permitted notes, handouts and Knowledge": "Copier les notes, les documents et les fiches de connaissances autorisés",
+  "Could not check local changes.": "Impossible de vérifier les modifications locales.",
+  "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "Crée une copie locale privée. Les sessions en direct, les notes uniquement locales, l’historique, la liste des participants et les fichiers de référence ne sont pas disponibles. Les anciennes sessions peuvent porter la date de récupération.",
+  "Documents": "Documents",
+  "Finish your server draft or review before working offline.": "Terminez votre brouillon ou votre révision sur le serveur avant de travailler hors ligne.",
+  "Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.": "Inclut le texte et les liens entre les documents copiés. Les images, les blocs secrets et les discussions restent sur le serveur.",
+  "New sessions": "Nouvelles sessions",
+  "No new campaigns available.": "Aucune nouvelle campagne disponible.",
+  "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "Cette campagne est hors ligne. Les documents partagés et la révision dans le cloud seront de nouveau disponibles à la reprise de la synchronisation. Une requête en cours peut encore aboutir.",
+  "To compare": "À comparer",
+  "Withdrawals": "Sessions retirées",
+  "Work offline": "Travailler hors ligne"
 }

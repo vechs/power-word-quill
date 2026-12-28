@@ -2551,5 +2551,19 @@
   "Email delivery unconfirmed. Share the link manually.": "Email delivery unconfirmed. Share the link manually.",
   "Applies to dialogue edits and discussions. The other key combination adds a new line.": "Applies to dialogue edits and discussions. The other key combination adds a new line.",
   "Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.": "Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.",
-  "Choose how many seconds to skip during playback, from 1 to 300.": "Choose how many seconds to skip during playback, from 1 to 300."
+  "Choose how many seconds to skip during playback, from 1 to 300.": "Choose how many seconds to skip during playback, from 1 to 300.",
+  "Check local changes": "Check local changes",
+  "Checking…": "Checking…",
+  "Copy permitted notes, handouts and Knowledge": "Copy permitted notes, handouts and Knowledge",
+  "Could not check local changes.": "Could not check local changes.",
+  "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.",
+  "Documents": "Documents",
+  "Finish your server draft or review before working offline.": "Finish your server draft or review before working offline.",
+  "Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.": "Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.",
+  "New sessions": "New sessions",
+  "No new campaigns available.": "No new campaigns available.",
+  "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.",
+  "To compare": "To compare",
+  "Withdrawals": "Withdrawals",
+  "Work offline": "Work offline"
 }

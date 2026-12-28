@@ -2551,5 +2551,19 @@
   "Email delivery unconfirmed. Share the link manually.": "이메일 전송을 확인할 수 없습니다. 링크를 직접 공유하세요.",
   "Applies to dialogue edits and discussions. The other key combination adds a new line.": "대화 수정 및 토론에 적용됩니다. 다른 키 조합은 줄을 바꿉니다.",
   "Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.": "영문자 한 자, 숫자 한 자, Space, ArrowLeft 또는 ArrowRight를 사용하세요. 비워 두면 단축키가 제거됩니다. 입력 중에는 단축키가 작동하지 않습니다.",
-  "Choose how many seconds to skip during playback, from 1 to 300.": "재생 중 건너뛸 시간을 1초에서 300초 사이로 선택하세요."
+  "Choose how many seconds to skip during playback, from 1 to 300.": "재생 중 건너뛸 시간을 1초에서 300초 사이로 선택하세요.",
+  "Check local changes": "로컬 변경 사항 확인",
+  "Checking…": "확인 중…",
+  "Copy permitted notes, handouts and Knowledge": "복사가 허용된 메모, 배포 자료 및 지식 항목 복사",
+  "Could not check local changes.": "로컬 변경 사항을 확인할 수 없습니다.",
+  "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "비공개 로컬 사본을 만듭니다. 진행 중인 세션, 로컬 전용 메모, 변경 기록, 참가자 명단 및 참조 파일은 포함되지 않습니다. 이전 세션에는 복구 날짜가 사용될 수 있습니다.",
+  "Documents": "문서",
+  "Finish your server draft or review before working offline.": "오프라인으로 작업하기 전에 서버에서 초안 작성이나 검토를 마치세요.",
+  "Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.": "복사된 문서의 본문과 문서 간 링크가 포함됩니다. 이미지, 비밀 블록 및 토론은 서버에 남습니다.",
+  "New sessions": "새 세션",
+  "No new campaigns available.": "새 캠페인이 없습니다.",
+  "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "이 캠페인은 오프라인입니다. 동기화를 재개하면 공유 문서와 클라우드 검토를 다시 사용할 수 있습니다. 진행 중인 요청은 완료될 수 있습니다.",
+  "To compare": "비교 대상",
+  "Withdrawals": "공유 철회",
+  "Work offline": "오프라인으로 작업"
 }

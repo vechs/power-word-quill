@@ -2551,5 +2551,19 @@
   "Email delivery unconfirmed. Share the link manually.": "メールの配信を確認できませんでした。リンクを手動で共有してください。",
   "Applies to dialogue edits and discussions. The other key combination adds a new line.": "会話の編集とディスカッションに適用されます。もう一方のキー操作で改行します。",
   "Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.": "英数字 1 文字、Space、ArrowLeft、ArrowRight のいずれかを指定します。空欄にすると削除されます。入力中はショートカットが無効になります。",
-  "Choose how many seconds to skip during playback, from 1 to 300.": "再生時のスキップ秒数を 1～300 秒で指定します。"
+  "Choose how many seconds to skip during playback, from 1 to 300.": "再生時のスキップ秒数を 1～300 秒で指定します。",
+  "Check local changes": "ローカルの変更を確認",
+  "Checking…": "確認中…",
+  "Copy permitted notes, handouts and Knowledge": "コピーが許可されたメモ、配布資料、知識の項目をコピー",
+  "Could not check local changes.": "ローカルの変更を確認できませんでした。",
+  "Creates a private local copy. Live sessions, local-only notes, history, roster and reference files are unavailable. Older sessions may use the recovery date.": "非公開のローカルコピーを作成します。進行中のセッション、ローカルのみのメモ、履歴、参加者名簿、参照ファイルは含まれません。古いセッションには復元日が使われる場合があります。",
+  "Documents": "ドキュメント",
+  "Finish your server draft or review before working offline.": "オフラインで作業する前に、サーバー上の下書きや確認作業を完了してください。",
+  "Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.": "コピーしたドキュメントの本文と相互リンクが含まれます。画像、秘密ブロック、ディスカッションはサーバーに残ります。",
+  "New sessions": "新しいセッション",
+  "No new campaigns available.": "新しいキャンペーンはありません。",
+  "This campaign is offline. Shared documents and cloud review return when you resume. An active request may still finish.": "このキャンペーンはオフラインです。同期を再開すると、共有ドキュメントとクラウドでの確認が再び利用できます。処理中のリクエストはそのまま完了する場合があります。",
+  "To compare": "比較対象",
+  "Withdrawals": "共有の取り消し",
+  "Work offline": "オフラインで作業"
 }
