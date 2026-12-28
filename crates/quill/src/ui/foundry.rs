@@ -5,6 +5,8 @@ use quill_core::foundry::{Dice, DieStyle, Event, FaceState, Keep, request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+mod preset;
+pub(super) use preset::Preset;
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Config {
@@ -168,6 +170,7 @@ impl Desktop {
             return;
         };
         self.dialog = Some(Dialog::Foundry {
+            preset: None,
             parent,
             url,
             secret: config.secret,
@@ -175,6 +178,7 @@ impl Desktop {
             copied: false,
         });
         self.error = None;
+        self.load_relay(false, cx);
         cx.notify();
     }
 
@@ -203,10 +207,18 @@ impl Desktop {
         let rotate = button("rotate-foundry", tr("Generate new token")).on_click(cx.listener(
             |v, _, _, cx| {
                 if let Some(next) = v.result(generate(), cx)
-                    && let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog
+                    && let Some(Dialog::Foundry {
+                        secret,
+                        copied,
+                        preset,
+                        ..
+                    }) = &mut v.dialog
                 {
                     *secret = next;
                     *copied = false;
+                    if let Some(preset) = preset {
+                        preset.copied = false;
+                    }
                 }
                 cx.notify();
             },
@@ -217,6 +229,7 @@ impl Desktop {
             .gap_3()
             .child(label(tr("FoundryVTT relay URL")))
             .child(input("foundry-url",url,"https://relay.example.org"))
+            .children(self.relay_choice(cx))
             .child(label(tr("Use a trusted relay. In Foundry, paste this private token as your player token and enable Allow desktop library. Active GMs enter the token as GM desktop key and enable the library. Never paste the GM registration secret.")).whitespace_normal())
             .child(div().flex().items_center().gap_2().child(copy).child(rotate))
             .child(label(tr("To revoke a token, replace or remove it in Foundry too.")).whitespace_normal())
