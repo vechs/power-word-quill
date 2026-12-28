@@ -61,7 +61,7 @@ This exercises the browser, Android and desktop **protocols**. For a device test
 
 ## HTTP interface
 
-Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1`. `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener, writer and migration markers alongside drain state and the optional shared media probe. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. QR approval creates a dependent desktop or browser credential. Revoking the parent revokes the dependent credential.
+Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1` relative to the [configured base path](deploy.md#hosting-under-a-subpath). `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener, writer and migration markers alongside drain state and the optional shared media probe. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. QR approval creates a dependent desktop or browser credential. Revoking the parent revokes the dependent credential.
 
 | Routes relative to the prefix | Purpose |
 | --- | --- |

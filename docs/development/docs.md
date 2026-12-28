@@ -6,7 +6,7 @@ The site uses [Zensical](https://zensical.org/docs/) and the navigation in `zens
 
 Use Original Gold for the main walkthrough and show other palettes in the theme and accessibility examples. For the [classification screenshot](../guide/editing.md#classify-dialogue), open the classification name beside Mara’s question. Keep the pointer away from the left margin and leave the insertion preview inactive. The green divider belongs to [inserting a missed line](../guide/editing.md#insert-a-missed-line).
 
-Capture the default browser demo with `PWQ_PORTAL_DIR` unset. Label [hybrid captures](shared-ui.md#compare-browser-screens) separately so readers can identify which controls their server offers.
+Capture the default demo from the packaged server or [run the hybrid portal](shared-ui.md#run-the-hybrid-portal) locally. Use `/demo?classic=1` for classic screenshots and label those separately.
 
 ## Update credits
 

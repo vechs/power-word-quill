@@ -75,7 +75,9 @@ Enter the password at the prompt. Never commit the keystore or put it in an Acti
 
 ## Server images
 
-**Server checks** runs on changes to either service, server tests, Compose configuration, server workflows or the Rust toolchain. Pull requests run integration tests and validate Compose. On `main`, successful checks also invoke **PWQ container images**. A release tag invokes these same checks at the verified commit, even if that commit only changed the desktop.
+**Server checks** runs on changes to either service, the hybrid portal and its shared dependencies, tests, deployment configuration, server workflows or the Rust toolchain. Pull requests run integration tests and validate Compose. On `main`, successful checks also invoke **PWQ container images**. A release tag invokes these same checks at the verified commit, even if that commit only changed the desktop.
+
+Server checks build the hybrid browser assets once and test sign-in, Preferences, navigation and the classic fallback. Both server image builds download the same bundle and verify the packaged files against it before publication.
 
 The build matrix uses `ubuntu-24.04` for AMD64 and `ubuntu-24.04-arm` for ARM64. Each native runner builds and smoke-tests one image with networking disabled during the test. BuildKit caches compiled dependencies and layers separately by component and architecture. After all four pass, a separate publisher uses the repository's `GITHUB_TOKEN` with `packages: write` to upload the tested images and verify both Linux architectures in each manifest.
 

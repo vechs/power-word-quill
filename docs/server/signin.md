@@ -12,7 +12,9 @@ Choose a location before entering credentials. The desktop and Android apps offe
 - **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
 - **Browser** — Open your server’s address. The sign-in page shows the identity providers configured by the operator. This example has Google, Discord, Facebook and a single sign-on provider enabled.
 
-[![PWQ Server sign-in with username and password, four configured providers, QR login and a registration link](../images/browser-signin.png)](../images/browser-signin.png)
+[![PWQ Server sign-in with username and password, four configured providers, QR login and a registration link](../images/hybrid-signin.png)](../images/hybrid-signin.png)
+
+To open the [classic sign-in page](../images/browser-signin.png), visit `/?classic=1` on your server.
 
 ## Try the demo
 
@@ -40,7 +42,17 @@ Native sign-in exchanges the password for a revocable device credential. The des
 
 ## Appearance and preferences
 
-In the hybrid browser or GPUI portal, open **Preferences** from the avatar menu. The full page has General, Theme, Hotkeys and Playback sections. Choose **Save** to keep changes. The browser stores interface and transcript zoom on this device. The demo keeps its changes in the current tab until reset.
+The hybrid browser keeps the active page in the address bar. Refresh or bookmark `/campaigns`, `/sessions`, `/notebook`, `/journal`, `/board`, `/graph`, `/timeline`, `/transfer`, `/settings` or `/preferences`. The demo uses the same navigation under its own path, for example `/demo/graph`. Back and Forward switch views in place.
+
+Links identify a page. They grant no access and contain no campaign or session IDs. In the same tab, PWQ looks up the last workspace and session in the current account's permitted catalogue. Another visitor sees their own available data. Save edits before reloading. Classic mode keeps its original landing page.
+
+After signing in, select your initials at the top right and choose **Preferences**, or press **P** outside a text field. Choose **General**, **Theme**, **Hotkeys** or **Playback**, then **Save** to keep changes.
+
+[![Preferences with the four tabs and General settings for language, sharing, editing and accessibility](../images/hybrid-preferences.png)](../images/hybrid-preferences.png)
+
+If you see only a default sharing dialog, remove `?classic=1` from the address. Older server images, including `0.6.6`, only shipped the classic interface. Check the [server image](deploy.md#choose-an-image) if you still see the dialog.
+
+The browser stores interface and transcript zoom on this device. The demo keeps its changes in the current tab until reset.
 
 The signed-in profile can carry the following choices between clients.
 
@@ -72,7 +84,7 @@ Refresh by returning to the browser tab or opening Preferences. Desktop checks w
 Choose your initials at the top right of the desktop app or browser library.
 
 - **Profile** changes your display name and avatar initials. Your username stays the same.
-- **Preferences** sets the default audience for [new server documents](collaboration.md#choose-where-to-save). It leaves existing documents unchanged.
+- **[Preferences](#appearance-and-preferences)** includes the default audience for [new server documents](collaboration.md#choose-where-to-save). Existing documents keep their current audience.
 - **Security** opens account settings in the browser. Sign in there independently if needed. Use your current password to update or clear your contact email. This address is for contact only. It cannot be used to sign in or recover a password.
 - **Sign out** asks for confirmation in the app or browser you are using.
 
@@ -131,6 +143,8 @@ The app opens a temporary listener on `127.0.0.1` using a free OS-assigned port.
 The QR contains a request ID and a server address. The phone sends approval only to its saved server. The desktop receives a separate credential for the phone account's workspaces. Revoking the approving device also revokes its delegated desktops. A delegated desktop cannot approve another device. This is separate from **Pair Device**, which shares a desktop archive over Local Sync.
 
 ## Configure providers
+
+If you configured a base path, include it before `/api/v1` in each callback below. For example, use `https://quill.example.org/tools/pwq/api/v1/oauth/callback/discord`.
 
 Password and QR sign-in work without a provider. On a secure browser connection, each configured provider appears below the password form. The server checks for a valid public HTTPS origin and nonblank client ID and secret for each provider. **Single sign-on** also requires an HTTPS issuer. A SAML broker uses that same button. For browser sign-in set `PWQ_PUBLIC_ORIGIN` to the externally reachable HTTPS origin. Register a confidential web client with each provider. Give it the exact callback below, substituting your hostname. Never register the app's random loopback port with an external provider.
 
@@ -199,4 +213,4 @@ Desktop and Android embed `crates/quill_sync/login-locations.json` when built. E
 
 A `demo` entry targets a PWQ tour with the read-only snapshot endpoint. Its exact URL also selects the demo flow when typed into the desktop self-hosted field. A `browser` entry opens its page in the system browser without passing app credentials. A `server` entry uses the native sign-in form. Test changes with `cargo test -p quill_sync --features server-client signin::`. Invalid configuration leaves only **Self-hosted**.
 
-The native apps preserve a server path when appending `/api/v1` and keep saved logins separate for each base URL. Path segments may contain ASCII letters, digits, dots, underscores, hyphens and tildes. For a prefixed API, configure the reverse proxy to strip the prefix before forwarding requests, including WebSocket upgrades. The server's own browser interface and identity provider callbacks still use root-relative routes. Use a dedicated hostname for those routes unless the proxy handles them separately.
+The native apps preserve a server path when appending `/api/v1` and keep saved logins separate for each base URL. Path segments may contain ASCII letters, digits, dots, underscores, hyphens and tildes. Set [`PWQ_BASE_PATH`](deploy.md#hosting-under-a-subpath) on the server and preserve the prefix in the proxy, including WebSocket upgrades. Keep `PWQ_PUBLIC_ORIGIN` as the HTTPS origin alone.

@@ -1,6 +1,6 @@
 # Shared UI experiment
 
-The hybrid and full GPUI renderers are available in the main checkout as opt-in builds. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
+The server image defaults to the [hybrid portal](#run-the-hybrid-portal). The full GPUI portal remains an opt-in build. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
 ## 1. Audit the existing surfaces
 
@@ -142,7 +142,7 @@ Keep the lightweight web shell available during the full portal trial. Keep asse
 
 ## Try the integrated GPUI portal
 
-The portal starts with a native browser form and renders the signed-in workspace and disposable tour on a GPUI canvas. The classic client remains the default when `PWQ_PORTAL_DIR` is unset. For a local comparison, use a fresh development database and synthetic content.
+The portal starts with a native browser form and renders the signed-in workspace and disposable tour on a GPUI canvas. The packaged server sets `PWQ_PORTAL_DIR` to `/usr/share/pwq/hybrid`. A standalone binary with the variable unset serves the embedded classic client. For a local comparison, use a fresh development database and synthetic content.
 
 ### Build and run
 
@@ -193,7 +193,7 @@ The Rust renderer creates one set of accessible buttons. Firefox and other brows
 
 Switching tabs or using Back and Forward within a workspace keeps the same document, GPUI canvas and WASM instance. Rust checks that the destination is still permitted before changing the page. Browser history holds a static page name and document-local counters. It cannot restore another workspace or a signed-out session. When a modal is open, close it before going back. The browser keeps the draft and the previous history entry intact.
 
-A reload starts a new runtime. External identity providers, the separate single-session editor, sign-out and the demo expiry boundary can still navigate away or reload. A link to the server opens the usual landing page. History entries do not create shareable document URLs.
+A reload starts a new runtime. External identity providers, the separate single-session editor, sign-out and the demo expiry boundary can still navigate away or reload. The shell restores [named pages](../server/signin.md#appearance-and-preferences) after sign-in. A per-tab selection hint is checked against the fresh workspace list and session catalogue. Keep the server route allowlist aligned with the Rust destinations. Never include document IDs, grants or drafts in the URL.
 
 ### Verify changes
 

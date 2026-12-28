@@ -4,6 +4,8 @@ Use a Linux AMD64 or ARM64 host with Docker Compose or Podman Compose. The base 
 
 For other deployment options see [Kubernetes, Quadlet and NixOS](replicas.md).
 
+The server image includes the hybrid browser interface for both the library and the demo. Open your initials and choose [Preferences](signin.md#appearance-and-preferences) for General, Theme, Hotkeys and Playback. No extra volume or Compose setting is needed. To use the classic interface, open `/?classic=1` or `/demo?classic=1`. Remove the query parameter to return to hybrid.
+
 ## Compose reference
 
 Save the files you need in one new directory on the host. If you already have a checkout, use [`deployment/compose/`](https://github.com/vechs/power-word-quill/tree/main/deployment/compose) instead. Run the Compose commands below from that directory.
@@ -52,6 +54,32 @@ curl --retry 12 --retry-connrefused --retry-delay 2 -fsS -o /dev/null http://127
 A healthy server returns HTTP 204. Open the server in a browser and choose **Sign in** with `admin` (or your chosen `PWQ_ADMIN_USER`) and the original bootstrap password. For additional accounts, the owner can [invite a member](collaboration.md#invite-someone). Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
 
 The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. To use a mounted secret instead of `PWQ_ADMIN_PASSWORD`, add the mount to the `server` service and set `PWQ_ADMIN_PASSWORD_FILE` in its `environment` block to the path inside the container. Restrict the mount to the server's UID 10001.
+
+### Hosting under a subpath
+
+By default the library opens at the domain root. To serve it at `https://games.example.org/tools/pwq`, set these values on every replica and recreate the server.
+
+```ini
+PWQ_PUBLIC_ORIGIN=https://games.example.org
+PWQ_BASE_PATH=/tools/pwq
+```
+
+Keep the origin free of paths. The optional base path starts with a slash and can contain several segments. Use letters, digits, dots, hyphens, underscores or tildes. Empty segments, dot segments, encoded characters, queries, fragments and the two probe routes are invalid. Leave the variable unset for the usual root deployment.
+
+Forward the entire path, including WebSocket upgrades. In Caddy, place this inside the existing site block and keep the [security and trusted proxy settings](security.md). Avoid `handle_path` and prefix stripping.
+
+```caddyfile
+@pwq path /tools/pwq /tools/pwq/*
+handle @pwq {
+    reverse_proxy 127.0.0.1:8700 {
+        header_up X-Real-IP {remote_host}
+    }
+}
+```
+
+Use the full base URL in **Self-hosted** and in the worker's `PWQ_SERVER_URL`. The API is now at `/tools/pwq/api/v1`. Include the prefix in provider callbacks and any proxy log exclusions, for example `/tools/pwq/api/v1/oauth/*`. Rebuild the optional [recording editor](#compose-reference) when upgrading its static files. Health probes stay at `/health` and `/ready` on the upstream. Use a dedicated origin if other applications on the same host are untrusted. Browser paths do not isolate origins.
+
+With `PWQ_DEMO=1` on the full server, the demo lives at `/tools/pwq/demo`. A standalone `--demo-only` server defaults to `/demo` and uses `PWQ_BASE_PATH` as its entire mount point. For example, set it to `/tour` to serve `/tour/graph`. Keep the existing standalone demo configuration to continue serving `/demo/graph`.
 
 ### Registration policy
 
@@ -162,10 +190,11 @@ If Caddy itself is containerised, attach Caddy and the server to a shared privat
 
 ## Build and run individual images
 
-Run these commands at the repository root. The server uses `crates/` as its build context so Cargo can read both `quill_server` and `quill_intelligence`. The worker uses its own crate directory.
+Run these commands at the repository root with the [browser build tools](../development/shared-ui.md#build-and-run), including Node, Binaryen and the matching wasm-bindgen CLI. Build the portal from the same revision as the server. The server build uses the repository root so it can copy `dist/hybrid/`. The worker uses its own crate directory.
 
 ```sh
-docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile crates
+./scripts/build-studio.sh --hybrid
+docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile .
 docker build -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile crates/quill_worker
 ```
 

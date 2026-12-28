@@ -10,6 +10,8 @@ Run the [smoke check](examples/smoke.py){ download="smoke.py" } from a trusted h
 python3 deployment/smoke.py https://quill.example.org
 ```
 
+For a [subpath installation](deploy.md#hosting-under-a-subpath), add `--base-path /tools/pwq` to match `PWQ_BASE_PATH`. This prefixes the workspace and WebSocket requests. The probes stay at the root, so run the check on loopback if the public proxy forwards only the application path.
+
 The check expects `/health` and `/ready` to return 204, anonymous workspace access to return 401 and public `/metrics` access to return 403 or 404. It checks for a valid WebSocket handshake on `/api/v1/events`. If your proxy redirects all unauthenticated users to a sign-in page, verify the native client and API routes before enabling traffic. Keep certificate checks enabled. For an internal HTTPS service, pass `--ca /private/ca.pem` with your trusted CA bundle.
 
 You can also run it inside a replica's network namespace over numeric loopback HTTP. The following example requires private gauges at 127.0.0.1:8701. Use `--require-bucket` only for a bound S3 deployment and `--require-sampler` only on the designated sampler. Wait for its first successful reading.

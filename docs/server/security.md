@@ -53,9 +53,9 @@ Validate the merged file with your installed Caddy before reloading. Preserve th
 
 ### Browser sign-in returns 403
 
-If password, QR and provider sign-in all return **Access denied** while the desktop app works, check the browser's Network panel. The login request's `Origin` should match `PWQ_PUBLIC_ORIGIN` exactly. If it is `null`, check the response headers on the **page** at `/`. A [no-referrer policy can suppress the request origin](https://fetch.spec.whatwg.org/#append-a-request-origin-header) on a same-origin POST.
+If password, QR and provider sign-in all return **Access denied** while the desktop app works, check the browser's Network panel. The login request's `Origin` should match `PWQ_PUBLIC_ORIGIN` exactly. If it is `null`, check the response headers on the **page** where you signed in. A [no-referrer policy can suppress the request origin](https://fetch.spec.whatwg.org/#append-a-request-origin-header) on a same-origin POST.
 
-PWQ sends `Referrer-Policy: same-origin` on the library page. The demo, API and OAuth callbacks retain `no-referrer`. Keep the `?` fallback in the example above and let the server set the policy. Do not allow `null` origins or rewrite the incoming `Origin` header.
+PWQ sends `Referrer-Policy: same-origin` on all library page routes, including deep links. The demo, API and OAuth callbacks retain `no-referrer`. Keep the `?` fallback in the example above and let the server set the policy. Do not allow `null` origins or rewrite the incoming `Origin` header.
 
 For an older image that still sends `no-referrer` on `/`, add the following directive at the **site level** in the library's HTTPS block, after `import pwq_edge` and outside `reverse_proxy`. The [deferred header override](https://caddyserver.com/docs/caddyfile/directives/header) applies only to the root path.
 

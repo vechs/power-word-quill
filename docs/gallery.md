@@ -150,9 +150,19 @@ Compare microphone positions for six players around one table. [Place and calibr
 
 ## Follow the clues in a browser
 
-In the [browser demo](server/signin.md#try-the-demo), open **Transcript** and find Robin’s line about the lighthouse. The note beside it asks who put out the light.
+In the [browser demo](server/signin.md#try-the-demo), open **Sessions** and find Robin’s line about the lighthouse. Open **Knowledge → Graph** to follow the trail from The Hollow Beacon.
 
-[![The Silent Beacon in the default browser demo, with Robin’s highlighted line and Taylor’s Perception check](images/browser-demo.png)](images/browser-demo.png)
+[![The Silent Beacon in Sessions with a highlighted passage and public rolls](images/hybrid-sessions.png)](images/hybrid-sessions.png)
+
+[![Knowledge Graph showing connections to The Hollow Beacon](images/hybrid-graph.png)](images/hybrid-graph.png)
+
+Choose your initials at the top right and open [Preferences](server/signin.md#appearance-and-preferences) to try another [theme](images/hybrid-theme.png). On a phone, try the [Android Journal, Board and Graph](development/android.md#explore-knowledge-on-a-phone).
+
+### Classic browser view
+
+Open `/demo?classic=1` and find Robin’s line under **Transcript**. The note beside it asks who put out the light.
+
+[![The Silent Beacon in the classic browser demo, with Robin’s highlighted line and Taylor’s Perception check](images/browser-demo.png)](images/browser-demo.png)
 
 Open **Notebook → The harbour chart** to find the east pier. The handout links to the missing ferry and back to Glass Harbour.
 
@@ -161,8 +171,6 @@ Open **Notebook → The harbour chart** to find the east pier. The handout links
 Use the [Board](images/browser-board.png) to separate theories from confirmed accounts. In **Graph**, select **The Hollow Beacon** and follow the link to **Mira Vale**. Check the [Timeline](images/browser-timeline.png) for her account of the locked lantern room.
 
 [![The Hollow Beacon at the centre of eight linked entries in the browser demo](images/browser-graph.png)](images/browser-graph.png)
-
-The [optional hybrid portal](development/shared-ui.md#run-the-hybrid-portal) groups the same investigation under **Knowledge**. On a phone, try the [Android Journal, Board and Graph](development/android.md#explore-knowledge-on-a-phone).
 
 ## Configure the app
 
