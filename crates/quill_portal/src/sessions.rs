@@ -105,6 +105,9 @@ impl App {
         self.selected["access"]["copy"] != false
     }
 
+    pub(crate) fn room_open(&self) -> bool {
+        self.sessions.room.watching
+    }
     fn can_hear_session(&self) -> bool {
         !self.demo && !self.campaign_paused() && self.selected["access"]["audio"] != false
     }
@@ -272,7 +275,7 @@ impl App {
             );
         }
         let mut search = vec![self.session_find()];
-        if !self.demo {
+        if !self.demo && !self.campaign_paused() {
             if self.can_edit_session() {
                 if self
                     .sessions
@@ -309,7 +312,7 @@ impl App {
             }
             search.push(icon("Search campaign", "s:query", Glyph::Bookmark));
         }
-        search.push(self.session_picker());
+        search.push(self.session_picker().disabled(self.campaign_paused()));
         group(
             "session-toolbar",
             vec![

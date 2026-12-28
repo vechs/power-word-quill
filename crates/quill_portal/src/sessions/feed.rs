@@ -254,8 +254,9 @@ impl App {
         }
         let prefs = accounts::preferences::decode(&self.profile);
         let can_hear = self.can_hear_session();
-        let can_edit = self.can_edit_session();
-        let notes = self.can_copy_session() && self.role() != "viewer";
+        let paused = self.campaign_paused();
+        let can_edit = self.can_edit_session() && (!paused || self.offline_editable());
+        let notes = !paused && self.can_copy_session() && self.role() != "viewer";
         let mut previous = None;
         for offset in start..end {
             let i = source(offset);
@@ -363,7 +364,7 @@ impl App {
                         .class("line-action"),
                 );
             }
-            if !self.demo && !events && can_edit {
+            if !self.demo && !events && can_edit && !paused {
                 head.push(
                     command("Marker", format!("s:marker:{i}"))
                         .glyph("bookmark")

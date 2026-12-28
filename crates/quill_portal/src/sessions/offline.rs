@@ -240,6 +240,11 @@ impl App {
             }
         }
         draft.edits.retain(|_, v| !v.is_empty());
+        if draft.edits.is_empty() {
+            self.close();
+            self.notice = "No changes to save.".into();
+            return;
+        }
         if draft.edits.len() > 2000
             || serde_json::to_vec(&draft).map_or(true, |bytes| bytes.len() > 2 * 1024 * 1024)
         {
@@ -285,6 +290,12 @@ impl App {
     }
 
     pub(super) fn offline_bar(&self) -> Option<Node> {
+        if self.campaign_paused() && !self.offline.ready && self.can_edit_session() {
+            return Some(caption(
+                "small",
+                "Offline editing unavailable. Check browser storage and reopen the session online.",
+            ));
+        }
         if !self.offline_current() || self.offline.current.edits.is_empty() {
             return None;
         }
@@ -313,7 +324,15 @@ impl App {
                     "p",
                     "A row was removed or became read-only. It cannot be restored by this draft.",
                 ));
-                unresolved = true;
+                i += 1;
+                let key = format!("skip-{i}");
+                let confirmed = self.get(&key) == "true";
+                view.push(indicator(
+                    &key,
+                    "Discard changes to this unavailable row when saving",
+                    confirmed,
+                ));
+                unresolved |= !confirmed;
                 continue;
             };
             let mut patch = json!({"id":id});
@@ -457,6 +476,30 @@ mod tests {
                 .effects
                 .iter()
                 .any(|e| e["op"] == "write" && e["data"].is_null())
+        );
+    }
+    #[test]
+    fn removed_rows_require_a_separate_skip_before_saving_remaining_changes() {
+        let mut app = fixture();
+        app.load_offline();
+        respond(
+            &mut app,
+            true,
+            &json!({"stamp":"saved","edits":{
+            "deleted":{"text":["old","private draft"]},
+            "r":{"actor":[null,"Mara"]}}}),
+        );
+        app.action("s:draft", "");
+        let (view, _, pending) = app.comparison();
+        assert!(pending);
+        assert!(!format!("{view:?}").contains("private draft"));
+        app.action("s:publish", "");
+        assert!(app.effects.iter().all(|e| e["kind"] != "request"));
+        app.set("skip-1", "true");
+        app.action("s:publish", "");
+        assert_eq!(
+            app.effects.last().expect("edit")["body"]["changes"],
+            json!([{"id":"r","actor":"Mara"}])
         );
     }
     #[test]

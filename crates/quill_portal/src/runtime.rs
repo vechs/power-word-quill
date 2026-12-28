@@ -513,7 +513,10 @@ impl Controller {
                         && matches!(
                             s(&e, "kind"),
                             "editor"
-                                | "a:relay-open"
+                                | "a:relay-copy"
+                                | "a:relay-start"
+                                | "a:relay-library"
+                                | "a:relay-refresh"
                                 | "a:wizard-open"
                                 | "a:wizard-send"
                                 | "a:relay-request"
@@ -639,6 +642,21 @@ mod tests {
         assert!(!other.app.campaign_paused());
         other.app.workspace["user_id"] = json!("sam");
         assert!(!other.app.paused_path("/workspaces/north/sessions/c10/s1"));
+        assert!(
+            other
+                .app
+                .paused_path("/workspaces/north/members?campaign_id=c1")
+        );
+        assert!(
+            !other
+                .app
+                .paused_path("/workspaces/north/members?campaign_id=c10")
+        );
+        assert!(
+            !other
+                .app
+                .paused_path("/workspaces/south/members?campaign_id=c1")
+        );
         other.event("x:status", "");
         other.event("x:resume", "");
         assert!(!other.app.campaign_paused());

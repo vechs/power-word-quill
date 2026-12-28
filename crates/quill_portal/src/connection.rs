@@ -75,15 +75,23 @@ impl App {
             .is_some_and(|key| self.connection.paused.contains(&key))
     }
     pub(super) fn paused_path(&self, path: &str) -> bool {
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
         let mut parts = path.split('/');
         matches!(parts.next(), Some(""))
             && parts.next() == Some("workspaces")
             && parts.next() == self.workspace["id"].as_str()
-            && matches!(parts.next(), Some("sessions" | "campaigns"))
-            && parts
-                .next()
-                .and_then(|id| self.pause_key(id.split('?').next().unwrap_or_default()))
-                .is_some_and(|key| self.connection.paused.contains(&key))
+            && match parts.next() {
+                Some("sessions" | "campaigns") => parts
+                    .next()
+                    .and_then(|id| self.pause_key(id))
+                    .is_some_and(|key| self.connection.paused.contains(&key)),
+                Some(_) => query
+                    .split('&')
+                    .filter_map(|pair| pair.strip_prefix("campaign_id="))
+                    .filter_map(|id| self.pause_key(id))
+                    .any(|key| self.connection.paused.contains(&key)),
+                None => false,
+            }
     }
     pub(super) fn set_campaign_paused(&mut self, paused: bool) {
         let Some(key) = self.pause_key(s(&self.selected, "campaign_id")) else {
@@ -94,6 +102,10 @@ impl App {
         }
         if paused && self.connection.paused.len() >= 1024 {
             self.notice = "Resume another campaign before pausing more.".into();
+            return;
+        }
+        if paused && self.room_open() {
+            self.notice = "Leave the microphone room before working offline.".into();
             return;
         }
         if paused && self.offline_waiting() {
