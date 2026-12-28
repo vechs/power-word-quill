@@ -34,9 +34,35 @@ body.hybrid #pwq-reader > div {
 
 body.hybrid #pwq-reader > div {
     & .audio-player, & .audio-track {overflow-wrap:anywhere}
-    & .audio-player .spacer {flex:1}
-    & .audio-player .pwq-seek {width:100%; padding:0}
-    & .audio-player .row:last-child {justify-content:center}
+    & .audio-player {
+        display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+        gap:0 var(--space); border-bottom:var(--line); padding-bottom:var(--pwq-gap);
+        font-variant-numeric:tabular-nums;
+    }
+    & .audio-player .row {gap:4px}
+    & .audio-player .row > input[type=range] {
+        padding:0; width:100%; min-width:4rem; max-width:none; accent-color:var(--pwq-accent);
+    }
+    & .audio-player .audio-controls > input.pwq-seek {flex:1 1 100px}
+    & .audio-player .audio-settings > input.audio-volume {flex:1 1 70px;max-width:130px}
+    & .audio-controls > :is(select,strong) {max-width:min(25%,14rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    & .audio-player :is(select,button) {min-height:32px;padding:0 4px}
+    & .audio-player .audio-toggle {color:var(--pwq-accent)}
+    & .audio-wave {grid-column:1/-1}
+    & .audio-wave svg {pointer-events:none}
+    @media(max-width:1060px) {
+        & .audio-player {grid-template-columns:minmax(0,1fr)}
+        & .audio-player .audio-settings {justify-content:end}
+        & .audio-player .audio-settings > input.audio-volume {max-width:none}
+    }
+    @media(max-width:700px) {
+        & .audio-player :is(select,button,input[type=range]) {min-height:44px}
+        & .audio-player button[data-compact] {width:44px}
+        & .audio-player .audio-controls > input.pwq-seek {flex:1 1 100%;order:1}
+        & .audio-controls > :is(select,strong):nth-child(2) {flex:1;max-width:none}
+        & .audio-controls > .audio-speed {max-width:5.3rem}
+        & .audio-player .audio-settings {justify-content:start}
+    }
     & .audio-track {padding:var(--space); border-bottom:var(--line)}
     & .audio-track > :first-child {flex:1}
     & .selected-track {background:var(--pwq-selected); border-inline-start:3px solid var(--pwq-accent)}
