@@ -22,6 +22,7 @@ pub(crate) struct Plan {
     pub sessions: Vec<Session>,
     pub rooms: bool,
     pub documents: bool,
+    pub attachments: bool,
     revision: Option<Revision>,
     reviewed: BTreeMap<String, Vec<Track>>,
 }
@@ -199,6 +200,7 @@ impl Api {
                 sessions: Vec::new(),
                 rooms: false,
                 documents: false,
+                attachments: false,
                 revision: None,
                 reviewed: BTreeMap::new(),
             });
@@ -255,7 +257,12 @@ impl Plan {
         };
         archive::directory(&library.folder)?;
         let workspace = self.workspace;
-        let documents = self.download_documents(api, progress)?;
+        if self.documents {
+            let documents = self.download_documents(api, progress)?;
+            // Decode before the final grant and revision check. Neither the
+            // notebook nor any pictures are visible until campaign install.
+            crate::ui::recover_documents(&library.folder, documents, || progress.check())?;
+        }
         let mut seen = BTreeSet::new();
         let mut missing_clock = false;
         let fallback = store::now();
@@ -347,9 +354,6 @@ impl Plan {
                     return Err(invalid().into());
                 }
             }
-        }
-        if self.documents {
-            crate::ui::recover_documents(&library.folder, documents)?;
         }
         self.record_snapshot(&library.folder, api, audio)?;
         progress.check()?;

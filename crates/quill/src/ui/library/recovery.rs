@@ -3,14 +3,42 @@
 use super::*;
 use crate::server::recovery::Document;
 
+// A small compressed image can be much larger after metadata-free encoding.
+// Budget the stored representation separately from the download.
+fn sanitise(png: &str, remaining: &mut usize) -> StorageResult<String> {
+    let image = decode_image(png).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+    let clean = STANDARD.encode(&image.bytes);
+    *remaining = remaining
+        .checked_sub(clean.len())
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+    Ok(clean)
+}
+
 pub(crate) fn recover_documents(
     folder: &std::path::Path,
     documents: Vec<Document>,
+    check: impl Fn() -> StorageResult<()>,
 ) -> StorageResult<()> {
     let mut book = Book::default();
+    let mut remaining = 64 * 1024 * 1024;
     for doc in documents {
+        check()?;
         let mut item = Material::new(doc.kind, doc.title, doc.text);
         item.id = doc.id;
+        if let Some(attachments) = doc.attachments {
+            if let Some(png) = attachments.cover {
+                item.png = Some(sanitise(&png, &mut remaining)?);
+                item.has_image = true;
+            }
+            for image in attachments.images {
+                check()?;
+                item.images.push(gallery::Illustration {
+                    id: image.id,
+                    alt: image.alt,
+                    png: Some(sanitise(&image.png, &mut remaining)?.into()),
+                });
+            }
+        }
         item.tags = doc.tags;
         item.links = doc.related;
         item.session = doc.session;
@@ -59,6 +87,46 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn attachments_are_sanitised_and_remain_private() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1, 1);
+        encoder.add_text_chunk("Description".into(), "private annotation".into())?;
+        encoder.write_header()?.write_image_data(&[0])?;
+        let encoded = STANDARD.encode(png);
+        let mut too_small = 1;
+        assert!(sanitise(&encoded, &mut too_small).is_err());
+        let id = Uuid::new_v4();
+        let marker = format!("![[image:{id}]]");
+        let mut response = json!([{"id":Uuid::new_v4(),"version":4,"kind":"handout",
+            "title":"Map","text":marker,
+            "attachments":{"cover":encoded,"images":[{"id":id,"alt":"Ferry","png":encoded}]}}]);
+        let file = folder.path().join("Notebook.json");
+        response[0]["attachments"]["images"][0]["png"] = json!("malformed");
+        assert!(
+            recover_documents(
+                folder.path(),
+                serde_json::from_value(response.clone())?,
+                || Ok(())
+            )
+            .is_err()
+        );
+        assert!(!file.exists());
+        response[0]["attachments"]["images"][0]["png"] = json!(encoded);
+        recover_documents(folder.path(), serde_json::from_value(response)?, || Ok(()))?;
+        let book = Book::read(&file)?;
+        let item = &book.items[0];
+        assert!(item.author.is_none() && item.visibility == Audience::Private && item.has_image);
+        assert_eq!(item.text, marker);
+        assert_eq!(item.images[0].id, id);
+        assert_eq!(item.images[0].alt, "Ferry");
+        assert_eq!(item.images[0].png.as_deref(), item.png.as_deref());
+        let bytes = STANDARD.decode(item.png.as_deref().expect("cover"))?;
+        assert!(!bytes.windows(7).any(|w| w == b"private"));
+        Ok(())
+    }
+
+    #[test]
     fn restored_writing_keeps_links_and_calendar_but_stays_private() -> StorageResult<()> {
         let folder = tempfile::tempdir()?;
         let first = Uuid::new_v4();
@@ -72,6 +140,7 @@ mod tests {
                 {"id":second,"version":1,"kind":"knowledge","title":"The key","text":"Not yet found.",
                  "category":"Quest","status":"theory","event_date":"2026-02-01","progress":"blocked"}
             ]))?,
+            || Ok(()),
         )?;
         let book = Book::read(&folder.path().join("Notebook.json"))?;
         assert_eq!(book.items.len(), 2);

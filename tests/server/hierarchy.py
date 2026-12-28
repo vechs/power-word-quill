@@ -127,19 +127,40 @@ def check(env, west, east):
     # Restricted Notebook audiences cannot be manufactured or lost
     # through library permissions. Preserve exactly the chosen recipients.
     guest = api(west, "/workspaces", player)[0]["user_id"]
-    note = uid()
-    api(east, materials + "/" + note, admin, dict(kind="note", title="Private briefing", text="An invitation",
-        base=0, visibility="selected", recipients=[guest]), "PUT")
+    note, picture = uid(), uid()
+    png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+           "/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+    images = [dict(id=picture, alt="Harbour", png=png)]
+    body = f"An invitation\n![[image:{picture}]]"
+    api(east, materials + "/" + note, admin, dict(kind="note", title="Private briefing", text=body,
+        base=0, visibility="selected", recipients=[guest], png=png, images=images), "PUT")
+    illustrated = recovery + "?attachments=true"
+    assert api(west, illustrated, player) == []  # clone permission still off
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="gm", clone=True, status=409)
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="selected", clone=True)
     briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
     assert briefing["visibility"] == "selected" and briefing["recipients"] == [guest]
     assert change(campaign, "clone", 2, player, id=note)["version"] == 1
-    assert [row["id"] for row in api(east, recovery, player)] == [note]
+    plain, = api(east, recovery, player)
+    assert plain["id"] == note and plain["text"] == "An invitation\n[Image omitted]"
+    assert "attachments" not in plain and png not in str(plain)
+    copied, = api(west, illustrated, player)
+    assert copied["id"] == note and copied["version"] == 2 and copied["text"] == body
+    assert copied["attachments"] == dict(cover=png, images=images)
+    assert not {"secrets", "recipients", "image_data", "author"} & copied.keys()
     assert api(east, inventory, player)["recovery"]["campaigns"][0]["documents"] == {note: 2}
     change(campaign, "defaults", 5, access="private", inherited=False, clone=False)
     assert [item["id"] for item in api(west, materials, player)] == [note]
+    another = uid()
+    api(west, materials + "/" + another, admin, dict(kind="note", title="Map", text="Tide",
+        base=0, visibility="selected", recipients=[guest]), "PUT")
+    change(campaign, "permissions", 1, id=another, policy_epoch=6, inherited=False, access="selected", clone=True)
+    first, = api(east, illustrated, player)
+    following, = api(west, illustrated + "&after=" + first["id"], player)
+    assert [first["id"], following["id"]] == sorted([note, another])
+    assert next(row for row in (first, following) if row["id"] == another)["attachments"] == {}
     api(east, campaigns + "/" + cid + "/leave", player, dict(action="leave"), status=204)
+    api(west, illustrated, player, status=404)
     read(campaign, player, 404)
     api(west, recovery, player, status=404)
     assert not api(east, inventory, player)["recovery"]["campaigns"]

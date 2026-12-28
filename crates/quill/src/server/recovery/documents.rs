@@ -28,7 +28,7 @@ pub(super) struct Revision {
 }
 
 // This is deliberately not a deserialised desktop notebook. No local paths,
-// author, access, secret blocks, images or tools can be supplied by a server.
+// author, access, secret blocks or tools can be supplied by a server.
 #[derive(Deserialize)]
 pub(crate) struct Document {
     pub id: Uuid,
@@ -51,6 +51,23 @@ pub(crate) struct Document {
     pub progress: Option<String>,
     #[serde(default)]
     pub related: Vec<Uuid>,
+    pub attachments: Option<Attachments>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Attachments {
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub images: Vec<Picture>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Picture {
+    pub id: Uuid,
+    pub alt: String,
+    pub png: String,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +104,7 @@ impl Inventory {
                     name: entry.name,
                     rooms: false,
                     documents: false,
+                    attachments: false,
                     sessions: vec![],
                     reviewed: BTreeMap::new(),
                     revision: Some(Revision {
@@ -148,7 +166,12 @@ impl Plan {
         let workspace = self.workspace;
         let campaign = self.id;
         self.collect_pages(progress, |after| {
-            let cursor = after.map_or_else(String::new, |id| format!("?after={id}"));
+            let cursor = match (self.attachments, after) {
+                (true, Some(id)) => format!("?attachments=true&after={id}"),
+                (true, None) => "?attachments=true".into(),
+                (false, Some(id)) => format!("?after={id}"),
+                (false, None) => String::new(),
+            };
             api.get_payload(&format!(
                 "workspaces/{workspace}/campaigns/{campaign}/recovery{cursor}"
             ))
@@ -170,11 +193,15 @@ impl Plan {
             let payload = get(after)?;
             budget = budget.checked_sub(payload.len()).ok_or_else(invalid)?;
             let page: Vec<Document> = serde_json::from_slice(&payload)?;
-            if page.is_empty() || page.len() > 16 {
+            if page.is_empty() || page.len() > if self.attachments { 1 } else { 8 } {
                 return Err(invalid().into());
             }
             for doc in page {
                 if expected.next() != Some((&doc.id, &doc.version))
+                    || doc.attachments.is_some() != self.attachments
+                    || doc.attachments.as_ref().is_some_and(|a| {
+                        a.images.len() > 4 || (!a.images.is_empty() && doc.kind == Kind::Knowledge)
+                    })
                     || doc.text.len() > 1_048_576
                     || doc.title.len() > 240
                     || doc.citations.len() > 128
@@ -232,7 +259,8 @@ impl Plan {
                 "version":1, "origin_hash":digest(api.url.as_bytes()),
                 "workspace":self.workspace,"campaign":self.id,"account":revision.account,
                 "grant":revision.grant,"sessions":sessions,"tracks":tracks,
-                "documents":self.documents.then_some(&revision.documents)
+                "documents":self.documents.then_some(&revision.documents),
+                "attachments":self.documents && self.attachments
             }),
         )
     }
@@ -284,6 +312,26 @@ mod tests {
         let stale = json!([{"id":id,"version":3,"kind":"note","title":"Bell","text":"A bell."}]);
         assert!(
             plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&stale)?))
+                .is_err()
+        );
+        let mut illustrated =
+            json!([{"id":id,"version":2,"kind":"note","title":"Bell","text":"A bell."}]);
+        plan.documents = true;
+        plan.attachments = true;
+        // Older servers omit the projection. Don't report a complete copy.
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&illustrated)?))
+                .is_err()
+        );
+        illustrated[0]["attachments"] = json!({"cover":"encoded"});
+        assert_eq!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&illustrated)?))?
+                .len(),
+            1
+        );
+        plan.attachments = false;
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&illustrated)?))
                 .is_err()
         );
         let invalid_link = json!([{"id":id,"version":2,"kind":"note","title":"Bell","text":"Ring","related":[Uuid::new_v4()]}]);

@@ -55,6 +55,8 @@ pub(super) async fn manifest(
 #[derive(Deserialize)]
 pub(super) struct Page {
     after: Option<Uuid>,
+    #[serde(default)]
+    attachments: bool,
 }
 
 pub(super) async fn page(
@@ -70,7 +72,8 @@ pub(super) async fn page(
         return Err(DENIED);
     }
     // Project only exportable fields, even for the GM. Never send a secret
-    // block, image, discussion or recipient. Limit links to copyable peers.
+    // block, discussion or recipient. Limit links to copyable peers and
+    // pictures to the labelled bytes of the same cloneable revision.
     let mut rows: Vec<Value> = sqlx::query_scalar(
         "WITH permitted AS (
              SELECT id FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND allow_clone
@@ -83,6 +86,13 @@ pub(super) async fn page(
             'category',d.body->'category','status',d.body->'status',
             'event_date',d.body->'event_date','event_end',d.body->'event_end',
             'progress',d.body->'progress',
+            'attachments',CASE WHEN $6 THEN jsonb_build_object(
+                'cover',d.body->'png',
+                'images',(SELECT jsonb_agg(jsonb_build_object(
+                    'id',label->'id','alt',label->'alt',
+                    'png',d.body->'image_data'->(label->>'id')) ORDER BY ordinal)
+                    FROM jsonb_array_elements(d.body->'images') WITH ORDINALITY AS pictures(label,ordinal))
+            ) END,
             'related', (SELECT jsonb_agg(peer.id ORDER BY peer.id)
                         FROM jsonb_array_elements_text(d.body->'related') AS rel(link)
                         JOIN permitted peer ON peer.id=rel.link::uuid),
@@ -95,13 +105,15 @@ pub(super) async fn page(
             AND NOT s.deleted AND s.summary->>'live'='false'
             AND s.version=(d.body->>'source_version')::bigint
           WHERE d.workspace_id=$1 AND d.campaign_id=$2
-            AND ($5::uuid IS NULL OR d.id>$5) ORDER BY d.id LIMIT 8",
+            AND ($5::uuid IS NULL OR d.id>$5) ORDER BY d.id LIMIT $7",
     )
     .bind(wid)
     .bind(cid)
     .bind(user.id)
     .bind(role)
     .bind(cursor.after)
+    .bind(cursor.attachments)
+    .bind(if cursor.attachments { 1_i64 } else { 8 })
     .fetch_all(&mut *tx)
     .await?;
     for row in &mut rows {
@@ -115,6 +127,11 @@ pub(super) async fn page(
             for key in ["session", "line", "time", "citations"] {
                 body.remove(key);
             }
+        }
+        if cursor.attachments {
+            // Keep the material's own inline markers. The native renderer
+            // resolves them strictly within this document, without any I/O.
+            continue;
         }
         let text = body.get("text").and_then(Value::as_str).ok_or(INVALID)?;
         let text = text

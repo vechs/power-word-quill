@@ -121,12 +121,34 @@ impl Desktop {
                     if let Some(current) = app.server.recovery.plans.iter_mut().find(|p| p.id == id)
                     {
                         current.documents = !current.documents;
+                        current.attachments = false;
                         cx.notify();
                     }
                 }));
                 body = body.child(div().flex().items_center().gap_2().flex_wrap()
                     .child(toggle).child(label(plan.document_count().to_string())))
-                    .child(label(tr("Includes text and links between copied documents. Images, secret blocks and discussions stay on the server.")).whitespace_normal());
+                    .child(label(tr("Includes text and links between copied documents. Secret blocks and discussions stay on the server.")).whitespace_normal());
+                if plan.documents {
+                    body = body.child(
+                        option_switch(
+                            "restore-attachments",
+                            tr("Include PNG covers and inline images"),
+                            plan.attachments,
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if let Some(current) = app
+                                .server
+                                .recovery
+                                .plans
+                                .iter_mut()
+                                .find(|p| p.id == id && p.documents)
+                            {
+                                current.attachments = !current.attachments;
+                                cx.notify();
+                            }
+                        })),
+                    );
+                }
             }
             if !plan.sessions.is_empty() {
                 body = body.child(download);
