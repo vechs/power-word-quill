@@ -156,7 +156,7 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 ## Submit and review jobs
 
-In the browser open the session and choose **Jobs → Submit a job**. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
+In the browser open the session and choose **Jobs → Submit a job**. The task selector shows whether a workspace worker for the task checked in within two minutes. Busy workers may take longer to check in. A recent check-in does not guarantee a match for your model or hardware selection. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
 
 ```json
 {"kind":"whisper","track":"microphone"}
@@ -190,7 +190,7 @@ To queue overnight work, set **Start no earlier than** in your browser's local t
 
 **For Discord, prefer [Craig](https://craig.chat/) and its separate track for each participant over diarisation.** Confirm which track belongs to each speaker. Let participants know before recording and before submitting any audio for remote processing. If PWQ already has speaker labels from desktop Discord capture, a calibrated tabletop microphone array or dedicated microphone tracks, keep those labels.
 
-For a shared recording without reliable attribution, open **Jobs → Submit a job**, select **Whisper** or **Rewhisper**, choose the recording and enable **Group voices for this job (diarisation)**. This option starts off for every new request. Changing tracks clears it. A retry of the same request keeps its setting.
+For a shared recording without reliable attribution, open **Jobs → Submit a job**, select **Transcription** or **Rewhisper**, choose the recording and enable **Group voices for this job (diarisation)**. This option starts off for every new request. Changing tracks clears it. A retry of the same request keeps its setting.
 
 In **Review segments**, listen at a timestamp and compare the anonymous suggestions. **Speaker 1** identifies a possible group for this job only. Numbers can change between jobs. Overlap, rapid speaker changes and unclear matches leave a passage unlabelled. If you recognise a voice, edit the transcript yourself. Grouping never replaces speaker names or changes the transcript.
 

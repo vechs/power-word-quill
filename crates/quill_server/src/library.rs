@@ -117,11 +117,12 @@ async fn catalog(
     // Recovery needs a consistent, permission-filtered manifest. Do not list
     // objects at the storage provider or add work to routine catalog polling.
     let rows:Vec<(Value,Option<Value>,Option<Value>)>=sqlx::query_as(
-        "SELECT CASE WHEN $7 THEN jsonb_build_object(
+        "SELECT (CASE WHEN $7 THEN jsonb_build_object(
             'id',s.campaign_id::text || '/' || s.id::text,
             'campaign_id',s.campaign_id,'revision',s.version::text)
             WHEN p.user_id IS NULL THEN s.summary ELSE s.summary || jsonb_build_object(
-            'access',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id'-'sessions') END,
+            'access',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id'-'sessions') END)
+             || CASE WHEN $5 THEN jsonb_build_object('updated_at',s.updated) ELSE '{}'::jsonb END,
             CASE WHEN NOT $7 AND coalesce(p.transcript,true) AND row_number() OVER (PARTITION BY s.campaign_id ORDER BY s.updated DESC,s.id)=1 THEN s.refs END,
             CASE WHEN $6 AND s.summary->>'live'='false' THEN COALESCE((
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
