@@ -35,7 +35,23 @@ The [GPUI Kit mobile guide](https://gpui-kit.com/docs/mobile/) covers mobile int
 
 ## 4. Inspect controls in the gallery
 
-Run `cargo run --locked -p quill_gallery` from the repository root. Explore themes, controls, icons and the example graph without opening a campaign. On a Mac, `cargo run --locked -p quill_gallery -- --check` exercises layout, scaling, contrast themes and keyboard selection in a hidden window. These checks cover geometry and interaction. Inspect screenshots separately for visual quality.
+Run `cargo run --locked -p quill_gallery` from the repository root. Explore themes, controls, icons and the example graph without opening a campaign. On a Mac, `cargo run --locked -p quill_gallery -- --check` exercises layout, scaling, contrast themes and keyboard selection in a hidden window. These checks cover geometry and interaction.
+
+### Compare native gallery screenshots
+
+On macOS run the following from the repository root. The optional `screenshots` feature uses GPUI's own Metal render target in a hidden window. It reads only the synthetic gallery. No desktop capture permission or campaigns are involved.
+
+```sh
+bash tests/studio/gallery.sh
+```
+
+The script renders two runs and compares the decoded pixels for Original Gold at 100%, the light Board at 125% and a high-contrast Graph at 125%. It also verifies that substituting a different frame fails. Two runs check repeatability. To catch visual regressions across commits, inspect the PNGs first and pass a previously approved directory as the baseline.
+
+```sh
+bash tests/studio/gallery.sh dist/gallery/run.EXAMPLE/current
+```
+
+Replace the example directory with the one printed by the earlier run. Use the same OS, installed fonts, display and scale. The check writes to a fresh directory and fails on missing images, dimension changes or pixel differences. Compare the saved frame with its reference before approving intentional changes. Keep machine-specific images out of Git.
 
 ## 5. Separate Knowledge from storage
 
@@ -112,7 +128,7 @@ Keep the lightweight web shell available during the full portal trial. Keep asse
 
 ## Try the integrated GPUI portal
 
-The portal renders the server home page and the disposable demo on a GPUI canvas. The classic client remains the default when `PWQ_PORTAL_DIR` is unset. For a local comparison, use a fresh development database and synthetic content.
+The portal starts with a native browser form and renders the signed-in workspace and disposable tour on a GPUI canvas. The classic client remains the default when `PWQ_PORTAL_DIR` is unset. For a local comparison, use a fresh development database and synthetic content.
 
 ### Build and run
 
@@ -139,22 +155,36 @@ Open [the portal](http://127.0.0.1:8710/) or [the classic client](http://127.0.0
 
 - Rust in `quill_studio/src/portal` handles layout, navigation controls, dialogs, editing, cards, boards, timelines and graph presentation. It uses the shared palette, glyphs, controls and graph layout alongside Kit input and slider state.
 - `quill_portal` owns navigation, forms and actions for sign-in, invitations, workspace access, notebooks, libraries, transfers, session review and jobs. It has no GPUI dependency. The tour uses the same actions against a synthetic Rust data source. The browser commits a tour edit to tab storage before Rust reports success.
-- GPUI receives Rust presentation values directly. No hidden DOM or JavaScript view snapshot sits behind the canvas. Each action handle belongs to a rendered control. Switching pages or closing a form retires its handles. The model checks the workspace and request context before accepting a response. Server permissions remain authoritative.
+- GPUI receives Rust presentation values directly. The browser accessibility tree and visible reading view come from these same values. JavaScript does not project an independent application into GPUI. Each action handle belongs to a rendered control. Switching pages or closing a form retires its handles. The model checks the workspace and request context before accepting a response. Server permissions remain authoritative.
 - Use `command`, `caption`, `sheet` and `labelled` for fixed messages from the server language catalogues. Use `button`, `text`, `dialog` and `label` for dynamic names and document content. Missing translations use English.
 - JavaScript starts WASM and provides browser services, including same-origin network requests, cross-tab messaging, Web Crypto, tab storage, IndexedDB, timers, files and media. The separate classic client loads only on the fallback path. File choosers and download links are created on demand.
 - The server reads the public WASM, JavaScript and CSS assets and optional Brotli copies at startup. Each asset group has a version hash. Only versioned static assets get a one-year immutable cache policy. HTML and private API responses keep `no-store`.
 - Large sessions, keyboard and assistive technology support, live provider sign-in, recording and worker execution need further validation before enabling this by default. The browser smoke test covers a synthetic demo and a password login on a temporary server.
 - The [single-session editor](browser.md) remains a separate target. Its browser file and playback controls do not depend on this portal.
 
+### Shared controls and browser access
+
+- The shell uses shared navigation, Knowledge page order and glyphs. The host supplies permitted destinations. A shared page definition does not grant access to a feature.
+- Transcript pages show up to 64 lines at a time. Direct jumps locate the relevant page. Speaker turns, tag colours and sticky notes use shared presentation rules. Desktop keeps its continuous virtual list.
+- Notebook uses shared formatting actions and UTF-16 selection handling. Check the document type, audience and destination before saving. The demo saves only temporary changes. Each host owns its editor, persistence and permission checks.
+- Use the graph inspector to follow incoming and outgoing links. Narrow screens stack content so you can inspect a connection without a permanent side panel.
+
+The browser handles sign-in fields and password completion before GPUI starts the renderer. In the workspace, Tab to the reading control and press Enter to switch to visible HTML. Use it again to return to GPUI. Rust creates the browser elements via web-sys and wasm-bindgen. Closing a dialog returns focus to the action that opened it. Test keyboard access and announcements with a screen reader on each browser before rollout.
+
+The [GPUI Kit web guide](https://gpui-kit.com/docs/webassembly/) covers WASM setup. The separate [HTML-in-Canvas](https://developer.chrome.com/docs/web-platform/html-in-canvas) experiment in `tests/studio/html-canvas.html` uses a 2D canvas. It starts with ordinary buttons and draws them into the canvas only when the necessary APIs exist and painting succeeds. A missing API or failed paint leaves the same controls available as HTML. Use [the examples](https://html-in-canvas.dev/) to explore the rendering model. The live GPUI renderer has no dependency on this experimental path.
+
 ### Verify changes
 
-Run these from the repository root after both builds. The last command requires PostgreSQL tools on PATH and an unprivileged Unix account. It creates a private cluster on a temporary Unix socket and checks persistence across two fresh Chrome profiles. Omit `--postgres` for demo-only coverage.
+Run these from the repository root after both builds. The PostgreSQL test requires PostgreSQL tools on PATH and an unprivileged Unix account. It creates a private cluster on a temporary Unix socket and checks persistence across two fresh Chrome profiles. Omit `--postgres` for demo-only coverage.
 
 ```sh
 cargo test --locked -p quill_portal
 node tests/studio/notebook-host.mjs
 node tests/server/microphone-browser.mjs
 node tests/studio/portal.mjs --postgres
+node tests/studio/portal-access.mjs
+node tests/studio/portal-access.mjs --firefox
+node tests/studio/html-canvas.mjs
 ```
 
 ### Compare the integrated portal with classic
@@ -166,15 +196,19 @@ node tests/studio/portal-perf.mjs 5
 node tests/studio/portal-perf.mjs 5 --firefox
 ```
 
-Each round uses a fresh browser profile per client, opens the synthetic demo transcript and visits Graph. The next two visits use the same tab and HTTP cache. Both clients get Brotli and immutable versioned assets through the test host. The test fails if a repeat visit requests an immutable asset again. The capacity probe instruments only the benchmark copy of the WASM loader.
+Each round uses a fresh browser profile per client, opens the synthetic demo transcript and visits Graph. The next two visits use the same tab and HTTP cache. Both clients get Brotli and immutable versioned assets through the test host. The test fails if a repeat visit downloads an already requested immutable asset again. A deferred image can appear for the first time on a later visit. The capacity probe instruments only the benchmark copy of the WASM loader.
 
-For a second comparison using the server's actual response headers, run the local prototype at `http://127.0.0.1:8710/` with a synthetic demo at `http://127.0.0.1:8711/demo`. Use isolated test instances. These Chrome checks cover the signed-out page and the tour.
+Use temporary loopback servers for the Chrome checks with real response headers and synthetic data. Both commands below require PostgreSQL tools. Without `--isolated`, the direct benchmark expects local test servers at `http://127.0.0.1:8710/` and `http://127.0.0.1:8711/demo`.
 
 ```sh
-node tests/studio/portal-direct.mjs 5
+node tests/studio/portal-direct.mjs 5 --isolated
 node tests/studio/portal-review.mjs
+node tests/studio/portal-lifetime.mjs
 ```
 
 Read the visit records in `dist/portal-perf/`. Times measure navigation to two animation frames after each view's readiness signal. They include browser automation delays. Compare clients within the same browser. After 650 ms the harness samples the dedicated browser process tree. On macOS use the summed physical footprint in MiB. RSS can double-count shared pages. WASM capacity is already part of the process and does not indicate live allocations.
 
 Inspect the synthetic captures in `dist/review/` and the printed Chrome accessibility roles. Check the selected page in every screenshot after layout changes because GPUI clicks use viewport coordinates. Include keyboard, screen reader and narrow viewport checks before switching the default.
+
+
+Keep a copy of the approved `dist/portal-perf` directory outside the output path before rerunning. Compare at least five rounds on the same hardware and browser versions with `node tests/studio/portal-regression.mjs path/to/approved/portal-perf`. Review failures for load time, memory, static cache reuse and response sizes. The Firefox lifetime check separately compares 20 in-app view changes with 20 document navigations and samples again after idle. A single run cannot establish a leak.

@@ -23,15 +23,7 @@ use quill_sync::knowledge::{self as rules, COLLECTIONS as CATEGORIES, ClaimStatu
 const STATUSES: [&str; 5] = ClaimStatus::LABELS;
 const WIRE: [&str; 5] = ClaimStatus::WIRE;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Tab {
-    #[default]
-    Journal,
-    Board,
-    Graph,
-    Timeline,
-    Transfer,
-}
+use quill_design::navigation::KnowledgePage as Tab;
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Comment {
     text: String,
@@ -605,13 +597,7 @@ impl Reader {
             return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
         }
         let editing = k.draft.is_some();
-        let tabs = [
-            (Tab::Journal, "Journal"),
-            (Tab::Board, "Board"),
-            (Tab::Graph, "Graph"),
-            (Tab::Timeline, "Timeline"),
-            (Tab::Transfer, "Transfer"),
-        ];
+        let tabs = Tab::ALL.map(|tab| (tab, tab.as_str()));
         let top = stack()
             .px_3()
             .pt_2()

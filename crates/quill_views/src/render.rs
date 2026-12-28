@@ -4,18 +4,6 @@ use gpui::{Context, Div, FontWeight, Render, Role, Window, div, prelude::*, px, 
 use quill_design::{Glyph, Palette, metrics};
 use quill_ui::Controls;
 
-impl Tab {
-    fn icon(self) -> Glyph {
-        match self {
-            Self::Journal => Glyph::Book,
-            Self::Board => Glyph::Board,
-            Self::Graph => Glyph::Graph,
-            Self::Timeline => Glyph::Clock,
-            Self::Transfer => Glyph::Transfer,
-        }
-    }
-}
-
 impl Entry {
     fn collection(&self) -> &str {
         match (self.category.as_str(), self.kind.as_str()) {

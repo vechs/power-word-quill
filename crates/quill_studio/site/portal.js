@@ -212,13 +212,20 @@ function chooseView(enabled,focus){
     switchView.setAttribute('aria-pressed',String(reading))
     if(focus)(shown?reader:canvas).focus()
 }
-switchView.onclick=()=>chooseView(!reading,true)
+switchView.onclick=()=>{
+    // Reconcile any unsubmitted field values when changing input methods.
+    send('refresh-view')
+    chooseView(!reading,true)
+}
+let returnIndex=-1
 globalThis.pwqPresent=(next,gate,focus)=>{
     const active=document.activeElement
     const previous=surface?.contains(active)?active:null
     const oldLogin=login
+    const buttons=surface?.querySelectorAll('button')
     const oldDialog=surface?.querySelector('[role=dialog]')
     const dialog=next.querySelector('[role=dialog]')
+    if(dialog&&!oldDialog && previous) returnIndex=[...buttons].indexOf(previous)
     const selection=previous?.selectionStart==null?null:[previous.selectionStart,previous.selectionEnd]
     // Preserve a live password input across provider discovery. Never copy
     // its value into a DOM attribute, presentation snapshot or JS cache.
@@ -233,7 +240,10 @@ globalThis.pwqPresent=(next,gate,focus)=>{
     if(loading.hidden===false)performance.mark('pwq-presented')
     loading.hidden=true
     if(!reader.isConnected)return
+    const returning=oldDialog&&!dialog
     const target=control(next,focus) || control(next,previous?.dataset.control)
+        || (returning && next.querySelectorAll('button')[returnIndex])
+    if(returning)returnIndex=-1
     if(target){
         target.focus({preventScroll:!focus})
         if(selection && target.selectionStart!=null)target.setSelectionRange(...selection)
@@ -257,7 +267,10 @@ document.addEventListener('focusin',event=>{
 })
 document.addEventListener('click',event=>{
     const el=event.target.closest('button[data-control]')
-    if(el && surface?.contains(el) && el.type!=='submit')nativeInput(el,'click')
+    if(el && surface?.contains(el) && el.type!=='submit'){
+        if(el.form)for(const field of el.form.querySelectorAll('input'))nativeInput(field,'input',field.value)
+        nativeInput(el,'click')
+    }
 })
 document.addEventListener('submit',event=>{
     const form=event.target
@@ -279,6 +292,14 @@ document.addEventListener('select',({target:el})=>{
 document.addEventListener('keydown',event=>{
     const el=event.target
     if(!surface?.contains(el)||event.isComposing)return
+    if(event.key==='Tab' && el.closest('[role=dialog]')){
+        const dialog=el.closest('[role=dialog]')
+        const fields=[...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled')]
+        if(fields.length && el===(event.shiftKey?fields[0]:fields.at(-1))){
+            event.preventDefault()
+            ;(event.shiftKey?fields.at(-1):fields[0]).focus()
+        }
+    }
     const chord=event.shiftKey?'shift-enter':'enter'
     if(event.key==='Enter' && (el.dataset.submit===chord || el.matches('input:not(form input)'))){
         event.preventDefault()

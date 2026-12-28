@@ -1,6 +1,7 @@
 //! Browser semantics for the authorised Rust view. Build the actual login form
 //! and canvas fallback controls directly. No HTML parsing, JavaScript model,
 //! controller action strings, secrets or application keys enter attributes.
+use base64::{Engine, engine::general_purpose::STANDARD};
 use quill_portal::Node;
 use wasm_bindgen::prelude::*;
 use web_sys::{Document, Element};
@@ -77,6 +78,10 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
     if n.key == "clock" {
         attr("data-clock", "")?;
     }
+    if tag == "form" {
+        // Never allow credentials to fall through to a default GET.
+        attr("method", "post")?;
+    }
     if kind == "dialog" {
         attr("role", "dialog")?;
         attr("aria-modal", "true")?;
@@ -99,8 +104,15 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
                 "button"
             },
         )?;
-        if n.checked || n.has("active") {
-            attr("aria-pressed", "true")?;
+        if n.checked || n.has("active") || n.action.starts_with("tab:") {
+            attr(
+                "aria-pressed",
+                if n.checked || n.has("active") {
+                    "true"
+                } else {
+                    "false"
+                },
+            )?;
         }
         el.set_text_content(Some(if n.text.is_empty() { &n.hint } else { &n.text }));
     } else if tag == "select" {
@@ -161,7 +173,20 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         el.set_text_content(Some(&n.text));
     }
     for child in &n.children {
-        if !child.has("app-logo") {
+        if child.has("app-logo") {
+            // Use the same bundled asset as GPUI. The server favicon route
+            // intentionally does not have a content hash.
+            let logo = doc.create_element("img")?;
+            logo.set_attribute("alt", "")?;
+            logo.set_attribute("width", "36")?;
+            logo.set_attribute("height", "36")?;
+            let svg = include_bytes!("../../../quill/assets/power-word-quill.svg");
+            logo.set_attribute(
+                "src",
+                &format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg)),
+            )?;
+            el.append_child(&logo)?;
+        } else {
             el.append_child(&element(doc, child)?.into())?;
         }
     }

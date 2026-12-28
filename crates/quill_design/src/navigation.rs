@@ -49,11 +49,72 @@ pub fn destinations(sessions: bool, foundry: bool) -> impl Iterator<Item = Desti
         })
 }
 
+/// Knowledge navigation shared between native and browser hosts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum KnowledgePage {
+    /// Browse and edit one document.
+    #[default]
+    Journal,
+    /// Group entries by verification status.
+    Board,
+    /// Traverse the links of a selected document.
+    Graph,
+    /// Sort entries by story date.
+    Timeline,
+    /// Transfer a document between available providers.
+    Transfer,
+}
+
+impl KnowledgePage {
+    /// Canonical display order.
+    pub const ALL: [Self; 5] = [
+        Self::Journal,
+        Self::Board,
+        Self::Graph,
+        Self::Timeline,
+        Self::Transfer,
+    ];
+
+    /// Display label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Journal => "Journal",
+            Self::Board => "Board",
+            Self::Graph => "Graph",
+            Self::Timeline => "Timeline",
+            Self::Transfer => "Transfer",
+        }
+    }
+
+    /// Recognise a host navigation command.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|tab| tab.as_str().eq_ignore_ascii_case(name))
+    }
+}
+
+impl KnowledgePage {
+    /// The default glyph for this page.
+    pub const fn icon(self) -> Glyph {
+        match self {
+            Self::Journal => Glyph::Book,
+            Self::Board => Glyph::Board,
+            Self::Graph => Glyph::Graph,
+            Self::Timeline => Glyph::Clock,
+            Self::Transfer => Glyph::Transfer,
+        }
+    }
+}
+
 /// Knowledge tools. A host with no transfer capability omits Transfer.
-pub const KNOWLEDGE: [(&str, Glyph); 5] = [
-    ("Journal", Glyph::Book),
-    ("Board", Glyph::Board),
-    ("Graph", Glyph::Graph),
-    ("Timeline", Glyph::Clock),
-    ("Transfer", Glyph::Transfer),
-];
+pub const KNOWLEDGE: [(&str, Glyph); 5] = {
+    let mut pages = [("", Glyph::Book); 5];
+    let mut i = 0;
+    while i < pages.len() {
+        let page = KnowledgePage::ALL[i];
+        pages[i] = (page.as_str(), page.icon());
+        i += 1;
+    }
+    pages
+};

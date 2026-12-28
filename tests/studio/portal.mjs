@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
 
-import {serve} from './portal-host.mjs'
+import {activate,serve} from './portal-host.mjs'
 
 async function signIn({wait,evaluate},username,password){
     await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
@@ -45,22 +45,27 @@ await serve(null, url => withBrowser(url, async browser => {
     const {evaluate,call,wait,visit} = browser
     await signIn(browser,'demo','demo')
     const sample = 'JSON.parse(sessionStorage.getItem("pwq.lantern-demo.v1"))?.data'
-    await wait(sample+'.lines.length > 0')
+    await wait(sample+'.lines.length > 0 && document.querySelector("canvas article")')
+    await delay(500)
     const frame = async () => (await call("Page.captureScreenshot",{clip:{x:10,y:150,width:1200,height:600,scale:1}})).data
     const transcript = await frame()
-    await press(230,286)
+    await press(213,283)
+    await wait('document.querySelector("canvas [role=dialog]")')
     assert.ok(await frame() !== transcript,'editing changes the canvas')
     for (const type of ['keyDown','keyUp'])
         await call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
     await delay(200)
     assert.ok(await frame() === transcript,'Escape returns to the transcript')
-    await press(544,100)
+    await press(470,100)
+    await press(245,160)
+    await wait('document.querySelector(`canvas select[aria-label="Centre graph on entry"]`)')
     assert.ok(await frame() !== transcript,'graph rendered')
     await press(355,101)
-    await press(770,103)
-    await type(600,225,'The crossing')
-    await type(540,335,'Meet at the old bridge before dawn.')
-    await save(600,789)
+    await activate(browser,'New note')
+    await delay(350)
+    await type(600,246,'The crossing')
+    await type(540,361,'Meet at the old bridge before dawn.')
+    await save(600,805)
     await wait(sample+'.items[0].text.includes("before dawn")')
     await visit(url+'?revisit=1#pwq-demo')
     await canvas(browser)

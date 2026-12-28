@@ -28,11 +28,19 @@ export async function withFirefox(url,run) {
     }
     const post=(path,data)=>request('POST',path,data)
     const evaluate=expression=>post('/execute/sync',{script:'return ('+expression+'\n)',args:[]})
+    const accessible=async selector=>{
+        const el=await post('/element',{using:'css selector',value:selector})
+        const path='/element/'+el['element-6066-11e4-a52e-4f735466cecf']
+        return {role:await request('GET',path+'/computedrole'),name:await request('GET',path+'/computedlabel')}
+    }
     const click=(x,y)=>post('/actions',{actions:[{
         type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[
             {type:'pointerMove',duration:0,origin:'viewport',x,y},
             {type:'pointerDown',button:0},{type:'pointerUp',button:0}
         ]
+    }]})
+    const key=value=>post('/actions',{actions:[{
+        type:'key',id:'keyboard',actions:[{type:'keyDown',value},{type:'keyUp',value}]
     }]})
     const wait=async expression=>{
         for(let i=0;i<400;i++){
@@ -67,7 +75,7 @@ export async function withFirefox(url,run) {
         await post('/window/rect',{width,height})
         await visit(url)
         const capture=async file=>writeFile(file,Buffer.from(await request('GET','/screenshot'),'base64'))
-        return await run({evaluate,click,wait,visit,capture,pid:capabilities['moz:processID']})
+        return await run({evaluate,accessible,click,key,wait,visit,capture,pid:capabilities['moz:processID']})
     }finally{
         if(session)await request('DELETE','').catch(()=>{})
         if(child.pid && child.exitCode===null){

@@ -7,49 +7,7 @@ mod render;
 use serde::Deserialize;
 use std::{collections::HashSet, fmt};
 
-/// Navigation shared between native and browser hosts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab {
-    /// Browse and edit one document.
-    Journal,
-    /// Group entries by verification status.
-    Board,
-    /// Traverse the links of a selected document.
-    Graph,
-    /// Sort entries by story date.
-    Timeline,
-    /// Preview and copy a document within the temporary journal.
-    Transfer,
-}
-
-impl Tab {
-    /// Canonical display order.
-    pub const ALL: [Self; 5] = [
-        Self::Journal,
-        Self::Board,
-        Self::Graph,
-        Self::Timeline,
-        Self::Transfer,
-    ];
-
-    /// Display label.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Journal => "Journal",
-            Self::Board => "Board",
-            Self::Graph => "Graph",
-            Self::Timeline => "Timeline",
-            Self::Transfer => "Transfer",
-        }
-    }
-
-    /// Recognise a host navigation command.
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|tab| tab.as_str().eq_ignore_ascii_case(name))
-    }
-}
+pub use quill_design::navigation::KnowledgePage as Tab;
 
 /// A host-projected journal entry. Never include secrets or inaccessible content.
 #[derive(Default, Deserialize)]

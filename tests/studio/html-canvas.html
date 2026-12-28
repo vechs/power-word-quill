@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PWQ · Knowledge graph accessibility experiment</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; color:#fff4dc; background:#21151f; font:16px system-ui,sans-serif}
+main {width:min(100%,800px); margin:8vh auto; padding:0 16px}
+h1,h2 {font:700 28px Georgia,serif; margin:0 0 12px}
+h2 {font-size:23px}
+p {margin:0 0 16px; color:#d2bebe}
+#stage {position:relative; width:100%; padding:20px; background-color:#281925; background-image:radial-gradient(#664555 1px,transparent 1px); background-size:18px 18px; border-radius:12px}
+#stage:has(canvas) {padding:0}
+canvas {display:block; width:100%; height:284px}
+section {background:#382632; padding:24px; border:1px solid #604954; border-radius:12px}
+canvas section {width:calc(100% - 40px)}
+nav {display:flex; gap:24px; align-items:stretch; margin:24px 0}
+button {position:relative; flex:1; padding:15px 8px; border-radius:8px; border:1px solid #936f71; background:#25161f; color:#fff4dc; font:600 16px system-ui; cursor:pointer}
+button+button:before {content:"";position:absolute; height:2px; width:24px; top:50%; left:-25px; background:#c29a7a}
+button[aria-pressed="true"] {background:#ffd66b; color:#281925}
+button:focus-visible {outline:3px solid #82ebcd; outline-offset:4px}
+button:hover {border-color:#82ebcd}
+small {display:block; margin-bottom:3px; font-size:12px; letter-spacing:.1em; text-transform:uppercase}
+output {display:block; min-height:44px; line-height:22px}
+footer {margin-top:16px; font-size:13px; color:#82ebcd}
+@media(max-width:680px) {
+    nav {flex-direction:column;gap:12px}
+    button+button:before {width:2px;height:12px;left:50%;top:-13px}
+}
+</style>
+<main>
+<h1>The Lantern Coast</h1>
+<p>Use Tab to move between entries and Enter or Space to follow a connection.</p>
+<div id="stage">
+    <section aria-labelledby="title">
+        <h2 id="title">Knowledge graph</h2>
+        <nav aria-label="Connected entries">
+            <button aria-pressed="true" data-summary="The lighthouse keeper saw two boats heading out after midnight."><small>Character</small>Mira Vale</button>
+            <button aria-pressed="false" data-summary="Mira keeps the beacon lit. Its bell has been missing for a year."><small>Location</small>The Hollow Beacon</button>
+            <button aria-pressed="false" data-summary="A brass key washed up on the beach below the beacon."><small>Item</small>The tide key</button>
+        </nav>
+        <output aria-live="polite"></output>
+    </section>
+</div>
+<footer></footer>
+</main>
+<script>
+// Developer-only experiment. One real DOM subtree is both the drawable source
+// and the fallback. No PWQ server, GPUI runtime, storage or accounts involved.
+const stage=document.querySelector('#stage'), card=stage.querySelector('section')
+const buttons=[...card.querySelectorAll('button')]
+function select(button) {
+    for(const other of buttons)other.setAttribute('aria-pressed',String(other===button))
+    card.querySelector('output').textContent=button.dataset.summary
+}
+for(const button of buttons)button.addEventListener('click',()=>select(button))
+select(buttons[0])
+function mode(label){
+    document.body.dataset.mode=label
+    document.querySelector('footer').textContent='Synthetic preview · '+label
+}
+
+function experiment() {
+    const canvas=document.createElement('canvas')
+    canvas.setAttribute('content','drawable')
+    const ctx=canvas.getContext('2d')
+    if(typeof ctx?.drawElementImage!=='function'||typeof canvas.requestPaint!=='function'||
+        typeof ResizeObserver!=='function'||location.search==='?fallback'){
+        mode('HTML')
+        return
+    }
+    const resize=new ResizeObserver(()=>{
+        canvas.style.height=(card.offsetHeight+40)+'px'
+        const rect=canvas.getBoundingClientRect()
+        canvas.width=Math.round(rect.width*devicePixelRatio)
+        canvas.height=Math.round(rect.height*devicePixelRatio)
+        canvas.requestPaint()
+    })
+    function fallback(){
+        clearTimeout(timeout)
+        resize.disconnect()
+        canvas.removeEventListener('paint',paint)
+        card.removeAttribute('drawable')
+        stage.replaceChildren(card)
+        mode('HTML')
+    }
+    function paint(){
+        try {
+            ctx.clearRect(0,0,canvas.width,canvas.height)
+            ctx.drawElementImage(card,20*devicePixelRatio,20*devicePixelRatio)
+            clearTimeout(timeout)
+            if(!document.body.dataset.mode)mode('HTML-in-Canvas')
+        } catch { fallback() }
+    }
+    const timeout=setTimeout(fallback,1500)
+    canvas.addEventListener('paint',paint)
+    card.setAttribute('drawable','')
+    stage.append(canvas)
+    canvas.append(card)
+    resize.observe(card)
+}
+experiment()
+</script>
+</html>

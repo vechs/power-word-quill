@@ -231,13 +231,17 @@ impl Desktop {
             .0;
         let compact = px(self.knowledge_width) < ui_px(1150.);
         let narrow = px(self.knowledge_width) < ui_px(790.);
-        let tabs = [
-            (Tab::Journal, "book.svg", tr("Journal")),
-            (Tab::Board, "board.svg", tr("Board")),
-            (Tab::Graph, "knowledge.svg", tr("Graph")),
-            (Tab::Timeline, "clock.svg", tr("Timeline")),
-            (Tab::Transfer, "export.svg", tr("Transfer")),
-        ];
+        let tabs = quill_design::navigation::KnowledgePage::ALL.map(|page| {
+            use quill_design::navigation::KnowledgePage;
+            let target = match page {
+                KnowledgePage::Journal => Tab::Journal,
+                KnowledgePage::Board => Tab::Board,
+                KnowledgePage::Graph => Tab::Graph,
+                KnowledgePage::Timeline => Tab::Timeline,
+                KnowledgePage::Transfer => Tab::Transfer,
+            };
+            (target, page.icon().path(), tr(page.as_str()))
+        });
         div()
             .flex()
             .items_center()

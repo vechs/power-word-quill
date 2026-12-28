@@ -1,5 +1,8 @@
 //! Developer-only GPUI gallery. Run with --check to exercise real native
 //! layout in a hidden window without reading campaigns or opening a server.
+#[cfg(feature = "screenshots")]
+mod screenshots;
+
 use gpui::{
     App, Bounds, Context, Div, QuitMode, Render, Role, Window, WindowBounds, WindowOptions, div,
     prelude::*, px, rgb, size,
@@ -49,8 +52,12 @@ impl Gallery {
             ] {
                 let checks = Rc::new(Cell::new(0usize));
                 weak.update(cx, |view, cx| {
-                    if contrast {
-                        view.page = 2;
+                    if contrast || light {
+                        let target = if contrast { Glyph::Graph } else { Glyph::Board };
+                        view.page = PAGES
+                            .iter()
+                            .position(|(_, glyph)| *glyph == target)
+                            .expect("Gallery page");
                     }
                     view.light = light;
                     view.contrast = contrast;
@@ -60,8 +67,25 @@ impl Gallery {
                 })
                 .expect("gallery");
                 cx.update(|window, app| {
+                    // Clear any startup hover without moving the user's cursor.
+                    #[cfg(feature = "screenshots")]
+                    window.dispatch_mouse_move(gpui::point(px(-1.), px(-1.)), app);
                     window.refresh();
                     window.draw(app).clear(app);
+                    #[cfg(feature = "screenshots")]
+                    {
+                        let scene = if contrast {
+                            "graph-contrast-125"
+                        } else if light {
+                            "light-125"
+                        } else {
+                            "dark-100"
+                        };
+                        if let Err(error) = screenshots::check(window, scene) {
+                            eprintln!("Gallery screenshot failed for {scene}. {error}");
+                            std::process::exit(1);
+                        }
+                    }
                 })
                 .expect("window");
                 assert!(checks.get() > 0, "tab bar was never drawn");
@@ -291,6 +315,21 @@ impl Render for Gallery {
                             .child(tabs)
                             .child(ui.caption(format!("Current page · {}", PAGES[self.page].0))),
                     )
+                    .when(PAGES[self.page].1 == Glyph::Board, |page| {
+                        let card = quill_design::knowledge::KnowledgeCard {
+                            excerpt: "The lighthouse keeper found a key on the eastern pier."
+                                .into(),
+                            date: "12 October".into(),
+                            links: Some(3),
+                            origin: "PWQ".into(),
+                            ..quill_design::knowledge::KnowledgeCard::compact(
+                                "Item",
+                                Glyph::Sword,
+                                "The tide key",
+                            )
+                        };
+                        page.child(panel(p).child(ui.knowledge_body(&card, p.secondary)))
+                    })
                     .when(PAGES[self.page].1 == Glyph::Graph, |page| {
                         page.child(
                             panel(p)
@@ -318,6 +357,17 @@ impl Render for Gallery {
 
 fn main() {
     let check = std::env::args().any(|arg| arg == "--check");
+    let captures = std::env::var_os("PWQ_GALLERY_SNAPSHOTS").is_some();
+    if std::env::var_os("PWQ_GALLERY_BASELINE").is_some() && !captures {
+        eprintln!("Set PWQ_GALLERY_SNAPSHOTS to a new directory for current captures.");
+        std::process::exit(2);
+    }
+    if captures && (!check || !cfg!(feature = "screenshots")) {
+        eprintln!(
+            "For gallery snapshots run cargo run --locked -p quill_gallery --features screenshots -- --check"
+        );
+        std::process::exit(2);
+    }
     #[cfg(target_os = "linux")]
     let app = gpui_platform::linux(gpui::WindowingModes::WAYLAND);
     #[cfg(not(target_os = "linux"))]
@@ -326,7 +376,11 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |app: &mut App| {
             gpui_base::init(app);
-            let bounds = Bounds::centered(None, size(px(970.), px(650.)), app);
+            let bounds = Bounds::centered(
+                None,
+                size(px(970.), px(if captures { 820. } else { 650. })),
+                app,
+            );
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(820.), px(450.))),

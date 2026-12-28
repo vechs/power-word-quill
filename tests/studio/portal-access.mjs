@@ -5,10 +5,18 @@ import {serve} from './portal-host.mjs'
 import {setTimeout as delay} from 'node:timers/promises'
 
 for (const browser of process.argv.includes('--firefox')?[withFirefox]:[withBrowser]){
-    await serve(null,url=>browser(url,async({evaluate,wait,call,capture})=>{
+    await serve(null,url=>browser(url,async({evaluate,wait,call,capture,key,accessible})=>{
+        const enter=async()=>{
+            if(key)return key('\uE007')
+            for(const type of ['keyDown','keyUp']){
+                await call('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,
+                    text:type==='keyDown'?'\r':''})
+            }
+        }
         await wait('document.querySelector("#pwq-reader form")')
         assert.equal(await evaluate('document.querySelector("form input[type=password]").autocomplete'),'current-password')
         assert.equal(await evaluate('document.querySelector("form input[name=username]").autocomplete'),'username')
+        assert.equal(await evaluate('document.querySelector("canvas")===null'),true)
         await evaluate(`(()=>{
             const form=document.querySelector('form')
             for(const el of form.querySelectorAll('input')) el.value='demo'
@@ -24,16 +32,20 @@ for (const browser of process.argv.includes('--firefox')?[withFirefox]:[withBrow
             assert(roles.button>10 && roles.heading>=2 && roles.article===12 && roles.searchbox===1)
         }
 
-        await evaluate('document.getElementById("pwq-switch").click()')
+        await evaluate('document.getElementById("pwq-switch").focus()')
+        await enter()
         await wait('document.querySelector("#pwq-reader article")')
+        if(accessible)assert.deepEqual(await accessible('#pwq-reader article button'),{role:'button',name:'Edit'})
         const press=label=>evaluate(`[...document.querySelectorAll('#pwq-reader button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`)
-        await press('Edit')
+        await evaluate('document.querySelector("#pwq-reader article button").focus()')
+        await enter()
         await wait('document.querySelector("#pwq-reader [role=dialog]")')
         await press('Close')
         await wait('document.querySelector("#pwq-reader article")')
+        assert.equal(await evaluate('document.activeElement.textContent'),'Edit')
         await capture('dist/access-'+browser.name+'.png')
-        await evaluate('document.getElementById("pwq-switch").click()')
+        await evaluate('document.getElementById("pwq-switch").focus()')
+        await enter()
         await wait('document.querySelector("canvas article")')
-        console.log('HTML-in-Canvas support',await evaluate('["layoutSubtree" in HTMLCanvasElement.prototype, typeof CanvasRenderingContext2D.prototype.drawElementImage]'))
     }))
 }

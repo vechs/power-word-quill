@@ -14,3 +14,10 @@ gpui-base = "=1.1.0"
 gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
 quill_design = { path = "../quill_design" }
 quill_ui = { path = "../quill_ui" }
+
+[features]
+screenshots = ["gpui_platform/test-support", "dep:png"]
+
+[dependencies.png]
+version = "0.18"
+optional = true
