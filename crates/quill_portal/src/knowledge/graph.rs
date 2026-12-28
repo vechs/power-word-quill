@@ -63,6 +63,8 @@ impl Knowledge {
             }
             "k:more" => self.offset = self.offset.saturating_add(limit),
             "k:prev" => self.offset = self.offset.saturating_sub(limit),
+            "k:list" => self.list_mode = !self.list_mode,
+            "k:inspect" => self.inspect = !self.inspect,
             "k:paths" => self.paths = !self.paths,
             "k:destination" if valid(value) => value.clone_into(&mut self.destination),
             "k:home" if valid(&self.home) => self.visit((self.home.clone(), self.filter, 0)),
@@ -230,23 +232,50 @@ impl Knowledge {
                 } else {
                     origin(item, demo)
                 };
-                let GraphCard { card, action } = GraphCard::new(n, collection(item), title, source);
+                let GraphCard { mut card, action } =
+                    GraphCard::new(n, collection(item), title, source);
                 let (action, class) = match action {
                     ActivateCard::Read => (format!("read:{key}"), "hub"),
                     ActivateCard::Follow => (format!("k:node:{key}"), "neighbour"),
                 };
-                card_action(card, action, class)
+                card.excerpt = if n == 0 {
+                    format!("{explicit} linked · {} shared sources", total - explicit)
+                } else if depth(i) > 1 {
+                    "Indirect link".into()
+                } else {
+                    match (edges.contains(&(root, i)), edges.contains(&(i, root))) {
+                        (true, true) => "↔ Related",
+                        (true, false) => "→ Link",
+                        (false, true) => "← Linked from",
+                        _ => "Shared source",
+                    }
+                    .into()
+                };
+                let mut node = card_action(card, action, class);
+                if let Some(card) = &node.card {
+                    node.text.push_str(&format!(", {}", card.excerpt));
+                }
+                node
             })
             .collect();
-        let mut field = group("constellation", nodes);
-        field.graph = Some(Box::new(Scene {
-            positions,
-            edges: arrows,
-            compact,
-            layered: f.layers > 0,
-            width,
-            height,
-        }));
+        let mut field = group(
+            if self.list_mode {
+                "graph-list"
+            } else {
+                "constellation"
+            },
+            nodes,
+        );
+        field.graph = (!self.list_mode).then(|| {
+            Box::new(Scene {
+                positions,
+                edges: arrows,
+                compact,
+                layered: f.layers > 0,
+                width,
+                height,
+            })
+        });
         let collection = collection(center);
         let heading = EntryHeading::new(collection, s(center, "text"));
         let option = |action: GraphAction| {
@@ -270,6 +299,13 @@ impl Knowledge {
         if self.filter.checked(GraphAction::Layers) {
             let step = |action: GraphAction| {
                 button(action.text(), command_id(action))
+                    .class(
+                        if matches!(action, GraphAction::ZoomIn | GraphAction::ZoomOut) {
+                            "diagram-only"
+                        } else {
+                            ""
+                        },
+                    )
                     .hint(action.label_key())
                     .disabled(!self.filter.enabled(action))
             };
@@ -281,11 +317,13 @@ impl Knowledge {
                 ),
                 step(GraphAction::Deeper),
                 step(GraphAction::ZoomOut),
-                text("small", f.zoom_label()),
+                text("small", f.zoom_label()).class("diagram-only"),
                 step(GraphAction::ZoomIn),
             ]));
         } else {
-            inspector.children.push(option(GraphAction::Fit));
+            inspector
+                .children
+                .push(option(GraphAction::Fit).class("diagram-only"));
         }
         if !self.saved.is_empty() {
             inspector.children.push(caption("h3", "Saved views"));
@@ -381,7 +419,9 @@ impl Knowledge {
             controls.push(command("Forward", "k:forward"));
         }
         controls.extend([
-            command("Recenter", "k:home").glyph("pin.svg"),
+            command("Recenter", "k:home")
+                .glyph("pin.svg")
+                .class("diagram-only"),
             command("Find path", "k:paths")
                 .glyph("link.svg")
                 .checked(self.paths),
@@ -397,7 +437,23 @@ impl Knowledge {
             vec![
                 row(vec![
                     caption("h2", "Connections"),
-                    caption("small", "Choose a node to follow its links."),
+                    command(if self.list_mode { "Diagram" } else { "List" }, "k:list").class(
+                        if self.list_mode {
+                            "list-return"
+                        } else {
+                            "diagram-only"
+                        },
+                    ),
+                    command(
+                        if self.inspect {
+                            "Hide details"
+                        } else {
+                            "Details"
+                        },
+                        "k:inspect",
+                    )
+                    .class("graph-details-toggle")
+                    .checked(self.inspect),
                 ]),
                 field,
                 row(controls),
@@ -449,7 +505,14 @@ impl Knowledge {
                 }
             }
         }
-        page.child(group("graph-explorer", vec![inspector, stage]))
+        page.child(group(
+            if self.inspect {
+                "graph-explorer inspecting"
+            } else {
+                "graph-explorer"
+            },
+            vec![inspector, stage],
+        ))
     }
 }
 
