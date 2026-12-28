@@ -1,4 +1,4 @@
-name: Portal visual parity
+name: Portal visual and behavioural parity
 on:
   workflow_dispatch:
   pull_request:
@@ -10,6 +10,7 @@ on:
       - 'crates/quill_views/**'
       - 'crates/quill/assets/**'
       - 'crates/quill/src/ui/**'
+      - 'crates/quill_sync/src/knowledge.rs'
       - 'crates/quill_sync/src/knowledge/**'
       - 'crates/quill_core/src/search/**'
       - 'crates/quill_server/src/portal.rs'
@@ -56,16 +57,16 @@ jobs:
           geckodriver --version
           firefox --version
           google-chrome --version
-      - name: Keep the initial Rust module independent of GPUI and GPU drivers
+      - name: Keep the hybrid Rust module independent of GPUI and GPU drivers
         run: |
           cargo tree --locked --target wasm32-unknown-unknown -p quill_studio --no-default-features \
             --features hybrid --edges normal --prefix none > "$RUNNER_TEMP/hybrid-deps.txt"
           if grep -E '^(gpui|gpui[-_][^ ]*|wgpu|quill_ui) ' "$RUNNER_TEMP/hybrid-deps.txt"; then
-            echo "Move GPU dependencies into the on-demand graph feature"
+            echo "Keep GPU dependencies in the separate GPUI research build"
             exit 1
           fi
-      - name: Check shared geometry and the hybrid projection boundary
-        run: cargo test --locked -p quill_design -p quill_studio --no-default-features --features hybrid --lib
+      - name: Check shared Graph actions, geometry and the hybrid projection boundary
+        run: cargo test --locked -p quill_design -p quill_portal -p quill_studio --no-default-features --features hybrid --lib
       - name: Build the browser renderers from one revision
         run: |
           cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir target/server

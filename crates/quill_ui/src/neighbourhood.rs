@@ -85,7 +85,7 @@ use gpui::{Stateful, Window};
 use quill_design::graph::{self, CardStyle, Ink, Pen, Position};
 
 impl Controls {
-    /// Desktop, full WASM and lazy WASM nodes have the same position and frame.
+    /// Desktop and full GPUI portal nodes have the same position and frame.
     /// Hosts supply the badge, activation binding and optional arrangement tools.
     pub fn graph_node(
         self,
@@ -211,8 +211,8 @@ pub fn canvas<F: FnOnce(&mut Window) + 'static>(
 }
 
 impl Controls {
-    /// Draw a projected neighbourhood from safe display values. Both WASM hosts
-    /// use the desktop node and canvas with host-specific input bindings.
+    /// Draw a projected neighbourhood from safe display values. The GPUI portal uses
+    /// the desktop node and canvas with host-specific input bindings.
     pub fn graph_scene<'a>(
         self,
         scene: &quill_design::graph::Scene,

@@ -1,11 +1,11 @@
 //! Small-screen projection for radial diagrams. Keep the user's full-sized
 //! arrangement intact and share the projected rectangles with edge drawing.
 use super::*;
-pub(super) const HEIGHT: f32 = 214.;
+#[cfg(test)]
+const HEIGHT: f32 = quill_design::graph::radial_size(false, true).1;
 
 pub(super) fn small(view: GraphView, measured: gpui::Size<gpui::Pixels>, fallback: f32) -> bool {
-    let width = if view.expanded { 935. } else { 740. };
-    let height = if view.expanded { 770. } else { 460. };
+    let (width, height) = quill_design::graph::radial_size(view.expanded, false);
     if measured.width <= px(0.) || measured.height <= px(0.) {
         return px(fallback - 308.) < ui_px(width);
     }

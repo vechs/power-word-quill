@@ -1,43 +1,15 @@
 //! Directional relationships between private entries. Only prerequisites
 //! reject cycles. A character may otherwise link back to a faction or note.
 use super::*;
-use serde::{Deserialize, Serialize};
 use view::row;
 
-#[derive(Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum Relation {
-    MemberOf,
-    Leads,
-    Owns,
-    AppearsIn,
-    Investigates,
-    DependsOn,
-    #[default]
-    #[serde(other)]
-    Link,
+pub(super) trait RelationLabel {
+    fn label(self) -> &'static str;
 }
-impl Relation {
-    pub(super) const ALL: [Self; 7] = [
-        Self::Link,
-        Self::MemberOf,
-        Self::Leads,
-        Self::Owns,
-        Self::AppearsIn,
-        Self::Investigates,
-        Self::DependsOn,
-    ];
 
-    pub(super) fn label(self) -> &'static str {
-        tr(match self {
-            Self::Link => "Link",
-            Self::MemberOf => "Member of",
-            Self::Leads => "Leads",
-            Self::Owns => "Owns",
-            Self::AppearsIn => "Appears in",
-            Self::Investigates => "Investigates",
-            Self::DependsOn => "Depends on",
-        })
+impl RelationLabel for Relation {
+    fn label(self) -> &'static str {
+        tr(self.label_key())
     }
 }
 

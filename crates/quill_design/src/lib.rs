@@ -36,7 +36,7 @@ pub mod metrics {
     pub const RADIUS: f32 = 6.;
 }
 
-/// Resolve the appearance shared by Studio, the GPU graph and browser styles.
+/// Resolve the appearance shared by Studio, the Graph and browser styles.
 pub fn studio_palette(index: usize) -> Palette {
     match index {
         1 => original_gold(true),

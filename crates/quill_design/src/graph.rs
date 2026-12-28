@@ -1,4 +1,12 @@
 //! Authorised, index-only Knowledge graph layout and route search.
+mod cards;
+pub use cards::*;
+mod projection;
+pub use projection::*;
+mod history;
+pub use history::*;
+mod controls;
+pub use controls::*;
 mod drawing;
 pub use drawing::*;
 use serde::{Deserialize, Serialize};

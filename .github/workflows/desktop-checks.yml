@@ -86,6 +86,10 @@ jobs:
           cargo check --locked --workspace --all-targets
           cargo clippy --locked --workspace --all-targets --all-features --no-deps
           cargo doc --locked --workspace --all-features --no-deps
+      - name: Replay the shared Graph fixture on desktop and browser adapters
+        run: |
+          cargo test --locked -p power-word-quill --bin power-word-quill graph_controls_parity
+          cargo test --locked -p quill_portal --lib graph_controls_parity
       - name: Lint the standalone PipeWire reader without linking native libraries
         run: |
           reader=platform/linux/pipewire/pipewire-frames.rs

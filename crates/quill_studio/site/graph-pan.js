@@ -1,13 +1,15 @@
-// Keep viewport behaviour local. The Rust controller owns the selected hub,
-// route, zoom and visible neighbours. Dragging empty space never changes them.
+// DOM scrolling and pointer capture stay native. Rust supplies the shortcuts
+// and scroll targets for both hosts.
+import {graph_key,graph_offset} from './quill_studio.js'
+
 export function bindViewport(port){
     let drag
     function center(){
         const hub=port.querySelector('button.hub')
         if(!hub)return
-        const box=port.getBoundingClientRect(), card=hub.getBoundingClientRect()
-        port.scrollBy(card.left+card.width/2-box.left-port.clientWidth/2,
-            card.top+card.height/2-box.top-port.clientHeight/2)
+        const offset=(axis,size,visible)=>graph_offset(
+            parseFloat(hub.style.getPropertyValue('--centre-'+axis))/100,size-visible,visible)
+        port.scrollTo(offset('x',port.scrollWidth,port.clientWidth),offset('y',port.scrollHeight,port.clientHeight))
     }
     port.addEventListener('graph-layout',center)
     port.addEventListener('pointerdown',event=>{
@@ -27,11 +29,11 @@ export function bindViewport(port){
     })
     port.addEventListener('keydown',event=>{
         if(!port.classList.contains('mapped')||event.altKey||event.ctrlKey||event.metaKey)return
-        const direction={ArrowLeft:[-64,0],ArrowRight:[64,0],ArrowUp:[0,-64],ArrowDown:[0,64]}
-        const move=direction[event.key]
-        if(event.key==='Home')center()
-        else if(Array.isArray(move))port.scrollBy(...move)
-        else return
+        if(event.shiftKey)return
+        const move=graph_key(event.key)
+        if(!move)return
+        if(move.length)port.scrollBy(...move)
+        else center()
         event.preventDefault()
     })
 }

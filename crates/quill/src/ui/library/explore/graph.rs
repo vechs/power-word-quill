@@ -1,18 +1,7 @@
 //! Campaign-local graph filters and a bounded second hop.
 use super::*;
-use serde::{Deserialize, Serialize};
-
+use quill_design::graph::{GraphAction, GraphHistory, GraphInspector};
 use quill_design::knowledge::Direction;
-
-#[derive(Clone, Copy, Eq, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(in crate::ui::library) struct GraphView {
-    direction: Direction,
-    relation: Option<Relation>,
-    pub(super) expanded: bool,
-    layers: u8,
-    zoom: i8,
-}
 
 impl State {
     pub(in crate::ui::library) fn dependents(&mut self) {
@@ -35,65 +24,40 @@ impl State {
 // current private book every time, dropping removed or ambiguous destinations.
 type Visit = (Uuid, GraphView, usize);
 
-#[derive(Default)]
-pub(super) struct History {
-    back: Vec<Visit>,
-    forward: Vec<Visit>,
-}
-
-impl History {
-    fn push(stack: &mut Vec<Visit>, visit: Visit) {
-        if stack.len() == 32 {
-            stack.remove(0);
-        }
-        stack.push(visit);
-    }
-
-    fn step(&mut self, current: Visit, forward: bool, links: &Links<'_>) -> Option<Visit> {
-        let (past, future) = if forward {
-            (&mut self.forward, &mut self.back)
-        } else {
-            (&mut self.back, &mut self.forward)
-        };
-        while let Some(target) = past.pop() {
-            if target != current && links.nodes.contains_key(&target.0) {
-                Self::push(future, current);
-                return Some(target);
-            }
-        }
-        None
-    }
-
-    pub(super) fn controls(&self, root: Uuid, cx: &Context<Desktop>) -> Vec<Stateful<Div>> {
-        [
-            (false, &self.back, "←", tr("Back")),
-            (true, &self.forward, "→", tr("Forward")),
-        ]
-        .into_iter()
-        .filter(|(_, stack, _, _)| !stack.is_empty())
-        .map(|(forward, _, arrow, description)| {
-            button(("graph-history", usize::from(forward)), arrow)
-                .aria_label(description)
-                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    let m = &mut app.materials;
-                    let links = Links::new(&m.book.items);
-                    let state = &mut m.explore;
-                    if let Some(target) =
-                        state
-                            .history
-                            .step((root, state.graph, state.pages[0]), forward, &links)
-                    {
-                        state.restore_graph(target);
-                    }
-                    cx.notify();
-                }))
-        })
-        .collect()
-    }
-}
+pub(super) type History = GraphHistory<Uuid, GraphView>;
 
 impl State {
+    pub(super) fn graph_history_controls(
+        &self,
+        root: Uuid,
+        cx: &Context<Desktop>,
+    ) -> Vec<Stateful<Div>> {
+        [(false, "←", tr("Back")), (true, "→", tr("Forward"))]
+            .into_iter()
+            .filter(|(forward, _, _)| self.history.available(*forward))
+            .map(|(forward, arrow, description)| {
+                button(("graph-history", usize::from(forward)), arrow)
+                    .aria_label(description)
+                    .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        let m = &mut app.materials;
+                        let links = Links::new(&m.book.items);
+                        let state = &mut m.explore;
+                        if let Some(target) =
+                            state
+                                .history
+                                .step((root, state.graph, state.pages[0]), forward, |id| {
+                                    links.nodes.contains_key(id)
+                                })
+                        {
+                            state.restore_graph(target);
+                        }
+                        cx.notify();
+                    }))
+            })
+            .collect()
+    }
+
     fn restore_graph(&mut self, (id, view, page): Visit) {
         self.center(id);
         self.graph = view;
@@ -103,10 +67,7 @@ impl State {
 
     fn visit(&mut self, from: Uuid, target: Visit) {
         let current = (from, self.graph, self.pages[0]);
-        if current != target {
-            History::push(&mut self.history.back, current);
-            self.history.forward.clear();
-        }
+        self.history.visit(current, &target);
         self.restore_graph(target);
     }
 
@@ -139,29 +100,30 @@ impl Book {
     }
 }
 
-impl GraphView {
-    pub(super) fn depth(self) -> usize {
-        usize::from(self.layers.min(8))
-    }
-    pub(super) fn scale(self) -> f32 {
-        1. + f32::from(self.zoom.clamp(-1, 3)) * 0.15
-    }
-    pub(super) fn inbound(self) -> bool {
-        self.direction.inbound()
-    }
-    pub(super) fn outbound(self) -> bool {
-        self.direction.outbound()
-    }
-    pub(super) fn dependencies(self) -> bool {
-        self.relation == Some(Relation::DependsOn) && self.direction != Direction::Both
-    }
+pub(super) trait MaterialGraph {
+    fn allows(self, source: &Material, target: Uuid) -> bool;
+    fn draw(self, center: &Material, source: &Material, target: &Material) -> bool;
+    fn path_filter(self) -> String;
+    fn neighbors<'a>(
+        self,
+        links: &Links<'a>,
+        center: &Material,
+    ) -> (Vec<&'a Material>, Vec<&'a Material>);
+    fn layout<'a>(
+        self,
+        links: &Links<'a>,
+        center: &'a Material,
+        ring: &[&'a Material],
+    ) -> (Vec<&'a Material>, Vec<Position>);
+}
 
-    pub(super) fn allows(self, source: &Material, target: Uuid) -> bool {
+impl MaterialGraph for GraphView {
+    fn allows(self, source: &Material, target: Uuid) -> bool {
         self.relation
             .is_none_or(|kind| source.relation(target) == kind)
     }
 
-    pub(super) fn draw(self, center: &Material, source: &Material, target: &Material) -> bool {
+    fn draw(self, center: &Material, source: &Material, target: &Material) -> bool {
         if !self.allows(source, target.id) {
             return false;
         }
@@ -184,26 +146,18 @@ impl GraphView {
                 2
             }
         };
-        match self.direction {
-            Direction::Both => true,
-            Direction::Outgoing => depth(source) < depth(target),
-            Direction::Incoming => depth(source) > depth(target),
-        }
+        quill_design::graph::show_edge(self.direction, false, depth(source), depth(target))
     }
 
-    pub(super) fn path_filter(self) -> String {
-        let direction = match self.direction {
-            Direction::Both => tr("Both directions"),
-            Direction::Incoming => tr("Incoming"),
-            Direction::Outgoing => tr("Outgoing"),
-        };
+    fn path_filter(self) -> String {
+        let direction = tr(GraphAction::Direction(self.direction).label_key());
         format!(
             "{direction} · {}",
             self.relation.map_or_else(|| tr("All"), Relation::label)
         )
     }
 
-    pub(super) fn neighbors<'a>(
+    fn neighbors<'a>(
         self,
         links: &Links<'a>,
         center: &Material,
@@ -214,7 +168,7 @@ impl GraphView {
         (incoming, outgoing)
     }
 
-    pub(super) fn layout<'a>(
+    fn layout<'a>(
         self,
         links: &Links<'a>,
         center: &'a Material,
@@ -241,75 +195,58 @@ impl GraphView {
     }
 }
 
+impl State {
+    fn inspector(&self, compact: bool) -> GraphInspector {
+        GraphInspector {
+            view: self.graph,
+            compact,
+            relationships: self.filters,
+        }
+    }
+
+    fn apply_graph(&mut self, action: GraphAction, compact: bool) {
+        let mut panel = self.inspector(compact);
+        panel.apply(action, &mut self.pages[0]);
+        self.graph = panel.view;
+        self.filters = panel.relationships;
+        if panel.compact != compact {
+            self.fit = Some(panel.compact);
+            self.viewport.last.set(None);
+        }
+    }
+}
+
 impl Desktop {
     pub(super) fn graph_filters(&self, center: Uuid, compact: bool, cx: &Context<Self>) -> Div {
         let m = &self.materials;
         let view = m.explore.graph;
-        let set = |new_view: GraphView| {
+        let panel = m.explore.inspector(compact);
+        let set = |action: GraphAction| {
             cx.listener(move |app, _: &gpui::ClickEvent, _, cx| {
-                app.materials.explore.graph = new_view;
-                app.materials.explore.pages[0] = 0;
+                app.materials.explore.apply_graph(action, compact);
                 cx.notify();
             })
         };
+        let option = |id: gpui::ElementId, action: GraphAction| {
+            choice(id, tr(action.label_key()), panel.checked(action)).on_click(set(action))
+        };
         let directions = view::row().children(
-            [
-                (Direction::Both, tr("Both directions")),
-                (Direction::Incoming, tr("Incoming")),
-                (Direction::Outgoing, tr("Outgoing")),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, (direction, title))| {
-                choice(("graph-dir", i), title, view.direction == direction)
-                    .on_click(set(GraphView { direction, ..view }))
-            }),
+            GraphAction::DIRECTIONS
+                .into_iter()
+                .enumerate()
+                .map(|(i, action)| option(("graph-dir", i).into(), action)),
         );
         let relations = view::row()
-            .child(
-                choice("graph-any", tr("All"), view.relation.is_none()).on_click(set(GraphView {
-                    relation: None,
-                    ..view
-                })),
-            )
+            .child(option("graph-any".into(), GraphAction::Relation(None)))
             .children(Relation::ALL.into_iter().enumerate().map(|(i, kind)| {
-                choice(("graph-kind", i), kind.label(), view.relation == Some(kind)).on_click(set(
-                    GraphView {
-                        relation: Some(kind),
-                        ..view
-                    },
-                ))
+                option(("graph-kind", i).into(), GraphAction::Relation(Some(kind)))
             }));
         let page = m.explore.pages[0];
         let mut options = view::row()
-            .child(
-                choice(
-                    "graph-two",
-                    tr("Two hops"),
-                    view.expanded && view.layers == 0,
-                )
-                .on_click(set(GraphView {
-                    expanded: !view.expanded || view.layers != 0,
-                    layers: 0,
-                    ..view
-                })),
-            )
-            .child(
-                choice("layers", tr("Layers"), view.depth() > 0).on_click(set(GraphView {
-                    layers: if view.depth() > 0 { 0 } else { 4 },
-                    expanded: false,
-                    ..view
-                })),
-            )
-            .when(view.depth() == 0, |controls| {
-                controls.child(choice("graph-fit", tr("Fit diagram"), compact).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        let state = &mut app.materials.explore;
-                        state.fit = Some(!compact);
-                        state.viewport.last.set(None);
-                        cx.notify();
-                    }),
-                ))
+            .child(option("graph-two".into(), GraphAction::TwoHops))
+            .child(option("layers".into(), GraphAction::Layers))
+            .when(panel.enabled(GraphAction::Fit), |controls| {
+                controls.child(option("graph-fit".into(), GraphAction::Fit))
             })
             .child(button("graph-save", tr("Save view")).on_click(cx.listener(
                 move |app, _, _, cx| {
@@ -329,47 +266,29 @@ impl Desktop {
                     }
                 },
             )));
-        if view.depth() > 0 {
+        if panel.checked(GraphAction::Layers) {
+            let step = |id: &'static str, action: GraphAction| {
+                let button = button(id, action.text()).aria_label(tr(action.label_key()));
+                if panel.enabled(action) {
+                    button.on_click(set(action))
+                } else {
+                    button.aria_disabled(true).opacity(0.4)
+                }
+            };
             options = options
                 .child(
                     view::row()
-                        .child(
-                            button("layer-minus", "−")
-                                .aria_label(tr("Fewer layers"))
-                                .on_click(set(GraphView {
-                                    layers: view.layers.saturating_sub(1).clamp(1, 8),
-                                    ..view
-                                })),
-                        )
-                        .child(label(format!("{} · {}", tr("Layers"), view.depth())))
-                        .child(
-                            button("layer-plus", "+")
-                                .aria_label(tr("More layers"))
-                                .on_click(set(GraphView {
-                                    layers: view.layers.saturating_add(1).min(8),
-                                    ..view
-                                })),
-                        ),
+                        .child(step("layer-minus", GraphAction::Fewer))
+                        .child(label(
+                            panel.depth_label(tr(GraphAction::Layers.label_key())),
+                        ))
+                        .child(step("layer-plus", GraphAction::Deeper)),
                 )
                 .child(
                     view::row()
-                        .child(
-                            button("graph-smaller", "−")
-                                .aria_label(tr("Zoom out"))
-                                .on_click(set(GraphView {
-                                    zoom: view.zoom.saturating_sub(1).clamp(-1, 3),
-                                    ..view
-                                })),
-                        )
-                        .child(label(format!("{:.0}%", view.scale() * 100.)))
-                        .child(
-                            button("graph-larger", "+")
-                                .aria_label(tr("Zoom in"))
-                                .on_click(set(GraphView {
-                                    zoom: view.zoom.saturating_add(1).clamp(-1, 3),
-                                    ..view
-                                })),
-                        ),
+                        .child(step("graph-smaller", GraphAction::ZoomOut))
+                        .child(label(view.zoom_label()))
+                        .child(step("graph-larger", GraphAction::ZoomIn)),
                 );
         }
         let mut saved_views = view::stack().gap_1();
@@ -435,9 +354,9 @@ impl Desktop {
                             ),
                         ))
                         .child(label(format!(
-                            "{badge} {relation} · {depth} · {} · {:.0}%",
+                            "{badge} {relation} · {depth} · {} · {}",
                             page.saturating_add(1),
-                            graph.scale() * 100.
+                            graph.zoom_label()
                         )));
                 }
             }
@@ -446,20 +365,7 @@ impl Desktop {
             .gap_2()
             .child(options)
             .when(m.explore.saved_open, |p| p.child(saved_views))
-            .child(
-                choice(
-                    "graph-filters",
-                    tr("Relationships"),
-                    m.explore.filters
-                        || view.direction != Direction::Both
-                        || view.relation.is_some(),
-                )
-                .self_start()
-                .on_click(cx.listener(|app, _, _, cx| {
-                    app.materials.explore.filters = !app.materials.explore.filters;
-                    cx.notify();
-                })),
-            );
+            .child(option("graph-filters".into(), GraphAction::Relationships).self_start());
         if m.explore.filters {
             pane = pane.child(directions).child(relations);
         } else if let Some(relation) = view.relation {
@@ -473,6 +379,50 @@ impl Desktop {
 mod tests {
     use super::*;
 
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quill_design/tests/fixtures/graph_controls.rs"
+    ));
+
+    #[test]
+    fn graph_controls_parity_directional_links() {
+        let mut items =
+            TITLES.map(|title| Material::new(Kind::Knowledge, title.into(), String::new()));
+        for (i, targets) in TARGETS.iter().enumerate() {
+            items[i].links = targets.iter().map(|&j| items[j].id).collect();
+        }
+        let links = Links::new(&items);
+        let root = &items[0];
+        let mut state = State::default();
+        state.apply_graph(GraphAction::Direction(Direction::Outgoing), false);
+        for action in [GraphAction::TwoHops, GraphAction::Layers] {
+            state.apply_graph(action, false);
+            let view = state.graph;
+            let (_, ring) = view.neighbors(&links, root);
+            let layered = view.depth() > 0;
+            let nodes = if layered {
+                network::build(view, &links, root, &ring).nodes
+            } else {
+                view.layout(&links, root, &ring).0
+            };
+            let titles = nodes
+                .iter()
+                .map(|item| item.title.as_str())
+                .collect::<Vec<_>>();
+            check_graph_edges(&titles, &graph_edges(&nodes, view), layered);
+        }
+    }
+
+    #[test]
+    fn graph_controls_parity() {
+        let mut state = State::default();
+        check_graph_controls(|action, page| {
+            state.pages[0] = page;
+            state.apply_graph(action, state.fit.unwrap_or(false));
+            (state.inspector(state.fit.unwrap_or(false)), state.pages[0])
+        });
+    }
+
     #[test]
     fn graph_history_restores_saved_filters_and_discards_divergent_forward_steps() {
         let a = Material::new(Kind::Knowledge, "Lighthouse".into(), "a".into());
@@ -480,6 +430,7 @@ mod tests {
         let ids = (a.id, b.id);
         let book = [a, b];
         let links = Links::new(&book);
+        let valid = |id: &Uuid| links.nodes.contains_key(id);
         let mut state = State::default();
         let first = (ids.0, GraphView::default(), 4);
         let second = (
@@ -494,17 +445,17 @@ mod tests {
         state.restore_graph(first);
         state.visit(ids.0, second);
         state.follow(ids.0, ids.1);
-        assert!(state.history.step(third, false, &links) == Some(second));
-        assert!(state.history.step(second, false, &links) == Some(first));
-        assert!(state.history.step(first, true, &links) == Some(second));
+        assert!(state.history.step(third, false, valid) == Some(second));
+        assert!(state.history.step(second, false, valid) == Some(first));
+        assert!(state.history.step(first, true, valid) == Some(second));
         state.restore_graph(second);
         state.visit(ids.0, first);
-        assert!(state.history.step(first, true, &links).is_none());
-        assert!(state.history.step(first, false, &links) == Some(second));
+        assert!(state.history.step(first, true, valid).is_none());
+        assert!(state.history.step(first, false, valid) == Some(second));
     }
 
     #[test]
-    fn history_is_bounded_and_skips_untrusted_or_missing_records() {
+    fn history_skips_untrusted_or_missing_records() {
         let a = Material::new(Kind::Knowledge, "Signal".into(), "a".into());
         let b = Material::new(Kind::Knowledge, "Duplicate".into(), "b".into());
         let (start, duplicate) = (a.id, b.id);
@@ -513,12 +464,14 @@ mod tests {
         let mut history = History::default();
         let step = |id, page| (id, GraphView::default(), page);
         for page in 0..40 {
-            History::push(&mut history.back, step(start, page));
+            history.visit(step(start, page), &step(start, page + 1));
         }
-        assert_eq!(history.back.len(), 32);
-        History::push(&mut history.back, step(duplicate, 0));
-        History::push(&mut history.back, step(Uuid::new_v4(), 0));
-        assert!(history.step(step(start, 39), false, &links) == Some(step(start, 38)));
+        history.visit(step(duplicate, 0), &step(start, 0));
+        history.visit(step(Uuid::new_v4(), 0), &step(start, 0));
+        assert!(
+            history.step(step(start, 39), false, |id| links.nodes.contains_key(id))
+                == Some(step(start, 38))
+        );
     }
 
     #[test]

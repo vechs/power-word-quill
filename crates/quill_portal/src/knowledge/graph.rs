@@ -1,101 +1,73 @@
 //! Project the authorised material set into the same layouts as the desktop.
 //! Only explicit links participate in pathfinding and multi-hop exploration.
 use super::*;
-use quill_design::graph::{Scene, graph_layout, layers, trace, two_hops};
+use quill_design::graph::{
+    ActivateCard, EntryHeading, GraphCard, Scene, graph_layout, layered_plan, radial_size,
+    show_edge, trace, two_hops,
+};
 use std::collections::{BTreeSet, HashMap};
 
-#[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct Filters {
-    direction: Direction,
-    expanded: bool,
-    layers: u8,
-    zoom: i8,
-    compact: bool,
-    relationships: bool,
-}
-impl Filters {
-    fn limit(self) -> usize {
-        if self.layers > 0 {
-            12
-        } else if self.expanded {
-            4
-        } else {
-            8
-        }
-    }
-    fn scale(self) -> f32 {
-        1. + f32::from(self.zoom) * 0.15
-    }
+use quill_design::graph::GraphAction;
+
+// Server documents have untyped 'related' ids. Typed relationship commands
+// stay private to hosts that can supply the corresponding edge metadata.
+const COMMANDS: [(&str, GraphAction); 11] = [
+    ("k:hops", GraphAction::TwoHops),
+    ("k:layers", GraphAction::Layers),
+    ("k:fit", GraphAction::Fit),
+    ("k:relationships", GraphAction::Relationships),
+    ("k:both", GraphAction::Direction(Direction::Both)),
+    ("k:in", GraphAction::Direction(Direction::Incoming)),
+    ("k:out", GraphAction::Direction(Direction::Outgoing)),
+    ("k:fewer", GraphAction::Fewer),
+    ("k:deeper", GraphAction::Deeper),
+    ("k:zoom-in", GraphAction::ZoomIn),
+    ("k:zoom-out", GraphAction::ZoomOut),
+];
+
+fn command_id(action: GraphAction) -> &'static str {
+    COMMANDS
+        .into_iter()
+        .find(|(_, a)| *a == action)
+        .expect("registered graph action")
+        .0
 }
 
-type Visit = (String, Filters, usize);
 impl Knowledge {
-    fn restore(&mut self, target: Visit) {
+    fn restore(&mut self, target: Visit<String, GraphInspector>) {
         (self.center, self.filter, self.offset) = target;
         self.destination.clear();
         self.paths = false;
     }
-    fn visit(&mut self, target: Visit) {
-        if self.center != target.0 || self.filter != target.1 || self.offset != target.2 {
-            if self.history.len() == 32 {
-                self.history.remove(0);
-            }
-            self.history
-                .push((self.center.clone(), self.filter, self.offset));
-            self.forward.clear();
-        }
+    fn visit(&mut self, target: Visit<String, GraphInspector>) {
+        self.history
+            .visit((self.center.clone(), self.filter, self.offset), &target);
         self.restore(target);
     }
     pub(super) fn graph_action(&mut self, items: &[Value], action: &str, value: &str) {
         let valid = |id: &str| items.iter().any(|i| i["id"] == id);
-        let f = &mut self.filter;
-        let limit = f.limit();
+        if let Some((_, change)) = COMMANDS.into_iter().find(|(id, _)| *id == action) {
+            self.filter.apply(change, &mut self.offset);
+            return;
+        }
+        let limit = self.filter.view.limit();
         match action {
-            "k:both" | "k:in" | "k:out" => {
-                f.direction = match action {
-                    "k:in" => Direction::Incoming,
-                    "k:out" => Direction::Outgoing,
-                    _ => Direction::Both,
-                };
-                self.offset = 0;
-            }
             "k:back" | "k:forward" => {
-                let (past, future) = if action == "k:back" {
-                    (&mut self.history, &mut self.forward)
-                } else {
-                    (&mut self.forward, &mut self.history)
-                };
-                while let Some(target) = past.pop() {
-                    if valid(&target.0) {
-                        future.push((self.center.clone(), *f, self.offset));
-                        self.restore(target);
-                        break;
-                    }
+                if let Some(target) = self.history.step(
+                    (self.center.clone(), self.filter, self.offset),
+                    action == "k:forward",
+                    |id| valid(id),
+                ) {
+                    self.restore(target);
                 }
             }
             "k:more" => self.offset = self.offset.saturating_add(limit),
             "k:prev" => self.offset = self.offset.saturating_sub(limit),
-            "k:hops" => {
-                f.layers = 0;
-                f.expanded = !f.expanded;
-                self.offset = 0;
-            }
-            "k:layers" => {
-                f.layers = if f.layers == 0 { 4 } else { 0 };
-                f.expanded = false;
-                self.offset = 0;
-            }
-            "k:fewer" => f.layers = f.layers.saturating_sub(1).max(1),
-            "k:deeper" => f.layers = (f.layers + 1).min(8),
-            "k:zoom-in" => f.zoom = (f.zoom + 1).min(3),
-            "k:zoom-out" => f.zoom = (f.zoom - 1).max(-1),
-            "k:relationships" => f.relationships = !f.relationships,
-            "k:fit" => f.compact = !f.compact,
             "k:paths" => self.paths = !self.paths,
             "k:destination" if valid(value) => value.clone_into(&mut self.destination),
             "k:home" if valid(&self.home) => self.visit((self.home.clone(), self.filter, 0)),
             "k:save" if valid(&self.center) => {
-                let here = (self.center.clone(), *f, self.offset);
+                let here = (self.center.clone(), self.filter, self.offset);
                 self.saved.retain(|v| *v != here);
                 self.saved.insert(0, here);
                 self.saved.truncate(16);
@@ -121,7 +93,7 @@ impl Knowledge {
     }
 
     pub(super) fn graph_view(&self, items: &[&Value], page: Node, demo: bool) -> Node {
-        let f = self.filter;
+        let f = self.filter.view;
         let index: HashMap<_, _> = items
             .iter()
             .enumerate()
@@ -179,59 +151,63 @@ impl Knowledge {
             .skip(offset)
             .take(limit)
             .collect::<Vec<_>>();
+        let compact = self.filter.checked(GraphAction::Fit);
+        let (w, h) = radial_size(f.expanded, compact);
         let mut truncated = false;
         let (visible, mut positions, width, height) = if f.layers > 0 {
-            let mut nodes = vec![root];
-            let mut levels = vec![0];
-            let mut seen = HashSet::from([root]);
-            let mut cursor = 0;
-            'walk: while cursor < nodes.len() && levels[cursor] < usize::from(f.layers) {
-                let mut next = if cursor == 0 {
-                    ring.clone()
-                } else {
-                    adj[nodes[cursor]].iter().copied().collect()
-                };
-                next.sort_by_cached_key(|&n| s(items[n], "title").to_lowercase());
-                for n in next {
-                    if seen.insert(n) {
-                        if nodes.len() >= 64 {
-                            truncated = true;
-                            break 'walk;
-                        }
-                        nodes.push(n);
-                        levels.push(levels[cursor] + 1);
-                    }
-                }
-                cursor += 1;
-            }
-            let (layout, w, h) = layers(levels, f.scale());
-            (nodes, layout, w, h)
+            let plan = layered_plan(
+                root,
+                &ring,
+                f,
+                |i| s(items[i], "id"),
+                |i| s(items[i], "title").to_lowercase(),
+                |i| adj[i].iter().copied().collect(),
+            );
+            truncated = plan.truncated;
+            (plan.nodes, plan.positions, plan.width, plan.height)
         } else if f.expanded {
-            let (nodes, layout) =
-                two_hops(root, &ring, |n| n, |n| adj[n].iter().copied().collect());
-            (nodes, layout, 935., 770.)
+            let (nodes, layout) = two_hops(
+                root,
+                &ring,
+                |n| n,
+                |n| {
+                    let mut next = adj[n].iter().copied().collect::<Vec<_>>();
+                    next.sort_by_cached_key(|&target| {
+                        (
+                            !edges.contains(&(n, target)),
+                            s(items[target], "title").to_lowercase(),
+                            s(items[target], "id"),
+                        )
+                    });
+                    next
+                },
+            );
+            (nodes, layout, w, h)
         } else {
             (
                 std::iter::once(root).chain(ring.iter().copied()).collect(),
                 graph_layout(ring.len()),
-                740.,
-                460.,
+                w,
+                h,
             )
         };
-        let compact = f.layers == 0 && f.compact;
         if compact {
             quill_design::graph::project(&mut positions, f.expanded);
         }
+        let depth = |i| {
+            if i == root {
+                0
+            } else if adj[root].contains(&i) {
+                1
+            } else {
+                2
+            }
+        };
         let mut arrows = vec![];
         for (a, &source) in visible.iter().enumerate() {
             for (b, &target) in visible.iter().enumerate() {
                 if edges.contains(&(source, target))
-                    && (f.layers > 0
-                        || match f.direction {
-                            Direction::Both => true,
-                            Direction::Incoming => a > b,
-                            Direction::Outgoing => a < b,
-                        })
+                    && show_edge(f.direction, f.layers > 0, depth(source), depth(target))
                 {
                     arrows.push((a, b));
                 }
@@ -244,23 +220,21 @@ impl Knowledge {
                 let item = items[i];
                 let key = s(item, "id");
                 let title = s(item, "title");
-                // Notes and handouts remain Notebook entries even if tagged as Lore.
-                let name = quill_design::journal::COLLECTIONS[collection(item)];
-                let mut card = KnowledgeCard::compact(name, collection_glyph(name), title);
-                card.origin = origin(item, demo).into();
-                let (action, class) = if n == 0 {
-                    (format!("read:{key}"), "hub")
-                } else {
-                    (format!("k:node:{key}"), "neighbour")
-                };
-                if n > 0
+                let source = if n > 0
                     && !edges.contains(&(root, i))
                     && !edges.contains(&(i, root))
                     && !f.expanded
                     && f.layers == 0
                 {
-                    card.origin = "Shared source".into();
-                }
+                    "Shared source"
+                } else {
+                    origin(item, demo)
+                };
+                let GraphCard { card, action } = GraphCard::new(n, collection(item), title, source);
+                let (action, class) = match action {
+                    ActivateCard::Read => (format!("read:{key}"), "hub"),
+                    ActivateCard::Follow => (format!("k:node:{key}"), "neighbour"),
+                };
                 card_action(card, action, class)
             })
             .collect();
@@ -270,56 +244,48 @@ impl Knowledge {
             edges: arrows,
             compact,
             layered: f.layers > 0,
-            width: if compact { 450. } else { width },
-            height: if compact { 214. } else { height },
+            width,
+            height,
         }));
         let collection = collection(center);
-        let label = collection_name(collection);
+        let heading = EntryHeading::new(collection, s(center, "text"));
+        let option = |action: GraphAction| {
+            command(action.label_key(), command_id(action)).checked(self.filter.checked(action))
+        };
         let mut inspector = group(
             "graph-inspector card",
             vec![
-                caption("small", label)
+                caption("small", heading.label)
                     .class(format!("graph-badge graph-category-{collection}"))
-                    .glyph(collection_glyph(label).path()),
+                    .glyph(heading.glyph.path()),
                 text("h2", s(center, "title")),
-                text(
-                    "p",
-                    s(center, "text")
-                        .split("\n\n")
-                        .next()
-                        .unwrap_or_default()
-                        .chars()
-                        .take(300)
-                        .collect::<String>(),
-                ),
+                text("p", heading.summary),
                 row(vec![
-                    command("Two hops", "k:hops").checked(f.expanded),
-                    command("Layers", "k:layers").checked(f.layers > 0),
+                    option(GraphAction::TwoHops),
+                    option(GraphAction::Layers),
                     command("Save view", "k:save").hint("Save view for this visit"),
                 ]),
             ],
         );
-        if f.layers > 0 {
+        if self.filter.checked(GraphAction::Layers) {
+            let step = |action: GraphAction| {
+                button(action.text(), command_id(action))
+                    .hint(action.label_key())
+                    .disabled(!self.filter.enabled(action))
+            };
             inspector.children.push(row(vec![
-                button("−", "k:fewer")
-                    .hint("Fewer layers")
-                    .disabled(f.layers == 1),
-                text("small", format!("Layers · {}", f.layers)),
-                button("+", "k:deeper")
-                    .hint("More layers")
-                    .disabled(f.layers == 8),
-                button("−", "k:zoom-out")
-                    .hint("Zoom out")
-                    .disabled(f.zoom == -1),
-                text("small", format!("{:.0}%", f.scale() * 100.)),
-                button("+", "k:zoom-in")
-                    .hint("Zoom in")
-                    .disabled(f.zoom == 3),
+                step(GraphAction::Fewer),
+                text(
+                    "small",
+                    self.filter.depth_label(GraphAction::Layers.label_key()),
+                ),
+                step(GraphAction::Deeper),
+                step(GraphAction::ZoomOut),
+                text("small", f.zoom_label()),
+                step(GraphAction::ZoomIn),
             ]));
         } else {
-            inspector
-                .children
-                .push(command("Fit diagram", "k:fit").checked(f.compact));
+            inspector.children.push(option(GraphAction::Fit));
         }
         if !self.saved.is_empty() {
             inspector.children.push(caption("h3", "Saved views"));
@@ -331,20 +297,12 @@ impl Knowledge {
                 }
             }
         }
-        inspector
-            .children
-            .push(command("Relationships", "k:relationships").checked(f.relationships));
-        if f.relationships {
-            inspector.children.push(row([
-                ("Both directions", "k:both", Direction::Both),
-                ("Incoming", "k:in", Direction::Incoming),
-                ("Outgoing", "k:out", Direction::Outgoing),
-            ]
-            .into_iter()
-            .map(|(label, action, direction)| {
-                command(label, action).checked(f.direction == direction)
-            })
-            .collect()));
+        inspector.children.push(option(GraphAction::Relationships));
+        if self.filter.relationships {
+            inspector.children.push(row(GraphAction::DIRECTIONS
+                .into_iter()
+                .map(option)
+                .collect()));
         }
         let mut actions = vec![
             command("Read entry", format!("read:{id}"))
@@ -416,10 +374,10 @@ impl Knowledge {
             .hint("Centre graph on entry"),
         );
         let mut controls = vec![];
-        if !self.history.is_empty() {
+        if self.history.available(false) {
             controls.push(command("Back", "k:back"));
         }
-        if !self.forward.is_empty() {
+        if self.history.available(true) {
             controls.push(command("Forward", "k:forward"));
         }
         controls.extend([
@@ -498,6 +456,72 @@ impl Knowledge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../quill_design/tests/fixtures/graph_controls.rs"
+    ));
+
+    #[test]
+    fn graph_controls_parity_directional_links() {
+        let mut app = App {
+            tab: "Graph".into(),
+            items: TITLES
+                .iter()
+                .enumerate()
+                .map(|(i, title)| {
+                    let related = TARGETS[i].iter().map(|&j| TITLES[j]).collect::<Vec<_>>();
+                    json!({"id": title, "title": title, "related": related})
+                })
+                .collect(),
+            ..App::default()
+        };
+        app.graph_start();
+        app.knowledge_action("k:out", "");
+        for action in ["k:hops", "k:layers"] {
+            app.knowledge_action(action, "");
+            let page = app.knowledge_view();
+            let graph = find_graph(&page).expect("graph");
+            let scene = graph.graph.as_ref().expect("scene");
+            let titles = graph
+                .children
+                .iter()
+                .map(|n| n.card.as_ref().expect("card").title.as_str())
+                .collect::<Vec<_>>();
+            check_graph_edges(&titles, &scene.edges, scene.layered);
+        }
+    }
+
+    #[test]
+    fn graph_controls_parity() {
+        fn control<'a>(node: &'a Node, id: &str) -> Option<&'a Node> {
+            if node.action == id {
+                Some(node)
+            } else {
+                node.children.iter().find_map(|child| control(child, id))
+            }
+        }
+
+        let mut app = App {
+            tab: "Graph".into(),
+            items: vec![json!({"id":"root","title":"Lighthouse"})],
+            ..App::default()
+        };
+        app.graph_start();
+        check_graph_controls(|action, page| {
+            app.knowledge.offset = page;
+            let view = app.knowledge_view();
+            let button = control(&view, command_id(action)).expect("visible Graph control");
+            assert_eq!(button.disabled, !app.knowledge.filter.enabled(action));
+            assert_eq!(button.checked, app.knowledge.filter.checked(action));
+            assert_eq!(button.text, action.text());
+            if button.text != action.label_key() {
+                assert_eq!(button.hint, action.label_key());
+            }
+            app.knowledge_action(&button.action, "");
+            (app.knowledge.filter, app.knowledge.offset)
+        });
+    }
 
     fn find_graph(node: &Node) -> Option<&Node> {
         if node.graph.is_some() {
@@ -579,6 +603,6 @@ mod tests {
         app.items.remove(0);
         app.graph_start();
         assert!(app.knowledge.saved.is_empty());
-        assert!(app.knowledge.history.is_empty());
+        assert!(!app.knowledge.history.available(false));
     }
 }

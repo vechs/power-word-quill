@@ -8,7 +8,7 @@ The current experiment lives on `prototype-hybrid/ui-prototype`. The earlier ful
 | --- | --- | --- |
 | Desktop | GPUI, Kit Base root and text fields, window-level picker, virtual transcript | Palette, icons, controls and Knowledge presentation |
 | Browser editor | GPUI WebAssembly transcript with DOM file, search, audio and editing controls | GPUI views where text input and focus work, browser file and media integration in the host |
-| Server | Classic HTML and JavaScript by default. The hybrid uses HTML cards and SVG edges with an optional GPUI graph. The full GPUI build uses a canvas throughout the workspace. | The server and tour share Rust application models and controls. |
+| Server | Classic HTML and JavaScript by default. The hybrid uses HTML cards and SVG edges in a single Rust runtime. The full GPUI build uses a canvas throughout the workspace. | The server and tour share Rust application models and controls. |
 | Android | GPUI Mobile, separate Cargo workspace and Android platform services | Portable tokens and controls, adapted touch targets and navigation |
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.
@@ -240,7 +240,7 @@ Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For 
 
 The hybrid shell runs the Rust controller and presents its authorised controls as native HTML. Sign-in, workspace management, Sessions, Notebook, Journal, Board, Graph and Timeline work without a GPUI runtime. Both builds share Rust definitions for actions, field kinds, graph layout, Knowledge cards, theme values and icon choices. The host handles browser I/O. Keep grants, server responses and storage decisions out of the skin. Change colours and dimensions in `quill_design` and regenerate the CSS through the build script. Add shared icons to the Rust catalogue.
 
-### Choose a Graph renderer
+### Use the shared Graph
 
 In the hybrid build, open **Knowledge → Graph** to see native HTML cards joined by SVG paths. The desktop and browser use the same Rust code for card bounds, typography, connector routes, arrowheads and stroke patterns. The browser recomputes the paths on resize. Labels stay in the original authorised buttons. The SVG contains only drawing instructions and is hidden from screen readers.
 
@@ -248,21 +248,40 @@ In the hybrid build, open **Knowledge → Graph** to see native HTML cards joine
 - Use **Layers** to change layer depth and zoom. Drag empty space to pan, or use the arrow keys with a card focused. **Home** centres the hub. Touch and trackpad scrolling work on oversized diagrams.
 - Under 560 pixels of available graph width, or if drawing fails, browse the same buttons in a grid. Opening another page releases the SVG and disconnects its resize observer.
 
-For the experimental GPUI renderer, add `?graph=gpui` to the hybrid URL before loading the page, for example [the local GPUI comparison](http://127.0.0.1:8711/demo?graph=gpui). Opening Graph then loads a separately versioned WASM module. It stays mounted until the document closes. Leaving Graph clears its active data and invalidates old actions. Native buttons remain available during loading, on keyboard focus and after GPU failure. Remove the parameter and reload for the default SVG renderer. The server negotiates Brotli and uses immutable asset URLs while account data stays out of the static cache.
+The hybrid shell loads the two small Graph host scripts on demand. The shell's Rust instance handles projection. Opening Graph downloads no additional WASM. The old `?graph=gpui` switch has no effect. The separate full GPUI portal remains available for comparisons. The server negotiates Brotli and uses immutable asset URLs while account data stays out of the static cache. Rebuild the server and hybrid assets together before restarting a local preview.
+
+### Change Graph once
+
+Start with the shared Rust model. For example, change a zoom limit in `quill_design/src/graph/controls.rs`, update the expected limits in the shared fixture and browser sequence, and rebuild both hosts. A new visual control may need a GPUI widget and an HTML equivalent. Give it one Rust action and a common accessible name.
+
+| Decision | Owner |
+| --- | --- |
+| Two hops, Layers, direction, steps, bounds, active and disabled states | `GraphView`, `GraphInspector` and `GraphAction` in `quill_design` |
+| Back and Forward, including the 32-step limit and discarding invalid targets | `GraphHistory` with an identity check from the host |
+| Card glyph, source badge, read or follow action and inspector excerpt | `GraphCard` and `EntryHeading` |
+| Layer ranking, directional arrows, card and connector geometry, keyboard pan and centring | `quill_design::graph` |
+| Permitted records, relationship metadata, native scrolling, focus, storage and effects | Desktop or browser host |
+
+Only the desktop private book supplies typed relationships and manual layouts. Server links carry target identifiers. The browser can filter direction but cannot infer a relationship type. Desktop saves bookmarks in the campaign book. Browser bookmarks last for the visit. Both hosts resolve a history entry against the current authorised records.
+
+The desktop and portal adapters replay `crates/quill_design/tests/fixtures/graph_controls.rs`. The linked entries deliberately arrive in a different order from their titles. A directional ring skips arrows between siblings even when the source comes first in display order. Layers restores the complete set of visible edges. The browser test also drives the controls through the two browser renderers and checks names, states, limits and navigation after every step.
 
 Build both variants, start with clean browser profiles and use the same browser tools as the portal tests above. PostgreSQL tools must be on PATH for the persistence check.
 
 ```sh
+cargo test --locked -p power-word-quill --bin power-word-quill graph_controls_parity
+cargo test --locked -p quill_portal --lib graph_controls_parity
+cargo test --locked -p quill_design -p quill_portal -p quill_studio --no-default-features --features hybrid --lib
 node --test tests/studio/portal-pixels.test.mjs
 node tests/studio/hybrid-workflows.mjs --postgres
 node tests/studio/hybrid-graph.mjs
 node tests/studio/knowledge-events.mjs
 node tests/studio/portal-parity.mjs
 node tests/studio/hybrid-perf.mjs 5
-node tests/studio/hybrid-perf.mjs 3 --idle --clients=gpui,hybrid
+node tests/studio/hybrid-perf.mjs 3 --idle --clients=hybrid
 ```
 
-The Portal visual parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook still uses the full GPUI browser as its visual reference. Text shaping and line wrapping can differ.
+The Portal visual and behavioural parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook still uses the full GPUI browser as its visual reference. Text shaping and line wrapping can differ.
 
 ### Review the five workspaces
 
@@ -302,39 +321,33 @@ The following medians come from five rotating rounds per build on Apple Silicon 
 
 | Browser | Build | Cold (ms) | From first byte (ms) | Cached (ms) | Initial (MiB) | Graph open (MiB) | Cached initial (MiB) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Firefox | Classic | 1366 | 90 | 40 | 985 | 1023 | 1035 |
-| Firefox | Full GPUI | 1485 | 341 | 286 | 1315 | 1410 | 1513 |
-| Firefox | Hybrid GPUI | 1273 | 96 | 48 | 1006 | 1390 | 1375 |
-| Firefox | Hybrid SVG | 1347 | 92 | 42 | 1017 | 1069 | 1085 |
-| Chrome | Classic | 51 | 49 | 48 | 480 | 486 | 500 |
-| Chrome | Full GPUI | 327 | 326 | 135 | 560 | 578 | 582 |
-| Chrome | Hybrid GPUI | 96 | 95 | 48 | 494 | 608 | 575 |
-| Chrome | Hybrid SVG | 94 | 93 | 48 | 493 | 545 | 561 |
+| Firefox | Classic | 1373 | 86 | 40 | 986 | 1025 | 1037 |
+| Firefox | Full GPUI | 1663 | 342 | 290 | 1323 | 1417 | 1511 |
+| Firefox | Hybrid SVG | 1343 | 99 | 43 | 1009 | 1070 | 1087 |
+| Chrome | Classic | 49 | 47 | 48 | 482 | 489 | 501 |
+| Chrome | Full GPUI | 339 | 338 | 150 | 557 | 575 | 586 |
+| Chrome | Hybrid SVG | 90 | 87 | 48 | 494 | 544 | 561 |
 
 ### Graph navigation and memory
 
-Graph timings start at the navigation click and include two animation frames. The SVG test waits for the shared paths and positioned controls, the hybrid GPUI test waits for its first draw signal and the classic and full GPUI tests detect their Graph controls. Revisit means moving to Board and back in the same document. The initial shell is the same for both hybrid renderers.
+Graph timings start at the navigation click and include two animation frames. The SVG test waits for the shared paths and positioned controls. The classic and full GPUI tests detect their Graph controls. Revisit means moving to Board and back in the same document.
 
 | Browser | Build | First Graph (ms) | Revisit (ms) | Initial WASM (bytes) | Extra Graph WASM (bytes) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Firefox | Classic | 12 | 21 | 0 | 0 |
-| Firefox | Full GPUI | 17 | 13 | 3999926 | 0 |
-| Firefox | Hybrid GPUI | 223 | 34 | 430322 | 2572399 |
-| Firefox | Hybrid SVG | 35 | 29 | 430322 | 0 |
-| Chrome | Classic | 25 | 46 | 0 | 0 |
-| Chrome | Full GPUI | 14 | 27 | 3999926 | 0 |
-| Chrome | Hybrid GPUI | 130 | 53 | 430322 | 2572399 |
-| Chrome | Hybrid SVG | 53 | 42 | 430322 | 0 |
+| Firefox | Classic | 12 | 23 | 0 | 0 |
+| Firefox | Full GPUI | 13 | 11 | 4003864 | 0 |
+| Firefox | Hybrid SVG | 33 | 28 | 435348 | 0 |
+| Chrome | Classic | 33 | 42 | 0 | 0 |
+| Chrome | Full GPUI | 15 | 24 | 4003864 | 0 |
+| Chrome | Hybrid SVG | 51 | 47 | 435348 | 0 |
 
-Both hybrid variants and the full GPUI build transferred zero WASM bytes on the cached visit. The SVG renderer uses the shell’s Rust instance and loads two small JavaScript modules on demand. The experimental GPU renderer loads its own graph module.
+The hybrid and full GPUI builds transferred zero WASM bytes on cached visits. The SVG renderer uses the shell’s Rust instance and loads two small JavaScript modules on demand. The earlier experimental hybrid GPU renderer at `3d88f4c3` downloaded another 2,572,399 WASM bytes when opening Graph. In that earlier run, Graph took 223 ms in Firefox and 130 ms in Chrome, with whole-browser footprints of 1,390 MiB and 608 MiB respectively. The earlier SVG implementation took 35 ms and 53 ms, with footprints of 1,069 MiB and 545 MiB.
 
-The separate retention run used three fresh profiles per browser and hybrid renderer. Each profile opened Board, switched to Graph and back three times, and waited about ten seconds after the first return without forcing garbage collection. All numbers below are MiB. Deltas are the medians of differences within each profile, so they can differ from a subtraction of column medians. Negative values reflect browser memory reclamation and sampling variability.
+The separate retention run used three fresh profiles per browser for the hybrid build. Each profile opened Board, switched to Graph and back three times, and waited about ten seconds after the first return without forcing garbage collection. All numbers below are MiB. Deltas are the medians of differences within each profile, so they can differ from a subtraction of column medians. Negative values reflect browser memory reclamation and sampling variability.
 
 | Browser | Build | Board | Graph | Open Δ | First return | After 10 s | Idle Δ | Third return |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Firefox | Hybrid GPUI | 1063 | 1360 | 299 | 1360 | 1138 | 74 | 1462 |
-| Firefox | Hybrid SVG | 1067 | 1074 | 8 | 1039 | 1039 | -10 | 1044 |
-| Chrome | Hybrid GPUI | 541 | 618 | 78 | 620 | 487 | -52 | 598 |
-| Chrome | Hybrid SVG | 542 | 555 | 13 | 469 | 428 | -113 | 467 |
+| Firefox | Hybrid SVG | 1070 | 1071 | 6 | 1041 | 948 | -122 | 1017 |
+| Chrome | Hybrid SVG | 540 | 555 | 15 | 470 | 429 | -109 | 462 |
 
 Memory covers the physical footprint of the entire isolated browser process tree, including browser services. These are local measurements of the synthetic campaign in headless browsers. They do not isolate GPU allocations or establish a leak. Results can vary with the graphics backend and device. Raw samples are in `dist/hybrid-perf/` and `dist/hybrid-perf/idle/`.

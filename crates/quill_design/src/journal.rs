@@ -3,6 +3,9 @@
 // crate here would add native TLS and transport dependencies to browser WASM.
 #[path = "../../quill_sync/src/knowledge/inline.rs"]
 mod inline;
+#[path = "../../quill_sync/src/knowledge/preview.rs"]
+mod preview;
+pub use preview::preview_text;
 #[path = "../../quill_sync/src/knowledge/collections.rs"]
 pub mod rules;
 pub use inline::inline_links;

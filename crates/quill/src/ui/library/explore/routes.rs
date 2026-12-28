@@ -136,7 +136,11 @@ impl Desktop {
                     .child(label(item.title.clone()).w_full().truncate())
                     .child(
                         row()
-                            .child(collection_badge(item, collection_name(item)))
+                            .child(collection_badge(
+                                item,
+                                collection_icon(item),
+                                collection_name(item),
+                            ))
                             .child(label(count)),
                     )
                     .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(accessible.clone())).into())
@@ -201,7 +205,11 @@ impl Desktop {
                     .rounded_lg()
                     .child(
                         row()
-                            .child(collection_badge(item, collection_name(item)))
+                            .child(collection_badge(
+                                item,
+                                collection_icon(item),
+                                collection_name(item),
+                            ))
                             .child(div().flex_1())
                             .when(item.kind == Kind::Knowledge, |v| {
                                 v.child(label(item.status.label()))

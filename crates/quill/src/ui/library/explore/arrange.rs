@@ -484,7 +484,7 @@ mod tests {
         a.relations.insert(c.id, Relation::DependsOn);
         let entries = [a, b, c];
         let links = Links::new(&entries);
-        let layers = network::Network::build(
+        let layers = network::build(
             state.graph,
             &links,
             &entries[0],

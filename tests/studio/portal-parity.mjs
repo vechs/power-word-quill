@@ -8,6 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {serve,activate} from './portal-host.mjs'
+import {graphBehaviour} from './graph-behaviour.mjs'
 import {differences,drift,screenshot} from './portal-pixels.mjs'
 
 const out='dist/portal-parity'
@@ -37,7 +38,7 @@ function inspectHybrid(){
     const issues=[]
     const reader=document.querySelector('#pwq-reader')
     if(reader.scrollWidth > reader.clientWidth+1)issues.push('horizontal overflow')
-    const icons=reader.querySelectorAll('[data-theme-cycle],[data-line-action],:is(.lane,.event) [data-tile] .category')
+    const icons=reader.querySelectorAll('[data-theme-cycle],[data-line-action],:is(.lane,.event,.graph-scene) [data-tile] .category')
     for(const el of icons){
         const style=getComputedStyle(el,'::before')
         if(!el.hasAttribute('data-glyph') || style.maskImage==='none' ||
@@ -76,6 +77,7 @@ const required={
     Graph:['.graph-inspector','.graph-stage .constellation']
 }
 const failures=[]
+let graphReference
 await mkdir(out,{recursive:true})
 for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
     const reference=new Map(), report={}
@@ -140,6 +142,13 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                 console.log(browser,page,issues.length?issues.join(', '):'visual match')
                 for(const issue of issues)failures.push(browser+' '+page+' '+issue)
             }
+            // Graph is last so the action sequence cannot affect the captures.
+            const actions=await graphBehaviour(host)
+            graphReference??=actions
+            assert.equal(actions.length,graphReference.length)
+            actions.forEach((action,i)=>assert.deepEqual(action,graphReference[i],
+                browser+' '+variant+' diverged at Graph step '+(i+1)+' ('+action.label+')'))
+            if(hybrid)console.log(browser,actions.length,'Graph transitions match the GPUI controls')
         }))
     }
     if(record && browser==='chrome')await writeFile(baseline,JSON.stringify(approved)+'\n')

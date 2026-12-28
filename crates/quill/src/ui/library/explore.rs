@@ -11,8 +11,9 @@ mod graph;
 mod network;
 mod ranges;
 mod routes;
-pub(super) use graph::GraphView;
+use graph::MaterialGraph;
 use jiff::civil::{Date, Time};
+pub(super) use quill_design::graph::GraphView;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
@@ -506,11 +507,13 @@ impl Desktop {
         {
             return panel;
         }
+        let (radial_width, radial_height) =
+            quill_design::graph::radial_size(state.graph.expanded, false);
         let mut stage = div()
             .relative()
             .size_full()
-            .min_w(ui_px(740.))
-            .min_h(ui_px(460.));
+            .min_w(ui_px(radial_width))
+            .min_h(ui_px(radial_height));
         let mut footer = view::row().flex_none().px_4().py_2();
         let mut pane = div().flex().flex_1().min_h_0().min_w_0();
         let initial = self.materials.selected[1]
@@ -532,30 +535,16 @@ impl Desktop {
             let view = state.graph;
             let (incoming, outgoing) = view.neighbors(&links, center);
             let neighbors = distinct_neighbors(&incoming, &outgoing);
-            let ring = Slice::new(
-                &neighbors,
-                state.pages[0],
-                if view.depth() > 0 {
-                    12
-                } else if view.expanded {
-                    4
-                } else {
-                    8
-                },
-            );
+            let ring = Slice::new(&neighbors, state.pages[0], view.limit());
             let mut truncated = false;
-            let mut height = 460.;
+            let mut height = radial_height;
             let (visible, original) = if view.depth() > 0 {
-                let layers = network::Network::build(view, &links, center, ring.items);
+                let layers = network::build(view, &links, center, ring.items);
                 stage = stage.min_w(ui_px(layers.width)).min_h(ui_px(layers.height));
                 height = layers.height;
                 truncated = layers.truncated;
                 (layers.nodes, layers.positions)
             } else {
-                if view.expanded {
-                    height = 770.;
-                    stage = stage.min_w(ui_px(935.)).min_h(ui_px(height));
-                }
                 view.layout(&links, center, ring.items)
             };
             let canvas = arrange::Canvas::new(&visible, original, view, ring.number, height);
@@ -582,7 +571,8 @@ impl Desktop {
                     footer = footer.child(canvas.edit_button(&layout, narrow, cx));
                 }
                 if compact {
-                    stage = stage.min_w(px(450.)).min_h(ui_px(fit::HEIGHT));
+                    let (width, height) = quill_design::graph::radial_size(view.expanded, true);
+                    stage = stage.min_w(px(width)).min_h(ui_px(height));
                     layout = canvas.defaults_for_overview();
                     fit::project(&mut layout, view.expanded);
                 }
@@ -603,7 +593,7 @@ impl Desktop {
                 return graph_stage(
                     stage,
                     draft.footer(cx),
-                    &state.viewport.scroll,
+                    &state.viewport,
                     format!("graph-layout-{}", center.id),
                     if view.depth() > 0 {
                         tr("Drag vertically or select two cards in a layer to swap them.")
@@ -616,7 +606,7 @@ impl Desktop {
             let root = center.id;
             let initial = initial.map_or(root, |item| item.id);
             footer = footer
-                .children(state.history.controls(root, cx))
+                .children(state.graph_history_controls(root, cx))
                 .child(
                     graph_action(narrow, "graph-recenter", "pin.svg", tr("Recenter")).on_click(
                         cx.listener(move |app, _, _, cx| {
@@ -642,10 +632,15 @@ impl Desktop {
                 })
                 .when(view.depth() == 0, |s| s.child(ring.pager(0, cx)));
             let key = center.key();
+            let entry_heading = EntryHeading::new(board::collection_index(center), &center.text);
             let mut inspector = sidebar(SharedString::from(format!("graph-details-{}", center.id)))
-                .child(collection_badge(center, collection_name(center)))
+                .child(collection_badge(
+                    center,
+                    entry_heading.glyph.path(),
+                    tr(entry_heading.label),
+                ))
                 .child(display_heading(center.title.clone()))
-                .child(summary(center))
+                .child(summary(entry_heading.summary))
                 .child(self.graph_filters(center.id, compact, cx))
                 .when(truncated, |s| {
                     s.child(
@@ -740,7 +735,7 @@ impl Desktop {
                 .child(graph_stage(
                     stage,
                     footer,
-                    &state.viewport.scroll,
+                    &state.viewport,
                     format!("graph-{}-{}-{}", center.id, view.depth(), ring.number),
                     tr("Choose a node to follow its links."),
                 ))
@@ -766,7 +761,7 @@ impl Desktop {
             pane = pane.child(graph_stage(
                 stage,
                 footer.child(self.knowledge_tools_button(cx)),
-                &state.viewport.scroll,
+                &state.viewport,
                 "empty-graph".into(),
                 tr("Choose a node to follow its links."),
             ));
@@ -1036,7 +1031,7 @@ impl Desktop {
                 )
                 .children(self.knowledge_cover(item, 155.))
                 .child(display_heading(item.title.clone()))
-                .child(summary(item))
+                .child(summary(item.preview_text(600)))
                 .map(|panel| {
                     if !moment.anchors.is_empty() {
                         panel.child(self.recording_links(moment, cx))
@@ -1109,14 +1104,14 @@ fn display_heading(text: impl Into<SharedString>) -> Div {
         .line_height(ui_px(28.))
 }
 
-fn summary(item: &Material) -> Div {
+fn summary(text: String) -> Div {
     div()
         .flex_none()
         .whitespace_normal()
         .text_size(ui_px(14.))
         .line_height(ui_px(21.))
         .line_clamp(7)
-        .child(item.preview_text(600))
+        .child(text)
 }
 
 fn divider() -> Div {
@@ -1186,7 +1181,7 @@ fn read_action(key: Key, cx: &Context<Desktop>) -> Stateful<Div> {
         .on_click(cx.listener(move |app, _, _, cx| app.knowledge_read(key, cx)))
 }
 
-fn collection_badge(item: &Material, text: &'static str) -> Div {
+fn collection_badge(item: &Material, icon: &'static str, text: &str) -> Div {
     let tint = rgb(collection_color(item));
     div()
         .flex()
@@ -1195,8 +1190,8 @@ fn collection_badge(item: &Material, text: &'static str) -> Div {
         .text_size(ui_px(12.))
         .line_height(ui_px(17.))
         .text_color(tint)
-        .child(glyph(collection_icon(item), 15., TEXT).text_color(tint))
-        .child(div().min_w_0().truncate().child(text))
+        .child(glyph(icon, 15., TEXT).text_color(tint))
+        .child(div().min_w_0().truncate().child(text.to_owned()))
 }
 
 fn link_chip(
@@ -1234,10 +1229,11 @@ fn link_chip(
 fn graph_stage(
     stage: Div,
     footer: Div,
-    scroll: &gpui::ScrollHandle,
+    viewport: &GraphViewport,
     id: String,
     hint: &'static str,
 ) -> Div {
+    let target = viewport.clone();
     div()
         .flex()
         .flex_col()
@@ -1255,7 +1251,31 @@ fn graph_stage(
         .child(
             div()
                 .id(SharedString::from(id))
-                .track_scroll(scroll)
+                .track_scroll(&viewport.scroll)
+                .focusable()
+                .tab_stop(true)
+                .aria_label(tr("Connections"))
+                .focus_visible(|s| s.border_1().border_color(color(ACCENT)))
+                .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
+                    use quill_design::graph::ViewportAction;
+                    if event.keystroke.modifiers != gpui::Modifiers::default() {
+                        return;
+                    }
+                    match ViewportAction::key(&event.keystroke.key) {
+                        Some(ViewportAction::Center) => target.last.set(None),
+                        Some(ViewportAction::Pan(x, y)) => {
+                            let pos = target.scroll.offset();
+                            let bounds = target.scroll.max_offset();
+                            target.scroll.set_offset(gpui::point(
+                                (pos.x - ui_px(x)).clamp(-bounds.x, px(0.)),
+                                (pos.y - ui_px(y)).clamp(-bounds.y, px(0.)),
+                            ));
+                        }
+                        None => return,
+                    }
+                    cx.stop_propagation();
+                    window.refresh();
+                })
                 .overflow_scroll()
                 .flex_1()
                 .min_w_0()
@@ -1265,7 +1285,7 @@ fn graph_stage(
         .child(footer)
 }
 
-use quill_design::graph::{Position, graph_layout};
+use quill_design::graph::{ActivateCard, EntryHeading, GraphCard, Position, graph_layout};
 
 fn graph_node(
     item: &Material,
@@ -1277,15 +1297,20 @@ fn graph_node(
     cx: &Context<Desktop>,
 ) -> Stateful<Div> {
     let key = item.key();
-    let center = index == 0;
-    let title = item.title.clone();
+    let GraphCard { card, action } = GraphCard::new(
+        index,
+        board::collection_index(item),
+        &item.title,
+        entry_origin(item),
+    );
+    let title = card.title;
     let node = controls()
         .graph_node(
             index,
             pos,
             compact,
             title.clone(),
-            collection_badge(item, entry_origin(item)),
+            collection_badge(item, card.glyph.path(), &card.origin),
         )
         .aria_label(title.clone())
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into());
@@ -1293,7 +1318,7 @@ fn graph_node(
         return draft.node(node, item, cx);
     }
     node.on_click(cx.listener(move |app, _, _, cx| {
-        if center {
+        if action == ActivateCard::Read {
             app.knowledge_read(key, cx);
         } else {
             app.materials.explore.follow(from, key.1);
@@ -1317,7 +1342,11 @@ struct GraphViewport {
 }
 
 fn graph_offset(fraction: f32, extent: gpui::Pixels, visible: gpui::Pixels) -> gpui::Pixels {
-    (visible * 0.5 - (extent + visible) * fraction).clamp(-extent, px(0.))
+    -px(quill_design::graph::center_offset(
+        fraction,
+        extent.into(),
+        visible.into(),
+    ))
 }
 
 impl GraphViewport {
@@ -1350,6 +1379,21 @@ impl GraphViewport {
     }
 }
 
+fn graph_edges(visible: &[&Material], view: GraphView) -> Vec<(usize, usize)> {
+    let mut edges = vec![];
+    for (from, source) in visible.iter().enumerate() {
+        for (to, target) in visible.iter().enumerate() {
+            if from != to
+                && source.links.contains(&target.id)
+                && view.draw(visible[0], source, target)
+            {
+                edges.push((from, to));
+            }
+        }
+    }
+    edges
+}
+
 fn graph_canvas(
     visible: &[&Material],
     positions: &[Position],
@@ -1362,17 +1406,7 @@ fn graph_canvas(
         .zip(positions.first())
         .map(|(item, pos)| (item.id, *pos));
 
-    let mut edges = vec![];
-    for (from, source) in visible.iter().enumerate() {
-        for (to, target) in visible.iter().enumerate() {
-            if from != to
-                && source.links.contains(&target.id)
-                && view.draw(visible[0], source, target)
-            {
-                edges.push((from, to));
-            }
-        }
-    }
+    let edges = graph_edges(visible, view);
     quill_ui::neighbourhood::canvas(
         theme::active(),
         positions,

@@ -1,7 +1,7 @@
 //! Derive the board, timeline and linked pages from one authorised collection.
 use super::*;
 mod graph;
-use graph::Filters;
+use quill_design::graph::{GraphHistory, GraphInspector, Visit};
 use quill_design::journal::{collection_index, collection_name};
 use quill_design::knowledge::{Direction, KnowledgeCard, collection_glyph};
 use std::collections::HashSet;
@@ -10,10 +10,9 @@ mod timeline;
 #[derive(Default)]
 pub(super) struct Knowledge {
     center: String,
-    history: Vec<(String, Filters, usize)>,
-    filter: Filters,
-    forward: Vec<(String, Filters, usize)>,
-    saved: Vec<(String, Filters, usize)>,
+    history: GraphHistory<String, GraphInspector>,
+    filter: GraphInspector,
+    saved: Vec<Visit<String, GraphInspector>>,
     paths: bool,
     destination: String,
     home: String,
@@ -48,19 +47,7 @@ fn card_action(card: KnowledgeCard, action: String, class: &str) -> Node {
 }
 
 fn excerpt(item: &Value) -> String {
-    let mut chars = s(item, "text")
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
-        .trim_start_matches(['#', '>', ' '])
-        .chars()
-        .filter(|c| *c != '*');
-    let mut preview = chars.by_ref().take(150).collect::<String>();
-    if chars.next().is_some() {
-        preview.push('…');
-    }
-    preview
+    quill_design::journal::preview_text(s(item, "text"), 150)
 }
 
 fn collection(item: &Value) -> usize {
@@ -149,11 +136,8 @@ impl App {
     }
     pub(super) fn graph_start(&mut self) {
         let valid = |id: &str| self.items.iter().any(|i| i["id"] == id);
-        self.knowledge.forward.retain(|(id, _, _)| valid(id));
+        self.knowledge.history.retain(|id| valid(id));
         self.knowledge.saved.retain(|(id, _, _)| valid(id));
-        self.knowledge
-            .history
-            .retain(|(id, _, _)| self.items.iter().any(|i| i["id"] == *id));
         if !self.items.iter().any(|i| i["id"] == self.knowledge.center) {
             self.knowledge.offset = 0;
             self.knowledge.center = self
@@ -250,7 +234,7 @@ mod tests {
         app.knowledge_action("k:node:b", "");
         app.items.remove(0);
         app.graph_start();
-        assert!(app.knowledge.history.is_empty());
+        assert!(!app.knowledge.history.available(false));
         assert!(neighbours(&app).is_empty());
     }
 

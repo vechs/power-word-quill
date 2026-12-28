@@ -1,5 +1,23 @@
 //! Render SVG from the same bounded, index-only geometry as native Graph.
-use quill_design::graph::Scene;
+use quill_design::graph::{MAX_CARDS, Scene};
+
+/// Return a pan delta, an empty vector for Home, or None for unrelated keys.
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn graph_key(key: &str) -> Option<Vec<f32>> {
+    use quill_design::graph::ViewportAction;
+    Some(match ViewportAction::key(key)? {
+        ViewportAction::Center => vec![],
+        ViewportAction::Pan(x, y) => vec![x, y],
+    })
+}
+
+/// Centre the selected card using the same clamping as the desktop.
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn graph_offset(fraction: f32, extent: f32, viewport: f32) -> f32 {
+    quill_design::graph::center_offset(fraction, extent, viewport)
+}
 
 fn scene(payload: &str) -> Option<Scene> {
     if payload.len() > 128 * 1024 {
@@ -7,8 +25,8 @@ fn scene(payload: &str) -> Option<Scene> {
     }
     let graph: Scene = serde_json::from_str(payload).ok()?;
     let count = graph.positions.len();
-    ((1..=64).contains(&count)
-        && graph.edges.len() <= 4096
+    ((1..=MAX_CARDS).contains(&count)
+        && graph.edges.len() <= count * count
         && graph.edges.iter().all(|&(a, b)| a < count && b < count)
         && (450.0..=4096.).contains(&graph.width)
         && (214.0..=7200.).contains(&graph.height)
