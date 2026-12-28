@@ -61,6 +61,9 @@ def check(env, west, east):
     change(workspace, "promote", 1, id=mid["id"], target=cid, policy_epoch=0, status=409)
     promoted = change(workspace, "promote", 2, id=mid["id"], target=cid, policy_epoch=1)
     leaf = promoted["id"]
+    target = "/collections/defaults?" + urlencode(dict(campaign, origin=mid["id"]))
+    assert api(east, target, admin)["promotions"] == 1
+    assert api(east, target, player)["promotions"] == 0
     assert read(campaign)["pages"][0]["source"] == dict(id=mid["id"], version=2)
     entry, = read(campaign, player)["pages"]
     assert entry["id"] == leaf and "source" not in entry

@@ -94,7 +94,7 @@ impl App {
         for page in header.pages() {
             let mode = page.as_str();
             let button = if page == KnowledgePage::Transfer {
-                command(mode, "collection:campaign")
+                command(mode, "collection:campaign").checked(self.tab == "Collections")
             } else {
                 let route = if page == KnowledgePage::Journal {
                     "Knowledge"
@@ -105,6 +105,10 @@ impl App {
             };
             tools.push(button.glyph(page.icon().path()).hint(mode));
         }
+        if self.tab == "Collections" {
+            return group("actions knowledge-nav", tools);
+        }
+        tools.extend(self.resume_action());
         tools.push(
             field("search", "k:query", self.get("k:query"))
                 .hint(Header::SEARCH)
@@ -124,13 +128,11 @@ impl App {
             );
         }
         let mut sections = vec![];
-        let library = self.library_tab();
+        let library = self.library_tab()
+            || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
         let tab = self.tab.as_str();
         if self.selected.is_object()
-            && !matches!(
-                tab,
-                "Settings" | "Collections" | "CampaignAdmin" | "WorkspaceAdmin"
-            )
+            && !matches!(tab, "Settings" | "CampaignAdmin" | "WorkspaceAdmin")
         {
             let mut tabs = vec![self.campaign_picker()];
             for choice in self.tabs() {

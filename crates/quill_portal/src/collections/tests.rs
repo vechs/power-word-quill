@@ -59,13 +59,14 @@ fn promotion_requires_destination_policy_and_keeps_links_on_the_server() {
     assert_eq!(a.effects.len(), 1);
     assert_eq!(
         a.effects[0]["path"],
-        "/collections/defaults?workspace=w&campaign=c"
+        "/collections/defaults?workspace=w&campaign=c&origin=a"
     );
     a.collections_reply(
         "c:destination",
-        json!({"visibility":"campaign","version":24,"clone":false}),
+        json!({"visibility":"campaign","version":24,"clone":false,"promotions":2}),
     );
     assert!(a.get("c:destination").contains("Members"));
+    assert_eq!(a.get("c:duplicates"), "2");
     a.collections_action("c:submit", "");
     assert_eq!(
         a.effects[1]["body"],

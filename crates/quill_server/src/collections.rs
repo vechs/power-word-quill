@@ -97,19 +97,42 @@ fn visibility(shared: bool) -> &'static str {
     if shared { "campaign" } else { "private" }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetPolicy {
+    workspace: Option<Uuid>,
+    campaign: Option<Uuid>,
+    origin: Option<Uuid>,
+}
+
 async fn current(
     State(state): State<AppState>,
     user: User,
-    Query(s): Query<Scope>,
+    Query(target): Query<TargetPolicy>,
 ) -> ApiResult<Json<Value>> {
     user.account()?;
+    let s = Scope {
+        workspace: target.workspace,
+        campaign: target.campaign,
+    };
     let mut tx = user.begin(&state.pool).await?;
     s.authorise(&mut tx, &user, false).await?;
     let (shared,clone,inherited,epoch):(bool,bool,bool,i64)=sqlx::query_as("SELECT shared,allow_clone,inherited,coalesce((SELECT version FROM document_epochs WHERE author=$1),0) FROM document_policy($1,$2,$3)")
       .bind(user.id).bind(s.workspace).bind(s.campaign).fetch_one(&mut *tx).await?;
-    Ok(Json(
-        json!({"visibility":visibility(shared),"clone":clone,"version":epoch,"inherited":inherited}),
-    ))
+    let mut result = json!({"visibility":visibility(shared),"clone":clone,"version":epoch,"inherited":inherited});
+    // A preview may count only the caller's own prior promotions. Never reveal
+    // another author's copies or move document text across scopes.
+    if let (Some(origin), Some(workspace)) = (target.origin, s.workspace) {
+        let duplicates: i64 = if let Some(campaign) = s.campaign {
+            sqlx::query_scalar("SELECT count(*) FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3 AND origin=$4")
+                .bind(workspace).bind(campaign).bind(user.id).bind(origin).fetch_one(&mut *tx).await?
+        } else {
+            sqlx::query_scalar("SELECT count(*) FROM knowledge_pages WHERE workspace_id=$1 AND author=$2 AND origin=$3")
+                .bind(workspace).bind(user.id).bind(origin).fetch_one(&mut *tx).await?
+        };
+        result["promotions"] = json!(duplicates);
+    }
+    Ok(Json(result))
 }
 
 pub(super) async fn check_new(
