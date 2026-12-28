@@ -429,3 +429,89 @@ fn device_revocation_identifies_affected_sessions_and_hides_technical_details_un
     assert!(contains(&app.accounts_modal(), "Pier browser"));
     assert!(!contains(&app.accounts_modal(), "Personal phone"));
 }
+
+#[test]
+fn relay_provisioning_never_exposes_a_registration_key_in_views_or_server_writes() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:relay", "");
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/campaigns/c/foundry-relay"
+    );
+    app.accounts_reply(
+        "a:relay",
+        json!({"managed_available":true,"editable":true,"revision":4}),
+    );
+    app.set("relay-mode", "managed");
+    app.set("relay-origin", "https://foundry.example/");
+    app.set("relay-world", "coast");
+    app.accounts_action("a:relay-save", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"base":4,"world":"coast","shared":false,"foundry_origin":"https://foundry.example"})
+    );
+    let secret = "a".repeat(64);
+    let preset = json!({"revision":5,"configured":true,"managed":true,"editable":true,"gm_secret":secret,"managed_available":true,"world":"coast","relay_url":"https://relay.example","foundry_origin":"https://foundry.example"});
+    app.accounts_reply("a:relay-saved", preset);
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "Copy GM"));
+    assert!(!contains(&modal, &secret));
+    app.accounts_action("a:relay-key", "");
+    assert_eq!(app.effects.last().expect("clipboard")["value"], secret);
+    app.accounts_action("a:relay-delete", "");
+    assert_eq!(request(&app)["body"]["base"], 4);
+    app.accounts_action("a:relay-remove", "");
+    app.accounts_action("a:relay-delete", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"base":5,"world":"","shared":false})
+    );
+    app.close();
+    app.effects.clear();
+    app.accounts_action("a:relay-key", "");
+    assert!(app.effects.is_empty());
+    app.demo = true;
+    app.accounts_action("a:relay", "");
+    assert!(app.effects.is_empty());
+}
+#[test]
+fn live_events_need_a_current_shared_relay_and_acknowledgement() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    let mut preset = json!({"revision":2,"editable":false,"configured":true,"world":"coast","shared":true,"browser":false,"relay_url":"https://relay.example"});
+    app.accounts_reply("a:relay", preset.clone());
+    app.accounts_action("a:relay-copy", "");
+    assert!(app.effects.is_empty());
+    preset["browser"] = json!(true);
+    app.accounts_reply("a:relay", preset);
+    assert!(!contains(&app.accounts_modal(), "Edit relay"));
+    app.accounts_action("a:relay-copy", "");
+    let epoch = app.form_epoch;
+    let notify = |app: &mut App, state: &str, n: u64| {
+        app.accounts_action(
+            "a:relay-notify",
+            &json!({"epoch":n,"state":state,"user":"Robin","text":"Roll 7"}).to_string(),
+        )
+    };
+    notify(&mut app, "paired", epoch);
+    app.accounts_action("a:relay-start", "");
+    notify(&mut app, "connected", epoch - 1);
+    notify(&mut app, "event", epoch);
+    assert!(!contains(&app.accounts_modal(), "Roll 7"));
+    notify(&mut app, "connected", epoch);
+    for _ in 0..35 {
+        notify(&mut app, "event", epoch);
+    }
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "Roll 7"));
+    app.accounts_reply("a:relay-recheck", json!({"configured":false}));
+    assert_eq!(
+        app.effects.last().expect("disconnect")["kind"],
+        "a:relay-stop"
+    );
+    assert!(app.modal.is_empty());
+    notify(&mut app, "event", epoch);
+    assert!(app.get("relay-stream").is_empty());
+}

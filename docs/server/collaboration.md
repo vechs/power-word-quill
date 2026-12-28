@@ -11,6 +11,18 @@ After signing in, choose a workspace. **Home** shows the selected campaign. Choo
 
 Use the refresh icon to check for changes. The overview reads the current server catalogue and permitted campaign materials. It excludes device-only notes and does not download transcripts, recordings, attachments or discussion bodies.
 
+## Set up a Foundry relay
+
+Choose **Campaign settings → Foundry relay** in the hybrid portal. Use a full sign-in. The demo and QR sessions do not manage relays.
+
+1. A campaign owner or GM can save a self-hosted relay’s HTTPS origin, such as `https://relay.example.org`, and the Foundry world ID. Do not include a path, password or token. Start with private access for the owner and GMs.
+2. If your host offers **Managed**, the campaign owner can provision a relay against their eligible plan. Enter the **Foundry** HTTPS origin and world ID. Copy the private GM registration key directly to the Foundry module before closing the panel. Disconnect the managed relay before transferring or deleting the campaign.
+3. Choose **Campaign members** to share the relay address and world ID with current campaign members. Each player still approves their own setup in Foundry. Turning sharing off stops further distribution. Revoke existing registrations in Foundry if required.
+
+For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.example.org` and restart PWQ Server. List trusted HTTPS origins separated by commas. Managed deployments can allow their dedicated tenant domain with `https://*.relay.example.org`. Do not allow a domain others can claim. Configure the connector relay with `pwq_origins: ["https://quill.example.org"]`, substituting your exact PWQ site origin without a path or trailing slash. Restart the relay and forward WebSocket upgrades for `/v1/browser-events`, preserving the original Origin header. Leave both lists empty to disable live browser viewing.
+
+Choose **Copy player setup** and paste it into the Foundry module. Treat the clipboard as a private credential. Disconnect any desktop listener for this registration, approve in Foundry and select **Connect after approval**. The viewer keeps up to 30 public events in the open panel. Closing it disconnects the socket and drops the tab’s key and events. PWQ Server receives neither the player credential nor these live events. Starting a new viewer requires a new approval.
+
 ## Link a recorded Foundry event
 
 Select a shared session and open **Foundry**. Filter recorded events by type or search for an actor, speaker, title or result. Checks with a verified face display the die and adjustment separately. Rolls that only supplied a total keep that total. **Open in transcript** returns to the original row.

@@ -360,6 +360,7 @@ impl App {
             zoom: self.zoom,
             ..Self::default()
         };
+        self.effect(json!({"kind":"a:relay-stop"}));
         self.effect(json!({"kind":"logout"}));
     }
     pub(super) fn enter_demo(&mut self) {

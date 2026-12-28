@@ -63,6 +63,7 @@ impl App {
             ),
             row(vec![
                 command("Characters", format!("a:players:{id}")),
+                command("Foundry relay", "a:relay"),
                 command("Workspace settings", "a:workspace-admin"),
             ]),
         ];

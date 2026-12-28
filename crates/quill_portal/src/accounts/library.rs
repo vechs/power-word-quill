@@ -251,6 +251,9 @@ impl App {
         let changed =
             changed || role != self.role() || workspace_role != s(&self.workspace, "role");
         if !changed && !new && !start {
+            if self.modal == "a:relay" {
+                self.recheck_relay();
+            }
             // Keep the current page, search, unsaved fields and audio playback.
             // An access change above still invalidates the entire page.
             if !self.modal.is_empty() {
