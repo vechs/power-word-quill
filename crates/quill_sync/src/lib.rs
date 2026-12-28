@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::{io, sync::Arc};
 pub mod knowledge;
+pub mod replication;
 
 /// SHA-256 as lowercase hex for opaque revisions and certificate identifiers.
 pub fn digest(bytes: &[u8]) -> String {
