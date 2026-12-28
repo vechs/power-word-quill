@@ -1,5 +1,6 @@
 //! Atomically advance one session version and record the exact operation for replay.
 mod foundry;
+mod recovery;
 use super::*;
 use axum::{
     extract::{Path, Query},
@@ -12,6 +13,10 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/workspaces/{wid}/catalog", get(catalog))
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/recovery",
+            get(recovery::page),
+        )
         .route(
             "/workspaces/{wid}/campaigns",
             get(campaigns).post(create_campaign),
@@ -37,6 +42,8 @@ struct View {
     view: bool,
     #[serde(default)]
     recordings: bool,
+    #[serde(default)]
+    recovery: bool,
     revisions: Option<Uuid>,
 }
 
@@ -102,7 +109,14 @@ async fn catalog(
             return Err(INVALID);
         }
     }
-    let (mut tx, m) = user.workspace(&state.pool, wid).await?;
+    let (mut tx, m) = if view.recovery {
+        if view.revisions.is_some() || view.view {
+            return Err(INVALID);
+        }
+        recovery::snapshot(&state, &user, wid).await?
+    } else {
+        user.workspace(&state.pool, wid).await?
+    };
     // A publisher needs only the version of each copyable session. Apply
     // the same access predicate as a full catalogue, including session lists.
     if let Some(cid) = view.revisions {
@@ -159,6 +173,9 @@ async fn catalog(
     let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles});
     if view.recordings {
         catalog["recordings"] = Value::Object(recordings);
+    }
+    if view.recovery {
+        catalog["recovery"] = recovery::manifest(&mut tx, wid, user.id, &m).await?;
     }
     if view.view {
         // Notebook audiences are separate. A member with no visible sessions
