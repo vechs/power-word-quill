@@ -1,16 +1,16 @@
 FROM docker.io/library/rust:1.100.0-slim-trixie AS build
 WORKDIR /build/quill_server
-COPY quill_intelligence/ /build/quill_intelligence/
-COPY quill_server/Cargo.toml quill_server/Cargo.lock ./
+COPY crates/quill_intelligence/ /build/quill_intelligence/
+COPY crates/quill_server/Cargo.toml crates/quill_server/Cargo.lock ./
 # Keep compiled dependencies in a reusable layer when only PWQ changes.
 ARG CARGO_BUILD_JOBS=3
 RUN mkdir src && echo '#![doc = "Dependency cache"] fn main() {}' > src/main.rs \
     && cargo build --locked --release -j "$CARGO_BUILD_JOBS" \
     && cargo clean --release --package quill_server && rm src/main.rs
-COPY quill_design/src/preferences.rs /build/quill_design/src/preferences.rs
-COPY quill_server/src/ ./src/
-COPY quill_server/migrations/ ./migrations/
-COPY quill_server/web/ ./web/
+COPY crates/quill_design/src/preferences.rs /build/quill_design/src/preferences.rs
+COPY crates/quill_server/src/ ./src/
+COPY crates/quill_server/migrations/ ./migrations/
+COPY crates/quill_server/web/ ./web/
 RUN cargo build --locked --release -j "$CARGO_BUILD_JOBS"
 
 FROM docker.io/library/debian:trixie-slim
@@ -18,6 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o 10001 -g 10001 -m 0700 /var/lib/pwq
 COPY --from=build /build/quill_server/target/release/quill_server /usr/local/bin/quill_server
+# Both architectures serve the same tested browser build. Keep it outside the
+# writable media volume. The built-in classic client remains available at ?classic=1.
+COPY dist/hybrid/ /usr/share/pwq/hybrid/
+ENV PWQ_PORTAL_DIR=/usr/share/pwq/hybrid
 ENV PWQ_MEDIA_DIR=/var/lib/pwq/media PWQ_LISTEN=0.0.0.0:8700
 USER 10001:10001
 EXPOSE 8700

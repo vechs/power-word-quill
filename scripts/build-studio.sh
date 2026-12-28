@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local experiment only. Keep the shipping browser bundle completely separate.
+# The server image packages --hybrid. Keep the standalone recording editor separate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=wasm32-unknown-unknown

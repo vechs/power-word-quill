@@ -6,7 +6,17 @@ image="pwq-$1:test-$2"
 test "$("$engine" image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "linux/$2"
 test "$("$engine" image inspect --format '{{.Config.User}}' "$image")" = 10001:10001
 case "$1" in
-    server) expected=PWQ_DATABASE_URL ;;
+    server)
+        expected=PWQ_DATABASE_URL
+        # Verify the default points at the exact portal tested before packaging.
+        # A server can still start with just the embedded classic interface.
+        # shellcheck disable=SC2016 # Evaluate PWQ_PORTAL_DIR inside the container.
+        (cd dist/hybrid && sha256sum ./*.js ./*.css ./*.wasm ./*.br) |
+            "$engine" run --rm -i --network none --entrypoint sh "$image" -ec '
+                cd "${PWQ_PORTAL_DIR:?missing hybrid portal}"
+                sha256sum -c -
+            '
+        ;;
     worker)
         expected=PWQ_WORKER_TOKEN
         "$engine" run --rm --network none --entrypoint ffmpeg "$image" -version

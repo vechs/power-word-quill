@@ -12,7 +12,19 @@ on:
   pull_request:
     paths:
       - 'crates/quill_server/**'
-      - 'crates/quill_design/src/preferences.rs'
+      - 'crates/quill_design/**'
+      - 'crates/quill_portal/**'
+      - 'crates/quill_studio/**'
+      - 'crates/quill/assets/*.svg'
+      - 'crates/quill_sync/src/knowledge/**'
+      - 'crates/quill_core/src/search/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/build-studio.sh'
+      - 'scripts/compress-portal.mjs'
+      - '.github/actions/web-tools/**'
+      - '.github/scripts/wasm-cli.sh'
+      - 'tests/studio/**'
       - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
@@ -24,7 +36,19 @@ on:
     branches: [main]
     paths:
       - 'crates/quill_server/**'
-      - 'crates/quill_design/src/preferences.rs'
+      - 'crates/quill_design/**'
+      - 'crates/quill_portal/**'
+      - 'crates/quill_studio/**'
+      - 'crates/quill/assets/*.svg'
+      - 'crates/quill_sync/src/knowledge/**'
+      - 'crates/quill_core/src/search/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/build-studio.sh'
+      - 'scripts/compress-portal.mjs'
+      - '.github/actions/web-tools/**'
+      - '.github/scripts/wasm-cli.sh'
+      - 'tests/studio/**'
       - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
@@ -44,7 +68,7 @@ jobs:
   server:
     name: Server and worker integration
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.build/server-checks
       CARGO_INCREMENTAL: '0'
@@ -110,6 +134,32 @@ jobs:
           node tests/server/campaign-browser.mjs
           node tests/server/home-browser.mjs
           node tests/server/microphone-browser.mjs
+      - name: Prepare the browser toolchain
+        uses: ./.github/actions/web-tools
+        with:
+          clean: ${{ vars.PWQ_CLEAN_BUILD }}
+      - name: Build and test the hybrid server interface
+        env:
+          CARGO_TARGET_DIR: target
+          PWQ_SERVER: .build/server-checks/debug/quill_server
+          PWQ_PORTAL_DIR: dist/hybrid
+          PWQ_FIREFOX_DISPLAY: '1'
+        run: |
+          sudo apt-get -o Acquire::Retries=3 install -y binaryen xvfb xauth
+          ./scripts/build-studio.sh --hybrid
+          node tests/studio/signin.mjs
+          xvfb-run -a node tests/studio/preferences.mjs
+          xvfb-run -a node tests/studio/preferences-controls.mjs
+          xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
+      - name: Share the tested portal with both server architectures
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: server-hybrid
+          path: dist/hybrid/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - name: Validate deployment configuration
         env:
           POSTGRES_PASSWORD: synthetic
