@@ -23,11 +23,28 @@ For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.
 
 Open **Foundry → Library and live events** or use the campaign relay settings. Choose **Copy player setup** and paste it into the Foundry module. This replaces the previous player token. Treat the clipboard as a private credential. Disconnect any desktop listeners for this registration. To allow document access, also enable **Allow desktop library** in Foundry. Save and approve the connection there.
 
-- Choose **Library** to browse the current player’s permitted world journals, actors and items. Search names, parent titles or document types. Select an entry to read plain text and any visible details. Changes in Foundry can invalidate a page. Choose **Refresh library** to check access again. The browser cannot publish documents, access GM secrets, read offline copies or browse compendiums and maps.
+- Choose **Library** to browse the current player’s permitted world journals, actors and items. Search names, parent titles or document types. Select an entry to read plain text and any visible details. Changes in Foundry can invalidate a page. Choose **Refresh library** to check access again. The library viewer cannot publish documents, access GM secrets, read offline copies or browse compendiums and maps.
 - Choose **Live events → Connect after approval** for public events. The latest 30 entries use the browser receipt time. In **Foundry**, the viewer checks for an existing microphone room in the selected session if you have recording access. **Room clock** estimates the time from room opening, using the midpoint of a single server status request and a monotonic timer. **Listener clock** starts at the first event connection when no room is available, access is denied, the request takes over two seconds or you open from campaign settings. Neither option activates your microphone or uploads events. Delivery latency can shift these times relative to the audio.
 - When copying is allowed, **Download public rolls (JSON)** saves an optional local file from the visible event history. It contains the clock type, millisecond offsets, roll categories, totals and verified d20 results when supplied. Names, document contents, identifiers and chat are excluded.
 
 Closing the panel disconnects both sockets and drops the tab’s key, documents and events. PWQ Server receives none of the player credentials or live content. Starting a new viewer requires fresh approval.
+
+## Prepare a campaign draft
+
+Sign in fully as a **campaign GM**. Ownership alone does not grant access. Open **Foundry → Campaign wizard** or use **Campaign settings → Campaign wizard** even before the first shared session. Choose **Pathfinder Second Edition** and set the game system. Changing systems requires an empty draft list.
+
+- Choose **Item**, **Monster** or **Encounter** to begin. **Browse templates** searches the server’s optional packs. Choose **reference** there to look up a rule without changing your draft. Manual drafts work without packs.
+- For an encounter, enter the party level and size, then the names, levels and counts of the creatures. **Save and evaluate** displays the server’s XP and difficulty estimate. Edit and save again to compare different combinations.
+- **MCP access** issues a key for the displayed endpoint for 24 hours. Copy it once into a trusted client and clear the clipboard. Reissuing replaces the previous key. Leave the context checkbox off unless you want to share permitted session dialogue and cloneable documents with that client. **Refresh** the draft list and check each MCP suggestion before using it. Choose **Revoke key** to stop access early.
+- To reuse work, open **Knowledge → Transfer**, select the campaign and choose **Campaign wizard drafts**. Open the saved draft and choose **Copy via Transfer**. Review the destination workspace and campaign, then **Confirm copy**. Both campaigns require GM access and the same game system. The destination GMs can edit their own independent copy. No Foundry action occurs.
+
+### Create a document in Foundry
+
+Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket upgrades for `/v2/browser-wizard` with the original Origin header. Sign in to the PF2e world as the active full GM, enable **Allow desktop library** and close any existing desktop library connection.
+
+Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
+
+**Create** makes a new GM-only equipment item, NPC or encounter journal. Encounters leave tokens and combat unchanged. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
 
 ## Link a recorded Foundry event
 
