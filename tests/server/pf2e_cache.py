@@ -35,6 +35,9 @@ class PackTests(unittest.TestCase):
             self.assertEqual(index["entries"][0]["pack"],"pf2e.classfeatures")
             output=root/"index.json"
             cache["publish"](index,output)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            cache["publish"](index,output,container_readable=True)
+            self.assertEqual(output.stat().st_mode & 0o777, 0o644)
             record.write_text("incomplete")
             with self.assertRaises(ValueError):
                 cache["publish"](cache["build"](root,"test2"),output)

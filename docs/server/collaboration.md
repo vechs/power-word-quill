@@ -38,6 +38,25 @@ Sign in fully as a **campaign GM**. Ownership alone does not grant access. Open 
 - **MCP access** issues a key for the displayed endpoint for 24 hours. Copy it once into a trusted client and clear the clipboard. Reissuing replaces the previous key. Leave the context checkbox off unless you want to share permitted session dialogue and cloneable documents with that client. **Refresh** the draft list and check each MCP suggestion before using it. Choose **Revoke key** to stop access early.
 - To reuse work, open **Knowledge → Transfer**, select the campaign and choose **Campaign wizard drafts**. Open the saved draft and choose **Copy via Transfer**. Review the destination workspace and campaign, then **Confirm copy**. Both campaigns require GM access and the same game system. The destination GMs can edit their own independent copy. No Foundry action occurs.
 
+### Optional PF2e pack cache
+
+You can save and copy drafts without connecting to Foundry or installing packs. For **Browse templates**, the server operator can index a compatible [PF2e source checkout](https://github.com/foundryvtt/pf2e/tree/v14-dev/packs/pf2e). Review the [project’s licensing notes](https://github.com/foundryvtt/pf2e/blob/v14-dev/README.md#licenses) before providing pack content to others. Use a dedicated directory outside the web root. Never mix the pack index with recordings, private material or credentials.
+
+From the PWQ repository root, run Python 3.10+ with Git installed. For Compose, set `PWQ_PACKS_DIR` to an absolute path on the host. The example uses a development branch. Prefer a compatible release tag for a stable catalogue.
+
+```sh
+export PWQ_PACKS_DIR="$HOME/pwq-packs"
+python3 scripts/pf2e-cache.py --ref v14-dev --container-readable --output "$PWQ_PACKS_DIR/pf2e.json"
+docker compose -f deployment/compose/compose.yaml -f deployment/compose/pf2e.yaml up -d
+```
+
+The [optional overlay](examples/pf2e.yaml) mounts this directory read-only. Allow the container user to traverse the directory. Only the generated index is made readable by other users with `--container-readable`. For a native server set `PWQ_PF2E_CACHE` to the absolute JSON path on each replica and omit that flag when the service runs as the index owner.
+
+- Add `--daily` to the Python command under a process supervisor or run the single refresh from a daily timer. The updater checks the upstream revision, fetches selected packs on change and atomically replaces the index after a successful build. The server picks up replacements at the next search. A failed refresh leaves the previous file in place.
+- To read an existing checkout offline, replace `--ref v14-dev` with `--source /path/to/pf2e --revision local`.
+- Search returns up to 20 matches. Use the item and monster tabs for compatible equipment and NPC statistics. Encounter templates start with a pair of creatures. Look under **reference** for compact entries such as classes, feats and spells. Pack scripts, artwork and descriptions are excluded. Check the proposed statistics against the rules and installed world before importing.
+- For campaign transfers, enable the same system in the destination first. The source requires permission to copy and the destination requires both edit and copy access. A stale revision requires a refresh. The copy remains usable if the pack cache later changes.
+
 ### Create a document in Foundry
 
 Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket upgrades for `/v2/browser-wizard` with the original Origin header. Sign in to the PF2e world as the active full GM, enable **Allow desktop library** and close any existing desktop library connection.

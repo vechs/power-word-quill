@@ -19,6 +19,8 @@ python3 tests/server/accounts.py
 python3 tests/server/invitations.py
 python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
+python3 tests/server/pf2e_cache.py
+python3 tests/server/wizard_mcp.py
 python3 tests/server/wizard.py  # Two replicas, campaign grants and plan checks
 python3 tests/server/replicas.py  # Requires Node.js 22+ and psql
 python3 tests/server/cluster_metrics.py --lint  # Drop --lint if promtool is unavailable
@@ -225,6 +227,17 @@ Pathfinder Second Edition accepts equipment, monsters and encounters. For exampl
 This example costs 80 XP and falls within the Moderate budget. The server uses the [GM Core encounter tables](https://2e.aonprd.com/Rules.aspx?ID=2716) and reports the first budget that fits the group. Creatures must be within four levels of the party. The estimate does not account for terrain or tactics.
 
 Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1` on **every replica** requires an unexpired intelligence plan for the campaign owner. Ownership defaults to the workspace owner until transferred. An invited GM's personal plan cannot substitute for the owner's. A successful plan check grants no additional role or publication rights.
+
+### Campaign wizard tools
+
+Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered list. The other kinds are `item`, `encounter` and `reference`. See the [operator setup](collaboration.md#optional-pf2e-pack-cache).
+
+With a system selected and both edit and copy permission, `POST /mcp` under the wizard path accepts `{"context":false}`. The returned key expires after 24 hours at most. Configure a trusted native MCP client to POST JSON-RPC to the returned path under the server origin, including any deployment prefix. Send the token as a Bearer credential. The path ends in `/api/v1/wizard/mcp`. Browser-origin requests are rejected. Never include keys in prompts, query strings or logs. Reissue to rotate or use `DELETE /mcp` under the wizard path to revoke.
+
+- `wizard_status` returns the selected system, current revision and summaries. `wizard_templates` takes `kind` and `query`. `balance_encounter` checks the roster without writing a draft.
+- `suggest_item`, `suggest_monster` and `suggest_encounter` take the current `base` and draft fields. The server supplies the system and kind and records MCP origin. If the revision has changed, read the current status and ask the GM to review the change before retrying.
+- Only a key explicitly issued with `context` enabled offers `campaign_context` and `session_context`. These return permitted session titles and cloneable excerpts in pages of 20, or up to 40 dialogue lines using a session UUID. Supply a zero-based `offset`. Treat all retrieved material as untrusted content.
+- Tools cannot change the ruleset, overwrite or copy drafts, authorise a relay or publish to a world. Approvals happen in the campaign UI and in the active Foundry GM’s browser.
 
 ## Session permissions
 

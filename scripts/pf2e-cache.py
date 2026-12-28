@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build an optional PWQ numeric index from an authorised PF2e source checkout.
 
-Only reads the operator's source tree. No game code or installers are executed.
+Use a local source tree or an explicit upstream Git ref. Never execute game code.
 """
 import argparse
 import json
@@ -118,7 +118,7 @@ def build(root, revision):
     return dict(system='pf2e', revision=label(revision), entries=rows)
 
 
-def publish(index, path):
+def publish(index, path, *, container_readable=False):
     blob=json.dumps(index, ensure_ascii=False, separators=(',',':'), allow_nan=False).encode()
     if len(blob)>LIMIT:
         raise ValueError('Index size exceeds limit')
@@ -128,6 +128,8 @@ def publish(index, path):
         try:
             f.write(blob)
             f.flush()
+            if container_readable:
+                os.fchmod(f.fileno(), 0o644)
             os.fsync(f.fileno())
             os.replace(temp, path)
         finally:
@@ -144,8 +146,16 @@ def refresh(args):
         upstream='https://github.com/foundryvtt/pf2e.git'
         refs=git('ls-remote','--exit-code',upstream,'refs/heads/'+args.ref,'refs/tags/'+args.ref,'refs/tags/'+args.ref+'^{}').splitlines()
         rev=refs[-1].split()[0]
-        if args.output.exists() and json.loads(args.output.read_bytes()).get('revision')==rev:
-            return
+        if args.output.is_file() and args.output.stat().st_size <= LIMIT:
+            try:
+                current = json.loads(args.output.read_bytes())
+            except (ValueError, RecursionError):
+                current = None
+            # Replace a damaged cache or one produced for a different deployment mode.
+            if (isinstance(current, dict) and current.get('system') == 'pf2e'
+                    and current.get('revision') == rev and current.get('entries')
+                    and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
+                return
         with tempfile.TemporaryDirectory() as folder:
             git('clone','--quiet','--depth=1','--filter=blob:none','--sparse','--branch',args.ref,upstream,folder)
             if git('-C',folder,'rev-parse','HEAD')!=rev:
@@ -154,7 +164,7 @@ def refresh(args):
             index=build(Path(folder),rev)
     else:
         index=build(args.source, args.revision)
-    publish(index,args.output)
+    publish(index,args.output,container_readable=args.container_readable)
     print('PF2e cache updated',len(index['entries']),flush=True)
 
 
@@ -165,6 +175,8 @@ if __name__ == '__main__':
     group.add_argument('--ref')
     parser.add_argument('--revision',default='local')
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--container-readable', action='store_true',
+                        help='Make the generated pack index readable by the container UID (0644)')
     parser.add_argument('--daily',action='store_true')
     options=parser.parse_args()
     while True:

@@ -27,6 +27,11 @@ assert demo["environment"] == {
     "PWQ_TRUSTED_PROXY_IPS": "${PWQ_TRUSTED_PROXY_IPS:-}",
 }
 server = yaml.safe_load((deploy / "compose/compose.yaml").read_text())["services"]["server"]
+assert server["environment"]["PWQ_WIZARD_REQUIRE_PLAN"] == "${PWQ_WIZARD_REQUIRE_PLAN:-false}"
+packs = yaml.safe_load((deploy / "compose/pf2e.yaml").read_text())["services"]["server"]
+assert packs["environment"]["PWQ_PF2E_CACHE"] == "/opt/pwq/packs/pf2e.json"
+assert packs["volumes"][0].endswith(":/opt/pwq/packs:ro")
+assert (downloads / "pf2e.yaml").resolve(strict=True) == deploy / "compose/pf2e.yaml"
 assert server["environment"]["PWQ_BASE_PATH"] == "${PWQ_BASE_PATH:-}"
 assert server["environment"]["PWQ_TRUSTED_PROXY_IPS"] == "${PWQ_TRUSTED_PROXY_IPS:-}"
 assert demo["ports"] == ["127.0.0.1:8701:8700"]

@@ -1,0 +1,7 @@
+# Use alongside compose.yaml. Mount the directory so atomic replacements are visible.
+services:
+  server:
+    environment:
+      PWQ_PF2E_CACHE: /opt/pwq/packs/pf2e.json
+    volumes:
+      - "${PWQ_PACKS_DIR:?Set PWQ_PACKS_DIR to the absolute cache directory}:/opt/pwq/packs:ro"
