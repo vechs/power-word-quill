@@ -77,7 +77,7 @@ enum Intent {
     Link,
     BindActor(Rc<catalog::ActorTarget>, String),
     ObserveItem(Rc<catalog::ItemTarget>),
-    Copy,
+    Copy(Rc<catalog::JournalTarget>),
     Scene {
         level: Option<String>,
         copy: Option<SceneCopy>,
@@ -744,7 +744,7 @@ impl Desktop {
                             if let Some(material) =
                                 self.import_foundry_item(&target.observation, &previous, cx)
                             {
-                                self.remember_foundry_copy(material, id);
+                                self.remember_foundry_copy(material, &doc.doc);
                             }
                         } else {
                             self.world.notice = Some(tr("This document changed. Open it again."));
@@ -780,11 +780,21 @@ impl Desktop {
                             },
                         );
                     }
-                    Intent::Copy if doc.doc.tab() == Kind::Journal && self.can_import_foundry() => {
-                        if let Some(material) =
+                    Intent::Copy(target) => {
+                        if !self.can_import_foundry()
+                            || self
+                                .world
+                                .links
+                                .as_ref()
+                                .and_then(|file| file.journal_target(&doc, catalog))
+                                .as_ref()
+                                != Some(&target)
+                        {
+                            self.world.notice = Some(tr("This document changed. Open it again."));
+                        } else if let Some(material) =
                             self.import_foundry_note(doc.doc.name.clone(), doc.text.clone(), cx)
                         {
-                            self.remember_foundry_copy(material, id);
+                            self.remember_foundry_copy(material, &doc.doc);
                         }
                     }
                     Intent::Scene {
@@ -819,13 +829,13 @@ impl Desktop {
                                 draft,
                                 cx,
                             ) {
-                                self.remember_foundry_copy(material, id);
+                                self.remember_foundry_copy(material, &doc.doc);
                             }
                         } else {
                             self.world.notice = Some(tr("Unavailable"));
                         }
                     }
-                    Intent::Link | Intent::Copy | Intent::Scene { .. } => {}
+                    Intent::Link | Intent::Scene { .. } => {}
                 }
                 if self.workspace == Workspace::Foundry {
                     self.world.page = Some(doc);
@@ -953,10 +963,10 @@ impl Desktop {
             .collect()
     }
 
-    fn remember_foundry_copy(&mut self, material: Uuid, id: String) {
+    fn remember_foundry_copy(&mut self, material: Uuid, doc: &catalog::Document) {
         if !self.world.links.as_mut().is_some_and(|file| {
             file.change(|links| {
-                links.copied.insert(material, id);
+                links.remember_copy(material, doc);
             })
             .is_ok()
         }) {
@@ -971,6 +981,14 @@ impl Desktop {
         let catalog = self.world.search_catalog(self.active?)?;
         let doc = self.world.links.as_ref()?.links.source(material, catalog)?;
         Some(&doc.uuid)
+    }
+
+    pub(super) fn foundry_copy_changed(&self, material: Uuid) -> bool {
+        self.world
+            .links
+            .as_ref()
+            .zip(self.active.and_then(|id| self.world.search_catalog(id)))
+            .is_some_and(|(file, catalog)| file.links.source_changed(material, catalog))
     }
 
     pub(super) fn open_foundry_copy_source(&mut self, material: Uuid, cx: &mut Context<Self>) {

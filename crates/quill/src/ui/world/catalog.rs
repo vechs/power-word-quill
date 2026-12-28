@@ -628,6 +628,10 @@ pub(super) struct Links {
     // never establishes ownership or gives publication a target to replace.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub copied: BTreeMap<Uuid, String>,
+    // Hash the opaque revision so the sidecar never stores a projection.
+    // Existing copies have no baseline until the GM makes a fresh copy.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    revisions: BTreeMap<Uuid, String>,
     // Only explicit world actor UUID -> local name digest associations.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     cast: BTreeMap<String, String>,
@@ -654,6 +658,24 @@ impl Links {
         catalog
             .get(self.copied.get(&material)?)
             .filter(|doc| matches!(doc.tab(), Kind::Journal | Kind::Scene | Kind::Item))
+    }
+
+    pub(super) fn remember_copy(&mut self, material: Uuid, doc: &Document) {
+        self.copied.insert(material, doc.uuid.clone());
+        self.revisions.remove(&material);
+        if opaque(&doc.revision) {
+            self.revisions
+                .insert(material, quill_sync::digest(doc.revision.as_bytes()));
+        }
+    }
+
+    pub(super) fn source_changed(&self, material: Uuid, catalog: &Catalog) -> bool {
+        self.source(material, catalog).is_some_and(|doc| {
+            opaque(&doc.revision)
+                && self.revisions.get(&material).is_some_and(|baseline| {
+                    *baseline != quill_sync::digest(doc.revision.as_bytes())
+                })
+        })
     }
 
     /// A PWQ map holds one position per linked note. Skip ambiguous
@@ -718,6 +740,14 @@ pub(super) struct LinkFile {
 }
 
 #[derive(PartialEq)]
+pub(super) struct JournalTarget {
+    key: String,
+    pub id: String,
+    revision: String,
+    body: String,
+}
+
+#[derive(PartialEq)]
 pub(super) struct ItemTarget {
     key: String,
     pub id: String,
@@ -741,6 +771,22 @@ impl ActorTarget {
 }
 
 impl LinkFile {
+    pub(super) fn journal_target(&self, page: &Page, catalog: &Catalog) -> Option<JournalTarget> {
+        let doc = &page.doc;
+        (catalog.gm
+            && !catalog.offline
+            && doc.kind == Kind::Journal
+            && opaque(&doc.revision)
+            && !page.text.trim().is_empty()
+            && catalog.matches(&doc.uuid, page))
+        .then(|| JournalTarget {
+            key: self.key.clone(),
+            id: doc.uuid.clone(),
+            revision: doc.revision.clone(),
+            body: quill_sync::digest(page.text.as_bytes()),
+        })
+    }
+
     pub(super) fn item_target(&self, page: &Page, catalog: &Catalog) -> Option<ItemTarget> {
         let doc = &page.doc;
         if catalog.offline
@@ -1561,6 +1607,49 @@ mod tests {
     }
 
     #[test]
+    fn copied_revision_is_private_scoped_and_never_authorises_a_new_import() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let mut catalog = listed();
+        catalog.gm = true;
+        assert!(catalog.validate());
+        let mut data = doc();
+        data["text"] = json!("Public text");
+        data["secret"] = json!("Secret text");
+        let mut page: Page = serde_json::from_value(data)?;
+        let mut file = LinkFile::load(dir.path(), "one", &catalog)?;
+        let target = file.journal_target(&page, &catalog).expect("live target");
+        let material = Uuid::new_v4();
+        file.change(|links| links.remember_copy(material, &page.doc))?;
+        let stored = serde_json::to_string(&file.links)?;
+        for value in [&page.text, &page.secret, &page.doc.name, &page.doc.revision] {
+            assert!(!stored.contains(value));
+        }
+        let other = LinkFile::load(dir.path(), "two", &catalog)?;
+        assert!(other.journal_target(&page, &catalog).as_ref() != Some(&target));
+        assert!(!file.links.source_changed(material, &catalog));
+        page.text = "Unexpected".into();
+        assert!(file.journal_target(&page, &catalog).as_ref() != Some(&target));
+        page.text = "Public text".into();
+        page.doc.revision = "a".repeat(64);
+        catalog.docs[0].revision.clone_from(&page.doc.revision);
+        assert!(file.journal_target(&page, &catalog).as_ref() != Some(&target));
+        assert!(file.links.source_changed(material, &catalog));
+        assert!(!other.links.source_changed(material, &catalog));
+        let next = Uuid::new_v4();
+        file.change(|links| links.remember_copy(next, &page.doc))?;
+        assert!(!file.links.source_changed(next, &catalog));
+        assert!(file.links.source_changed(material, &catalog));
+        catalog.gm = false;
+        assert!(!file.links.source_changed(material, &catalog));
+        assert!(file.journal_target(&page, &catalog).is_none());
+        catalog.gm = true;
+        catalog.offline = true;
+        assert!(!file.links.source_changed(material, &catalog));
+        assert!(file.journal_target(&page, &catalog).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn notebook_copies_never_claim_publication_or_override_live_grants() -> StorageResult<()> {
         let mut c = listed();
         assert!(c.validate());
@@ -1696,7 +1785,7 @@ mod tests {
     fn foundry_invalidation_drops_visible_data_and_inflight_authority() {
         let mut world = World {
             catalog: Some(listed()),
-            pending: Some(Pending::Read("old".into(), Intent::Copy)),
+            pending: Some(Pending::Read("old".into(), Intent::Open)),
             ..Default::default()
         };
         world.reveal = true;

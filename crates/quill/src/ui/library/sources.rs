@@ -533,7 +533,11 @@ impl Desktop {
                     links = links.child(
                         button(
                             SharedString::from(format!("journal-source-{index}-{i}")),
-                            format!("↗ {caption}"),
+                            if self.foundry_copy_changed(material) {
+                                format!("↗ {} · {caption}", tr("Changes"))
+                            } else {
+                                format!("↗ {caption}")
+                            },
                         )
                         .min_w_0()
                         .max_w_full()
