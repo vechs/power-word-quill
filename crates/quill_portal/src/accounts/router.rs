@@ -77,8 +77,24 @@ impl App {
         }
         match action {
             "a:show-login" if !self.logged_in => self.accounts.focus_login = true,
-            "a:forget" => self.remember_invite(String::new()),
-            "a:login" | "a:register" if !self.logged_in => self.login(action == "a:register"),
+            "a:forget" => {
+                self.remember_invite(String::new());
+                if !self.accounts.optional {
+                    self.accounts.registering = false;
+                    self.fields.remove("password");
+                }
+            }
+            "a:signup" | "a:signin" if !self.logged_in && !self.demo => {
+                self.accounts.registering = action == "a:signup"
+                    && (self.accounts.optional || !self.accounts.invite.is_empty());
+                self.accounts.invalid_username = false;
+                self.accounts.invalid_password = false;
+                self.accounts.focus_login = true;
+                self.fields.remove("password");
+                self.notice.clear();
+            }
+            "a:login" if !self.logged_in && !self.accounts.registering => self.login(false),
+            "a:register" if !self.logged_in && self.accounts.registering => self.login(true),
             "a:proof" => self.proof(value),
             "a:poll"
                 if self.modal == "a:authorization"

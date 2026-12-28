@@ -37,6 +37,7 @@ fn invitation_does_not_autojoin_after_registration() {
     let mut app = App::default();
     let code = "e".repeat(64);
     app.accounts_start(json!({"origin":"https://synthetic.example","invite":code}));
+    app.accounts_action("a:signup", "");
     app.set("username", "piper");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
@@ -267,6 +268,7 @@ fn registration_uses_the_pending_url_and_login_lists_only_enabled_providers() {
     app.accounts_action("a:register", "");
     assert!(app.effects.is_empty());
     app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.accounts_action("a:signup", "");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
     assert_eq!(request(&app)["path"], "/register");
@@ -313,4 +315,22 @@ fn invitations_only_request_email_on_explicit_send_and_keep_a_manual_fallback() 
     );
     assert_eq!(app.get("delivery"), "false");
     assert!(app.get("key").ends_with("/#invite=abc"));
+}
+
+#[test]
+fn signup_is_a_separate_validated_form_and_never_submits_login_values() {
+    let mut app = App::default();
+    app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.set("username", "invalid name");
+    app.set("password", "synthetic login password");
+    app.accounts_action("a:signup", "");
+    assert!(app.accounts.registering && app.get("password").is_empty());
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:register", "");
+    assert!(app.accounts.invalid_username && app.accounts.invalid_password);
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:signin", "");
+    assert!(!app.accounts.registering && !app.accounts.invalid_username);
+    app.accounts_action("a:register", "");
+    assert!(app.effects.is_empty());
 }
