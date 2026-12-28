@@ -4,6 +4,7 @@ mod auth;
 mod changes;
 mod collections;
 mod demo;
+mod entitlements;
 mod library;
 mod mail;
 mod material_protocol;
@@ -63,6 +64,18 @@ impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         match error {
             sqlx::Error::RowNotFound => MISSING,
+            sqlx::Error::Database(e)
+                if e.code().as_deref() == Some("P0001")
+                    && e.message() == "Owned campaign allowance exhausted" =>
+            {
+                ApiError(StatusCode::CONFLICT, "Owned campaign allowance exhausted")
+            }
+            sqlx::Error::Database(e)
+                if e.code().as_deref() == Some("P0001")
+                    && e.message() == "Storage allowance exhausted" =>
+            {
+                ApiError(StatusCode::CONFLICT, "Storage allowance exhausted")
+            }
             sqlx::Error::Database(e) if e.is_unique_violation() => {
                 ApiError(StatusCode::CONFLICT, "Already exists")
             }
@@ -231,6 +244,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (44, include_str!("../migrations/0044_budgets.sql")),
     (45, include_str!("../migrations/0045_wizard.sql")),
     (46, include_str!("../migrations/0046_wizard_mcp.sql")),
+    (47, include_str!("../migrations/0047_entitlements.sql")),
 ];
 
 #[tokio::main]
@@ -270,6 +284,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     relay::configure()?;
     wizard::configure()?;
     schema::prepare(&pool, true).await?;
+    entitlements::configure(&pool).await?;
     media::configure().map_err(|e| e.1)?;
     media::probe::configure(&pool, true)
         .await
@@ -297,6 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(annotations::routes())
         .merge(search::routes())
         .merge(collections::routes())
+        .route("/capabilities", get(entitlements::read))
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .merge(library::routes())

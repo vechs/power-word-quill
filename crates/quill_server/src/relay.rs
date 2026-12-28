@@ -23,6 +23,10 @@ pub(super) fn configure() -> Result<(), &'static str> {
     Ok(())
 }
 
+pub(super) fn managed_configured() -> bool {
+    CONTROL.get().is_some()
+}
+
 fn endpoint(raw: &str) -> bool {
     raw.len() <= 512
         && security::public_origin(raw).is_ok_and(|canonical| canonical == raw)

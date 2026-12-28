@@ -28,7 +28,7 @@ const STALE: ApiError = ApiError(
     StatusCode::CONFLICT,
     "Wizard drafts changed. Refresh and review the latest version.",
 );
-static REQUIRE_PLAN: OnceLock<bool> = OnceLock::new();
+pub(super) static REQUIRE_PLAN: OnceLock<bool> = OnceLock::new();
 
 pub(super) fn configure() -> Result<(), &'static str> {
     let enabled = match env::var("PWQ_WIZARD_REQUIRE_PLAN").as_deref() {
@@ -76,17 +76,21 @@ async fn lock_campaign(tx: &mut auth::Tx, user: &User, wid: Uuid, cid: Uuid) -> 
         .bind(cid)
         .fetch_one(&mut **tx)
         .await?;
-    if REQUIRE_PLAN.get() != Some(&false) {
-        let valid=sqlx::query("SELECT account FROM intelligence_plans WHERE valid_until>clock_timestamp() AND account=coalesce(
+    let enabled: bool = sqlx::query_scalar(
+        "SELECT public.pwq_wizard_allowed(coalesce(
             (SELECT user_id FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2),
-            (SELECT user_id FROM memberships WHERE workspace_id=$1 AND role='owner')) FOR SHARE")
-            .bind(wid).bind(cid).fetch_optional(&mut **tx).await?;
-        if valid.is_none() {
-            return Err(ApiError(
-                StatusCode::FORBIDDEN,
-                "The campaign owner needs an active plan to use the wizard.",
-            ));
-        }
+            (SELECT user_id FROM memberships WHERE workspace_id=$1 AND role='owner')), $3)",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(REQUIRE_PLAN.get() != Some(&false))
+    .fetch_one(&mut **tx)
+    .await?;
+    if !enabled {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "The campaign owner's plan does not include the wizard.",
+        ));
     }
     Ok(())
 }

@@ -35,10 +35,9 @@ pub(super) async fn destinations(
            AND coalesce(d.rejoined_as,m.role)='gm'
            AND NOT EXISTS(SELECT FROM deleted_campaigns WHERE workspace_id=w.id AND campaign_id=c.id)
            AND (a.user_id IS NULL OR (a.copy AND a.edit))
-           AND (NOT $5 OR EXISTS(
-             SELECT FROM intelligence_plans WHERE valid_until>clock_timestamp() AND account=coalesce(
+           AND public.pwq_wizard_allowed(coalesce(
                 (SELECT user_id FROM campaign_owners WHERE workspace_id=w.id AND campaign_id=c.id),
-                (SELECT user_id FROM memberships WHERE workspace_id=w.id AND role='owner'))))
+                (SELECT user_id FROM memberships WHERE workspace_id=w.id AND role='owner')), $5)
            AND NOT EXISTS(SELECT FROM wizard_drafts WHERE workspace_id=w.id AND campaign_id=c.id OFFSET 99)
          ORDER BY w.name,c.name,w.id,c.id")
         .bind(user.id).bind(wid).bind(cid).bind(system).bind(REQUIRE_PLAN.get()!=Some(&false))
