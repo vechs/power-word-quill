@@ -45,6 +45,9 @@ impl App {
         let mut panel = vec![
             row(tabs).class("row tools-tabs"),
             caption("h2", tools.tab.title()),
+            command("Close tools", "s:tools:toggle")
+                .glyph(Glyph::Close.path())
+                .class("tool-icon tools-close"),
         ];
         let lines = arr(&self.transcript, "lines");
         match tools.tab {
