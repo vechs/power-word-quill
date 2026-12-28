@@ -8,9 +8,12 @@ use quill_ui::Controls;
 
 mod controls;
 mod fields;
+mod ink;
+mod kind;
 mod render;
 #[cfg(target_family = "wasm")]
 mod semantics;
+mod symbol;
 use fields::Fields;
 
 struct Countdown(String);
@@ -56,6 +59,11 @@ fn dispatch(id: u32, action: &str, value: &str) {
 #[cfg(not(target_family = "wasm"))]
 fn dispatch(_: u32, _: &str, _: &str) {}
 
+#[cfg(target_family = "wasm")]
+#[path = "events.rs"]
+mod events;
+#[cfg(target_family = "wasm")]
+use wasm::update;
 #[cfg(target_family = "wasm")]
 mod wasm {
     use super::*;
@@ -184,38 +192,6 @@ mod wasm {
                 );
             }
         });
-    }
-
-    /// Dispatch a browser-native interaction through the current bindings.
-    ///
-    /// # Errors
-    /// The portal window is no longer mounted.
-    #[wasm_bindgen]
-    pub fn portal_input(id: u32, event: &str, value: &str) -> Result<(), JsError> {
-        update(|model| model.input(id, event, value))
-    }
-
-    /// Deliver browser capabilities at startup or complete a platform effect.
-    ///
-    /// # Errors
-    /// The host has not opened, closed or supplied invalid startup data.
-    #[wasm_bindgen]
-    pub fn portal_event(action: &str, value: &str) -> Result<(), JsError> {
-        if action == "boot" {
-            let boot =
-                serde_json::from_str(value).map_err(|_| JsError::new("Invalid configuration"))?;
-            update(|model| {
-                *model = Controller::start(boot);
-                true
-            })
-        } else if let Some(id) = action.strip_prefix("file:").and_then(|n| n.parse().ok()) {
-            update(|model| model.input(id, "change", value))
-        } else {
-            update(|model| {
-                model.event(action, value);
-                true
-            })
-        }
     }
 }
 

@@ -13,24 +13,37 @@ features=()
 profile=release
 out=dist/studio
 case "${1:-}" in
+    --hybrid) profile=studio-small; out=dist/hybrid; features=(--no-default-features --features hybrid) ;;
     --portal) profile=studio-small; out=dist/portal; features=(--features portal) ;;
     --small) profile=studio-small; out=dist/studio-small ;;
     --oz) profile=studio-small; out=dist/studio-oz ;;
     "") ;;
-    *) echo "Usage: $0 [--small|--oz|--portal]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--small|--oz|--portal|--hybrid]" >&2; exit 2 ;;
 esac
-cargo build --locked ${features[@]+"${features[@]}"} --profile "$profile" -p quill_studio --lib --target "$target"
 mkdir -p "$out"
-wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-    --out-dir "$out" "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm"
-if [[ "${1:-}" == --oz || ${1:-} == --portal ]]; then
-    wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
-        --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
-        "$out/quill_studio_bg.wasm" -o "$out/quill_studio_bg.wasm"
+compile() {
+    local name="$1"
+    shift
+    cargo build --locked "$@" --profile "$profile" -p quill_studio --lib --target "$target"
+    wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
+        --out-name "$name" --out-dir "$out" "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm"
+    if [[ "$profile" == studio-small && "$out" != dist/studio-small ]]; then
+        wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
+            --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
+            "$out/${name}_bg.wasm" -o "$out/${name}_bg.wasm"
+    fi
+}
+compile quill_studio ${features[@]+"${features[@]}"}
+if [[ ${1:-} == --hybrid ]]; then
+    compile quill_graph --no-default-features --features graph
+    cp crates/quill_studio/site/graph-host.js "$out/"
 fi
-if [[ ${1:-} == --portal ]]; then
+if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
     cp crates/quill_studio/site/{portal.css,portal.js,drawable.js,account-host.js,notebook-host.js,session-host.js} "$out/"
     cp crates/quill_server/web/microphone-io.js "$out/"
+    if [[ ${1:-} == --hybrid ]]; then
+        cat crates/quill_studio/site/{hybrid,graph}.css >> "$out/portal.css"
+    fi
     node scripts/compress-portal.mjs "$out"
     echo "Restart the server with PWQ_PORTAL_DIR=$PWD/$out"
     exit 0

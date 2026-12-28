@@ -3,53 +3,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::Arc;
 
-pub(super) fn symbol(node: &Node) -> Option<Glyph> {
-    if node.has("format-tool") {
-        return quill_design::composer::FORMATS
-            .iter()
-            .find(|tool| tool.glyph.path() == node.glyph)
-            .map(|tool| tool.glyph);
-    }
-    Some(match node.glyph.as_str() {
-        "edit" => Glyph::Edit,
-        "home" | "home.svg" => Glyph::Home,
-        "globe" | "globe.svg" => Glyph::Globe,
-        "book.svg" => Glyph::Book,
-        "add" => Glyph::Add,
-        "refresh" => Glyph::Refresh,
-        "delete" => Glyph::Bin,
-        "accept" => Glyph::Check,
-        "stop" => Glyph::Close,
-        "ascending" => Glyph::ArrowDownShortWide,
-        "descending" => Glyph::ArrowDownWideShort,
-        "next" => Glyph::Next,
-        "previous" => Glyph::Previous,
-        "search" => Glyph::Search,
-        "note" => Glyph::Note,
-        "bookmark" => Glyph::Bookmark,
-        "eye" => Glyph::Eye,
-        "eye-closed" => Glyph::EyeClosed,
-        "highlight" => Glyph::Quill,
-        _ if node.key == "close" => Glyph::Close,
-        _ if node.has("cue") => Glyph::Play,
-        _ => match node.message.unwrap_or_default() {
-            "Home" => Glyph::Home,
-            "Sessions" | "Transcript" => Glyph::Headphones,
-            "Knowledge" | "Graph" => Glyph::Graph,
-            "Foundry" => Glyph::Fort,
-            "Board" => Glyph::Board,
-            "Audio" => Glyph::AudioBars,
-            "Jobs" => Glyph::Checklist,
-            "Timeline" => Glyph::Clock,
-            "Notebook" | "Journal" | "Open entry" => Glyph::Book,
-            "Transfer" => Glyph::Transfer,
-            "New entry" | "New material" | "New campaign" => Glyph::Add,
-            "Save" | "Confirm" => Glyph::Check,
-            "Sign in" => Glyph::Next,
-            _ => return None,
-        },
-    })
-}
+pub(super) use super::symbol::symbol;
 
 struct ActionHint(String, quill_design::Palette);
 impl Render for ActionHint {
@@ -96,16 +50,7 @@ impl Portal {
         let label = if n.text.is_empty() { &n.hint } else { &n.text };
         let glyph = symbol(n);
         let control = if let Some(content) = &n.card {
-            ui.control(key)
-                .w_full()
-                .min_w_0()
-                .px_3()
-                .py_2()
-                .border_1()
-                .border_color(rgb(if selected { p.accent } else { p.border }))
-                .bg(rgb(if selected { p.selected } else { p.panel }))
-                .text_color(rgb(ink))
-                .child(ui.knowledge_body(content, p.secondary))
+            ui.knowledge_card(key, content, selected)
         } else if card {
             let mut lines = label.lines();
             let first = lines.next().unwrap_or_default();

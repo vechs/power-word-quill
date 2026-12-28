@@ -16,31 +16,8 @@ pub(super) struct Fields {
     ranges: HashMap<u32, (Entity<SliderState>, FocusHandle)>,
 }
 
-fn single_line(kind: &str) -> bool {
-    matches!(
-        kind,
-        "textinput"
-            | "password"
-            | "email"
-            | "number"
-            | "date"
-            | "datetime-local"
-            | "month"
-            | "time"
-            | "week"
-            | "search"
-            | "tel"
-            | "url"
-    )
-}
-
-pub(super) fn is_field(kind: &str) -> bool {
-    single_line(kind)
-        || matches!(
-            kind,
-            "textarea" | "file" | "checkbox" | "radio" | "select" | "range"
-        )
-}
+pub(super) use super::kind::is_field;
+use super::kind::single_line;
 
 fn placeholder(node: &Node) -> &str {
     match node.kind.as_str() {

@@ -1,26 +1,9 @@
 //! Layout lives in GPUI. Server and tour share the same reading, navigation,
 //! form and dialog components, including the desktop palette and graph.
+use super::ink::{classification, sticky_colours};
 use super::*;
-use quill_design::{
-    Palette, mix,
-    transcript::{INKS, TABS, readable, tag_index, tint},
-};
+use quill_design::Palette;
 use std::rc::Rc;
-
-// The server uses 1–10 for sticky notes and 0 for the theme quill.
-// A card and its inline excerpt should always use the same tint.
-fn sticky_colours(n: &Node, p: Palette) -> (u32, u32) {
-    let ink = n
-        .value
-        .parse::<usize>()
-        .ok()
-        .and_then(|v| v.checked_sub(1))
-        .and_then(|i| INKS.get(i))
-        .copied()
-        .unwrap_or(p.quill);
-    let bg = mix(p.panel, ink, tint(ink, p.panel, p.text, false));
-    (readable(ink, bg), bg)
-}
 
 trait Presentation {
     fn horizontal(&self) -> bool;
@@ -362,7 +345,7 @@ impl Portal {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.accent)),
             "small" if n.has("classification") => container
-                .text_color(rgb(readable(TABS[0][tag_index(&n.value)], p.panel)))
+                .text_color(rgb(classification(n, p)))
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(13.)),
             "mark" if n.has("sticky") => {

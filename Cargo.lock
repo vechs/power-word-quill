@@ -4859,6 +4859,7 @@ dependencies = [
  "quill_portal",
  "quill_ui",
  "quill_views",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",

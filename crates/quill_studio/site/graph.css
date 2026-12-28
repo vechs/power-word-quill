@@ -1,0 +1,14 @@
+/* GPUI creates one window and one IME mirror in body. Only the graph uses
+   that window. Text, keyboard controls and all dialogs belong to the host. */
+body.hybrid > textarea {display:none!important}
+body.hybrid > canvas {
+    position:fixed!important; left:var(--graph-x)!important; top:var(--graph-y)!important;
+    width:var(--graph-w,1px)!important; height:var(--graph-h,1px)!important;
+    z-index:21; pointer-events:none; visibility:hidden;
+}
+body.hybrid.graph-ready:not(.graph-narrow):not(:has(.constellation:focus-within,[role=dialog],[data-account-menu])) > canvas {
+    visibility:visible; pointer-events:auto;
+}
+body.hybrid.graph-ready:not(.graph-narrow):not(:has([role=dialog],[data-account-menu])) .constellation:not(:focus-within) > button {
+    opacity:0;
+}

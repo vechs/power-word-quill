@@ -1,5 +1,7 @@
 //! The browser owns startup and fetching the snapshot. All controls live in GPUI.
 use super::*;
+#[cfg(feature = "portal")]
+use crate::portal;
 use std::borrow::Cow;
 use wasm_bindgen::prelude::*;
 
@@ -39,7 +41,7 @@ pub fn launch_portal() {
     studio_open(true);
 }
 
-pub(super) fn start(model: Option<Knowledge>) {
+pub(crate) fn start(model: Option<Knowledge>) {
     gpui_platform::web_init();
     gpui_platform::single_threaded_web()
         .with_assets(quill_ui::Assets)

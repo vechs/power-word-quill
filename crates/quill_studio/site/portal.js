@@ -1,10 +1,35 @@
-// Thin browser host. GPUI owns all controls and Rust owns application state.
+// Thin browser host. Rust owns the authorised controls and application state.
 // Only platform capabilities, I/O effects and their results cross this boundary.
 import init, {launch_portal, portal_event, portal_input, portal_tick, portal_resize_navigation} from './quill_studio.js'
 
+import * as portal from './quill_studio.js'
 import {mountNavigation} from './drawable.js'
 
 performance.mark('pwq-loader')
+const graphUrl=document.body.dataset.graph
+const hybrid=Boolean(graphUrl)
+document.body.classList.toggle('hybrid',hybrid)
+let graph, loadingGraph, pendingGraph
+function presentGraph(root){
+    const element=root.querySelector('.constellation')
+    if(!element || root.querySelector('[role=dialog]'))return
+    // Small viewports use the accessible list, including after a resize.
+    if(element.getBoundingClientRect().width<560 && typeof ResizeObserver==='function'){
+        pendingGraph=new ResizeObserver(()=>{
+            if(element.isConnected && element.getBoundingClientRect().width>=560){
+                pendingGraph.disconnect()
+                presentGraph(root)
+            }
+        })
+        pendingGraph.observe(element)
+        return
+    }
+    loadingGraph??=import(graphUrl)
+    loadingGraph.then(module=>{
+        graph=module
+        if(element.isConnected)return graph.show(element,root.dataset.theme)
+    }).catch(()=>document.body.classList.add('graph-fallback'))
+}
 const demo = document.body.dataset.demo === 'true'
 const loading = document.getElementById('pwq-loading')
 const fallback = new URL(location.href)
@@ -103,6 +128,7 @@ function pickFile(e,deliver){
 async function effect(e,deliver){
     if(e.kind==='logout'){
         epoch++
+        graph?.clear()
         if(demo)sessionStorage.removeItem(demoKey)
         else{
             sessionStorage.removeItem('pwq.token')
@@ -270,7 +296,7 @@ const live=el=>surface?.contains(el)||navigation.contains(el)
 const control=(root,id)=>root?.querySelector('[data-control="'+Number(id)+'"]')
 function chooseView(enabled,focus){
     reading=enabled
-    const canvas=document.querySelector('body > canvas')
+    const canvas=hybrid?null:document.querySelector('body > canvas')
     const shown=!canvas||login||reading
     moveNavigation(shown)
     if(shown){
@@ -313,9 +339,20 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         if(current?.type==='password')fresh.replaceWith(current)
     }
     login=gate
+    pendingGraph?.disconnect()
+    graph?.clear()
     surface?.remove()
     surface=next
     chooseView(reading,false)
+    if(hybrid){
+        presentGraph(next)
+        if(dialog){
+            // Keep the current modal reachable and its background inert.
+            for(let child=dialog;child && child!==next;child=child.parentElement)
+                for(const sibling of child.parentElement.children)
+                    if(sibling!==child)sibling.inert=true
+        }
+    }
     if(loading.hidden===false)performance.mark('pwq-presented')
     loading.hidden=true
     if(!reader.isConnected){
@@ -353,6 +390,10 @@ document.addEventListener('focusin',event=>{
     }
 })
 document.addEventListener('click',event=>{
+    if(hybrid && event.target.closest('[data-theme-cycle]')){
+        try{portal.portal_theme();surface.querySelector('[data-theme-cycle]')?.focus()}catch{failure()}
+        return
+    }
     const el=event.target.closest('button[data-control]')
     if(el && live(el) && el.type!=='submit'){
         if(el.form)for(const field of el.form.querySelectorAll('input'))nativeInput(field,'input',field.value)

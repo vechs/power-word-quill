@@ -2,9 +2,15 @@
 //! and canvas fallback controls directly. No HTML parsing, JavaScript model,
 //! controller action strings, secrets or application keys enter attributes.
 use base64::{Engine, engine::general_purpose::STANDARD};
+use quill_design::Glyph;
 use quill_portal::Node;
+
 use wasm_bindgen::prelude::*;
 use web_sys::{Document, Element};
+
+#[cfg(all(feature = "hybrid", not(feature = "portal")))]
+#[path = "semantics/hybrid.rs"]
+mod hybrid;
 
 #[wasm_bindgen]
 extern "C" {
@@ -35,6 +41,30 @@ pub(super) fn publish(root: &Node) -> Result<(), JsValue> {
     )
 }
 
+// SVG bytes are exclusively from the design catalogue. Cache the masks so
+// repeated row actions never build the catalogue or encode the same SVG twice.
+fn icon(el: &Element, glyph: Glyph) -> Result<(), JsValue> {
+    use std::collections::HashMap;
+    use std::sync::LazyLock;
+    static ICONS: LazyLock<HashMap<&str, &[u8]>> = LazyLock::new(quill_design::icons);
+    thread_local! {
+        static MASKS: std::cell::RefCell<HashMap<Glyph, String>> = std::cell::RefCell::default();
+    }
+    if let Some(bytes) = ICONS.get(glyph.path()) {
+        el.set_attribute("data-glyph", "")?;
+        MASKS.with_borrow_mut(|cache| {
+            let css = cache.entry(glyph).or_insert_with(|| {
+                format!(
+                    "--glyph:url(data:image/svg+xml;base64,{})",
+                    STANDARD.encode(bytes)
+                )
+            });
+            el.set_attribute("style", css)
+        })?;
+    }
+    Ok(())
+}
+
 fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
     let kind = n.kind.as_str();
     let tag = match kind {
@@ -58,6 +88,8 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
     let el = doc.create_element(tag)?;
     let attr = |key: &str, value: &str| el.set_attribute(key, value);
     attr("data-control", &n.id.to_string())?;
+    #[cfg(all(feature = "hybrid", not(feature = "portal")))]
+    hybrid::decorate(&el, n)?;
     for name in [
         "row",
         "actions",
@@ -125,6 +157,11 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
                     "false"
                 },
             )?;
+        }
+        #[cfg(all(feature = "hybrid", not(feature = "portal")))]
+        if let Some(card) = &n.card {
+            hybrid::tile(doc, &el, card, &n.text)?;
+            return Ok(el);
         }
         el.set_text_content(Some(if n.text.is_empty() { &n.hint } else { &n.text }));
     } else if tag == "select" {
@@ -200,23 +237,19 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             el.append_child(&logo)?;
         } else {
             let part = element(doc, child)?;
+            #[cfg(not(all(feature = "hybrid", not(feature = "portal"))))]
             if (n.has("section-tabs") || n.has("knowledge-nav"))
                 && child.kind == "button"
                 && let Some(icon) = super::controls::symbol(child)
-                && let Ok(Some(bytes)) = gpui::AssetSource::load(&quill_ui::Assets, icon.path())
             {
-                // Only the bundled glyph catalogue can supply a navigation mask.
-                part.set_attribute("data-glyph", "")?;
-                part.set_attribute(
-                    "style",
-                    &format!(
-                        "--glyph:url(data:image/svg+xml;base64,{})",
-                        STANDARD.encode(bytes)
-                    ),
-                )?;
+                self::icon(&part, icon)?;
             }
             el.append_child(&part)?;
         }
+    }
+    #[cfg(all(feature = "hybrid", not(feature = "portal")))]
+    if kind == "header" {
+        hybrid::theme_button(doc, &el)?;
     }
     Ok(el)
 }

@@ -48,43 +48,43 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
 #pwq-navigation > canvas {display:block; width:100%}
 #pwq-navigation nav {width:100%; background:var(--pwq-paper); overflow-wrap:anywhere}
 #pwq-navigation nav * {box-sizing:border-box; max-width:100%}
-#pwq-navigation :is([data-section-tabs],[data-knowledge-nav]) {
+:is(#pwq-navigation, body.hybrid #pwq-reader) :is([data-section-tabs],[data-knowledge-nav]) {
     display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:6px 16px;
     border-bottom:1px solid var(--pwq-border,color-mix(in srgb,currentColor 18%,transparent));
 }
-#pwq-navigation [data-knowledge-nav] {background:color-mix(in srgb,currentColor 4%,transparent)}
-#pwq-navigation h2 {
+:is(#pwq-navigation, body.hybrid #pwq-reader) [data-knowledge-nav] {background:color-mix(in srgb,currentColor 4%,transparent)}
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) h2 {
     font:700 20px/1.3 Georgia,serif; margin:0 12px 0 0;
     max-width:min(32%,28rem); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-#pwq-navigation button {
-    border:1px solid transparent; border-radius:6px; padding:6px 12px; min-height:34px;
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button {
+    border:1px solid transparent; border-radius:var(--pwq-radius,6px); padding:6px 12px; min-height:34px;
     background:transparent; color:inherit; font:inherit; cursor:pointer;
 }
-#pwq-navigation button[aria-pressed=true] {
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[aria-pressed=true] {
     color:var(--pwq-die); font-weight:650; border-color:color-mix(in srgb,currentColor 50%,transparent);
     background:color-mix(in srgb,currentColor 12%,transparent);
 }
-#pwq-navigation button[data-primary] {
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[data-primary] {
     margin-inline-start:auto; background:var(--pwq-die); color:var(--pwq-paper); font-weight:650;
 }
-#pwq-navigation button:disabled {opacity:.65; cursor:default}
-#pwq-navigation button:hover:enabled {border-color:currentColor}
-#pwq-navigation button:focus-visible {outline:2px solid var(--pwq-quill); outline-offset:1px}
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button:disabled {opacity:.65; cursor:default}
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button:hover:enabled {border-color:currentColor}
+:is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button:focus-visible {outline:2px solid var(--pwq-quill); outline-offset:1px}
 @media (max-width:720px) {
-    #pwq-navigation :is([data-section-tabs],[data-knowledge-nav]) {padding:5px 8px}
-    #pwq-navigation h2 {font-size:18px; max-width:100%; width:100%; margin:0}
-    #pwq-navigation button {padding:5px 8px; min-height:38px}
+    :is(#pwq-navigation, body.hybrid #pwq-reader) :is([data-section-tabs],[data-knowledge-nav]) {padding:5px 8px}
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) h2 {font-size:18px; max-width:100%; width:100%; margin:0}
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button {padding:5px 8px; min-height:38px}
 }
 @media (forced-colors:active) {
-    #pwq-navigation button[aria-pressed=true] {outline:2px solid Highlight; text-decoration:underline}
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[aria-pressed=true] {outline:2px solid Highlight; text-decoration:underline}
 }
 #pwq-navigation {position:fixed; inset-inline:0; z-index:10}
-#pwq-navigation button[data-glyph]::before {
-    display:inline-block; width:16px; height:16px; margin-inline-end:6px;
+:is(#pwq-navigation, body.hybrid #pwq-reader) [data-glyph]::before {
+    display:inline-block; width:var(--pwq-icon,16px); height:var(--pwq-icon,16px); margin-inline-end:6px;
     vertical-align:-3px; background:currentColor; mask:var(--glyph) center / contain no-repeat;
     content:"";
 }
 @media (max-width:720px) {
-    #pwq-navigation button[data-glyph]::before {display:none}
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[data-glyph]::before {display:none}
 }

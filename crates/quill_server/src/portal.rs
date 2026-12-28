@@ -135,6 +135,7 @@ pub(super) struct Portal {
     scripts: Group,
     style: Group,
     binary: Group,
+    graph: Option<Group>,
 }
 
 impl Portal {
@@ -157,7 +158,22 @@ impl Portal {
         .into_iter()
         .map(|name| Asset::load(directory, name, "text/javascript"))
         .collect::<io::Result<_>>()?;
+        // An independently cacheable optional module. Reject an incomplete
+        // hybrid build instead of silently launching the wrong renderer.
+        let graph = if directory.join("graph-host.js").try_exists()?
+            || directory.join("quill_graph.js").try_exists()?
+            || directory.join("quill_graph_bg.wasm").try_exists()?
+        {
+            Some(Group::new(vec![
+                Asset::load(directory, "graph-host.js", "text/javascript")?,
+                Asset::load(directory, "quill_graph.js", "text/javascript")?,
+                Asset::load(directory, "quill_graph_bg.wasm", "application/wasm")?,
+            ]))
+        } else {
+            None
+        };
         Ok(Self {
+            graph,
             scripts: Group::new(js),
             style: Group::new(vec![Asset::load(directory, "portal.css", "text/css")?]),
             binary: Group::new(vec![Asset::load(
@@ -170,6 +186,12 @@ impl Portal {
 
     fn render(&self, prefix: &str) -> String {
         let demo = if prefix.is_empty() { "false" } else { "true" };
+        let graph = self.graph.as_ref().map_or_else(String::new, |module| {
+            format!(
+                r#" data-graph="{prefix}/portal/{}/graph-host.js""#,
+                module.digest
+            )
+        });
         let policy = if prefix.is_empty() {
             ""
         } else {
@@ -184,7 +206,7 @@ impl Portal {
 <link rel="stylesheet" href="{prefix}/portal/{}/portal.css">
 <link id="pwq-binary" rel="preload" as="fetch" type="application/wasm" crossorigin href="{prefix}/portal/{}/quill_studio_bg.wasm">
 <script type="module" src="{prefix}/portal/{}/portal.js"></script>
-</head><body data-demo="{demo}">
+</head><body data-demo="{demo}"{graph}>
 <div id="pwq-loading" role="status">Opening Power Word Quill… <a href="?classic=1">Open classic interface</a></div>
 </body></html>"#,
             self.style.digest, self.binary.digest, self.scripts.digest
@@ -201,6 +223,9 @@ pub(super) fn page<S: Clone + Send + Sync + 'static>(
     let page = if let Some(bundle) = portal {
         for group in [&bundle.binary, &bundle.style, &bundle.scripts] {
             app = group.attach(app, prefix);
+        }
+        if let Some(graph) = &bundle.graph {
+            app = graph.attach(app, prefix);
         }
         Bytes::from(bundle.render(prefix))
     } else {
@@ -323,6 +348,38 @@ mod tests {
             let response = load(&demo, route, "br").await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+
+    #[tokio::test]
+    async fn hybrid_graph_is_optional_separately_versioned_and_never_preloaded() {
+        let dir = fixture();
+        let plain = Portal::load(dir.path()).expect("full portal");
+        assert!(!plain.render("").contains("data-graph"));
+        for name in ["graph-host.js", "quill_graph.js", "quill_graph_bg.wasm"] {
+            if name != "graph-host.js" {
+                assert!(Portal::load(dir.path()).is_err());
+            }
+            fs::write(dir.path().join(name), name).expect("asset");
+        }
+        let hybrid = Portal::load(dir.path()).expect("complete hybrid");
+        assert_eq!(plain.binary.digest, hybrid.binary.digest);
+        let digest = &hybrid.graph.as_ref().expect("graph").digest;
+        for prefix in ["", "/demo"] {
+            let shell = hybrid.render(prefix);
+            assert!(shell.contains(&format!(
+                r#"data-graph="{prefix}/portal/{digest}/graph-host.js""#
+            )));
+            assert!(!shell.contains("quill_graph_bg.wasm"));
+            let app = page(Some(&hybrid), prefix, HOME);
+            let response = load(
+                &app,
+                &format!("{prefix}/portal/{digest}/quill_graph_bg.wasm"),
+                "",
+            )
+            .await;
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/wasm");
+            assert_eq!(text(response).await, "quill_graph_bg.wasm");
         }
     }
 
