@@ -3,7 +3,7 @@
 SELECT jsonb_build_object(
     'id',j.id,'kind',j.kind,'version',j.version,'track',j.track,
     'upload_id',j.upload_id,'status',j.status,
-    'has_speech',j.speech IS NOT NULL,'model',j.model,'compute',j.compute,
+    'has_speech',j.speech IS NOT NULL,'diarise',j.diarise,'model',j.model,'compute',j.compute,
     'start_ms',j.start_ms,'end_ms',j.end_ms,'attempts',j.attempts,
     'phase',CASE WHEN j.status='running' THEN j.phase END,
     'not_before_ms',(extract(epoch FROM j.not_before)*1000)::bigint,
@@ -19,7 +19,7 @@ SELECT jsonb_build_object(
             SELECT extract(epoch FROM (a.finished_at-a.started_at)) AS seconds
             FROM inference_jobs a
             WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 AND a.requester=$4 AND pwq_job_access($1,$2,$4,$3,a.track)
-            AND a.kind=j.kind AND a.upload_id=j.upload_id AND a.status='completed'
+            AND a.diarise=j.diarise AND a.kind=j.kind AND a.upload_id=j.upload_id AND a.status='completed'
             AND a.finished_at>a.started_at
             AND a.model IS NOT DISTINCT FROM j.model AND a.compute IS NOT DISTINCT FROM j.compute
             AND (a.end_ms-a.start_ms) IS NOT DISTINCT FROM (j.end_ms-j.start_ms)

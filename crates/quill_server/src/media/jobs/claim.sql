@@ -8,6 +8,7 @@ WITH candidate AS (
     WHERE j.workspace_id=$3 AND j.kind=ANY($4) AND s.version=j.version AND NOT s.deleted
         AND (j.not_before IS NULL OR j.not_before<=now())
         AND (j.compute IS NULL OR j.compute=$5)
+        AND (NOT j.diarise OR ($5 IS NOT NULL AND 'diarisation'=ANY($6)))
         AND (($5::text IS NULL AND j.start_ms IS NULL AND j.model IS NULL) OR
              ($5 IS NOT NULL AND COALESCE(j.model,j.kind)=ANY($6)))
         AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (
@@ -24,4 +25,4 @@ UPDATE inference_jobs j SET status='running',worker_id=$1,lease=$2,prompt=NULL,
     expires=clock_timestamp()+interval '2 minutes',attempts=attempts+1,
     started_at=clock_timestamp(),phase=CASE WHEN j.kind='llm' THEN 'generating' ELSE 'downloading' END
 FROM candidate WHERE j.id=candidate.id
-RETURNING j.id,j.kind,candidate.prompt,j.model,j.compute,j.start_ms,j.end_ms
+RETURNING j.id,j.kind,candidate.prompt,j.model,j.compute,j.start_ms,j.end_ms,j.diarise

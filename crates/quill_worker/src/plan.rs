@@ -27,6 +27,12 @@ fn model(kind: &str, preset: Option<&str>) -> Option<OsString> {
     }
 }
 
+pub(super) fn diariser() -> Option<std::path::PathBuf> {
+    configured("PWQ_DIARISER")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_file())
+}
+
 fn compute() -> &'static str {
     if env::var("PWQ_WORKER_GPU").as_deref() == Ok("1") {
         "gpu"
@@ -49,6 +55,9 @@ pub(super) fn offer(request: RequestBuilder) -> RequestBuilder {
     }
     if configured("PWQ_OLLAMA_MODEL").is_some() {
         names.push("llm");
+    }
+    if diariser().is_some() {
+        names.push("diarisation");
     }
     let req = request.header("PWQ-Compute", compute());
     if names.is_empty() {

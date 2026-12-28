@@ -14,7 +14,10 @@ impl Job {
                 _ => false,
             }
             && (self.kind != "llm"
-                || self.model.is_none() && self.compute.is_none() && self.start_ms.is_none())
+                || self.model.is_none()
+                    && self.compute.is_none()
+                    && self.start_ms.is_none()
+                    && !self.diarise)
             && self
                 .not_before_ms
                 .is_none_or(|ms| (0..=253402300799999).contains(&ms))
@@ -39,10 +42,11 @@ impl<'a> Offer<'a> {
             None => vec![],
             Some(value) => value.to_str().map_err(|_| bad())?.split(',').collect(),
         };
-        if models.len() > 7
-            || models
-                .iter()
-                .any(|m| !MODELS.contains(m) && !matches!(*m, "whisper" | "rewhisper" | "llm"))
+        if models.len() > 8
+            || models.iter().any(|m| {
+                !MODELS.contains(m)
+                    && !matches!(*m, "whisper" | "rewhisper" | "llm" | "diarisation")
+            })
         {
             return Err(bad());
         }

@@ -32,6 +32,7 @@ pub(super) struct Speech {
     upload_id: Uuid,
     segments: Vec<Segment>,
 }
+mod turns;
 impl Speech {
     // The decoder sees just the selected clip. Every reported offset must use
     // the original recording clock, including the confidence word seeks.
@@ -62,6 +63,8 @@ struct Segment {
     end_ms: u32,
     text: String,
     words: Vec<Word>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speaker_number: Option<u8>,
 }
 #[derive(Serialize)]
 struct Word {
@@ -138,6 +141,7 @@ fn parse(upload_id: Uuid, output: Output, result: &str) -> Option<Speech> {
             start_ms,
             end_ms,
             words: words(&line).unwrap_or_default(),
+            speaker_number: None,
             text: line.text.trim().to_owned(),
         });
     }

@@ -16,6 +16,8 @@ pub(super) struct Segment {
     end_ms: u32,
     text: String,
     words: Vec<Word>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speaker_number: Option<u8>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +30,9 @@ struct Word {
 impl Segment {
     fn valid(&self) -> bool {
         self.start_ms <= self.end_ms
+            && self
+                .speaker_number
+                .is_none_or(|n| (1..=64).contains(&n) && self.start_ms < self.end_ms)
             && self.text.len() <= 16384
             && !self.text.trim().is_empty()
             && !self.text.contains('\0')
@@ -48,6 +53,10 @@ impl Segment {
 }
 
 impl Speech {
+    pub(super) fn has_speakers(&self) -> bool {
+        self.segments.iter().any(|s| s.speaker_number.is_some())
+    }
+
     pub(super) fn in_window(&self, (start, end): (Option<i64>, Option<i64>)) -> bool {
         self.segments.iter().all(|segment| {
             start.is_none_or(|s| i64::from(segment.start_ms) >= s)
@@ -88,6 +97,7 @@ mod tests {
                 start_ms: 30,
                 end_ms: 800,
                 text: "Landing".into(),
+                speaker_number: None,
                 words: vec![Word {
                     start_ms: 30,
                     end_ms: 800,
@@ -98,6 +108,16 @@ mod tests {
         };
         let check = |s: Speech| s.checked(Some(Uuid::nil()), Some("Landing")).is_ok();
         assert!(check(sample()));
+        assert!(!sample().has_speakers());
+        let mut grouped = sample();
+        grouped.segments[0].speaker_number = Some(1);
+        assert!(grouped.has_speakers());
+        assert!(check(grouped));
+        for invalid in [0, 65] {
+            let mut grouped = sample();
+            grouped.segments[0].speaker_number = Some(invalid);
+            assert!(!check(grouped));
+        }
         assert!(sample().checked(None, Some("Landing")).is_err());
         assert!(
             sample()

@@ -166,6 +166,11 @@ def test(base, password):
     result = {"result": "Ferry", "speech": {"upload_id": uid(), "segments": [
         {"start_ms": 20, "end_ms": 650, "text": "Ferry", "words": []}]}}
     call(job + "/complete", "POST", result, token=key, headers=headers, status=400)
+    assert not lease["diarise"]
+    result["speech"]["upload_id"] = upload
+    result["speech"]["segments"][0]["speaker_number"] = 1
+    call(job + "/complete", "POST", result, token=key, headers=headers, status=400)
+    call(jobs, "POST", {"kind": "llm", "prompt": "Test", "diarise": True}, status=400)
     call(job + "/complete", "POST", {"result": "Ferry"}, token=key, headers=headers, status=204)
     assert not call(jobs)[0]["has_speech"]
     call(jobs + "/" + lease["id"], status=404)
@@ -221,9 +226,21 @@ if "-ss" in sys.argv:
 shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
 """)
         convert.chmod(0o700)
+        # Merely installing a diariser should not grant consent to invoke it.
+        diariser = pathlib.Path(tools) / "diariser"
+        diariser.write_text("""#!/usr/bin/env python3
+import json, pathlib, sys, os
+assert "PWQ_WORKER_TOKEN" not in os.environ and "PWQ_SERVER_URL" not in os.environ
+assert pathlib.Path(sys.argv[1]).read_bytes()[:4] == b"RIFF"
+pathlib.Path(__file__).with_suffix(".called").touch()
+pathlib.Path(sys.argv[2]).write_text(json.dumps([dict(start_ms=0,end_ms=650,speaker_number=3)]))
+""")
+        diariser.chmod(0o700)
         for kind in ("whisper", "rewhisper"):
             queued = call(jobs, "POST", {"kind": kind, "track": "microphone"})
-            run(worker, PWQ_WHISPER_MODEL="test", PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert))
+            run(worker, PWQ_WHISPER_MODEL="test", PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert),
+                PWQ_DIARISER=str(diariser))
+            assert not diariser.with_suffix(".called").exists()
             item = call(jobs)[0]
             assert item["has_speech"] and "segments" not in item
             metadata = call(jobs+"?speech=true")
@@ -261,6 +278,19 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1], sys.argv[-1])
         segment = call(jobs+"/"+item["id"])["segments"][0]
         assert (segment["start_ms"],segment["end_ms"]) == (1020,1650)
         assert segment["words"][0]["start_ms"] == 1025
+
+        # Request-specific consent, model and hardware must all match.
+        queued = call(jobs, "POST", dict(**speech, diarise=True, start_ms=1000, end_ms=1900))
+        for models in ["whisper", "diarisation,medium"]:
+            assert call("/worker/claim", "POST", token=key, headers={
+                "PWQ-Compute": "cpu", "PWQ-Models": models}) is None
+        run(worker, PWQ_WHISPER_MODEL="test", PWQ_WHISPER_CLI=str(decoder), PWQ_FFMPEG=str(convert),
+            PWQ_DIARISER=str(diariser))
+        assert diariser.with_suffix(".called").is_file()
+        assert call(jobs+"?summary=true")[0]["diarise"]
+        segment = call(jobs+"/"+queued["id"])["segments"][0]
+        assert segment["speaker_number"] == 3 and segment["start_ms"] == 1020
+        assert not call(session)["lines"]
 
     if os.environ.get("PWQ_WHISPER_MODEL"):
         worker = register(["whisper", "rewhisper"])

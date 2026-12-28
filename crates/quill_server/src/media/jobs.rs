@@ -86,6 +86,8 @@ pub(super) struct Job {
     start_ms: Option<u32>,
     end_ms: Option<u32>,
     not_before_ms: Option<i64>,
+    #[serde(default)]
+    diarise: bool,
 }
 pub(super) async fn queue(
     State(s): State<AppState>,
@@ -135,10 +137,10 @@ pub(super) async fn queue(
             return Err(ApiError(StatusCode::CONFLICT, "Job operation already used"));
         }
     }
-    let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version,model,compute,start_ms,end_ms,not_before)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version,$10,$11,$12,$13,to_timestamp($14::bigint/1000.0) FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
+    let version:i64=sqlx::query_scalar("INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,track,upload_id,prompt,version,model,compute,start_ms,end_ms,not_before,diarise)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,version,$10,$11,$12,$13,to_timestamp($14::bigint/1000.0),$15 FROM sessions WHERE workspace_id=$2 AND campaign_id=$3 AND id=$4 AND NOT deleted RETURNING version")
         .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.kind).bind(spec.track).bind(upload).bind(spec.prompt)
-        .bind(spec.model).bind(spec.compute).bind(spec.start_ms.map(i64::from)).bind(spec.end_ms.map(i64::from)).bind(spec.not_before_ms)
+        .bind(spec.model).bind(spec.compute).bind(spec.start_ms.map(i64::from)).bind(spec.end_ms.map(i64::from)).bind(spec.not_before_ms).bind(spec.diarise)
         .fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     if spec.version.is_some_and(|v| v != version) {
         return Err(conflict());
@@ -225,7 +227,7 @@ pub(super) async fn details(
         AND pwq_job_access($1,$2,$4,$3,j.track)"
     } else {
         "SELECT jsonb_build_object(
-        'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'segments',j.speech,
+        'id',j.id,'version',j.version,'track',j.track,'upload_id',j.upload_id,'segments',j.speech,'diarise',j.diarise,
         'current_audio',EXISTS(SELECT FROM audio_tracks a WHERE
         (a.workspace_id,a.campaign_id,a.session_id,a.track,a.upload_id)=
         (j.workspace_id,j.campaign_id,j.session_id,j.track,j.upload_id)))
@@ -292,6 +294,7 @@ pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiR
     };
     let id: Uuid = row.try_get("id")?;
     Ok(Json(json!({"id":id,"lease":lease,"speech_version":1,
+            "diarise":row.try_get::<bool,_>("diarise")?,
             "model":row.try_get::<Option<String>,_>("model")?,
             "compute":row.try_get::<Option<String>,_>("compute")?,
             "start_ms":row.try_get::<Option<i64>,_>("start_ms")?,
@@ -397,14 +400,15 @@ pub(super) async fn complete(
         return Err(bad());
     }
     let speech = if let Some(detail) = body.speech {
-        let window: (Option<i64>, Option<i64>) =
-            sqlx::query_as("SELECT start_ms,end_ms FROM inference_jobs WHERE id=$1 AND lease=$2")
-                .bind(id)
-                .bind(lease)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(conflict)?;
-        if !detail.in_window(window) {
+        let (start, end, diarise): (Option<i64>, Option<i64>, bool) = sqlx::query_as(
+            "SELECT start_ms,end_ms,diarise FROM inference_jobs WHERE id=$1 AND lease=$2",
+        )
+        .bind(id)
+        .bind(lease)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(conflict)?;
+        if !detail.in_window((start, end)) || (!diarise && detail.has_speakers()) {
             return Err(bad());
         }
         Some(detail.checked(upload, body.result.as_deref())?)

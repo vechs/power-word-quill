@@ -42,6 +42,8 @@ struct Job {
     kind: String,
     prompt: Option<String>,
     speech_version: Option<u8>,
+    #[serde(default)]
+    diarise: bool,
     model: Option<String>,
     compute: Option<String>,
     start_ms: Option<u32>,
@@ -194,6 +196,10 @@ impl Worker {
 
     async fn speech(&self, job: &Job) -> Result<Completion> {
         let model = job.model()?;
+        let diariser = job
+            .diarise
+            .then(|| plan::diariser().ok_or("Missing diariser"))
+            .transpose()?;
         let window = job.window()?;
         let dir = tempfile::tempdir()?;
         let input = dir.path().join("recording");
@@ -244,12 +250,25 @@ impl Worker {
             .arg("-of")
             .arg(&result);
         command(whisper).await?;
+        let turns = if let Some(program) = diariser {
+            let output = dir.path().join("turns.json");
+            let mut adapter = Command::new(program);
+            adapter.arg(&wave).arg(&output);
+            command(adapter).await?;
+            Some(output)
+        } else {
+            None
+        };
         tokio::task::spawn_blocking(move || {
             let _keep_staging = dir;
             let text = read_limited(File::open(result.with_extension("txt"))?)?;
-            let speech = upload
-                .and_then(|id| speech::read(&result.with_extension("json"), id, &text))
-                .and_then(|s| s.rebase(window));
+            let mut speech =
+                upload.and_then(|id| speech::read(&result.with_extension("json"), id, &text));
+            // Turn and decoder times share the clip clock until this point.
+            if let (Some(path), Some(detail)) = (turns, speech.as_mut()) {
+                detail.attribute(&path)?;
+            }
+            let speech = speech.and_then(|s| s.rebase(window));
             Ok(Completion::new(text, speech))
         })
         .await?
