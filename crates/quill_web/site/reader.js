@@ -12,7 +12,7 @@ const download = byId("download")
 const supported = ["en", "de", "fr", "es", "ja", "ko", "zh-CN"]
 const lang = navigator.language.split("-")[0]
 const locale = lang === "zh" ? "zh-CN" : supported.includes(lang) ? lang : "en"
-const server = location.pathname === "/editor/" && new URLSearchParams(location.search).has("workspace")
+const server = location.pathname.endsWith("/editor/") && new URLSearchParams(location.search).has("workspace")
 const hosted = !server && document.documentElement.hasAttribute("data-hosted")
 let remote, pausedReview, saving = false
 const publish = byId("publish"), proposals = byId("proposals"), reload = byId("reload")
@@ -283,7 +283,7 @@ async function openServer() {
     status("Loading…")
     try {
         const {openRemote} = await import("./server.js")
-        mountRemote(await openRemote(location.search))
+        mountRemote(await openRemote(location.search, location.pathname.slice(0, -"/editor/".length)))
         find.disabled = tags.disabled = download.disabled = false
         proposals.hidden = publish.hidden = false
         readable.disabled = false

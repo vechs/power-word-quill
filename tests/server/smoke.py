@@ -76,6 +76,7 @@ def exercise(env, gateway, ca):
             for invalid in [origin + "/private-example", origin + "?private-example",
                             "https://private-example@127.0.0.1", "http://private-example.invalid"]:
                 run(invalid, status=2)
+            run(origin, "--base-path", "/../private-example", status=2)
             assert not gateway.paths
             assert set(run(origin, status=1).values()) == {"tls_error"}
             assert not gateway.paths
@@ -108,6 +109,14 @@ if __name__ == "__main__":
         threading.Thread(target=gateway.serve_forever, daemon=True).start()
         try:
             exercise(env, gateway, ca)
+            with subprocess.Popen(["quill_server"], env={**env, "PWQ_BASE_PATH": "/tools/pwq"},
+                                  stdout=subprocess.PIPE, text=True) as mounted:
+                try:
+                    address = mounted.stdout.readline().strip().split()[-1]
+                    assert address.startswith("127.0.0.1:")
+                    run("http://" + address, "--base-path", "/tools/pwq/")
+                finally:
+                    mounted.terminate()
         finally:
             gateway.shutdown()
     print("Deployment checks passed for loopback, HTTPS, proxy errors and drain")

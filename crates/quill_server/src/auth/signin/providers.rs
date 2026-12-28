@@ -72,7 +72,11 @@ impl Provider {
             client,
             issuer,
             secret,
-            redirect: format!("{url}api/v1/oauth/callback/{name}"),
+            redirect: format!(
+                "{}{}/api/v1/oauth/callback/{name}",
+                url.origin().ascii_serialization(),
+                crate::portal::base()
+            ),
         })
     }
 

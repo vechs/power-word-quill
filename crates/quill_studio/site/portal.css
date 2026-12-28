@@ -217,11 +217,11 @@ body #pwq-reader > div main form:has([name=username]) {
     & [data-provider]::before {
         content:""; width:20px; height:20px; flex:none; background:var(--provider-mark) center/contain no-repeat;
     }
-    & [data-provider=google] {--provider-mark:url(/login-google.svg); background:#fff; color:#30343b; border-color:#d0d4db}
-    & [data-provider=discord] {--provider-mark:url(/login-discord.svg); background:#515de0; color:white; border-color:transparent}
-    & [data-provider=facebook] {--provider-mark:url(/login-facebook.svg); background:#1467d8; color:white; border-color:transparent}
-    & [data-provider=oidc] {--provider-mark:url(/login-oidc.svg)}
-    & [data-provider=qr] {--provider-mark:url(/login-qr.svg)}
+    & [data-provider=google] {--provider-mark:url(../../login-google.svg); background:#fff; color:#30343b; border-color:#d0d4db}
+    & [data-provider=discord] {--provider-mark:url(../../login-discord.svg); background:#515de0; color:white; border-color:transparent}
+    & [data-provider=facebook] {--provider-mark:url(../../login-facebook.svg); background:#1467d8; color:white; border-color:transparent}
+    & [data-provider=oidc] {--provider-mark:url(../../login-oidc.svg)}
+    & [data-provider=qr] {--provider-mark:url(../../login-qr.svg)}
     & :is([data-provider=oidc],[data-provider=qr])::before {mask:var(--provider-mark) center/contain no-repeat; background:currentColor}
     & button:hover {outline:1px solid var(--pwq-die); outline-offset:2px}
     & [data-signup] {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px}

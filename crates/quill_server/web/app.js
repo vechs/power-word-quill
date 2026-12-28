@@ -34,8 +34,9 @@ const el = (tag, text, cls) => {
 }
 // Only the separate, static /demo bundle contains this factory. Keep its
 // local adapter ahead of every credential read and HTTP request.
+function serverBase(){return document.body?.dataset?.base || ''}
 const demo = typeof lanternDemo === 'function' ? lanternDemo() : null
-const token = () => demo ? null : sessionStorage.getItem('pwq.token')
+const token = () => demo ? null : sessionStorage.getItem('pwq.token'+serverBase())
 const uid = () => crypto.randomUUID()
 let refreshNumber=0, accountNumber=0, jobsCheck
 let workspace, catalog, selected, socket, tab = 'Transcript', generation = 0, timer, playing
@@ -128,8 +129,8 @@ function reset() {
     microphoneModule?.leave()
     refreshNumber++
     accountNumber++
-    sessionStorage.removeItem('pwq.token')
-    sessionStorage.removeItem('pwq.qr')
+    sessionStorage.removeItem('pwq.token'+serverBase())
+    sessionStorage.removeItem('pwq.qr'+serverBase())
     if(typeof inviteTabs!=='undefined')inviteTabs?.postMessage('leave')
     clearTimeout(timer)
     socket?.close()
@@ -155,7 +156,7 @@ async function request(path, method='GET', body, options={}) {
         headers.set('Content-Type','application/json')
         body=JSON.stringify(body)
     }
-    const response=await fetch('/api/v1'+path,{method,body,headers,signal:options.signal,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'})
+    const response=await fetch(serverBase()+'/api/v1'+path,{method,body,headers,signal:options.signal,mode:'same-origin',redirect:'error',credentials:'same-origin',cache:'no-store'})
     if(secret!==token()) throw Error('Your session changed.')
     if(response.status===401 && secret){
         reset()
@@ -248,7 +249,7 @@ let microphoneModule
 async function microphone(path,expected){
     const space=workspace, session=selected.id, epoch=accountNumber, title=selected.campaign+' · '+selected.name
     const valid=()=>space===workspace&&epoch===accountNumber&&session===selected?.id&&tab==='Audio'&&editor()&&selected?.access?.edit!==false&&selected?.access?.audio!==false
-    microphoneModule??=await import('/microphone.js')
+    microphoneModule??=await import(serverBase()+'/microphone.js')
     if(valid()){
         stopAudio()
         await microphoneModule.show({path,title,request,button,el,ask,expected,valid,refresh:()=>draw()})
@@ -311,7 +312,7 @@ async function switchTo(space,openAccount=false) {
     await refresh()
 }
 function connect() {
-    const ws = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/v1/events')
+    const ws = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+serverBase()+'/api/v1/events')
     socket=ws
     $('status').textContent='Connecting…'
     ws.onopen=()=>{if(ws===socket)ws.send(JSON.stringify({token:token(),wid:workspace.id}))}
@@ -492,7 +493,7 @@ if(!demo){
 function stopAudio(){
     if(playing){playing.pause();URL.revokeObjectURL(playing.src);playing.removeAttribute('src');playing=null}
 }
-const editorAvailable = !demo && fetch('/editor/index.html', {method:'HEAD'}).then(r=>r.ok).catch(()=>false)
+const editorAvailable = !demo && fetch(serverBase()+'/editor/index.html', {method:'HEAD'}).then(r=>r.ok).catch(()=>false)
 function sessionViews(access,canEdit){
     const tabs=[]
     if(access?.transcript!==false)tabs.push('Transcript')
@@ -534,7 +535,7 @@ async function draw(focusLine){
     }
     const [cid,sid]=selected.id.split('/')
     const reader=tab!=='Home' && views.includes('Transcript') && access?.copy!==false && await editorAvailable
-        ? '/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid}) : null
+        ? serverBase()+'/editor/?'+new URLSearchParams({workspace:workspace.id,campaign:cid,session:sid}) : null
     if(reader)tabs.append(link(tr('Open editor'),reader))
     if(epoch!==generation)return
     if(tab!=='Home' && !libraryView && access?.copy===false)tabs.append(el('small',tr('Browser access only')))
@@ -601,7 +602,7 @@ function transcript(page,data,path,focusLine){
         const match=options.find(t=>t.track===source)??options.find(t=>t.track==='mixed')
         if(!match)throw Error(tr('No audio recording is available for this entry.'))
         const route=path+'/audio/'+encodeURIComponent(match.track)
-        const src='/api/v1'+route+'?upload_id='+encodeURIComponent(match.upload_id)
+        const src=serverBase()+'/api/v1'+route+'?upload_id='+encodeURIComponent(match.upload_id)
         if(playing!==audio || audio.error || audio.getAttribute('src')!==src){
             await request(route+'/listen','POST')
             if(!current())return
@@ -1313,7 +1314,7 @@ async function recordings(page,path){
             if(!audio.isConnected || ticket!==attempt)return
             stopAudio()
             playing=audio
-            audio.src='/api/v1'+url+'?upload_id='+encodeURIComponent(t.upload_id)
+            audio.src=serverBase()+'/api/v1'+url+'?upload_id='+encodeURIComponent(t.upload_id)
             await audio.play()
         }))
     }
@@ -1462,7 +1463,7 @@ function reviewSpeech(panel,path,detail,alternatives=[]){
             if(!panel.isConnected || seek!==seekNumber)return
             stopAudio()
             playing=audio
-            audio.src='/api/v1'+source+'?upload_id='+encodeURIComponent(upload_id)
+            audio.src=serverBase()+'/api/v1'+source+'?upload_id='+encodeURIComponent(upload_id)
         }
         audio.currentTime=start/1000
         await audio.play()
@@ -2224,7 +2225,7 @@ async function settings(){
     const view=el('div')
     const path=workspace&&root()
     view.append(el('p',workspace?.username || 'Account','kicker'),el('h1',tr('Settings')))
-    if(!demo && sessionStorage.getItem('pwq.qr')){
+    if(!demo && sessionStorage.getItem('pwq.qr'+serverBase())){
         view.append(el('p',tr('Sign in with a password or linked provider to manage account security.')))
         $('view').replaceChildren(view)
         return
@@ -2454,7 +2455,7 @@ function picture(path,item,illustration,valid,file){
             let image
             if(demo && (value==='chart'||value==='beacon')){
                 image=el('img')
-                image.src='/demo/'+value+'.png'
+                image.src=serverBase()+'/'+value+'.png'
                 await image.decode()
             }else image=(await notebookPng(value)).image
             if(!valid())return

@@ -89,14 +89,14 @@ async fn headers(req: Request, next: Next) -> Response {
     // With no-referrer, Firefox sends Origin: null for same-origin POSTs.
     // Scope the exception to the library shell, including ?classic=1. OAuth
     // callbacks, the demo and API responses keep their stricter policy.
-    let library = req.uri().path() == "/" && matches!(*req.method(), Method::GET | Method::HEAD);
     let mut response = next.run(req).await;
     let status = response.status();
-    let referrer = if library && status.is_success() {
-        "same-origin"
-    } else {
-        "no-referrer"
-    };
+    let referrer =
+        if response.extensions().get::<portal::LibraryPage>().is_some() && status.is_success() {
+            "same-origin"
+        } else {
+            "no-referrer"
+        };
     // Axum's extractor diagnostics can include input fragments and Rust type names.
     // Keep protocol headers (e.g. Content-Range, Allow) when replacing the body.
     if status.is_server_error()
@@ -238,8 +238,8 @@ mod tests {
 
     #[tokio::test]
     async fn browser_sign_in_preserves_origin_only_on_the_library_page() {
-        let app = portal::page(None, "", include_str!("../web/index.html"))
-            .merge(crate::demo::routes(None))
+        let app = portal::page(None, "", false)
+            .merge(crate::demo::routes(None, "/demo"))
             .route("/api/v1/oauth/callback/discord", get(|| async { "ok" }));
         let app = configure(app, "https://library.example").expect("origin");
         for (uri, policy) in [

@@ -48,15 +48,19 @@ async fn snapshot(
 
 pub(super) fn routes<S: Clone + Send + Sync + 'static>(
     portal: Option<&super::portal::Portal>,
+    prefix: &str,
 ) -> Router<S> {
-    super::portal::page(portal, "/demo", include_str!("../web/demo/index.html"))
+    super::portal::page(portal, prefix, true)
         .route(
-            "/demo/api/v1/native/snapshot",
+            &format!("{prefix}/api/v1/native/snapshot"),
             post(snapshot).layer(DefaultBodyLimit::max(1024)),
         )
-        .route("/demo/power-word-quill.svg", get(super::app_logo))
         .route(
-            "/demo/app.js",
+            &format!("{prefix}/power-word-quill.svg"),
+            get(super::app_logo),
+        )
+        .route(
+            &format!("{prefix}/app.js"),
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/javascript")],
@@ -89,7 +93,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
             }),
         )
         .route(
-            "/demo/style.css",
+            &format!("{prefix}/style.css"),
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/css")],
@@ -103,7 +107,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
             }),
         )
         .route(
-            "/demo/chart.png",
+            &format!("{prefix}/chart.png"),
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "image/png")],
@@ -112,7 +116,7 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
             }),
         )
         .route(
-            "/demo/beacon.png",
+            &format!("{prefix}/beacon.png"),
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "image/png")],

@@ -75,7 +75,7 @@ async fn browser_qr(
         Request {
             challenge: req.challenge,
         },
-        Some(origin),
+        Some(&format!("{origin}{}", crate::portal::base())),
     )
     .await
 }
@@ -256,8 +256,9 @@ impl Native {
 
 async fn choose(Query(native): Query<Native>) -> ApiResult<Html<String>> {
     native.validate()?;
-    let mut html = String::from(
-        "<!doctype html><meta name=viewport content='width=device-width, initial-scale=1'><title>Sign in to Power Word Quill</title><link rel=stylesheet href=/style.css><main id=gate><section class=card><h1>Sign in to Power Word Quill</h1>",
+    let base = crate::portal::base();
+    let mut html = format!(
+        "<!doctype html><meta name=viewport content='width=device-width, initial-scale=1'><title>Sign in to Power Word Quill</title><link rel=stylesheet href={base}/style.css><main id=gate><section class=card><h1>Sign in to Power Word Quill</h1>",
     );
     let mut enabled = false;
     for provider in PROVIDERS
@@ -271,7 +272,7 @@ async fn choose(Query(native): Query<Native>) -> ApiResult<Html<String>> {
             Platform::Android => "android",
         };
         // Both fields are restricted to unpadded base64url by validate().
-        html.push_str(&format!("<p class=actions><a href='/api/v1/oauth/start/{provider}?port={}&amp;state={}&amp;challenge={}&amp;platform={platform}'>Continue with {label}</a></p>",native.port,native.state,native.challenge));
+        html.push_str(&format!("<p class=actions><a href='{base}/api/v1/oauth/start/{provider}?port={}&amp;state={}&amp;challenge={}&amp;platform={platform}'>Continue with {label}</a></p>",native.port,native.state,native.challenge));
     }
     html.push_str(if enabled {"Use an account previously linked in server Settings."} else {"This server has no OAuth providers configured. Return to the app to sign in with your password."});
     Ok(Html(html))
@@ -419,9 +420,10 @@ async fn finish(
             .await?;
         activity::record(&mut tx, uid, "Linked provider").await?;
         tx.commit().await?;
-        return Ok(Html(
-            "Account linked. Return to Power Word Quill to sign in. <a href='/'>Library</a>",
-        )
+        return Ok(Html(format!(
+            "Account linked. Return to Power Word Quill to sign in. <a href='{}/'>Library</a>",
+            crate::portal::base()
+        ))
         .into_response());
     }
     let destination = native.ok_or(INVALID)?;
@@ -446,9 +448,12 @@ async fn finish(
         .bind(digest(&code)).bind(challenge).bind(label).bind(name).bind(subject).fetch_optional(&mut *tx).await?;
     let Some(uid) = matched else {
         if native.is_none() {
-            return Ok(Redirect::to("/#signin=unlinked").into_response());
+            return Ok(
+                Redirect::to(&format!("{}/#signin=unlinked", crate::portal::base()))
+                    .into_response(),
+            );
         }
-        return Ok(Html("Sign in to the <a href='/'>PWQ Server library</a> with your password and link this provider in Settings first.").into_response());
+        return Ok(Html(format!("Sign in to the <a href='{}/'>PWQ Server library</a> with your password and link this provider in Settings first.",crate::portal::base())).into_response());
     };
     if name == "oidc" {
         hints::refresh(&mut tx, uid, &identity.groups, identity.expiry).await?;
@@ -457,7 +462,9 @@ async fn finish(
     let Some(native) = native else {
         // Only a short-lived grant is returned. Never include a bearer token
         // or invitation in the provider redirect or the HTTP request target.
-        return Ok(Redirect::to(&format!("/#signin={code}")).into_response());
+        return Ok(
+            Redirect::to(&format!("{}/#signin={code}", crate::portal::base())).into_response(),
+        );
     };
     Ok(Redirect::to(&format!(
         "http://127.0.0.1:{}/pwq/callback?state={}&code={code}",

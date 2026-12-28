@@ -32,7 +32,7 @@ async function login({wait,evaluate},name,password){
 async function open(host){
     const {wait,evaluate}=host
     await wait(avatar+'?.textContent && '+avatar+'.textContent!=="?" && document.querySelector("main")')
-    if(await evaluate('location.pathname==="/"'))
+    if(await evaluate('document.body.dataset.demo==="false"'))
         await wait("performance.getEntriesByType('resource').some(r=>new URL(r.name).pathname.endsWith('/catalog'))")
     await wait('document.querySelector("body.hybrid #pwq-reader, body > canvas")')
     // The full renderer publishes the same controls via its keyboard view.

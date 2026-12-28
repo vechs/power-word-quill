@@ -11,6 +11,51 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{env, fs, io, path::Path};
 
+/// Only a real, authenticated-library shell needs the same-origin referrer policy.
+#[derive(Clone)]
+pub(super) struct LibraryPage;
+
+// Use the same unescaped path alphabet as quill_sync::signin. The public
+// origin remains an origin (no path), including for the CORS comparison.
+pub(super) fn parse_base(value: &str) -> Result<&str, &'static str> {
+    let path = value.strip_suffix('/').unwrap_or(value);
+    if matches!(path, "/health" | "/ready") {
+        return Err("PWQ_BASE_PATH conflicts with a health probe");
+    }
+    if path.is_empty()
+        || (path.len() <= 512
+            && path.strip_prefix('/').is_some_and(|tail| {
+                tail.split('/').all(|segment| {
+                    !matches!(segment, "" | "." | "..")
+                        && segment
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+                })
+            }))
+    {
+        Ok(path)
+    } else {
+        Err("PWQ_BASE_PATH must be an absolute path such as /tools/pwq")
+    }
+}
+
+static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub(super) fn configure_base(default: &str) -> Result<&'static str, &'static str> {
+    let raw = match env::var("PWQ_BASE_PATH") {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => default.to_owned(),
+        Err(_) => return Err("Invalid PWQ_BASE_PATH"),
+    };
+    BASE.set(parse_base(&raw)?.to_owned())
+        .map_err(|_| "Base path already configured")?;
+    Ok(base())
+}
+
+pub(super) fn base() -> &'static str {
+    BASE.get().map_or("", String::as_str)
+}
+
 /// Marks responses from the content-addressed asset handlers alone.
 #[derive(Clone)]
 pub(super) struct Immutable;
@@ -179,10 +224,10 @@ impl Portal {
         })
     }
 
-    fn render(&self, prefix: &str) -> String {
-        let demo = if prefix.is_empty() { "false" } else { "true" };
+    fn render(&self, prefix: &str, tour: bool) -> String {
+        let demo = tour;
         let mode = if self.hybrid { " data-hybrid" } else { "" };
-        let policy = if prefix.is_empty() {
+        let policy = if !tour {
             ""
         } else {
             r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'">"#
@@ -196,7 +241,7 @@ impl Portal {
 <link rel="stylesheet" href="{prefix}/portal/{}/portal.css">
 <link id="pwq-binary" rel="preload" as="fetch" type="application/wasm" crossorigin href="{prefix}/portal/{}/quill_studio_bg.wasm">
 <script type="module" src="{prefix}/portal/{}/portal.js"></script>
-</head><body data-demo="{demo}"{mode}>
+</head><body data-base="{prefix}" data-demo="{demo}"{mode}>
 <div id="pwq-loading" role="status">Opening Power Word Quill… <a href="?classic=1">Open classic interface</a></div>
 </body></html>"#,
             self.style.digest, self.binary.digest, self.scripts.digest
@@ -206,29 +251,74 @@ impl Portal {
 
 pub(super) fn page<S: Clone + Send + Sync + 'static>(
     portal: Option<&Portal>,
-    prefix: &'static str,
-    classic: &'static str,
+    prefix: &str,
+    tour: bool,
 ) -> Router<S> {
     let mut app = Router::new();
+    let (template, original) = if tour {
+        (include_str!("../web/demo/index.html"), "/demo")
+    } else {
+        (include_str!("../web/index.html"), "")
+    };
+    let classic = if prefix == original {
+        Bytes::from_static(template.as_bytes())
+    } else {
+        Bytes::from(
+            template
+                .replace(&format!(r#"="{original}/"#), &format!(r#"="{prefix}/"#))
+                .replace(
+                    if tour {
+                        r#"<body data-base="/demo">"#
+                    } else {
+                        "<body>"
+                    },
+                    &format!(r#"<body data-base="{prefix}">"#),
+                ),
+        )
+    };
     let page = if let Some(bundle) = portal {
         for group in [&bundle.binary, &bundle.style, &bundle.scripts] {
             app = group.attach(app, prefix);
         }
-        Bytes::from(bundle.render(prefix))
+        Bytes::from(bundle.render(prefix, tour))
     } else {
-        Bytes::from_static(classic.as_bytes())
+        classic.clone()
     };
     let index = get(move |uri: Uri| async move {
         let fallback = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
             .any(|(key, value)| key == "classic" && value == "1");
-        if fallback {
-            Html(Bytes::from_static(classic.as_bytes()))
-        } else {
-            Html(page)
+        let mut response = Html(if fallback { classic } else { page }).into_response();
+        if !tour {
+            response.extensions_mut().insert(LibraryPage);
         }
+        response
     });
     if !prefix.is_empty() {
         app = app.route(prefix, index.clone());
+    }
+    // Do not catch unknown API, editor or static asset paths with an SPA fallback.
+    if portal.is_some() {
+        for route in [
+            "sessions",
+            "notebook",
+            "journal",
+            "board",
+            "graph",
+            "timeline",
+            "preferences",
+            "campaigns",
+            "settings",
+            "foundry",
+            "audio",
+            "jobs",
+            "personal",
+            "workspace",
+            "transfer",
+        ] {
+            app = app
+                .route(&format!("{prefix}/{route}"), index.clone())
+                .route(&format!("{prefix}/{route}/"), index.clone());
+        }
     }
     app.route(&format!("{prefix}/"), index)
 }
@@ -247,6 +337,90 @@ mod tests {
     const HOME: &str = include_str!("../web/index.html");
     const DEMO: &str = include_str!("../web/demo/index.html");
     const BINARY: &str = "quill_studio_bg.wasm";
+
+    #[test]
+    fn mount_paths_are_canonical_and_safe_in_routes_and_html() {
+        assert_eq!(parse_base("/"), Ok(""));
+        assert_eq!(parse_base(""), Ok(""));
+        assert_eq!(parse_base("/apps/pwq-1/"), Ok("/apps/pwq-1"));
+        for bad in [
+            "https://example.org",
+            "no-slash",
+            "/../x",
+            "/a/./b",
+            "/%2f",
+            "//x",
+            "/x//",
+            "/a?q",
+            "/#fragment",
+            "/a b",
+            "/<script>",
+            "/{path}",
+            "/ready",
+            "/health",
+        ] {
+            assert!(parse_base(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn deep_links_are_explicit_and_keep_the_library_origin_policy() {
+        let dir = fixture();
+        let bundle = Portal::load(dir.path()).expect("portal");
+        let app = crate::security::protect(
+            page(Some(&bundle), "/games/pwq", false)
+                .merge(crate::demo::routes(Some(&bundle), "/tour")),
+        )
+        .expect("security");
+        for path in [
+            "settings",
+            "campaigns",
+            "sessions",
+            "preferences",
+            "notebook",
+            "journal",
+            "graph",
+            "board",
+            "timeline",
+            "foundry",
+            "personal",
+            "workspace",
+            "transfer",
+            "jobs",
+            "audio",
+        ] {
+            let response = load(&app, &format!("/games/pwq/{path}"), "").await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::REFERRER_POLICY], "same-origin");
+            assert!(
+                text(response)
+                    .await
+                    .contains(r#"data-base="/games/pwq" data-demo="false""#)
+            );
+        }
+        let tour = load(&app, "/tour/graph/", "").await;
+        assert_eq!(tour.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert!(
+            text(tour)
+                .await
+                .contains(r#"data-base="/tour" data-demo="true""#)
+        );
+        assert!(
+            text(load(&app, "/tour/board?classic=1", "").await)
+                .await
+                .contains(r#"src="/tour/app.js""#)
+        );
+        for path in [
+            "/",
+            "/graph",
+            "/games/pwq/other",
+            "/games/pwq/api/v1/unknown",
+            "/tour/api/v1/workspaces",
+            "/games/pwq/graph/secret",
+        ] {
+            assert_eq!(load(&app, path, "").await.status(), StatusCode::NOT_FOUND);
+        }
+    }
 
     fn fixture() -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -293,9 +467,11 @@ mod tests {
     async fn opt_in_uses_only_the_wasm_shell_and_preserves_classic_and_demo_boundaries() {
         let dir = fixture();
         let bundle = Portal::load(dir.path()).expect("portal");
-        let demo = crate::security::protect(crate::demo::routes(Some(&bundle))).expect("security");
-        let full = page(Some(&bundle), "", HOME).merge(crate::demo::routes(Some(&bundle)));
-        let classic = page(None, "", HOME).merge(crate::demo::routes(None));
+        let demo = crate::security::protect(crate::demo::routes(Some(&bundle), "/demo"))
+            .expect("security");
+        let full =
+            page(Some(&bundle), "", false).merge(crate::demo::routes(Some(&bundle), "/demo"));
+        let classic = page(None, "", false).merge(crate::demo::routes(None, "/demo"));
         for (route, prefix, original) in [
             ("/", "", HOME),
             ("/demo", "/demo", DEMO),
@@ -342,7 +518,7 @@ mod tests {
     async fn hybrid_graph_uses_the_shell_modules_and_never_serves_a_second_runtime() {
         let dir = fixture();
         let plain = Portal::load(dir.path()).expect("full portal");
-        assert!(!plain.render("").contains("data-hybrid"));
+        assert!(!plain.render("", false).contains("data-hybrid"));
         fs::write(dir.path().join("graph-svg.js"), "graph-svg.js").expect("asset");
         assert!(Portal::load(dir.path()).is_err());
         fs::write(dir.path().join("graph-pan.js"), "graph-pan.js").expect("asset");
@@ -358,10 +534,10 @@ mod tests {
         let rebuilt = Portal::load(dir.path()).expect("rebuilt hybrid");
         assert_eq!(hybrid.scripts.digest, rebuilt.scripts.digest);
         for prefix in ["", "/demo"] {
-            let shell = rebuilt.render(prefix);
+            let shell = rebuilt.render(prefix, !prefix.is_empty());
             assert!(shell.contains("data-hybrid"));
             assert!(!shell.contains("graph-"));
-            let app = page(Some(&rebuilt), prefix, HOME);
+            let app = page(Some(&rebuilt), prefix, !prefix.is_empty());
             let base = format!("{prefix}/portal/{}", rebuilt.scripts.digest);
             for file in ["graph-svg.js", "graph-pan.js"] {
                 let response = load(&app, &format!("{base}/{file}"), "").await;
@@ -379,7 +555,7 @@ mod tests {
     async fn negotiate_versioned_assets_and_keep_a_stable_binary_url_across_ui_changes() {
         let dir = fixture();
         let bundle = Portal::load(dir.path()).expect("bundle");
-        let app = crate::security::protect(page(Some(&bundle), "", HOME)).expect("security");
+        let app = crate::security::protect(page(Some(&bundle), "", false)).expect("security");
         let url = format!("/portal/{}/{BINARY}", bundle.binary.digest);
         for (encoding, compressed) in [
             ("", false),

@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import re
 import secrets
 import ssl
 from urllib.parse import urlsplit
@@ -42,7 +43,7 @@ def probe(url, context, path, check, headers=None):
         client.close()
 
 
-def websocket(url, context):
+def websocket(url, context, base):
     # Validate the HTTP upgrade only. Never submit credentials or subscribe.
     key = base64.b64encode(secrets.token_bytes(16)).decode()
     message = (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
@@ -52,7 +53,7 @@ def websocket(url, context):
         return (response.status == 101 and response.getheader("Upgrade", "").lower() == "websocket"
                 and "upgrade" in [s.strip().lower() for s in response.getheader("Connection", "").split(",")]
                 and response.getheader("Sec-WebSocket-Accept") == expected)
-    return probe(url, context, "/api/v1/events", accepted, {
+    return probe(url, context, base + "/api/v1/events", accepted, {
         "Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
         "Sec-WebSocket-Key": key,
     })
@@ -84,11 +85,17 @@ def read_gauges(response, results, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", help="One HTTPS origin or numeric loopback HTTP endpoint")
+    parser.add_argument("--base-path", default="", help="PWQ_BASE_PATH, e.g. /games/pwq")
     parser.add_argument("--ca", help="Optional trusted CA file for the HTTPS origin")
     parser.add_argument("--metrics-port", type=int, help="Check private metrics on 127.0.0.1")
     parser.add_argument("--require-bucket", action="store_true", help="Require the optional S3 identity check")
     parser.add_argument("--require-sampler", action="store_true", help="Require a fresh aggregate sample")
     args = parser.parse_args()
+    base = args.base_path.removesuffix("/")
+    if (len(base) > 512 or base in ("/health", "/ready")
+            or not re.fullmatch(r"(?:/[a-zA-Z0-9_.~-]+)*", base)
+            or any(segment in (".", "..") for segment in base.split("/"))):
+        parser.error("Invalid PWQ base path.")
     try:
         url = origin_url(args.origin)
         context = ssl.create_default_context(cafile=args.ca) if url.scheme == "https" else None
@@ -103,9 +110,9 @@ def main():
     results = {
         "liveness": probe(url, context, "/health", lambda r: r.status == 204),
         "readiness": probe(url, context, "/ready", lambda r: r.status == 204),
-        "authentication": probe(url, context, "/api/v1/workspaces", lambda r: r.status == 401),
+        "authentication": probe(url, context, base + "/api/v1/workspaces", lambda r: r.status == 401),
         "metrics_private": probe(url, context, "/metrics", lambda r: r.status in (403, 404)),
-        "websocket": websocket(url, context),
+        "websocket": websocket(url, context, base),
     }
     if args.metrics_port:
         local = origin_url(f"http://127.0.0.1:{args.metrics_port}")

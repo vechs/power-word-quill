@@ -49,6 +49,13 @@ impl App {
             .unwrap_or_default()
     }
 
+    pub(super) fn restore_initial_route(&mut self) {
+        let route = std::mem::take(&mut self.initial_route);
+        if !route.is_empty() {
+            self.restore_route(&route);
+        }
+    }
+
     pub(super) fn restore_route(&mut self, route: &str) {
         // A history request must never implicitly discard an editor or
         // confirmation. Republish the current route when rejecting a request.

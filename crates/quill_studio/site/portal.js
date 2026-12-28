@@ -40,8 +40,13 @@ function presentGraph(root){
     })
 }
 const demo = document.body.dataset.demo === 'true'
+const base = document.body.dataset.base || ''
+const page = route => base+'/'+(route==='home'?'campaigns':route==='transcript'?'sessions':route)
+const initial = location.pathname.slice(base.length+1).replace(/\/$/,'')
+const routeToken = path => path==='sessions'?'transcript':path==='campaigns'?'home':path
+const selectionKey='pwq.selection'+base
 const loading = document.getElementById('pwq-loading')
-const fallback = new URL(location.href)
+const fallback = new URL(location.pathname,location.origin)
 fallback.searchParams.set('classic','1')
 loading.querySelector('a').href = fallback.href
 const failure = globalThis.pwqFailure = () => {
@@ -49,8 +54,8 @@ const failure = globalThis.pwqFailure = () => {
     loading.firstChild.textContent = 'Unable to display this view. '
 }
 const now = globalThis.pwqNow = () => new Date().toISOString()
-const demoKey = 'pwq.lantern-demo.v1'
-const token = () => demo ? null : sessionStorage.getItem('pwq.token')
+const demoKey = 'pwq.lantern-demo.v1'+(base==='/demo'?'':base)
+const token = () => demo ? null : sessionStorage.getItem('pwq.token'+base)
 const slot = () => Math.floor(Date.now()/1800000)
 const period = slot()
 function clock(){
@@ -67,7 +72,7 @@ function watch(path) {
     socket?.close()
     socket = null
     if (!path || !token()) return
-    const ws = socket = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/api/v1/events')
+    const ws = socket = new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+base+'/api/v1/events')
     ws.onopen=()=>{if(ws===socket)ws.send(JSON.stringify({token:token(),wid:path.split('/').pop()}))}
     ws.onmessage=()=>{
         if(ws!==socket)return
@@ -96,8 +101,8 @@ async function request({id,method,path,body},deliver) {
     if (body!=null) headers.set('Content-Type','application/json')
     let result
     try {
-        const url=new URL('/api/v1'+path,location.origin)
-        if(url.origin!==location.origin || !url.pathname.startsWith('/api/v1/'))throw Error()
+        const url=new URL(base+'/api/v1'+path,location.origin)
+        if(url.origin!==location.origin || !url.pathname.startsWith(base+'/api/v1/'))throw Error()
         const response=await fetch(url,{method,headers,body:body==null?undefined:JSON.stringify(body),
             cache:'no-store',mode:'same-origin',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(60000)})
         const type=response.headers.get('Content-Type')||''
@@ -146,13 +151,14 @@ async function effect(e,deliver){
         clearGraph()
         if(demo)sessionStorage.removeItem(demoKey)
         else{
-            sessionStorage.removeItem('pwq.token')
-            sessionStorage.removeItem('pwq.qr')
+            sessionStorage.removeItem('pwq.token'+base)
+            sessionStorage.removeItem('pwq.qr'+base)
             watch(null)
             const {sessionEffect}=await import('./session-host.js')
             await sessionEffect({kind:'s:stop'},()=>{},'')
         }
-        location.replace(location.pathname)
+        sessionStorage.removeItem(selectionKey)
+        location.replace(base+'/')
         return
     }
     if(e.kind==='file')return pickFile(e,deliver)
@@ -176,8 +182,12 @@ async function effect(e,deliver){
         setTimeout(()=>URL.revokeObjectURL(link.href),60000)
         return
     }
-    if(e.kind==='editor')return location.assign('/editor/?'+new URLSearchParams(e.params))
-    if(e.kind==='login')return sessionStorage.setItem('pwq.token',e.token)
+    if(e.kind==='editor')return location.assign(base+'/editor/?'+new URLSearchParams(e.params))
+    if(e.kind==='selection'){
+        sessionStorage.setItem(selectionKey,JSON.stringify({workspace:e.workspace,session:e.session}))
+        return
+    }
+    if(e.kind==='login')return sessionStorage.setItem('pwq.token'+base,e.token)
     if(e.kind==='watch')return watch(e.path)
     if(e.kind==='request')return request(e,deliver)
     if(e.kind.startsWith('a:'))return (await import('./account-host.js')).accountEffect(e,deliver)
@@ -209,15 +219,17 @@ globalThis.studio_open = async ok => {
             window.addEventListener('pageshow',tick)
         }else{
             const {accountBoot}=await import('./account-host.js')
-            boot={demo,origin:location.origin,authenticated:!!token(),...accountBoot()}
+            boot={demo,origin:location.origin,base,authenticated:!!token(),...accountBoot()}
+            if(token())try{boot.selection=JSON.parse(sessionStorage.getItem(selectionKey))}catch{ /* use the first permitted session */ }
         }
+        boot.route=routeToken(boot.returnRoute || initial)
         try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }
         if(!demo)document.addEventListener('visibilitychange',()=>{
             if(!document.hidden && token())send('profile-refresh')
         })
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
-        if(!demo)fetch('/editor/index.html',{method:'HEAD',redirect:'error'})
+        if(!demo)fetch(base+'/editor/index.html',{method:'HEAD',redirect:'error'})
             .then(r=>{if(r.ok)send('editor-ready')}).catch(()=>{})
         document.addEventListener('keydown',event=>{
             if(event.key==='Escape'&&!event.isComposing&&!event.defaultPrevented)send('escape')
@@ -258,14 +270,23 @@ function recordDestination(route,scope){
             if(delta){history.go(delta);return}
         }
         const next={documentId,route,scope,index}
-        if(push)history.pushState(next,'')
-        else history.replaceState(next,'')
+        // Leave a signed-out deep link in place until Rust resolves the catalogue.
+        const path=route?page(route):location.pathname
+        if(push)history.pushState(next,'',path)
+        else history.replaceState(next,'',path)
+        fallback.pathname=path
+        fallback.hash=''
+        loading.querySelector('a').href=fallback.href
         destination=next
     }catch{ destination=undefined }
 }
 window.addEventListener('popstate',({state})=>{
     if(!destination?.route || state?.documentId!==documentId || state.scope!==destination.scope ||
-        typeof state.route!=='string' || !Number.isSafeInteger(state.index))return
+        typeof state.route!=='string' || !Number.isSafeInteger(state.index)){
+        // Never replay a previous workspace's intent into the current one.
+        if(destination?.route)history.replaceState(destination,'',page(destination.route))
+        return
+    }
     if(state.route===destination.route){destination=state;return}
     restoring=state
     try{send('history',state.route)}finally{restoring=undefined}

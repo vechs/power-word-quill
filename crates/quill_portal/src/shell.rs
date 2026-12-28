@@ -317,5 +317,6 @@ impl App {
         self.selected = json!({"campaign_id":"coast","id":format!("coast/{}",s(&self.tour.data,"id")),"campaign":self.tour.data["campaign"],"name":self.tour.data["name"]});
         self.catalog = json!({"sessions":[self.selected]});
         self.go("Transcript");
+        self.restore_initial_route();
     }
 }

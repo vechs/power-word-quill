@@ -149,7 +149,7 @@ impl App {
                 self.request(action, "POST", &path, json!({"name":name}));
             }
             "a:submit-code" => {
-                if let Some(code) = invitation(self.get("join"), &self.accounts.origin) {
+                if let Some(code) = invitation(self.get("join"), &self.accounts.base) {
                     self.remember_invite(code.to_owned());
                     self.close();
                     self.review_invite();
@@ -191,6 +191,8 @@ impl App {
             return;
         }
         if tag.starts_with("a:catalog:") && tag == format!("a:catalog:{}", self.accounts.refresh) {
+            self.initial_route.clear();
+            self.accounts.preferred_session.clear();
             self.catalog = Value::Null;
             self.select_session(Value::Null);
             self.items.clear();

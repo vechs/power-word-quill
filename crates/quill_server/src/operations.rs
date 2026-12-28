@@ -262,7 +262,8 @@ impl Metrics {
         let active = request
             .uri()
             .path()
-            .starts_with("/api/v1/")
+            .strip_prefix(crate::portal::base())
+            .is_some_and(|path| path.starts_with("/api/v1/"))
             .then(|| metrics.begin());
         let response = next.run(request).await;
         if let Some(active) = active {

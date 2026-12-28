@@ -2,7 +2,7 @@
 .demo-badge{font-size:.8rem;background:#ffda7617;padding:.2rem .65rem;border-radius:2rem}
 #clock{font-variant-numeric:tabular-nums}
 #gate{display:grid;grid-template-columns:1.3fr 1fr;max-width:68rem;gap:clamp(1rem,4vw,4rem);align-items:center}
-.intro{padding:12rem 1rem 1rem;border-radius:12px;background:linear-gradient(transparent 0%,var(--bg) 52%),url(/demo/beacon.png) center top/auto 15rem no-repeat}
+.intro{padding:12rem 1rem 1rem;border-radius:12px;background:linear-gradient(transparent 0%,var(--bg) 52%),url(./beacon.png) center top/auto 15rem no-repeat}
 .intro h1{font-size:clamp(2.3rem,4vw,3.5rem)}
 .intro p:not(.kicker){margin-top:1rem;max-width:42ch;color:var(--muted);font-size:1.08rem}
 #login{padding:2rem}

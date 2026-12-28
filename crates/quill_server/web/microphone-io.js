@@ -42,7 +42,7 @@ export function header(frames){
 
 function database(){
     return new Promise((resolve,reject)=>{
-        const job=indexedDB.open('pwq-microphone',1)
+        const job=indexedDB.open('pwq-microphone'+(globalThis.document?.body?.dataset?.base || ''),1)
         job.onupgradeneeded=()=>job.result.createObjectStore('pcm')
         job.onsuccess=()=>resolve(job.result)
         job.onerror=()=>reject(Error('Local storage is unavailable.'))

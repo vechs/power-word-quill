@@ -8,6 +8,7 @@ export function leave(){dismiss?.()}
 export async function show({path,title,request,button,el,ask,expected,valid,refresh}){
     leave()
     if(!valid())return
+    const mount=document.body.dataset.base || ''
     const base=path+'/microphone'
     const dialog=el('dialog'), status=el('p',null,'kicker'), people=el('div'), controls=el('div'), error=el('p',null,'danger')
     dialog.setAttribute('aria-label','Microphone room')
@@ -68,7 +69,7 @@ export async function show({path,title,request,button,el,ask,expected,valid,refr
         try{
             if(c.context.sampleRate!==RATE)throw Error('This browser does not support 16 kHz input.')
             await c.context.resume()
-            await c.context.audioWorklet.addModule('/pcm.js')
+            await c.context.audioWorklet.addModule(mount+'/pcm.js')
             ensure()
             if(capture!==c)return
             const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1},video:false})
@@ -159,7 +160,7 @@ export async function show({path,title,request,button,el,ask,expected,valid,refr
         if(data.host&&!capture){
             const link=el('input')
             link.readOnly=true
-            link.value=location.origin+'/#mic='+path.split('/').filter((_,i)=>[2,4,5].includes(i)).join('/')+'/'+room
+            link.value=location.origin+mount+'/#mic='+path.split('/').filter((_,i)=>[2,4,5].includes(i)).join('/')+'/'+room
             link.setAttribute('aria-label','Invitation link')
             controls.append(el('p','Invite editors with recording access. This link grants no access.'),link,
                 action('Copy link',()=>navigator.clipboard.writeText(link.value)),

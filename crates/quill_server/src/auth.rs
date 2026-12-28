@@ -115,7 +115,9 @@ impl FromRequestParts<AppState> for User {
                 .extensions
                 .get::<axum::extract::OriginalUri>()
                 .ok_or(UNAUTH)?
-                .path();
+                .path()
+                .strip_prefix(crate::portal::base())
+                .ok_or(UNAUTH)?;
             let cookie = listen_cookie(&parts.headers)?;
             let (id,device)=sqlx::query_as("SELECT d.user_id,d.id FROM streams s JOIN devices d ON d.id=s.device WHERE s.path=$1 AND s.digest=$2 AND least(s.expires,d.expires)>now()")
                 .bind(path).bind(digest(cookie)).fetch_optional(&state.pool).await?.ok_or(UNAUTH)?;
@@ -198,8 +200,10 @@ async fn listen(
     sqlx::query("INSERT INTO streams(device,path,digest) VALUES($1,$2,$3) ON CONFLICT (device,path) DO UPDATE SET digest=$3,expires=now()+interval '12 hours'")
     .bind(user.device).bind(&path).bind(digest(&token)).execute(&mut *tx).await?;
     tx.commit().await?;
-    let cookie =
-        format!("pwqListen={token}; HttpOnly; SameSite=Strict; Secure; Path={path}; Max-Age=43200");
+    let base = crate::portal::base();
+    let cookie = format!(
+        "pwqListen={token}; HttpOnly; SameSite=Strict; Secure; Path={base}{path}; Max-Age=43200"
+    );
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 fn secret() -> String {

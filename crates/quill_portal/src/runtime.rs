@@ -23,6 +23,7 @@ pub struct Controller {
     primary: String,
     search_focus: Option<u32>,
     context: (u64, u64),
+    remembered: (String, String),
 }
 impl std::fmt::Debug for Controller {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -65,6 +66,9 @@ impl Controller {
             this.app.zoom = accounts::preferences::DeviceZoom::safe(pair);
         }
         this.app.demo = boot["demo"] == true;
+        if s(&boot, "mic").is_empty() && s(&boot, "invite").is_empty() && boot["account"] != true {
+            this.app.initial_route = s(&boot, "route").into();
+        }
         if this.app.demo {
             this.app.tour.slot = boot["slot"].as_i64().unwrap_or_default();
             this.app.tour.clock = s(&boot, "clock").into();
@@ -119,7 +123,19 @@ impl Controller {
         }
         self.app.resolve_feed_jump();
         let mut root = self.app.view();
-        root.route = self.app.current_route();
+        // A deep link must not be replaced by the transient Home page while
+        // loading grants, or while fetching the editable Preferences profile.
+        root.route = if !self.app.initial_route.is_empty() {
+            ""
+        } else if self.pending.values().any(|e| {
+            e["tag"] == "a:preferences"
+                && e["generation"] == self.app.generation
+                && e["form_epoch"] == self.app.form_epoch
+        }) {
+            "preferences"
+        } else {
+            self.app.current_route()
+        };
         root.route_scope = self.app.route_scope;
         let context = (self.app.generation, self.app.form_epoch);
         if context != self.context {
@@ -425,6 +441,16 @@ impl Controller {
     pub fn effects(&mut self) -> Vec<Value> {
         self.app.prepare_journal_discussion();
         let mut out = Vec::new();
+        // Only retain lookup hints for this tab. A fresh catalogue, never the
+        // browser, determines the selected session and all access rights.
+        if !self.app.demo && self.app.logged_in && !self.app.catalog.is_null() {
+            let workspace = s(&self.app.workspace, "id");
+            let session = s(&self.app.selected, "id");
+            if self.remembered.0 != workspace || self.remembered.1 != session {
+                out.push(json!({"kind":"selection", "workspace":workspace, "session":session}));
+                self.remembered = (workspace.into(), session.into());
+            }
+        }
         while !self.app.effects.is_empty() {
             for mut e in std::mem::take(&mut self.app.effects) {
                 if e["kind"] != "request" {
@@ -478,6 +504,28 @@ mod tests {
             return Some(node);
         }
         node.children.iter().find_map(|child| find(child, action))
+    }
+
+    #[test]
+    fn refresh_restores_only_a_currently_permitted_catalogue_selection() {
+        for (requested, expected) in [("graph", "graph"), ("transcript", "home"), ("jobs", "home")]
+        {
+            let mut c = Controller::start(json!({"authenticated":true,"route":requested,
+                "selection":{"workspace":"two","session":"c/restricted"}}));
+            c.app.accounts_reply(
+                "a:spaces",
+                json!([{"id":"one"},{"id":"two","role":"viewer"}]),
+            );
+            assert_eq!(c.app.workspace["id"], "two");
+            assert_eq!(c.view().route, "");
+            c.app.accounts_reply("a:catalog:1",json!({"sessions":[
+                {"id":"c/other","campaign_id":"c"},
+                {"id":"c/restricted","campaign_id":"c","access":{"transcript":false,"audio":false}}
+            ]}));
+            assert_eq!(c.app.selected["id"], "c/restricted");
+            assert_eq!(c.view().route, expected);
+            assert!(c.effects().iter().all(|e| e["tag"] != "transcript"));
+        }
     }
 
     #[test]

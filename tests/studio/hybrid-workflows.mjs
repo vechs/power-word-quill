@@ -5,6 +5,15 @@ import {withFirefox} from './firefox.mjs'
 import {serve,withPreviews,activate} from './portal-host.mjs'
 
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
+async function classicFallback(host){
+    const href=await host.evaluate('document.querySelector("#pwq-loading a").href')
+    const target=new URL(href)
+    assert.equal(target.searchParams.get('classic'),'1')
+    assert.equal(target.pathname,await host.evaluate('location.pathname'))
+    await host.visit(href)
+    await host.wait('document.querySelector("#gate #login")')
+    assert.equal(await host.evaluate('!!document.querySelector("#pwq-loading")'),false)
+}
 async function login(host,name,password){
     await host.wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
     await host.evaluate(`(()=>{
@@ -31,6 +40,7 @@ await serve(null,async demo=>{
             const {evaluate,wait,accessible}=host
             await login(host,'demo','demo')
             await wait(transcript)
+            assert.equal(await evaluate('location.pathname'),'/demo/sessions')
             for(const mode of ['dark','light','contrast','dark']){
                 if(await evaluate('document.querySelector("#pwq-reader > div").dataset.theme')!==mode)
                     await evaluate('document.querySelector("[data-theme-cycle]").click()')
@@ -99,7 +109,16 @@ await serve(null,async demo=>{
             await evaluate('history.forward()')
             await wait('document.querySelector(".lanes")')
             assert(await evaluate('!document.querySelector("canvas")'))
-            console.log(browser.name,'login, themes, modal focus and native history passed')
+            assert.equal(await evaluate('location.pathname'),'/demo/board')
+            await host.visit(demo+'/board')
+            await wait('document.querySelector(".lanes")')
+            await activate(host,'Graph')
+            await wait('document.querySelector(".constellation")')
+            assert.equal(await evaluate('location.pathname'),'/demo/graph')
+            await host.visit(demo+'/graph')
+            await wait('document.querySelector(".constellation")')
+            await classicFallback(host)
+            console.log(browser.name,'login, themes, modal focus, native history and classic fallback passed')
         })
     }
 })
@@ -128,6 +147,36 @@ if(process.argv.includes('--postgres'))await withPreviews(async(url,_,password)=
         await activate(host,'Libraries')
         await host.wait('document.body.innerText.includes("The Lantern")')
         assert(await host.evaluate('!document.querySelector("canvas")'))
+        await classicFallback(host)
+        await host.wait('!document.querySelector("#library").hidden')
         console.log('Hybrid workspace, campaign, saved knowledge and notebook passed across logins')
     })
 })
+
+if(process.argv.includes('--postgres'))await withPreviews(async(root,_,password)=>{
+    const prefix='/tools/pwq'
+    const base=new URL(prefix,root).href
+    for(const browser of [withBrowser,withFirefox])await browser(base+'/preferences',async host=>{
+        const {visit,evaluate,wait}=host
+        await login(host,'admin',password)
+        const page='document.querySelector("main h1")?.textContent==="Preferences"'
+        await wait(page)
+        assert.equal(await evaluate('location.pathname'),prefix+'/preferences')
+        assert(await evaluate('!!sessionStorage.getItem("pwq.token/tools/pwq") && !sessionStorage.getItem("pwq.token")'))
+        await visit(base+'/preferences')
+        await wait(page)
+        await activate(host,'Cancel')
+        await wait('location.pathname==="/tools/pwq/campaigns"')
+        await evaluate('history.back()')
+        await wait(page)
+        await classicFallback(host)
+        await wait('!document.querySelector("#library").hidden')
+        await visit(base+'/demo/timeline')
+        await login(host,'demo','demo')
+        await wait('history.state?.route==="timeline"')
+        assert.equal(await evaluate('location.pathname'),prefix+'/demo/timeline')
+        await visit(base+'/demo/timeline')
+        await wait('history.state?.route==="timeline"')
+        console.log(browser.name,'prefixed sign-in, refresh, fallback and nested tour passed')
+    })
+},{PWQ_BASE_PATH:'/tools/pwq/',PWQ_DEMO:'1'})

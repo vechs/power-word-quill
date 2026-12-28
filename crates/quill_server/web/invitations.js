@@ -1,8 +1,8 @@
 // Hold only a fixed, same-origin invitation destination in this tab. Never
 // forward an invitation or a caller-supplied redirect to a sign-in provider.
-const inviteKey='pwq.invite', oauthKey='pwq.browser-proof'
+const inviteKey='pwq.invite'+serverBase(), oauthKey='pwq.browser-proof'+serverBase()
 const pendingLink=()=>sessionStorage.getItem(inviteKey)
-const invitationUrl=code=>location.origin+'/#invite='+code
+const invitationUrl=code=>location.origin+serverBase()+'/#invite='+code
 function invitationCode(value){
     const input=value.trim(),prefix=invitationUrl('')
     return input.startsWith(prefix)?input.slice(prefix.length):input
@@ -44,7 +44,7 @@ function rememberInvitation(code){
 async function joinedWorkspace(result){
     $('popup').close()
     await start(result.id)
-    if(result.campaign && workspace?.id===result.id && !sessionStorage.getItem('pwq.qr')){
+    if(result.campaign && workspace?.id===result.id && !sessionStorage.getItem('pwq.qr'+serverBase())){
         const joined=catalog.sessions.find(row=>row.campaign_id===result.campaign)
         if(joined && campaignRole(result.campaign)!=='viewer' && typeof playerCharacters==='function')
             await playerCharacters(result.campaign,joined.campaign)
@@ -99,9 +99,9 @@ async function reviewInvitation(){
 }
 function finishBrowserLogin(result,qr=false){
     sessionStorage.removeItem(oauthKey)
-    if(qr) sessionStorage.setItem('pwq.qr','1')
-    else sessionStorage.removeItem('pwq.qr')
-    sessionStorage.setItem('pwq.token',result.token)
+    if(qr) sessionStorage.setItem('pwq.qr'+serverBase(),'1')
+    else sessionStorage.removeItem('pwq.qr'+serverBase())
+    sessionStorage.setItem('pwq.token'+serverBase(),result.token)
     $('login').reset()
     notice('')
     return start()
@@ -190,7 +190,7 @@ function showProviders(enabled){
         const image=el('img')
         image.alt=''
         image.width=image.height=20
-        image.src='/login-'+key+'.svg'
+        image.src=serverBase()+'/login-'+key+'.svg'
         choice.prepend(image)
         controls.append(choice)
     }
@@ -232,7 +232,7 @@ let inviteTabs,invitePeer
 function connectInviteTabs(){
     if(!globalThis.SharedWorker)return
     try{
-        inviteTabs=new SharedWorker('/invitation-tabs.js').port
+        inviteTabs=new SharedWorker(serverBase()+'/invitation-tabs.js').port
     }catch{return}
     inviteTabs.onmessage=({ports})=>{
         const channel=ports[0],secret=token(),epoch=accountNumber

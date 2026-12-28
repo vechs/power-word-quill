@@ -260,7 +260,15 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     }
     if tag == "img" {
         attr("alt", &n.text)?;
-        attr("src", &n.value)?;
+        if let Some(asset) = n.value.strip_prefix("/demo/") {
+            let prefix = doc
+                .query_selector("body")?
+                .and_then(|body| body.get_attribute("data-base"))
+                .unwrap_or_else(|| "/demo".into());
+            attr("src", &format!("{prefix}/{asset}"))?;
+        } else {
+            attr("src", &n.value)?;
+        }
     } else if tag == "button" {
         attr(
             "type",

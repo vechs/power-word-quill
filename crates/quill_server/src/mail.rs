@@ -40,7 +40,11 @@ impl Mailer {
         if host.is_empty() {
             return Ok(None);
         }
-        let origin = security::public_origin(&read("PWQ_PUBLIC_ORIGIN"))?;
+        let origin = format!(
+            "{}{}",
+            security::public_origin(&read("PWQ_PUBLIC_ORIGIN"))?,
+            crate::portal::parse_base(&read("PWQ_BASE_PATH"))?
+        );
         let from =
             address(&read("PWQ_SMTP_FROM")).map_err(|_| "Set a valid PWQ_SMTP_FROM address")?;
         let port = match read("PWQ_SMTP_PORT").as_str() {

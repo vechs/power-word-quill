@@ -46,8 +46,8 @@ body.hybrid #pwq-reader > div {
         content:""; grid-column:1/-1; height:95px; border-radius:var(--pwq-gap);
         background-position:center; background-size:cover;
     }
-    & .entry.beacon-cover::before {background-image:url("/demo/beacon.png")}
-    & .entry.chart-cover::before {background-image:url("/demo/chart.png")}
+    & .entry.beacon-cover::before {background-image:url("../../beacon.png")}
+    & .entry.chart-cover::before {background-image:url("../../chart.png")}
     & button[data-tile].compact-card {padding:var(--pwq-gap); row-gap:4px}
     & [data-tile].entry.compact-card .title {grid-row:1; font:600 var(--pwq-body)/1.4 system-ui,sans-serif}
     @media(max-width:720px) {

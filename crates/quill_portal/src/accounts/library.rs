@@ -119,6 +119,9 @@ impl App {
             .find(|v| s(v, "id") == id)
             .or_else(|| self.accounts.spaces.first())
             .cloned();
+        if space.as_ref().is_none_or(|v| s(v, "id") != id) {
+            self.accounts.preferred_session.clear();
+        }
         self.retire_history();
         let a = &mut self.accounts;
         a.filter.clear();
@@ -142,6 +145,7 @@ impl App {
         if self.workspace.is_null() {
             self.effect(json!({"kind":"watch","path":null}));
             self.go("Settings");
+            self.restore_initial_route();
             self.review_invite();
             return;
         }
@@ -181,7 +185,13 @@ impl App {
         let sessions = arr(&catalog, "sessions");
         let cid = std::mem::take(&mut self.accounts.new_campaign);
         let created = sessions.iter().find(|v| s(v, "campaign_id") == cid);
+        let resume = std::mem::take(&mut self.accounts.preferred_session);
         let selected = created
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .find(|v| !resume.is_empty() && s(v, "id") == resume)
+            })
             .or_else(|| sessions.iter().find(|v| v["id"] == self.selected["id"]))
             .or_else(|| {
                 sessions
@@ -226,6 +236,12 @@ impl App {
                 _ => {}
             }
             return;
+        }
+        if start && !self.initial_route.is_empty() {
+            self.restore_initial_route();
+            if self.tab != "Home" {
+                return;
+            }
         }
         // A first catalogue arriving on Home need not navigate to Home again.
         // Keep profile requests and account-only drafts in their original epoch.

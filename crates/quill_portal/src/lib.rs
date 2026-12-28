@@ -34,6 +34,7 @@ pub(crate) struct App {
     editor_available: bool,
     generation: u64,
     route_scope: u32,
+    initial_route: String,
     form_epoch: u64,
     demo: bool,
     knowledge: knowledge::Knowledge,

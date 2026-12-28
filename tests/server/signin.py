@@ -103,6 +103,7 @@ class Identity(BaseHTTPRequestHandler):
 
 
 def check(base, password, issuer, roles):
+    prefix = urlparse(base).path
     def request(path, body=None, *, token=None, cookie=None, expect=200, method=None):
         headers = {'Content-Type': 'application/json'}
         if token:
@@ -110,7 +111,7 @@ def check(base, password, issuer, roles):
         if cookie:
             headers['Cookie'] = cookie
         conn = http.client.HTTPConnection(urlparse(base).netloc, timeout=20)
-        conn.request(method or ('POST' if body is not None else 'GET'), '/api/v1'+path,
+        conn.request(method or ('POST' if body is not None else 'GET'), prefix+'/api/v1'+path,
                      None if body is None else json.dumps(body), headers)
         response = conn.getresponse()
         data = response.read()
@@ -187,13 +188,14 @@ def check(base, password, issuer, roles):
     for label in ('Discord', 'Google', 'Facebook', 'Single sign-on'):
         assert 'Continue with '+label in menu
     assert 'GitHub' not in menu
+    assert f"href='{prefix}/api/v1/oauth/start/discord?" in menu
     request('/oauth/choose?'+urlencode(dict(params,port=80)),expect=400)
     # Validate social redirects locally, without contacting the providers.
     for provider, domain in [('discord','discord.com'), ('facebook','www.facebook.com')]:
         url, cookie = request('/oauth/start/'+provider+'?'+urlencode(params), expect=303)
         assert urlparse(url).hostname == domain
         fields = parse_qs(urlparse(url).query)
-        assert fields['redirect_uri']==['https://pwq.invalid/api/v1/oauth/callback/'+provider]
+        assert fields['redirect_uri']==['https://pwq.invalid'+prefix+'/api/v1/oauth/callback/'+provider]
         assert 'client_secret' not in fields
         assert fields['state'][0] != params['state']
         assert 'HttpOnly' in cookie
@@ -220,7 +222,7 @@ def check(base, password, issuer, roles):
     issuer.flow=parse_qs(urlparse(url).query)
     callback='/oauth/callback/oidc?state='+issuer.flow['state'][0]+'&code=ambiguous'
     dest,_=request(callback,cookie=cookie.split(';')[0],expect=303)
-    assert dest.startswith('/#signin=') and len(dest)==73
+    assert dest.startswith(prefix+'/#signin=') and len(dest)==len(prefix)+73
     proof=dict(method='oauth',code=dest.split('=')[1],verifier=verifier)
     request('/native/exchange',proof,expect=401)
     request('/browser/exchange',dict(proof,verifier='wrong'),expect=401)
@@ -317,7 +319,7 @@ def enable_test_tls(tmp, server):
     return ca
 
 
-def run():
+def run(prefix=''):
     with tempfile.TemporaryDirectory() as tmp, HTTPServer(('127.0.0.1',0),Identity) as server:
         ca = enable_test_tls(tmp, server)
         server.issuer = 'https://127.0.0.1:'+str(server.server_port)
@@ -342,13 +344,14 @@ def run():
                     ws = '/workspaces/'+wid
                     invitation = api(base, ws+'/invitations', owner, {'role':'viewer'})
                     api(base, '/join', admin['token'], invitation)
-                env.update(config)
+                env.update(config, PWQ_BASE_PATH=prefix)
                 env['PWQ_OIDC_ROLE_HINTS'] = json.dumps({wid:{'maps':'editor','stories':'gm'}})
                 with media.server(env) as base:
-                    check(base, password, server, (ws,owner,admin['user_id']))
+                    check(base+prefix, password, server, (ws,owner,admin['user_id']))
         finally:
             server.shutdown()
 
 
 if __name__ == '__main__':
     run()
+    run('/games/pwq')

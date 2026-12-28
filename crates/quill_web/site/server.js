@@ -92,8 +92,8 @@ export function compare(lines, changes, latest) {
     return review
 }
 
-function connection(url, token) {
-    const valid = () => sessionStorage.getItem("pwq.token") === token
+function connection(url, token, key) {
+    const valid = () => sessionStorage.getItem(key) === token
     const request = async (suffix = "", post, signal) => {
         if (!valid()) return new Response(null, {status:401})
         const headers = {Authorization:"Bearer " + token}
@@ -347,10 +347,11 @@ function session(request, {name, lines, version}, review = [], speech) {
     }
 }
 
-export async function openRemote(search) {
-    const url = address(search)
-    const token = sessionStorage.getItem("pwq.token")
+export async function openRemote(search, base = "") {
+    const key = "pwq.token" + base
+    const url = base + address(search)
+    const token = sessionStorage.getItem(key)
     if (!token) throw Error("Sign in required")
-    const request = connection(url, token)
+    const request = connection(url, token, key)
     return session(request, await snapshot(request))
 }

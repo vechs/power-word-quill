@@ -1,10 +1,11 @@
 // Browser-only primitives. Routing, review and authorization state live in Rust.
-const invite = 'pwq.invite', proof = 'pwq.browser-proof'
+const base = globalThis.document?.body?.dataset?.base || ''
+const invite = 'pwq.invite'+base, proof = 'pwq.browser-proof'+base, resume='pwq.return'+base
 export function accountBoot() {
     const fragment = location.hash
     const signin = fragment.startsWith('#signin=') ? fragment.slice(8) : ''
     if (fragment.startsWith('#invite=') || signin) {
-        history.replaceState(null,'',location.pathname)
+        history.replaceState(history.state,'',location.pathname)
         if (!signin) {
             const code = fragment.slice(8)
             if (/^[0-9a-f]{64}$/.test(code)) sessionStorage.setItem(invite,code)
@@ -12,9 +13,13 @@ export function accountBoot() {
         }
     }
     const verifier = signin && sessionStorage.getItem(proof)
-    if (signin) sessionStorage.removeItem(proof)
-    return {mic:fragment.startsWith('#mic=')?fragment.slice(5):null,signin,verifier,invite:sessionStorage.getItem(invite),account:fragment==='#account',
-        qr:!!sessionStorage.getItem('pwq.qr'),secure:!!crypto.subtle}
+    const returnRoute=verifier && sessionStorage.getItem(resume)
+    if (signin) {
+        sessionStorage.removeItem(proof)
+        sessionStorage.removeItem(resume)
+    }
+    return {mic:fragment.startsWith('#mic=')?fragment.slice(5):null,signin,verifier,returnRoute,invite:sessionStorage.getItem(invite),account:fragment==='#account',
+        qr:!!sessionStorage.getItem('pwq.qr'+base),secure:!!crypto.subtle}
 }
 
 export async function accountEffect(effect,send) {
@@ -50,8 +55,8 @@ export async function accountEffect(effect,send) {
             else sessionStorage.removeItem(invite)
             break
         case 'a:qr-flag':
-            if (effect.qr) sessionStorage.setItem('pwq.qr','1')
-            else sessionStorage.removeItem('pwq.qr')
+            if (effect.qr) sessionStorage.setItem('pwq.qr'+base,'1')
+            else sessionStorage.removeItem('pwq.qr'+base)
             break
         case 'a:proof': {
             const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','')
@@ -63,7 +68,10 @@ export async function accountEffect(effect,send) {
         case 'a:redirect': {
             const url = new URL(effect.url,location.origin)
             if (url.protocol !== 'https:' && url.origin !== location.origin) throw Error('Invalid sign-in location.')
-            if (effect.verifier) sessionStorage.setItem(proof,effect.verifier)
+            if (effect.verifier) {
+                sessionStorage.setItem(proof,effect.verifier)
+                sessionStorage.setItem(resume,history.state?.route || location.pathname.slice(base.length+1))
+            }
             location.assign(url.href)
             break
         }
@@ -103,11 +111,11 @@ function connect(send){
     addEventListener('hashchange',()=>{
         if(location.hash.startsWith('#invite=')){
             const code=location.hash.slice(8)
-            history.replaceState(null,'',location.pathname)
+            history.replaceState(history.state,'',location.pathname)
             send('a:fragment',code)
         }
     })
-    try { tabs=new SharedWorker('/invitation-tabs.js').port } catch { return }
+    try { tabs=new SharedWorker(base+'/invitation-tabs.js').port } catch { return }
     tabs.onmessage=({ports:[channel]})=>{
         channel.postMessage(ready)
         if(!ready)return channel.close()

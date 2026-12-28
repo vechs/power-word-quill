@@ -19,6 +19,7 @@ pub(crate) struct State {
     pub(super) saving: Option<(quill_design::preferences::Preferences, String)>,
     mic: Option<(String, String)>,
     origin: String,
+    base: String,
     invite: String,
     secure: bool,
     qr: bool,
@@ -34,6 +35,7 @@ pub(crate) struct State {
     qr_image: String,
     spaces: Vec<Value>,
     preferred: String,
+    preferred_session: String,
     new_campaign: String,
     limit: usize,
     filter: String,
@@ -70,9 +72,14 @@ impl App {
         if let Value::String(origin) = boot["origin"].take() {
             self.accounts.origin = origin;
         }
+        self.accounts.base = format!("{}{}", self.accounts.origin, s(&boot, "base"));
         self.accounts.secure = boot["secure"] == true;
         if self.demo {
             return;
+        }
+        if boot["authenticated"] == true && !self.initial_route.is_empty() {
+            self.accounts.preferred = s(&boot["selection"], "workspace").into();
+            self.accounts.preferred_session = s(&boot["selection"], "session").into();
         }
         if let [wid, cid, sid, room] = s(&boot, "mic").split('/').collect::<Vec<_>>().as_slice()
             && [wid, cid, sid, room]
@@ -84,7 +91,7 @@ impl App {
         }
         self.accounts.qr = boot["qr"] == true;
         self.accounts.settings = boot["account"] == true;
-        self.accounts.invite = invitation(s(&boot, "invite"), &self.accounts.origin)
+        self.accounts.invite = invitation(s(&boot, "invite"), &self.accounts.base)
             .unwrap_or_default()
             .into();
         self.effect(json!({"kind":"a:connect","find":boot["authenticated"]!=true && s(&boot,"signin").is_empty() && !self.accounts.invite.is_empty()}));

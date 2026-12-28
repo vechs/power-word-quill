@@ -1,5 +1,6 @@
 // Browser primitives only. The portable controller owns selected tracks,
 // playback grants, positions, transport commands and submission decisions.
+const mount = globalThis.document?.body?.dataset?.base || ''
 let player, transfer, jobTimer, resumeJobs
 export async function sessionEffect(effect, send, token) {
     if (effect.kind.startsWith("s:mic-")) return microphoneIO(effect,send,token)
@@ -56,7 +57,7 @@ export async function sessionEffect(effect, send, token) {
             }))
         }
         audio.ontimeupdate = audio.onpause = audio.onplay = audio.ondurationchange = report
-        audio.src = '/api/v1'+effect.path+'?upload_id='+encodeURIComponent(effect.upload)
+        audio.src = mount+'/api/v1'+effect.path+'?upload_id='+encodeURIComponent(effect.upload)
         audio.currentTime = effect.at / 1000
         try { await audio.play() }
         catch { if (player===audio) send('s:media-error','') }
@@ -83,7 +84,7 @@ export async function sessionEffect(effect, send, token) {
                 if (!file.size || !type.startsWith('audio/')) throw Error()
                 for(let start=0; start<file.size;) {
                     const end=Math.min(file.size,start+4*1024*1024)
-                    const r=await fetch('/api/v1'+effect.path,{
+                    const r=await fetch(mount+'/api/v1'+effect.path,{
                         method:'PUT',mode:'same-origin',cache:'no-store',redirect:'error',
                         signal:controller.signal,body:file.slice(start,end),
                         headers:{
@@ -148,7 +149,7 @@ async function monitor(effect,send,token) {
         r.checking = true
         try {
             const sent = performance.now()
-            const response = await fetch('/api/v1'+r.path+'/microphone',{
+            const response = await fetch(mount+'/api/v1'+r.path+'/microphone',{
                 mode:'same-origin',redirect:'error',cache:'no-store',
                 signal:AbortSignal.any([r.abort.signal,AbortSignal.timeout(8000)]),
                 headers:{Authorization:'Bearer '+token}
@@ -180,7 +181,7 @@ async function record(r,effect,send) {
     const fail = ()=>{ if(current()){ release(r); send('s:mic-error','') } }
     if (c.context.sampleRate!==16000) throw Error()
     await c.context.resume()
-    await c.context.audioWorklet.addModule('/pcm.js')
+    await c.context.audioWorklet.addModule(mount+'/pcm.js')
     if (!current()) return
     c.key = await r.io.cryptoKey(effect.key)
     if (!current()) return
@@ -222,7 +223,7 @@ async function publishDraft(r,effect,send,token) {
     const {id,track}=effect
     const key=await r.io.cryptoKey(effect.key)
     const meta=await r.io.read(r.db,id,-1)
-    const total=44+2*meta.end, url='/api/v1'+r.path+'/audio/'+encodeURIComponent(track)
+    const total=44+2*meta.end, url=mount+'/api/v1'+r.path+'/audio/'+encodeURIComponent(track)
     const request = (path,headers={},body)=>fetch(path,{
         mode:'same-origin',redirect:'error',cache:'no-store',method:body?'PUT':'GET',body,
         signal:r.abort.signal,headers:{Authorization:'Bearer '+token,...headers}
@@ -271,7 +272,7 @@ async function microphoneIO(effect, send, token) {
         case 's:mic-stop': await stopRecording(r,send);break
         case 's:mic-publish': await publishDraft(r,effect,send,token);break
         case 's:mic-erase': await r.io.erase(r.db,effect.id);break
-        case 's:mic-invite': await navigator.clipboard.writeText(location.origin+'/#mic='+effect.link);break
+        case 's:mic-invite': await navigator.clipboard.writeText(location.origin+mount+'/#mic='+effect.link);break
         }
     } catch {
         if (room===r) {

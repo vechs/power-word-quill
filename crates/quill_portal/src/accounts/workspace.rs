@@ -600,11 +600,7 @@ impl App {
                 self.open(tag);
                 self.set(
                     "key",
-                    format!(
-                        "{}/#invite={}",
-                        self.accounts.origin,
-                        s(&data, "invitation")
-                    ),
+                    format!("{}/#invite={}", self.accounts.base, s(&data, "invitation")),
                 );
                 if let Some(sent) = data["email_sent"].as_bool() {
                     self.set("delivery", sent);

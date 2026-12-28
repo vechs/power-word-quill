@@ -1,7 +1,7 @@
 // This factory is bundled only on /demo. The normal browser never loads the
 // fixture. The demo page's CSP also forbids network APIs and form submissions.
 function lanternDemo() {
-    const key='pwq.lantern-demo.v1'
+    const key='pwq.lantern-demo.v1'+(serverBase()==='/demo'?'':serverBase())
     const halfHour=30*60*1000
     const period=()=>Math.floor(Date.now()/halfHour)
     const members=[{user_id:'demo',name:'Demo'}]
