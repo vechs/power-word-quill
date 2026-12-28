@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 /// Opaque server account preferences for this reader.
 #[derive(Default, Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Offline {
-    account: String,
+    pub(super) account: String,
+    #[serde(default)]
+    pub(super) queue: edits::drafts::Queue,
     selected: Option<String>,
     paused: BTreeSet<String>,
 }

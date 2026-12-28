@@ -1,5 +1,6 @@
 //! A draft covers one speech correction or one highlight on an exact server row.
 //! Neither a phone colour override nor a cached transcript can produce a write.
+pub(super) mod drafts;
 use super::*;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -535,6 +536,9 @@ impl Remote {
             Err(ureq::Error::StatusCode(409)) => Conflict,
             _ => Unavailable,
         };
+        if outcome == Saved {
+            self.forget_draft(edit)?;
+        }
         if outcome != Unavailable {
             self.reader.ui.edits = None;
         }

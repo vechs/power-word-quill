@@ -213,6 +213,9 @@ impl Remote {
             }
             ui.account_id = saved.scope();
             ui.offline = cache.read("offline")?.unwrap_or_default();
+            if ui.offline.account != ui.account_id {
+                ui.offline = Default::default();
+            }
             ui.paired = true;
             ui.workspace = Some(saved.workspace.clone());
             index = cache.read("index")?.unwrap_or_default();
@@ -308,6 +311,7 @@ impl Remote {
             self.stop_review(None);
         }
         match action {
+            Action::Draft(request, discard) => self.draft_action(&request, discard)?,
             Action::Campaign(account, campaign, pause) => {
                 self.choose_campaign(&account, &campaign, pause)?
             }
@@ -477,6 +481,8 @@ impl Remote {
             }
             other => other?,
         };
+        self.prune_drafts(&snapshot)?;
+        let account = self.account.as_ref().ok_or_else(invalid)?;
         let writable = snapshot.writable(account, self.reader.ui.session.as_deref());
         let policy = snapshot.access(self.reader.ui.session.as_deref());
         if self.reader.ui.access != policy {
@@ -526,6 +532,9 @@ impl Remote {
             ))))?;
             self.reader
                 .receive(Ok(Received::Data(Event::Commit(doc.version.to_string()))))?;
+            if let Some(edit) = &access {
+                self.cache_hints(edit)?;
+            }
             self.reader.ui.edits = access;
         }
         self.reader.ui.loading = false;

@@ -414,3 +414,90 @@ fn lost_access_changed_identity_and_absent_or_ambiguous_rows_cannot_be_reconcile
     Arc::make_mut(&mut next.lines).clear();
     refuse(&next);
 }
+
+#[test]
+fn encrypted_drafts_require_comparison_after_restart_and_are_pruned_on_revocation() -> io::Result<()>
+{
+    let home = tempfile::tempdir()?;
+    let key = [12; 32];
+    let mut app = Remote::restore(home.path(), &key)?;
+    let user = account("https://demo.invalid".into());
+    let scope = user.scope();
+    app.reader.cache.write("account", &user)?;
+    app.account = Some(user);
+    app.reader.ui = revision(4, false);
+    app.reader.index.catalog = app.reader.ui.catalog.clone();
+    app.reader.save_index()?;
+    let session = format!("{C}/{S}");
+    app.reader.saved = Saved {
+        revision: "4".into(),
+        lines: app.reader.ui.lines.as_ref().clone(),
+    };
+    app.reader
+        .cache
+        .write(&digest(session.as_bytes()), &app.reader.saved)?;
+    let permit = app.reader.ui.edits.take().expect("live access");
+    app.cache_hints(&permit)?;
+    app.choose_campaign(&scope, C, None)?;
+    app.choose_campaign(&scope, C, Some(true))?;
+    app.action(Action::Open(Some(session.clone())))?;
+    let (actions, rx) = mpsc::channel();
+    let client = Client {
+        actions,
+        state: Arc::clone(&app.reader.output),
+    };
+    let mut draft = app.reader.ui.speech_draft(0).expect("offline draft");
+    draft.text = "Synthetic unpublished correction".to_owned();
+    assert!(!draft.current(&app.reader.ui));
+    let reply = client.store_draft(draft.clone(), false);
+    app.action(rx.try_recv().expect("store"))?;
+    assert_eq!(reply.try_recv(), Ok(CorrectionOutcome::Saved));
+    assert_eq!(app.reader.ui.lines[0].text, "Draft 4");
+    assert!(!format!("{:?}", app.reader.ui.offline).contains(&draft.text));
+    let disk = std::fs::read(home.path().join("server/pwq-reader-v1/offline"))?;
+    assert!(
+        !disk
+            .windows(draft.text.len())
+            .any(|s| s == draft.text.as_bytes())
+    );
+    drop(app);
+
+    let mut app = Remote::restore(home.path(), &key)?;
+    app.action(Action::Active(true))?;
+    app.action(Action::Open(Some(session.clone())))?;
+    assert_eq!(app.reader.ui.draft_count(&session), 1);
+    let pending = app.reader.ui.speech_draft(0).expect("restore draft");
+    assert_eq!(pending.text, draft.text);
+    assert!(app.reader.ui.correction(0).is_none());
+    let mut fresh = revision(5, false);
+    fresh.offline = app.reader.ui.offline.clone();
+    app.reader.ui = fresh;
+    app.cache_hints(&Arc::clone(app.reader.ui.edits.as_ref().expect("fresh")))?;
+    let fresh = &app.reader.ui;
+    let reopened = fresh.speech_draft(0).expect("online draft");
+    assert!(!reopened.current(fresh));
+    let latest = reopened.latest_for_review(fresh).expect("compare");
+    assert_eq!(latest.text, "Draft 5");
+    let staged = reopened
+        .stage_fields(fresh, &latest, &[CorrectionField::Text])
+        .expect("selected");
+    assert_eq!(staged.text, draft.text);
+    assert!(staged.current(fresh));
+    assert!(reopened.latest_for_review(&revision(5, true)).is_none());
+    let mut other = fresh.clone();
+    other.account_id = "other".into();
+    assert!(!other.has_draft(L));
+    assert_eq!(other.draft_count(&session), 0);
+    let mut revoked = catalog();
+    revoked["campaign_roles"][C] = json!("player");
+    app.prune_drafts(&serde_json::from_value(revoked)?)?;
+    assert_eq!(app.reader.ui.draft_count(&session), 0);
+    assert_eq!(
+        Remote::restore(home.path(), &key)?
+            .reader
+            .ui
+            .draft_count(&session),
+        0
+    );
+    Ok(())
+}

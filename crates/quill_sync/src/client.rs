@@ -29,6 +29,8 @@ enum Action {
     #[cfg(feature = "server-client")]
     Correct(Box<remote::edits::Request>),
     #[cfg(feature = "server-client")]
+    Draft(Box<remote::edits::Request>, bool),
+    #[cfg(feature = "server-client")]
     Login(String, String),
     #[cfg(feature = "server-client")]
     Approve(String),
@@ -278,6 +280,7 @@ impl Worker {
             | Action::Intelligence(_)
             | Action::Audio(_)
             | Action::Correct(_)
+            | Action::Draft(..)
             | Action::Login(..)
             | Action::Workspace(..)
             | Action::Campaign(..)
