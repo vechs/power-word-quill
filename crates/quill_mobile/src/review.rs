@@ -200,6 +200,9 @@ impl Reader {
     }
 
     pub(super) fn review_panel(&self, cx: &Context<Self>) -> Div {
+        if let Some(panel) = self.intelligence_view(cx) {
+            return panel;
+        }
         let review = &self.review;
         let entries = Arc::clone(&self.state.lines);
         let matched = Arc::clone(&review.matches);
@@ -225,6 +228,21 @@ impl Reader {
                         .flex_1()
                         .min_w_0()
                         .child(label_text),
+                )
+                .when(
+                    self.remote && self.state.intelligence_version().is_some(),
+                    |bar| {
+                        bar.child(
+                            action(
+                                "server-intelligence",
+                                "✦",
+                                false,
+                                cx,
+                                Self::open_intelligence,
+                            )
+                            .aria_label(tr("Campaign intelligence")),
+                        )
+                    },
                 )
                 .child(Self::button(
                     "review-controls",

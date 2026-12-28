@@ -13,6 +13,14 @@ Your [campaign access](collaboration.md#choose-session-access) determines which 
 
 The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. Recording remains on the desktop.
 
+### Campaign intelligence on Android
+
+On a completed server session, select **Review session** and tap the star beside **Filters**. This needs a connection and permission to read, copy and edit the transcript. It is unavailable for Local Sync and offline copies. The initial view retrieves your previous runs without sending a new request to a model.
+
+Use the [same review options as desktop](desktop.md#review-a-server-session). Choose the processing destination, deselect unwanted classifications and tap **Review session**. To ask a question instead, tap **Ask a question**, enter your question and then tap **Send question**. Turn on **Include other sessions** for permitted earlier dialogue.
+
+Tap refresh to check progress. Open a result and use the arrows to review one proposal at a time. Tap a matching timestamp to check its source. The check mark creates private Knowledge on the server. The cross rejects the suggestion. Closing the panel leaves the server job running. The phone keeps no offline copy of the proposals.
+
 ### Correct a server transcript
 
 Use [Review session](../guide/local-sync.md#review-session-on-android) to narrow the list by classification, actor and highlights before editing. Both views respect the current editing permissions and keep Foundry events read-only.

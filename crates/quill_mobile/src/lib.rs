@@ -13,6 +13,7 @@ mod corrections;
 mod knowledge;
 mod locale;
 use locale::tr;
+mod intelligence;
 mod library;
 mod navigation;
 mod review;
@@ -87,6 +88,7 @@ pub struct Reader {
     state: Arc<ClientState>,
     transcript: ListState,
     review: review::Review,
+    intelligence: Option<intelligence::Panel>,
     selected: Option<String>,
     opening: Option<String>,
     campaign: Option<String>,
@@ -154,6 +156,7 @@ impl Reader {
             remote: false,
             state: Arc::default(),
             review: Default::default(),
+            intelligence: None,
             transcript: ListState::new(0, ListAlignment::Top, px(180.)),
             selected: None,
             opening: None,
@@ -172,6 +175,13 @@ impl Reader {
         let switched = self.state.session != next.session;
         let old_live = self.session().is_some_and(|s| s.live);
         let old = std::mem::replace(&mut self.state, next);
+        if switched
+            || self.state.account_id != old.account_id
+            || self.state.access != old.access
+            || self.state.intelligence_version() != old.intelligence_version()
+        {
+            self.intelligence = None;
+        }
         if self.state.paired != old.paired
             || self.state.account_id != old.account_id
             || self.state.desktop_id != old.desktop_id
@@ -347,6 +357,9 @@ impl Reader {
         self.opening = None;
         self.swipe = None;
         self.dialog = None;
+        if page != Page::Review {
+            self.intelligence = None;
+        }
         self.page = page;
     }
 
@@ -360,6 +373,9 @@ impl Reader {
         }
         if self.drawer {
             self.drawer = false;
+            return true;
+        }
+        if self.intelligence.take().is_some() {
             return true;
         }
         if self.page == Page::Review && self.review.filters_open {

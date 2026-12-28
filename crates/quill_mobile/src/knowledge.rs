@@ -403,7 +403,12 @@ impl Reader {
         type NativeInput = (u64, Result<(String, Vec<u8>), String>);
         #[cfg(not(target_os = "android"))]
         let input: Option<NativeInput> = None;
+        dirty |= self.poll_intelligence();
         if let Some((token, result)) = input.as_ref()
+            && self.accept_question(*token, result.as_ref().ok().map(|(text, _)| text.as_str()))
+        {
+            dirty = true;
+        } else if let Some((token, result)) = input.as_ref()
             && let Some(Dialog::Correction(editor)) = &mut self.dialog
             && editor.receive(*token, result.as_ref().ok().map(|(s, _)| s.as_str()))
         {
