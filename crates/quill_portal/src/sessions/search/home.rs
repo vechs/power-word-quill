@@ -100,6 +100,7 @@ impl App {
         self.sessions.search.ticket = ticket.clone();
         self.sessions.search.signature = self.search_signature();
         body["query"] = json!(query);
+        body["documents"] = json!(true);
         let path = format!(
             "{}/campaigns/{}/search",
             self.root(),
@@ -131,10 +132,15 @@ impl App {
             format!("Results for “{}”", self.sessions.search.query),
         ));
         let q = self.sessions.search.query.to_lowercase();
+        let documents = arr(&self.sessions.search.results, "documents");
         let mut links = self
             .items
             .iter()
-            .filter(|m| m["local"] != true && crate::notebook::matches_query(m, &q))
+            .filter(|m| {
+                m["local"] != true
+                    && (crate::notebook::matches_query(m, &q)
+                        || (self.current_search() && documents.contains(&m["id"])))
+            })
             .map(|m| {
                 button(
                     format!("{} · {}", s(m, "title"), s(m, "kind")),
@@ -293,6 +299,7 @@ mod tests {
             items: vec![
                 json!({"id":"note","kind":"note","title":"Tide","version":1,"author":"me","pending_edits":2,"unread":1,"alerts":[{"seq":4,"mention":true,"id":"a"}]}),
                 json!({"local":true,"title":"Tide","id":"private"}),
+                json!({"id":"indexed","kind":"note","title":"Anchor","version":2}),
             ],
             ..Default::default()
         };
@@ -316,10 +323,12 @@ mod tests {
         assert!(!app.current_search());
         app.home_reply(
             &ticket,
-            json!({"rows":[{"session":"s","line":"a","text":"Tide"}]}),
+            json!({"documents":["indexed","private","unknown"],"rows":[{"session":"s","line":"a","text":"Tide"}]}),
         );
         let results = app.accounts_view();
         assert!(has(&results, "home:material:note"));
+        assert!(has(&results, "home:material:indexed"));
+        assert!(!has(&results, "home:material:unknown"));
         assert!(!has(&results, "home:material:private"));
         assert!(has(&results, "home:hit:0"));
         app.catalog["sessions"][0]["access"]["transcript"] = json!(false);

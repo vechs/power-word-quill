@@ -42,6 +42,17 @@ def exercise(env, base):
     call(path, device, dict(query="token"), status=403)
     call(path, player, dict(query="x" * 513), status=400)
     call(path, player, dict(query="tag:bad"), status=400)
+    note=uid()
+    route=campaign+"/materials/"+note
+    doc=dict(base=0,title="Carved anchor",kind="note",text="At the pier",visibility="private")
+    call(route,owner,doc,"PUT")
+    def matches(who):
+        return call(path,who,dict(query="anchor pier",documents=True))["documents"]
+    assert matches(owner)==[note] and not matches(player)
+    call(route,owner,dict(doc,base=1,visibility="campaign"),"PUT")
+    assert matches(player)==[note]
+    call(route,owner,dict(doc,base=2),"PUT")
+    assert not matches(player)
     first = call(path, player, dict(query="token"))
     assert first["more"] and len(first["rows"]) == 50
     assert [row["line"] for row in first["rows"]] == [line["id"] for line in lines[:50]]

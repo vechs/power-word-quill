@@ -22,11 +22,11 @@ pub(super) fn routes() -> Router<AppState> {
         )
 }
 
-async fn authorised(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<auth::Tx> {
+async fn authorised(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<(auth::Tx, String)> {
     // View-only transcript readers are limited to interactive sessions.
     user.account()?;
     let (mut tx, membership) = user.workspace(pool, w).await?;
-    membership.check(c, false)?;
+    let role = membership.check(c, false)?.to_owned();
     if !auth::access::Policy::load(&mut tx, w, c, user.id)
         .await?
         .transcript
@@ -38,7 +38,7 @@ async fn authorised(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<auth
         .bind(c)
         .fetch_one(&mut *tx)
         .await?;
-    Ok(tx)
+    Ok((tx, role))
 }
 
 #[derive(Deserialize)]
@@ -46,6 +46,8 @@ async fn authorised(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<auth
 struct Search {
     query: String,
     after: Option<(Uuid, i64)>,
+    #[serde(default)]
+    documents: bool,
 }
 
 #[derive(Default)]
@@ -148,12 +150,34 @@ async fn find(
 ) -> ApiResult<Json<Value>> {
     let f = parse(&req.query)?;
     let (sid, pos) = req.after.unwrap_or((Uuid::nil(), 0));
-    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    let (mut tx, role) = authorised(&state.pool, &user, (w, c)).await?;
     // Optional filters have very different selectivities. Keep the plan local
     // to this search, so a pooled connection cannot settle on a generic scan.
     sqlx::query("SELECT set_config('statement_timeout','4s',true),set_config('plan_cache_mode','force_custom_plan',true)")
         .execute(&mut *tx)
         .await?;
+    // Document IDs are intersected with the client's live, authorised
+    // snapshot. Never return snippets from the stored JSON.
+    let mut result = json!({});
+    if req.documents && !f.text.is_empty() && !req.query.contains(':') {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM materials WHERE workspace_id=$1 AND campaign_id=$2
+             AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm')
+                  OR (visibility='selected' AND $3=ANY(recipients)))
+             AND to_tsvector('simple',coalesce(body->>'title','') || ' ' ||
+                 coalesce(body->>'text','') || ' ' || coalesce(body->>'tags',''))
+                 @@ websearch_to_tsquery('simple',$5)
+             ORDER BY changed_at DESC,id LIMIT 100",
+        )
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .bind(role)
+        .bind(&f.text)
+        .fetch_all(&mut *tx)
+        .await?;
+        result["documents"] = json!(ids);
+    }
     let mut rows: Vec<Value> = sqlx::query_scalar(include_str!("search.sql"))
         .bind(w)
         .bind(c)
@@ -177,7 +201,9 @@ async fn find(
     tx.commit().await?;
     let more = rows.len() > 50;
     rows.truncate(50);
-    Ok(Json(json!({"rows":rows,"more":more})))
+    result["rows"] = Value::Array(rows);
+    result["more"] = json!(more);
+    Ok(Json(result))
 }
 
 async fn list(
@@ -185,7 +211,7 @@ async fn list(
     user: User,
     Path((w, c)): Path<Scope>,
 ) -> ApiResult<Json<Vec<Value>>> {
-    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
     let rows = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',id,'query',query) FROM saved_searches
         WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3) ORDER BY query LIMIT 50",
@@ -206,7 +232,7 @@ async fn save(
     Json(req): Json<Search>,
 ) -> ApiResult<Json<Value>> {
     parse(&req.query)?;
-    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
     // Serialize the cap without taking a stronger lock on membership rows.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,34))")
         .bind(user.id.to_string())
@@ -227,7 +253,7 @@ async fn remove(
     user: User,
     Path((w, c, id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = authorised(&state.pool, &user, (w, c)).await?;
+    let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
     sqlx::query("DELETE FROM saved_searches WHERE (workspace_id,campaign_id,user_id,id)=($1,$2,$3,$4) RETURNING id")
         .bind(w).bind(c).bind(user.id).bind(id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
