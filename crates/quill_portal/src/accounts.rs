@@ -1,5 +1,6 @@
 //! Account screens and workspace state. No DOM or credential storage dependency.
 use super::*;
+mod billing;
 mod bridge;
 mod grants;
 mod library;
@@ -14,6 +15,7 @@ use policy::*;
 
 #[derive(Default)]
 pub(crate) struct State {
+    billing: billing::Billing,
     bridge: bridge::Bridge,
     relay: relay::Relay,
     wizard: wizard::Wizard,
@@ -113,6 +115,8 @@ impl App {
             self.accounts.preferred = (*wid).into();
             self.accounts.mic = Some((format!("{cid}/{sid}"), (*room).into()));
         }
+        self.accounts.billing.returning =
+            boot["returnPlan"] == true && self.initial_route == "preferences";
         self.accounts.qr = boot["qr"] == true;
         self.accounts.settings = boot["account"] == true;
         self.accounts.invite = invitation(s(&boot, "invite"), &self.accounts.base)

@@ -118,7 +118,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         "table" | "thead" | "tbody" | "tr" | "th" | "td" | "header" | "main" | "nav"
         | "article" | "section" | "form" | "label" | "textarea" | "select" | "h1" | "h2" | "h3"
         | "small" | "span" | "strong" | "em" | "p" | "ul" | "ol" | "li" | "br" | "button"
-        | "fieldset" | "legend" | "blockquote" | "mark" | "hr" => kind,
+        | "fieldset" | "legend" | "blockquote" | "mark" | "hr" | "progress" => kind,
         "timestamp" => "time",
         "file" => "button",
         "text" => "span",
@@ -243,6 +243,10 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     }
     if n.key == "clock" {
         attr("data-clock", "")?;
+    }
+    if tag == "progress" {
+        attr("max", "100")?;
+        attr("value", &n.value)?;
     }
     if tag == "form" {
         // Never allow credentials to fall through to a default GET.

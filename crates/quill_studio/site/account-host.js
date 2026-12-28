@@ -18,8 +18,32 @@ export function accountBoot() {
         sessionStorage.removeItem(proof)
         sessionStorage.removeItem(resume)
     }
-    return {mic:fragment.startsWith('#mic=')?fragment.slice(5):null,signin,verifier,returnRoute,invite:sessionStorage.getItem(invite),account:fragment==='#account',
+    return {returnPlan:fragment==="#plan",mic:fragment.startsWith('#mic=')?fragment.slice(5):null,signin,verifier,returnRoute,invite:sessionStorage.getItem(invite),account:fragment==='#account',
         qr:!!sessionStorage.getItem('pwq.qr'+base),secure:!!crypto.subtle}
+}
+
+// Cloud service lives beside the standard API. Expose only two POST routes
+// under this deployment. Never forward a login credential across a redirect.
+function billingUrl(value) {
+    const url=new URL(value)
+    if(url.username || url.password || !['https://billing.stripe.com','https://checkout.stripe.com'].includes(url.origin)
+        || url.protocol!=='https:')throw Error('Invalid checkout destination')
+    return url.href
+}
+export async function billingRequest({id,method,path},token,deliver) {
+    const secret=token()
+    let result={id,status:0}
+    try {
+        if(!secret || method!=='POST'|| !/^\/(?:portal|checkout\/[a-zA-Z][a-zA-Z0-9_-]{0,31})$/.test(path))throw Error()
+        const url=new URL(base+'/cloud'+path,location.origin)
+        if(url.origin!==location.origin || url.pathname!==base+'/cloud'+path || url.search || url.hash)throw Error()
+        const response=await fetch(url,{method,headers:{Authorization:'Bearer '+secret},
+            cache:'no-store',mode:'same-origin',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(20000)})
+        // Rust only resumes navigation for the original, still active view.
+        if(response.ok)result={id,status:200,data:{url:billingUrl((await response.json()).url)}}
+        else result={id,status:response.status}
+    } catch { /* Suppress opaque Stripe responses and errors. */ }
+    if(secret===token())deliver('response',JSON.stringify(result))
 }
 
 export async function accountEffect(effect,send) {
@@ -65,6 +89,9 @@ export async function accountEffect(effect,send) {
             send('a:proof',JSON.stringify({verifier,challenge,attempt:effect.attempt}))
             break
         }
+        case 'a:plan-redirect':
+            location.assign(billingUrl(effect.url))
+            break
         case 'a:redirect': {
             const url = new URL(effect.url,location.origin)
             if (url.protocol !== 'https:' && url.origin !== location.origin) throw Error('Invalid sign-in location.')

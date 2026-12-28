@@ -120,6 +120,13 @@ impl App {
         p.valid().then_some(p)
     }
 
+    pub(super) fn preferences_changed(&self) -> bool {
+        self.draft_preferences().as_ref() != Some(&decode(&self.profile))
+            || self.get("visibility") != s(&self.profile, "default_visibility")
+            || self.get("interface_zoom").parse::<u16>().ok() != Some(self.zoom.0[0])
+            || self.get("transcript_zoom").parse::<u16>().ok() != Some(self.zoom.0[1])
+    }
+
     pub(super) fn save_device_zoom(&mut self) {
         let pair =
             ["interface_zoom", "transcript_zoom"].map(|k| self.get(k).parse().unwrap_or(100));
@@ -151,6 +158,7 @@ impl App {
     }
 
     pub(crate) fn preferences_view(&self) -> Node {
+        let plan = self.has_plan() && self.get("pref-tab") == "plan";
         let page = self
             .get("pref-tab")
             .parse::<usize>()
@@ -188,6 +196,7 @@ impl App {
         let input = |key: &str, title| labelled(title, field("textinput", key, self.get(key)));
         let mut options = vec![];
         match page {
+            _ if plan => options.push(self.plan_panel()),
             0 => {
                 options.push(choice(
                     "language",
@@ -323,22 +332,41 @@ impl App {
             "a:save-preferences",
         );
         save.disabled = saving;
-        let mut cancel = command("Cancel", "a:cancel-preferences");
+        let mut cancel = command(
+            if plan && !self.preferences_changed() {
+                "Done"
+            } else {
+                "Cancel"
+            },
+            "a:cancel-preferences",
+        );
         cancel.disabled = saving;
-        let tabs = PREFERENCE_TABS
+        let mut tabs: Vec<_> = PREFERENCE_TABS
             .iter()
             .enumerate()
             .map(|(i, &(section, icon))| {
                 command(section, format!("a:pref-tab:{i}"))
                     .class("pref-tab")
                     .glyph(icon.path())
-                    .checked(i == page)
+                    .checked(!plan && i == page)
             })
             .collect();
+        if self.has_plan() {
+            tabs.push(
+                command("Plan", "a:pref-tab:plan")
+                    .class("pref-tab")
+                    .glyph(quill_design::Glyph::Cloud.path())
+                    .checked(plan),
+            );
+        }
+        let mut header = vec![title, node("div").class("spacer"), cancel];
+        if !plan || self.preferences_changed() {
+            header.push(save);
+        }
         group(
             "preferences",
             vec![
-                row(vec![title, node("div").class("spacer"), cancel, save]),
+                row(header),
                 group("pref-tabs", tabs),
                 group("pref-fields", options),
             ],

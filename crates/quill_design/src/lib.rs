@@ -12,6 +12,7 @@ mod palette;
 pub mod preferences;
 pub mod timeline;
 pub mod transcript;
+pub mod usage;
 
 pub use glyphs::{Glyph, icons};
 pub use palette::*;

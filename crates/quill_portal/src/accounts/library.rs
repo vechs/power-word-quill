@@ -83,12 +83,16 @@ impl App {
         if a.menu {
             controls.push(
                 row(if self.logged_in {
-                    vec![
+                    let mut entries = vec![
                         command("Profile", "a:profile"),
                         command("Preferences", "a:preferences"),
                         command("Security", "a:security"),
-                        command("Sign out", "a:signout"),
-                    ]
+                    ];
+                    if self.has_plan() {
+                        entries.push(command("Plan and usage", "a:plan"));
+                    }
+                    entries.push(command("Sign out", "a:signout"));
+                    entries
                 } else {
                     vec![command("Sign in", "a:show-login")]
                 })
@@ -177,6 +181,7 @@ impl App {
         self.knowledge = knowledge::Knowledge::default();
         self.set("k:query", "");
         self.workspace = space.unwrap_or_default();
+        self.discover_plan();
         if self.workspace.is_null() {
             self.effect(json!({"kind":"watch","path":null}));
             self.go(if self.administration_available() {

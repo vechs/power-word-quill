@@ -189,6 +189,8 @@ async function effect(e,deliver){
     }
     if(e.kind==='login')return sessionStorage.setItem('pwq.token'+base,e.token)
     if(e.kind==='watch')return watch(e.path)
+    if(e.kind==='request' && e.tag==='a:plan-location')
+        return (await import('./account-host.js')).billingRequest(e,token,deliver)
     if(e.kind==='request')return request(e,deliver)
     if(e.kind.startsWith('a:'))return (await import('./account-host.js')).accountEffect(e,deliver)
     if(e.kind.startsWith('s:'))return (await import('./session-host.js')).sessionEffect(e,deliver,token())

@@ -4,6 +4,9 @@ impl App {
     /// A workspace switch is checked by the host before this finer guard.
     /// Account-wide events and the current catalogue may outlive a dialog.
     pub(crate) fn accounts_current(&self, tag: &str, generation: u64, form_epoch: u64) -> bool {
+        if tag.starts_with("a:capabilities:") {
+            return self.plan_current(tag);
+        }
         if tag.starts_with("a:peer:") {
             return self.logged_in;
         }
@@ -63,7 +66,13 @@ impl App {
                 return;
             }
             if let Some(page) = action.strip_prefix("a:pref-tab:") {
-                self.set("pref-tab", page);
+                if page == "plan" {
+                    if self.has_plan() {
+                        self.enter_plan();
+                    }
+                } else {
+                    self.set("pref-tab", page);
+                }
                 return;
             }
             match action {
@@ -145,6 +154,7 @@ impl App {
             }
             "a:security" if self.demo => self.open("a:security"),
             _ if self.demo => {}
+            a if a.starts_with("a:plan") => self.billing_action(a),
             a if a.starts_with("a:wizard") && self.wizard_available() => {
                 self.wizard_action(a, value)
             }
@@ -213,6 +223,10 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag.starts_with("a:capabilities:") || tag == "a:plan-location" {
+            self.plan_error(tag);
+            return;
+        }
         if tag.starts_with("a:wizard") {
             self.wizard_error(tag, status, message);
             return;
@@ -253,6 +267,9 @@ impl App {
     }
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            t if t.starts_with("a:capabilities:") || t == "a:plan-location" => {
+                self.plan_reply(t, data)
+            }
             t if t.starts_with("a:peer:") => self.peer_reply(t, &data, None),
             t if t.starts_with("a:wizard") => self.wizard_reply(t, data),
             t if t.starts_with("a:relay") => self.relay_reply(t, data),
@@ -295,9 +312,15 @@ impl App {
                     self.apply_catalog(data);
                 }
             }
-            "a:preferences" => {
+            "a:preferences" | "a:plan-settings" => {
                 self.profile = data;
                 self.start_preferences();
+                if tag == "a:plan-settings" && self.has_plan() {
+                    self.enter_plan();
+                } else if self.accounts.billing.returning && self.has_plan() {
+                    self.accounts.billing.returning = false;
+                    self.set("pref-tab", "plan");
+                }
                 self.accounts.focus_preferences = true;
             }
             "a:profile" => {
