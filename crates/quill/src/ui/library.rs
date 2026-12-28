@@ -929,6 +929,8 @@ pub(super) fn demo_book(
     if cards.len() > 512 {
         return Err(invalid().into());
     }
+    // The graph opens on the first linked entry. Match the browser tour's hub.
+    cards.sort_by_key(|card| card["cover"] != "beacon");
     for value in cards {
         // Only display fields are allowed. In particular a snapshot cannot
         // supply file links, transfer origins, tool grants or saved drafts.
@@ -960,6 +962,19 @@ pub(super) fn demo_book(
             return Err(invalid().into());
         }
         book.items.push(card);
+    }
+    // The snapshot uses server relationships. Resolve them only inside this
+    // temporary book, never against the host's private or synced entries.
+    let ids = book
+        .items
+        .iter()
+        .map(|card| card.id)
+        .collect::<BTreeSet<_>>();
+    for card in &mut book.items {
+        card.links = std::mem::take(&mut card.related);
+        let mut seen = BTreeSet::new();
+        card.links
+            .retain(|id| *id != card.id && ids.contains(id) && seen.insert(*id));
     }
     book.discussions = serde_json::from_value(sample["discussions"].take())?;
     store::write(&folder.join("Notebook.json"), &book)

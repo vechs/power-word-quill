@@ -202,7 +202,8 @@
       "recipients": [],
       "related": [
         "29f5a07f-eeef-4165-8aa6-d92b6bd75d4f",
-        "2a1ffb90-bd4f-446f-ab49-37748a74b45b"
+        "2a1ffb90-bd4f-446f-ab49-37748a74b45b",
+        "03395fb2-aed0-4ff3-9151-656cb4751625"
       ],
       "author": "demo",
       "line": "8e6f225d-6c30-4abe-91a2-5d8b69f51083",
@@ -225,7 +226,8 @@
       "recipients": [],
       "cover": "chart",
       "related": [
-        "0b9b7f0b-5f4b-4a8c-994a-96098783996a"
+        "0b9b7f0b-5f4b-4a8c-994a-96098783996a",
+        "714cc6dc-ca66-483e-99ce-e1eac0b8bd65"
       ],
       "author": "demo",
       "line": "d398c683-8f66-423a-bd7b-87be12b4ad67",
@@ -242,7 +244,8 @@
       "visibility": "private",
       "recipients": [],
       "related": [
-        "0b9b7f0b-5f4b-4a8c-994a-96098783996a"
+        "0b9b7f0b-5f4b-4a8c-994a-96098783996a",
+        "952021d7-8931-4abc-936a-3de3d4703661"
       ],
       "author": "demo"
     },

@@ -55,6 +55,10 @@ async function probe(){
         submit('demo')
         check($('view').querySelectorAll('article').length===12,'Missing dialogue or rolls')
         check($('view').querySelectorAll('mark').length===4,'Missing highlights')
+        await click('Graph')
+        check(document.querySelector('.hub strong').textContent==='The Hollow Beacon','Unexpected graph centre')
+        check(document.querySelectorAll('.neighbour').length===8,'Incomplete opening graph')
+        await click('Transcript')
         await click('Edit')
         $('draft').querySelector('textarea').value='Changed in this tab'
         $('draft').requestSubmit()

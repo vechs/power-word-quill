@@ -1724,6 +1724,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn demo_graph_opens_with_a_full_ring_and_reaches_the_whole_notebook() -> StorageResult<()> {
+        let folder = tempfile::tempdir()?;
+        let mut sample = serde_json::from_str(include_str!(
+            "../../../../quill_server/web/demo/lantern-coast.json"
+        ))?;
+        demo_book(folder.path(), &mut sample)?;
+        let book = Book::read(&folder.path().join("Notebook.json"))?;
+        let links = Links::new(&book.items);
+        let center = book
+            .items
+            .iter()
+            .find(|m| !m.links.is_empty())
+            .expect("hub");
+        assert_eq!(center.title, "The Hollow Beacon");
+        let view = GraphView::default();
+        let (incoming, outgoing) = view.neighbors(&links, center);
+        let ring = distinct_neighbors(&incoming, &outgoing);
+        assert_eq!(ring.len(), 8);
+        let mut reached = BTreeSet::from([center.id]);
+        for node in ring {
+            reached.insert(node.id);
+            let (incoming, outgoing) = view.neighbors(&links, node);
+            reached.extend(
+                distinct_neighbors(&incoming, &outgoing)
+                    .iter()
+                    .map(|m| m.id),
+            );
+        }
+        assert_eq!(reached.len(), book.items.len());
+        Ok(())
+    }
+
+    #[test]
     fn graph_separates_directions_and_ignores_cycles_missing_and_remote_links() {
         let mut entry = Material::new(Kind::Knowledge, "Ferry".into(), "Crossing".into());
         let mut note = Material::new(Kind::Note, "Map".into(), "Path".into());

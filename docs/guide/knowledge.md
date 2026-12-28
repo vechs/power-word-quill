@@ -270,6 +270,8 @@ The providers have different access models. [LegendKeeper’s API](https://www.l
 
 In the [Lantern Coast demo](../gallery.md), the lighthouse goes dark as the last ferry leaves port. A few seconds later, Finch notices a new seal on the tide key. How much can the party actually prove?
 
+Open **Graph** in a fresh demo to see **The Hollow Beacon** surrounded by eight linked entries. Follow **The missing ferry** to **The harbour chart**, or **A bell in the fog** to **The keeper’s ledger**. All 13 entries are within two links of the lighthouse.
+
 1. [Search the transcript](search.md) for `(tag:ic OR tag:narration) AND "key"`. Replay Finch’s line at **19:00:19** to hear what he saw. Search and playback work without an Assistant or vault.
 2. Open the [Assistant](../assistant/overview.md) and ask “Who has the tide key? What did they notice on the ferry? Cite the speaker and time.” To compare the answer with the Coastal Almanac, enable **Include active references**. Check [what the provider receives](../assistant/overview.md#provider-and-sharing-scope) before asking.
 3. Ask a tool-capable model to “Mark investigation clues in blue and suggest missing actors.” Check each passage and suggested role before accepting. Find accepted blue highlights later with `colour:7`.
