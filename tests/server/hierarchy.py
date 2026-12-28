@@ -134,6 +134,8 @@ def check(env, west, east):
     body = f"An invitation\n![[image:{picture}]]"
     api(east, materials + "/" + note, admin, dict(kind="note", title="Private briefing", text=body,
         base=0, visibility="selected", recipients=[guest], png=png, images=images), "PUT")
+    sync = campaigns + "/" + cid + "/sync"
+    assert "document/"+note not in api(west,sync,player)["resources"]
     illustrated = recovery + "?attachments=true"
     assert api(west, illustrated, player) == []  # clone permission still off
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="gm", clone=True, status=409)
@@ -141,6 +143,15 @@ def check(env, west, east):
     briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
     assert briefing["visibility"] == "selected" and briefing["recipients"] == [guest]
     assert change(campaign, "clone", 2, player, id=note)["version"] == 1
+    heads = api(west,sync,player)
+    keys = heads["resources"]
+    assert keys["attachment/"+note] == keys["document/"+note]
+    thread = materials+"/"+note+"/discussion"
+    api(east,thread+"/comments/"+uid(),admin,dict(base=2,text="Tide at dawn"),"PUT")
+    delta = dict(version=1,account=guest,workspace=heads["workspace"],campaign=cid,known=keys)
+    changed=api(west,sync,player,delta)
+    assert list(changed["resources"]) == ["discussion/"+note] and not changed["removed"]
+    assert "Tide at dawn" not in str(changed)
     plain, = api(east, recovery, player)
     assert plain["id"] == note and plain["text"] == "An invitation\n[Image omitted]"
     assert "attachments" not in plain and png not in str(plain)
@@ -161,6 +172,7 @@ def check(env, west, east):
     assert next(row for row in (first, following) if row["id"] == another)["attachments"] == {}
     api(east, campaigns + "/" + cid + "/leave", player, dict(action="leave"), status=204)
     api(west, illustrated, player, status=404)
+    api(west,sync,player,delta,status=404)
     read(campaign, player, 404)
     api(west, recovery, player, status=404)
     assert not api(east, inventory, player)["recovery"]["campaigns"]
