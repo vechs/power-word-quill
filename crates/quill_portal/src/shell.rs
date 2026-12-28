@@ -30,6 +30,7 @@ impl App {
     }
     pub(crate) fn editor_available(&self) -> bool {
         !self.demo
+            && !self.campaign_paused()
             && self.editor_available
             && self.selected["id"].is_string()
             && self.selected["access"]["transcript"] != false
@@ -172,6 +173,21 @@ impl App {
                 sections.push(self.knowledge_header());
             }
         }
+        if self.campaign_paused() && !matches!(tab, "Settings" | "WorkspaceAdmin") {
+            sections.push(row(vec![
+                caption("strong", "Working offline"),
+                command("Resume sync", "x:status")
+                    .glyph(quill_design::Glyph::CloudConnected.path()),
+            ]));
+            if tab != "Transcript" || self.transcript.is_null() {
+                sections.push(caption("p", "Resume sync to open campaign content."));
+                return layout.child(
+                    node("section")
+                        .key("page")
+                        .child(group("", sections).key("view")),
+                );
+            }
+        }
         sections.push(match tab {
             "Notebook" | "Knowledge" => self.notebook_view(),
             "Board" | "Graph" | "Timeline" => self.knowledge_view(),
@@ -288,6 +304,8 @@ impl App {
                 self.open("x:menu");
             }
             "x:status" if self.logged_in => self.open("x:status"),
+            "x:pause" => self.set_campaign_paused(true),
+            "x:resume" => self.set_campaign_paused(false),
             "x:retry" if self.logged_in && !self.demo => {
                 self.close();
                 self.accounts_refresh();

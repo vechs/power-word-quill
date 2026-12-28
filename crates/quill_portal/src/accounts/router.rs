@@ -248,6 +248,10 @@ impl App {
             return;
         }
         if tag.starts_with("a:catalog:") && tag == format!("a:catalog:{}", self.accounts.refresh) {
+            if status == 0 && self.campaign_paused() {
+                // Loss of transport isn't a grant revocation.
+                return;
+            }
             self.initial_route.clear();
             self.accounts.preferred_session.clear();
             self.catalog = Value::Null;

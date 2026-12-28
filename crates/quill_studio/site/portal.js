@@ -140,7 +140,13 @@ function pickFile(e,deliver){
     picker.click()
 }
 const zoomKey=demo?'pwq.demo.textZoom':'pwq.textZoom'
+const pauseKey='pwq.paused.'+base
 async function effect(e,deliver){
+    if(e.kind==='pause-list'&&!demo){
+        try{localStorage.setItem(pauseKey,JSON.stringify(e.list))}
+        catch{deliver('error','The offline setting will only last until reload.')}
+        return
+    }
     if(e.kind==='device-zoom'){
         try{(demo?sessionStorage:localStorage).setItem(zoomKey,JSON.stringify(e.pair))}
         catch{deliver('error','Zoom will only last until you reload this page.')}
@@ -222,6 +228,7 @@ globalThis.studio_open = async ok => {
         }else{
             const {accountBoot}=await import('./account-host.js')
             boot={demo,origin:location.origin,base,authenticated:!!token(),...accountBoot()}
+            try{boot.paused=JSON.parse(localStorage.getItem(pauseKey))}catch{ /* private browser */ }
             if(token())try{boot.selection=JSON.parse(sessionStorage.getItem(selectionKey))}catch{ /* use the first permitted session */ }
         }
         boot.route=routeToken(boot.returnRoute || initial)

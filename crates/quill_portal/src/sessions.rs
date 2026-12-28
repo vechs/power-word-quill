@@ -104,7 +104,7 @@ impl App {
     }
 
     fn can_hear_session(&self) -> bool {
-        !self.demo && self.selected["access"]["audio"] != false
+        !self.demo && !self.campaign_paused() && self.selected["access"]["audio"] != false
     }
 
     fn session_get(&mut self, tag: &str, suffix: &str) {

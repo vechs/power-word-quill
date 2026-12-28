@@ -5,10 +5,23 @@ use quill_design::Glyph;
 #[derive(Default)]
 pub(super) struct Connection {
     pub(super) online: Option<bool>,
-    sending: usize,
+    pub(super) paused: Vec<String>,
+    pub(super) sending: usize,
     receiving: usize,
 }
 impl Connection {
+    pub(super) fn restore(&mut self, value: &Value) {
+        self.paused = value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|key| key.len() <= 128)
+            .take(1024)
+            .map(str::to_owned)
+            .collect();
+    }
+
     pub(super) fn measure<'a>(
         &mut self,
         pending: impl Iterator<Item = &'a Value>,
@@ -43,12 +56,83 @@ impl Connection {
     }
 }
 impl App {
+    // The browser keys the list by server origin and base path. Only a fresh
+    // workspace and catalogue can select an account and a campaign.
+    fn pause_key(&self, campaign: &str) -> Option<String> {
+        let user = self.workspace["user_id"].as_str()?;
+        let wid = self.workspace["id"].as_str()?;
+        (self.logged_in
+            && !self.demo
+            && [user, wid, campaign].iter().all(|id| {
+                !id.is_empty()
+                    && id.len() <= 40
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            }))
+        .then(|| format!("{user}/{wid}/{campaign}"))
+    }
+    pub(super) fn campaign_paused(&self) -> bool {
+        self.pause_key(s(&self.selected, "campaign_id"))
+            .is_some_and(|key| self.connection.paused.contains(&key))
+    }
+    pub(super) fn paused_path(&self, path: &str) -> bool {
+        let mut parts = path.split('/');
+        matches!(parts.next(), Some(""))
+            && parts.next() == Some("workspaces")
+            && parts.next() == self.workspace["id"].as_str()
+            && matches!(parts.next(), Some("sessions" | "campaigns"))
+            && parts
+                .next()
+                .and_then(|id| self.pause_key(id.split('?').next().unwrap_or_default()))
+                .is_some_and(|key| self.connection.paused.contains(&key))
+    }
+    pub(super) fn set_campaign_paused(&mut self, paused: bool) {
+        let Some(key) = self.pause_key(s(&self.selected, "campaign_id")) else {
+            return;
+        };
+        if self.modal != "x:status" || paused == self.campaign_paused() {
+            return;
+        }
+        if paused && self.connection.paused.len() >= 1024 {
+            self.notice = "Resume another campaign before pausing more.".into();
+            return;
+        }
+        self.close();
+        if paused {
+            self.connection.paused.push(key);
+            self.generation += 1;
+            self.effect(json!({"kind":"s:stop"}));
+            self.items.clear();
+            self.notebook = Default::default();
+            self.knowledge = Default::default();
+            self.sessions = Default::default();
+            if self.tab != "Transcript"
+                || self.selected["access"]["copy"] == false
+                || self.transcript["live"] != false
+            {
+                self.transcript = Value::Null;
+                self.tab = "Home".into();
+            }
+        } else {
+            self.connection.paused.retain(|k| k != &key);
+            self.accounts_refresh();
+            self.go(&self.tab.clone());
+        }
+        self.effect(json!({"kind":"pause-list","list":self.connection.paused}));
+    }
+    fn status(&self) -> (Glyph, &'static str) {
+        if self.campaign_paused() {
+            (Glyph::CloudOffline, "Work offline")
+        } else {
+            self.connection.state()
+        }
+    }
+
     pub(super) fn campaign_picker(&self) -> Node {
         let name = s(&self.selected, "campaign");
         if self.demo {
             return text("h2", name);
         }
-        let (glyph, status) = self.connection.state();
+        let (glyph, status) = self.status();
         let edit =
             matches!(self.role().as_str(), "owner" | "gm") && self.administration_available();
         group(
@@ -86,9 +170,22 @@ impl App {
         let mut items = vec![
             text("h3", s(&self.selected, "campaign")),
             text("p", s(&self.workspace, "name")),
-            caption("strong", self.connection.state().1),
+            caption("strong", self.status().1),
             text("p", format!("{} · {count} {unit}", self.role())),
         ];
+        if self.campaign_paused() {
+            items.push(caption("p", "Campaign transfers are paused on this browser. Account and access checks continue."));
+            items.push(
+                command("Resume sync", "x:resume")
+                    .glyph(Glyph::CloudConnected.path())
+                    .class("primary"),
+            );
+            return sheet("Campaign connection", items);
+        }
+        if self.pause_key(s(&self.selected, "campaign_id")).is_some() {
+            items.push(command("Work offline", "x:pause").glyph(Glyph::CloudOffline.path()));
+            items.push(caption("small","Keep this completed transcript open. Audio and document transfers stop. Requests already sent may finish."));
+        }
         if self.connection.online == Some(false) {
             items.push(caption(
                 "p",

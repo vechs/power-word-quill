@@ -67,6 +67,9 @@ impl Controller {
         }
         this.app.compact = boot["compact"] == true;
         this.app.demo = boot["demo"] == true;
+        if !this.app.demo {
+            this.app.connection.restore(&boot["paused"]);
+        }
         if s(&boot, "mic").is_empty() && s(&boot, "invite").is_empty() && boot["account"] != true {
             this.app.initial_route = s(&boot, "route").into();
         }
@@ -498,6 +501,22 @@ impl Controller {
         }
         while !self.app.effects.is_empty() {
             for mut e in std::mem::take(&mut self.app.effects) {
+                // Keep the account and catalogue watches alive to detect revocation.
+                // No campaign payload or media may cross a paused boundary.
+                if self.app.paused_path(s(&e, "path"))
+                    || (self.app.campaign_paused()
+                        && matches!(
+                            s(&e, "kind"),
+                            "editor"
+                                | "a:relay-open"
+                                | "a:wizard-open"
+                                | "a:wizard-send"
+                                | "a:relay-request"
+                        ))
+                {
+                    self.app.notice = "Resume sync to access the server for this campaign.".into();
+                    continue;
+                }
                 if e["kind"] != "request" {
                     if e["kind"] == "logout" {
                         self.pending.clear();
@@ -513,7 +532,7 @@ impl Controller {
                     }
                     self.sequence += 1;
                     e["id"] = json!(self.sequence);
-                    self.pending.insert(self.sequence,json!({"tag":e["tag"],"workspace":e["workspace"],"generation":e["generation"],"form_epoch":e["form_epoch"]}));
+                    self.pending.insert(self.sequence,json!({"tag":e["tag"],"workspace":e["workspace"],"generation":e["generation"],"form_epoch":e["form_epoch"],"method":e["method"],"path":e["path"]}));
                     out.push(e);
                     continue;
                 }
@@ -549,6 +568,91 @@ mod tests {
             return Some(node);
         }
         node.children.iter().find_map(|child| find(child, action))
+    }
+
+    fn campaign_controller() -> Controller {
+        let mut c = Controller::default();
+        c.app.logged_in = true;
+        c.app.workspace = json!({"id":"north","user_id":"sam","role":"owner"});
+        c.app.selected = json!({"id":"c1/s1","campaign_id":"c1"});
+        c.app.transcript = json!({"version":1,"live":false,"id":"s1","lines":[]});
+        c.app.tab = "Transcript".into();
+        c
+    }
+
+    #[test]
+    fn paused_campaign_keeps_grant_checks_and_blocks_media_and_edits() {
+        let mut c = campaign_controller();
+        c.event("x:status", "");
+        c.event("x:pause", "");
+        assert!(c.app.campaign_paused());
+        assert!(c.app.transcript.is_object());
+        c.app.request(
+            "s:saved",
+            "POST",
+            "/workspaces/north/sessions/c1/s1/edit",
+            json!({}),
+        );
+        c.app.request(
+            "items",
+            "GET",
+            "/workspaces/north/campaigns/c1/materials",
+            Value::Null,
+        );
+        c.app
+            .effect(json!({"kind":"s:upload","path":"/workspaces/north/sessions/c1/s1/audio"}));
+        c.event("watch", "");
+        let effects = c.effects();
+        let list = &effects
+            .iter()
+            .find(|e| e["kind"] == "pause-list")
+            .expect("persisted mode")["list"];
+        assert_eq!(list, &json!(["sam/north/c1"]));
+        let requests = effects
+            .iter()
+            .filter(|e| e["kind"] == "request")
+            .collect::<Vec<_>>();
+        assert_eq!(requests.len(), 1);
+        assert!(s(requests[0], "tag").starts_with("a:catalog:"));
+        assert!(!effects.iter().any(|e| e["kind"] == "s:upload"));
+        let response = json!({"id":requests[0]["id"],"status":0});
+        c.event("response", &response.to_string());
+        assert!(c.app.transcript.is_object());
+        c.event("watch", "");
+        let id = c
+            .effects()
+            .into_iter()
+            .find(|e| e["kind"] == "request")
+            .expect("new catalogue")["id"]
+            .clone();
+        c.event("response", &json!({"id":id,"status":403}).to_string());
+        assert!(c.app.transcript.is_null());
+        let mut other = campaign_controller();
+        other.app.connection.restore(list);
+        assert!(other.app.campaign_paused());
+        other.app.workspace["user_id"] = json!("pat");
+        assert!(!other.app.campaign_paused());
+        other.app.workspace["user_id"] = json!("sam");
+        assert!(!other.app.paused_path("/workspaces/north/sessions/c10/s1"));
+        other.event("x:status", "");
+        other.event("x:resume", "");
+        assert!(!other.app.campaign_paused());
+        assert!(other.effects().iter().any(|e| e["tag"] == "transcript"));
+    }
+
+    #[test]
+    fn activity_uses_the_real_request_metadata_without_storing_bodies() {
+        let mut c = campaign_controller();
+        c.app.request(
+            "s:saved",
+            "POST",
+            "/workspaces/north/sessions/c1/s1/edit",
+            json!({"sensitive":true}),
+        );
+        c.effects();
+        c.view();
+        assert!(c.pending.values().all(|r| r.get("body").is_none()));
+        assert_eq!(c.app.connection.sending, 1);
     }
 
     #[test]
