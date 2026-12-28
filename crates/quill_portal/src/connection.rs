@@ -108,6 +108,11 @@ impl App {
             self.notice = "Leave the microphone room before working offline.".into();
             return;
         }
+        if paused && self.resume_action().is_some() {
+            self.notice =
+                "Finish or discard your open writing draft before working offline.".into();
+            return;
+        }
         if paused && self.offline_waiting() {
             self.notice =
                 "Review the existing offline changes before starting another draft.".into();

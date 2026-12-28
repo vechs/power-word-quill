@@ -626,3 +626,16 @@ fn writing_drafts_exclude_other_authors_shared_items_and_denied_copies() {
     a.retain_writing();
     assert!(a.items.is_empty());
 }
+
+#[test]
+fn pausing_does_not_throw_away_an_ordinary_unsaved_draft() {
+    let mut a = app();
+    a.logged_in = true;
+    a.new_note("", "An unsaved idea");
+    a.close();
+    assert!(a.resume_action().is_some());
+    a.action("x:status", "");
+    a.action("x:pause", "");
+    assert!(!a.campaign_paused());
+    assert!(a.resume_action().is_some());
+}
