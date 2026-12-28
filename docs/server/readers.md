@@ -2,7 +2,7 @@
 
 A PWQ Server workspace contains the sessions published to it. Your desktop can be offline once publication finishes. Local Sync still connects directly to your paired desktop.
 
-Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and use **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
+Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
 ## Android
 
@@ -92,9 +92,9 @@ Sign-out clears server downloads. Private entries stay encrypted on the phone, s
 
 ## Browser playback
 
-In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after you select a timestamp. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
+In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after a playback command. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
 
-In the hybrid portal, the selected track shares one transport with the recording controls. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
+In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
 
 In the classic browser interface, use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
 

@@ -23,6 +23,7 @@ pub(crate) struct State {
     expanded_notes: std::collections::HashSet<String>,
     kind: String,
     tracks: Value,
+    transport: audio::Transport,
     jobs: Value,
     recent_workers: Value,
     reviews: Value,
@@ -137,7 +138,12 @@ impl App {
             return;
         }
         match self.tab.as_str() {
-            "Transcript" => self.session_get("s:markers", "/annotations?view=true"),
+            "Transcript" => {
+                self.session_get("s:markers", "/annotations?view=true");
+                if self.can_hear_session() {
+                    self.session_get("s:tracks", "/audio");
+                }
+            }
             "Foundry" if self.can_copy_session() => {
                 self.request("s:items", "GET", &self.materials_path(), Value::Null)
             }
@@ -211,8 +217,14 @@ impl App {
         } else {
             panel.push(self.transcript_toolbar());
         }
-        if self.sessions.audio.is_object() {
-            panel.push(self.player_view());
+        if self.can_hear_session() {
+            if self.sessions.audio.is_object() || !events && !rows(&self.sessions.tracks).is_empty()
+            {
+                panel.push(self.player_view());
+            }
+            if !events && self.sessions.transport.manage {
+                panel.push(self.audio_view());
+            }
         }
         if events {
             self.feed(&mut panel, true);
@@ -239,6 +251,13 @@ impl App {
                 .glyph(Glyph::Checklist.path())
                 .class("review-trigger"),
         ];
+        if self.can_hear_session() {
+            actions.push(
+                icon("Audio", "s:audio", Glyph::AudioBars)
+                    .checked(self.sessions.transport.manage)
+                    .disabled(self.sessions.room.watching),
+            );
+        }
         let mut search = vec![self.session_find()];
         if !self.demo {
             if self.can_edit_session() {

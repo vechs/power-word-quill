@@ -96,6 +96,8 @@ export async function sessionEffect(effect, send, token) {
     case 's:play': {
         stopPlayback()
         const audio = player = new Audio()
+        audio.volume = effect.volume / 100
+        audio.defaultPlaybackRate = audio.playbackRate = effect.rate / 100
         const report = () => {
             if (player !== audio) return
             send('s:progress',JSON.stringify({
@@ -123,6 +125,12 @@ export async function sessionEffect(effect, send, token) {
         } else if (effect.kind==='s:toggle') audio.pause()
         break
     }
+    case 's:rate':
+        if (player) player.playbackRate = effect.value / 100
+        break
+    case 's:volume':
+        if (player) player.volume = effect.value / 100
+        break
     case 's:seek':
         if (player) player.currentTime = Math.max(0,Number(effect.at)||0)
         break

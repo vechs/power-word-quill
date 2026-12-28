@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Room {
-    watching: bool,
+    pub(super) watching: bool,
     lease: String,
     expected: String,
     snapshot: Value,
@@ -28,10 +28,7 @@ impl Room {
 
 impl App {
     fn mic_access(&self) -> bool {
-        self.tab == "Audio"
-            && self.can_hear_session()
-            && self.can_edit_session()
-            && self.selected["id"].is_string()
+        self.audio_management() && self.can_edit_session() && self.selected["id"].is_string()
     }
 
     pub(crate) fn open_room_link(&mut self, id: &str) {
