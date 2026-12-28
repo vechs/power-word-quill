@@ -17,6 +17,7 @@ mod restore;
 mod schema;
 mod search;
 mod security;
+mod wizard;
 
 use auth::User;
 use axum::{
@@ -227,6 +228,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (42, include_str!("../migrations/0042_invitation_email.sql")),
     (43, include_str!("../migrations/0043_foundry_relay.sql")),
     (44, include_str!("../migrations/0044_budgets.sql")),
+    (45, include_str!("../migrations/0045_wizard.sql")),
 ];
 
 #[tokio::main]
@@ -264,6 +266,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mail = mail::Mailer::configured()?.map(Arc::new);
     auth::hints::validate()?;
     relay::configure()?;
+    wizard::configure()?;
     schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
     media::probe::configure(&pool, true)
@@ -286,6 +289,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api = Router::new()
         .merge(auth::routes()?)
         .merge(relay::routes())
+        .merge(wizard::routes())
         .merge(materials::routes())
         .merge(annotations::routes())
         .merge(search::routes())

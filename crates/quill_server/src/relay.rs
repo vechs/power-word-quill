@@ -141,6 +141,28 @@ async fn preset(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Preset> {
     Ok(value.map(|v| v.0).unwrap_or_default())
 }
 
+/// Only the campaign preset may determine the reviewed wizard destination.
+/// The caller holds the campaign row lock across validation and this lookup.
+pub(super) async fn wizard_target(
+    tx: &mut auth::Tx,
+    wid: Uuid,
+    cid: Uuid,
+) -> ApiResult<(String, String)> {
+    let destination = preset(tx, wid, cid).await?;
+    if !destination.shared
+        || destination.world.is_empty()
+        || !ORIGINS
+            .get()
+            .is_some_and(|origins| allowed(origins, &destination.relay_url))
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Share a browser-enabled campaign relay before reviewing a Foundry import.",
+        ));
+    }
+    Ok((destination.world, destination.relay_url))
+}
+
 async fn read(
     State(state): State<AppState>,
     user: User,

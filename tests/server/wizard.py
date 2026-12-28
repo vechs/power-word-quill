@@ -1,0 +1,133 @@
+"""Exercise GM-only authoring against disposable PostgreSQL and loopback replicas."""
+from concurrent.futures import ThreadPoolExecutor
+import subprocess
+from uuid import uuid4
+
+from accounts import api
+from media import database, server
+
+
+def exercise(env, west, east):
+    def sql(statement, *, reject=False):
+        process = subprocess.run(
+            ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", env["PWQ_DATABASE_URL"], "-c", statement],
+            text=True, capture_output=True,
+        )
+        assert (process.returncode != 0) == reject, process.stderr
+        return process.stdout.strip()
+
+    password = env["PWQ_ADMIN_PASSWORD"]
+    signed = api(west, "/login", body=dict(username="admin", password=password))
+    owner = signed["token"]
+    wid = api(west, "/workspaces", owner)[0]["id"]
+    ws = "/workspaces/" + wid
+    cid = api(west, ws + "/campaigns", owner, dict(name="Synthetic harbour"))["id"]
+    other = api(west, ws + "/campaigns", owner, dict(name="Other campaign"))["id"]
+    campaign = ws + "/campaigns/" + cid
+    path = campaign + "/wizard"
+    other_path = ws + "/campaigns/" + other + "/wizard"
+
+    def member(role):
+        invite = api(west, ws + "/invitations", owner, dict(role=role, campaign_id=cid))
+        return api(east, "/register", body=dict(invite, username="sample-" + role, password=password))
+
+    guide = member("gm")
+    gm = guide["token"]
+    device = api(west, "/devices", gm, dict(label="Device"))["token"]
+    editor = member("editor")
+    player = member("viewer")
+    select = dict(base=0, system="pf2e")
+    draft = dict(system="pf2e", kind="encounter", name="Vanguard", description="Watchtower",
+                 party_level=3, party_size=4, creatures=[dict(name="Guard", level=3, count=2)])
+    missing = str(uuid4())
+    api(west, path, status=401)
+    for denied in [owner, device, editor["token"], player["token"]]:
+        api(west, path, denied, status=403)
+        api(west, path + "/templates", denied, status=403)
+        api(east, path, denied, select, "PUT", 403)
+        api(west, path, denied, dict(base=0, draft=draft), status=403)
+        api(east, path + "/review", denied, dict(base=0, id=missing), status=403)
+        api(east, path + "/" + missing + "?base=0", denied, method="DELETE", status=403)
+    api(east, other_path, gm, status=404)
+    initial = api(west, path, gm)
+    assert initial["system"] == "" and initial["revision"] == 0 and not initial["drafts"]
+    assert any(r["id"] == "pf2e" for r in initial["systems"])
+    api(west, path, gm, dict(base=0, draft=draft), status=409)
+    api(west, path, gm, dict(select, system="unknown"), "PUT", 400)
+    assert api(west, path, gm, select, "PUT")["revision"] == 1
+    api(east, path, gm, select, "PUT", 409)
+    for invalid in [dict(draft, world="foreign"), dict(draft, xp=1), dict(draft, name=" Test"),
+                    dict(draft, creatures=[dict(name="Bad", level=8, count=1)])]:
+        api(west, path, gm, dict(base=1, draft=invalid), status=400)
+    api(west, path, gm, dict(base=1, origin="mcp", draft=draft), status=422)
+    api(west, path, gm, dict(base=1, id=None, draft=draft), status=422)
+    with ThreadPoolExecutor(2) as pool:
+        writes = [pool.submit(api, host, path, gm, dict(base=1, draft=draft), "POST", None)
+                  for host in (west, east)]
+        assert sorted(w.result() for w in writes) == [200, 409]
+    saved = api(east, path, gm)
+    assert saved["revision"] == 2 and len(saved["drafts"]) == 1
+    entry = saved["drafts"][0]
+    assert entry["draft"] == draft and entry["origin"] == "manual"
+    assert entry["balance"]["xp"] == 80 and entry["balance"]["difficulty"] == "Moderate"
+    key = entry["id"]
+    where = f"workspace_id='{wid}' AND campaign_id='{cid}'"
+    sql(f"UPDATE campaign_wizards SET system='other' WHERE {where}", reject=True)
+    sql(f"UPDATE wizard_drafts SET draft=jsonb_set(draft,'{{system}}','null') WHERE {where}", reject=True)
+    api(west, path, gm, dict(base=2, draft=draft, id=missing), status=404)
+    review = path + "/review"
+    body = dict(base=2, id=key)
+    api(west, review, gm, body, status=409)
+    relay = dict(base=0, world="synthetic", shared=False, relay_url="https://relay.example")
+    api(west, campaign + "/foundry-relay", owner, relay, "PUT")
+    api(east, review, gm, body, status=409)
+    api(west, campaign + "/foundry-relay", owner, dict(relay, shared=True, base=1), "PUT")
+    api(east, review, gm, dict(body, world="other"), status=422)
+    seen = api(east, review, gm, body)
+    assert seen == dict(draft=draft, balance=entry["balance"], world="synthetic", relay_url=relay["relay_url"])
+    # Exercise a separately inserted proposal and preserve its origin on edits.
+    sql(f"UPDATE wizard_drafts SET origin='mcp' WHERE {where}")
+    edited = api(east, path, gm, dict(body, draft=dict(draft, party_size=5)))
+    assert edited["revision"] == 3 and edited["drafts"][0]["origin"] == "mcp"
+    assert edited["drafts"][0]["balance"]["difficulty"] == "Low"
+    api(west, review, gm, body, status=409)
+    api(west, path + "/" + key + "?base=2", gm, method="DELETE", status=409)
+
+    with server(dict(env, PWQ_WIZARD_REQUIRE_PLAN="1")) as gated:
+        api(gated, path, gm, status=403)
+        api(gated, review, gm, dict(base=3, id=key), status=403)
+        sql(f"INSERT INTO intelligence_plans VALUES ('{guide['user_id']}',100,now()+interval '1 hour','west')")
+        api(gated, path, gm, status=403)
+        sql(f"INSERT INTO intelligence_plans VALUES ('{signed['user_id']}',100,now()+interval '1 hour','west')")
+        assert api(gated, path, gm)["revision"] == 3
+        sql(f"UPDATE intelligence_plans SET valid_until=now() WHERE account='{signed['user_id']}'")
+        api(gated, path + "/" + key + "?base=3", gm, method="DELETE", status=403)
+        # Transfer the campaign, then prove only the successor's plan counts.
+        api(west, campaign + "/leave", owner, dict(action="transfer", successor=editor["user_id"]), status=204)
+        api(gated, path, gm, status=403)
+        sql(f"INSERT INTO intelligence_plans VALUES ('{editor['user_id']}',100,now()+interval '1 hour','west')")
+        assert api(gated, path, gm)["revision"] == 3
+        api(gated, path, editor["token"], status=403)
+
+    fill = f"""INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin)
+        SELECT workspace_id,campaign_id,gen_random_uuid(),system,draft,origin
+        FROM wizard_drafts,generate_series(1,99) WHERE {where} AND id='{key}'"""
+    sql(fill)
+    sql(fill, reject=True)
+    api(west, path, gm, dict(base=3, draft=draft), status=409)
+    removed = api(east, path + "/" + key + "?base=3", gm, method="DELETE")
+    assert removed["revision"] == 4 and len(removed["drafts"]) == 99
+    api(west, review, gm, dict(base=4, id=key), status=404)
+    api(west, ws + "/members/" + guide["user_id"], owner, method="DELETE", status=204)
+    api(east, path, gm, status=404)
+    api(west, campaign + "/leave", editor["token"], dict(action="delete", confirmation="DELETE"), status=204)
+    for table in ["campaign_wizards", "wizard_drafts"]:
+        assert sql(f"SELECT count(*) FROM {table} WHERE {where}") == "0"
+
+
+if __name__ == "__main__":
+    with database() as fixture:
+        fixture.update(PWQ_RELAY_ORIGINS="https://relay.example")
+        with server(fixture) as first, server(fixture) as second:
+            exercise(fixture, first, second)
+    print("Wizard GM grants, typed drafts, concurrency, entitlement, relay review and deletion passed")

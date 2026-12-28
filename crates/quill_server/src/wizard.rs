@@ -1,0 +1,297 @@
+//! GM-only campaign design. The server stores reviewed data, never Foundry
+//! connection credentials, and has no write connection to a virtual tabletop.
+use super::*;
+use axum::{
+    extract::{Path, Query},
+    routing::{delete, post},
+};
+use serde::Deserialize;
+use std::sync::OnceLock;
+
+mod pf2e;
+mod templates;
+
+struct Ruleset {
+    id: &'static str,
+    name: &'static str,
+    validate: fn(&Value) -> ApiResult<Value>,
+}
+
+const SYSTEMS: &[Ruleset] = &[Ruleset {
+    id: "pf2e",
+    name: "Pathfinder Second Edition",
+    validate: pf2e::validate,
+}];
+
+const STALE: ApiError = ApiError(
+    StatusCode::CONFLICT,
+    "Wizard drafts changed. Refresh and review the latest version.",
+);
+static REQUIRE_PLAN: OnceLock<bool> = OnceLock::new();
+
+pub(super) fn configure() -> Result<(), &'static str> {
+    let enabled = match env::var("PWQ_WIZARD_REQUIRE_PLAN").as_deref() {
+        Err(env::VarError::NotPresent) | Ok("0" | "false") => false,
+        Ok("1" | "true") => true,
+        _ => return Err("Set PWQ_WIZARD_REQUIRE_PLAN to true or false"),
+    };
+    REQUIRE_PLAN
+        .set(enabled)
+        .map_err(|_| "Wizard already configured")
+}
+
+pub(super) fn routes() -> Router<AppState> {
+    const ROOT: &str = "/workspaces/{wid}/campaigns/{cid}/wizard";
+    Router::new()
+        .route(ROOT, get(read).put(select).post(save))
+        .route(&format!("{ROOT}/{{id}}"), delete(remove))
+        .route(&format!("{ROOT}/review"), post(review))
+        .route(&format!("{ROOT}/templates"), get(templates::list))
+}
+
+/// Lock membership, the campaign and any required plan in the caller's transaction.
+/// No owner override, device token or indirect campaign grant confers the GM role.
+pub(crate) async fn authorise(
+    pool: &PgPool,
+    user: &User,
+    wid: Uuid,
+    cid: Uuid,
+) -> ApiResult<auth::Tx> {
+    user.account()?;
+    let (mut tx, m) = user.workspace(pool, wid).await?;
+    if m.check(cid, false)? != "gm" {
+        return Err(DENIED);
+    }
+    sqlx::query("SELECT id FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
+        .bind(wid)
+        .bind(cid)
+        .fetch_one(&mut *tx)
+        .await?;
+    if REQUIRE_PLAN.get() != Some(&false) {
+        let valid=sqlx::query("SELECT account FROM intelligence_plans WHERE valid_until>clock_timestamp() AND account=coalesce(
+            (SELECT user_id FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2),
+            (SELECT user_id FROM memberships WHERE workspace_id=$1 AND role='owner')) FOR SHARE")
+            .bind(wid).bind(cid).fetch_optional(&mut *tx).await?;
+        if valid.is_none() {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "The campaign owner needs an active plan to use the wizard.",
+            ));
+        }
+    }
+    Ok(tx)
+}
+
+fn ruleset(system: &str) -> ApiResult<&'static Ruleset> {
+    SYSTEMS.iter().find(|r| r.id == system).ok_or(INVALID)
+}
+
+/// Validate a proposal without trusting its declared kind, destination or XP.
+/// The returned balance is always derived, never supplied by a client.
+pub(crate) fn validate_draft(draft: &Value) -> ApiResult<Value> {
+    let ruleset = ruleset(draft["system"].as_str().ok_or(INVALID)?)?;
+    (ruleset.validate)(draft)
+}
+
+async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT system,revision FROM campaign_wizards WHERE workspace_id=$1 AND campaign_id=$2",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or_default())
+}
+
+async fn snapshot(mut tx: auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
+    let (system, revision) = current(&mut tx, wid, cid).await?;
+    let rows:Vec<(Uuid,Value,String)>=sqlx::query_as("SELECT id,draft,origin FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
+        .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
+    let mut drafts = Vec::with_capacity(rows.len());
+    for (id, draft, origin) in rows {
+        let balance = validate_draft(&draft)?;
+        drafts.push(json!({"id":id,"draft":draft,"origin":origin,"balance":balance}));
+    }
+    let systems = SYSTEMS
+        .iter()
+        .map(|r| json!({"id":r.id,"name":r.name}))
+        .collect::<Vec<_>>();
+    tx.commit().await?;
+    Ok(Json(
+        json!({"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+    ))
+}
+
+async fn read(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    snapshot(authorise(&state.pool, &user, wid, cid).await?, wid, cid).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    base: i64,
+    system: String,
+}
+
+async fn select(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Selection>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    ruleset(&body.system)?;
+    let (system, revision) = current(&mut tx, wid, cid).await?;
+    if body.base != revision {
+        return Err(STALE);
+    }
+    if system != body.system && count(&mut tx, wid, cid).await? > 0 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Remove the existing drafts before changing game system.",
+        ));
+    }
+    sqlx::query("INSERT INTO campaign_wizards(workspace_id,campaign_id,system,revision) VALUES($1,$2,$3,1)
+        ON CONFLICT(workspace_id,campaign_id) DO UPDATE SET system=$3,revision=campaign_wizards.revision+1")
+        .bind(wid).bind(cid).bind(body.system).execute(&mut *tx).await?;
+    snapshot(tx, wid, cid).await
+}
+
+async fn count(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+async fn advance(
+    tx: &mut auth::Tx,
+    wid: Uuid,
+    cid: Uuid,
+    base: i64,
+    system: Option<&str>,
+) -> ApiResult<()> {
+    let row=sqlx::query("UPDATE campaign_wizards SET revision=revision+1 WHERE workspace_id=$1 AND campaign_id=$2 AND revision=$3 AND ($4::text IS NULL OR system=$4) RETURNING revision")
+        .bind(wid).bind(cid).bind(base).bind(system).fetch_optional(&mut **tx).await?;
+    row.ok_or(STALE)?;
+    Ok(())
+}
+
+/// Caller holds the campaign lock and must roll back on any error. This path
+/// is shared with authenticated proposals. HTTP clients cannot set origin.
+pub(crate) async fn insert_draft(
+    tx: &mut auth::Tx,
+    wid: Uuid,
+    cid: Uuid,
+    base: i64,
+    draft: &Value,
+    origin: &str,
+) -> ApiResult<Uuid> {
+    validate_draft(draft)?;
+    let system = draft["system"].as_str().ok_or(INVALID)?;
+    advance(tx, wid, cid, base, Some(system)).await?;
+    if count(tx, wid, cid).await? >= 100 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Remove a draft before adding another. Each campaign can have 100 drafts.",
+        ));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(wid).bind(cid).bind(id).bind(system).bind(draft).bind(origin).execute(&mut **tx).await?;
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    base: i64,
+    draft: Value,
+    #[serde(default, deserialize_with = "identifier")]
+    id: Option<Uuid>,
+}
+
+fn identifier<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Uuid::deserialize(d).map(Some)
+}
+
+async fn save(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Edit>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    if let Some(id) = body.id {
+        validate_draft(&body.draft)?;
+        let system = body.draft["system"].as_str().ok_or(INVALID)?;
+        advance(&mut tx, wid, cid, body.base, Some(system)).await?;
+        // Editing an MCP proposal preserves its original attribution.
+        sqlx::query("UPDATE wizard_drafts SET draft=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
+            .bind(wid).bind(cid).bind(id).bind(body.draft).fetch_one(&mut *tx).await?;
+    } else {
+        insert_draft(&mut tx, wid, cid, body.base, &body.draft, "manual").await?;
+    }
+    snapshot(tx, wid, cid).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Version {
+    base: i64,
+}
+
+async fn remove(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Query(body): Query<Version>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    advance(&mut tx, wid, cid, body.base, None).await?;
+    sqlx::query(
+        "DELETE FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    snapshot(tx, wid, cid).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    base: i64,
+    id: Uuid,
+}
+
+async fn review(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Review>,
+) -> ApiResult<Json<Value>> {
+    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let (system, revision) = current(&mut tx, wid, cid).await?;
+    if body.base != revision {
+        return Err(STALE);
+    }
+    let draft:Value=sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
+        .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;
+    let balance = validate_draft(&draft)?;
+    let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid).await?;
+    tx.commit().await?;
+    Ok(Json(
+        json!({"draft":draft,"balance":balance,"world":world,"relay_url":relay_url}),
+    ))
+}
