@@ -7,9 +7,11 @@ function invitationCode(value){
     const input=value.trim(),prefix=invitationUrl('')
     return input.startsWith(prefix)?input.slice(prefix.length):input
 }
-function shareInvitation({id,invitation}){
+function shareInvitation({id,invitation,email_sent}){
     const add=modal(tr('Single-use invitation'),tr('Done'),()=>{})
     const link=add(tr('Invitation link'),invitationUrl(invitation))
+    if(typeof email_sent==='boolean')link.parentElement.before(el('p',email_sent?
+        tr('Invitation accepted by the mail relay.'):tr('Email delivery unconfirmed. Share the link manually.')))
     link.readOnly=true
     const copy=button(tr('Copy link'),async()=>{
         link.select()
@@ -25,13 +27,18 @@ function shareInvitation({id,invitation}){
     link.focus()
     link.select()
 }
+let openRegistration=false
+function registrationPolicy(config){
+    openRegistration=config.require_invitation===false
+    $('signup').hidden=!openRegistration && !pendingLink()
+}
 function rememberInvitation(code){
     invitePeer?.close()
     invitePeer=null
     if(code)sessionStorage.setItem(inviteKey,code)
     else sessionStorage.removeItem(inviteKey)
     $('invite-hint').hidden=!code
-    $('registration-policy').parentElement.hidden=!!code
+    $('signup').hidden=!openRegistration && !code
     $('review-invite').hidden=!code
 }
 async function joinedWorkspace(result){
@@ -166,6 +173,29 @@ function captureInvite(){
     rememberInvitation(code)
     return true
 }
+function showProviders(enabled){
+    const controls=$('providers')
+    controls.replaceChildren()
+    // Discovery controls availability, never labels, image locations or order.
+    const options=[
+        ['google',tr('Sign in with Google')],
+        ['discord',tr('Sign in with Discord')],
+        ['facebook',tr('Sign in with Facebook')],
+        ['oidc',tr('Single sign-on')],
+        ['qr',tr('QR login')]
+    ]
+    for(const [key,label] of options){
+        if(key!=='qr'&&!enabled.includes(key))continue
+        const choice=button(label,key==='qr'?scanSignIn:()=>providerSignIn(key),'login-'+key)
+        const image=el('img')
+        image.alt=''
+        image.width=image.height=20
+        image.src='/login-'+key+'.svg'
+        choice.prepend(image)
+        controls.append(choice)
+    }
+    $('other-login').hidden=false
+}
 function mountInvitations(){
     if(!inviteTabs)connectInviteTabs()
     const fragment=location.hash
@@ -180,12 +210,12 @@ function mountInvitations(){
             $('popup').addEventListener('close',()=>reviewInvitation().catch(report),{once:true})
         }else reviewInvitation().catch(report)
     })
-    if(crypto.subtle && !$('other-login').children.length){
-        $('other-login').append(button(tr('QR login'),scanSignIn))
+    // Invitation links still work when discovery fails or registration is gated.
+    request('/registration').then(registrationPolicy).catch(()=>{})
+    if(crypto.subtle && $('other-login').hidden){
+        showProviders([])
         request('/browser/providers').then(({enabled})=>{
-            const names={discord:'Discord',google:'Google',facebook:'Facebook',oidc:tr('Single sign-on')}
-            for(const key of enabled)if(Object.hasOwn(names,key))
-                $('other-login').append(button(names[key],()=>providerSignIn(key)))
+            if(Array.isArray(enabled))showProviders(enabled)
         }).catch(()=>{})
     }
     if(fragment.startsWith('#signin=')){

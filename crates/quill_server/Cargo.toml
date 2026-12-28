@@ -94,6 +94,7 @@ tower-http = { version = "0.6", features = ["fs","set-header","limit","timeout",
 uuid.workspace = true
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 subtle = "2.6"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }

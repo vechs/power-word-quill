@@ -168,19 +168,14 @@ async function request(path, method='GET', body, options={}) {
     return response.status===204 ? null : response.json()
 }
 if(!demo){
-    // Older servers require invitations. Keep sign-in usable if discovery fails.
-    const policy=$('registration-policy')
-    if(policy?.dataset?.message && !token())request('/registration').then(config=>{
-        if(config.require_invitation===false)policy.textContent=tr('Optional for new accounts')
-    }).catch(()=>{})
     $('login').onsubmit = async event => {
         event.preventDefault()
         notice('')
         try {
             const values = Object.fromEntries(new FormData(event.target))
             const register=event.submitter?.value==='register'
-            const code=register?pendingLink()||invitationCode(values.invitation):null
-            delete values.invitation
+            const code=register?pendingLink():null
+            if(register && !code && !openRegistration)return
             if(code)Object.assign(values,{invitation:code,defer_join:true})
             const result=await request(register?'/register':'/login','POST',values)
             if(code)rememberInvitation(code)
@@ -224,7 +219,7 @@ function modal(title, action, save) {
         if(submit.disabled)return
         submit.disabled = true
         try {
-            const result = await save()
+            const result = await save(e.submitter)
             if(result!==false && form.contains(submit)) $('popup').close()
         } catch(err) {report(err)}
         finally {submit.disabled=false}
@@ -1989,9 +1984,15 @@ function accessFields(panel,member,sessions){
 // A reserved scope keeps the legacy null (all campaigns) invitation unambiguous.
 const workspaceOnly='00000000-0000-0000-0000-000000000000'
 function inviteCampaign(path,campaigns){
-    const add=modal('New invitation','Create invitation',async()=>{
-        const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null,
-            hold_sessions:!!campaign.value && campaign.value!==workspaceOnly && start.value==='hold'})
+    let email,send
+    const add=modal('New invitation','Create invitation',async submitter=>{
+        const body={role:role.value,campaign_id:campaign.value||null,
+            hold_sessions:!!campaign.value && campaign.value!==workspaceOnly && start.value==='hold'}
+        if(send && email && send===submitter){
+            if(!email.value.trim()){email.focus();return false}
+            body.email=email.value.trim()
+        }
+        const result=await request(path+'/invitations','POST',body)
         if(campaign.isConnected && $('popup').open)shareInvitation(result)
         return false
     })
@@ -1999,6 +2000,13 @@ function inviteCampaign(path,campaigns){
     const campaign=add('Scope',campaigns[0][1],'select',campaigns)
     const start=add('Initial session access','hold','select',[
         ['Notebook only until configured','hold'],['All current and future sessions','all']])
+    if(workspace?.smtp_enabled){
+        email=add(tr('Recipient email'))
+        email.type='email'
+        send=el('button',tr('Send invitation'))
+        send.type='submit'
+        $('draft').append(send)
+    }
     const warning=el('p','','muted')
     start.parentElement.after(warning)
     start.onchange=campaign.onchange=()=>{

@@ -45,8 +45,10 @@ mod tests {
         for i in 0..4 {
             items[i + 1].links = items[5 + i * 3..8 + i * 3].iter().map(|m| m.id).collect();
         }
-        let mut view = GraphView::default();
-        view.expanded = true;
+        let view = GraphView {
+            expanded: true,
+            ..GraphView::default()
+        };
         let links = Links::new(&items);
         let (_, mut layout) =
             view.layout(&links, &items[0], &items[1..5].iter().collect::<Vec<_>>());

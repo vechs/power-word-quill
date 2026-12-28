@@ -22,6 +22,23 @@ def generate():
     # Fixed swatch names also serve as accessible labels in the Rust portal.
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})
+    # Fixed preferences and account actions in the Rust browser hosts.
+    labels.update({
+        'General', 'Theme', 'Hotkeys', 'Playback',
+        'Language', 'Default sharing', 'Submit edits with', 'Accessibility',
+        'Colour vision', 'Standard', 'Interface text zoom', 'Transcript text zoom',
+        'Show confidence', 'Larger classification buttons', 'High contrast', 'Reduce motion',
+        'Colour theme', 'Primary Hotkey', 'Alternate Hotkey', 'Skip back',
+        'Skip forward', 'Session tools', 'Light', 'Dark',
+        'Custom', 'Monochrome', 'Preferences', 'Saving…',
+        'Browser default', 'Appearance', 'Play or pause', 'Text zoom applies only to this browser.',
+        'Paper', 'Text', 'D20', 'Quill',
+        'Deuteranopia', 'Tritanopia', 'Protanopia', 'Or continue with',
+        'Sign up', "Don't have an account?", 'Sign in with Google', 'Sign in with Discord',
+        'Sign in with Facebook', 'Single sign-on', 'QR login', 'Recipient email',
+        'Send invitation', 'Invitation accepted by the mail relay.', 'Email delivery unconfirmed. Share the link manually.', 'GM only falls back to Only me outside your GM campaigns.',
+        'Applies to dialogue edits and discussions. The other key combination adds a new line.', 'Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing.', 'Choose how many seconds to skip during playback, from 1 to 300.',
+    })
     for source in ("app.js", "invitations.js", "home.js", "foundry.js", "intelligence.js", "search.js", "annotations.js", "demo/demo.js", "player.js", "confirm.js", "emoji.js", "account.js", "players.js", "collections.js", "transfers.js", "knowledge.js", "turns.js"):
         labels.update(re.findall(r"\btr\(\s*'([^'\\\n]+)'\s*\)", (WEB / source).read_text(encoding="utf-8")))
     for shell in ("index.html", "demo/index.html"):

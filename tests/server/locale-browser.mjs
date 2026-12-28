@@ -5,7 +5,7 @@ async function probe(){
     check(language==='de' && document.documentElement.lang==='de','German regional locale')
     check($('login').querySelector('h1').textContent==='Deine Kampagnenbibliothek','Sign-in heading')
     check($('login').elements.username.labels[0].textContent===tr('Username'),'Label relationship')
-    check($('login').elements.password.type==='password' && $('login').elements.invitation,'Preserve inputs')
+    check($('login').elements.password.type==='password' && !$('login').elements.invitation,'Only username and password inputs')
     check($('login').querySelector('button').value==='login','Login operation')
     check($('filter').getAttribute('aria-label')===tr('Find a session'),'Search accessible name')
     workspace={id:'harbour',user_id:'author',role:'gm'}

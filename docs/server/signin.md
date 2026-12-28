@@ -8,7 +8,7 @@ Choose a location before entering credentials. The desktop and Android apps offe
 
 ## Where to sign in
 
-- **Desktop** — Open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
+- **Desktop** — Select **? → Sign in** at the top right or open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
 - **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
 
 ## Try the demo
@@ -19,7 +19,7 @@ The demo resets on each hour and half hour. Edits stay in your temporary copy. T
 
 ## Username and password
 
-Use the same account as in the server library. To register, open the server in a browser and choose **Create account** with your username and a password of 12–512 bytes. Enter the invitation code if you have one. When the server [allows open registration](deploy.md#registration-policy), leave the code blank to start without a workspace. In **Settings → Workspaces**, choose **Create workspace** or **Join workspace** with a code. An invalid code cancels registration.
+Enter your username and password and choose **Sign in**. To create an account, enter a username and a new password of 12–512 bytes and choose **Sign up** below the other sign-in methods. On an invitation-only server, open the invitation URL first. The form reads the invitation from the link. If the server [allows open registration](deploy.md#registration-policy), you can sign up without a link and start without a workspace. Create a workspace or use **Join workspace** after signing in.
 
 ### Sign in from an invitation
 
@@ -32,6 +32,18 @@ For **QR login**, scan with the signed-in PWQ phone app using the same scanner a
 ### Native credentials
 
 Native sign-in exchanges the password for a revocable device credential. The desktop uses the OS keyring and Android protects its cache using Android Keystore. The existing device token option remains available.
+
+## Appearance and preferences
+
+In the hybrid browser or GPUI portal, open **Preferences** from the avatar menu. The full page has General, Theme, Hotkeys and Playback sections. Choose **Save** to keep changes. The browser stores interface and transcript zoom on this device. The demo keeps its changes in the current tab until reset.
+
+The signed-in profile can carry the following choices between clients.
+
+- **Desktop, browser and Android** share the theme, light or dark appearance, high contrast and colour vision palette. Android can display a custom palette created on another device.
+- **Desktop and browser** also share language, edit submission keys, larger classification controls, confidence display, reduced motion and playback skip intervals from 1 to 300 seconds.
+- **Browser hotkeys** travel with the account between browsers. Desktop shortcuts remain independent.
+
+Refresh by returning to the browser tab or opening Preferences. Desktop checks when signing in and periodically while connected. Android refreshes on connection and when opening Settings. If a save conflicts with another device, reopen Preferences to check the latest values. Signing out restores the device appearance. Capture sources, file paths, device pairing and zoom stay local.
 
 ## Account menu
 
@@ -98,7 +110,7 @@ The QR contains a request ID and a server address. The phone sends approval only
 
 ## Configure providers
 
-Password and QR sign-in work without a provider. For browser sign-in set `PWQ_PUBLIC_ORIGIN` to the externally reachable HTTPS origin. Register a confidential web client with each provider. Give it the exact callback below, substituting your hostname. Never register the app's random loopback port with an external provider.
+Password and QR sign-in work without a provider. On a secure browser connection, each configured provider appears below the password form. The server checks for a valid public HTTPS origin and nonblank client ID and secret for each provider. **Single sign-on** also requires an HTTPS issuer. A SAML broker uses that same button. For browser sign-in set `PWQ_PUBLIC_ORIGIN` to the externally reachable HTTPS origin. Register a confidential web client with each provider. Give it the exact callback below, substituting your hostname. Never register the app's random loopback port with an external provider.
 
 | Provider | Variables | Redirect URI |
 | --- | --- | --- |

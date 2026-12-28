@@ -279,7 +279,21 @@ dialog:has(.classification-filter){width:min(94vw,46rem)}
 @media(max-width:480px){.evidence-settings{grid-template-columns:1fr;gap:0}}
 
 #invite-hint{margin-bottom:1rem;color:var(--gold)}
-#other-login:not(:empty){border-top:1px solid var(--edge);padding-top:1rem;margin:1rem 0 0}
-.login-qr{display:grid;gap:.8rem;justify-items:center;text-align:center;margin:1rem 0}
+#gate:has(#providers){margin-block:clamp(1rem,50vh - 25rem,9vh)}
+#login h1{font-size:clamp(1.45rem,4vw,1.65rem)}
+#login button.primary{width:100%}
+.login-divider{display:flex;align-items:center;gap:.8rem;margin:1.4rem 0;color:var(--muted);font-size:.82rem;text-transform:uppercase}
+.login-divider::before,.login-divider::after{content:"";flex:1;border-top:1px solid var(--edge)}
+#providers{display:grid;gap:.75rem}
+#providers button{display:flex;align-items:center;justify-content:center;gap:.75rem;background:transparent;border-color:var(--edge);font-weight:600;color:#fff}
+#providers img{flex:none}
+#providers .login-google{background:#fff;color:#3c4043;border-color:#dadce0}
+#providers .login-discord{background:#5865f2;border-color:#5865f2}
+#providers .login-facebook{background:#0866d8;border-color:#0866d8}
+#providers button:hover{outline:1px solid var(--gold);outline-offset:2px}
+#signup{margin-top:1.35rem;text-align:center;color:var(--muted)}
+#signup button{padding:.25rem 0;background:transparent;border:none;color:var(--ink);text-decoration:underline;text-underline-offset:.25em}
+#signup button:hover{color:var(--gold)}
+section.login-qr{display:grid;gap:.8rem;justify-items:center;text-align:center;margin:1rem 0}
 .login-qr canvas{max-width:100%;height:auto}
 .login-qr strong{font:1.4rem monospace;letter-spacing:.15em;color:var(--gold)}

@@ -67,9 +67,11 @@ Open a page's **Permissions** and clear **Inherit permissions** to keep an excep
 
 In the server's browser interface choose a workspace and choose your initials in the top right, then **Security**. Choose **Invite member**. Pick a role and scope. Create or publish a campaign before inviting people if they should only see that campaign. **All current and future campaigns** also grants access to campaigns added later. Choose **Create invitation → Copy link**. Send it privately. The link and the displayed code share one use and expire after 24 hours. Anyone who receives the link can respond until it is reserved, used, revoked or expired.
 
+If the server has an [SMTP relay](deploy.md#optional-smtp-relay), enter one **Recipient email** and choose **Send invitation** to email the link. **Create invitation** alone never sends mail. Check the scope before sending. The link can be used by whoever holds it, even if the email is forwarded. If the relay fails, copy the existing link or revoke it before creating another.
+
 Open the link in a browser. PWQ shows the signed-in username, workspace, scope, role, initial session restrictions and expiry. Check the account and choose **Accept** or **Decline**. Declining retires the invitation without joining. To decide later, close the dialog and use **Review invitation** in the header, or reopen the link before it expires.
 
-If asked to sign in, use your password, a previously linked provider or **QR login**. You can also choose **Create account**. Stay in the same tab through sign-in. A new tab can ask one open, signed-in PWQ tab on the same origin to handle the decision in browsers supporting shared workers. If several tabs respond or none is available, sign in directly. No login token passes between tabs.
+If asked to sign in, use your password, a previously linked provider or **QR login**. You can also choose **Sign up**. Stay in the same tab through sign-in. A new tab can ask one open, signed-in PWQ tab on the same origin to handle the decision in browsers supporting shared workers. If several tabs respond or none is available, sign in directly. No login token passes between tabs.
 
 **Workspace only** is the default. The member joins the workspace library without access to any campaigns. Invite them separately to each campaign, or deliberately choose **All current and future campaigns** for broad membership. A direct campaign invitation alone grants no workspace library access. Accepting a later **Workspace only** invitation adds that library and keeps your campaign role unchanged. After accepting a campaign invitation, choose a character to share or dismiss the picker.
 
@@ -77,7 +79,7 @@ For a single campaign the browser starts with **Notebook only until configured**
 
 Keep the short reference shown beside the code. In **Settings**, use **Pending invitations** beside a campaign you own, or **Pending workspace invitations** for invitations to every campaign. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** requires confirmation and affects every campaign in the workspace.
 
-If using a code instead of a link, new members enter the code on the sign-in page and choose **Create account**. Existing users can still redeem the code directly in **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
+New users on invitation-only servers need the URL to register. Ask the sender for the full link if you received only a code. Existing users can still redeem the code directly in **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |

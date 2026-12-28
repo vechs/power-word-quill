@@ -158,9 +158,13 @@ impl Controller {
         {
             label.clone_into(&mut n.hint);
         }
-        // These three choice sets have fixed labels. Reader, relation and
+        // These choice sets have fixed labels. Reader, relation and
         // citation choices can contain arbitrary names and stay untranslated.
-        if n.kind == "select" && matches!(n.key.as_str(), "n:kind" | "n:visibility" | "visibility")
+        if n.kind == "select"
+            && matches!(
+                n.key.as_str(),
+                "n:kind" | "n:visibility" | "visibility" | "vision" | "light" | "language"
+            )
         {
             for choice in &mut n.options {
                 if let Some(label) = self.labels[choice.label.as_str()].as_str() {

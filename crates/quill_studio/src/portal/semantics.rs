@@ -102,10 +102,21 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         "line-action",
         "intro",
         "spacer",
+        "signup",
+        "separator",
+        "preferences",
+        "pref-fields",
+        "pref-tabs",
+        "shortcut",
     ] {
         if n.has(name) {
             attr(&format!("data-{name}"), "")?;
         }
+    }
+    if n.has("provider")
+        && let Some(name) = n.action.strip_prefix("a:provider:")
+    {
+        attr("data-provider", name)?;
     }
     if n.kind == "root" {
         attr("style", &super::appearance::css())?;
@@ -259,7 +270,7 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
                     attr("name", "password")?;
                     attr("autocomplete", "current-password")?;
                 }
-                "invitation" => attr("autocomplete", "off")?,
+                "invite-email" => attr("autocomplete", "off")?,
                 _ => {}
             }
             for (k, v) in [("min", &n.min), ("max", &n.max), ("step", &n.step)] {

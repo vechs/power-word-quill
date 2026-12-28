@@ -117,7 +117,7 @@ body.hybrid #pwq-reader > div {
     & :is([role=dialog],form,.intro) {width:min(100%,410px); padding:24px}
     & main:has(>form) {
         display:flex; gap:var(--pair); flex-direction:column; align-items:center;
-        padding:min(9dvh,90px) var(--inset) var(--pair);
+        padding:clamp(16px,calc((100dvh - 770px) / 2),90px) var(--inset) var(--pair);
     }
     & main:has(>.intro) {flex-direction:row; align-items:start; justify-content:center}
     & .intro {margin:0; display:grid; gap:var(--pair)}
@@ -284,6 +284,7 @@ body.hybrid #pwq-reader > div .preferences {
         display:flex; align-items:center; justify-content:space-between;
         gap:var(--pair); min-height:52px; padding-block:var(--pwq-gap); border-bottom:var(--line);
     }
+    & .pref-fields > label:has(> input[type=checkbox]) {flex-direction:row; justify-content:space-between}
     & .pref-fields > label > :is(select,input:not([type=checkbox])) {width:min(52%,18rem)}
     & .pref-fields > small {padding-block:var(--pwq-gap)}
     & .pref-fields > h3 {margin-top:var(--pair)}

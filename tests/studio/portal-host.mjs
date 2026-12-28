@@ -25,7 +25,7 @@ export async function serve(config, run) {
 }
 
 // Isolate every server test from user accounts and existing campaigns.
-export async function withPreviews(run){
+export async function withPreviews(run,config={}){
     const dir=await mkdtemp('/tmp/pwq-benchmark-')
     const data=join(dir,'pg')
     const password=randomUUID()
@@ -36,7 +36,7 @@ export async function withPreviews(run){
         try {
             await serve({PWQ_ADMIN_PASSWORD:password,PWQ_REQUIRE_INVITATION:'false',
                 PWQ_DATABASE_URL:'postgresql://portal@localhost:55333/postgres?host='+dir,
-                PWQ_MEDIA_DIR:join(dir,'media')}, origin=>serve(null,demo=>run(origin,demo,password)))
+                PWQ_MEDIA_DIR:join(dir,'media'),...config}, origin=>serve(null,demo=>run(origin,demo,password)))
         }finally{
             pg('pg_ctl','-D',data,'-w','stop')
         }

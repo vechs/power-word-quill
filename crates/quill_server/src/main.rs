@@ -5,6 +5,7 @@ mod changes;
 mod collections;
 mod demo;
 mod library;
+mod mail;
 mod material_protocol;
 mod materials;
 mod media;
@@ -43,6 +44,7 @@ struct AppState {
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
     require_invitation: bool,
+    mail: Option<Arc<mail::Mailer>>,
     metrics: Arc<operations::Metrics>,
     draining: watch::Receiver<bool>,
 }
@@ -217,7 +219,11 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (38, include_str!("../migrations/0038_intelligence.sql")),
     (39, include_str!("../migrations/0039_review_lifecycle.sql")),
     (40, include_str!("../migrations/0040_invitation_links.sql")),
-    (41, include_str!("../migrations/0041_browser_preferences.sql")),
+    (
+        41,
+        include_str!("../migrations/0041_browser_preferences.sql"),
+    ),
+    (42, include_str!("../migrations/0042_invitation_email.sql")),
 ];
 
 #[tokio::main]
@@ -250,6 +256,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let portal = portal::Portal::configured()?;
     let require_invitation = auth::invitation_policy(&env::var("PWQ_REQUIRE_INVITATION"))?;
+    let mail = mail::Mailer::configured()?.map(Arc::new);
     auth::hints::validate()?;
     schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
@@ -268,6 +275,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         login: Arc::new(Semaphore::new(4)),
         require_invitation,
+        mail,
     };
     let api = Router::new()
         .merge(auth::routes()?)

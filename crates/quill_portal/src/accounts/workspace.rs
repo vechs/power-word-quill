@@ -274,12 +274,32 @@ impl App {
                         ],
                     )),
                 }
+                if self.workspace["smtp_enabled"] == true {
+                    inputs.push(labelled(
+                        "Recipient email",
+                        field("email", "invite-email", self.get("invite-email")),
+                    ));
+                    inputs.push(command("Send invitation", "a:send-invitation"));
+                }
                 inputs.push(primary("Create invitation", "a:create-invitation"));
+                if self.get("invite-pending") == "true" {
+                    for input in &mut inputs {
+                        input.disabled = true;
+                    }
+                    inputs.push(caption("p", "Saving…"));
+                }
                 sheet("New invitation", inputs)
             }
             "a:invited" => sheet(
                 "Single-use invitation",
                 vec![
+                    match self.get("delivery") {
+                        "true" => caption("p", "Invitation accepted by the mail relay."),
+                        "false" => {
+                            caption("p", "Email delivery unconfirmed. Share the link manually.")
+                        }
+                        _ => node("div"),
+                    },
                     text("p", self.get("key")),
                     text(
                         "small",
@@ -468,14 +488,26 @@ impl App {
                 self.request("a:membership", "PATCH", &format!("{root}/members/{}", s(d, "user_id")), patch);
             }
             "a:remove-confirm" => self.request("a:saved", "DELETE", &format!("{root}/members/{}", s(d, "user_id")), Value::Null),
-            "a:create-invitation" => {
+            "a:create-invitation" | "a:send-invitation" if self.modal == "a:invite" => {
+                if self.get("invite-pending") == "true" {
+                    return;
+                }
                 let scope = self.get("scope");
-                self.request(
-                    "a:invited",
-                    "POST",
-                    &base,
-                    json!({"role":self.get("role"),"campaign_id":(!scope.is_empty()).then_some(scope),"hold_sessions":!scope.is_empty() && scope!=WORKSPACE_ONLY && self.get("start")=="hold"}),
-                );
+                let mut body = json!({
+                    "role": self.get("role"),
+                    "campaign_id": (!scope.is_empty()).then_some(scope),
+                    "hold_sessions": !scope.is_empty() && scope != WORKSPACE_ONLY && self.get("start") == "hold",
+                });
+                if action == "a:send-invitation" {
+                    let email = self.get("invite-email").trim();
+                    if self.workspace["smtp_enabled"] != true || email.is_empty() {
+                        self.notice = "Enter a recipient email address.".into();
+                        return;
+                    }
+                    body["email"] = json!(email);
+                }
+                self.set("invite-pending", true);
+                self.request("a:invited", "POST", &base, body);
             }
             "a:copy-code" => self.effect(json!({"kind":"a:copy","value":self.get("code")})),
             "a:revoke-confirm" => self.request("a:saved", "DELETE", &format!("{base}/{}{}", self.get("revoke"), query(&self.accounts.scope)), Value::Null),
@@ -574,6 +606,9 @@ impl App {
                         s(&data, "invitation")
                     ),
                 );
+                if let Some(sent) = data["email_sent"].as_bool() {
+                    self.set("delivery", sent);
+                }
                 self.set("code", s(&data, "invitation"));
                 self.set("reference", short(s(&data, "id")));
             }

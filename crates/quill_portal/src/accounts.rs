@@ -153,35 +153,31 @@ impl App {
         if self.demo {
             form = form.child(primary("Sign in", "a:login")).child(caption("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
         } else {
-            if a.invite.is_empty() {
-                form = form.child(node("label").children(vec![
-                    caption("span", "Invitation code"),
-                    text(
-                        "small",
-                        if a.optional {
-                            "Optional for new accounts"
-                        } else {
-                            "New accounts only"
-                        },
-                    ),
-                    field("textinput", "invitation", self.get("invitation")),
-                ]));
-            }
-            form = form.child(row(vec![
-                primary("Sign in", "a:login"),
-                command("Create account", "a:register"),
-            ]));
+            form = form.child(primary("Sign in", "a:login"));
             if a.secure {
-                let mut buttons = vec![command("QR login", "a:provider:qr")];
-                for key in arr(&a.providers, "enabled")
-                    .iter()
-                    .filter_map(Value::as_str)
-                {
-                    if let Some(name) = provider(key) {
-                        buttons.push(button(name, format!("a:provider:{key}")));
+                form = form.child(caption("p", "Or continue with").class("separator"));
+                let enabled = arr(&a.providers, "enabled");
+                for (id, label) in [
+                    ("google", "Sign in with Google"),
+                    ("discord", "Sign in with Discord"),
+                    ("facebook", "Sign in with Facebook"),
+                    ("oidc", "Single sign-on"),
+                    ("qr", "QR login"),
+                ] {
+                    if id == "qr" || enabled.iter().any(|item| item == id) {
+                        form = form
+                            .child(command(label, format!("a:provider:{id}")).class("provider"));
                     }
                 }
-                form = form.child(row(buttons));
+            }
+            if a.optional || !a.invite.is_empty() {
+                form = form.child(group(
+                    "signup",
+                    vec![
+                        caption("span", "Don't have an account?"),
+                        command("Sign up", "a:register"),
+                    ],
+                ));
             }
         }
         gate.child(form)
@@ -203,19 +199,12 @@ impl App {
         }
         let mut data = json!({"username":username,"password":password});
         if register {
-            let raw = if self.accounts.invite.is_empty() {
-                self.get("invitation").trim()
-            } else {
-                &self.accounts.invite
-            };
-            if !raw.is_empty() {
-                let Some(code) = invitation(raw, &self.accounts.origin) else {
-                    self.notice = "Check the invitation link or code.".into();
-                    return;
-                };
-                data["invitation"] = json!(code);
+            if !self.accounts.invite.is_empty() {
+                data["invitation"] = json!(self.accounts.invite);
                 data["defer_join"] = json!(true);
-                self.remember_invite(code.to_owned());
+            } else if !self.accounts.optional {
+                self.notice = "Open an invitation link to sign up.".into();
+                return;
             }
         }
         self.request(

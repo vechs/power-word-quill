@@ -15,10 +15,12 @@ pub(super) fn sticky_colours(n: &Node, p: Palette) -> (u32, u32) {
         .and_then(|v| v.checked_sub(1))
         .and_then(|i| SWATCHES[profile].get(i))
         .copied()
-        .unwrap_or(if PROFILES[profile] == "monochrome" {
-            p.text
-        } else {
-            p.quill
+        .unwrap_or_else(|| {
+            if PROFILES[profile] == "monochrome" {
+                p.text
+            } else {
+                p.quill
+            }
         });
     let bg = mix(p.panel, ink, tint(ink, p.panel, p.text, false));
     (readable(ink, bg), bg)

@@ -46,7 +46,6 @@ pub(super) fn symbol(node: &Node) -> Option<Glyph> {
             "Transfer" => Glyph::Transfer,
             "New entry" | "New material" | "New campaign" => Glyph::Add,
             "Save" | "Confirm" => Glyph::Check,
-            "Sign in" => Glyph::Next,
             _ => return None,
         },
     })

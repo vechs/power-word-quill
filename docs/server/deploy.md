@@ -49,7 +49,7 @@ docker compose up -d
 curl --retry 12 --retry-connrefused --retry-delay 2 -fsS -o /dev/null http://127.0.0.1:8700/health
 ```
 
-A healthy server returns HTTP 204. Open the server in a browser and choose **Sign in** with `admin` (or your chosen `PWQ_ADMIN_USER`) and the original bootstrap password. Leave **Invitation code** blank. For additional accounts, the owner can [invite a member](collaboration.md#invite-someone). Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
+A healthy server returns HTTP 204. Open the server in a browser and choose **Sign in** with `admin` (or your chosen `PWQ_ADMIN_USER`) and the original bootstrap password. For additional accounts, the owner can [invite a member](collaboration.md#invite-someone). Check `docker compose logs server` if the service is unavailable. Keep the generated administrator password in a password manager. After signing in successfully, clear `PWQ_ADMIN_PASSWORD` in `.env` and recreate the server with `docker compose up -d --force-recreate server`. Keep `POSTGRES_PASSWORD` unchanged.
 
 The first launch creates an administrator account and workspace. Changing the bootstrap password later will not change the existing account. To use a mounted secret instead of `PWQ_ADMIN_PASSWORD`, add the mount to the `server` service and set `PWQ_ADMIN_PASSWORD_FILE` in its `environment` block to the path inside the container. Restrict the mount to the server's UID 10001.
 
@@ -57,7 +57,25 @@ The first launch creates an administrator account and workspace. Changing the bo
 
 By default, new accounts require a valid invitation. For public sign-up, set `PWQ_REQUIRE_INVITATION=false` in the Compose `.env` and run `docker compose up -d server`. With other deployments set the same variable on **every replica** and restart each one. Values are `true` or `1` for invitation-only and `false` or `0` for open registration. Invalid values prevent startup. To close registration again, restore `true` and recreate the service. Existing accounts remain active.
 
-[New accounts without a code](signin.md#username-and-password) start without access to any workspace. They can create workspaces and consume server resources. Consider [recording limits](operations.md#default-recording-limit-for-new-workspaces) and proxy rate limiting before opening sign-up. Bootstrap credentials and the disposable demo are independent of this setting.
+[New accounts without an invitation](signin.md#username-and-password) start without access to any workspace. They can create workspaces and consume server resources. Consider [recording limits](operations.md#default-recording-limit-for-new-workspaces) and proxy rate limiting before opening sign-up. Bootstrap credentials and the disposable demo are independent of this setting.
+
+### Optional SMTP relay
+
+To let workspace and campaign owners email [invitation links](collaboration.md#invite-someone), configure the server on every replica. For Compose, add these settings to the private `.env` beside `compose.yaml` and run `docker compose up -d server`. Keep the file out of version control.
+
+```dotenv
+PWQ_PUBLIC_ORIGIN=https://quill.example.org
+PWQ_SMTP_HOST=smtp.example.org
+PWQ_SMTP_FROM=invitations@example.org
+PWQ_SMTP_PORT=587
+PWQ_SMTP_SECURITY=starttls
+PWQ_SMTP_USERNAME=quill
+PWQ_SMTP_PASSWORD=replace-with-relay-secret
+```
+
+Set the host to a bare hostname or IP address. Choose a sender address accepted by the relay. Leave both authentication variables empty for a relay that authorises the server without a password. The default transport requires STARTTLS on port 587. For implicit TLS, set `PWQ_SMTP_SECURITY=tls` and specify the relay port, usually 465. Only a local test sink on a literal loopback IP can use unauthenticated `loopback` mode. An empty host disables mail. Demo-only servers never send email.
+
+PWQ uses the configured public origin for links. A single message goes to one address after the invitation commits. Requests are limited to ten per sender and 120 per installation over a rolling hour, including failed attempts. Each replica allows four simultaneous sends and waits up to eight seconds. If delivery is unconfirmed, the same invitation remains available to copy. No automatic retries occur. Relay acceptance does not guarantee inbox delivery.
 
 ### Optional inference worker
 

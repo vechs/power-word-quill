@@ -227,6 +227,23 @@ impl App {
             }
             return;
         }
+        // A first catalogue arriving on Home need not navigate to Home again.
+        // Keep profile requests and account-only drafts in their original epoch.
+        if start
+            && !new
+            && self.accounts.mic.is_none()
+            && !self.accounts.settings
+            && matches!(self.tab.as_str(), "Home" | "Preferences")
+            && self.modal.is_empty()
+        {
+            if self.tab == "Home" && self.selected["campaign_id"].is_string() {
+                self.request("items", "GET", &self.materials_path(), Value::Null);
+            }
+            if self.tab == "Home" {
+                self.review_invite();
+            }
+            return;
+        }
         if changed {
             self.retire_history();
             self.close();

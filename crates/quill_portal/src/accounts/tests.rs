@@ -245,3 +245,72 @@ fn account_draft_is_versioned_but_zoom_never_leaves_this_browser() {
     assert!(app.profile.is_null());
     assert_eq!(app.zoom.0, [120, 140]);
 }
+
+#[test]
+fn registration_uses_the_pending_url_and_login_lists_only_enabled_providers() {
+    let mut app = App::default();
+    app.accounts_start(json!({"secure":true}));
+    app.accounts_reply("a:providers", json!({"enabled":["discord", "unexpected"]}));
+    let login = app.accounts_login();
+    let form = login.children.last().expect("sign in");
+    let actions = form
+        .children
+        .iter()
+        .filter(|n| !n.action.is_empty())
+        .map(|n| n.action.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(actions, ["a:login", "a:provider:discord", "a:provider:qr"]);
+    app.set("username", "robin");
+    app.set("password", "synthetic fixture");
+    app.set("invitation", "a".repeat(64));
+    app.effects.clear();
+    app.accounts_action("a:register", "");
+    assert!(app.effects.is_empty());
+    app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.set("password", "synthetic fixture");
+    app.accounts_action("a:register", "");
+    assert_eq!(request(&app)["path"], "/register");
+    assert!(request(&app)["body"].get("invitation").is_none());
+}
+
+#[test]
+fn first_catalogue_preserves_account_requests_and_drafts() {
+    for pending in [true, false] {
+        let mut app = workspace();
+        app.catalog = Value::Null;
+        app.tab = "Home".into();
+        if !pending {
+            app.accounts_reply("a:preferences", json!({"version":2}));
+            app.set("vision", "protanopia");
+        }
+        let stamp = (app.generation, app.form_epoch);
+        app.apply_catalog(json!({"sessions":[{"campaign_id":"c","id":"s"}]}));
+        assert!(app.accounts_current("a:preferences", stamp.0, stamp.1));
+        if !pending {
+            assert_eq!(app.get("vision"), "protanopia");
+        }
+    }
+}
+
+#[test]
+fn invitations_only_request_email_on_explicit_send_and_keep_a_manual_fallback() {
+    let mut app = workspace();
+    app.accounts_action("a:invite:c", "");
+    app.set("invite-email", "guest@example.org");
+    app.accounts_action("a:send-invitation", "");
+    assert!(app.effects.is_empty());
+    app.workspace["smtp_enabled"] = true.into();
+    app.accounts_action("a:create-invitation", "");
+    assert!(request(&app)["body"].get("email").is_none());
+    app.accounts_action("a:send-invitation", "");
+    assert!(request(&app)["body"].get("email").is_none());
+    app.accounts_error("a:invited", 400, "Invalid invitation");
+    app.accounts_action("a:send-invitation", "");
+    assert_eq!(request(&app)["body"]["email"], "guest@example.org");
+    app.accounts_reply(
+        "a:invited",
+        json!({"email_sent":false,"invitation":"abc","id":"xyz"}),
+    );
+    assert_eq!(app.get("delivery"), "false");
+    assert!(app.get("key").ends_with("/#invite=abc"));
+}

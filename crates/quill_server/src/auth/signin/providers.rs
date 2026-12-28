@@ -54,7 +54,7 @@ impl Provider {
         let client = env::var(format!("{prefix}_CLIENT_ID")).ok()?;
         let secret = env::var(format!("{prefix}_CLIENT_SECRET")).ok()?;
         let url = https(&env::var("PWQ_PUBLIC_ORIGIN").ok()?)?;
-        if client.is_empty() || secret.is_empty() || url.path() != "/" {
+        if client.trim().is_empty() || secret.trim().is_empty() || url.path() != "/" {
             return None;
         }
         let issuer = match name {

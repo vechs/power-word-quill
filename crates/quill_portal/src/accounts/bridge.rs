@@ -15,7 +15,9 @@ impl App {
             "a:fragment" => {
                 // Invalidate any in-flight preview for the previous URL. Preserve
                 // unrelated forms, including sign-in attempts and private drafts.
-                if self.modal == "a:review" || (self.logged_in && self.modal.is_empty()) {
+                if self.modal == "a:review"
+                    || (self.logged_in && self.modal.is_empty() && self.tab != "Preferences")
+                {
                     self.close();
                 }
                 let code = invitation(value, "").unwrap_or_default();
@@ -24,7 +26,7 @@ impl App {
                     self.notice = "This invitation has expired or is unavailable.".into();
                 } else if !self.logged_in {
                     self.effect(json!({"kind":"a:find"}));
-                } else if self.modal.is_empty() {
+                } else if self.modal.is_empty() && self.tab != "Preferences" {
                     self.review_invite();
                 } else {
                     self.notice =

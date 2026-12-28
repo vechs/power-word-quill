@@ -12,6 +12,18 @@ async function probe(){
         check(false,'Missing invitation')
     }
     const submit=()=>form.onsubmit({preventDefault(){}})
+    check(!login.elements.invitation, 'Registration must use a link')
+    registrationPolicy({require_invitation:false})
+    check(!$('signup').hidden,'Open registration missing')
+    registrationPolicy({require_invitation:true})
+    check($('signup').hidden,'Sign up shown without a required invitation')
+    showProviders(['discord','google','facebook','google','oidc','unknown'])
+    const choices=[...$('providers').querySelectorAll('button')]
+    check(choices.map(b=>b.className).join(',')==='login-google,login-discord,login-facebook,login-oidc,login-qr','Unexpected provider buttons')
+    check(choices.every(b=>b.type==='button' && b.querySelector('img').getAttribute('src')==='/'+b.className+'.svg'),'Non-local provider icon or credential submit')
+    await Promise.all(choices.map(b=>b.querySelector('img').decode()))
+    check(choices.every(b=>b.clientWidth===login.querySelector('button[value=login]').clientWidth),'Uneven sign-in buttons')
+    check(login.querySelector('button[value=login]').nextElementSibling===$('other-login') && $('other-login').nextElementSibling===$('signup'),'Sign-in controls out of order')
     let joined=0,declined=0,expired=false
     const space={id:uid(),username:'crew',user_id:uid(),role:'player',name:'Coast'}
     const data={workspace:space.name,campaign_id:uid(),campaign:'Tide <img>',hold_sessions:true,
@@ -53,13 +65,17 @@ async function probe(){
         check(form.textContent.includes(data.campaign)&&!form.querySelector('img')&&
             form.textContent.includes(tr('Notebook only until configured')),'Wrong invitation details')
     }
+    paste()
+    check(!$('signup').hidden,'Register via invitation link')
+    $('forget-invite').click()
+    check($('signup').hidden && !pendingLink(),'Dismissed invitation retained')
     shareInvitation({id:uid(),invitation:code})
     check(form.querySelector('input').value===invite,'Not a pasteable invitation link')
     popup.close()
     for(const method of ['register','login','oauth','qr']){
         reset()
         paste()
-        check(!$('invite-hint').hidden&&$('registration-policy').parentElement.hidden,'Code should already be supplied')
+        check(!$('invite-hint').hidden&&!$('signup').hidden,'Code should already be supplied')
         if(method==='oauth'){
             sessionStorage.setItem(oauthKey,'proof')
             history.replaceState(null,'','/#signin='+'b'.repeat(64))
@@ -100,9 +116,34 @@ async function probe(){
         check(declined===5,'Missing cross-tab response')
         second.close()
     }
+    const original=request,requests=[]
+    request=async(url,method,body)=>{
+        check(url==='/workspaces/w/invitations'&&method==='POST','Unexpected invitation request')
+        requests.push(body)
+        return {id:'12345678',invitation:code,...(body.email?{email_sent:false}:{})}
+    }
+    const openInvite=()=>inviteCampaign('/workspaces/w',[['Library',workspaceOnly]])
+    openInvite()
+    check(!form.querySelector('[type=email]'),'Email unavailable without relay')
+    popup.close()
+    workspace.smtp_enabled=true
+    for(const send of [false,true]){
+        openInvite()
+        const field=form.querySelector('[type=email]')
+        field.value='guest@example.org'
+        const submitter=send?form.lastElementChild:form.querySelector('.primary')
+        await form.onsubmit({preventDefault(){},submitter})
+        check(requests.at(-1).email===(send?'guest@example.org':undefined),'Email must be explicit')
+        check(form.querySelector('input').value===invite,'Manual link unavailable')
+        if(send)check(form.textContent.includes(tr('Email delivery unconfirmed. Share the link manually.')),'Missing delivery status')
+        popup.close()
+    }
+    request=original
     expired=true
     paste()
     await until(()=>!pendingLink())
     check(!popup.open&&$('notice').textContent===tr('This invitation has expired or is unavailable.'),'Expired invitation')
 }
-await checkBrowser('Invitation sign-in and decisions',probe)
+await checkBrowser('Invitation sign-in and decisions',probe,{
+    extra:['google','discord','facebook','oidc','qr'].map(key=>'login-'+key+'.svg')
+})

@@ -13,6 +13,20 @@ The current experiment lives on `prototype-hybrid/ui-prototype`. The earlier ful
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.
 
+### Cross-platform controls
+
+The desktop recording group combines timer, pause or resume and stop behind one border. The browser has no desktop capture group. Both align the workspace tabs after a campaign divider. Signed-out accounts use a question mark and a sign-in action. Use the complete D20 glyph for transcript rolls and reserve the interrupted outline for the quill logo.
+
+| Control | Desktop | Hybrid and full portal | Android |
+| --- | --- | --- | --- |
+| Sticky notes | Five columns, two rows | Same positions, keyboard navigation and reset | Same positions, long press for colours |
+| Find | Keyword and value suggestions | Type `?` for available filters, scoped to accessible data | Full advanced Find and saved searches remain desktop/browser work to port |
+| Attribution | Inline speaker and actor menus, cascade and revision history | Editor and cascade, no equivalent pair of inline menus | Touch editor with fewer revision controls |
+| Audio | Waveform editing, split, merge and review | Playback and review without the full waveform editor | Playback where available |
+| Confidence | Per-word alternatives and confidence marks | Confidence display without the desktop word picker | No equivalent word picker |
+
+Reuse the [account preference model](../server/signin.md#appearance-and-preferences) for display choices. Test against an isolated server with `node tests/studio/preferences.mjs` and `node tests/studio/signin.mjs --capture` after building both browser renderers. The sign-in fixture discovers configured providers from a disposable server and never authenticates with an external provider. Screenshots appear under `dist/review/`.
+
 ### Choose the smallest suitable control
 
 [DropdownButton](https://gpui-kit.com/component/dropdown_button/) combines an action and a menu. [Combobox](https://gpui-kit.com/component/combobox/) supports searching choices. These styled components are distinct from PWQ's pinned `gpui-base` dependency. Base exposes controlled primitives such as `Select` and `Combobox` and leaves the visual elements to us.

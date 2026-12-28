@@ -154,23 +154,28 @@ pub(super) fn protect(app: Router) -> Result<Router, &'static str> {
     configure(app, &origin)
 }
 
+/// Use exactly the CORS origin when generating links for external recipients.
+pub(super) fn public_origin(origin: &str) -> Result<String, &'static str> {
+    let url = url::Url::parse(origin).map_err(|_| "Invalid PWQ_PUBLIC_ORIGIN")?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("PWQ_PUBLIC_ORIGIN must be an HTTPS origin");
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 fn configure(app: Router, origin: &str) -> Result<Router, &'static str> {
     // The deadline covers extraction and the handler, not a response stream or a
     // WebSocket after upgrade. Object storage requests have their own 90s timer.
     let mut app = bounded(app, Duration::from_secs(180));
     let mut cors = CorsLayer::new();
     if !origin.is_empty() {
-        let url = url::Url::parse(origin).map_err(|_| "Invalid PWQ_PUBLIC_ORIGIN")?;
-        if url.scheme() != "https"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-        {
-            return Err("PWQ_PUBLIC_ORIGIN must be an HTTPS origin");
-        }
-        let value = HeaderValue::from_str(&url.origin().ascii_serialization())
+        let value = HeaderValue::from_str(&public_origin(origin)?)
             .map_err(|_| "Invalid PWQ_PUBLIC_ORIGIN")?;
         cors = cors
             .allow_origin([value.clone()])

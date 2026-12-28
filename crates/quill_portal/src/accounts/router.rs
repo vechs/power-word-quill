@@ -62,6 +62,8 @@ impl App {
                 return;
             }
             match action {
+                "a:preferences" => return,
+                "a:signout" | "a:profile" | "a:security" => self.exit_preferences(),
                 "a:cancel-preferences" => {
                     self.exit_preferences();
                     return;
@@ -177,6 +179,9 @@ impl App {
         if tag.starts_with("a:peer:") {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
+        }
+        if tag == "a:invited" {
+            self.fields.remove("invite-pending");
         }
         if tag == "a:saved-preferences" {
             self.accounts.saving = None;

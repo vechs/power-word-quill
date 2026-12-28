@@ -86,6 +86,7 @@ pub(super) struct Invite {
     campaign_id: Option<Uuid>,
     #[serde(default)]
     hold_sessions: bool,
+    email: Option<String>,
 }
 pub(super) async fn invite(
     State(state): State<AppState>,
@@ -106,6 +107,14 @@ pub(super) async fn invite(
             .fetch_one(&mut *tx)
             .await?;
     }
+    let recipient = body
+        .email
+        .as_deref()
+        .map(crate::mail::address)
+        .transpose()?;
+    let deliver = state.mail.is_some()
+        && recipient.is_some()
+        && reserve_delivery(&mut tx, wid, user.id).await?;
     let code = secret();
     let id:Uuid=sqlx::query_scalar(
         "INSERT INTO invitations(digest,workspace_id,role,campaign_id,hold_sessions) VALUES($1,$2,$3,$4,$5) RETURNING id",
@@ -129,7 +138,47 @@ pub(super) async fn invite(
     .await?;
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    Ok(Json(json!({"invitation":code,"id":id})))
+    // No transaction or database connection may remain pinned during SMTP.
+    // A refused message must leave the original manual invitation usable.
+    let mut result = json!({"invitation":code,"id":id});
+    if let Some(to) = recipient {
+        let sent = match state.mail.as_ref() {
+            Some(mail) if deliver => mail.send(to, &code).await,
+            _ => false,
+        };
+        result["email_sent"] = json!(sent);
+    }
+    Ok(Json(result))
+}
+
+// One short transaction lock serialises reservations across replicas. Bound both
+// an individual sender and the installation (including open-registration sites).
+// Failures also count. No address, URL or code is stored in the audit marker.
+async fn reserve_delivery(tx: &mut Tx, wid: Uuid, actor: Uuid) -> ApiResult<bool> {
+    sqlx::query("SELECT pg_advisory_xact_lock(80818284)")
+        .execute(&mut **tx)
+        .await?;
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT count(*) < 120 AND count(*) FILTER (WHERE actor=$1) < 10
+         FROM workspace_audit WHERE action='Requested invitation email'
+         AND at > statement_timestamp() - interval '1 hour'",
+    )
+    .bind(actor)
+    .fetch_one(&mut **tx)
+    .await?;
+    if allowed {
+        admin::audit(
+            tx,
+            wid,
+            actor,
+            "Requested invitation email",
+            None,
+            None,
+            None,
+        )
+        .await?;
+    }
+    Ok(allowed)
 }
 pub(super) async fn clear(
     State(state): State<AppState>,

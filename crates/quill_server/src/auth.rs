@@ -787,14 +787,14 @@ async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Va
 }
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'role',m.role,'campaign_id',m.campaign_id,'library_access',m.library_access,'user_id',m.user_id,
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'smtp_enabled',$2::boolean,'role',m.role,'campaign_id',m.campaign_id,'library_access',m.library_access,'user_id',m.user_id,
         'username',u.username,'preferences',coalesce(s.preferences,'{}'::jsonb),'display_name',s.display_name,'default_visibility',coalesce(s.default_visibility,'private'),'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
           WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
         'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NULL),
         'campaign_roles',COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb))
-        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).fetch_all(&mut *tx).await?))
+        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).bind(state.mail.is_some()).fetch_all(&mut *tx).await?))
 }
 async fn create_workspace(
     State(state): State<AppState>,
