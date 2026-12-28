@@ -146,8 +146,13 @@ impl App {
                 panel.push(text("small", format!("{} · {}", name, s(p, "state"))));
             }
         }
-        if room.recording.is_empty() {
-            panel.push(command("Leave room", "s:mic-close"));
+        if room.recording.is_empty() && room.pending.is_empty() {
+            let label = if room.mine().is_null() {
+                "Close microphone panel"
+            } else {
+                "Leave room"
+            };
+            panel.push(command(label, "s:mic-close"));
         }
         group("card", panel)
     }
@@ -335,6 +340,23 @@ mod tests {
             selected: json!({"id":"c/s","campaign_id":"c"}),
             ..App::default()
         }
+    }
+    #[test]
+    fn leave_requires_participation() {
+        let mut app = audio();
+        app.open_room_link("");
+        let has_leave = |app: &App| {
+            app.mic_view()
+                .children
+                .iter()
+                .any(|n| n.text == "Leave room")
+        };
+        assert!(!has_leave(&app));
+        app.mic_action(
+            "mic-status",
+            r#"{"room":"r","participants":[{"mine":true,"state":"uploaded"}]}"#,
+        );
+        assert!(has_leave(&app));
     }
     #[test]
     fn demo_and_denied_audio_never_poll() {

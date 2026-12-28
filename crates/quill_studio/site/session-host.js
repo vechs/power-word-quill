@@ -1,7 +1,52 @@
 // Browser primitives only. The portable controller owns selected tracks,
 // playback grants, positions, transport commands and submission decisions.
 const mount = globalThis.document?.body?.dataset?.base || ''
-let player, transfer, jobTimer, resumeJobs
+let player, transfer, jobTimer, resumeJobs, wave
+
+// Observe the playing element only. No second download, microphone request,
+// or rerouting of playback through a potentially suspended audio context.
+function observeWave(audio) {
+    let context
+    try {
+        const capture = audio.captureStream || audio.mozCaptureStream
+        if (!capture || !document.querySelector('.audio-wave')) return
+        const stream = capture.call(audio)
+        if (!stream.getAudioTracks().length) return
+        context = new AudioContext()
+        const analyser = context.createAnalyser()
+        analyser.fftSize = 256
+        context.createMediaStreamSource(stream).connect(analyser)
+        const samples = new Uint8Array(analyser.fftSize)
+        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+        svg.setAttribute('viewBox','0 0 256 64')
+        svg.setAttribute('preserveAspectRatio','none')
+        svg.setAttribute('aria-hidden','true')
+        const path = document.createElementNS(svg.namespaceURI,'path')
+        svg.append(path)
+        return {
+            draw() {
+                if (context.state !== 'running') return
+                const host = document.querySelector('.audio-wave')
+                if (!host) return
+                analyser.getByteTimeDomainData(samples)
+                path.setAttribute('d', 'M'+Array.from(samples,(v,i)=>i+' '+(v/4)).join(' L'))
+                host.replaceChildren(svg)
+            },
+            close() { context.close().catch(()=>{}) }
+        }
+    } catch { context?.close().catch(()=>{}) }
+}
+
+function stopPlayback() {
+    const previous = player
+    player = null
+    wave?.close()
+    wave = null
+    previous?.pause()
+    previous?.removeAttribute('src')
+    previous?.load()
+}
+
 export async function sessionEffect(effect, send, token) {
     if (effect.kind.startsWith("s:mic-")) return microphoneIO(effect,send,token)
     switch (effect.kind) {
@@ -33,10 +78,10 @@ export async function sessionEffect(effect, send, token) {
         leaveRoom()
         transfer?.abort()
         transfer = null
-        player?.pause()
-        player?.removeAttribute('src')
-        player?.load()
-        player = null
+        stopPlayback()
+        break
+    case 's:stop-playback':
+        stopPlayback()
         break
     case 's:download': {
         const mime = {csv:'text/csv',srt:'application/x-subrip',txt:'text/plain'}[effect.ext]
@@ -49,24 +94,35 @@ export async function sessionEffect(effect, send, token) {
         break
     }
     case 's:play': {
-        player?.pause()
+        stopPlayback()
         const audio = player = new Audio()
         const report = () => {
-            if (player === audio) send('s:progress',JSON.stringify({
-                at:audio.currentTime,total:audio.duration,paused:audio.paused
+            if (player !== audio) return
+            send('s:progress',JSON.stringify({
+                upload:effect.upload,at:audio.currentTime,total:audio.duration,paused:audio.paused
             }))
+            wave?.draw()
         }
         audio.ontimeupdate = audio.onpause = audio.onplay = audio.ondurationchange = report
         audio.src = mount+'/api/v1'+effect.path+'?upload_id='+encodeURIComponent(effect.upload)
         audio.currentTime = effect.at / 1000
-        try { await audio.play() }
-        catch { if (player===audio) send('s:media-error','') }
+        try {
+            await audio.play()
+            if (player===audio) wave=observeWave(audio)
+        } catch { if (player===audio) {stopPlayback();send('s:media-error','')} }
         break
     }
-    case 's:toggle':
-        if (player?.paused) await player.play().catch(()=>send('s:media-error',''))
-        else player?.pause()
+    case 's:restart':
+    case 's:toggle': {
+        const audio=player
+        if (!audio) return
+        if (effect.kind==='s:restart') audio.currentTime=0
+        if (audio.paused) {
+            try { await audio.play() }
+            catch { if (player===audio) {stopPlayback();send('s:media-error','')} }
+        } else if (effect.kind==='s:toggle') audio.pause()
         break
+    }
     case 's:seek':
         if (player) player.currentTime = Math.max(0,Number(effect.at)||0)
         break

@@ -31,3 +31,15 @@ body.hybrid #pwq-reader > div {
         & .session-toolbar button, & .transcript-search :is(select,input) {min-height:40px}
     }
 }
+
+body.hybrid #pwq-reader > div {
+    & .audio-player, & .audio-track {overflow-wrap:anywhere}
+    & .audio-player .spacer {flex:1}
+    & .audio-player .pwq-seek {width:100%; padding:0}
+    & .audio-player .row:last-child {justify-content:center}
+    & .audio-track {padding:var(--space); border-bottom:var(--line)}
+    & .audio-track > :first-child {flex:1}
+    & .selected-track {background:var(--pwq-selected); border-inline-start:3px solid var(--pwq-accent)}
+    & .audio-wave:empty {display:none}
+    & .audio-wave svg {display:block; width:100%; height:24px; stroke:var(--pwq-die); fill:none}
+}
