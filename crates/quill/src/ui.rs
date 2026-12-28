@@ -2012,6 +2012,7 @@ impl Desktop {
     // An update also needs to save the draft, but only an ordinary Save
     // should dismiss Settings and start a fresh campaign feed scan.
     fn persist_settings(&mut self, cx: &mut Context<Self>) -> bool {
+        self.restore_settings_draft(cx);
         if !self.flush_material_draft(cx) {
             return false;
         }
@@ -2048,6 +2049,9 @@ impl Desktop {
             return false;
         };
         let mut settings = Settings::clone(draft);
+        settings
+            .device_appearance
+            .clone_from(&self.settings.device_appearance);
         let root = PathBuf::from(root.read(cx).as_str().trim());
         if model.busy() || review_model.busy() {
             self.error = Some(tr("Wait for the model download or cancel it before saving.").into());
@@ -2160,7 +2164,9 @@ impl Desktop {
                 self.reset_workspace(cx);
             }
             self.template = None;
+            let before = self.settings.presentation();
             self.settings = settings;
+            self.sync_appearance(&before, cx);
             if resume {
                 self.toggle_playback(cx);
             }

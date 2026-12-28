@@ -325,7 +325,13 @@ impl Reader {
                             .flex()
                             .flex_col()
                             .items_center()
-                            .child(div().absolute().w(px(1.)).h_full().bg(rgb(RULE)))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .w(px(1.))
+                                    .h_full()
+                                    .bg(rgb(colours().border)),
+                            )
                             .child(
                                 div()
                                     .mt_1()
@@ -333,7 +339,7 @@ impl Reader {
                                     .rounded_full()
                                     .border_1()
                                     .border_color(tint)
-                                    .bg(if selected { tint } else { rgb(PAGE) }),
+                                    .bg(if selected { tint } else { rgb(colours().paper) }),
                             );
                         let moment = div()
                             .id(("story-moment", i))
@@ -559,7 +565,9 @@ fn graph_node(
         .flex_1()
         .h(px(NODE_HEIGHT))
         .p_2()
-        .when(relation.is_none(), |v| v.border_color(rgb(GOLD)))
+        .when(relation.is_none(), |v| {
+            v.border_color(rgb(colours().accent))
+        })
         .child(
             label(caption.to_owned())
                 .text_color(rgb(entry.tint()))
@@ -639,7 +647,7 @@ fn connectors(entries: &[(&Entry, Direction)], above: bool) -> impl IntoElement 
                 edge.move_to(at(x0, y0));
                 edge.line_to(at(x1, y1));
                 if let Ok(path) = edge.build() {
-                    window.paint_path(path, rgb(GOLD));
+                    window.paint_path(path, rgb(colours().accent));
                 }
                 let length = (x1 - x0).hypot(y1 - y0).max(1.);
                 let (dx, dy) = ((x1 - x0) / length, (y1 - y0) / length);
@@ -660,7 +668,7 @@ fn connectors(entries: &[(&Entry, Direction)], above: bool) -> impl IntoElement 
                         ));
                         arrow.close();
                         if let Ok(path) = arrow.build() {
-                            window.paint_path(path, rgb(GOLD));
+                            window.paint_path(path, rgb(colours().accent));
                         }
                     }
                 }

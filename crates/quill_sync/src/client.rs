@@ -15,6 +15,8 @@ pub(crate) mod remote;
 
 enum Action {
     #[cfg(feature = "server-client")]
+    Preferences(Box<remote::preferences::Request>),
+    #[cfg(feature = "server-client")]
     Materials(Box<remote::materials::Request>),
     #[cfg(feature = "server-client")]
     JoinReview(Box<remote::materials::peer::Lease>),
@@ -267,7 +269,8 @@ impl Worker {
     fn action(&mut self, a: Action) -> io::Result<()> {
         match a {
             #[cfg(feature = "server-client")]
-            Action::Materials(_)
+            Action::Preferences(_)
+            | Action::Materials(_)
             | Action::JoinReview(_)
             | Action::LeaveReview(_)
             | Action::Intelligence(_)

@@ -464,6 +464,27 @@ pub fn resolve(name: &str, light: bool, colours: CustomTheme) -> (Theme, bool) {
     (*theme, light)
 }
 
+impl crate::preferences::Preferences {
+    /// Resolve the signed-in user's appearance for the current frame.
+    pub fn palette(&self) -> Palette {
+        if self.contrast {
+            return Palette::high_contrast(self.light);
+        }
+        let [dark, light] = self.custom;
+        resolve(&self.theme, self.light, CustomTheme { dark, light })
+            .0
+            .palette(self.light)
+    }
+
+    /// Index used by the shared swatches and classification rail.
+    pub fn vision_profile(&self) -> usize {
+        crate::transcript::PROFILES
+            .iter()
+            .position(|key| *key == self.vision)
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

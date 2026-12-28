@@ -191,3 +191,8 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
         & [role=option] {min-height:44px}
     }
 }
+
+#pwq-reader [data-reduce-motion] *, #pwq-reader:has([data-reduce-motion]) {
+    animation:none !important; transition:none !important; scroll-behavior:auto !important;
+}
+#pwq-navigation {font-size:var(--pwq-body)}

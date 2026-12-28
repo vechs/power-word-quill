@@ -38,7 +38,7 @@ impl Render for ActionHint {
 impl Portal {
     pub(super) fn button(&mut self, n: &Node, parent: &Node) -> AnyElement {
         let ui = self.ui();
-        let p = palette(self.theme);
+        let p = palette();
         let id = n.id;
         let key = ("action", id as usize);
         let active = n.checked || n.has("active");
@@ -189,12 +189,20 @@ impl Portal {
             ui.control(key)
                 .p_0()
                 .flex_none()
-                .h(px(10.))
-                .w(px(if n.checked { 19. } else { 12. }))
+                .h(px(if appearance::large() { 22. } else { 10. }))
+                .w(px(if appearance::large() {
+                    if n.checked { 29. } else { 22. }
+                } else if n.checked {
+                    19.
+                } else {
+                    12.
+                }))
                 .rounded_none()
                 .when(n.value == "ic", |el| el.rounded_tr_md())
                 .bg(rgb(ink::classification(n, p)))
-                .when(!n.checked, |el| el.hover(|h| h.w(px(16.))))
+                .when(!n.checked, |el| {
+                    el.hover(|h| h.w(px(if appearance::large() { 26. } else { 16. })))
+                })
         } else if n.has("line-action")
             && let Some(icon) = glyph
         {
@@ -313,7 +321,7 @@ impl Portal {
             .into_any_element()
     }
 
-    pub(super) fn theme_button(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn theme_button(&self, _cx: &Context<Self>) -> impl IntoElement {
         let glyph = if self.theme == 1 {
             Glyph::Sun
         } else {
@@ -321,18 +329,6 @@ impl Portal {
         };
         self.ui()
             .icon_button("portal-theme", "Change colour scheme", glyph.path())
-            .on_click(cx.listener(|host, _, _, cx| {
-                host.theme = (host.theme + 1) % 3;
-                quill_ui::apply_theme(
-                    palette(host.theme),
-                    if host.theme == 1 {
-                        gpui_base::ThemeAppearance::Light
-                    } else {
-                        gpui_base::ThemeAppearance::Dark
-                    },
-                    cx,
-                );
-                cx.notify();
-            }))
+            .on_click(|_, _, _| dispatch(0, "theme", ""))
     }
 }

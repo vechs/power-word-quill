@@ -127,11 +127,19 @@ impl Reader {
                         .p_2()
                         .rounded_md()
                         .border_2()
-                        .bg(rgb(PAGE))
-                        .border_color(rgb(if selected { GOLD } else { RULE }))
+                        .bg(rgb(colours().paper))
+                        .border_color(rgb(if selected {
+                            colours().accent
+                        } else {
+                            colours().border
+                        }))
                         .child(
                             div()
-                                .text_color(rgb(if selected { GOLD } else { MUTED }))
+                                .text_color(rgb(if selected {
+                                    colours().accent
+                                } else {
+                                    colours().muted
+                                }))
                                 .child(if selected {
                                     format!("✓ {source}")
                                 } else {

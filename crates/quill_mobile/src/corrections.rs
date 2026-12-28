@@ -126,7 +126,7 @@ impl Reader {
             .flex()
             .items_center()
             .justify_center()
-            .child(Controls::default().glyph(Glyph::Edit.path(), 20., GOLD))
+            .child(Controls::new(colours(), 1.).glyph(Glyph::Edit.path(), 20., colours().accent))
             .on_click(move |_, _, cx| {
                 owner.update(cx, |reader, cx| {
                     if matches!(reader.page, Page::Transcript | Page::Review)
@@ -257,7 +257,7 @@ impl Reader {
                     .id(("edit-field", i))
                     .role(Role::Button)
                     .aria_label(format!("{name} · {display}"))
-                    .bg(rgb(PAGE))
+                    .bg(rgb(colours().paper))
                     .min_h(px(48.))
                     .rounded_md()
                     .p_2()

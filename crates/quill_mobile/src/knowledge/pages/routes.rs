@@ -162,7 +162,7 @@ impl Reader {
                     .child(label(caption).line_clamp(2))
                     .child(
                         div()
-                            .text_color(rgb(GOLD))
+                            .text_color(rgb(colours().accent))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(r.end.title.clone()),
                     )

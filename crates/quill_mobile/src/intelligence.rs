@@ -326,7 +326,7 @@ impl Reader {
                 body = body
                     .child(nav)
                     .child(label(draft.details(tr)))
-                    .child(label(draft.title.clone()).text_color(rgb(GOLD)))
+                    .child(label(draft.title.clone()).text_color(rgb(colours().accent)))
                     .child(div().child(draft.text.clone()));
                 if draft.decision == "pending" {
                     body = body.child(

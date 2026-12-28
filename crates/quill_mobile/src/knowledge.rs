@@ -216,8 +216,16 @@ fn action_base(
         .px_2()
         .text_size(px(14.))
         .font_weight(FontWeight::SEMIBOLD)
-        .bg(rgb(if active { GOLD } else { RULE }))
-        .text_color(rgb(if active { PAGE } else { INK }))
+        .bg(rgb(if active {
+            colours().accent
+        } else {
+            colours().border
+        }))
+        .text_color(rgb(if active {
+            colours().paper
+        } else {
+            colours().text
+        }))
         .on_click(cx.listener(move |r, _, _, cx| {
             f(r);
             cx.notify();
@@ -688,7 +696,7 @@ impl Reader {
             .when(!k.notice.is_empty(), |v| {
                 v.child(
                     label(k.notice.clone())
-                        .text_color(rgb(GOLD))
+                        .text_color(rgb(colours().accent))
                         .id("journal-notice")
                         .role(Role::Status)
                         .aria_label(k.notice.clone()),

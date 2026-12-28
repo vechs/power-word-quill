@@ -1,6 +1,6 @@
 //! Developer Knowledge host and optional web portal renderer.
 //! Only the browser controller communicates with the server.
-#[cfg(any(feature = "studio", all(target_family = "wasm", feature = "hybrid")))]
+#[cfg(feature = "studio")]
 use quill_design::studio_palette as palette;
 
 #[cfg(feature = "studio")]

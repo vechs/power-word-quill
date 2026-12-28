@@ -5,6 +5,7 @@ pub(crate) mod audio;
 pub(crate) mod edits;
 pub(crate) mod intelligence;
 pub(crate) mod materials;
+pub(crate) mod preferences;
 use super::*;
 use std::net::ToSocketAddrs;
 use tungstenite::Message;
@@ -56,7 +57,9 @@ fn fetch<T: serde::de::DeserializeOwned>(
     token: &str,
     path: &str,
 ) -> io::Result<T> {
-    let limit = if path.contains("/image?base=") {
+    let limit = if path == "account/settings" {
+        32 << 10
+    } else if path.contains("/image?base=") {
         700_000
     } else {
         64 << 20
@@ -303,6 +306,7 @@ impl Remote {
             self.stop_review(None);
         }
         match action {
+            Action::Preferences(request) => self.preferences(*request),
             Action::JoinReview(lease) => self.join_review(lease)?,
             Action::LeaveReview(id) => self.stop_review(Some(id)),
             Action::Correct(request) => self.submit_correction(&request)?,

@@ -1710,6 +1710,7 @@
   "Sync unavailable": "同步不可用",
   "Stop sync": "停止同步",
   "Sync stopped. Existing copies remain until cleared or expired.": "同步已停止。现有副本将保留至被清除或过期。",
+  "Settings unavailable. Refresh before trying again.": "设置不可用。请刷新后重试。",
   "Could not save sync settings.": "无法保存同步设置。",
   "Select up to 32 compendiums.": "最多可选择 32 个合集。",
   "Sync this pack offline": "离线同步此包",

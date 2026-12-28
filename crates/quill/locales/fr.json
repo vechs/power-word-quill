@@ -1710,6 +1710,7 @@
   "Sync unavailable": "Synchronisation indisponible",
   "Stop sync": "Arrêter la synchronisation",
   "Sync stopped. Existing copies remain until cleared or expired.": "Synchronisation arrêtée. Les copies restent disponibles jusqu’à leur suppression ou expiration.",
+  "Settings unavailable. Refresh before trying again.": "Paramètres indisponibles. Actualisez avant de réessayer.",
   "Could not save sync settings.": "Impossible d’enregistrer les paramètres de synchronisation.",
   "Select up to 32 compendiums.": "Sélectionnez jusqu’à 32 compendiums.",
   "Sync this pack offline": "Synchroniser ce paquet hors ligne",

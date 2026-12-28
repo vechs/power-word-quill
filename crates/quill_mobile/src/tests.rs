@@ -133,7 +133,7 @@ fn drawer_ignores_vertical_scroll_and_short_or_unrelated_gestures() {
 fn sticky_note_numbers_match_the_desktop_in_every_display_profile() {
     let standard = Preferences::decode(0);
     assert_eq!(standard, Preferences::default());
-    assert_eq!(standard.colour(0), QUILL);
+    assert_eq!(standard.colour(0), colours().secondary);
     assert_eq!(standard.colour(1), 0xffcf45);
     assert_eq!(standard.colour(10), 0x97cb48);
     for profile in 0..5 {
@@ -167,6 +167,8 @@ fn library_context_tracks_the_visible_data_and_workspace_even_when_offline() {
         name: "Night watch".into(),
         role: "player".into(),
         user_id: "uid".into(),
+        display_name: None,
+        username: String::new(),
     });
     update.status = Status::Offline;
     assert_eq!(
@@ -352,4 +354,30 @@ fn insert_remove_and_replace_preserve_an_anchor_in_the_unchanged_suffix() {
         assert_eq!(anchor.offset_in_item, px(6.));
         assert_eq!(reader.state.lines[anchor.item_ix].id, "y");
     }
+}
+
+#[test]
+fn account_menu_never_forgets_a_paired_desktop() {
+    let mut reader = live();
+    reader.account_open = true;
+    assert!(reader.back());
+    assert_eq!(reader.page, Page::Transcript);
+    assert!(!reader.account_open);
+    reader.account_action(true);
+    assert!(reader.remote);
+    assert_eq!(reader.page, Page::Server);
+    assert!(reader.dialog.is_none());
+    let workspace = serde_json::from_str::<quill_sync::Workspace>(
+        r#"{"id":"test","name":"Coast","role":"owner","username":"robin","display_name":"Robin Lark"}"#,
+    ).expect("server workspace");
+    Arc::make_mut(&mut reader.state).workspace = Some(workspace);
+    assert_eq!(Reader::profile_name(&reader.state), Some("Robin Lark"));
+    Arc::make_mut(&mut reader.state)
+        .workspace
+        .as_mut()
+        .expect("workspace")
+        .display_name = None;
+    assert_eq!(Reader::profile_name(&reader.state), Some("robin"));
+    reader.account_action(true);
+    assert!(matches!(reader.dialog, Some(Dialog::Forget)));
 }

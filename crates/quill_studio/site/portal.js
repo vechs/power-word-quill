@@ -212,6 +212,9 @@ globalThis.studio_open = async ok => {
             boot={demo,origin:location.origin,authenticated:!!token(),...accountBoot()}
         }
         try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }
+        if(!demo)document.addEventListener('visibilitychange',()=>{
+            if(!document.hidden && token())send('profile-refresh')
+        })
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch('/editor/index.html',{method:'HEAD',redirect:'error'})
@@ -338,6 +341,8 @@ switchView.onclick=()=>{
 let returnIndex=-1
 globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     recordDestination(route,scope)
+    for(const property of next.style) if(property.startsWith('--pwq-')) navigation.style.setProperty(property,next.style.getPropertyValue(property))
+    for(const property of next.style) if(property.startsWith('--pwq-')) reader.style.setProperty(property,next.style.getPropertyValue(property))
     const active=document.activeElement
     const previous=live(active)?active:null
     const navGroup=navigation.contains(active)?active.closest(groups):null
@@ -471,6 +476,10 @@ document.addEventListener('select',({target:el})=>{
 })
 document.addEventListener('keydown',event=>{
     const el=event.target
+    if(surface && !login && !event.isComposing && !event.defaultPrevented && !event.repeat &&
+        !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
+        !el.closest?.('button,textarea,input,select,[contenteditable],[role=dialog]') &&
+        portal.portal_shortcut(event.key)){event.preventDefault();return}
     if(!surface?.contains(el)||event.isComposing)return
     if(el.matches('[data-swatch]') && !event.altKey && !event.ctrlKey && !event.metaKey){
         const current=Number(el.dataset.swatch)

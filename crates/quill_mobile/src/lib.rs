@@ -22,15 +22,8 @@ mod review;
 mod settings;
 pub use settings::Preferences;
 
-// Original Gold, matching the desktop dark palette.
-const PAGE: u32 = 0x281925;
-const INK: u32 = 0xfff4dc;
-const GOLD: u32 = 0xffd66b;
-const QUILL: u32 = 0xffefac;
-const PANEL: u32 = 0x3b2b33;
-const RULE: u32 = 0x544149;
-const MUTED: u32 = 0xcdbeaf;
-const MINT: u32 = 0x8fdfb7;
+mod appearance;
+use appearance::colours;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -95,7 +88,9 @@ pub struct Reader {
     opening: Option<String>,
     campaign: Option<String>,
     prefs: Preferences,
+    appearance: appearance::Appearance,
     drawer: bool,
+    account_open: bool,
     swipe: Option<f32>,
     dialog: Option<Dialog>,
     reference: Option<usize>,
@@ -133,6 +128,9 @@ impl Reader {
                                 cx.notify();
                             }
                         }
+                        if reader.poll_appearance() {
+                            cx.notify();
+                        }
                         if reader.poll_reader() {
                             cx.notify();
                         }
@@ -164,7 +162,9 @@ impl Reader {
             opening: None,
             campaign: None,
             prefs,
+            appearance: appearance::Appearance::local(prefs),
             drawer: false,
+            account_open: false,
             swipe: None,
             dialog: None,
             reference: None,
@@ -188,6 +188,7 @@ impl Reader {
             || self.state.account_id != old.account_id
             || self.state.desktop_id != old.desktop_id
         {
+            self.account_open = false;
             self.returns.clear();
             self.review = Default::default();
         }
@@ -306,6 +307,7 @@ impl Reader {
     }
 
     fn navigate(&mut self, page: Page, going_back: bool) {
+        self.account_open = false;
         if self.page == Page::Knowledge && page != Page::Knowledge && self.knowledge_dirty() {
             self.drawer = false;
             self.knowledge_back();
@@ -362,10 +364,16 @@ impl Reader {
         if page != Page::Review {
             self.intelligence = None;
         }
+        if page == Page::Settings && page != self.page {
+            self.refresh_appearance();
+        }
         self.page = page;
     }
 
     fn back(&mut self) -> bool {
+        if std::mem::take(&mut self.account_open) {
+            return true;
+        }
         if matches!(self.dialog, Some(Dialog::Correction(_))) {
             self.cancel_correction();
             return true;
@@ -440,7 +448,7 @@ impl Reader {
         action: impl Fn(&mut Self) + 'static,
     ) -> gpui::Stateful<Div> {
         let title = title.into();
-        Controls::default()
+        Controls::new(colours(), 1.)
             .control(id)
             .text_size(px(16.))
             .line_height(px(22.))
@@ -454,8 +462,16 @@ impl Reader {
             .rounded_lg()
             .px_3()
             .font_weight(FontWeight::SEMIBOLD)
-            .bg(rgb(if primary { GOLD } else { PANEL }))
-            .text_color(rgb(if primary { PAGE } else { INK }))
+            .bg(rgb(if primary {
+                colours().accent
+            } else {
+                colours().panel
+            }))
+            .text_color(rgb(if primary {
+                colours().paper
+            } else {
+                colours().text
+            }))
             .child(title)
             .on_click(cx.listener(move |reader, _, _, cx| {
                 action(reader);
@@ -467,7 +483,7 @@ impl Reader {
 fn label(text: impl Into<gpui::SharedString>) -> Div {
     div()
         .text_size(px(metrics::BODY))
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colours().muted))
         .child(text.into())
 }
 
@@ -485,15 +501,16 @@ fn card() -> Div {
         .flex_col()
         .flex_none()
         .gap_1()
-        .bg(rgb(PANEL))
+        .bg(rgb(colours().panel))
         .border_1()
-        .border_color(rgb(RULE))
+        .border_color(rgb(colours().border))
         .rounded_lg()
         .p_3()
 }
 
 impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_appearance(cx);
         let safe = window.insets().safe_area;
         div()
             .size_full()
@@ -501,8 +518,8 @@ impl Render for Reader {
             .pb(safe.bottom)
             .pl(safe.left)
             .pr(safe.right)
-            .bg(rgb(PAGE))
-            .text_color(rgb(INK))
+            .bg(rgb(colours().paper))
+            .text_color(rgb(colours().text))
             .font_family("Roboto")
             .text_size(px(16.))
             .child(
@@ -576,6 +593,7 @@ impl Render for Reader {
                     })
                     .child(self.swipe_target(cx))
                     .when(self.drawer, |root| root.child(self.drawer(cx)))
+                    .when(self.account_open, |root| root.child(self.account_menu(cx)))
                     .when_some(self.dialog.as_ref(), |root, dialog| {
                         root.child(self.modal(dialog, cx))
                     }),

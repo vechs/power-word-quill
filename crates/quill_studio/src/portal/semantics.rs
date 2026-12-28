@@ -107,6 +107,15 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             attr(&format!("data-{name}"), "")?;
         }
     }
+    if n.kind == "root" {
+        attr("style", &super::appearance::css())?;
+        if super::appearance::large() {
+            attr("data-large-tags", "")?;
+        }
+        if super::appearance::reduced() {
+            attr("data-reduce-motion", "")?;
+        }
+    }
     if n.has("avatar") {
         attr("data-avatar", "")?;
         attr("aria-expanded", if n.checked { "true" } else { "false" })?;

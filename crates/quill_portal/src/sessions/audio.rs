@@ -22,7 +22,9 @@ impl App {
         seek.min = "0".into();
         seek.max = duration.to_string();
         seek.step = "0.1".into();
+        let prefs = accounts::preferences::decode(&self.profile);
         row(vec![
+            button(format!("−{} s", prefs.backward), "s:back").hint("Skip back"),
             button(
                 if audio["paused"] == true {
                     "Play"
@@ -31,6 +33,7 @@ impl App {
                 },
                 "s:toggle",
             ),
+            button(format!("+{} s", prefs.forward), "s:forward").hint("Skip forward"),
             text("small", clock(at)),
             seek,
             text("small", clock(duration)),
@@ -130,6 +133,19 @@ impl App {
                 self.notice = "Unable to play this recording.".into();
             }
             "play" => self.start_play(arg.parse().unwrap_or(usize::MAX), 0),
+            "back" | "forward" if self.sessions.audio.is_object() => {
+                let p = accounts::preferences::decode(&self.profile);
+                let audio = &self.sessions.audio;
+                let seconds = if cmd == "back" {
+                    -f64::from(p.backward)
+                } else {
+                    f64::from(p.forward)
+                };
+                let at = (audio["at"].as_f64().unwrap_or_default() + seconds)
+                    .max(0.)
+                    .min(audio["total"].as_f64().unwrap_or(f64::MAX));
+                self.effect(json!({"kind":"s:seek","at":at}));
+            }
             "seek" | "toggle" => self.effect(json!({"kind":format!("s:{cmd}"),"at":value})),
             "progress" => self.sessions.audio = serde_json::from_str(value).unwrap_or_default(),
             _ => {}

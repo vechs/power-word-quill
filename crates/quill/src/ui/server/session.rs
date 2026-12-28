@@ -1,6 +1,8 @@
 //! Desktop account preferences. Credential changes require browser sign-in.
 use super::*;
 use library::Audience;
+mod profile;
+pub(super) use profile::Appearance;
 
 fn browser_url(origin_url: &str) -> Option<String> {
     (origin(origin_url).as_deref() == Some(origin_url)).then(|| format!("{origin_url}/#account"))
@@ -12,6 +14,8 @@ struct Preferences {
     display_name: String,
     default_visibility: Audience,
     version: u64,
+    #[serde(default)]
+    preferences: serde_json::Value,
 }
 
 pub(in crate::ui) enum AccountPage {
@@ -87,6 +91,7 @@ impl Desktop {
                     return;
                 }
                 if let Some(profile) = result {
+                    v.receive_appearance(&profile, cx);
                     let changed = v.server.display_name != profile.display_name;
                     v.server.display_name.clone_from(&profile.display_name);
                     v.update_default_visibility(profile.default_visibility);
@@ -194,21 +199,24 @@ impl Desktop {
         let payload = serde_json::json!({"display_name":name,"default_visibility":audience,"base":f.profile.version});
         let req = self
             .runtime
-            .spawn_blocking(move || api.put("account/settings", &payload).is_ok());
+            .spawn_blocking(move || api.put("account/settings", &payload).ok());
         cx.spawn(async move |this, cx| {
-            let ok = req.await.unwrap_or(false);
+            let saved = req.await.ok().flatten();
             let _ = this.update(cx, |v, cx| {
                 if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&stop, &v.server.stop) {
                     return;
                 }
-                if ok {
+                if let Some(version) = saved {
+                    if let Some(appearance) = &mut v.server.appearance {
+                        appearance.identity_saved(version, &name, audience);
+                    }
                     v.server.display_name = name;
                     v.update_default_visibility(audience);
                 }
                 if let Some(Dialog::Personal(f)) = &mut v.dialog
                     && f.id == id
                 {
-                    if ok {
+                    if saved.is_some() {
                         v.dismiss_dialog();
                     } else {
                         f.saving = false;

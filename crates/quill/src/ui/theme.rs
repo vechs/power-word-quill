@@ -421,9 +421,12 @@ impl Desktop {
         )
         .ml_1()
         .on_click(cx.listener(move |view, _, _, cx| {
+            let before = view.settings.presentation();
             view.settings.colour_theme = selected.name.into();
             view.settings.light_mode = !light;
-            view.result(view.settings.save(), cx);
+            if view.result(view.settings.save(), cx).is_some() {
+                view.sync_appearance(&before, cx);
+            }
             cx.notify();
         }))
     }

@@ -32,8 +32,114 @@ impl Reader {
         }
     }
 
+    // The visible library may be Local Sync while a server session is saved.
+    // Never use the paired desktop's name or credentials for the account menu.
+    fn server_state(&self) -> Option<Arc<ClientState>> {
+        if self.remote {
+            Some(Arc::clone(&self.state))
+        } else {
+            self.alternate.as_ref().map(|client| client.state())
+        }
+    }
+
+    pub(super) fn profile_name(state: &ClientState) -> Option<&str> {
+        let workspace = state.workspace.as_ref()?;
+        Some(
+            workspace
+                .display_name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&workspace.username),
+        )
+    }
+
+    pub(super) fn account_action(&mut self, logout: bool) {
+        // A draft or a stale menu must never turn a server action into an
+        // operation on a Local Sync connection. Check after switching hosts.
+        self.goto(Page::Server);
+        if !self.remote || self.page != Page::Server {
+            return;
+        }
+        if logout {
+            if self.state.workspace.is_some() {
+                self.dialog = Some(Dialog::Forget);
+            }
+        } else if self.state.workspace.is_none()
+            && self.state.workspaces.is_empty()
+            && self.state.status != Status::Connecting
+            && self.client.is_some()
+        {
+            self.open_login();
+        }
+    }
+
+    fn open_login(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            self.invitation_error = !android::server_login();
+        }
+    }
+
+    pub(super) fn account_menu(&self, cx: &Context<Self>) -> Div {
+        let signed_in = self
+            .server_state()
+            .is_some_and(|state| state.workspace.is_some());
+        let item = |id, name: &'static str, action: fn(&mut Self)| {
+            Controls::new(colours(), 1.2)
+                .menu_item(id, tr(name))
+                .aria_label(tr(name))
+                .min_h(px(metrics::TOUCH))
+                .flex()
+                .items_center()
+                .on_click(cx.listener(move |reader, _, _, cx| {
+                    action(reader);
+                    cx.notify();
+                }))
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(
+                div()
+                    .id("dismiss-account")
+                    .absolute()
+                    .inset_0()
+                    .on_click(cx.listener(|reader, _, _, cx| {
+                        reader.account_open = false;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                card()
+                    .absolute()
+                    .right_2()
+                    .top(px(metrics::TOUCH + 8.))
+                    .w(px(212.))
+                    .max_w_full()
+                    .p_1()
+                    .occlude()
+                    .when(signed_in, |list| {
+                        list.child(item("account-server", "PWQ Server", |reader| {
+                            reader.goto(Page::Server)
+                        }))
+                    })
+                    .child(if signed_in {
+                        item("account-signout", "Sign out", |reader| {
+                            reader.account_action(true)
+                        })
+                    } else {
+                        item("account-signin", "Sign in", |reader| {
+                            reader.account_action(false)
+                        })
+                    }),
+            )
+    }
+
     pub(super) fn header(&self, cx: &Context<Self>) -> Div {
-        let palette = quill_design::original_gold(false);
+        let state = self.server_state();
+        let name = state.as_deref().and_then(Self::profile_name);
+        let palette = colours();
         let icons = Controls::new(palette, 1.5);
         let icon = |name: &'static str, glyph: Glyph, action: fn(&mut Self)| {
             icons
@@ -64,7 +170,7 @@ impl Reader {
             .py_1()
             .items_center()
             .border_b_1()
-            .border_color(rgb(RULE))
+            .border_color(rgb(colours().border))
             .child(icon("Menu", Glyph::Menu, |reader| reader.drawer = true))
             .child(
                 div()
@@ -93,7 +199,11 @@ impl Reader {
                                 .role(Role::Status)
                                 .aria_label(status.clone())
                                 .text_size(px(metrics::CAPTION))
-                                .text_color(rgb(if online { MINT } else { MUTED }))
+                                .text_color(rgb(if online {
+                                    colours().encounter
+                                } else {
+                                    colours().muted
+                                }))
                                 .child(status),
                         )
                     }),
@@ -101,11 +211,30 @@ impl Reader {
             .child(icon("Settings", Glyph::Settings, |reader| {
                 reader.goto(Page::Settings)
             }))
+            .child(
+                icons
+                    .avatar(
+                        name,
+                        if name.is_some() {
+                            tr("PWQ Server")
+                        } else {
+                            tr("Sign in")
+                        },
+                    )
+                    .size(px(metrics::TOUCH))
+                    .mr_2()
+                    .aria_expanded(self.account_open)
+                    .on_click(cx.listener(|reader, _, _, cx| {
+                        reader.account_open = !reader.account_open;
+                        cx.notify();
+                    })),
+            )
     }
 
     pub(super) fn swipe(&mut self, phase: TouchPhase, start: f32, dx: f32) -> bool {
         if matches!(phase, TouchPhase::Started) {
-            self.swipe = (self.dialog.is_none()
+            self.swipe = (!self.account_open
+                && self.dialog.is_none()
                 && if self.drawer {
                     dx < 0.
                 } else {
@@ -179,7 +308,9 @@ impl Reader {
                 .px_3()
                 .rounded_lg()
                 .flex_none()
-                .when(active, |d| d.bg(rgb(GOLD)).text_color(rgb(PAGE)))
+                .when(active, |d| {
+                    d.bg(rgb(colours().accent)).text_color(rgb(colours().paper))
+                })
                 .child(page.title())
                 .on_click(cx.listener(move |reader, _, _, cx| {
                     reader.goto(page);
@@ -199,9 +330,9 @@ impl Reader {
                     .max_w(gpui::relative(0.85))
                     .h_full()
                     .overflow_y_scroll()
-                    .bg(rgb(PAGE))
+                    .bg(rgb(colours().paper))
                     .border_r_1()
-                    .border_color(rgb(RULE))
+                    .border_color(rgb(colours().border))
                     .child(
                         div()
                             .flex()
@@ -266,7 +397,12 @@ impl Reader {
                                     .child(button(Page::Actors))
                                     .child(button(Page::Highlights))
                             })
-                            .child(div().border_t_1().border_color(rgb(RULE)).my_2())
+                            .child(
+                                div()
+                                    .border_t_1()
+                                    .border_color(rgb(colours().border))
+                                    .my_2(),
+                            )
                             .child(button(Page::Sync))
                             .child(button(Page::Server))
                             .child(button(Page::Settings)),
@@ -417,12 +553,7 @@ impl Reader {
             "Connect to server",
             true,
             cx,
-            |_s| {
-                #[cfg(target_os = "android")]
-                {
-                    _s.invitation_error = !android::server_login();
-                }
-            },
+            Self::open_login,
         ))
     }
 
@@ -451,15 +582,15 @@ impl Reader {
                 "On your desktop, open Settings → Connected Devices and choose Pair Device."
             }
         };
-        body = body.child(
-            card()
-                .child(gpui::text!(tr(info)))
-                .when(!state.fingerprint.is_empty(), |d| {
-                    d.child(
-                        label(format!("Device ID   {}", state.fingerprint)).text_color(rgb(GOLD)),
-                    )
-                }),
-        );
+        body = body.child(card().child(gpui::text!(tr(info))).when(
+            !state.fingerprint.is_empty(),
+            |d| {
+                d.child(
+                    label(format!("Device ID   {}", state.fingerprint))
+                        .text_color(rgb(colours().accent)),
+                )
+            },
+        ));
         if self.invitation_error {
             body = body.child(label("Could not open the pairing dialog."));
         }
@@ -494,7 +625,7 @@ impl Reader {
                 .child(label(tr("Only pair with a desktop you trust. Opened sessions are saved for offline reading.")))
                 .child(Self::button("switch-server",tr("Connect to PWQ Server"),false,cx,|s|s.goto(Page::Server)))
                 .child(Self::button("phone-knowledge",tr("Open Knowledge on this phone"),false,cx,|s|s.goto(Page::Knowledge)))
-                .child(label(tr("Nearby desktops")).pt_2().text_color(rgb(GOLD)))
+                .child(label(tr("Nearby desktops")).pt_2().text_color(rgb(colours().accent)))
                 .when(state.nearby.is_empty(), |d| d.child(label(tr("Searching on this network…"))))
                 .children(state.nearby.iter().map(|host| card().child(host.clone())))
         }

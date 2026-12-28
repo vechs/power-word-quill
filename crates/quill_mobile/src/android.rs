@@ -324,14 +324,6 @@ fn android_main(app: android_activity::AndroidApp) {
         .with_assets(quill_ui::Assets)
         .run(move |cx| {
             gpui_base::init(cx);
-            gpui_mobile::set_system_chrome_with_navigation_bar_style(
-                &SystemChromeStyle {
-                    status_bar_color: Some(PAGE),
-                    navigation_bar_color: Some(PAGE),
-                    status_bar_style: StatusBarContentStyle::Light,
-                },
-                StatusBarContentStyle::Light,
-            );
             let open = cx.open_window(Default::default(), move |_, cx| {
                 cx.new(move |cx| {
                     let mut reader = Reader::start(client, prefs, cx);
@@ -412,4 +404,26 @@ pub(super) fn background() {
         env.exception_clear();
         result.map(|_| ()).map_err(|e| e.to_string())
     });
+}
+
+pub(super) fn set_theme(palette: quill_design::Palette, light: bool, cx: &mut gpui::App) {
+    let appearance = if light {
+        gpui_base::ThemeAppearance::Light
+    } else {
+        gpui_base::ThemeAppearance::Dark
+    };
+    quill_ui::apply_theme(palette, appearance, cx);
+    let style = if quill_design::transcript::strongest(palette.paper) == 0 {
+        StatusBarContentStyle::Dark
+    } else {
+        StatusBarContentStyle::Light
+    };
+    gpui_mobile::set_system_chrome_with_navigation_bar_style(
+        &SystemChromeStyle {
+            status_bar_color: Some(palette.paper),
+            navigation_bar_color: Some(palette.paper),
+            status_bar_style: style,
+        },
+        style,
+    );
 }

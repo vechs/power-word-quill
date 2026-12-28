@@ -245,7 +245,7 @@ impl Portal {
 
     fn find_menu(&self, node: &Node) -> Deferred {
         let id = node.id;
-        let p = palette(self.theme);
+        let p = palette();
         let choices = node.options.iter().enumerate().map(|(index, c)| {
             let hint = c.label != c.value && !c.value.starts_with('"');
             div()
@@ -306,7 +306,7 @@ impl Portal {
 
     pub(super) fn field(&self, node: &Node, window: &Window, cx: &Context<Self>) -> AnyElement {
         let id = node.id;
-        let p = palette(self.theme);
+        let p = palette();
         let ui = self.ui();
         let frame = |focus: FocusHandle| {
             div()

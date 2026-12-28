@@ -1374,7 +1374,9 @@ impl Desktop {
                             let mut settings = v.settings.clone();
                             settings.show_confidence = !settings.show_confidence;
                             if v.result(settings.save(), cx).is_some() {
+                                let before = v.settings.presentation();
                                 v.settings.show_confidence = settings.show_confidence;
+                                v.sync_appearance(&before, cx);
                                 v.confidence = Default::default();
                                 cx.notify();
                             }

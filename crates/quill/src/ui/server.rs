@@ -89,6 +89,7 @@ pub(super) struct Panel {
     recovery: recovery::Recovery,
     display_name: String,
     next_check: std::time::Instant,
+    appearance: Option<session::Appearance>,
     busy: bool,
     client: Option<Api>,
     stop: Arc<AtomicBool>,
@@ -139,6 +140,7 @@ impl Panel {
             recovery: Default::default(),
             display_name: String::new(),
             next_check: std::time::Instant::now(),
+            appearance: None,
             busy: false,
             client: None,
             stop: Arc::default(),
@@ -306,6 +308,7 @@ impl Desktop {
             return true;
         }
         // The warning belongs to the account, even after changing campaigns.
+        self.restore_appearance(cx);
         self.server.login_changed = true;
         self.server.stop.store(true, Ordering::Release);
         self.server.client = None;
@@ -725,6 +728,7 @@ impl Desktop {
         let read = (client.is_none() && !rejected).then(|| cx.read_credentials(&key));
         let runtime = self.runtime.clone();
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
+        self.restore_appearance(cx);
         self.server = Panel::new(cx);
         if rejected {
             self.server.location = signin::locations()
@@ -767,8 +771,10 @@ impl Desktop {
     }
 
     pub(super) fn poll_server(&mut self, cx: &mut Context<Self>) {
+        self.restore_settings_draft(cx);
         if self.server.rejected() {
             if !self.server.stop.swap(true, Ordering::AcqRel) {
+                self.restore_appearance(cx);
                 self.materials.sign_out();
                 self.chapters.close_intelligence();
                 self.server.syncing = false;
@@ -787,6 +793,7 @@ impl Desktop {
             }
             return;
         }
+        self.apply_appearance(cx);
         if self.server.can_manage()
             && !self.server.busy
             && std::time::Instant::now() >= self.server.next_check

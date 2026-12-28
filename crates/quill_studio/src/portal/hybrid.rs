@@ -1,6 +1,8 @@
 //! GPU-independent browser host for all views, including the Graph.
 use quill_portal::Controller;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+mod appearance;
+use appearance::{theme, vision_profile};
 use wasm_bindgen::prelude::*;
 
 #[path = "symbol.rs"]
@@ -22,11 +24,6 @@ extern "C" {
 
 thread_local! {
     static MODEL: RefCell<Controller> = RefCell::new(Controller::default());
-    static THEME: Cell<usize> = const { Cell::new(0) };
-}
-
-fn theme() -> usize {
-    THEME.get()
 }
 
 #[wasm_bindgen]
@@ -49,8 +46,7 @@ pub fn portal_tick(label: &str) {
 /// The browser was unable to replace the document.
 #[wasm_bindgen]
 pub fn portal_theme() -> Result<(), JsError> {
-    THEME.set((theme() + 1) % 3);
-    update(|_| true)
+    update(|model| model.input(0, "theme", ""))
 }
 
 fn update(run: impl FnOnce(&mut Controller) -> bool) -> Result<(), JsError> {
@@ -59,6 +55,7 @@ fn update(run: impl FnOnce(&mut Controller) -> bool) -> Result<(), JsError> {
         let render = run(controller);
         let pending = controller.effects();
         if render {
+            appearance::sync(controller);
             semantics::publish(&controller.view())
                 .map_err(|_| JsError::new("Unable to display this view"))?;
         }

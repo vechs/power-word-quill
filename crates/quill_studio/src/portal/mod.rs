@@ -1,6 +1,7 @@
 //! Presentation boundary for the web server and the disposable tour. Every
 //! action targets an opaque control in the current authorised document.
-use super::palette;
+mod appearance;
+use appearance::{palette, vision_profile};
 use gpui::{prelude::*, *};
 use quill_design::Glyph;
 use quill_portal::{Controller, Node};
@@ -39,7 +40,7 @@ pub(super) struct Portal {
 
 impl Portal {
     fn ui(&self) -> Controls {
-        Controls::new(palette(self.theme), 1.)
+        Controls::new(palette(), appearance::scale())
     }
 }
 
@@ -91,7 +92,11 @@ mod wasm {
     }
 
     pub(in crate::portal) fn mount(window: &Window, cx: &mut App) -> Entity<Portal> {
-        quill_ui::apply_theme(palette(0), gpui_base::ThemeAppearance::Dark, cx);
+        quill_ui::apply_theme(
+            quill_design::original_gold(false),
+            gpui_base::ThemeAppearance::Dark,
+            cx,
+        );
         let host = cx.new(|_| Portal {
             controller: START.with(RefCell::take),
             ..Portal::default()
@@ -131,6 +136,7 @@ mod wasm {
                         let pending = controller.effects();
                         let mut open = false;
                         if repaint && !OPENING.get() {
+                            appearance::sync(controller);
                             let root = controller.view();
                             if root.children.iter().any(|n| n.key == "library") {
                                 OPENING.set(true);
@@ -158,6 +164,20 @@ mod wasm {
                         let repaint = run(&mut host.controller);
                         let pending = host.controller.effects();
                         if repaint {
+                            if appearance::sync(&host.controller)
+                                || host.theme != appearance::theme()
+                            {
+                                host.theme = appearance::theme();
+                                quill_ui::apply_theme(
+                                    palette(),
+                                    if host.theme == 1 {
+                                        gpui_base::ThemeAppearance::Light
+                                    } else {
+                                        gpui_base::ThemeAppearance::Dark
+                                    },
+                                    cx,
+                                );
+                            }
                             let root = host.controller.view();
                             host.focus = (root.focus != 0).then_some(root.focus);
                             if super::semantics::publish(&root).is_err() {

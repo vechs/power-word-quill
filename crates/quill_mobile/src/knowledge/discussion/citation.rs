@@ -33,7 +33,8 @@ impl Reader {
             return None;
         }
         if let Some(source) = &self.knowledge.citation {
-            let mut panel = card().child(label(tr("Source transcript")).text_color(rgb(GOLD)));
+            let mut panel =
+                card().child(label(tr("Source transcript")).text_color(rgb(colours().accent)));
             if let Some(line) = source.current(&self.state) {
                 let session = self.session().map_or("", |s| s.name.as_str());
                 panel = panel
@@ -124,6 +125,8 @@ mod tests {
                 name: "Demo".into(),
                 role: "player".into(),
                 user_id: Uuid::new_v4().to_string(),
+                display_name: None,
+                username: String::new(),
             }),
             catalog: Some(quill_sync::Catalog {
                 id: workspace,

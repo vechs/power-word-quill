@@ -269,7 +269,10 @@ impl Reader {
             }
         }
         card()
-            .child(label(format!("{} · {}", peer.category, peer.title)).text_color(rgb(GOLD)))
+            .child(
+                label(format!("{} · {}", peer.category, peer.title))
+                    .text_color(rgb(colours().accent)),
+            )
             .child(gpui::text!(id = "mention-passage", passage.clone()))
             .child(controls)
     }

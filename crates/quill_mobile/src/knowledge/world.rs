@@ -291,7 +291,7 @@ impl Reader {
     pub(super) fn world_panel(&self, publish: Option<&Entry>, cx: &Context<Self>) -> Div {
         let w = &self.knowledge.world;
         let mut pane = stack().when(!w.message.is_empty(), |v| {
-            v.child(label(w.message.clone()).text_color(rgb(GOLD)))
+            v.child(label(w.message.clone()).text_color(rgb(colours().accent)))
         });
         if w.client.is_none() {
             return pane
@@ -638,8 +638,8 @@ fn inline(block: &Value, prefix: String) -> gpui::StyledText {
                 font_weight: (run["bold"] == true || block["header"] == true)
                     .then_some(FontWeight::BOLD),
                 font_style: (run["italic"] == true).then_some(gpui::FontStyle::Italic),
-                color: marked.then(|| rgb(GOLD).into()),
-                background_color: (run["code"] == true).then(|| rgb(RULE).into()),
+                color: marked.then(|| rgb(colours().accent).into()),
+                background_color: (run["code"] == true).then(|| rgb(colours().border).into()),
                 underline: (run["underline"] == true).then_some(gpui::UnderlineStyle {
                     thickness: px(1.),
                     ..Default::default()
@@ -668,7 +668,7 @@ impl World {
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(GOLD))
+                            .text_color(rgb(colours().accent))
                             .child(label.to_owned()),
                     )
                     .child(value.to_owned()),
@@ -695,7 +695,7 @@ impl World {
             let kind = b["kind"].as_str().unwrap_or_default();
             let level = b["level"].as_u64().unwrap_or_default().min(6) as f32;
             let element = match kind {
-                "rule" => div().h(px(1.)).bg(rgb(RULE)),
+                "rule" => div().h(px(1.)).bg(rgb(colours().border)),
                 "table" => div().child(
                     div()
                         .id(("foundry-table", i * 256 + n))
@@ -707,7 +707,7 @@ impl World {
                                 .flex_none()
                                 .p_2()
                                 .border_1()
-                                .border_color(rgb(RULE))
+                                .border_color(rgb(colours().border))
                                 .child(inline(cell, String::new()))
                         })),
                 ),
@@ -718,7 +718,7 @@ impl World {
                     .child(inline(b, String::new())),
                 "quote" => div()
                     .border_l_2()
-                    .border_color(rgb(GOLD))
+                    .border_color(rgb(colours().accent))
                     .pl_2()
                     .italic()
                     .child(inline(b, String::new())),

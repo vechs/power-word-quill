@@ -18,6 +18,8 @@ fn account(origin: String) -> Account {
             name: "Example".into(),
             role: "owner".into(),
             user_id: L.into(),
+            display_name: None,
+            username: String::new(),
         },
     }
 }

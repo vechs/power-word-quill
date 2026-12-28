@@ -55,7 +55,7 @@ impl Reader {
         picture: &MaterialImage,
         cx: &Context<Self>,
     ) -> Div {
-        let mut view = card().child(label(picture.alt.clone()).text_color(rgb(INK)));
+        let mut view = card().child(label(picture.alt.clone()).text_color(rgb(colours().text)));
         let Some(id) = entry.id.strip_prefix("shared:") else {
             return view;
         };
@@ -294,56 +294,58 @@ impl Reader {
                 None => tr("Place after paragraph").to_owned(),
             };
             panel = panel.child(
-                section.child(label(heading).text_color(rgb(INK))).child(
-                    row()
-                        .child(
-                            action(
-                                ("describe-picture", index),
-                                tr("Image description"),
-                                image.alt.is_empty(),
-                                cx,
-                                move |r| r.prompt(Input::Description(alt.clone())),
+                section
+                    .child(label(heading).text_color(rgb(colours().text)))
+                    .child(
+                        row()
+                            .child(
+                                action(
+                                    ("describe-picture", index),
+                                    tr("Image description"),
+                                    image.alt.is_empty(),
+                                    cx,
+                                    move |r| r.prompt(Input::Description(alt.clone())),
+                                )
+                                .aria_label(format!(
+                                    "{} {}",
+                                    tr("Image description"),
+                                    index + 1
+                                )),
                             )
-                            .aria_label(format!(
-                                "{} {}",
-                                tr("Image description"),
-                                index + 1
-                            )),
-                        )
-                        .child(action(
-                            ("place-picture", index),
-                            position_label,
-                            false,
-                            cx,
-                            move |r| r.prompt(Input::Placement(place_id.clone())),
-                        ))
-                        .child(
-                            action(
-                                ("remove-picture", index),
-                                tr("Remove image"),
+                            .child(action(
+                                ("place-picture", index),
+                                position_label,
                                 false,
                                 cx,
-                                move |r| {
-                                    if let Some(draft) = &mut r.knowledge.update
-                                        && draft.images.iter().any(|i| i.id == key)
-                                    {
-                                        draft.images.retain(|i| i.id != key);
-                                        draft.replace_images = true;
-                                        place(&mut draft.text, &key, None);
-                                        r.knowledge
-                                            .covers
-                                            .borrow_mut()
-                                            .remove(&format!("shared:preview:{key}"));
-                                    }
-                                },
-                            )
-                            .aria_label(format!(
-                                "{} {}",
-                                tr("Remove image"),
-                                index + 1
-                            )),
-                        ),
-                ),
+                                move |r| r.prompt(Input::Placement(place_id.clone())),
+                            ))
+                            .child(
+                                action(
+                                    ("remove-picture", index),
+                                    tr("Remove image"),
+                                    false,
+                                    cx,
+                                    move |r| {
+                                        if let Some(draft) = &mut r.knowledge.update
+                                            && draft.images.iter().any(|i| i.id == key)
+                                        {
+                                            draft.images.retain(|i| i.id != key);
+                                            draft.replace_images = true;
+                                            place(&mut draft.text, &key, None);
+                                            r.knowledge
+                                                .covers
+                                                .borrow_mut()
+                                                .remove(&format!("shared:preview:{key}"));
+                                        }
+                                    },
+                                )
+                                .aria_label(format!(
+                                    "{} {}",
+                                    tr("Remove image"),
+                                    index + 1
+                                )),
+                            ),
+                    ),
             );
         }
         if item.images.len() < 4 {

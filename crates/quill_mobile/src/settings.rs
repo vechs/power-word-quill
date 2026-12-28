@@ -1,7 +1,7 @@
-//! Display preferences are device-local. The same swatch numbers work on desktop.
+//! Keep the saved device defaults separate from the server appearance. The same swatch numbers work on desktop.
 use super::*;
 
-const VISION: [&str; 5] = [
+pub(super) const VISION: [&str; 5] = [
     "Standard",
     "Deuteranopia",
     "Tritanopia",
@@ -14,7 +14,10 @@ use quill_design::transcript::{SWATCH_ROWS, SWATCHES, Swatch};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preferences {
     pub(super) vision: usize,
-    zoom: usize,
+    pub(super) zoom: usize,
+    pub(super) theme: usize,
+    pub(super) light: bool,
+    pub(super) contrast: bool,
     pub(super) follow: bool,
 }
 
@@ -23,6 +26,9 @@ impl Default for Preferences {
         Self {
             vision: 0,
             zoom: 0,
+            theme: 0,
+            light: false,
+            contrast: false,
             follow: true,
         }
     }
@@ -31,7 +37,12 @@ impl Default for Preferences {
 impl Preferences {
     #[cfg(any(target_os = "android", test))]
     pub(super) fn encode(self) -> i32 {
-        self.zoom as i32 | ((self.vision as i32) << 8) | (i32::from(!self.follow) << 16)
+        self.zoom as i32
+            | ((self.vision as i32) << 8)
+            | (i32::from(!self.follow) << 16)
+            | ((self.theme as i32) << 17)
+            | (i32::from(self.light) << 23)
+            | (i32::from(self.contrast) << 24)
     }
 
     #[cfg(any(target_os = "android", test))]
@@ -39,6 +50,9 @@ impl Preferences {
         Self {
             zoom: (bits as usize & 0xff).min(6),
             vision: ((bits >> 8) as usize & 0xff).min(VISION.len() - 1),
+            theme: ((bits >> 17) as usize & 63).min(quill_design::themes().len()),
+            light: bits & (1 << 23) != 0,
+            contrast: bits & (1 << 24) != 0,
             follow: bits & (1 << 16) == 0,
         }
     }
@@ -50,14 +64,14 @@ impl Preferences {
     pub(super) fn colour(self, number: u8) -> u32 {
         match number {
             n @ 1..=10 => SWATCHES[self.vision][usize::from(n - 1)],
-            _ if self.vision == 4 => INK,
-            _ => QUILL,
+            _ if self.vision == 4 => colours().text,
+            _ => colours().secondary,
         }
     }
 }
 
 impl Reader {
-    fn save_settings(&mut self) {
+    pub(super) fn save_settings(&mut self) {
         #[cfg(target_os = "android")]
         android::save(self.prefs);
         self.transcript
@@ -65,12 +79,7 @@ impl Reader {
     }
 
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
-        let p = self.prefs;
-        let select_vision = cx.listener(|reader, &index, _, cx| {
-            reader.prefs.vision = index;
-            reader.save_settings();
-            cx.notify();
-        });
+        let p = self.display();
         div()
             .flex()
             .flex_col()
@@ -91,12 +100,15 @@ impl Reader {
                                 })
                                 .aria_label(tr("Zoom out")),
                             )
-                            .child(div().text_size(px(14.)).text_color(rgb(MUTED)).child(
-                                gpui::text!(format!(
-                                    "{}%",
-                                    (p.text_size() * 6.25).round() as usize
-                                )),
-                            ))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .text_color(rgb(colours().muted))
+                                    .child(gpui::text!(format!(
+                                        "{}%",
+                                        (p.text_size() * 6.25).round() as usize
+                                    ))),
+                            )
                             .child(
                                 Self::button("larger", "+", false, cx, |r| {
                                     r.prefs.zoom = (r.prefs.zoom + 1).min(6);
@@ -108,7 +120,7 @@ impl Reader {
                     .child(
                         div()
                             .text_size(px(p.text_size()))
-                            .text_color(rgb(QUILL))
+                            .text_color(rgb(colours().secondary))
                             .child(gpui::text!(tr("Reading preview"))),
                     ),
             )
@@ -133,25 +145,25 @@ impl Reader {
                     s.save_settings();
                 },
             ))
+            .child(self.appearance_settings(cx))
             .child(
                 card()
                     .child(gpui::text!(tr("Sticky note colours")))
-                    .child(
-                        Controls::new(quill_design::original_gold(false), 1.25).select(
-                            "vision",
-                            tr("Colour vision"),
-                            VISION.map(tr),
-                            p.vision,
-                            move |index, window, cx| select_vision(&index, window, cx),
-                        ),
-                    )
-                    .child(
-                        div().flex().gap_1().children(
-                            SWATCHES[p.vision]
-                                .iter()
-                                .map(|c| div().flex_1().h(px(20.)).rounded_sm().bg(rgb(*c))),
-                        ),
-                    ),
+                    .children(SWATCH_ROWS.map(|row| {
+                        div()
+                            .flex()
+                            .gap_1()
+                            .children(row.into_iter().filter_map(|number| {
+                                let palette = colours();
+                                let chip = Swatch::new(number, p.vision, palette.panel)?;
+                                Some(
+                                    Controls::new(palette, 1.25)
+                                        .swatch(chip, false)
+                                        .flex_1()
+                                        .h(px(26.)),
+                                )
+                            }))
+                    })),
             )
             .child(Self::button(
                 "open-sync",
@@ -180,11 +192,12 @@ impl Reader {
         cx: &Context<Self>,
         choose: fn(&mut Self, u8),
     ) -> Div {
-        let palette = quill_design::original_gold(false);
+        let palette = colours();
         let controls = Controls::new(palette, 1.25);
+        let vision = self.display().vision;
         for row in SWATCH_ROWS {
             sheet = sheet.child(div().flex().children(row.into_iter().filter_map(|number| {
-                let chip = Swatch::new(number, self.prefs.vision, palette.panel)?;
+                let chip = Swatch::new(number, vision, palette.panel)?;
                 Some(
                     div()
                         .id(("swatch", usize::from(number)))

@@ -244,6 +244,14 @@ impl App {
                 self.tour.data = Value::Null;
                 self.enter_demo();
             }
+            "profile-refresh"
+                if self.logged_in
+                    && !self.demo
+                    && self.tab != "Preferences"
+                    && self.modal.is_empty() =>
+            {
+                self.request("a:identity", "GET", "/account/settings", Value::Null);
+            }
             "watch" if !self.demo => {
                 self.accounts_refresh();
                 if self.tab == "Collections" {

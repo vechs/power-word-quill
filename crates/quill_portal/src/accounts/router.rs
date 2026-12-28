@@ -224,7 +224,20 @@ impl App {
                 }
                 self.switch_space(&id);
             }
-            "a:identity" => self.profile = data,
+            "a:cycle" => {
+                self.request(
+                    "a:cycled",
+                    "PUT",
+                    "/account/settings",
+                    preferences::cycle(&data),
+                );
+            }
+            "a:cycled" => self.request("a:identity", "GET", "/account/settings", Value::Null),
+            "a:identity" if self.tab != "Preferences" && self.modal.is_empty() => {
+                if self.profile["version"].as_i64() <= data["version"].as_i64() {
+                    self.profile = data;
+                }
+            }
             t if t.starts_with("a:catalog:") => {
                 if t == format!("a:catalog:{}", self.accounts.refresh) {
                     self.apply_catalog(data);

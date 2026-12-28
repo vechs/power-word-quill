@@ -158,7 +158,7 @@ impl Portal {
     }
 
     fn group(&mut self, n: &Node, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = palette(self.theme);
+        let p = palette();
         let compact = window.viewport_size().width < px(830.);
         let horizontal =
             n.horizontal() && !(compact && (n.has("event") || n.has("knowledge-event")));
@@ -186,8 +186,8 @@ impl Portal {
             .flex_col()
             .flex_none()
             .gap_2()
-            .text_size(px(quill_design::metrics::BODY))
-            .line_height(px(20.));
+            .text_size(px(quill_design::metrics::BODY * appearance::scale()))
+            .line_height(px(20. * appearance::scale()));
         if horizontal {
             container = container
                 .flex_row()
@@ -327,7 +327,7 @@ impl Portal {
                 .absolute()
                 .top_0()
                 .right_0()
-                .w(px(12.))
+                .w(px(if appearance::large() { 22. } else { 12. }))
                 .items_start()
                 .gap_0();
         }
@@ -340,7 +340,7 @@ impl Portal {
         if n.has("speech") {
             container = container
                 .relative()
-                .min_h(px(62.))
+                .min_h(px(if appearance::large() { 134. } else { 62. }))
                 .pl_3()
                 .pr(px(25.))
                 .py_2()
@@ -426,6 +426,11 @@ impl Portal {
             {
                 container = container.flex_row().items_center().gap_2();
             }
+        }
+        if n.has("dialogue-text") {
+            container = container
+                .text_size(px(appearance::dialogue()))
+                .line_height(px(appearance::dialogue() * 1.5));
         }
         if n.has("kicker") || n.has("demo-badge") || n.has("note-tags") {
             container = container
@@ -576,8 +581,14 @@ impl Portal {
         } else if n.has("tag-tab") {
             // Non-editors receive a colour-only marker beside the plain label.
             return div()
-                .w(px(if n.checked { 19. } else { 12. }))
-                .h(px(10.))
+                .w(px(if appearance::large() {
+                    if n.checked { 29. } else { 22. }
+                } else if n.checked {
+                    19.
+                } else {
+                    12.
+                }))
+                .h(px(if appearance::large() { 22. } else { 10. }))
                 .bg(rgb(classification(n, p)))
                 .into_any_element();
         } else if n.has("line-marker") || n.has("recording-day") {
@@ -771,7 +782,7 @@ impl Portal {
 
 impl Render for Portal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette(self.theme);
+        let p = palette();
         let root = Rc::clone(&self.root);
         let modal = root.children.iter().any(|n| n.kind == "dialog");
         if !modal
@@ -794,8 +805,8 @@ impl Render for Portal {
             .overflow_hidden()
             .bg(rgb(p.paper))
             .text_color(rgb(p.text))
-            .text_size(px(quill_design::metrics::BODY))
-            .line_height(px(20.))
+            .text_size(px(quill_design::metrics::BODY * appearance::scale()))
+            .line_height(px(20. * appearance::scale()))
             .when(modal, |el| el.p_4().justify_center().items_center());
         for n in &root.children {
             #[cfg(target_family = "wasm")]

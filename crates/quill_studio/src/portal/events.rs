@@ -40,3 +40,17 @@ pub fn portal_event(action: &str, value: &str) -> Result<(), JsError> {
 pub fn portal_swatch_destination(index: usize, key: &str) -> usize {
     quill_design::transcript::swatch_destination(index, key)
 }
+
+/// Only consume keys mapped to an available action.
+///
+/// # Errors
+/// The host could not redraw after the action.
+#[wasm_bindgen]
+pub fn portal_shortcut(key: &str) -> Result<bool, JsError> {
+    let mut handled = false;
+    update(|model| {
+        handled = model.shortcut(key);
+        handled
+    })?;
+    Ok(handled)
+}

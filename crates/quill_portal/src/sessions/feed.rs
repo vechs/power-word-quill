@@ -253,6 +253,7 @@ impl App {
         {
             panel.push(text("small", day).class("recording-day"));
         }
+        let prefs = accounts::preferences::decode(&self.profile);
         let can_hear = self.can_hear_session();
         let can_edit = self.can_edit_session();
         let notes = self.can_copy_session() && self.role() != "viewer";
@@ -414,7 +415,16 @@ impl App {
                 })
                 .hint(who(line))
                 .child(group("row line-meta", head))
-                .child(dialogue_text(line));
+                .child(dialogue_text(line).class("dialogue-text"));
+            if prefs.confidence
+                && !is_event
+                && let Some(score) = line["confidence"]
+                    .as_f64()
+                    .filter(|n| (0.0..=1.0).contains(n))
+            {
+                card.children
+                    .push(text("small", format!("{:.0}% confidence", score * 100.)));
+            }
             card.focused = self.sessions.focus_offset == Some(offset);
             if !is_event {
                 card.children.push(tag_rail(i, current.tag, editable));

@@ -18,6 +18,8 @@ fn selected() -> ClientState {
             name: "Test".into(),
             role: "player".into(),
             user_id: U.into(),
+            display_name: None,
+            username: String::new(),
         }),
         catalog: Some(Catalog {
             id: W.into(),

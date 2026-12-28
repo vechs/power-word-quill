@@ -476,7 +476,7 @@ impl Reader {
                     .map(|(name, _)| tr(name))
                     .collect::<Vec<_>>();
                 panel = panel
-                    .child(label(labels.join(" · ")).text_color(rgb(GOLD)))
+                    .child(label(labels.join(" · ")).text_color(rgb(colours().accent)))
                     .child(label(tr(
                         "Publish to the current audience and clear outstanding suggestions?",
                     )));
@@ -676,7 +676,7 @@ impl Reader {
         {
             let Some(changed) = field else { continue };
             let name = tr(if i == 0 { "Title" } else { "Text" });
-            let mut header = row().child(label(name).text_color(rgb(GOLD)));
+            let mut header = row().child(label(name).text_color(rgb(colours().accent)));
             if !change.joint() && p.anchor.can_publish(item) {
                 let choice = change.selected[i];
                 let caption = format!(
@@ -756,7 +756,14 @@ fn marked(
     size: f32,
 ) -> gpui::Stateful<Div> {
     let style = gpui::HighlightStyle {
-        color: Some(rgb(if addition { MINT } else { GOLD }).into()),
+        color: Some(
+            rgb(if addition {
+                colours().encounter
+            } else {
+                colours().accent
+            })
+            .into(),
+        ),
         underline: addition.then_some(gpui::UnderlineStyle {
             thickness: px(1.),
             ..Default::default()

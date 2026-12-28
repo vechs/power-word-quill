@@ -20,15 +20,17 @@ fn metadata(e: &Entry) -> Div {
         .child(label(e.category.clone()).text_color(rgb(e.tint())))
         .child(label(format!("· {state}")))
         .when(e.shared && e.unread > 0, |v| {
-            v.child(label(format!("{} · {}", tr("Unread"), e.unread)).text_color(rgb(GOLD)))
+            v.child(
+                label(format!("{} · {}", tr("Unread"), e.unread)).text_color(rgb(colours().accent)),
+            )
         })
         .when(!day.is_empty(), |v| v.child(label(format!("· {day}"))))
         .when(e.category != "Notebook", |v| {
             v.child(
                 label(e.status.clone()).text_color(rgb(if e.status == STATUSES[4] {
-                    MINT
+                    colours().encounter
                 } else {
-                    QUILL
+                    colours().secondary
                 })),
             )
         })
@@ -357,35 +359,33 @@ impl Reader {
             .iter()
             .filter(|e| entry.shared == e.shared && e.id != entry.id && entry.links.contains(&e.id))
             .collect::<Vec<_>>();
-        let mut body = stack()
-            .child(toolbar)
-            .child(metadata(entry))
-            .when(!entry.server_tags.is_empty(), |d| {
-                d.child(
-                    row().children(
-                        entry
-                            .server_tags
-                            .iter()
-                            .map(|tag| label(format!("#{tag}")).text_color(rgb(QUILL))),
-                    ),
-                )
-            })
-            .child(
-                title(entry.title.clone())
-                    .id("entry-heading")
-                    .role(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(format!(
-                        "{} · {} · {}",
-                        entry.title,
-                        ownership(entry),
-                        entry.category
+        let mut body =
+            stack()
+                .child(toolbar)
+                .child(metadata(entry))
+                .when(!entry.server_tags.is_empty(), |d| {
+                    d.child(row().children(
+                        entry.server_tags.iter().map(|tag| {
+                            label(format!("#{tag}")).text_color(rgb(colours().secondary))
+                        }),
                     ))
-                    .text_size(px(25.)),
-            )
-            .children(self.alert_links(entry, cx))
-            .children(self.cover(entry, 150.))
-            .child(self.journal_text(entry, &links, cx));
+                })
+                .child(
+                    title(entry.title.clone())
+                        .id("entry-heading")
+                        .role(Role::Heading)
+                        .aria_level(1)
+                        .aria_label(format!(
+                            "{} · {} · {}",
+                            entry.title,
+                            ownership(entry),
+                            entry.category
+                        ))
+                        .text_size(px(25.)),
+                )
+                .children(self.alert_links(entry, cx))
+                .children(self.cover(entry, 150.))
+                .child(self.journal_text(entry, &links, cx));
         if entry.shared
             && self.visible_campaign()
             && let Some(id) = entry.id.strip_prefix("shared:")
@@ -429,7 +429,7 @@ impl Reader {
                 let mut section = card()
                     .border_l_2()
                     .border_color(rgb(0xba91ff))
-                    .child(label(tr("Secret block")).text_color(rgb(INK)))
+                    .child(label(tr("Secret block")).text_color(rgb(colours().text)))
                     .child(label(tr(status)))
                     .child(
                         div()
@@ -490,10 +490,10 @@ impl Reader {
                                 cx,
                                 move |r| r.knowledge.secret_confirmation = Some(change.clone()),
                             )
-                            .child(Controls::default().glyph(
+                            .child(Controls::new(colours(), 1.).glyph(
                                 icon.path(),
                                 24.,
-                                INK,
+                                colours().text,
                             )),
                         );
                     }
@@ -710,9 +710,9 @@ impl Reader {
             } else if let Some(q) = line.strip_prefix("> ") {
                 (
                     div()
-                        .bg(rgb(PANEL))
+                        .bg(rgb(colours().panel))
                         .border_l_2()
-                        .border_color(rgb(GOLD))
+                        .border_color(rgb(colours().accent))
                         .italic()
                         .p_2(),
                     q,
@@ -751,7 +751,7 @@ impl Reader {
                     (
                         range.clone(),
                         gpui::HighlightStyle {
-                            color: Some(rgb(GOLD).into()),
+                            color: Some(rgb(colours().accent).into()),
                             underline: Some(gpui::UnderlineStyle {
                                 thickness: px(1.),
                                 ..Default::default()

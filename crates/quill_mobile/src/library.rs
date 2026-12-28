@@ -20,7 +20,7 @@ pub(super) fn heading(name: &str, time: &str) -> Div {
                 .flex_1()
                 .min_w_0()
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgb(GOLD))
+                .text_color(rgb(colours().accent))
                 .child(name.to_owned()),
         )
         .child(label(time.to_owned()).flex_none())
@@ -64,7 +64,7 @@ impl Reader {
                     .child(
                         card()
                             .child(name.clone())
-                            .child(label("Browse sessions").text_color(rgb(GOLD))),
+                            .child(label("Browse sessions").text_color(rgb(colours().accent))),
                     )
                     .on_click(cx.listener(move |s, _, _, cx| {
                         if s.campaign.as_ref() != Some(&key) {
@@ -97,7 +97,10 @@ impl Reader {
         body.child(Self::button("knowledge", "Knowledge", false, cx, |s| {
             s.goto(Page::Knowledge)
         }))
-        .child(label(self.campaign_name().cloned().unwrap_or_default()).text_color(rgb(GOLD)))
+        .child(
+            label(self.campaign_name().cloned().unwrap_or_default())
+                .text_color(rgb(colours().accent)),
+        )
         .when(!catalog.sessions.iter().any(|s| selected(&s)), |body| {
             body.child(label("No sessions to read yet."))
         })
@@ -126,13 +129,15 @@ impl Reader {
                         .id(("session", i))
                         .role(Role::Button)
                         .aria_label(format!("{}. {status}", session.name))
-                        .child(card().child(session.name.clone()).child(
-                            label(status).text_color(rgb(if session.live && online {
-                                MINT
-                            } else {
-                                MUTED
-                            })),
-                        ))
+                        .child(
+                            card()
+                                .child(session.name.clone())
+                                .child(label(status).text_color(rgb(if session.live && online {
+                                    colours().encounter
+                                } else {
+                                    colours().muted
+                                }))),
+                        )
                         .when(online || saved, |button| {
                             button.on_click(cx.listener(move |reader, _, _, cx| {
                                 if let Some(client) = &reader.client {
@@ -192,7 +197,7 @@ impl Reader {
                                         .role(Role::Label)
                                         .aria_label(name.clone())
                                         .border_t_1()
-                                        .border_color(rgb(RULE))
+                                        .border_color(rgb(colours().border))
                                         .py_2()
                                 }))
                             }),
@@ -217,6 +222,8 @@ impl Reader {
     fn note(note: &Note, prefs: Preferences, owner: &gpui::Entity<Self>) -> Div {
         let number = note.colour;
         let color = prefs.colour(number);
+        let p = colours();
+        let tint = quill_design::transcript::tint(color, p.panel, p.text, false);
         let text = if prefs.vision != 0 && number != 0 {
             format!("[{number}]  {}", note.text)
         } else {
@@ -227,7 +234,7 @@ impl Reader {
             .mt_1()
             .border_l_2()
             .border_color(rgb(color))
-            .bg(rgba((color << 8) | 0x19))
+            .bg(rgb(quill_design::mix(p.panel, color, tint)))
             .p_2()
             .text_size(px(prefs.text_size() - 1.))
             .child(text)
@@ -237,7 +244,7 @@ impl Reader {
     pub(super) fn transcript_panel(&self, cx: &Context<Self>) -> Div {
         let entries = Arc::clone(&self.state.lines);
         let selected = self.selected.clone();
-        let prefs = self.prefs;
+        let prefs = self.display();
         let owner = cx.entity();
         let live = self.session().is_some_and(|s| s.live) && self.state.status == Status::Connected;
         let loading = self.state.loading;
@@ -330,7 +337,7 @@ impl Reader {
                         .child(
                             card()
                                 .when(selected.as_ref() == Some(&line.id), |row| {
-                                    row.border_color(rgb(GOLD))
+                                    row.border_color(rgb(colours().accent))
                                 })
                                 .child(heading(&line.speaker, &line.time).when(
                                     access.as_ref().is_some_and(|a| a.editable(&line.id)),
@@ -425,7 +432,7 @@ impl Reader {
                     let content = card()
                         .relative()
                         .child(heading(&line.speaker, &line.time))
-                        .child(Self::note(note, self.prefs, &cx.entity()))
+                        .child(Self::note(note, self.display(), &cx.entity()))
                         .when(note.text != line.text, |d| {
                             d.child(label(line.text.clone()))
                         })

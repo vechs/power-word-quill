@@ -201,8 +201,45 @@ impl Controller {
             self.bind(child, next, focus);
         }
     }
+    /// Activate only enabled commands in the current authorised control tree.
+    pub fn shortcut(&mut self, key: &str) -> bool {
+        if !self.app.logged_in
+            || !self.app.modal.is_empty()
+            || self.app.accounts.menu
+            || !matches!(self.app.tab.as_str(), "Transcript" | "Audio")
+        {
+            return false;
+        }
+        let key = if key == " " { "Space" } else { key };
+        let Some(index) = self.preferences().hotkeys.iter().position(|pair| {
+            pair.iter()
+                .any(|k| !k.is_empty() && k.eq_ignore_ascii_case(key))
+        }) else {
+            return false;
+        };
+        let action = ["s:toggle", "s:back", "s:forward", "s:tools:toggle"][index];
+        if let Some((&id, _)) = self
+            .bindings
+            .iter()
+            .find(|(_, b)| b.kind == "button" && b.action == action)
+        {
+            return self.input(id, "click", "");
+        }
+        false
+    }
     /// Interpret a GPUI control event. Stale handles are inert.
     pub fn input(&mut self, id: u32, event: &str, value: &str) -> bool {
+        if id == 0 && event == "theme" {
+            if self.app.logged_in {
+                if self.app.tab != "Preferences" && self.app.modal.is_empty() {
+                    self.app
+                        .request("a:cycle", "GET", "/account/settings", Value::Null);
+                }
+            } else {
+                self.app.profile = accounts::preferences::cycle(&self.app.profile);
+            }
+            return true;
+        }
         let Some(b) = self.bindings.get(&id) else {
             return false;
         };

@@ -1710,6 +1710,7 @@
   "Sync unavailable": "同期できません",
   "Stop sync": "同期を停止",
   "Sync stopped. Existing copies remain until cleared or expired.": "同期を停止しました。既存のコピーは削除するか期限が切れるまで残ります。",
+  "Settings unavailable. Refresh before trying again.": "設定を取得できません。更新してからもう一度お試しください。",
   "Could not save sync settings.": "同期設定を保存できませんでした。",
   "Select up to 32 compendiums.": "コンペンディウムは32個まで選択できます。",
   "Sync this pack offline": "このパックをオフライン同期",

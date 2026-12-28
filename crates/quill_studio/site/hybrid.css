@@ -291,3 +291,14 @@ body.hybrid #pwq-reader > div .preferences {
     & .shortcut strong {flex:1; color:inherit}
     & .pref-fields input[type=checkbox] {width:20px; height:20px; min-height:20px; cursor:pointer}
 }
+
+body.hybrid #pwq-reader > div {
+    & .session article.speech p.dialogue-text {font-size:var(--pwq-dialogue)}
+    &[data-large-tags] .session {
+        & .turn article.speech {min-height:134px; padding-inline-end:32px}
+        & .tag-rail {width:22px}
+        & .tag-rail .tag-tab {width:22px; height:22px; min-height:22px}
+        & .tag-rail button.tag-tab:is(:hover,:focus-visible) {width:26px}
+        & .tag-rail .tag-tab.active {width:29px}
+    }
+}

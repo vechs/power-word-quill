@@ -27,16 +27,16 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
             },
         )?;
     } else if n.has("sticky") {
-        let (ink, background) = ink::sticky_colours(n, crate::palette(theme()));
+        let (ink, background) = ink::sticky_colours(n, crate::portal::appearance::palette());
         el.set_attribute(
             "style",
             &format!("--ink:#{ink:06x};background:#{background:06x}"),
         )?;
     } else if n.has("classification") {
-        let colour = ink::classification(n, crate::palette(theme()));
+        let colour = ink::classification(n, crate::portal::appearance::palette());
         el.set_attribute("style", &format!("color:#{colour:06x}"))?;
     } else if n.has("tag-tab") {
-        let colour = ink::classification(n, crate::palette(theme()));
+        let colour = ink::classification(n, crate::portal::appearance::palette());
         el.set_attribute("style", &format!("--tab-ink:#{colour:06x}"))?;
         el.set_attribute("title", &n.text)?;
         if n.kind != "button" {
@@ -115,7 +115,7 @@ pub(super) fn tile(
     el.set_attribute("aria-label", label)?;
     el.set_attribute("data-tile", "")?;
     if matches!(el.class_name().as_str(), "hub" | "neighbour") {
-        let palette = crate::palette(theme());
+        let palette = crate::portal::appearance::palette();
         let index = quill_design::journal::COLLECTIONS
             .iter()
             .position(|v| *v == card.category)

@@ -1710,6 +1710,7 @@
   "Sync unavailable": "동기화할 수 없음",
   "Stop sync": "동기화 중지",
   "Sync stopped. Existing copies remain until cleared or expired.": "동기화를 중지했습니다. 기존 사본은 삭제하거나 만료될 때까지 남습니다.",
+  "Settings unavailable. Refresh before trying again.": "설정을 불러올 수 없습니다. 새로고침한 후 다시 시도하세요.",
   "Could not save sync settings.": "동기화 설정을 저장할 수 없습니다.",
   "Select up to 32 compendiums.": "컴펜디엄은 최대 32개까지 선택할 수 있습니다.",
   "Sync this pack offline": "이 팩 오프라인 동기화",

@@ -114,7 +114,7 @@ impl Reader {
                 card()
                     .border_l_2()
                     .border_color(rgb(0xba91ff))
-                    .child(label(label_text.clone()).text_color(rgb(INK)))
+                    .child(label(label_text.clone()).text_color(rgb(colours().text)))
                     .child(
                         div()
                             .id(("edit-secret-text", i))

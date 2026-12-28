@@ -378,6 +378,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         )
         .nest("/api/v1", api);
+    // Serve only the bundled sign-in artwork. Provider discovery supplies keys, never URLs.
+    for (path, svg) in [
+        ("/login-google.svg", include_str!("../web/login-google.svg")),
+        (
+            "/login-discord.svg",
+            include_str!("../web/login-discord.svg"),
+        ),
+        (
+            "/login-facebook.svg",
+            include_str!("../web/login-facebook.svg"),
+        ),
+        ("/login-oidc.svg", include_str!("../web/login-oidc.svg")),
+        ("/login-qr.svg", include_str!("../web/login-qr.svg")),
+    ] {
+        app = app.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, "image/svg+xml")], svg) }),
+        );
+    }
     if env::var("PWQ_DEMO").as_deref() == Ok("1") {
         app = app.merge(demo::routes(portal.as_ref()));
     }

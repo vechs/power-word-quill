@@ -1,6 +1,7 @@
 mod cuts;
 pub(crate) mod exports;
 mod history;
+mod presentation;
 mod publication;
 pub(crate) use publication::{Publication, PublicationStatus};
 pub(crate) mod pages;
@@ -89,6 +90,9 @@ pub enum TranscriptionMode {
 pub struct Settings {
     #[serde(skip)]
     pub demo: bool,
+    // Account choices are a temporary overlay, never new device defaults.
+    #[serde(skip)]
+    pub(crate) device_appearance: Option<Box<presentation::DeviceAppearance>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_bindings: BTreeMap<Uuid, crate::identity::Bindings>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -221,6 +225,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             demo: false,
+            device_appearance: None,
             speaker_bindings: Default::default(),
             session_templates: Default::default(),
             light_mode: false,
@@ -382,7 +387,7 @@ impl Settings {
         if self.demo {
             return Ok(());
         }
-        write(&Self::path()?, self)
+        write(&Self::path()?, self.device_settings().as_ref())
     }
 
     pub(crate) fn path() -> StorageResult<PathBuf> {

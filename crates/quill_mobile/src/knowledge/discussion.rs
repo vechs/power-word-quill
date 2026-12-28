@@ -88,7 +88,7 @@ fn comment_card(seq: u64, name: &str, date: &str, reply: Option<u64>, text: &str
                 "#{seq}  ·  {name}  ·  {}",
                 date.get(..10).unwrap_or(date)
             ))
-            .text_color(rgb(QUILL)),
+            .text_color(rgb(colours().secondary)),
         )
         .when_some(reply, |card, parent| {
             card.child(label(format!("In reply to #{parent}")))
@@ -320,8 +320,16 @@ impl Reader {
                     .rounded_lg()
                     .aria_label(format!("{name} {count}"))
                     .aria_selected(mine)
-                    .bg(rgb(if mine { GOLD } else { RULE }))
-                    .text_color(rgb(if mine { PAGE } else { INK }));
+                    .bg(rgb(if mine {
+                        colours().accent
+                    } else {
+                        colours().border
+                    }))
+                    .text_color(rgb(if mine {
+                        colours().paper
+                    } else {
+                        colours().text
+                    }));
                 #[cfg(target_os = "android")]
                 let icon = android::emoji(index);
                 #[cfg(not(target_os = "android"))]
@@ -397,7 +405,7 @@ impl Reader {
                     .when(c.unread, |row| {
                         row.child(
                             label(tr(if c.mentioned { "@You" } else { "Unread" }))
-                                .text_color(rgb(GOLD)),
+                                .text_color(rgb(colours().accent)),
                         )
                     })
                     .when(interactive, |v| {
@@ -629,7 +637,7 @@ impl Reader {
             .map_or("", |w| w.name.as_str());
         let campaign = self.campaign_name().map_or("", String::as_str);
         panel = panel
-            .child(label(format!("{workspace}  →  {campaign}")).text_color(rgb(GOLD)))
+            .child(label(format!("{workspace}  →  {campaign}")).text_color(rgb(colours().accent)))
             .child(label("Share with"))
             .child(
                 row().children(
@@ -792,7 +800,7 @@ impl Reader {
                 return panel
                     .child(
                         label(tr("Describe each image in up to 240 UTF-8 bytes."))
-                            .text_color(rgb(GOLD)),
+                            .text_color(rgb(colours().accent)),
                     )
                     .child(cancel);
             }
@@ -821,7 +829,7 @@ impl Reader {
                 card()
                     .child(
                         label(format!("{} · {}", tr("Selected members"), chosen.len()))
-                            .text_color(rgb(GOLD)),
+                            .text_color(rgb(colours().accent)),
                     )
                     .child(chosen.join(", ")),
             );
@@ -853,7 +861,7 @@ impl Reader {
                 label(tr(
                     "Changing the audience removes all comments and reactions.",
                 ))
-                .text_color(rgb(GOLD)),
+                .text_color(rgb(colours().accent)),
             );
         }
         let confirming = changes_audience && k.confirming_audience;

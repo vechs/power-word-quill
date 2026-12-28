@@ -1710,6 +1710,7 @@
   "Sync unavailable": "Sync unavailable",
   "Stop sync": "Stop sync",
   "Sync stopped. Existing copies remain until cleared or expired.": "Sync stopped. Existing copies remain until cleared or expired.",
+  "Settings unavailable. Refresh before trying again.": "Settings unavailable. Refresh before trying again.",
   "Could not save sync settings.": "Could not save sync settings.",
   "Select up to 32 compendiums.": "Select up to 32 compendiums.",
   "Sync this pack offline": "Sync this pack offline",

@@ -140,6 +140,12 @@ pub struct Workspace {
     /// Server account identifier. Older stored logins refresh this on reconnect.
     #[serde(default)]
     pub user_id: String,
+    /// Display name of the signed-in member, when supplied by the server.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Fallback for profiles with no public name and no prior login metadata.
+    #[serde(default)]
+    pub username: String,
 }
 
 /// Snapshot for a read-only companion UI.
@@ -206,6 +212,8 @@ pub use client::remote::materials::{
     SharedComment, SharedMaterial, SharedMaterials, SharedMember, SharedReaction,
     material_protocol, peer,
 };
+#[cfg(feature = "server-client")]
+pub use client::remote::preferences::AccountPreferences;
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]

@@ -30,6 +30,18 @@ impl DeviceZoom {
         }
     }
 }
+pub(crate) fn cycle(profile: &Value) -> Value {
+    let mut p = decode(profile);
+    (p.light, p.contrast) = if p.contrast {
+        (false, false)
+    } else if p.light {
+        (false, true)
+    } else {
+        (true, false)
+    };
+    json!({"base":profile["version"],"display_name":s(profile,"display_name"),
+           "default_visibility":s(profile,"default_visibility"),"preferences":p})
+}
 const SECTIONS: [&str; 4] = ["General", "Theme", "Hotkeys", "Playback"];
 
 impl App {

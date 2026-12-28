@@ -21,6 +21,8 @@ fn account_scope_ignores_token_rotation_but_separates_accounts_origins_and_works
             name: "Example".into(),
             role: "player".into(),
             user_id: USER.into(),
+            display_name: None,
+            username: String::new(),
         },
     };
     let expected = account.scope();
@@ -316,6 +318,8 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             name: "Demo".into(),
             role: "player".into(),
             user_id: USER.into(),
+            display_name: None,
+            username: String::new(),
         },
     };
     server.reader.ui.account_id = account.scope();
@@ -720,4 +724,88 @@ fn secret_sets_are_omitted_unless_the_gm_author_explicitly_changes_them() {
     assert!(shared.publication(&item).is_err());
     item.secrets[0].text = "海".repeat(5500);
     assert!(shared.publication(&item).is_err());
+}
+
+#[test]
+fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
+    let dir = tempfile::tempdir().expect("cache");
+    let mut server = Remote::restore(dir.path(), &[48; 32]).expect("server");
+    let (base, listener, config) = test_https(&mut server);
+    let fixture = thread::spawn(move || {
+        let config = Arc::new(config);
+        for (method, response) in [
+            (
+                "GET",
+                json!({"display_name":"Lark","default_visibility":"gm","preferences":{},"version":12}),
+            ),
+            ("PUT", json!({"version":13})),
+            ("PUT", json!({"version":99})),
+        ] {
+            let (tcp, _) = listener.accept().expect("request");
+            configure(&tcp).expect("timeouts");
+            let tls = rustls::ServerConnection::new(Arc::clone(&config)).expect("TLS");
+            let mut stream = StreamOwned::new(tls, tcp);
+            let mut req = BufReader::new(&mut stream);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert!(req.read_line(&mut head).expect("request") > 0);
+            }
+            assert!(head.starts_with(&format!("{method} /api/v1/account/settings ")));
+            let head = head.to_lowercase();
+            assert!(head.contains("authorization: bearer demo-token\r\n"));
+            if method == "PUT" {
+                let size = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .expect("length")
+                    .parse()
+                    .expect("size");
+                let mut data = vec![0; size];
+                req.read_exact(&mut data).expect("read");
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&data).expect("body"),
+                    json!({"base":12,"display_name":"Lark","default_visibility":"gm","preferences":{"light":true}})
+                );
+            }
+            let data = response.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{data}",
+                data.len()
+            )
+            .expect("reply");
+        }
+    });
+    let account = Account {
+        origin: base,
+        token: "demo-token".into(),
+        workspace: serde_json::from_value(
+            json!({"id":W,"user_id":USER,"name":"Workspace","role":"gm"}),
+        )
+        .expect("workspace"),
+    };
+    let scope = account.scope();
+    server.account = Some(account);
+    server.reader.network.active = true;
+    let (actions, rx) = mpsc::channel();
+    let client = Client {
+        state: Arc::clone(&server.reader.output),
+        actions,
+    };
+    let mut request = |scope: &str, save: Option<&AccountPreferences>| {
+        let answer = client.account_preferences(scope, save.map(|s| (s, json!({"light":true}))));
+        server
+            .action(rx.try_recv().expect("queued"))
+            .expect("action");
+        answer.try_recv().expect("reply")
+    };
+    let snapshot = request(&scope, None).expect("settings");
+    assert_eq!(snapshot.values(), &json!({}));
+    assert!(request("another account", Some(&snapshot)).is_err());
+    assert_eq!(
+        request(&scope, Some(&snapshot)).expect("updated").values(),
+        &json!({"light":true})
+    );
+    assert!(request(&scope, Some(&snapshot)).is_err());
+    fixture.join().expect("server");
 }
