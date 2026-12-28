@@ -28,7 +28,7 @@ impl App {
         }
         tabs
     }
-    fn editor_available(&self) -> bool {
+    pub(crate) fn editor_available(&self) -> bool {
         !self.demo
             && self.editor_available
             && self.selected["id"].is_string()
@@ -134,8 +134,17 @@ impl App {
         if self.selected.is_object()
             && !matches!(tab, "Settings" | "CampaignAdmin" | "WorkspaceAdmin")
         {
-            let mut tabs = vec![self.campaign_picker()];
+            let mut tabs = if self.compact && !self.demo {
+                vec![]
+            } else {
+                vec![self.campaign_picker()]
+            };
             for choice in self.tabs() {
+                if choice == "Audio" && self.tabs().contains(&"Transcript")
+                    || self.compact && !self.demo && matches!(choice, "Jobs" | "Foundry" | "Home")
+                {
+                    continue;
+                }
                 // Keep existing transcript routes and history tokens stable.
                 let title = if choice == "Transcript" {
                     quill_design::navigation::Destination::Sessions.title()
@@ -148,14 +157,14 @@ impl App {
                     choice == tab || choice == "Knowledge" && library && tab != "Notebook",
                 ));
             }
-            if tab != "Home" && self.editor_available() {
+            if !self.compact && tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
             if tab == "Notebook" {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
-            if self.drawer && !self.demo {
+            if self.drawer && !self.demo && !self.compact {
                 sections.push(group("campaign-drawer", vec![self.accounts_nav()]));
             }
             if library && tab != "Notebook" {
@@ -179,6 +188,7 @@ impl App {
         let mut root = node("root");
         if !self.modal.is_empty() {
             let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'x') if self.modal == "x:menu" => self.side_menu(),
                 Some(b'x') => self.connection_details(),
                 Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
@@ -200,9 +210,27 @@ impl App {
             }
             return root.child(sheet);
         }
-        let mut header = node("header")
-            .child(node("img").class("app-logo"))
-            .child(caption("strong", "Power Word Quill"));
+        let mut header = node("header");
+        let compact = self.compact && self.logged_in && !self.demo;
+        if compact {
+            header = header.class("phone-header").child(
+                command("Menu", "x:menu")
+                    .glyph(quill_design::Glyph::Menu.path())
+                    .class("tool-icon"),
+            );
+        }
+        header.children.push(node("img").class("app-logo"));
+        if compact
+            && self.selected.is_object()
+            && !matches!(
+                self.tab.as_str(),
+                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences"
+            )
+        {
+            header.children.push(self.campaign_picker());
+        } else {
+            header.children.push(caption("strong", "Power Word Quill"));
+        }
         if self.demo {
             header
                 .children
@@ -218,6 +246,10 @@ impl App {
         }
         header.children.extend(self.accounts_header());
         root.children.push(header);
+        if compact && self.drawer {
+            root.children
+                .push(group("campaign-drawer", vec![self.accounts_nav()]));
+        }
         if !self.notice.is_empty() {
             root.children.push(text("p", &self.notice).key("notice"));
         }
@@ -228,6 +260,19 @@ impl App {
         })
     }
     pub(super) fn action(&mut self, action: &str, value: &str) {
+        if self.modal == "x:menu"
+            && !matches!(
+                action,
+                "refresh-view"
+                    | "watch"
+                    | "network"
+                    | "editor-ready"
+                    | "profile-refresh"
+                    | "compact"
+            )
+        {
+            self.close();
+        }
         match action {
             "editor-ready" if !self.demo => self.editor_available = true,
             "editor" if self.editor_available() => {
@@ -237,6 +282,10 @@ impl App {
             }
             "drawer" => self.drawer = !self.drawer,
             "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
+            "x:menu" if !self.demo && self.logged_in => {
+                self.drawer = false;
+                self.open("x:menu");
+            }
             "x:status" if self.logged_in => self.open("x:status"),
             "x:retry" if self.logged_in && !self.demo => {
                 self.close();

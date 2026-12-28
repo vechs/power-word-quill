@@ -65,6 +65,7 @@ impl Controller {
         if let Ok(pair) = serde_json::from_value(boot["deviceZoom"].clone()) {
             this.app.zoom = accounts::preferences::DeviceZoom::safe(pair);
         }
+        this.app.compact = boot["compact"] == true;
         this.app.demo = boot["demo"] == true;
         if s(&boot, "mic").is_empty() && s(&boot, "invite").is_empty() && boot["account"] != true {
             this.app.initial_route = s(&boot, "route").into();
@@ -409,6 +410,7 @@ impl Controller {
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
+            "compact" => self.app.compact = value == "true",
             "history" => self.app.restore_route(value),
             "response" => {
                 if let Ok(mut r) = serde_json::from_str::<Value>(value)

@@ -1,7 +1,34 @@
 use super::*;
 
 impl App {
-    pub(crate) fn accounts_header(&self) -> Vec<Node> {
+    pub(crate) fn side_menu(&self) -> Node {
+        let mut choices = self.workspace_choices();
+        if self.administration_available() {
+            choices.push(
+                command("Workspace settings", "a:workspace-admin")
+                    .glyph(quill_design::Glyph::Settings.path()),
+            );
+        }
+        if self.selected.is_object() {
+            for choice in self
+                .tabs()
+                .into_iter()
+                .filter(|t| matches!(*t, "Home" | "Jobs" | "Foundry" | "Transcript"))
+            {
+                let title = match choice {
+                    "Transcript" => "Sessions",
+                    "Foundry" => "Foundry events",
+                    other => other,
+                };
+                choices.push(command(title, format!("tab:{choice}")).checked(self.tab == choice));
+            }
+            if self.editor_available() {
+                choices.push(command("Open editor", "editor"));
+            }
+        }
+        sheet("Menu", choices).class("side-menu")
+    }
+    fn workspace_choices(&self) -> Vec<Node> {
         let a = &self.accounts;
         let mut controls = vec![];
         if self.logged_in && !self.demo {
@@ -22,6 +49,15 @@ impl App {
                 );
             }
         }
+        controls
+    }
+    pub(crate) fn accounts_header(&self) -> Vec<Node> {
+        let a = &self.accounts;
+        let mut controls = if self.compact && !self.demo {
+            vec![]
+        } else {
+            self.workspace_choices()
+        };
         let name = [
             s(&self.profile, "display_name"),
             s(&self.profile, "username"),

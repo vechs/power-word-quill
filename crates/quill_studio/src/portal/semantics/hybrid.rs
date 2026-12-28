@@ -103,7 +103,13 @@ pub(super) fn theme_button(doc: &Document, header: &Element) -> Result<(), JsVal
             Glyph::Moon
         },
     )?;
-    header.append_child(&button)?;
+    if let Some(avatar) = header.query_selector("[data-avatar]")?
+        && let Some(parent) = avatar.parent_node()
+    {
+        parent.insert_before(&button, Some(&avatar))?;
+    } else {
+        header.append_child(&button)?;
+    }
     Ok(())
 }
 

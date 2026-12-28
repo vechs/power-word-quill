@@ -32,6 +32,7 @@ pub(crate) struct App {
     tour: tour::Tour,
     now: String,
     drawer: bool,
+    compact: bool,
     connection: connection::Connection,
     editor_available: bool,
     generation: u64,

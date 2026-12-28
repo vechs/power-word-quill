@@ -231,6 +231,11 @@ globalThis.studio_open = async ok => {
             window.addEventListener('offline',()=>send('network','offline'))
             window.addEventListener('online',()=>send('watch'))
         }
+        if(hybrid){
+            const compact=matchMedia('(max-width: 700px)')
+            boot.compact=compact.matches
+            compact.addEventListener('change',()=>send('compact',String(compact.matches)))
+        }
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch(base+'/editor/index.html',{method:'HEAD',redirect:'error'})

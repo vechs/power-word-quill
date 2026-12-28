@@ -67,3 +67,31 @@ body.hybrid #pwq-reader > div {
         }
     }
 }
+body.hybrid #pwq-reader > div {
+    & header button[data-theme-cycle] {
+        flex:none; position:relative; height:24px; min-height:24px; width:40px; border:1px solid var(--pwq-muted);
+        background:var(--pwq-border); border-radius:30px; color:var(--pwq-paper);
+        &::after, &::before {content:""; display:block; position:absolute; top:50%; right:2px; width:18px; height:18px; transform:translateY(-50%); border-radius:50%}
+        &::after {background:var(--pwq-accent)}
+        &::before {width:14px; height:14px; margin:0 2px; z-index:1; background:var(--pwq-paper); mask:var(--glyph) center/contain no-repeat}
+    }
+    &[data-theme=light] header button[data-theme-cycle]::before,
+    &[data-theme=light] header button[data-theme-cycle]::after {left:2px;right:auto}
+    & header.phone-header {
+        gap:5px; padding:4px 8px; display:flex; flex-wrap:nowrap;
+        & > img {width:28px; height:30px; flex:none}
+        & > button[data-compact] {width:30px; flex:none}
+        & > button[data-compact]::before {display:block; height:21px; width:21px; margin:auto}
+        & > .spacer {margin-inline-start:auto;flex:0}
+        & > .row {flex:none;flex-wrap:nowrap;gap:6px}
+        & .avatar {width:34px; height:34px; min-width:34px; min-height:34px}
+        & .campaign-picker {flex:1 1 auto; max-width:none; margin:0; border:0; padding:0}
+        & .campaign-picker button.campaign-name {flex:1 1 0; padding-left:6px; font-size:var(--pwq-body); text-align:start}
+        & .campaign-picker button.tool-icon {width:36px}
+    }
+    & .phone-header ~ main .section-tabs > button[aria-pressed] {flex:1 1 auto}
+    &:has(>.side-menu) {display:flex;align-items:stretch; padding:0; justify-content:flex-start}
+    & [role=dialog].side-menu {margin:0; width:min(86vw,340px); border-radius:0; padding:16px;
+        & :is(button,select) {min-height:44px; text-align:start}
+    }
+}
