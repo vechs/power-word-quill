@@ -15,7 +15,13 @@ impl App {
         arr(&self.catalog, "sessions").iter().filter(|v| {
             v["campaign_id"] == self.selected["campaign_id"]
                 && v["notebook"] != true
-                && v["access"]["transcript"] != false
+                && if self.tab == "Audio" {
+                    v["access"]["audio"] != false
+                } else {
+                    v["access"]["transcript"] != false
+                        && (self.tab != "Jobs"
+                            || (v["access"]["edit"] != false && v["access"]["copy"] != false))
+                }
         })
     }
     pub(super) fn session_picker(&self) -> Node {
@@ -30,7 +36,10 @@ impl App {
 
     pub(super) fn switch_session(&mut self, id: &str) {
         if self.demo
-            || self.tab != "Transcript"
+            || !matches!(
+                self.tab.as_str(),
+                "Transcript" | "Foundry" | "Audio" | "Jobs"
+            )
             || !self.modal.is_empty()
             || self.selected["id"] == id
         {
@@ -38,8 +47,9 @@ impl App {
         }
         let selected = self.search_scope().find(|v| v["id"] == id).cloned();
         if let Some(session) = selected {
+            let tab = self.tab.clone();
             self.select_session(session);
-            self.go("Transcript");
+            self.go(&tab);
         }
     }
 

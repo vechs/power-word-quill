@@ -65,13 +65,32 @@ impl App {
                 self.get("earlier") == "true",
             ));
         }
-        parts.push(row(TAGS
-            .iter()
-            .map(|(key, title)| indicator(key, title, tags.contains(key)))
-            .collect()));
+        let expanded = self.get("filter-tags") == "true";
+        parts.push(
+            button(
+                format!("Classifications · {} of {}", tags.len(), TAGS.len()),
+                "s:review-filter",
+            )
+            .glyph(if expanded {
+                quill_design::Glyph::ChevronDown.path()
+            } else {
+                quill_design::Glyph::ChevronRight.path()
+            })
+            .checked(expanded),
+        );
+        if expanded {
+            parts.push(row(TAGS
+                .iter()
+                .map(|(key, title)| indicator(key, title, tags.contains(key)))
+                .collect()));
+        }
         let chosen = arr(&self.transcript, "lines")
             .iter()
-            .filter(|line| !foundry(line) && tags.contains(&s(line, "tag")))
+            .filter(|line| {
+                !foundry(line)
+                    && !s(line, "text").trim().is_empty()
+                    && tags.contains(&line["tag"].as_str().unwrap_or("unclassified"))
+            })
             .count();
         parts.push(text("small", format!("{chosen} selected dialogue entries")));
         parts.push(row(vec![
@@ -181,6 +200,10 @@ impl App {
         if !self.session_current() {
             return;
         }
+        if cmd == "review-filter" && self.modal == "s:reviews" {
+            self.set("filter-tags", self.get("filter-tags") != "true");
+            return;
+        }
         if cmd == "review-refresh" {
             self.session_get("s:reviews", "/intelligence");
             return;
@@ -238,7 +261,10 @@ impl App {
             (
                 format!(
                     "Send dialogue classified {} {scope} for processing via {location}?",
-                    tags.join(", ")
+                    tags.iter()
+                        .map(|tag| classification(tag))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
                 json!({"change":{"operation_id":self.sessions.operation,"tags":tags,"question":question,"location":location,"include_previous":!question.is_empty()&&self.get("earlier")=="true","version":self.sessions.revision}}),
             )

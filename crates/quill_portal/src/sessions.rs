@@ -24,6 +24,7 @@ pub(crate) struct State {
     kind: String,
     tracks: Value,
     jobs: Value,
+    recent_workers: Value,
     reviews: Value,
     markers: Value,
     details: Value,
@@ -142,7 +143,7 @@ impl App {
             }
             "Jobs" | "Audio" => {
                 if self.tab == "Jobs" {
-                    self.session_get("s:jobs", "/jobs?summary=true");
+                    self.session_get("s:jobs", "/jobs?summary=true&availability=true");
                 }
                 if self.can_hear_session() {
                     self.session_get("s:tracks", "/audio");
@@ -153,11 +154,19 @@ impl App {
     }
 
     pub(crate) fn sessions_view(&self) -> Node {
-        match self.tab.as_str() {
-            "Jobs" => self.job_view(),
-            "Audio" => self.audio_view(),
-            _ => self.lines_view(),
-        }
+        let (title, content) = match self.tab.as_str() {
+            "Jobs" => ("Jobs", self.job_view()),
+            "Audio" => ("Audio", self.audio_view()),
+            "Foundry" => ("Foundry events", self.lines_view()),
+            _ => return self.lines_view(),
+        };
+        group(
+            "session",
+            vec![
+                row(vec![caption("h1", title), self.session_picker()]),
+                content,
+            ],
+        )
     }
 
     fn lines_view(&self) -> Node {
@@ -171,6 +180,28 @@ impl App {
                     options.push((kind.into(), kind.into()));
                 }
             }
+            let age = self
+                .now
+                .parse::<jiff::Timestamp>()
+                .ok()
+                .zip(
+                    s(&self.selected, "updated_at")
+                        .parse::<jiff::Timestamp>()
+                        .ok(),
+                )
+                .map_or_else(
+                    || "Sync time unavailable".to_owned(),
+                    |(now, then)| {
+                        let minutes = (now.as_second() - then.as_second()).max(0) / 60;
+                        match minutes {
+                            0 => "Updated just now".to_owned(),
+                            1..60 => format!("Updated {minutes} min ago"),
+                            60..1440 => format!("Updated {} h ago", minutes / 60),
+                            _ => format!("Updated {} days ago", minutes / 1440),
+                        }
+                    },
+                );
+            panel.push(text("small",format!("Recorded with the transcript · {age} · Open the desktop library for journals, actors and scenes.")));
             panel.push(select("event-kind", &self.sessions.kind, options).action("s:kind"));
             panel.push(
                 field("search", "session-filter", &self.sessions.query)
