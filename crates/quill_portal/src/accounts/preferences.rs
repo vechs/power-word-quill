@@ -235,13 +235,15 @@ impl App {
                         ("monochrome", "Monochrome"),
                     ],
                 ));
-                options.push(zoom("interface_zoom", "Interface text zoom", 100, 130));
-                options.push(zoom("transcript_zoom", "Transcript text zoom", 75, 200));
-                options.push(caption("small", "Text zoom applies only to this browser."));
+
                 options.push(toggle("confidence", "Show confidence"));
                 options.push(toggle("large_tags", "Larger classification buttons"));
                 options.push(toggle("contrast", "High contrast"));
                 options.push(toggle("reduce_motion", "Reduce motion"));
+                options.push(caption("h3", "This browser"));
+                options.push(zoom("interface_zoom", "Interface text zoom", 100, 130));
+                options.push(zoom("transcript_zoom", "Transcript text zoom", 75, 200));
+                options.push(caption("small", "Text zoom applies only to this browser."));
             }
             1 => {
                 options.push(choice(
@@ -285,10 +287,24 @@ impl App {
                         binding(i * 2 + 1),
                     ])
                 });
-                options.push(node("table").class("shortcut").children(vec![
-                    node("thead").children(vec![header]),
-                    node("tbody").children(rows.collect()),
-                ]));
+                let mut table = node("table")
+                    .class("shortcut")
+                    .child(node("thead").child(header));
+                let mut rows = rows;
+                // The profile stores bindings in this order. Keep the original
+                // slot numbers and header relationships when grouping the rows.
+                for (label, n) in [
+                    ("Playback", 3),
+                    ("Session tools", 3),
+                    ("Navigation", SHORTCUTS.len() - 6),
+                ] {
+                    table = table.child(
+                        node("tbody")
+                            .hint(label)
+                            .children(rows.by_ref().take(n).collect()),
+                    );
+                }
+                options.push(table);
             }
             _ => {
                 options.push(caption(

@@ -83,7 +83,7 @@ Back up both PostgreSQL and the media directory or bucket. The database contains
 
 ## Workspace recording limits
 
-Owners can open **Settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. When reservations reach 80% of a limit, owners see a warning. Operators can [report pressure across workspaces](operations.md#monitor-recording-reservations). **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit. An operator may set a [default for new workspaces](operations.md#default-recording-limit-for-new-workspaces).
+Owners can open **Workspace settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. When reservations reach 80% of a limit, owners see a warning. Operators can [report pressure across workspaces](operations.md#monitor-recording-reservations). **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit. An operator may set a [default for new workspaces](operations.md#default-recording-limit-for-new-workspaces).
 
 The operator can set a separate ceiling with the matching server binary and database configuration. Copy the workspace UUID from **Workspace usage**. For example, this sets a 10 GiB ceiling using Compose.
 
@@ -135,7 +135,7 @@ Completed recordings, including superseded and withdrawn ones, are retained. Fil
 
 Use a trusted machine. It receives the audio or prompt of each job it claims. Run it as an unprivileged user with a private temporary directory. Choose **Whisper and Rewhisper**, **Language model** or **All** according to what the machine can run.
 
-1. Sign in as a workspace owner and choose **Settings → Register worker**. Alternatively, send an authenticated `POST /api/v1/workspaces/{workspace}/workers` with the example JSON below. Use a login session for worker administration.
+1. Sign in as a workspace owner and choose **Workspace settings → Register worker**. Alternatively, send an authenticated `POST /api/v1/workspaces/{workspace}/workers` with the example JSON below. Use a login session for worker administration.
 2. Save the returned `token` immediately as the worker's `PWQ_WORKER_TOKEN` secret. Keep it out of command history and logs.
 3. Start the [Compose worker](deploy.md#optional-inference-worker) or build from source as shown below. It connects outbound to the server. No inbound worker port is needed.
 
@@ -176,7 +176,7 @@ Each job keeps the session revision and, for speech, the exact upload ID. API ca
 
 The default speech job uses the whole track and a worker’s configured model. You can also choose **Small**, **Medium**, **Turbo** or **Large**. Set the corresponding `PWQ_WHISPER_SMALL_MODEL`, `PWQ_WHISPER_MEDIUM_MODEL`, `PWQ_WHISPER_TURBO_MODEL` or `PWQ_WHISPER_LARGE_MODEL` path on each worker that supports that choice. In Compose use paths inside the read-only `/models` mount. Set these explicitly even if one points at your default model. PWQ never downloads models for workers.
 
-Choose **Any compatible worker** unless you need a particular machine class. For **GPU enabled**, use a worker with a GPU-enabled whisper.cpp build, compatible drivers and `PWQ_WORKER_GPU=1`. The supplied container runs on CPU. The label is an operator declaration and does not guarantee acceleration. The **CPU** selection disables GPU use in whisper.cpp. The workspace owner can check advertised model names and compute class in **Settings → Workers**. The registered tasks always limit what a worker can claim. If no matching worker connects, the request stays queued. Upgrade every server replica before submitting targeted work, then upgrade the workers.
+Choose **Any compatible worker** unless you need a particular machine class. For **GPU enabled**, use a worker with a GPU-enabled whisper.cpp build, compatible drivers and `PWQ_WORKER_GPU=1`. The supplied container runs on CPU. The label is an operator declaration and does not guarantee acceleration. The **CPU** selection disables GPU use in whisper.cpp. The workspace owner can check advertised model names and compute class in **Workspace settings → Workers**. The registered tasks always limit what a worker can claim. If no matching worker connects, the request stays queued. Upgrade every server replica before submitting targeted work, then upgrade the workers.
 
 Enter a start and end in seconds to transcribe a clip. A blank start means zero. For standard 44-byte-header mono 16 kHz, 16-bit PCM WAV files, a current worker requests just the header and matching samples and skips FFmpeg. Other formats, including MP3, need the **entire recording** before trimming. A clip limits processing. The worker still has access to the complete recording. Only use workers trusted with the whole track. Timings in the result still use the original recording clock.
 
