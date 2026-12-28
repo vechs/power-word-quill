@@ -8,6 +8,7 @@ use axum::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+mod copy;
 mod pf2e;
 mod templates;
 
@@ -44,6 +45,8 @@ pub(super) fn routes() -> Router<AppState> {
     const ROOT: &str = "/workspaces/{wid}/campaigns/{cid}/wizard";
     Router::new()
         .route(ROOT, get(read).put(select).post(save))
+        .route(&format!("{ROOT}/destinations"), get(copy::destinations))
+        .route(&format!("{ROOT}/copy"), post(copy::transfer))
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
         .route(&format!("{ROOT}/review"), post(review))
         .route(&format!("{ROOT}/templates"), get(templates::list))
@@ -58,20 +61,26 @@ pub(crate) async fn authorise(
     cid: Uuid,
 ) -> ApiResult<auth::Tx> {
     user.account()?;
-    let (mut tx, m) = user.workspace(pool, wid).await?;
+    let mut tx = pool.begin().await?;
+    lock_campaign(&mut tx, user, wid, cid).await?;
+    Ok(tx)
+}
+
+async fn lock_campaign(tx: &mut auth::Tx, user: &User, wid: Uuid, cid: Uuid) -> ApiResult<()> {
+    let m = user.lock_workspace(tx, wid).await?;
     if m.check(cid, false)? != "gm" {
         return Err(DENIED);
     }
     sqlx::query("SELECT id FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
         .bind(wid)
         .bind(cid)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
     if REQUIRE_PLAN.get() != Some(&false) {
         let valid=sqlx::query("SELECT account FROM intelligence_plans WHERE valid_until>clock_timestamp() AND account=coalesce(
             (SELECT user_id FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2),
             (SELECT user_id FROM memberships WHERE workspace_id=$1 AND role='owner')) FOR SHARE")
-            .bind(wid).bind(cid).fetch_optional(&mut *tx).await?;
+            .bind(wid).bind(cid).fetch_optional(&mut **tx).await?;
         if valid.is_none() {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -79,7 +88,7 @@ pub(crate) async fn authorise(
             ));
         }
     }
-    Ok(tx)
+    Ok(())
 }
 
 fn ruleset(system: &str) -> ApiResult<&'static Ruleset> {
@@ -282,6 +291,7 @@ async fn review(
     Json(body): Json<Review>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    copy::allow_export(&mut tx, wid, cid, user.id).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     if body.base != revision {
         return Err(STALE);

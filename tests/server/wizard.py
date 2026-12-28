@@ -125,9 +125,86 @@ def exercise(env, west, east):
         assert sql(f"SELECT count(*) FROM {table} WHERE {where}") == "0"
 
 
+def transfers(env, west, east):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    owner = api(west, "/login", body=dict(username="admin", password=password))["token"]
+
+    def scope(label):
+        wid = api(west, "/workspaces", owner, dict(name=label))["id"]
+        root = "/workspaces/" + wid
+        cid = api(west, root + "/campaigns", owner, dict(name=label))["id"]
+        path = root + "/campaigns/" + cid
+        invite = api(west, root + "/invitations", owner, dict(role="gm", campaign_id=cid))
+        return dict(workspace_id=wid, campaign_id=cid), path, invite
+
+    source, a, invitation = scope("Spring")
+    target, b, second = scope("Winter")
+    guide = api(west, "/register", body=dict(invitation, username="cartographer", password=password))
+    gm = guide["token"]
+    select = dict(base=0, system="pf2e")
+    x, y = a + "/wizard", b + "/wizard"
+    api(west, x, gm, select, "PUT")
+    draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
+                 rarity="common", bulk="L", price_gp=5, description="A small coin.")
+    key = api(west, x, gm, dict(draft=draft, base=1))["drafts"][0]["id"]
+    copy = dict(target, base=2, id=key, target_base=1)
+    api(west, x + "/destinations", owner, status=403)
+    api(west, x + "/copy", owner, copy, status=403)
+    api(west, x + "/copy", gm, dict(copy, **source), status=400)
+    api(west, x + "/copy", gm, copy, status=404)
+    api(east, "/join", gm, second)
+    assert not api(west, x + "/destinations", gm)
+    api(east, x + "/copy", gm, dict(copy, target_base=0), status=409)
+    api(west, y, gm, select, "PUT")
+    assert api(east, x + "/destinations", gm) == [
+        dict(target, campaign="Winter", workspace="Winter", system="pf2e", revision=1)]
+    api(east, x + "/copy", gm, dict(copy, base=1), status=409)
+    api(east, x + "/copy", gm, dict(copy, target_base=0), status=409)
+    api(east, x + "/copy", gm, dict(copy, draft=draft), status=422)
+    # The expired owner plan also blocks transfers and destination discovery.
+    with server(dict(env, PWQ_WIZARD_REQUIRE_PLAN="1")) as gated:
+        api(gated, x + "/destinations", gm, status=403)
+        api(gated, x + "/copy", gm, copy, status=403)
+
+    def access(campaign, allowed):
+        url = campaign + "/access"
+        member = api(west, url, owner)["members"][0]
+        policy = member["policy"] or {}
+        grant = dict(role="gm", revision=policy.get("revision"), sessions=None, tracks=None,
+                     transcript=True, audio=True, copy=allowed, edit=True, publish=False)
+        api(west, url + "/" + guide["user_id"], owner, grant, "PUT", 204)
+
+    access(b, False)
+    assert not api(east, x + "/destinations", gm)
+    api(east, x + "/copy", gm, copy, status=403)
+    access(b, True)
+    access(a, False)
+    api(east, x + "/destinations", gm, status=403)
+    api(east, x + "/copy", gm, copy, status=403)
+    api(east, x + "/review", gm, dict(base=2, id=key), status=403)
+    access(a, True)
+
+    result = api(east, x + "/copy", gm, copy)
+    assert result["id"] != key and result["revision"] == 2
+    assert api(west, x, gm)["revision"] == 2
+    assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None)]
+    api(west, x + "/copy", gm, copy, status=409)
+    # Simultaneously swap campaigns. Whichever commits first invalidates
+    # the other request's source version and neither can deadlock.
+    back = dict(source, base=2, id=result["id"], target_base=2)
+    with ThreadPoolExecutor(2) as pool:
+        writes = [pool.submit(api, west, x + "/copy", gm, dict(copy, target_base=2), "POST", None),
+                  pool.submit(api, east, y + "/copy", gm, back, "POST", None)]
+        assert sorted(w.result() for w in writes) == [200, 409]
+    api(west, b + "/leave", gm, dict(action="leave"), status=204)
+    assert not api(west, x + "/destinations", gm)
+    api(east, x + "/copy", gm, copy, status=404)
+
+
 if __name__ == "__main__":
     with database() as fixture:
         fixture.update(PWQ_RELAY_ORIGINS="https://relay.example")
         with server(fixture) as first, server(fixture) as second:
             exercise(fixture, first, second)
-    print("Wizard GM grants, typed drafts, concurrency, entitlement, relay review and deletion passed")
+            transfers(fixture, first, second)
+    print("Wizard GM grants, typed drafts, concurrent transfers, entitlement, relay review and deletion passed")
