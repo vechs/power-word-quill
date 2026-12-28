@@ -2,16 +2,12 @@
 //! Work in ranges so a long-lived event costs no more than a single day.
 use super::*;
 
-#[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Clock {
-    #[default]
-    Mixed,
-    Story,
-    Recording,
+use quill_design::timeline::Clock;
+trait ClockMoment {
+    fn moment(self, item: &Material, source: Option<f64>) -> Option<Moment>;
 }
-
-impl Clock {
-    pub(super) fn moment(self, item: &Material, source: Option<f64>) -> Option<Moment> {
+impl ClockMoment for Clock {
+    fn moment(self, item: &Material, source: Option<f64>) -> Option<Moment> {
         match self {
             Self::Mixed => Some(Moment::new(item, source)),
             Self::Story => Moment::story(item),
@@ -49,7 +45,8 @@ impl Moment {
         Some((self.day?, self.end.or(self.day)?))
     }
     fn overlaps(&self, start: Date, end: Date) -> bool {
-        self.span().is_some_and(|(a, b)| a <= end && b >= start)
+        self.span()
+            .is_some_and(|(a, b)| quill_design::timeline::overlaps(a, b, start, end))
     }
 }
 
@@ -237,23 +234,20 @@ impl Calendar {
     ) -> (Div, Option<(Date, Date)>) {
         let clock_buttons = view::row()
             .children(
-                [
-                    (Clock::Mixed, tr("All")),
-                    (Clock::Story, tr("In-world dates")),
-                    (Clock::Recording, tr("Recording dates")),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(i, (mode, title))| {
-                    choice(("timeline-clock", i), title, self.clock == mode).on_click(cx.listener(
-                        move |app, _, _, cx| {
-                            let state = &mut app.materials.explore;
-                            state.calendar.clock = mode;
-                            state.reset_calendar();
-                            cx.notify();
-                        },
-                    ))
-                }),
+                Clock::CHOICES
+                    .map(|(clock, label)| (clock, tr(label)))
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (mode, title))| {
+                        choice(("timeline-clock", i), title, self.clock == mode).on_click(
+                            cx.listener(move |app, _, _, cx| {
+                                let state = &mut app.materials.explore;
+                                state.calendar.clock = mode;
+                                state.reset_calendar();
+                                cx.notify();
+                            }),
+                        )
+                    }),
             )
             .child(
                 choice("timeline-bars", tr("Timeline bars"), self.bars).on_click(cx.listener(

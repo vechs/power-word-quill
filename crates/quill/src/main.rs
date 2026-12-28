@@ -87,9 +87,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ]);
             let bounds = Bounds::centered(None, size(px(1360.), px(850.)), app);
             let options = WindowOptions {
-                #[cfg(pwq_frame_bench)]
+                #[cfg(any(pwq_frame_bench, pwq_knowledge_capture))]
                 show: false,
-                #[cfg(pwq_frame_bench)]
+                #[cfg(any(pwq_frame_bench, pwq_knowledge_capture))]
                 focus: false,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(1040.), px(620.))),
@@ -131,7 +131,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             })
             .detach();
-            #[cfg(not(pwq_frame_bench))]
+            #[cfg(not(any(pwq_frame_bench, pwq_knowledge_capture)))]
             app.activate(true);
         });
     Ok(())

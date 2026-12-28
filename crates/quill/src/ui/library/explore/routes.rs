@@ -1,10 +1,8 @@
 //! Trace explicit connections through the private journal. The destination
 //! filter does not hide intermediate entries or turn common sources into edges.
 use super::*;
-use std::collections::VecDeque;
-use view::{row, stack};
 
-const MAX_STEPS: usize = 8;
+use view::{row, stack};
 
 pub(super) struct Routes {
     pub(super) root: Uuid,
@@ -18,21 +16,9 @@ pub(super) struct Routes {
 impl Routes {
     fn trace(links: &Links<'_>, filter: GraphView, root: Uuid, generation: u64) -> Self {
         let adjacency = links.adjacency(filter);
-        let mut paths = BTreeMap::new();
-        let mut queue = VecDeque::from([(root, 0)]);
-        while let Some((from, depth)) = queue.pop_front() {
-            if depth >= MAX_STEPS {
-                continue;
-            }
-            for next in adjacency.get(&from).into_iter().flatten() {
-                if next.id != root
-                    && let std::collections::btree_map::Entry::Vacant(slot) = paths.entry(next.id)
-                {
-                    slot.insert((depth + 1, from));
-                    queue.push_back((next.id, depth + 1));
-                }
-            }
-        }
+        let paths = quill_design::graph::trace(root, |id| {
+            adjacency.get(&id).into_iter().flatten().map(|m| m.id)
+        });
         Self {
             root,
             generation,

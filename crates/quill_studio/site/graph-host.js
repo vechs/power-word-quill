@@ -69,8 +69,9 @@ export async function show(element,theme,width){
         const cards=[...element.querySelectorAll('button[data-tile]')].map(button=>({
             id:Number(button.dataset.control),
             title:button.querySelector('.title').textContent,
-            category:button.querySelector('.category').textContent
+            category:button.querySelector('.category')?.textContent||'',
+            origin:button.querySelector('.origin')?.textContent||'PWQ'
         }))
-        graph_update(JSON.stringify(cards),['dark','light','contrast'].indexOf(theme))
+        graph_update(JSON.stringify(cards),element.dataset.geometry,['dark','light','contrast'].indexOf(theme))
     }catch{fallback()}
 }

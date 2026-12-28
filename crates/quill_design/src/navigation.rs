@@ -118,3 +118,53 @@ pub const KNOWLEDGE: [(&str, Glyph); 5] = {
     }
     pages
 };
+
+/// Knowledge toolbar layout. The caller supplies availability and dispatches
+/// the selected action. Permission checks remain with the data provider.
+#[derive(Clone, Copy, Debug)]
+pub struct KnowledgeHeader {
+    /// Hosts without an import or export provider omit the transfer route.
+    pub transfer: bool,
+}
+
+impl KnowledgeHeader {
+    /// Keys translated at the UI boundary.
+    pub const TITLE: &'static str = "Knowledge";
+    /// Search label.
+    pub const SEARCH: &'static str = "Search campaign";
+    /// Create action.
+    pub const NEW: &'static str = "New entry";
+    /// Hide inactive captions below this logical width.
+    pub const COMPACT: f32 = 1150.;
+    /// Collapse the title and creation caption below this width.
+    pub const NARROW: f32 = 790.;
+    /// Standard campaign field width.
+    pub const FIELD: f32 = 205.;
+    /// Compact field width.
+    pub const SHORT_FIELD: f32 = 150.;
+    /// Field height.
+    pub const HEIGHT: f32 = 37.;
+
+    /// The ordered destinations supported by this host.
+    pub fn pages(&self) -> impl Iterator<Item = KnowledgePage> {
+        KnowledgePage::ALL
+            .into_iter()
+            .filter(|p| self.transfer || *p != KnowledgePage::Transfer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_transfer_depends_on_provider_availability() {
+        for transfer in [false, true] {
+            let header = KnowledgeHeader { transfer };
+            assert_eq!(
+                header.pages().collect::<Vec<_>>(),
+                &KnowledgePage::ALL[..if transfer { 5 } else { 4 }]
+            );
+        }
+    }
+}

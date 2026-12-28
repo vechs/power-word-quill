@@ -76,6 +76,7 @@ fn web_assets(path: &std::path::Path) {
 fn main() {
     revision();
     println!("cargo:rustc-check-cfg=cfg(pwq_frame_bench)");
+    println!("cargo:rustc-check-cfg=cfg(pwq_knowledge_capture)");
     // Never run nested Cargo builds. Release jobs supply the same browser
     // editor to every native target. Native-only cargo builds remain usable.
     let web = std::path::Path::new("../../dist/pwq-web.zip");

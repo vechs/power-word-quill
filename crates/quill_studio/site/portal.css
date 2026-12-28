@@ -81,3 +81,30 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
 @media (max-width:720px) {
     :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[data-glyph]::before {display:none}
 }
+
+/* The same campaign toolbar is visible in GPUI's drawable, native HTML
+   navigation and hybrid. Keep create and search together on smaller screens. */
+:is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions,
+#pwq-navigation [data-knowledge-nav] {
+    padding:12px 20px; gap:4px; align-items:center; background:var(--pwq-sidebar);
+    & h2 {display:var(--header-title,block); width:auto; font:700 var(--pwq-title) Georgia,serif; margin:0 14px 0 0}
+    & button {font-size:var(--pwq-body); min-height:34px; padding:5px 10px; margin:0}
+    & button[data-glyph]::before {display:inline-block; margin-inline-end:6px}
+    & button[aria-pressed=false][data-glyph] {font-size:var(--tab-caption,var(--pwq-body))}
+    & button[data-primary] {margin:0 0 0 4px; font-size:var(--create-caption,var(--pwq-body)); min-height:35px}
+    & :is(.search-field,input[type=search]) {margin-inline-start:auto; width:var(--pwq-search-width)}
+    & input[type=search] {
+        background:var(--pwq-paper); color:var(--pwq-text); font:inherit; height:var(--pwq-search-height);
+        border:1px solid var(--pwq-border); border-radius:var(--pwq-radius); padding:6px 10px;
+    }
+    & .search-field input[type=search] {padding-inline-start:calc(2 * var(--pwq-gap) + var(--pwq-icon))}
+    & input::placeholder {color:var(--pwq-muted)}
+    & input:focus-visible {outline:2px solid var(--pwq-quill)}
+}
+@media(max-width:620px) {
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav] {
+        padding:6px 8px;
+        & button[data-glyph]::before {margin:0}
+        & :is(.search-field,input[type=search]) {flex:1 1 130px}
+    }
+}

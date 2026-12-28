@@ -253,9 +253,10 @@ impl App {
                 if self.collections.scope == Campaign && self.collections.page().is_some() =>
             {
                 let id = self.collections.current.clone();
-                self.open_note(&id);
                 if action == "c:knowledge" {
-                    self.go("Knowledge");
+                    self.open_journal(&id);
+                } else {
+                    self.open_note(&id);
                 }
             }
             "c:source" => {

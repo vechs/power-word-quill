@@ -2,7 +2,7 @@
 //! and action handlers. No application state or storage is accessed here.
 
 mod knowledge;
-mod neighbourhood;
+pub mod neighbourhood;
 pub use neighbourhood::neighbourhood;
 #[cfg(feature = "kit")]
 mod select;

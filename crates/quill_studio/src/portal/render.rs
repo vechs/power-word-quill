@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 trait Presentation {
     fn horizontal(&self) -> bool;
-    fn inline_text(&self, p: Palette) -> Option<StyledText>;
+    fn inline_text(&self, p: Palette) -> Option<AnyElement>;
     fn is_board(&self) -> bool;
 }
 impl Presentation for Node {
@@ -34,7 +34,7 @@ impl Presentation for Node {
             })
     }
 
-    fn inline_text(&self, p: Palette) -> Option<StyledText> {
+    fn inline_text(&self, p: Palette) -> Option<AnyElement> {
         if self.children.is_empty()
             || !matches!(
                 self.kind.as_str(),
@@ -45,6 +45,8 @@ impl Presentation for Node {
         }
         let mut line = String::new();
         let mut spans = Vec::new();
+        let mut targets = Vec::new();
+        let mut ranges = Vec::new();
         for child in &self.children {
             if !child.children.is_empty() {
                 return None;
@@ -55,6 +57,21 @@ impl Presentation for Node {
             match child.kind.as_str() {
                 "strong" | "b" => style.font_weight = Some(FontWeight::BOLD),
                 "em" | "i" => style.font_style = Some(FontStyle::Italic),
+                "button" if child.has("journal-link") => {
+                    targets.push(child.id);
+                    ranges.push(start..line.len());
+                    style.color = Some(rgb(p.accent).into());
+                    style.font_weight = Some(if child.has("bold") {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::SEMIBOLD
+                    });
+                    style.font_style = child.has("italic").then_some(FontStyle::Italic);
+                    style.underline = Some(UnderlineStyle {
+                        thickness: px(1.),
+                        ..Default::default()
+                    });
+                }
                 "mark" if child.has("sticky") => {
                     let (ink, bg) = sticky_colours(child, p);
                     style.color = Some(rgb(ink).into());
@@ -70,7 +87,17 @@ impl Presentation for Node {
             }
             spans.push((start..line.len(), style));
         }
-        Some(StyledText::new(line).with_highlights(spans))
+        let styled = StyledText::new(line).with_highlights(spans);
+        if ranges.is_empty() {
+            return Some(styled.into_any_element());
+        }
+        Some(
+            InteractiveText::new(("journal-inline", self.id as usize), styled)
+                .on_click(ranges, move |index, _, _| {
+                    dispatch(targets[index], "click", "")
+                })
+                .into_any_element(),
+        )
     }
 
     fn is_board(&self) -> bool {
@@ -79,7 +106,7 @@ impl Presentation for Node {
 }
 
 impl Portal {
-    fn graph(&self, node: &Node, window: &Window) -> Option<AnyElement> {
+    fn graph(&mut self, node: &Node, window: &Window) -> Option<AnyElement> {
         let mut cards = node.children.iter().filter(|child| child.kind == "button");
         let hub = cards.find(|child| child.has("hub") || child.has("graph-hub"))?;
         let links = node
@@ -103,22 +130,29 @@ impl Portal {
                     .into_any_element(),
             );
         }
-        let height = 360_f32.max(104. * links.len().div_ceil(2) as f32);
+        let layout = node.graph.as_ref()?;
+        let cards = node.children.iter().filter_map(|n| {
+            n.card.as_ref().map(|card| {
+                (
+                    n.id,
+                    card.title.as_str(),
+                    card.category.as_str(),
+                    card.origin.as_str(),
+                )
+            })
+        });
+        let height = (f32::from(window.viewport_size().height) - 330.).max(460.);
         Some(
             div()
                 .id(("graph", node.id as usize))
+                .w_full()
                 .min_w_0()
-                .when(window.viewport_size().width >= px(1200.), |v| v.flex_1())
-                .when(window.viewport_size().width < px(1200.), |v| {
-                    v.w_full().flex_none()
-                })
                 .h(px(height))
-                .overflow_x_scroll()
-                .child(quill_ui::neighbourhood(
-                    palette(self.theme),
-                    self.button(hub, node),
-                    links.into_iter(),
-                ))
+                .overflow_scroll()
+                .child(
+                    self.ui()
+                        .graph_scene(layout, cards, |id| dispatch(id, "click", "")),
+                )
                 .into_any_element(),
         )
     }
@@ -167,11 +201,36 @@ impl Portal {
         if !compact && (board || note || n.key == "library") {
             container = container.flex_row().items_start().gap_4();
         }
+        if window.viewport_size().width >= px(1100.) {
+            if n.has("timeline-page") {
+                container = container.flex_row().items_start().gap_0();
+            } else if n.has("story") {
+                container = container.flex_1().min_w_0().px_3();
+            } else if n.has("story-inspector") {
+                container = container
+                    .w(px(quill_design::journal::ASIDE_WIDTH))
+                    .bg(rgb(p.sidebar))
+                    .p_5()
+                    .gap_4();
+            }
+        }
+        if n.has("moment") {
+            container = container.items_end().gap_1();
+        }
+        if n.has("event") && !compact {
+            container = container.flex_nowrap().items_start().gap_4().pb_3();
+        }
         if window.viewport_size().width >= px(1200.) {
             if n.has("graph-explorer") {
-                container = container.flex_row_reverse().items_start().gap_4();
+                container = container.flex_row_reverse().items_start().gap_0();
+            } else if n.has("graph-stage") {
+                container = container.flex_1().min_w_0();
             } else if n.has("graph-inspector") {
-                container = container.w(px(288.));
+                container = container
+                    .w(px(quill_design::journal::ASIDE_WIDTH))
+                    .max_h(px(
+                        (f32::from(window.viewport_size().height) - 235.).max(460.)
+                    ));
             }
         }
         if n.key == "library" {
@@ -217,15 +276,36 @@ impl Portal {
         if n.has("note-page") {
             container = container.when(!compact, |el| el.flex_1());
         }
+        if n.has("board-page") {
+            container = container.px_1().gap_5();
+        }
+        if board && !compact {
+            container = container
+                .items_stretch()
+                .gap_5()
+                .h((window.viewport_size().height - px(294.)).max(px(340.)));
+        }
+        if n.has("lane-header") {
+            let tint = controls::collection_colour(n, p.paper, p);
+            container = container
+                .flex_nowrap()
+                .py_1()
+                .child(div().size(px(9.)).rounded_full().flex_none().bg(rgb(tint)));
+        }
+        if n.has("lane-cards") {
+            container = container.gap_3().when(!compact, |v| v.flex_1().min_h_0());
+        }
         if lane {
-            let width = ((f32::from(window.viewport_size().width) - 76.) / 3.).clamp(230., 360.);
+            let width = px(quill_design::board::MIN_WIDTH);
             container = container
                 .when(compact, |v| v.w_full())
-                .when(!compact, |v| v.w(px(width)))
-                .rounded_lg()
+                .when(!compact, |v| v.min_w(width).flex_basis(width).flex_grow_1())
+                .rounded_xl()
                 .p_3()
-                .bg(rgb(p.sidebar))
-                .gap_3();
+                .border_1()
+                .border_color(rgb(p.border))
+                .bg(rgb(p.paper))
+                .gap_2();
         }
         if n.has("turn") {
             container = container
@@ -244,7 +324,14 @@ impl Portal {
                     v.border_t_1().border_color(rgb(p.border))
                 });
         }
-        if card && !n.has("speech") {
+        if n.has("graph-inspector") {
+            container = container
+                .bg(rgb(p.sidebar))
+                .border_l_1()
+                .border_color(rgb(p.border))
+                .p_4()
+                .gap_3();
+        } else if card && !n.has("speech") && !n.has("journal-article") {
             container = container
                 .bg(rgb(p.panel))
                 .border_1()
@@ -373,6 +460,92 @@ impl Portal {
             "li" => container.pl_3().border_l_2().border_color(rgb(p.border)),
             _ => container,
         };
+        if n.class.contains("journal-") {
+            use quill_design::journal;
+            // The library navigation consumes 256 logical pixels outside
+            // compact mode. Stack the rails when the page cannot fit both.
+            let narrow = window.viewport_size().width < px(journal::INLINE_ASIDE + 256.);
+            if n.has("journal-layout") {
+                container = container
+                    .w_full()
+                    .gap_0()
+                    .when(!narrow, |v| v.flex_row().items_start());
+            } else if n.has("journal-collections") || n.has("journal-inspector") {
+                let index = n.has("journal-collections");
+                let width = if index {
+                    journal::INDEX_WIDTH
+                } else {
+                    journal::ASIDE_WIDTH
+                };
+                container = container
+                    .bg(rgb(p.sidebar))
+                    .border_color(rgb(p.border))
+                    .when(index, |v| v.p_4().gap_1().border_r_1())
+                    .when(!index, |v| v.p_5().gap_5().border_l_1())
+                    .when(!narrow, |v| {
+                        v.w(px(width))
+                            .max_h((window.viewport_size().height - px(200.)).max(px(260.)))
+                    })
+                    .when(narrow && index, |v| v.max_h(px(240.)));
+            } else if n.has("journal-page") {
+                container = container
+                    .items_center()
+                    .when(narrow, |v| v.w_full().flex_none());
+            } else if n.has("journal-article") {
+                container = container
+                    .w_full()
+                    .max_w(px(journal::ARTICLE_WIDTH))
+                    .gap_5()
+                    .p_6();
+            } else if n.has("journal-title") {
+                container = container
+                    .text_size(px(journal::TITLE_SIZE))
+                    .line_height(px(44.));
+            } else if n.has("journal-collection") {
+                container = container.flex_nowrap().min_h(px(journal::ROW_HEIGHT));
+            } else if n.has("journal-tabs") || n.has("journal-reactions") {
+                container = container.pb_4().border_b_1().border_color(rgb(p.border));
+            } else if n.has("journal-comment") {
+                container = container.flex_row().items_start();
+            } else if n.has("journal-comment-body") {
+                container = container.flex_1().gap_1();
+            } else if n.has("journal-avatar") {
+                container = container
+                    .size(px(28.))
+                    .rounded_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgb(p.selected))
+                    .text_color(rgb(p.accent));
+            } else if n.has("journal-status") {
+                let ink = if n.has("confirmed") {
+                    journal::collection_ink(5, p.panel, p.text)
+                } else if n.has("disputed") {
+                    p.danger
+                } else {
+                    p.accent
+                };
+                container = container
+                    .rounded_full()
+                    .bg(rgb(p.panel))
+                    .px_2()
+                    .py_1()
+                    .text_color(rgb(ink));
+            } else if n.has("journal-source") {
+                container = container.border_l_2().border_color(rgb(p.accent)).p_3();
+            }
+        }
+        if n.has("graph-badge") {
+            let tint = controls::collection_colour(n, p.sidebar, p);
+            container = container
+                .flex_row()
+                .items_center()
+                .text_color(rgb(tint))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when_some(controls::symbol(n), |v, g| {
+                    v.child(self.ui().glyph(g.path(), 15., tint))
+                });
+        }
         if let [label, clock] = n.children.as_slice()
             && clock.key == "clock"
         {
@@ -400,7 +573,53 @@ impl Portal {
             if compact && header && matches!(child.kind.as_str(), "strong" | "small") {
                 continue;
             }
+            if n.has("graph-inspector") && matches!(child.kind.as_str(), "h2" | "h3") {
+                container = container.child(
+                    div()
+                        .font_family(quill_ui::heading_family())
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(23.))
+                        .line_height(px(30.))
+                        .when(child.kind == "h3", |v| {
+                            v.mt_2()
+                                .pt_3()
+                                .border_t_1()
+                                .border_color(rgb(p.border))
+                                .text_color(rgb(p.accent))
+                        })
+                        .child(child.text.clone()),
+                );
+                continue;
+            }
+            if n.has("lane-header") && child.kind == "h3" {
+                container = container.child(
+                    div()
+                        .text_color(rgb(p.text))
+                        .font_weight(FontWeight::BOLD)
+                        .child(child.text.clone()),
+                );
+                continue;
+            }
+            if n.has("board-tools") && child.kind == "h2" {
+                container = container.child(
+                    div()
+                        .when(!compact, |v| v.flex_1())
+                        .when(compact, |v| v.w_full())
+                        .font_family(quill_ui::heading_family())
+                        .text_size(px(23.))
+                        .line_height(px(30.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(child.text.clone()),
+                );
+                continue;
+            }
             let mut element = self.node(child, n, window, cx);
+            if n.has("graph-stage") && child.has("row") {
+                element = div().px_4().child(element).into_any_element();
+            }
+            if n.has("lane-header") && child.kind == "small" {
+                element = div().flex_1().child(element).into_any_element();
+            }
             if fields::is_field(&child.kind)
                 && !matches!(child.kind.as_str(), "checkbox" | "radio" | "file")
             {
@@ -416,7 +635,17 @@ impl Portal {
                     .into_any_element();
             }
             if !compact && (n.has("event") || n.has("knowledge-event")) {
-                element = if child.kind == "timestamp" {
+                element = if child.has("moment") {
+                    let tint = controls::collection_colour(n, p.paper, p);
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_4()
+                        .pt_4()
+                        .child(div().w(px(122.)).child(element))
+                        .child(div().rounded_full().size(px(12.)).bg(rgb(tint)))
+                        .into_any_element()
+                } else if child.kind == "timestamp" {
                     div()
                         .w(px(116.))
                         .flex_none()
@@ -432,7 +661,15 @@ impl Portal {
         if header {
             container = container.child(self.theme_button(cx));
         }
-        let scroller = side || gate || sheet || n.key == "page" || n.has("note-index");
+        let scroller = side
+            || (n.has("lane-cards") && !compact)
+            || gate
+            || sheet
+            || n.has("graph-inspector")
+            || n.key == "page"
+            || n.has("note-index")
+            || n.has("journal-collections")
+            || n.has("journal-inspector");
         if scroller || (board && !compact) {
             return container
                 .id(("region", n.id as usize))

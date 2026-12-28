@@ -2,6 +2,7 @@
 //! Notebook search, selection or draft.
 use super::view::{row, stack};
 use super::*;
+use quill_design::journal as layout;
 
 #[derive(Default)]
 pub(super) struct Journal {
@@ -86,7 +87,7 @@ impl Desktop {
                 .iter()
                 .position(|&n| Some(n) == m.filters[1].category)
         };
-        let mut counts = [0usize; 10];
+        let mut counts = [0usize; layout::COLLECTIONS.len()];
         let mut maps = 0;
         let mut access = 0;
         let mut entries: Vec<_> = m
@@ -121,9 +122,7 @@ impl Desktop {
         if current == Some(tools) {
             entries.sort_by_key(|(_, id)| !pending.contains_key(id));
         }
-        let selected = m.selected[1]
-            .filter(|key| entries.contains(key))
-            .or_else(|| entries.first().copied());
+        let selected = layout::selection(&entries, m.selected[1]);
         let reading =
             !m.editing(true) && !m.share.as_ref().is_some_and(|v| v.kind == Kind::Knowledge);
         if reading
@@ -133,7 +132,7 @@ impl Desktop {
             self.prepare_journal_discussion(key, cx);
         }
         let m = &self.materials;
-        let compact = self.knowledge_width < 900.;
+        let compact = self.knowledge_width < layout::INLINE_ASIDE;
         let mut left = stack().gap_0().child(
             row()
                 .pb_2()
@@ -167,11 +166,9 @@ impl Desktop {
                     continue;
                 }
                 (tr("Atlas"), "pin.svg", maps)
-            } else if let Some(g) = filter {
-                let (name, icon, _) = collection(g);
-                (name, icon, counts[g])
             } else {
-                (tr("All entries"), "folder.svg", counts.iter().sum())
+                let row = layout::CollectionRow::new(filter, &counts);
+                (tr(row.label), row.glyph.path(), row.count)
             };
             let active = filter == current;
             let tint = if active { ACCENT } else { TEXT };
@@ -181,7 +178,7 @@ impl Desktop {
                     .items_center()
                     .gap_3()
                     .w_full()
-                    .h(px(37.))
+                    .h(px(layout::ROW_HEIGHT))
                     .mb(px(3.))
                     .px(px(10.))
                     .text_size(ui_px(14.))
@@ -214,7 +211,7 @@ impl Desktop {
                         cx.notify();
                     })),
             );
-            if active && (m.journal.expanded || !query.is_empty()) && reading {
+            if active && layout::show_entries(m.journal.expanded, &query, reading) {
                 left = left.child(stack().gap_1().pl_3().pb_2().children(
                     entries.iter().copied().enumerate().filter_map(|(j, key)| {
                         let item = m.find(key)?;
@@ -339,7 +336,11 @@ impl Desktop {
             .child(
                 div()
                     .id("journal-index")
-                    .w(px(if compact { 188. } else { 235. }))
+                    .w(px(if compact {
+                        layout::COMPACT_WIDTH
+                    } else {
+                        layout::INDEX_WIDTH
+                    }))
                     .flex_none()
                     .h_full()
                     .overflow_y_scroll()
@@ -361,7 +362,7 @@ impl Desktop {
                             .flex()
                             .w_full()
                             .justify_center()
-                            .child(article.w_full().max_w(px(818.)).p_6()),
+                            .child(article.w_full().max_w(px(layout::ARTICLE_WIDTH)).p_6()),
                     ),
             )
             .when_some(right, |page, panel| {
@@ -369,7 +370,7 @@ impl Desktop {
                     div()
                         .id("journal-aside")
                         .when_some(jump, |d, scroll| d.track_scroll(scroll))
-                        .w(px(308.))
+                        .w(px(layout::ASIDE_WIDTH))
                         .h_full()
                         .overflow_y_scroll()
                         .flex_none()
@@ -512,7 +513,7 @@ impl Desktop {
                 .child(meta)
                 .child(
                     heading(item.title.clone())
-                        .text_size(ui_px(36.))
+                        .text_size(ui_px(layout::TITLE_SIZE))
                         .line_height(ui_px(44.))
                         .font_weight(gpui::FontWeight::BOLD),
                 ),

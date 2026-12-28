@@ -390,3 +390,123 @@ fn member_falls_back_to_private_and_cannot_publish_gm_or_handout_drafts() {
         assert_eq!(a.get("n:text"), "The pier.");
     }
 }
+
+fn contains_text(node: &Node, label: &str) -> bool {
+    node.text.contains(label) || node.children.iter().any(|n| contains_text(n, label))
+}
+
+#[test]
+fn journal_filters_and_links_do_not_change_notebook_selection() {
+    let mut a = App {
+        demo: true,
+        ..Default::default()
+    };
+    a.enter_demo();
+    a.go("Notebook");
+    a.notebook.current = "previous".into();
+    a.go("Knowledge");
+    assert!(contains_text(&a.notebook_view(), "The Hollow Beacon"));
+    assert!(contains_text(
+        &a.notebook_view(),
+        "Was the light already out"
+    ));
+    a.notebook_action("n:journal:collection:1", "");
+    assert!(contains_text(&a.notebook_view(), "Mira Vale"));
+    a.notebook_action("n:journal:select", "confirmed");
+    assert!(contains_text(&a.notebook_view(), "No matching materials."));
+    a.notebook_action("n:journal:select", "");
+    a.notebook_action("n:journal:sources", "");
+    assert!(contains_text(&a.notebook_view(), "Evidence"));
+    a.notebook_action("n:link:dc27250b-fd94-42dd-bce0-ef8b46d9b3b2", "");
+    assert!(contains_text(&a.notebook_view(), "The Hollow Beacon"));
+    a.set("k:query", "missing ferry");
+    assert!(contains_text(&a.notebook_view(), "The missing ferry"));
+    assert_eq!(a.notebook.current, "previous");
+    a.go("Graph");
+    a.open_note("dc27250b-fd94-42dd-bce0-ef8b46d9b3b2");
+    assert_eq!(a.tab, "Knowledge");
+    assert!(contains_text(&a.notebook_view(), "The Hollow Beacon"));
+}
+
+#[test]
+fn journal_draft_inherits_active_collection_and_respects_viewer_role() {
+    let mut a = app();
+    a.tab = "Knowledge".into();
+    a.notebook_action("n:journal:collection:4", "");
+    a.notebook_action("n:new", "");
+    assert_eq!(a.get("n:category"), "Location");
+    a.close();
+    for tab in ["Graph", "Board", "Timeline"] {
+        a.tab = tab.into();
+        a.notebook_action("n:new", "");
+        assert_eq!(a.get("n:kind"), "knowledge");
+        assert_eq!(a.get("n:category"), "Lore");
+        a.close();
+    }
+    a.workspace["role"] = json!("viewer");
+    assert!(a.journal_new_entry().is_none());
+    a.notebook_action("n:new", "");
+    assert!(a.modal.is_empty());
+}
+
+#[test]
+fn discussion_preview_pins_the_visible_version_and_ignores_stale_replies() {
+    let mut a = app();
+    a.logged_in = true;
+    a.tab = "Knowledge".into();
+    a.prepare_journal_discussion();
+    a.prepare_journal_discussion();
+    assert_eq!(a.effects.len(), 1);
+    let tag = s(&a.effects[0], "tag").to_owned();
+    let data = json!({"total":1,"comments":[{"seq":1,"text":"Old reply"}]});
+    a.notebook_reply(&tag, data.clone());
+    assert!(contains_text(&a.notebook_view(), "Old reply"));
+    a.items[0]["version"] = json!(8);
+    assert!(!contains_text(&a.notebook_view(), "Old reply"));
+    a.prepare_journal_discussion();
+    a.notebook_reply(&tag, data);
+    assert!(!contains_text(&a.notebook_view(), "Old reply"));
+    assert_eq!(a.effects.len(), 2);
+    a.items.clear();
+    a.prepare_journal_discussion();
+    assert!(!contains_text(&a.notebook_view(), "Old reply"));
+}
+
+#[test]
+fn journal_comment_shortcuts_recheck_targets_and_never_post_immediately() {
+    for (role, action, expected) in [
+        ("gm", "pick:open", "Add reaction"),
+        ("gm", "reply:open", "Replying to #2"),
+        ("gm", "pick:missing", ""),
+        ("viewer", "pick:open", ""),
+    ] {
+        let mut a = app();
+        a.tab = "Knowledge".into();
+        a.workspace["role"] = json!(role);
+        a.notebook_action(&format!("n:discussion:item:{action}"), "");
+        let tag = a
+            .effects
+            .iter()
+            .find_map(|e| {
+                s(e, "tag")
+                    .ends_with(":load")
+                    .then(|| s(e, "tag").to_owned())
+            })
+            .expect("thread");
+        a.notebook_reply(
+            &tag,
+            json!({"comments":[{"id":"open","seq":2,"text":"At the pier."}]}),
+        );
+        let modal = a.thread_view();
+        if expected.is_empty() {
+            assert!(contains_text(&modal, "At the pier."));
+        } else {
+            assert!(contains_text(&modal, expected), "{action}");
+        }
+        assert!(
+            a.effects
+                .iter()
+                .all(|e| e["kind"] != "request" || e["method"] == "GET")
+        );
+    }
+}

@@ -31,6 +31,8 @@ pub struct Node {
     pub text: String,
     /// Structured visual fields for a single authorised card action.
     pub card: Option<Box<quill_design::knowledge::KnowledgeCard>>,
+    /// Visible graph positions and indexed edges, with no record identifiers.
+    pub graph: Option<Box<quill_design::graph::Scene>>,
     /// Catalogue key for fixed interface text only. Never set on user content.
     pub message: Option<&'static str>,
     /// Accessible description or placeholder.

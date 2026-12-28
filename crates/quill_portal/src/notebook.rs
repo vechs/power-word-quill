@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 mod discussion;
 mod editor;
+mod journal;
 pub(crate) mod prose;
 #[path = "../../quill_server/src/material_protocol.rs"]
 #[expect(
@@ -19,6 +20,7 @@ pub(crate) struct State {
     scope: String,
     private: Vec<Value>,
     current: String,
+    journal: journal::Journal,
     unread: bool,
     members: Vec<Value>,
     images: HashMap<String, String>,
@@ -64,6 +66,28 @@ fn join(values: &[&str]) -> String {
         .collect::<Vec<_>>()
         .join(" · ")
 }
+fn matches_query(m: &Value, q: &str) -> bool {
+    q.is_empty()
+        || [
+            "title",
+            "text",
+            "category",
+            "kind",
+            "status",
+            "visibility",
+            "event_date",
+            "event_end",
+            "progress",
+        ]
+        .iter()
+        .any(|k| s(m, k).to_lowercase().contains(q))
+        || arr(m, "tags")
+            .iter()
+            .any(|v| v.as_str().unwrap_or_default().to_lowercase().contains(q))
+        || arr(m, "images")
+            .iter()
+            .any(|v| s(v, "alt").to_lowercase().contains(q))
+}
 fn image_key(item: &Value, slot: &str) -> String {
     format!("{}:{}:{slot}", s(item, "id"), version(item))
 }
@@ -79,7 +103,7 @@ impl App {
     }
     fn private_allowed(&self) -> bool {
         self.selected["access"]["copy"] != false
-            && self.tab != "Knowledge"
+            && !self.journal_tab()
             && self.workspace["user_id"].is_string()
             && self.workspace["id"].is_string()
             && self.selected["campaign_id"].is_string()
@@ -139,6 +163,9 @@ impl App {
         }
         self.notebook.images.clear();
         self.notebook.private.clear();
+        if self.tab == "Knowledge" && self.selected["campaign_id"].is_string() {
+            self.load_members();
+        }
         if self.private_allowed() {
             self.local_note(&Value::Null);
         }
@@ -157,7 +184,7 @@ impl App {
             Value::Null,
         );
     }
-    fn entries(&self) -> impl Iterator<Item = &Value> {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &Value> {
         let private = if self.private_allowed() && self.note_scope() == self.notebook.scope {
             self.notebook.private.as_slice()
         } else {
@@ -208,6 +235,10 @@ impl App {
     }
 
     pub(crate) fn open_note(&mut self, id: &str) {
+        if self.journal_tab() {
+            self.open_journal(id);
+            return;
+        }
         self.go("Notebook");
         self.notebook.current = id.to_owned();
         self.notebook.unread = false;
@@ -217,18 +248,10 @@ impl App {
         if self.role() == "viewer" {
             return vec![];
         }
-        let mut actions = vec![
-            command(
-                if self.tab == "Knowledge" {
-                    "New entry"
-                } else {
-                    "New note"
-                },
-                "n:new",
-            )
-            .glyph("add")
-            .class("primary"),
-        ];
+        if self.journal_tab() {
+            return self.journal_new_entry().into_iter().collect();
+        }
+        let mut actions = vec![command("New note", "n:new").glyph("add").class("primary")];
         if !arr(&self.transcript, "references").is_empty()
             && self.selected["access"]["copy"] != false
         {
@@ -237,6 +260,9 @@ impl App {
         actions
     }
     pub(crate) fn notebook_view(&self) -> Node {
+        if self.tab == "Knowledge" {
+            return self.journal_view();
+        }
         let q = self.get("n:filter").trim().to_lowercase();
         let unread: u64 = self.entries().filter_map(|m| m["unread"].as_u64()).sum();
         let filter = self.notebook.unread && unread > 0;
@@ -248,29 +274,7 @@ impl App {
         ];
         let matches = self
             .entries()
-            .filter(|m| {
-                (!filter || m["unread"].as_u64().unwrap_or(0) > 0)
-                    && (q.is_empty()
-                        || [
-                            "title",
-                            "text",
-                            "category",
-                            "kind",
-                            "status",
-                            "visibility",
-                            "event_date",
-                            "event_end",
-                            "progress",
-                        ]
-                        .iter()
-                        .any(|k| s(m, k).to_lowercase().contains(&q))
-                        || arr(m, "tags")
-                            .iter()
-                            .any(|v| v.as_str().unwrap_or_default().to_lowercase().contains(&q))
-                        || arr(m, "images")
-                            .iter()
-                            .any(|v| s(v, "alt").to_lowercase().contains(&q)))
-            })
+            .filter(|m| (!filter || m["unread"].as_u64().unwrap_or(0) > 0) && matches_query(m, &q))
             .collect::<Vec<_>>();
         let active = matches
             .iter()
@@ -311,7 +315,6 @@ impl App {
     }
 
     fn note_card(&self, m: &Value) -> Node {
-        let id = s(m, "id");
         let mut body = vec![
             text(
                 "p",
@@ -329,6 +332,13 @@ impl App {
         if !dates.is_empty() {
             body.push(text("small", dates));
         }
+        self.note_body(m, &mut body);
+        self.note_links(m, &mut body);
+        body.push(row(self.note_actions(m)));
+        node("article").children(body)
+    }
+    fn note_body(&self, m: &Value, body: &mut Vec<Node>) {
+        let id = s(m, "id");
         if m["has_image"] == true {
             body.push(self.note_image(m, None));
         }
@@ -368,6 +378,9 @@ impl App {
                 vec![row(header), text("p", s(block, "text"))],
             ));
         }
+    }
+    fn note_links(&self, m: &Value, body: &mut Vec<Node>) {
+        let id = s(m, "id");
         for (label, back) in [("Related", false), ("Backlinks", true)] {
             let mut links = vec![text("small", label)];
             for other in self.entries().filter(|o| {
@@ -386,6 +399,9 @@ impl App {
                 body.push(row(links));
             }
         }
+    }
+    fn note_actions(&self, m: &Value) -> Vec<Node> {
+        let id = s(m, "id");
         let mut actions = vec![];
         if m["local"] != true {
             actions.push(command("Discussion", format!("n:discussion:{id}")));
@@ -436,8 +452,7 @@ impl App {
             actions.push(command("Edit", format!("n:edit:{id}")).glyph("edit"));
             actions.push(command("Remove", format!("n:delete:{id}")).glyph("delete"));
         }
-        body.push(row(actions));
-        node("article").children(body)
+        actions
     }
 }
 
@@ -496,15 +511,14 @@ impl App {
             tag
         };
         match tag {
+            _ if tag.starts_with("n:preview:") => self.journal_reply(tag, data),
             "n:members" => self.notebook.members = data.as_array().cloned().unwrap_or_default(),
             "n:saved" => {
                 let id = self.notebook.anchor.id.clone();
-                let journal = self.tab == "Knowledge" || self.tab == "Foundry";
+                let journal = self.journal_tab() || self.tab == "Foundry";
                 self.close();
                 if journal {
-                    self.go("Knowledge");
-                    self.notebook.current = id;
-                    self.notebook.unread = false;
+                    self.open_journal(&id);
                 } else {
                     self.open_note(&id);
                 }
@@ -559,6 +573,8 @@ impl App {
             parts.next().unwrap_or_default(),
         );
         match op {
+            "journal" if self.tab == "Knowledge" => self.journal_action(id, arg, value),
+            "link" if self.tab == "Knowledge" => self.journal_action("link", id, value),
             "unread" => self.notebook.unread = !self.notebook.unread,
             "link" | "read" => {
                 if op == "link" {

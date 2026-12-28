@@ -25,6 +25,19 @@ enum Tab {
     Tool(Page),
 }
 
+impl From<quill_design::navigation::KnowledgePage> for Tab {
+    fn from(page: quill_design::navigation::KnowledgePage) -> Self {
+        use quill_design::navigation::KnowledgePage;
+        match page {
+            KnowledgePage::Journal => Tab::Journal,
+            KnowledgePage::Board => Tab::Board,
+            KnowledgePage::Graph => Tab::Graph,
+            KnowledgePage::Timeline => Tab::Timeline,
+            KnowledgePage::Transfer => Tab::Transfer,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct State {
     tab: Tab,
@@ -229,19 +242,13 @@ impl Desktop {
             .as_ref()
             .expect("initialised campaign search")
             .0;
-        let compact = px(self.knowledge_width) < ui_px(1150.);
-        let narrow = px(self.knowledge_width) < ui_px(790.);
-        let tabs = quill_design::navigation::KnowledgePage::ALL.map(|page| {
-            use quill_design::navigation::KnowledgePage;
-            let target = match page {
-                KnowledgePage::Journal => Tab::Journal,
-                KnowledgePage::Board => Tab::Board,
-                KnowledgePage::Graph => Tab::Graph,
-                KnowledgePage::Timeline => Tab::Timeline,
-                KnowledgePage::Transfer => Tab::Transfer,
-            };
-            (target, page.icon().path(), tr(page.as_str()))
-        });
+        use quill_design::navigation::KnowledgeHeader as Header;
+        let compact = px(self.knowledge_width) < ui_px(Header::COMPACT);
+        let narrow = px(self.knowledge_width) < ui_px(Header::NARROW);
+        let header = Header { transfer: true };
+        let tabs = header
+            .pages()
+            .map(|page| (Tab::from(page), page.icon().path(), tr(page.as_str())));
         div()
             .flex()
             .items_center()
@@ -253,7 +260,7 @@ impl Desktop {
             .bg(color(SIDEBAR))
             .border_b_1()
             .border_color(color(BORDER))
-            .when(!narrow, |bar| bar.child(heading(tr("Knowledge")).mr_4()))
+            .when(!narrow, |bar| bar.child(heading(tr(Header::TITLE)).mr_4()))
             .child(
                 div()
                     .id("knowledge-tabs")
@@ -262,7 +269,7 @@ impl Desktop {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .children(tabs.into_iter().enumerate().map(|(i, (next, icon, name))| {
+                    .children(tabs.enumerate().map(|(i, (next, icon, name))| {
                         let active = state.tab == next
                             || next == Tab::Journal && matches!(state.tab, Tab::Tool(_));
                         let tint = if active { ACCENT } else { TEXT };
@@ -320,7 +327,11 @@ impl Desktop {
                     .child(
                         div()
                             .relative()
-                            .w(ui_px(if narrow { 150. } else { 205. }))
+                            .w(ui_px(if narrow {
+                                Header::SHORT_FIELD
+                            } else {
+                                Header::FIELD
+                            }))
                             .child(
                                 input(
                                     "campaign-journal-query",
@@ -328,12 +339,12 @@ impl Desktop {
                                     if narrow {
                                         tr("Search…")
                                     } else {
-                                        tr("Search campaign")
+                                        tr(Header::SEARCH)
                                     },
                                 )
-                                .aria_label(tr("Search campaign"))
+                                .aria_label(tr(Header::SEARCH))
                                 .pl_8()
-                                .h(px(37.))
+                                .h(px(Header::HEIGHT))
                                 .flex()
                                 .items_center(),
                             )
@@ -354,11 +365,11 @@ impl Desktop {
                             .bg(color(ACCENT))
                             .text_color(color(BACKGROUND))
                             .child(glyph("add.svg", f32::from(ui_px(16.)), BACKGROUND))
-                            .aria_label(tr("New entry"))
-                            .when(!narrow, |b| b.child(tr("New entry")))
+                            .aria_label(tr(Header::NEW))
+                            .when(!narrow, |b| b.child(tr(Header::NEW)))
                             .when(narrow, |b| {
                                 b.tooltip(|_, cx| {
-                                    cx.new(|_| ReferenceTooltip(tr("New entry").into())).into()
+                                    cx.new(|_| ReferenceTooltip(tr(Header::NEW).into())).into()
                                 })
                             })
                             .on_click(cx.listener(|app, _, _, cx| {
@@ -854,7 +865,7 @@ impl Desktop {
             state
                 .calendar
                 .render(&mut events, state.period_editor.as_ref(), cx);
-        let page = Slice::new(&events, state.pages[3], 60);
+        let page = Slice::new(&events, state.pages[3], quill_design::timeline::PAGE_SIZE);
         let first = page.items.first();
         let month = first
             .filter(|_| window.is_none())
@@ -892,11 +903,7 @@ impl Desktop {
                             Menu::KnowledgeOrder,
                             picker_button(
                                 "timeline-order",
-                                if state.newest_first {
-                                    tr("Newest first")
-                                } else {
-                                    tr("Oldest first")
-                                },
+                                tr(quill_design::timeline::ORDER[usize::from(state.newest_first)]),
                             )
                             .py_2(),
                             cx,
@@ -1078,12 +1085,7 @@ impl Desktop {
 
 fn order_events(events: &mut [(Moment, &Material)], newest: bool) {
     events.sort_by(|(a, x), (b, y)| {
-        let dates = (a.day, a.time).cmp(&(b.day, b.time));
-        a.day
-            .is_none()
-            .cmp(&b.day.is_none())
-            .then(if newest { dates.reverse() } else { dates })
-            .then_with(|| x.key().cmp(&y.key()))
+        quill_design::timeline::compare((a.day, a.time, x.key()), (b.day, b.time, y.key()), newest)
     });
 }
 
@@ -1263,45 +1265,7 @@ fn graph_stage(
         .child(footer)
 }
 
-// The canvas and the interactive controls share the same geometry. The
-// fractional widths leave room for every card at the minimum stage size.
-#[derive(Clone, Copy, PartialEq)]
-struct Position {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-}
-
-fn graph_layout(count: usize) -> Vec<Position> {
-    const RING: [(f32, f32); 8] = [
-        (0.49, 0.16),
-        (0.78, 0.30),
-        (0.89, 0.50),
-        (0.75, 0.69),
-        (0.50, 0.84),
-        (0.25, 0.72),
-        (0.12, 0.54),
-        (0.2, 0.34),
-    ];
-    let center = Position {
-        x: 0.50,
-        y: 0.49,
-        width: 0.22,
-        height: 102.,
-    };
-    std::iter::once(center)
-        .chain((0..count).map(|index| {
-            let (x, y) = RING[(index * 8 / count + 1) % 8];
-            Position {
-                x,
-                y,
-                width: 0.19,
-                height: 72.,
-            }
-        }))
-        .collect()
-}
+use quill_design::graph::{Position, graph_layout};
 
 fn graph_node(
     item: &Material,
@@ -1315,55 +1279,14 @@ fn graph_node(
     let key = item.key();
     let center = index == 0;
     let title = item.title.clone();
-    let node = control(("graph-node", index))
-        .absolute()
-        .left(gpui::relative(pos.x - pos.width * 0.5))
-        .top(gpui::relative(pos.y))
-        .w(gpui::relative(pos.width))
-        .mt(px(-pos.height * 0.5))
-        .h(px(pos.height))
-        .flex()
-        .flex_col()
-        .justify_center()
-        .gap_1()
-        .rounded_lg()
-        .border_1()
-        .when(compact, |node| node.px_1().py_0().overflow_hidden())
-        .when(!compact, |node| node.px_4())
-        .border_color(color(BORDER).blend(color(MUTED).alpha(0.22)))
-        .when(center, |node| {
-            node.border_color(color(ACCENT))
-                .text_color(color(ACCENT))
-                .bg(color(PANEL).blend(color(ACCENT).alpha(0.14)))
-        })
-        .when(compact, |node| {
-            let two_lines = px(pos.height) >= ui_px(42.);
-            node.child(
-                div()
-                    .text_size(ui_px(if center { 16. } else { 14. }))
-                    .line_height(ui_px(18.))
-                    .font_weight(if center {
-                        gpui::FontWeight::BOLD
-                    } else {
-                        gpui::FontWeight::MEDIUM
-                    })
-                    .text_center()
-                    .when(two_lines, |v| v.line_clamp(2))
-                    .when(!two_lines, |v| v.truncate())
-                    .child(title.clone()),
-            )
-        })
-        .when(!compact, |node| {
-            node.child(collection_badge(item, entry_origin(item)))
-                .child(
-                    heading_style()
-                        .text_size(ui_px(if center { 22. } else { 17. }))
-                        .line_height(ui_px(if center { 25. } else { 21. }))
-                        .when(center, |title| title.line_clamp(2))
-                        .when(!center, |title| title.truncate())
-                        .child(title.clone()),
-                )
-        })
+    let node = controls()
+        .graph_node(
+            index,
+            pos,
+            compact,
+            title.clone(),
+            collection_badge(item, entry_origin(item)),
+        )
         .aria_label(title.clone())
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.clone())).into());
     if let Some(draft) = draft {
@@ -1438,7 +1361,7 @@ fn graph_canvas(
         .first()
         .zip(positions.first())
         .map(|(item, pos)| (item.id, *pos));
-    use gpui::{PathBuilder, point};
+
     let mut edges = vec![];
     for (from, source) in visible.iter().enumerate() {
         for (to, target) in visible.iter().enumerate() {
@@ -1446,93 +1369,21 @@ fn graph_canvas(
                 && source.links.contains(&target.id)
                 && view.draw(visible[0], source, target)
             {
-                edges.push((positions[from], positions[to], from == 0, to == 0));
+                edges.push((from, to));
             }
         }
     }
-    gpui::canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
+    quill_ui::neighbourhood::canvas(
+        theme::active(),
+        positions,
+        &edges,
+        view.depth() > 0,
+        move |window| {
             if let Some((id, pos)) = center {
                 viewport.center_once(id, pos, view, window);
             }
-            let width = f32::from(bounds.size.width);
-            let height = f32::from(bounds.size.height);
-            let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
-            let mut dots = PathBuilder::stroke(px(1.3)).dash_array(&[px(1.3), px(19.7)]);
-            for y in (10..height as usize).step_by(21) {
-                dots.move_to(at(10., y as f32));
-                dots.line_to(at(width, y as f32));
-            }
-            if let Ok(path) = dots.build() {
-                window.paint_path(path, color(MUTED).alpha(0.26));
-            }
-            for (a, b, outbound, inbound) in edges {
-                let dx = (b.x - a.x) * width;
-                let dy = (b.y - a.y) * height;
-                let length = dx.hypot(dy);
-                if length < 1. {
-                    continue;
-                }
-                let (ux, uy) = (dx / length, dy / length);
-                // Intersect the centre-to-centre ray with each card's edge.
-                let inset = |p: Position| {
-                    0.5 / (ux.abs() / (p.width * width)).max(uy.abs() / p.height) + 2.
-                };
-                let (x, y) = (b.x * width - ux * inset(b), b.y * height - uy * inset(b));
-                let mut line = if outbound {
-                    PathBuilder::stroke(px(1.8))
-                } else {
-                    PathBuilder::stroke(px(1.3)).dash_array(&[px(5.), px(5.)])
-                };
-                let (x, y, ux, uy) = if view.depth() > 0 && a.x != b.x {
-                    let sign = dx.signum();
-                    let x0 = (a.x + sign * a.width * 0.5) * width;
-                    let x = (b.x - sign * b.width * 0.5) * width - sign * 2.;
-                    let y = b.y * height;
-                    line.move_to(at(x0, a.y * height));
-                    if dx.abs() > a.width * width * 2. {
-                        let bridge = 82. + (a.x * 12.).round();
-                        line.line_to(at(x0 + sign * 16., a.y * height));
-                        line.line_to(at(x0 + sign * 16., bridge));
-                        line.line_to(at(x - sign * 18., bridge));
-                        line.line_to(at(x - sign * 18., y));
-                    } else {
-                        line.line_to(at(x0 + sign * 10., a.y * height));
-                        line.line_to(at(x - sign * 12., y));
-                    }
-                    (x, y, sign, 0.)
-                } else {
-                    line.move_to(at(
-                        a.x * width + ux * inset(a),
-                        a.y * height + uy * inset(a),
-                    ));
-                    (x, y, ux, uy)
-                };
-                line.line_to(at(x, y));
-                if let Ok(path) = line.build() {
-                    let tint = if outbound {
-                        color(ACCENT).alpha(0.85)
-                    } else if inbound {
-                        color(ACCENT).alpha(0.60)
-                    } else {
-                        color(MUTED).alpha(0.42)
-                    };
-                    window.paint_path(path, tint);
-                }
-                let mut arrow = PathBuilder::fill();
-                arrow.move_to(at(x, y));
-                arrow.line_to(at(x - ux * 11. + uy * 5., y - uy * 11. - ux * 5.));
-                arrow.line_to(at(x - ux * 11. - uy * 5., y - uy * 11. + ux * 5.));
-                arrow.close();
-                if let Ok(path) = arrow.build() {
-                    window.paint_path(path, color(ACCENT).alpha(0.88));
-                }
-            }
         },
     )
-    .absolute()
-    .size_full()
 }
 
 fn inspector_evidence(item: &Material) -> Vec<&Source> {
@@ -1938,5 +1789,23 @@ mod tests {
         assert!(Moment::new(&item, None).day.is_some());
         item.created = None;
         assert!(Moment::new(&item, None).day.is_none());
+    }
+}
+
+#[cfg(pwq_knowledge_capture)]
+impl Desktop {
+    pub(in crate::ui) fn capture_tab(
+        &mut self,
+        page: quill_design::navigation::KnowledgePage,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_knowledge(cx);
+        assert!(self.prepare_materials(cx));
+        self.materials.explore.tab = page.into();
+        assert!(
+            !self.materials.book.items.is_empty(),
+            "Missing synthetic Knowledge entries"
+        );
+        cx.notify();
     }
 }

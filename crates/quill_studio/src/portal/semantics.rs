@@ -136,6 +136,9 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
     if !n.hint.is_empty() && (n.text.is_empty() || tag == "button") {
         attr("aria-label", &n.hint)?;
     }
+    if n.kind == "button" && !n.hint.is_empty() {
+        attr("title", &n.hint)?;
+    }
     if tag == "img" {
         attr("alt", &n.text)?;
         attr("src", &n.value)?;

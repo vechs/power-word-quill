@@ -1,0 +1,85 @@
+//! Hidden-window desktop evidence. Only the bundled synthetic fixture is accepted.
+use super::*;
+use quill_design::navigation::KnowledgePage;
+
+pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Desktop>) -> Desktop {
+    let folder = demo::seed(demo::fixture().expect("bundled fixture")).expect("temporary demo");
+    let settings = Settings {
+        demo: true,
+        root: folder.path().to_owned(),
+        reduce_motion: true,
+        release_notices: false,
+        ..Settings::default()
+    };
+    let mut view = Desktop::with_settings(runtime, window, cx, settings, None);
+    view.demo_host = Some(cx.weak_entity());
+    cx.spawn_in(window, async move |weak, cx| {
+        let _folder = folder;
+        let start = Instant::now();
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+            assert!(
+                start.elapsed() < Duration::from_secs(45),
+                "Demo load timed out"
+            );
+            if weak
+                .read_with(cx, |v, _| {
+                    v.feeds_idle() && v.archive_load.is_none() && v.library().is_some()
+                })
+                .expect("desktop")
+            {
+                break;
+            }
+        }
+        for page in KnowledgePage::ALL
+            .into_iter()
+            .filter(|p| *p != KnowledgePage::Transfer)
+        {
+            weak.update(cx, |v, cx| v.capture_tab(page, cx))
+                .expect("select Knowledge page");
+            for _ in 0..4 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                cx.update(|window, app| {
+                    window.refresh();
+                    window.draw(app).clear(app);
+                })
+                .expect("draw synthetic desktop");
+            }
+            cx.update(|window, _| capture(window, page).expect("capture synthetic desktop"))
+                .expect("desktop window");
+        }
+        cx.update(|_, app| app.quit()).expect("close desktop");
+    })
+    .detach();
+    view
+}
+
+fn capture(window: &Window, page: KnowledgePage) -> Result<(), Box<dyn std::error::Error>> {
+    let image = window.render_to_image()?;
+    let size = image.size();
+    let mut bytes = image.into_bytes();
+    for pixel in bytes.chunks_exact_mut(4) {
+        pixel.swap(0, 2);
+    }
+    let dir =
+        PathBuf::from(std::env::var_os("PWQ_KNOWLEDGE_CAPTURES").ok_or("Missing output folder")?);
+    let file = std::fs::File::create_new(dir.join(format!(
+        "desktop-{}.png",
+        page.as_str().to_ascii_lowercase()
+    )))?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        u32::from(size.width),
+        u32::from(size.height),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&bytes)?;
+    writer.finish()?;
+    Ok(())
+}

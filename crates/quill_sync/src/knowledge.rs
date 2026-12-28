@@ -2,21 +2,11 @@
 //! These helpers never send the private document or its links to a peer.
 mod comparison;
 pub use comparison::changes;
-use serde::{Deserialize, Serialize};
+mod collections;
+mod inline;
+pub use collections::{CATEGORIES, COLLECTIONS, ClaimStatus, collection_index, collection_tint};
+pub use inline::inline_links;
 use std::ops::Range;
-
-/// Categories in Curate order. Only these nine are knowledge classifications.
-pub const CATEGORIES: [&str; 9] = [
-    "Session",
-    "Character",
-    "Monster",
-    "Lore",
-    "Location",
-    "Faction",
-    "Item",
-    "Quest",
-    "Event",
-];
 
 /// Localisable writing prompts for a fresh private entry. Unknown categories
 /// keep an empty body rather than silently choosing a different collection.
@@ -35,131 +25,8 @@ pub fn outline(category: &str) -> &'static [&'static str] {
     }
 }
 
-/// The journal can also display ordinary Notebook material.
-pub const COLLECTIONS: [&str; 10] = {
-    let mut names = ["Notebook"; 10];
-    let mut index = 0;
-    while index < CATEGORIES.len() {
-        names[index] = CATEGORIES[index];
-        index += 1;
-    }
-    names
-};
-
-/// Return the stable index used for a collection, defaulting to Lore for legacy kinds.
-pub fn collection_index(category: &str) -> usize {
-    COLLECTIONS.iter().position(|c| *c == category).unwrap_or(3)
-}
-
-/// Original Gold collection colours, before platform-specific contrast adjustments.
-pub fn collection_tint(index: usize) -> u32 {
-    const PALETTE: [u32; COLLECTIONS.len()] = [
-        0xaacaff, 0xffab96, 0xffada2, 0xd6b7ff, 0xffda76, 0x8ae1c8, 0xb5d2ff, 0xffda76, 0x8ae1c8,
-        0xd6b7ff,
-    ];
-    PALETTE.get(index).copied().unwrap_or(PALETTE[3])
-}
-
-/// Reliability of a claim, independent of its category and audience.
-#[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ClaimStatus {
-    /// Awaiting review.
-    #[default]
-    Unverified,
-    /// A player's interpretation.
-    Theory,
-    /// A statement attributed to a character.
-    Statement,
-    /// Conflicts with another account.
-    Contradiction,
-    /// Verified by the author.
-    Confirmed,
-}
-
-impl ClaimStatus {
-    /// Stable status order for editing and filtering.
-    pub const ALL: [Self; 5] = [
-        Self::Unverified,
-        Self::Theory,
-        Self::Statement,
-        Self::Contradiction,
-        Self::Confirmed,
-    ];
-    /// Translation keys also used by legacy Android drafts.
-    pub const LABELS: [&str; 5] = [
-        "Unverified",
-        "Player theory",
-        "Character statement",
-        "Contradiction",
-        "Confirmed",
-    ];
-    /// Normalized protocol and desktop JSON labels.
-    pub const WIRE: [&str; 5] = [
-        "unverified",
-        "theory",
-        "statement",
-        "contradiction",
-        "confirmed",
-    ];
-    /// Board grouping labels, in display order.
-    pub const LANES: [&str; 3] = ["Confirmed", "Open questions", "Player theories"];
-    /// Initial claim status for a new card in each board lane.
-    pub const DEFAULTS: [Self; 3] = [Self::Confirmed, Self::Unverified, Self::Theory];
-
-    /// English translation key for this status.
-    pub const fn label_key(self) -> &'static str {
-        Self::LABELS[self as usize]
-    }
-
-    /// Resolve a stored display label. Unknown labels stay unverified.
-    pub fn from_label(value: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|s| s.label_key() == value)
-            .unwrap_or_default()
-    }
-
-    /// Index in the verification board. Statements and contradictions stay open.
-    pub const fn lane(self) -> usize {
-        match self {
-            Self::Confirmed => 0,
-            Self::Theory => 2,
-            Self::Statement | Self::Unverified | Self::Contradiction => 1,
-        }
-    }
-}
-
-/// Validate a nonempty Gregorian calendar date stored as YYYY-MM-DD.
-pub fn valid_date(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 10
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || !bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
-    {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        value[..4].parse::<u16>(),
-        value[5..7].parse::<u8>(),
-        value[8..].parse::<u8>(),
-    ) else {
-        return false;
-    };
-    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let last = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => 0,
-    };
-    (1..=last).contains(&day)
-}
+mod date;
+pub use date::valid_date;
 
 /// Resolve Notebook emphasis and translate link offsets from source bytes
 /// to visible UTF-8 bytes. Each returned span is bold (true) or italic (false).
@@ -302,72 +169,6 @@ pub fn suggested_mentions<K: Copy + Ord>(
     let (rendered, mut spans) = inline_links(text, &candidates);
     spans.retain(|(_, key)| seen.insert(*key));
     (rendered, spans)
-}
-
-/// Resolve ordinary mentions and wiki aliases against the explicitly linked titles.
-/// Pass longest titles first. Ambiguous names stay inert. Output ranges index the
-/// rendered UTF-8 text, never the source Markdown.
-pub fn inline_links<K: Copy>(
-    mut text: &str,
-    entries: &[(&str, K)],
-) -> (String, Vec<(Range<usize>, K)>) {
-    if entries.is_empty() {
-        return (text.to_owned(), Vec::new());
-    }
-    let mut plain = String::with_capacity(text.len());
-    let mut spans = Vec::new();
-    let mut boundary = true;
-    let mut wiki = true;
-    while !text.is_empty() {
-        if wiki && let Some(rest) = text.strip_prefix("[[") {
-            let Some((inside, after)) = rest.split_once("]]") else {
-                // A malformed import can contain a long run of open brackets.
-                // There is no closing delimiter anywhere in the remaining text.
-                wiki = false;
-                continue;
-            };
-            let (target, label) = inside.split_once('|').unwrap_or((inside, inside));
-            let mut matches = entries.iter().filter(|(name, _)| *name == target);
-            if let Some((_, key)) = matches.next()
-                && matches.next().is_none()
-                && !label.is_empty()
-            {
-                let start = plain.len();
-                plain.push_str(label);
-                spans.push((start..plain.len(), *key));
-            } else {
-                plain.push_str(&text[..text.len() - after.len()]);
-            }
-            text = after;
-            boundary = true;
-            continue;
-        }
-        if boundary {
-            let mut matching = entries.iter().filter(|(name, _)| {
-                !name.is_empty()
-                    && text
-                        .strip_prefix(*name)
-                        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
-            });
-            if let Some((name, key)) = matching.next() {
-                let start = plain.len();
-                plain.push_str(name);
-                if !matching.any(|(other, _)| other == name) {
-                    spans.push((start..plain.len(), *key));
-                }
-                text = &text[name.len()..];
-                boundary = false;
-                continue;
-            }
-        }
-        let Some(next) = text.chars().next() else {
-            break;
-        };
-        plain.push(next);
-        boundary = !next.is_alphanumeric();
-        text = &text[next.len_utf8()..];
-    }
-    (plain, spans)
 }
 
 #[cfg(test)]

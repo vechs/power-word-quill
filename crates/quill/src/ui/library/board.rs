@@ -3,12 +3,13 @@ use super::*;
 mod editorial;
 mod work;
 use jiff::civil::Date;
+use quill_design::board::{Group, MIN_WIDTH, TASKS};
+use quill_design::journal;
 use quill_design::knowledge::{KnowledgeCard, collection_glyph};
-use quill_sync::knowledge as rules;
 use std::cell::RefCell;
 use view::{row, stack};
 pub(super) use work::Progress;
-use work::{Group, Tasks};
+use work::{TaskDraft, Tasks};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -26,21 +27,16 @@ impl BoardView {
     }
 
     pub(super) fn label(self) -> &'static str {
-        self.group.label()
+        tr(self.group.label_key())
     }
 
     fn lanes(self) -> usize {
-        match self.group {
-            Group::Status => 3,
-            Group::Collection => 10,
-            Group::Editorial | Group::Quests | Group::Investigations => 4,
-        }
+        self.group.lanes()
     }
 
     fn visible(self, index: usize, empty: bool) -> bool {
-        self.focus
-            .filter(|&lane| lane < self.lanes())
-            .map_or(!empty || !self.skip_empty, |lane| lane == index)
+        self.group
+            .visible(self.focus, self.skip_empty, index, empty)
     }
 
     fn group_by(&mut self, group: Group) {
@@ -70,39 +66,18 @@ impl Board {
 }
 
 pub(super) fn collection(i: usize) -> (&'static str, &'static str, u32) {
-    let tint = rules::collection_tint(i);
-    let name = match i {
-        0 => "Sessions",
-        1 => "Characters",
-        2 => "Monsters",
-        3 => "Lore",
-        4 => "Locations",
-        5 => "Factions",
-        6 => "Items",
-        7 => "Quests",
-        8 => "Timeline",
-        _ => "Notebook",
-    };
-    let icon = collection_glyph(name).path();
+    let name = journal::collection_name(i);
     let bg = u32::from(color(PANEL)) >> 8;
     let foreground = u32::from(color(TEXT)) >> 8;
-    let tint = if palette::contrast(tint, bg) < 4.5 {
-        palette::mix(tint, foreground, 70)
-    } else {
-        tint
-    };
-    (tr(name), icon, tint)
+    (
+        tr(name),
+        collection_glyph(name).path(),
+        journal::collection_ink(i, bg, foreground),
+    )
 }
 
 pub(super) fn collection_index(item: &Material) -> usize {
-    if item.kind != Kind::Knowledge {
-        CATEGORIES.len()
-    } else {
-        match rules::collection_index(&item.category) {
-            i if i < CATEGORIES.len() => i,
-            _ => 3, // A legacy claim can never enter the Notebook filter.
-        }
-    }
+    journal::collection_index(item.kind == Kind::Knowledge, &item.category)
 }
 pub(super) fn collection_name(item: &Material) -> &'static str {
     collection(collection_index(item)).0
@@ -173,24 +148,18 @@ fn compact_card(item: &Material) -> Div {
 
 impl Desktop {
     pub(in crate::ui) fn board_choices(&self) -> Vec<pickers::Choice> {
-        [
-            Group::Status,
-            Group::Collection,
-            Group::Editorial,
-            Group::Quests,
-            Group::Investigations,
-        ]
-        .into_iter()
-        .map(|group| {
-            pickers::Choice::new(group.label(), move |app, _, cx| {
-                let state = &mut app.materials.board;
-                state.view.group_by(group);
-                state.reset_pages();
-                cx.notify();
+        Group::ALL
+            .into_iter()
+            .map(|group| {
+                pickers::Choice::new(tr(group.label_key()), move |app, _, cx| {
+                    let state = &mut app.materials.board;
+                    state.view.group_by(group);
+                    state.reset_pages();
+                    cx.notify();
+                })
+                .current(self.materials.board.view.group == group)
             })
-            .current(self.materials.board.view.group == group)
-        })
-        .collect()
+            .collect()
     }
 
     pub(super) fn knowledge_image(&self, item: &Material) -> Option<Arc<gpui::Image>> {
@@ -310,7 +279,7 @@ impl Desktop {
                 columns[i].push(item);
             }
         }
-        let grouping = group.label();
+        let grouping = tr(group.label_key());
         let header = row()
             .flex_none()
             .child(
@@ -383,19 +352,14 @@ impl Desktop {
             .children(visible.map(|(i, items)| {
                 let (name, tint, status) = if group.tracks() {
                     (
-                        [
-                            Progress::Ready.label(),
-                            Progress::Active.label(),
-                            tr("Blocked"),
-                            Progress::Done.label(),
-                        ][i],
-                        collection([0, 7, 2, 5][i]).2,
+                        tr(TASKS[i]),
+                        collection(group.tint_index(i)).2,
                         Status::Unverified,
                     )
                 } else if group == Group::Editorial {
                     (
                         editorial::title(i),
-                        collection([2, 7, 0, 5][i]).2,
+                        collection(group.tint_index(i)).2,
                         Status::Unverified,
                     )
                 } else if by_category {
@@ -404,7 +368,7 @@ impl Desktop {
                 } else {
                     (
                         tr(Status::LANES[i]),
-                        collection([5, 0, 3][i]).2,
+                        collection(group.tint_index(i)).2,
                         Status::DEFAULTS[i],
                     )
                 };
@@ -456,17 +420,14 @@ impl Desktop {
                             cx.notify();
                         })),
                     )
-                    .when(
-                        group != Group::Editorial && (!group.tracks() || i != 2),
-                        |h| h.child(add),
-                    );
+                    .when(group.can_create(i), |h| h.child(add));
                 // Ten collection columns must fit in the bounded cover cache.
-                let per_page = if by_category { 8 } else { 16 };
+                let per_page = group.per_page();
                 let last = items.len().saturating_sub(1) / per_page;
                 let page = board.pages[i].min(last);
                 let mut column = stack()
                     .flex_1()
-                    .min_w(px(295.))
+                    .min_w(px(MIN_WIDTH))
                     .h_full()
                     .rounded_xl()
                     .border_1()

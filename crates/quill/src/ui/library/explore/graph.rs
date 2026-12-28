@@ -220,49 +220,24 @@ impl GraphView {
         center: &'a Material,
         ring: &[&'a Material],
     ) -> (Vec<&'a Material>, Vec<Position>) {
-        let mut visible: Vec<_> = std::iter::once(center)
-            .chain(ring.iter().copied())
-            .collect();
-        if !self.expanded {
-            return (visible, graph_layout(ring.len()));
+        if self.expanded {
+            quill_design::graph::two_hops(
+                center,
+                ring,
+                |m| m.id,
+                |item| {
+                    let (incoming, outgoing) = self.neighbors(links, item);
+                    distinct_neighbors(&incoming, &outgoing)
+                },
+            )
+        } else {
+            (
+                std::iter::once(center)
+                    .chain(ring.iter().copied())
+                    .collect(),
+                graph_layout(ring.len()),
+            )
         }
-        let small = |x, y| Position {
-            x,
-            y,
-            width: 0.18,
-            height: 72.,
-        };
-        let mut layout = vec![Position {
-            x: 0.5,
-            y: 0.5,
-            width: 0.21,
-            height: 102.,
-        }];
-        for i in 0..ring.len() {
-            layout.push(small(
-                if i % 2 == 0 { 0.325 } else { 0.675 },
-                if i < 2 { 0.32 } else { 0.68 },
-            ));
-        }
-        let mut seen: BTreeSet<_> = visible.iter().map(|m| m.id).collect();
-        for (i, item) in ring.iter().enumerate() {
-            let (incoming, outgoing) = self.neighbors(links, item);
-            let candidates = distinct_neighbors(&incoming, &outgoing);
-            for (n, next) in candidates
-                .into_iter()
-                .filter(|m| seen.insert(m.id))
-                .take(3)
-                .enumerate()
-            {
-                visible.push(next);
-                let start = if i < 2 { 0.17 } else { 0.58 };
-                layout.push(small(
-                    if i % 2 == 0 { 0.11 } else { 0.89 },
-                    start + n as f32 * 0.125,
-                ));
-            }
-        }
-        (visible, layout)
     }
 }
 

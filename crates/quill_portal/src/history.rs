@@ -24,6 +24,10 @@ impl App {
     }
 
     pub(super) fn select_session(&mut self, session: Value) {
+        if session["campaign_id"] != self.selected["campaign_id"] {
+            self.knowledge = Default::default();
+            self.set("k:query", "");
+        }
         if session["id"] != self.selected["id"]
             || session["campaign_id"] != self.selected["campaign_id"]
         {

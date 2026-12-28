@@ -19,6 +19,8 @@ mod foundry;
 #[cfg(pwq_frame_bench)]
 pub(crate) mod frame_bench;
 mod health;
+#[cfg(pwq_knowledge_capture)]
+mod knowledge_capture;
 mod learning;
 mod magic;
 pub(crate) use magic::init_motion;
@@ -664,6 +666,10 @@ impl Render for ReferenceTooltip {
 
 impl Desktop {
     pub fn new(runtime: Handle, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        #[cfg(pwq_knowledge_capture)]
+        if cfg!(pwq_knowledge_capture) {
+            return knowledge_capture::desktop(runtime, _window, cx);
+        }
         let (settings, error) = match Settings::load() {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),

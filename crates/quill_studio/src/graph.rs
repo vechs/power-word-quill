@@ -2,10 +2,6 @@
 //! keyboard semantics. This window sees only one visible neighbourhood and
 //! its opaque, single-document button handles.
 use gpui::{prelude::*, *};
-use quill_design::{
-    Glyph,
-    knowledge::{KnowledgeCard, collection_glyph},
-};
 use quill_ui::Controls;
 use std::{
     borrow::Cow,
@@ -27,11 +23,13 @@ struct Card {
     id: u32,
     title: String,
     category: String,
+    origin: String,
 }
 
 #[derive(Default)]
 struct Scene {
     cards: Vec<Card>,
+    layout: Option<quill_design::graph::Scene>,
     theme: usize,
 }
 
@@ -58,7 +56,7 @@ impl Render for Graph {
                 .font_family(quill_ui::heading_family())
                 .bg(rgb(p.paper))
                 .text_color(rgb(p.text));
-            let Some((hub, links)) = scene.cards.split_first() else {
+            let Some(layout) = scene.layout.as_ref() else {
                 return container;
             };
             let revision = REVISION.get();
@@ -75,32 +73,28 @@ impl Render for Graph {
             }
 
             let ui = Controls::new(p, 1.);
-            let button = |card: &Card, selected: bool| {
-                let glyph = if selected {
-                    collection_glyph(&card.category)
-                } else {
-                    Glyph::Link
-                };
-                let body = KnowledgeCard::compact(&card.category, glyph, &card.title);
-                let id = card.id;
-                ui.knowledge_card(("action", id as usize), &body, selected)
-                    .aria_label(format!("{}, {}", card.title, card.category))
-                    .tab_stop(false)
-                    .on_click(move |_, _, _| {
-                        // Release GPUI's application borrow before invoking the
-                        // portal. The click can synchronously switch documents.
+            let cards = scene.cards.iter().map(|c| {
+                (
+                    c.id,
+                    c.title.as_str(),
+                    c.category.as_str(),
+                    c.origin.as_str(),
+                )
+            });
+            container.child(
+                div()
+                    .id("graph-viewport")
+                    .size_full()
+                    .overflow_scroll()
+                    .child(ui.graph_scene(layout, cards, move |id| {
+                        // Release GPUI's borrow before the portal switches documents.
                         wasm_bindgen_futures::spawn_local(async move {
                             if REVISION.get() == revision {
                                 pick(id);
                             }
                         });
-                    })
-            };
-            container.child(quill_ui::neighbourhood(
-                p,
-                button(hub, true),
-                links.iter().map(|link| button(link, false)),
-            ))
+                    })),
+            )
         })
     }
 }
@@ -123,14 +117,29 @@ fn replace(scene: Scene) {
 /// Replace the current graph. The hub comes first, followed by the visible
 /// page of connections. Invalid input relinquishes the surface to the DOM.
 #[wasm_bindgen]
-pub fn graph_update(payload: &str, theme: usize) {
+pub fn graph_update(payload: &str, geometry: &str, theme: usize) {
     if let Ok(cards) = serde_json::from_str::<Vec<Card>>(payload)
-        && (1..=9).contains(&cards.len())
+        && let Ok(layout) = serde_json::from_str::<quill_design::graph::Scene>(geometry)
+        && (1..=64).contains(&cards.len())
+        && layout.positions.len() == cards.len()
+        && layout.edges.len() <= 4096
+        && (450.0..=4096.).contains(&layout.width)
+        && (214.0..=7200.).contains(&layout.height)
+        && layout.positions.iter().all(|p| {
+            (0.0..=1.).contains(&p.x)
+                && (0.0..=1.).contains(&p.y)
+                && (0.01..=0.5).contains(&p.width)
+                && (20.0..=128.).contains(&p.height)
+        })
         && cards.iter().enumerate().all(|(i, card)| {
             card.id != 0 && !cards[..i].iter().any(|earlier| earlier.id == card.id)
         })
     {
-        replace(Scene { cards, theme });
+        replace(Scene {
+            cards,
+            layout: Some(layout),
+            theme,
+        });
     } else {
         graph_clear();
         ready(false);

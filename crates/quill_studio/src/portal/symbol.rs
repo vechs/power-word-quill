@@ -8,6 +8,9 @@ pub(super) fn symbol(node: &Node) -> Option<Glyph> {
             .find(|tool| tool.glyph.path() == node.glyph)
             .map(|tool| tool.glyph);
     }
+    if node.glyph.ends_with(".svg") {
+        return Glyph::ALL.iter().copied().find(|g| g.path() == node.glyph);
+    }
     Some(match node.glyph.as_str() {
         "edit" => Glyph::Edit,
         "home" | "home.svg" => Glyph::Home,

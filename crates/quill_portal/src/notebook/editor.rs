@@ -75,7 +75,7 @@ impl App {
             default(
                 m,
                 "kind",
-                if evidence || self.tab == "Knowledge" {
+                if evidence || self.journal_tab() {
                     "knowledge"
                 } else {
                     "note"
@@ -84,7 +84,15 @@ impl App {
         );
         self.set(
             "n:category",
-            default(m, "category", if evidence { "Event" } else { "Lore" }),
+            default(
+                m,
+                "category",
+                if evidence {
+                    "Event"
+                } else {
+                    self.journal_category()
+                },
+            ),
         );
         self.set("n:status", default(m, "status", "unverified"));
         self.set("n:progress", default(m, "progress", "open"));

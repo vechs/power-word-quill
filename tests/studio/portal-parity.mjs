@@ -2,7 +2,7 @@
 // PWQ_SERVER pointing to a portal-capable server. Use disposable demo servers
 // and fresh browser profiles only. Keep all screenshot evidence under dist/.
 import assert from 'node:assert/strict'
-import {mkdir,writeFile} from 'node:fs/promises'
+import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import {isDeepStrictEqual} from 'node:util'
 import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
@@ -63,6 +63,17 @@ function palette(){
     }))
 }
 
+const native=process.env.PWQ_DESKTOP_CAPTURES
+const baseline=new URL('./desktop-reference.json',import.meta.url)
+const record=process.argv.includes('--record')
+if(record)assert(native,'Pass PWQ_DESKTOP_CAPTURES from tests/studio/desktop.sh')
+const approved=record?{}:JSON.parse(await readFile(baseline,'utf8'))
+const required={
+    Journal:['.journal-collections','.journal-article img','.journal-inspector'],
+    Board:['.lanes .lane-header','.lane-cards [data-tile]'],
+    Timeline:['.story .moment','.story-inspector'],
+    Graph:['.graph-inspector','.graph-stage .constellation']
+}
 const failures=[]
 await mkdir(out,{recursive:true})
 for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
@@ -101,8 +112,22 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                     failures.push(browser+' '+page+' control '+(i<0?controls.length:i)+' label, state or glyph')
                 }
                 const colours=await evaluate('('+palette+')()')
-                const a=await screenshot(evaluate,old.path,colours)
-                const b=await screenshot(evaluate,path,colours)
+                let a,b
+                if(required[page]){
+                    for(const selector of required[page])
+                        assert(await evaluate('!!document.querySelector('+JSON.stringify(selector)+')'),selector)
+                    if(native){
+                        const current=await screenshot(evaluate,native+'/desktop-'+page.toLowerCase()+'.png',colours,130)
+                        if(record && browser==='chrome')approved[page]=current
+                        for(const issue of drift(approved[page],current))failures.push('desktop '+page+' '+issue)
+                    }
+                    a=approved[page]
+                    const top=await evaluate('Math.round(document.querySelector("[data-knowledge-nav]").getBoundingClientRect().top)')
+                    b=await screenshot(evaluate,path,colours,top)
+                }else{
+                    a=await screenshot(evaluate,old.path,colours)
+                    b=await screenshot(evaluate,path,colours)
+                }
                 report[page]=differences(a,b)
                 const issues=drift(a,b)
                 console.log(browser,page,issues.length?issues.join(', '):'visual match')
@@ -110,6 +135,7 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
             }
         }))
     }
+    if(record && browser==='chrome')await writeFile(baseline,JSON.stringify(approved)+'\n')
     await writeFile(out+'/'+browser+'.json',JSON.stringify(report,null,2)+'\n')
 }
 assert.deepEqual(failures,[],'Review matching GPUI and hybrid captures under '+out+'\n'+failures.join('\n'))

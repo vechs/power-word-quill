@@ -26,6 +26,35 @@ async function keyboardNeighbour({evaluate,wait,key,call}){
     await wait(title+' && '+title+'!=='+JSON.stringify(before))
 }
 
+async function layeredRoute(host){
+    const {evaluate,wait}=host
+    const scene='JSON.parse('+graph+'.dataset.geometry)'
+    const destination=`document.querySelector('select[aria-label="Path destination"]')`
+    const steps='[...document.querySelectorAll(".graph-stage > [data-row]:last-child button")]'
+    // The handout is linked to the quest, not the beacon. It only appears
+    // when the graph traverses the second hop, including an incoming edge.
+    const chart='The harbour chart'
+    assert.equal(await evaluate(graph+'.textContent.includes("The harbour chart")'),false)
+    await activate(host,'Layers')
+    await wait(scene+'.layered && '+graph+'.textContent.includes("The harbour chart")')
+    assert.equal(await evaluate(scene+'.positions.length'),await evaluate(graph+'.querySelectorAll("button").length'))
+    await activate(host,'Find path')
+    await wait(destination)
+    await evaluate(`(()=>{
+        const el=${destination}
+        el.value=[...el.options].find(o=>o.textContent===${JSON.stringify(chart)}).value
+        el.dispatchEvent(new Event("change",{bubbles:true}))
+    })()`)
+    await wait(steps+'.length===3')
+    assert.deepEqual(await evaluate(steps+'.map(el=>el.textContent)'),['The Hollow Beacon','The missing ferry',chart])
+    await evaluate(steps+'[1].click()')
+    await wait(title+'==="The missing ferry"')
+    await activate(host,'Back')
+    await wait(title+'==="The Hollow Beacon" && '+scene+'.layered')
+    await activate(host,'Layers')
+    await wait('!'+scene+'.layered')
+}
+
 async function check(host){
     const {evaluate,wait,click}=host
     await wait('document.querySelectorAll("#pwq-reader article").length===12')
@@ -41,17 +70,18 @@ async function check(host){
     assert.equal(await evaluate(title),'The Hollow Beacon')
     await evaluate('window.firstGraph='+canvas+',true')
 
-    // GPUI puts the first of eight neighbours in the upper left column.
+    // GPUI puts the first of eight neighbours in the upper right of the ring.
     // Click the actual GPU surface, not the HTML fallback beneath it.
     const [x,y]=await evaluate(`(()=>{
         const rect=window.firstGraph.getBoundingClientRect()
-        return [Math.round(rect.x+rect.width*0.17),Math.round(rect.y+rect.height*0.2)]
+        return [Math.round(rect.x+rect.width*0.78),Math.round(rect.y+rect.height*0.30)]
     })()`)
     assert(await evaluate(`document.elementFromPoint(${x},${y})===window.firstGraph`))
     await click(x,y)
-    await wait(title+'==="Glass Harbour"')
+    await wait(title+'==="Mira Vale"')
     await activate(host,'Back')
     await wait(ready+' && '+title+'==="The Hollow Beacon"')
+    await layeredRoute(host)
     await keyboardNeighbour(host)
 
     // Leave while a newly selected frame may still be pending. Neither the
@@ -72,7 +102,7 @@ async function check(host){
 await serve(null,async url=>{
     for(const [name,browser] of [['Chrome',withBrowser],['Firefox',withFirefox]]){
         await browser(url+'#pwq-demo',check)
-        console.log(name,'lazy graph, GPU selection, native keyboard and warm revisit passed')
+        console.log(name,'lazy graph, GPU selection, layered pathfinding, native keyboard and warm revisit passed')
     }
     await withBrowser(url+'#pwq-demo',async host=>{
         await host.wait('document.querySelectorAll("#pwq-reader article").length===12')

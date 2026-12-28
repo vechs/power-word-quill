@@ -250,3 +250,26 @@ body.hybrid #pwq-reader > div {
         & :focus-visible {outline-color:Highlight}
     }
 }
+
+body.hybrid #pwq-reader > div {
+    & .actions.section-tabs {
+        background:var(--pwq-paper); padding:0 var(--inset);
+        & h2 {margin-inline-end:auto; font-size:var(--pwq-title)}
+        & button[aria-pressed] {
+            color:var(--pwq-muted); background:transparent; border:0; border-radius:0;
+            border-bottom:2px solid transparent; padding:14px var(--space);
+        }
+        & button[aria-pressed=true] {border-color:var(--pwq-accent); color:var(--pwq-accent)}
+        & button:hover {color:var(--pwq-text)}
+    }
+    @media (min-width:1150px) {
+        & .actions.section-tabs:has(+ .knowledge-nav) {
+            padding-top:var(--pair);
+            & h2 {flex:0 1 43%; margin-inline-end:0}
+        }
+    }
+    & .actions.knowledge-nav {
+        & button[data-primary] {margin-inline-start:4px}
+        & button[aria-pressed=true] {background:var(--pwq-selected);border-color:color-mix(in srgb,var(--pwq-accent) 35%,transparent)}
+    }
+}

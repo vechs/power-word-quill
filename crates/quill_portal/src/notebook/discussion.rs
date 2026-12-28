@@ -12,6 +12,12 @@ pub(super) struct Discussion {
     retry: Option<(String, Value)>,
     parent: Option<Value>,
     target: Option<String>,
+    journal_intent: Option<JournalIntent>,
+}
+
+enum JournalIntent {
+    Reply(String),
+    Pick(String),
 }
 fn page(seq: usize) -> usize {
     seq.saturating_sub(1) / COMMENT_PAGE * COMMENT_PAGE
@@ -19,7 +25,7 @@ fn page(seq: usize) -> usize {
 fn total(data: &Value) -> usize {
     data["total"].as_u64().unwrap_or_default() as usize
 }
-fn reactions(data: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn reactions(data: &Value) -> impl Iterator<Item = &Value> {
     arr(data, "reactions")
         .iter()
         .chain(arr(data, "extra_reactions"))
@@ -76,6 +82,7 @@ impl App {
         if self.modal != "n:discussion" || self.anchored().is_none() {
             return;
         }
+        let write = self.role() != "viewer";
         let current = &mut self.notebook.discussion;
         if tag == "n:thread:emojis" {
             current.emojis = data.as_array().cloned().unwrap_or_default();
@@ -95,6 +102,25 @@ impl App {
                     self.notice =
                         "The original comment is unavailable. Reopen the discussion.".into();
                     return;
+                }
+                // Revalidate the selected comment in a fresh authorised page
+                // before applying a composer shortcut from the Journal rail.
+                if let Some(intent) = current.journal_intent.take()
+                    && write
+                {
+                    let comment = |id: &str| arr(&data, "comments").iter().find(|c| c["id"] == id);
+                    match intent {
+                        JournalIntent::Reply(id) if comment(&id).is_some() => {
+                            current.parent = comment(&id).cloned()
+                        }
+                        JournalIntent::Pick(id) if id.is_empty() || comment(&id).is_some() => {
+                            current.target = Some(id)
+                        }
+                        _ => {
+                            self.notice =
+                                "The original comment is unavailable. Reopen the discussion.".into()
+                        }
+                    }
                 }
                 current.data = data;
             }
@@ -163,7 +189,13 @@ impl App {
             };
             self.open("n:discussion");
             self.effect(json!({"kind":"n:chord"}));
+            let journal_intent = match arg.split_once(':') {
+                Some(("reply", id)) => Some(JournalIntent::Reply(id.to_owned())),
+                Some(("pick", id)) => Some(JournalIntent::Pick(id.to_owned())),
+                _ => None,
+            };
             self.notebook.discussion = Discussion {
+                journal_intent,
                 after: page(seq),
                 alert,
                 ..Default::default()

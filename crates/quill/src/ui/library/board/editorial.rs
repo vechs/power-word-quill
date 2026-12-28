@@ -3,12 +3,7 @@
 use super::*;
 
 pub(super) fn title(index: usize) -> &'static str {
-    tr([
-        "Contradictions",
-        "Needs evidence",
-        "Needs review",
-        "Confirmed",
-    ][index])
+    tr(quill_design::board::EDITORIAL[index])
 }
 
 fn eligible(item: &Material) -> bool {
@@ -16,11 +11,12 @@ fn eligible(item: &Material) -> bool {
 }
 
 pub(super) fn lane(item: &Material) -> Option<usize> {
-    eligible(item).then(|| match item.status {
-        Status::Contradiction => 0,
-        Status::Confirmed => 3,
-        _ if item.session.zip(item.line).is_none() && item.sources.is_empty() => 1,
-        _ => 2,
+    eligible(item).then(|| {
+        quill_design::board::editorial_lane(
+            item.status == Status::Contradiction,
+            item.status == Status::Confirmed,
+            item.session.zip(item.line).is_some() || !item.sources.is_empty(),
+        )
     })
 }
 

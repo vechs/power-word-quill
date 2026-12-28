@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Capture the real desktop, without using a stored account or screen recording.
+set -euo pipefail
+if [[ $(uname -s) != Darwin ]]; then echo "Desktop capture requires macOS" >&2; exit 2; fi
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+cargo rustc --locked -p power-word-quill --bin power-word-quill --features gpui_platform/test-support -- --cfg pwq_knowledge_capture
+mkdir -p dist
+export PWQ_KNOWLEDGE_CAPTURES="${1:-dist/desktop-parity}"
+mkdir "$PWQ_KNOWLEDGE_CAPTURES"
+preview=$(mktemp -d)
+trap 'rm -rf "$preview"' EXIT
+CALL_NOTES_PREVIEW_HOME="$preview" "$CARGO_TARGET_DIR/debug/power-word-quill"
+for page in journal board graph timeline; do test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"; done

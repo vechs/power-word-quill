@@ -12,6 +12,10 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     if !n.class.is_empty() {
         el.set_attribute("class", &n.class)?;
     }
+    if let Some(graph) = &n.graph {
+        let geometry = serde_json::to_string(graph).map_err(|_| JsValue::NULL)?;
+        el.set_attribute("data-geometry", &geometry)?;
+    }
     if n.kind == "root" {
         let mode = theme();
         el.set_attribute(
@@ -31,11 +35,11 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     } else if n.has("classification") {
         let colour = ink::classification(n, crate::palette(theme()));
         el.set_attribute("style", &format!("color:#{colour:06x}"))?;
-    } else if n.kind == "button"
+    } else if (n.kind == "button" || n.has("graph-badge"))
         && let Some(glyph) = controls::symbol(n)
     {
         super::icon(el, glyph)?;
-        if n.has("line-action") || n.has("format-tool") || n.key == "close" {
+        if n.has("tool-icon") || n.has("line-action") || n.has("format-tool") || n.key == "close" {
             el.set_attribute("data-compact", "")?;
             let label = if n.text.is_empty() { &n.hint } else { &n.text };
             el.set_attribute("title", label)?;

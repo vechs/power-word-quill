@@ -129,6 +129,7 @@ impl App {
         self.notebook = notebook::State::default();
         self.sessions = sessions::State::default();
         self.knowledge = knowledge::Knowledge::default();
+        self.set("k:query", "");
         self.workspace = space.unwrap_or_default();
         if self.workspace.is_null() {
             self.effect(json!({"kind":"watch","path":null}));

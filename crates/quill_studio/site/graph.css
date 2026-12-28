@@ -12,3 +12,52 @@ body.hybrid.graph-ready:not(.graph-narrow):not(:has(.constellation:focus-within,
 body.hybrid.graph-ready:not(.graph-narrow):not(:has([role=dialog],[data-account-menu])) .constellation:not(:focus-within) > button {
     opacity:0;
 }
+
+body.hybrid #pwq-reader > div {
+    & .graph-stage {min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--pwq-gap)}
+    & .graph-stage > .row {padding-inline:var(--pair)}
+    & .graph-stage .constellation {min-height:max(460px,calc(100dvh - 330px))}
+    & .graph-inspector {
+        min-width:0; overflow:auto; max-height:max(460px,calc(100dvh - 235px));
+        border:0; border-left:var(--line); border-radius:0;
+        background:var(--pwq-sidebar); padding:var(--pair);
+    }
+    & .graph-inspector .row {flex-wrap:wrap}
+    & .graph-inspector select {max-width:100%}
+    & .graph-inspector h3 {margin-top:var(--pair);padding-top:var(--pair);border-top:var(--line)}
+}
+@media (min-width:1200px) {
+    body.hybrid #pwq-reader > div .graph-explorer {
+        grid-template-columns:minmax(0,1fr) var(--pwq-journal-aside); gap:0;
+        margin:calc(-1 * var(--inset)); max-width:none;
+        & .graph-stage {padding-top:var(--pwq-gap)}
+        & .graph-inspector {
+            padding:var(--inset); max-height:max(460px,calc(100dvh - 190px));
+        }
+    }
+}
+@media(max-width:1199px){
+    body.hybrid #pwq-reader > div .graph-explorer {grid-template-columns:minmax(0,1fr)}
+    body.hybrid #pwq-reader > div .graph-stage {grid-row:1}
+}
+body.hybrid.graph-ready:not(.graph-narrow) #pwq-reader > div .graph-stage .constellation:not(:focus-within) {
+    position:relative; height:max(460px,calc(100dvh - 330px)); overflow:hidden;
+}
+body.hybrid.graph-ready:not(.graph-narrow) .constellation:not(:focus-within) > button {position:absolute}
+body.hybrid #pwq-reader > div {
+    & .graph-stage h2, & .graph-inspector h2, & .graph-inspector h3 {
+        font-family:Georgia,serif;
+        font-weight:700;
+        font-size:var(--pwq-title);
+    }
+    & .graph-inspector .graph-badge {color:var(--pwq-collection-3)}
+    & .graph-inspector .graph-category-0 {color:var(--pwq-collection-0)}
+    & .graph-inspector .graph-category-1 {color:var(--pwq-collection-1)}
+    & .graph-inspector .graph-category-2 {color:var(--pwq-collection-2)}
+    & .graph-inspector .graph-category-4 {color:var(--pwq-collection-4)}
+    & .graph-inspector .graph-category-5 {color:var(--pwq-collection-5)}
+    & .graph-inspector .graph-category-6 {color:var(--pwq-collection-6)}
+    & .graph-inspector .graph-category-7 {color:var(--pwq-collection-7)}
+    & .graph-inspector .graph-category-8 {color:var(--pwq-collection-8)}
+    & .graph-inspector .graph-category-9 {color:var(--pwq-collection-9)}
+}

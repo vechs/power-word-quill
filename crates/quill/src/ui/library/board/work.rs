@@ -20,32 +20,11 @@ impl Progress {
     }
 }
 
-#[derive(Clone, Copy, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub(super) enum Group {
-    #[default]
-    Status,
-    Collection,
-    Editorial,
-    Quests,
-    Investigations,
+pub(super) trait TaskDraft {
+    fn task(self, lane: usize) -> Option<Material>;
 }
-
-impl Group {
-    pub(super) fn label(self) -> &'static str {
-        tr(match self {
-            Self::Status => "Group by status",
-            Self::Collection => "Group by collection",
-            Self::Editorial => "Editorial",
-            Self::Quests => "Quests",
-            Self::Investigations => "Investigations",
-        })
-    }
-
-    pub(super) fn tracks(self) -> bool {
-        matches!(self, Self::Quests | Self::Investigations)
-    }
-
-    pub(in crate::ui::library) fn task(self, lane: usize) -> Option<Material> {
+impl TaskDraft for Group {
+    fn task(self, lane: usize) -> Option<Material> {
         if !self.tracks() {
             return None;
         }
@@ -107,16 +86,16 @@ impl<'a> Tasks<'a> {
                 if (group == Group::Quests) != (item.category == "Quest") {
                     return None;
                 }
-                if progress == Progress::Done {
-                    return Some(3);
-                }
-                if item
-                    .dependencies()
-                    .any(|id| self.entries.get(&id).is_none_or(|m| !m.complete()))
-                {
-                    return Some(2);
-                }
-                Some(usize::from(progress == Progress::Active))
+                let done = progress == Progress::Done;
+                let blocked = !done
+                    && item
+                        .dependencies()
+                        .any(|id| self.entries.get(&id).is_none_or(|m| !m.complete()));
+                Some(quill_design::board::task_lane(
+                    done,
+                    blocked,
+                    progress == Progress::Active,
+                ))
             }
         }
     }

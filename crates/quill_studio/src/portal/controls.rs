@@ -5,6 +5,20 @@ use std::sync::Arc;
 
 pub(super) use super::symbol::symbol;
 
+pub(super) fn collection_colour(n: &Node, backdrop: u32, p: quill_design::Palette) -> u32 {
+    let index = n
+        .class
+        .split_ascii_whitespace()
+        .find_map(|name| {
+            name.strip_prefix("tint-")
+                .or_else(|| name.strip_prefix("graph-category-"))?
+                .parse()
+                .ok()
+        })
+        .unwrap_or(3);
+    quill_design::journal::collection_ink(index, backdrop, p.text)
+}
+
 struct ActionHint(String, quill_design::Palette);
 impl Render for ActionHint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -22,7 +36,7 @@ impl Render for ActionHint {
 }
 
 impl Portal {
-    pub(super) fn button(&self, n: &Node, parent: &Node) -> AnyElement {
+    pub(super) fn button(&mut self, n: &Node, parent: &Node) -> AnyElement {
         let ui = self.ui();
         let p = palette(self.theme);
         let id = n.id;
@@ -34,6 +48,7 @@ impl Portal {
             || n.has("entry")
             || n.has("home-link")
             || parent.has("note-index")
+            || n.has("journal-entry")
             || n.has("graph-node")
             || n.has("hub")
             || n.has("neighbour")
@@ -50,7 +65,45 @@ impl Portal {
         let label = if n.text.is_empty() { &n.hint } else { &n.text };
         let glyph = symbol(n);
         let control = if let Some(content) = &n.card {
-            ui.knowledge_card(key, content, selected)
+            if parent.has("lane-cards") || parent.has("event") {
+                let tint = collection_colour(n, p.panel, p);
+                let cover = if n.has("beacon-cover") {
+                    Some(include_bytes!("../../../quill_server/web/demo/beacon.png").as_slice())
+                } else if n.has("chart-cover") {
+                    Some(include_bytes!("../../../quill_server/web/demo/chart.png").as_slice())
+                } else {
+                    None
+                };
+                ui.control(key)
+                    .w_full()
+                    .min_w_0()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .p_4()
+                    .gap_2()
+                    .rounded_lg()
+                    .when(n.has("compact-card"), |v| v.p_2().gap_1())
+                    .border_1()
+                    .border_color(rgb(if selected { tint } else { p.border }))
+                    .hover(move |v| v.border_color(rgb(tint)))
+                    .when_some(cover, |v, png| {
+                        // Use the same per-authorised-view cache as full illustrations.
+                        let image = self.images.entry(id).or_insert_with(|| {
+                            Arc::new(Image::from_bytes(ImageFormat::PNG, png.to_vec()))
+                        });
+                        v.child(
+                            img(Arc::clone(image))
+                                .w_full()
+                                .h(px(95.))
+                                .rounded_lg()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                    })
+                    .child(ui.knowledge_body(content, tint))
+            } else {
+                ui.knowledge_card(key, content, selected)
+            }
         } else if card {
             let mut lines = label.lines();
             let first = lines.next().unwrap_or_default();
@@ -91,6 +144,20 @@ impl Portal {
                         .child(title.to_owned()),
                 )
                 .when(!sub.is_empty(), |b| b.child(ui.caption(sub).truncate()))
+        } else if n.has("tool-icon")
+            && let Some(glyph) = glyph
+        {
+            ui.tinted_icon_button(
+                key,
+                label.clone(),
+                glyph.path(),
+                if active { p.accent } else { p.muted },
+            )
+            .size(px(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(active, |v| v.bg(rgb(p.selected)))
         } else if n.has("format-tool")
             && let Some(glyph) = glyph
         {
@@ -139,9 +206,14 @@ impl Portal {
         };
         let help = label.clone();
         control
-            .when(n.has("line-action") || n.has("format-tool"), |el| {
-                el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into())
+            .when(
+                n.has("tool-icon") || n.has("line-action") || n.has("format-tool"),
+                |el| el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into()),
+            )
+            .when(parent.has("journal-collection"), |v| {
+                v.flex_1().justify_start().font_weight(FontWeight::SEMIBOLD)
             })
+            .when(n.has("journal-tool"), |v| v.justify_start())
             .aria_label(if n.hint.is_empty() {
                 label.clone()
             } else {

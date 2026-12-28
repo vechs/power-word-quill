@@ -84,6 +84,35 @@ impl App {
             _ => {}
         }
     }
+    fn knowledge_header(&self) -> Node {
+        use quill_design::navigation::{KnowledgeHeader as Header, KnowledgePage};
+        let header = Header {
+            transfer: !self.demo,
+        };
+        let mut tools = vec![caption("h2", Header::TITLE)];
+        for page in header.pages() {
+            let mode = page.as_str();
+            let button = if page == KnowledgePage::Transfer {
+                command(mode, "collection:campaign")
+            } else {
+                let route = if page == KnowledgePage::Journal {
+                    "Knowledge"
+                } else {
+                    mode
+                };
+                command(mode, format!("tab:{route}")).checked(route == self.tab)
+            };
+            tools.push(button.glyph(page.icon().path()).hint(mode));
+        }
+        tools.push(
+            field("search", "k:query", self.get("k:query"))
+                .hint(Header::SEARCH)
+                .action("k:search"),
+        );
+        tools.extend(self.journal_new_entry());
+        group("actions knowledge-nav", tools)
+    }
+
     fn library(&self) -> Node {
         let mut layout = node("main").key("library");
         let mut sections = vec![];
@@ -113,23 +142,12 @@ impl App {
             if tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
-            if matches!(tab, "Notebook" | "Knowledge") {
+            if tab == "Notebook" {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
             if library && tab != "Notebook" {
-                let tools = quill_design::navigation::KNOWLEDGE
-                    .into_iter()
-                    .filter(|(mode, _)| !self.demo || *mode != "Transfer")
-                    .map(|(mode, _)| {
-                        if mode == "Transfer" {
-                            return command(mode, "collection:campaign");
-                        }
-                        let route = if mode == "Journal" { "Knowledge" } else { mode };
-                        command(mode, format!("tab:{route}")).checked(route == tab)
-                    })
-                    .collect();
-                sections.push(group("actions knowledge-nav", tools));
+                sections.push(self.knowledge_header());
             }
             if self.demo && tab == "Transcript" {
                 sections.push(text("h1", s(&self.selected, "name")));
@@ -227,7 +245,7 @@ impl App {
                 self.collections_action(action, value)
             }
             "error" => value.clone_into(&mut self.notice),
-            "k:search" => self.knowledge.offset = 0,
+            "k:search" => self.knowledge.reset_pages(),
             _ if action.starts_with("k:") => self.knowledge_action(action, value),
             _ if action.starts_with("read:") => self.open_note(&action[5..]),
             _ if action.starts_with("tab:") => self.go(&action[4..]),

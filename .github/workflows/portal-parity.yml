@@ -9,6 +9,8 @@ on:
       - 'crates/quill_portal/**'
       - 'crates/quill_views/**'
       - 'crates/quill/assets/**'
+      - 'crates/quill/src/ui/**'
+      - 'crates/quill_sync/src/knowledge/**'
       - 'crates/quill_server/src/portal.rs'
       - 'crates/quill_server/web/**'
       - 'tests/studio/**'
@@ -71,6 +73,7 @@ jobs:
           node --test tests/studio/portal-pixels.test.mjs
           xvfb-run -a node tests/studio/portal-parity.mjs
           xvfb-run -a node tests/studio/hybrid-graph.mjs
+          xvfb-run -a node tests/studio/knowledge-events.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

@@ -117,30 +117,7 @@ impl<'a> Network<'a> {
                 .collect::<Vec<_>>();
             ranks(&out, &mut levels);
         }
-        let cols = 1 + levels.iter().copied().max().unwrap_or_default();
-        let mut totals = vec![0; cols];
-        for &level in &levels {
-            totals[level] += 1;
-        }
-        let zoom = view.scale();
-        let width = (cols as f32 * 246. * zoom + 32.).max(680.);
-        let height =
-            (totals.iter().max().copied().unwrap_or_default() as f32 * 108. + 166.).max(560.);
-        let mut rows = vec![0; cols];
-        let positions = levels
-            .into_iter()
-            .enumerate()
-            .map(|(index, level)| {
-                let row = rows[level];
-                rows[level] += 1;
-                Position {
-                    x: (level as f32 + 0.5) / cols as f32,
-                    y: (92. + (row as f32 + 0.5) * 108.) / height,
-                    width: 194. * zoom / width,
-                    height: if index == 0 { 100. } else { 80. },
-                }
-            })
-            .collect();
+        let (positions, width, height) = quill_design::graph::layers(levels, view.scale());
         Self {
             nodes,
             positions,

@@ -17,7 +17,7 @@ fn period() -> u64 {
         / 1800
 }
 
-fn seed(mut sample: Value) -> StorageResult<tempfile::TempDir> {
+pub(super) fn seed(mut sample: Value) -> StorageResult<tempfile::TempDir> {
     let invalid = || io::Error::other("Invalid demo snapshot");
     let folder = tempfile::tempdir()?;
     let root = folder.path();
@@ -230,24 +230,30 @@ impl Desktop {
     }
 }
 
+#[cfg(any(test, pwq_knowledge_capture))]
+pub(super) fn fixture() -> StorageResult<Value> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut data: Value = serde_json::from_str(include_str!(
+        "../../../quill_server/web/demo/lantern-coast.json"
+    ))?;
+    for item in data["items"].as_array_mut().expect("items") {
+        let image: &[u8] = match item["cover"].as_str() {
+            Some("chart") => include_bytes!("../../../quill_server/web/demo/chart.png"),
+            Some("beacon") => include_bytes!("../../../quill_server/web/demo/beacon.png"),
+            _ => continue,
+        };
+        item["png"] = Value::String(STANDARD.encode(image));
+    }
+    Ok(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn demo_is_disposable_and_does_not_reuse_the_local_library() -> StorageResult<()> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let mut data: Value = serde_json::from_str(include_str!(
-            "../../../quill_server/web/demo/lantern-coast.json"
-        ))?;
+        let data = fixture()?;
         let session: Uuid = serde_json::from_value(data["id"].clone())?;
-        for item in data["items"].as_array_mut().expect("items") {
-            let image: &[u8] = match item["cover"].as_str() {
-                Some("chart") => include_bytes!("../../../quill_server/web/demo/chart.png"),
-                Some("beacon") => include_bytes!("../../../quill_server/web/demo/beacon.png"),
-                _ => continue,
-            };
-            item["png"] = Value::String(STANDARD.encode(image));
-        }
         let one = seed(data.clone())?;
         let two = seed(data)?;
         let root = one.path().to_owned();

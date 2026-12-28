@@ -12,58 +12,7 @@ pub(super) fn small(view: GraphView, measured: gpui::Size<gpui::Pixels>, fallbac
     measured.width < ui_px(width) || measured.height < ui_px(height)
 }
 
-pub(super) fn project(layout: &mut [Position], expanded: bool) {
-    let total = layout.len().saturating_sub(1);
-    for (i, p) in layout.iter_mut().enumerate() {
-        if expanded {
-            if i == 0 {
-                *p = Position {
-                    x: 0.5,
-                    y: 0.5,
-                    width: 0.20,
-                    height: 50.,
-                };
-            } else if p.x < 0.2 || p.x > 0.8 {
-                // Distinct levels aligned to the three indirect cards on each arm.
-                let n = if p.y < 0.5 {
-                    ((p.y - 0.17) / 0.125).round()
-                } else {
-                    3. + ((p.y - 0.58) / 0.125).round()
-                };
-                p.y = 0.1 + 0.16 * n;
-                p.height = 28.;
-            } else {
-                p.y = if p.y < 0.5 { 0.26 } else { 0.74 };
-                p.height = 44.;
-            }
-        } else if i == 0 {
-            *p = Position {
-                x: 0.5,
-                y: 0.5,
-                width: 0.28,
-                height: 62.,
-            };
-        } else {
-            const RING: [(f32, f32); 8] = [
-                (0.5, 0.16),
-                (0.83, 0.16),
-                (0.83, 0.5),
-                (0.83, 0.84),
-                (0.5, 0.84),
-                (0.17, 0.84),
-                (0.17, 0.5),
-                (0.17, 0.16),
-            ];
-            let (x, y) = RING[((i - 1) * 8 / total + 1) % 8];
-            *p = Position {
-                x,
-                y,
-                width: 0.265,
-                height: 54.,
-            };
-        }
-    }
-}
+pub(super) use quill_design::graph::project;
 
 #[cfg(test)]
 mod tests {

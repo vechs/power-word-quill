@@ -324,7 +324,7 @@ let returnIndex=-1
 globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     recordDestination(route,scope)
     const active=document.activeElement
-    const previous=surface?.contains(active)?active:null
+    const previous=live(active)?active:null
     const navGroup=navigation.contains(active)?active.closest(groups):null
     const navSelector=navGroup?.hasAttribute('data-knowledge-nav')?'[data-knowledge-nav]':'[data-section-tabs]'
     const oldLogin=login
@@ -359,6 +359,12 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(!reader.isConnected){
         if(navGroup){
             const group=navigation.querySelector(navSelector)
+            if(active.matches('input[type=search]')){
+                const query=group?.querySelector('input[type=search]')
+                query?.focus({preventScroll:true})
+                if(selection)query?.setSelectionRange(...selection)
+                return
+            }
             const matching=[...group?.querySelectorAll('button')??[]].find(b=>b.textContent===active.textContent)
             const selected=matching || group?.querySelector('[aria-pressed=true]')
             selected?.focus({preventScroll:true})

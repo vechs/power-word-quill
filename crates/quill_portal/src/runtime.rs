@@ -277,6 +277,7 @@ impl Controller {
     }
     /// Resolve tour requests locally. Return only browser I/O and server effects.
     pub fn effects(&mut self) -> Vec<Value> {
+        self.app.prepare_journal_discussion();
         let mut out = Vec::new();
         while !self.app.effects.is_empty() {
             for mut e in std::mem::take(&mut self.app.effects) {
