@@ -10,7 +10,7 @@ import time
 # Start the longer, timer-driven fixtures early. Each script owns its temporary
 # PostgreSQL sockets and media directories, and requests ephemeral TCP ports.
 SUITES = (
-    "cluster_metrics", "replicas", "worker", "intelligence", "media", "shared_media", "operations",
+    "cluster_metrics", "replicas", "worker", "intelligence", "intelligence_worker", "media", "shared_media", "operations",
     "consistency", "recovery", "failover", "signin", "lifecycle", "smoke", "library",
     "accounts", "invitations", "hierarchy", "search", "access", "microphone", "upgrade", "opaque_backup",
     "deployment",

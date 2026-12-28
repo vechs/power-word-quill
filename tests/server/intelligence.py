@@ -95,6 +95,25 @@ def test(env, base, replica):
     api(base,w+'/publish',admin,dict(other,revision='2',operation_id=uid(),base=1),'PUT')
     assert api(base,path,admin)['runs'][0]['status']=='stale'
     assert worker() is None
+    # A plan change must not route already submitted evidence to a new region.
+    api(base,path,admin,submit('managed'))
+    task=worker(key=managed)
+    assert task
+    sql("UPDATE intelligence_plans SET region='west'")
+    worker(task,'{"claims":[]}',key=managed,status=403)
+    assert api(base,path,admin)['remaining_bytes']==size
+    assert sql("SELECT count(*) FROM intelligence_usage")=='0'
+    # A failed model request can be resumed without resending completed batches.
+    leased=api(base,path,admin,submit())
+    task=worker()
+    worker(task,'{"claims":[]}')
+    next_task=worker()
+    sql("UPDATE intelligence_runs SET expires=now()-interval '5 minutes' WHERE status='running'")
+    assert api(base,path,admin)['runs'][0]['status']=='failed'
+    api(base,path+'/'+leased['id'],admin,dict(action='retry'))
+    resumed=worker()
+    assert task['prompt']!=resumed['prompt']==next_task['prompt']
+    worker(next_task,'{"claims":[]}',status=403)
     print('Full review, two replicas, typed citations, approval, retries, invalidation and monthly allowance race passed')
 
 

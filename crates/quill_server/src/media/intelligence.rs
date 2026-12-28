@@ -53,12 +53,35 @@ async fn access(s: &AppState, user: &User, (w, c, t): Key) -> ApiResult<Tx> {
     p.job(None)?;
     Ok(tx)
 }
-async fn expire(tx: &mut Tx) -> ApiResult<()> {
-    sqlx::query("UPDATE intelligence_runs SET status=CASE WHEN deadline<=now() THEN 'cancelled' ELSE 'failed' END,
-      batches=CASE WHEN deadline<=now() THEN '[]'::jsonb ELSE batches END,
-      drafts=CASE WHEN deadline<=now() THEN '[]'::jsonb ELSE drafts END,lease=NULL,worker_hash=NULL
-      WHERE (deadline<=now() AND status IN ('queued','running','failed')) OR (status='running' AND expires<=now())")
-      .execute(&mut **tx).await?;
+// A replica can disappear after a lease has started. Clean up expired runs
+// independently of browser activity, limiting each pass under high load.
+pub(crate) fn schedule_reviews(pool: sqlx::PgPool) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            if let Ok(mut tx) = pool.begin().await
+                && expire(&mut tx, None).await.is_ok()
+            {
+                let _ = tx.commit().await;
+            }
+        }
+    });
+}
+async fn expire(tx: &mut Tx, requester: Option<Uuid>) -> ApiResult<()> {
+    sqlx::query(
+        "WITH retiring AS (
+    SELECT id,deadline<=now() OR NOT pwq_run_current(r) OR NOT pwq_run_funded(r) AS discard
+    FROM intelligence_runs r WHERE ($1::uuid IS NULL OR requester=$1) AND status IN ('queued','running','failed') AND
+    (deadline<=now() OR (status='running' AND expires<=now()) OR
+     (status<>'failed' AND (NOT pwq_run_current(r) OR NOT pwq_run_funded(r))))
+    LIMIT 256 FOR UPDATE SKIP LOCKED)
+    UPDATE intelligence_runs r SET status=CASE WHEN discard THEN 'cancelled' ELSE 'failed' END,
+    batches=CASE WHEN discard THEN '[]'::jsonb ELSE batches END,
+    drafts=CASE WHEN discard THEN '[]'::jsonb ELSE drafts END,lease=NULL,worker_hash=NULL
+    FROM retiring t WHERE r.id=t.id",
+    )
+    .bind(requester).execute(&mut **tx)
+    .await?;
     Ok(())
 }
 async fn history(tx: &mut Tx, (w, c, t): Key, u: Uuid, id: Option<Uuid>) -> ApiResult<Vec<Value>> {
@@ -66,7 +89,7 @@ async fn history(tx: &mut Tx, (w, c, t): Key, u: Uuid, id: Option<Uuid>) -> ApiR
     "SELECT jsonb_build_object('id',id,'version',version,'location',location,'question',question,
      'tags',tags,'status',status,'completed',completed,'total',total,'bytes',bytes,'drafts',
      CASE WHEN status='completed' THEN drafts ELSE '[]'::jsonb END,
-     'anchors',anchors,'input_tokens',input_tokens,'output_tokens',output_tokens,'model',model)
+     'anchors',CASE WHEN status='stale' THEN '{}'::jsonb ELSE anchors END,'input_tokens',input_tokens,'output_tokens',output_tokens,'model',model)
      FROM intelligence_runs r WHERE (workspace_id,campaign_id,session_id,requester)=($1,$2,$3,$4)
      AND ($5::uuid IS NULL OR id=$5) AND (status='stale' OR pwq_run_current(r)) ORDER BY created DESC LIMIT 12")
      .bind(w).bind(c).bind(t).bind(u).bind(id).fetch_all(&mut **tx).await?;
@@ -87,7 +110,7 @@ async fn list(
     Path(key @ (w, c, t)): Path<Key>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = access(&s, &user, key).await?;
-    expire(&mut tx).await?;
+    expire(&mut tx, Some(user.id)).await?;
     let version: i64 = sqlx::query_scalar(
         "SELECT version FROM sessions WHERE (workspace_id,campaign_id,id)=($1,$2,$3)",
     )
@@ -156,7 +179,7 @@ async fn start(
         return Err(INVALID);
     }
     let mut tx = access(&s, &user, key).await?;
-    expire(&mut tx).await?;
+    expire(&mut tx, Some(user.id)).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("review/{}", user.id))
         .execute(&mut *tx)
@@ -168,13 +191,7 @@ async fn start(
     if prior!=fingerprint{return Err(changed())}
     return finish(tx,key,user.id,id).await
  }
-    let active:i64=sqlx::query_scalar("SELECT count(*) FROM intelligence_runs WHERE requester=$1 AND status IN ('queued','running')").bind(user.id).fetch_one(&mut *tx).await?;
-    if active >= 3 {
-        return Err(ApiError(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Finish or cancel a review first.",
-        ));
-    }
+    check_capacity(&mut tx, user.id).await?;
     let lines:Value=sqlx::query_scalar("SELECT body->'lines' FROM sessions WHERE (workspace_id,campaign_id,id,version)=($1,$2,$3,$4) AND body->>'live'='false' AND NOT deleted")
   .bind(w).bind(c).bind(t).bind(spec.version).fetch_optional(&mut *tx).await?.ok_or_else(changed)?;
     let mut rows = dialogue(&lines, &spec)?;
@@ -249,7 +266,14 @@ async fn decide(
 ) -> ApiResult<Json<Value>> {
     let key = (w, c, t);
     let mut tx = access(&s, &user, key).await?;
-    expire(&mut tx).await?;
+    expire(&mut tx, Some(user.id)).await?;
+    if action.action == "retry" {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("review/{}", user.id))
+            .execute(&mut *tx)
+            .await?;
+        check_capacity(&mut tx, user.id).await?;
+    }
     let row=sqlx::query("SELECT status,version,drafts,bytes,location,deadline>now() AS current FROM intelligence_runs r
      WHERE (id,workspace_id,campaign_id,session_id,requester)=($1,$2,$3,$4,$5) AND pwq_run_current(r) FOR UPDATE")
      .bind(id).bind(w).bind(c).bind(t).bind(user.id).fetch_one(&mut *tx).await?;
@@ -297,9 +321,15 @@ async fn decide(
                 draft["decision"] = json!("rejected")
             } else {
                 if let Some(text) = action.text {
+                    if text.len() > 4096 || text.contains('\0') {
+                        return Err(INVALID);
+                    }
                     draft["text"] = json!(text)
                 }
                 if let Some(title) = action.title {
+                    if title.contains('\0') {
+                        return Err(INVALID);
+                    }
                     draft["title"] = json!(title)
                 }
                 let kind = draft["category"].as_str().ok_or(INVALID)?;
@@ -329,4 +359,15 @@ async fn decide(
         _ => return Err(changed()),
     }
     finish(tx, key, user.id, id).await
+}
+
+async fn check_capacity(tx: &mut Tx, user: Uuid) -> ApiResult<()> {
+    let active:i64=sqlx::query_scalar("SELECT count(*) FROM intelligence_runs WHERE requester=$1 AND status IN ('queued','running')").bind(user).fetch_one(&mut **tx).await?;
+    if active >= 3 {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Finish or cancel a review first.",
+        ));
+    }
+    Ok(())
 }

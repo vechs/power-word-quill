@@ -50,11 +50,7 @@ pub(in crate::media) async fn claim(
     SELECT id FROM intelligence_runs r WHERE status='queued' AND deadline>now()
     AND ((location='workspace' AND workspace_id=$1) OR (location<>'workspace' AND region=$2))
     AND octet_length(batches->0->>'prompt')<=$5 AND pwq_run_current(r)
-    AND (location='workspace' OR EXISTS (SELECT FROM intelligence_usage u JOIN intelligence_plans p ON p.account=u.account
-       WHERE u.run=r.id AND p.region=r.region AND p.valid_until>now() AND NOT u.settled
-       AND (r.location='managed' OR EXISTS(SELECT FROM intelligence_sponsors f JOIN memberships m
-          ON m.workspace_id=f.workspace_id AND m.user_id=f.account AND m.role='owner'
-          WHERE f.workspace_id=r.workspace_id AND f.account=u.account))))
+    AND pwq_run_funded(r)
     ORDER BY (question<>'' OR updated<now()-interval '1 minute') DESC,updated,id
     LIMIT 1 FOR UPDATE SKIP LOCKED)
  UPDATE intelligence_runs r SET lease=$3,worker_hash=$4,status='running',expires=now()+interval '2 minutes'
@@ -78,7 +74,7 @@ pub(in crate::media) async fn update(
     let mut tx = s.pool.begin().await?;
     let lease: Uuid = header(headers, "job-lease")?.parse().map_err(|_| DENIED)?;
     let Some(row)=sqlx::query("SELECT requester,workspace_id,region,status,worker_hash,lease,expires>clock_timestamp() AND deadline>now() AS current,
- pwq_run_current(r) AS allowed FROM intelligence_runs r WHERE id=$1 FOR UPDATE")
+ pwq_run_current(r) AND pwq_run_funded(r) AS allowed FROM intelligence_runs r WHERE id=$1 FOR UPDATE")
     .bind(id).fetch_optional(&mut *tx).await? else{return Ok(false)};
     if row.try_get::<&str, _>("status")? != "running"
         || row.try_get::<Option<Uuid>, _>("lease")? != Some(lease)

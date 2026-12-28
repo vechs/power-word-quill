@@ -15,6 +15,7 @@ use std::{env, ops::Range, sync::OnceLock};
 use uuid::Uuid;
 
 mod intelligence;
+pub(crate) use intelligence::schedule_reviews;
 mod jobs;
 mod maintenance;
 pub(crate) mod probe;
