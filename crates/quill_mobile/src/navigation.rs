@@ -1,9 +1,6 @@
 //! The branded app bar and left drawer share the native GPUI gesture recognizer.
 use super::*;
 
-const MENU: &[u8] = br#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="none" stroke="black" stroke-width="2" stroke-linecap="round" d="M3 5h18M3 12h18M3 19h18"/></svg>"#;
-const SETTINGS: &[u8] = br#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="black" stroke-width="1.8" stroke-linejoin="round"><path d="M10 2h4l.6 2.5 2.4 1.4 2.6-.8 2 3.6-2 1.8v3l2 1.8-2 3.6-2.6-.8-2.4 1.4L14 22h-4l-.6-2.5L7 18.1l-2.6.8-2-3.6 2-1.8v-3l-2-1.8 2-3.6 2.6.8 2.4-1.4Z"/><circle cx="12" cy="12" r="3.5"/></g></svg>"#;
-
 impl Reader {
     /// The phone journal can be open while an authenticated client is still
     /// connected. Label the displayed data, not the background transport.
@@ -36,25 +33,23 @@ impl Reader {
     }
 
     pub(super) fn header(&self, cx: &Context<Self>) -> Div {
-        let icon = |name: &'static str, data: &'static [u8], action: fn(&mut Self)| {
-            div()
-                .id(name)
-                .role(Role::Button)
-                .aria_label(tr(name))
-                .size(px(48.))
-                .flex_none()
+        let palette = quill_design::original_gold(false);
+        let icons = Controls::new(palette, 1.5);
+        let icon = |name: &'static str, glyph: Glyph, action: fn(&mut Self)| {
+            icons
+                .tinted_icon_button(name, tr(name), glyph.path(), palette.text)
+                .size(px(metrics::TOUCH))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(svg().data(data).size(px(22.)).text_color(rgb(INK)))
                 .on_click(cx.listener(move |reader, _, _, cx| {
                     action(reader);
                     cx.notify();
                 }))
         };
-        let layer = |data: &[u8], color| {
+        let layer = |glyph: Glyph, color| {
             svg()
-                .data(data)
+                .path(glyph.path())
                 .absolute()
                 .inset_0()
                 .size_full()
@@ -70,14 +65,14 @@ impl Reader {
             .items_center()
             .border_b_1()
             .border_color(rgb(RULE))
-            .child(icon("Menu", MENU, |reader| reader.drawer = true))
+            .child(icon("Menu", Glyph::Menu, |reader| reader.drawer = true))
             .child(
                 div()
                     .relative()
                     .flex_none()
                     .size(px(34.))
-                    .child(layer(include_bytes!("../../quill/assets/die.svg"), GOLD))
-                    .child(layer(include_bytes!("../../quill/assets/quill.svg"), QUILL)),
+                    .child(layer(Glyph::Die, palette.die))
+                    .child(layer(Glyph::Quill, palette.quill)),
             )
             .child(
                 div()
@@ -97,13 +92,13 @@ impl Reader {
                                 .id("reader-source")
                                 .role(Role::Status)
                                 .aria_label(status.clone())
-                                .text_size(px(12.))
+                                .text_size(px(metrics::CAPTION))
                                 .text_color(rgb(if online { MINT } else { MUTED }))
                                 .child(status),
                         )
                     }),
             )
-            .child(icon("Settings", SETTINGS, |reader| {
+            .child(icon("Settings", Glyph::Settings, |reader| {
                 reader.goto(Page::Settings)
             }))
     }

@@ -527,25 +527,16 @@ pub struct Desktop {
     _clock: Task<()>,
 }
 
+fn controls() -> quill_ui::Controls {
+    quill_ui::Controls::new(theme::active(), f32::from(ui_px(1.)))
+}
+
 fn control(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .focusable()
-        .tab_stop(true)
-        .rounded_md()
-        .px_2()
-        .py(px(3.))
-        .text_size(ui_px(13.))
-        .line_height(ui_px(18.))
-        .cursor_pointer()
-        .bg(color(PANEL))
-        .hover(|style| style.opacity(0.8))
-        .focus_visible(|style| style.border_1().border_color(color(ACCENT)))
+    controls().control(id)
 }
 
 fn button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    control(id).child(label.into())
+    controls().button(id, label)
 }
 
 fn glyph(path: &'static str, size: f32, tint: Tint) -> gpui::Svg {
@@ -557,12 +548,7 @@ fn glyph(path: &'static str, size: f32, tint: Tint) -> gpui::Svg {
 }
 
 fn picker_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    control(id)
-        .flex()
-        .items_center()
-        .gap_1()
-        .child(div().min_w_0().truncate().child(label.into()))
-        .child(glyph("chevron-down.svg", 11., MUTED))
+    controls().picker_button(id, label)
 }
 
 fn speaker_button(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -579,20 +565,7 @@ fn checkbox(
     name: impl Into<SharedString>,
     selected: bool,
 ) -> Stateful<Div> {
-    control(id)
-        .role(Role::CheckBox)
-        .aria_toggled(selected.into())
-        .aria_label(name)
-        .size(px(18.))
-        .p_0()
-        .rounded_sm()
-        .flex()
-        .justify_center()
-        .items_center()
-        .border_1()
-        .border_color(color(if selected { ACCENT } else { MUTED }))
-        .bg(color(if selected { ACCENT } else { BACKGROUND }))
-        .when(selected, |b| b.child(glyph("check.svg", 14., BACKGROUND)))
+    controls().checkbox(id, name, selected)
 }
 
 fn visibility_button(id: impl Into<gpui::ElementId>, visible: bool) -> Stateful<Div> {
@@ -608,23 +581,13 @@ fn icon_button(
     icon: &'static str,
     description: &'static str,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(description)
-        .focusable()
-        .tab_stop(true)
-        .rounded_md()
-        .flex_none()
-        .p(px(4.))
-        .cursor_pointer()
-        .hover(|style| style.bg(color(BORDER)))
-        .focus_visible(|style| style.border_1().border_color(color(ACCENT)))
-        .child(glyph(
-            icon,
-            f32::from(ui_px(15.)),
-            if icon == "play.svg" { ACCENT } else { MUTED },
-        ))
+    let palette = theme::active();
+    let tint = if icon == "play.svg" {
+        palette.accent
+    } else {
+        palette.muted
+    };
+    controls().tinted_icon_button(id, description, icon, tint)
 }
 
 fn tool_button(
@@ -637,21 +600,7 @@ fn tool_button(
 }
 
 fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .focusable()
-        .tab_stop(true)
-        .cursor_pointer()
-        .w_full()
-        .rounded_sm()
-        .px_2()
-        .py(px(3.))
-        .text_size(ui_px(13.))
-        .line_height(ui_px(18.))
-        .hover(|style| style.bg(color(BORDER)))
-        .focus_visible(|style| style.bg(color(BORDER)))
-        .child(label.into())
+    controls().menu_item(id, label)
 }
 
 // Some palettes use the same colour for both parts of the logo.
@@ -674,15 +623,7 @@ fn collapse_button(id: &'static str, collapsed: bool) -> Stateful<Div> {
 }
 
 fn heading_style() -> Div {
-    div()
-        .font_family(if cfg!(target_os = "linux") {
-            "DejaVu Serif"
-        } else {
-            "Georgia"
-        })
-        .text_size(ui_px(19.))
-        .line_height(ui_px(23.))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+    controls().heading_style()
 }
 
 fn heading(title: impl Into<SharedString>) -> Div {
@@ -696,11 +637,7 @@ fn heading(title: impl Into<SharedString>) -> Div {
 }
 
 fn label(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(ui_px(12.))
-        .line_height(ui_px(16.))
-        .text_color(color(MUTED))
-        .child(text.into())
+    controls().caption(text)
 }
 
 fn card() -> Div {

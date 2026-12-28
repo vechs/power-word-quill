@@ -88,6 +88,11 @@ impl Reader {
 
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
         let p = self.prefs;
+        let select_vision = cx.listener(|reader, &index, _, cx| {
+            reader.prefs.vision = index;
+            reader.save_settings();
+            cx.notify();
+        });
         div()
             .flex()
             .flex_col()
@@ -154,16 +159,13 @@ impl Reader {
                 card()
                     .child(gpui::text!(tr("Sticky note colours")))
                     .child(
-                        Self::button("vision", tr(VISION[p.vision]), true, cx, |s| {
-                            s.prefs.vision = (s.prefs.vision + 1) % VISION.len();
-                            s.save_settings();
-                        })
-                        .aria_label(format!(
-                            "{} · {}",
+                        Controls::new(quill_design::original_gold(false), 1.25).select(
+                            "vision",
                             tr("Colour vision"),
-                            tr(VISION[p.vision])
-                        ))
-                        .aria_description(tr("Tap the profile to cycle colour vision options.")),
+                            VISION.map(tr),
+                            p.vision,
+                            move |index, window, cx| select_vision(&index, window, cx),
+                        ),
                     )
                     .child(
                         div().flex().gap_1().children(
@@ -171,8 +173,7 @@ impl Reader {
                                 .iter()
                                 .map(|c| div().flex_1().h(px(20.)).rounded_sm().bg(rgb(*c))),
                         ),
-                    )
-                    .child(label(tr("Tap the profile to cycle colour vision options."))),
+                    ),
             )
             .child(Self::button(
                 "open-sync",

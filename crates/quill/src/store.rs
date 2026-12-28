@@ -73,27 +73,7 @@ pub fn write(path: &Path, data: &impl Serialize) -> StorageResult<()> {
     archive::write_json(path, &serde_json::to_value(data)?)
 }
 
-// RGB values in the same order as the bundled palettes: paper, text, die, quill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CustomTheme {
-    pub dark: [u32; 4],
-    pub light: [u32; 4],
-}
-
-impl Default for CustomTheme {
-    fn default() -> Self {
-        Self {
-            dark: [0x17202b, 0xf2f3ff, 0x7de0cf, 0xeba5e8],
-            light: [0xf7fafc, 0x202536, 0x006e68, 0x853881],
-        }
-    }
-}
-
-impl CustomTheme {
-    pub fn colours(self, light: bool) -> [u32; 4] {
-        if light { self.light } else { self.dark }
-    }
-}
+pub use quill_design::CustomTheme;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

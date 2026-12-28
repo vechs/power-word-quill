@@ -320,37 +320,40 @@ fn android_main(app: android_activity::AndroidApp) {
     };
     let (client, server, journal) = start(&app).unwrap_or_default();
     let prefs = settings();
-    gpui::Application::with_platform(platform.into_rc()).run(move |cx| {
-        gpui_mobile::set_system_chrome_with_navigation_bar_style(
-            &SystemChromeStyle {
-                status_bar_color: Some(PAGE),
-                navigation_bar_color: Some(PAGE),
-                status_bar_style: StatusBarContentStyle::Light,
-            },
-            StatusBarContentStyle::Light,
-        );
-        let open = cx.open_window(Default::default(), move |_, cx| {
-            cx.new(move |cx| {
-                let mut reader = Reader::start(client, prefs, cx);
-                reader.alternate = server;
-                reader.journal_store = journal;
-                if !reader.state.paired
-                    && reader.alternate.as_ref().is_some_and(|c| c.state().paired)
-                {
-                    reader.goto(Page::Server);
-                    reader.goto(Page::Campaigns);
+    gpui::Application::with_platform(platform.into_rc())
+        .with_assets(quill_ui::Assets)
+        .run(move |cx| {
+            gpui_base::init(cx);
+            gpui_mobile::set_system_chrome_with_navigation_bar_style(
+                &SystemChromeStyle {
+                    status_bar_color: Some(PAGE),
+                    navigation_bar_color: Some(PAGE),
+                    status_bar_style: StatusBarContentStyle::Light,
+                },
+                StatusBarContentStyle::Light,
+            );
+            let open = cx.open_window(Default::default(), move |_, cx| {
+                cx.new(move |cx| {
+                    let mut reader = Reader::start(client, prefs, cx);
+                    reader.alternate = server;
+                    reader.journal_store = journal;
+                    if !reader.state.paired
+                        && reader.alternate.as_ref().is_some_and(|c| c.state().paired)
+                    {
+                        reader.goto(Page::Server);
+                        reader.goto(Page::Campaigns);
+                    }
+                    reader
+                })
+            });
+            cx.spawn(async move |cx| {
+                if open.await.is_err() {
+                    cx.update(|cx| cx.quit());
                 }
-                reader
             })
+            .detach();
+            cx.activate(true);
         });
-        cx.spawn(async move |cx| {
-            if open.await.is_err() {
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-        cx.activate(true);
-    });
 }
 
 // Android has the correct emoji font for this OS. Cache only the fixed palette.

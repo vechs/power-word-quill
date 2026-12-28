@@ -1,0 +1,13 @@
+[package]
+name = "quill_design"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

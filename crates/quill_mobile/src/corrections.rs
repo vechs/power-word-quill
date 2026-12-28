@@ -110,7 +110,6 @@ impl Reader {
         entries: &Arc<Vec<Line>>,
         owner: &gpui::Entity<Self>,
     ) -> impl IntoElement + use<> {
-        const PENCIL: &[u8] = br#"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="none" stroke="black" stroke-width="2" stroke-linejoin="round" d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>"#;
         let snapshot = Arc::clone(entries);
         let owner = owner.clone();
         div()
@@ -127,7 +126,7 @@ impl Reader {
             .flex()
             .items_center()
             .justify_center()
-            .child(svg().data(PENCIL).size(px(20.)).text_color(rgb(GOLD)))
+            .child(Controls::default().glyph(Glyph::Edit.path(), 20., GOLD))
             .on_click(move |_, _, cx| {
                 owner.update(cx, |reader, cx| {
                     if matches!(reader.page, Page::Transcript | Page::Review)

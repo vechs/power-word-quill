@@ -1,0 +1,26 @@
+[package]
+name = "quill_studio"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gpui-base = "=1.1.0"
+gpui = { path = "../../vendor/gpui/crates/gpui", default-features = false }
+quill_design = { path = "../quill_design" }
+quill_ui = { path = "../quill_ui" }
+quill_views = { path = "../quill_views" }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false }
+wasm-bindgen = "0.2"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+gpui_platform = { path = "../../vendor/gpui/crates/gpui_platform", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }

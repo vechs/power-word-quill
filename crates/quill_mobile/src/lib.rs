@@ -4,7 +4,9 @@ use gpui::{
     ListOffset, ListState, LongPressEvent, ScrollDelta, ScrollEvent, TouchPhase, Window,
     accesskit::Role, canvas, div, list, prelude::*, px, rgb, rgba, svg,
 };
+use quill_design::{Glyph, metrics};
 use quill_sync::{Client, ClientState, Note, Session, Status};
+use quill_ui::Controls;
 use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "android")]
@@ -438,16 +440,17 @@ impl Reader {
         action: impl Fn(&mut Self) + 'static,
     ) -> gpui::Stateful<Div> {
         let title = title.into();
-        div()
-            .id(id)
-            .role(Role::Button)
+        Controls::default()
+            .control(id)
+            .text_size(px(16.))
+            .line_height(px(22.))
             .aria_label(title.clone())
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .min_h(px(48.))
-            .min_w(px(48.))
+            .min_h(px(metrics::TOUCH))
+            .min_w(px(metrics::TOUCH))
             .rounded_lg()
             .px_3()
             .font_weight(FontWeight::SEMIBOLD)
@@ -463,7 +466,7 @@ impl Reader {
 
 fn label(text: impl Into<gpui::SharedString>) -> Div {
     div()
-        .text_size(px(14.))
+        .text_size(px(metrics::BODY))
         .text_color(rgb(MUTED))
         .child(text.into())
 }
@@ -472,7 +475,7 @@ fn title(text: impl Into<gpui::SharedString>) -> Div {
     div()
         .font_family("Noto Serif")
         .font_weight(FontWeight::BOLD)
-        .text_size(px(22.))
+        .text_size(px(metrics::TITLE))
         .child(text.into())
 }
 

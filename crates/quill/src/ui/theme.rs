@@ -28,8 +28,12 @@ pub(super) const FOUNDRY: Tint = Tint(|p| p.foundry);
 pub(super) const ENCOUNTER: Tint = Tint(|p| p.encounter);
 pub(super) const HIGHLIGHT: Tint = Tint(|p| p.highlight);
 
+pub(super) fn active() -> Palette {
+    ACTIVE.get()
+}
+
 pub(super) fn color(tint: Tint) -> gpui::Rgba {
-    rgb(tint.0(ACTIVE.get()))
+    rgb(tint.0(active()))
 }
 
 // Scale text and its line box together. Do not change the operating

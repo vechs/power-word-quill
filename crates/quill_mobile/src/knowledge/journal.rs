@@ -477,10 +477,10 @@ impl Reader {
                                 )),
                         );
                     } else {
-                        let icon: &'static [u8] = if block.revealed {
-                            include_bytes!("../../../quill_server/web/eye.svg")
+                        let icon = if block.revealed {
+                            Glyph::Eye
                         } else {
-                            include_bytes!("../../../quill_server/web/eye-closed.svg")
+                            Glyph::EyeClosed
                         };
                         section = section.child(
                             action_base(
@@ -490,7 +490,11 @@ impl Reader {
                                 cx,
                                 move |r| r.knowledge.secret_confirmation = Some(change.clone()),
                             )
-                            .child(gpui::svg().data(icon).size(px(24.)).text_color(rgb(INK))),
+                            .child(Controls::default().glyph(
+                                icon.path(),
+                                24.,
+                                INK,
+                            )),
                         );
                     }
                 }

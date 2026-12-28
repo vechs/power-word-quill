@@ -4176,7 +4176,9 @@ dependencies = [
  "qrcode",
  "quill-wayland",
  "quill_core",
+ "quill_design",
  "quill_sync",
+ "quill_ui",
  "rustix",
  "serde",
  "serde_json",
@@ -4339,11 +4341,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "quill_design"
+version = "0.5.2"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "quill_gallery"
+version = "0.5.2"
+dependencies = [
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "quill_design",
+ "quill_ui",
+]
+
+[[package]]
 name = "quill_intelligence"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "quill_studio"
+version = "0.5.2"
+dependencies = [
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "quill_design",
+ "quill_ui",
+ "quill_views",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -4367,6 +4401,26 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "quill_ui"
+version = "0.5.2"
+dependencies = [
+ "gpui",
+ "gpui-base",
+ "quill_design",
+]
+
+[[package]]
+name = "quill_views"
+version = "0.5.2"
+dependencies = [
+ "gpui",
+ "quill_design",
+ "quill_ui",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
