@@ -118,6 +118,7 @@ impl Reader {
                     let online = self.state.status == Status::Connected
                         && !self.state.campaign_paused(&session.campaign_id);
                     let id = session.id.clone();
+                    let count = self.state.draft_count(&id);
                     let status = if self.opening.as_ref() == Some(&id) {
                         "Opening…"
                     } else if !online && !saved {
@@ -128,6 +129,11 @@ impl Reader {
                         "Saved offline"
                     } else {
                         "Open session"
+                    };
+                    let status = if count > 0 {
+                        format!("{} · {} {}", status, tr("Offline corrections"), count)
+                    } else {
+                        status.to_owned()
                     };
                     div()
                         .id(("session", i))
@@ -252,7 +258,11 @@ impl Reader {
         let owner = cx.entity();
         let live = self.session().is_some_and(|s| s.live) && self.state.status == Status::Connected;
         let loading = self.state.loading;
-        let access = self.state.edits.as_ref().map(Arc::clone);
+        let state = Arc::clone(&self.state);
+        let queued = state
+            .session
+            .as_deref()
+            .map_or(0, |id| state.draft_count(id));
         let session_name = self
             .session()
             .map_or_else(|| tr("Transcript").to_owned(), |s| s.name.clone());
@@ -276,8 +286,10 @@ impl Reader {
                     )
                     .child(label(if loading {
                         "Updating…".to_owned()
-                    } else if access.is_some() {
+                    } else if state.edits.is_some() {
                         format!("{} entries", entries.len())
+                    } else if state.offline_speech() {
+                        format!("{} entries · {}", entries.len(), tr("Offline"))
                     } else {
                         format!("{} entries  ·  {}", entries.len(), tr("Read only"))
                     })),
@@ -310,6 +322,19 @@ impl Reader {
             .flex_1()
             .min_h_0()
             .child(header)
+            .when(queued > 0 && !loading, |d| {
+                d.child(Self::button(
+                    "queued-corrections",
+                    format!("{} · {}", tr("Offline corrections"), queued),
+                    false,
+                    cx,
+                    |s| {
+                        if let Some((index, draft)) = s.state.next_speech_draft() {
+                            s.review_speech(draft, index);
+                        }
+                    },
+                ))
+            })
             .when(entries.is_empty(), |body| {
                 body.child(
                     label(if loading {
@@ -344,11 +369,17 @@ impl Reader {
                                     row.border_color(rgb(colours().accent))
                                 })
                                 .child(heading(&line.speaker, &line.time).when(
-                                    access.as_ref().is_some_and(|a| a.editable(&line.id)),
+                                    state.can_draft_speech(&line.id),
                                     |header| {
                                         header.child(Self::edit_pencil(index, &entries, &owner))
                                     },
                                 ))
+                                .when(state.has_draft(&line.id), |row| {
+                                    row.child(
+                                        label(tr("Private draft"))
+                                            .text_color(rgb(colours().accent)),
+                                    )
+                                })
                                 .when(!details.is_empty(), |row| row.child(label(details)))
                                 .child(
                                     div()

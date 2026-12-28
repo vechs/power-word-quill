@@ -238,10 +238,34 @@ fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: boo
             .expect("staged choices");
         assert!(rx.try_recv().is_err());
     }
+    if !highlight {
+        let reply = client.store_draft(draft.clone(), false);
+        server.action(rx.try_recv().expect("queue")).expect("store");
+        assert_eq!(reply.try_recv(), Ok(CorrectionOutcome::Saved));
+        let ui = &server.reader.ui;
+        let (index, pending) = ui.next_speech_draft().expect("pending speech");
+        assert_eq!(index, 0);
+        assert!(pending.saved_locally(ui));
+        let latest = pending.latest_for_review(ui).expect("fresh");
+        draft = pending
+            .stage_fields(
+                ui,
+                &latest,
+                &[
+                    CorrectionField::Speaker,
+                    CorrectionField::Text,
+                    CorrectionField::Actor,
+                    CorrectionField::Tag,
+                ],
+            )
+            .expect("confirmed fields");
+    }
+    let retained = !highlight && expected != CorrectionOutcome::Saved;
     for expected in [expected, CorrectionOutcome::Conflict] {
         let result = client.save_correction(draft.clone());
         server.action(rx.try_recv().expect("edit")).expect("send");
         assert_eq!(result.try_recv(), Ok(expected));
+        assert_eq!(server.reader.ui.has_draft(L), retained);
         assert!(!draft.current(&server.reader.ui));
         assert_eq!(server.reader.saved.lines[0].text, "First");
         assert_eq!(server.reader.saved.revision, "4");

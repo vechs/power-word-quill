@@ -48,7 +48,7 @@ impl Reader {
         if let Some(Dialog::Correction(edit)) = &mut self.dialog
             && edit.pending.is_none()
             && edit.reply.is_none()
-            && !edit.discard
+            && edit.discard.is_none()
             && let Some(server) = edit.draft.latest_for_review(&self.state)
         {
             edit.review = Some(Review {

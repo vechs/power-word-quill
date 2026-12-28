@@ -265,7 +265,7 @@ impl Reader {
             return body.child(label(tr("No matches")).px_3());
         }
         let owner = cx.entity();
-        let edits = self.state.edits.as_ref().map(Arc::clone);
+        let state = Arc::clone(&self.state);
         let size = self.prefs.text_size();
         body.child(
             list(review.list.clone(), move |row, _, _| {
@@ -299,10 +299,19 @@ impl Reader {
                     .pb_2()
                     .child(
                         card()
-                            .child(library::heading(&line.speaker, &line.time).when(
-                                edits.as_ref().is_some_and(|a| a.editable(&line.id)),
-                                |header| header.child(Self::edit_pencil(index, &entries, &owner)),
-                            ))
+                            .child(
+                                library::heading(&line.speaker, &line.time).when(
+                                    state.can_draft_speech(&line.id),
+                                    |header| {
+                                        header.child(Self::edit_pencil(index, &entries, &owner))
+                                    },
+                                ),
+                            )
+                            .when(state.has_draft(&line.id), |row| {
+                                row.child(
+                                    label(tr("Private draft")).text_color(rgb(colours().accent)),
+                                )
+                            })
                             .child(
                                 div()
                                     .id(("review-jump", index))

@@ -60,6 +60,21 @@ impl ClientState {
             .map_or(0, |h| h.rows.len())
     }
 
+    /// Can private speech edits start without contacting a server?
+    pub fn offline_speech(&self) -> bool {
+        self.status == Status::Offline && self.hints().is_some()
+    }
+
+    /// First queued row in transcript order, after checking its current grant.
+    pub fn next_speech_draft(&self) -> Option<(usize, Correction)> {
+        let hints = self.hints()?;
+        let index = self
+            .lines
+            .iter()
+            .position(|line| hints.rows.contains_key(&line.id))?;
+        self.speech_draft(index).map(|draft| (index, draft))
+    }
+
     /// A row has a pending private draft, separate from the published text.
     pub fn has_draft(&self, id: &str) -> bool {
         self.hints().is_some_and(|h| h.rows.contains_key(id))
@@ -119,6 +134,20 @@ impl Correction {
             && ui.account_id == self.snapshot.account
             && ui.session.as_ref() == Some(&self.snapshot.session)
             && ui.has_draft(&self.id)
+    }
+
+    /// True when dismissing the editor would lose no local changes.
+    pub fn saved_locally(&self, ui: &ClientState) -> bool {
+        self.queued(ui)
+            && ui
+                .hints()
+                .and_then(|h| h.rows.get(&self.id))
+                .is_some_and(|row| {
+                    row.speaker == self.speaker
+                        && row.actor == self.actor
+                        && row.tag == self.tag
+                        && row.text == self.text
+                })
     }
 
     /// Save a private edit only for an eligible, locally cached row.
@@ -190,6 +219,9 @@ impl Remote {
             .filter(|s| catalog.writable(account, Some(s)))
             .cloned()
             .collect();
+        if self.reader.ui.offline.queue.0.len() == allowed.len() {
+            return Ok(());
+        }
         self.update_queue(|queue| queue.retain(|id, _| allowed.contains(id)))
     }
 

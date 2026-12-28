@@ -1,4 +1,4 @@
-//! A single private, in-memory server speech correction. The native text
+//! A private server speech correction with optional encrypted staging. The native text
 //! editor only stages fields. Publishing requires a separate explicit action.
 use super::*;
 use quill_sync::{Correction, CorrectionOutcome, Line};
@@ -27,13 +27,18 @@ enum Field {
     Text,
 }
 
+enum Discard {
+    Changes,
+    Stored,
+}
+
 pub(super) struct Editor {
     draft: Correction,
     index: Option<usize>,
     pending: Option<(u64, Field)>,
     reply: Option<Receiver<CorrectionOutcome>>,
     outcome: Option<CorrectionOutcome>,
-    discard: bool,
+    discard: Option<Discard>,
     review: Option<compare::Review>,
 }
 
@@ -94,7 +99,7 @@ impl Reader {
             pending: None,
             reply: None,
             outcome: None,
-            discard: false,
+            discard: None,
             review: None,
         })));
     }
@@ -134,22 +139,44 @@ impl Reader {
                         && !reader.drawer
                         && reader.remote
                         && Arc::ptr_eq(&snapshot, &reader.state.lines)
-                        && let Some(draft) = reader.state.correction(index)
+                        && let Some(draft) = reader.state.speech_draft(index)
                     {
-                        reader.open_correction(draft, Some(index));
+                        reader.review_speech(draft, index);
                         cx.notify();
                     }
                 })
             })
     }
 
+    pub(super) fn review_speech(&mut self, draft: Correction, index: usize) {
+        let queued = draft.queued(&self.state);
+        self.open_correction(draft, Some(index));
+        if queued {
+            self.begin_comparison();
+        }
+    }
+
+    fn store_correction(&mut self, discard: bool) {
+        if let Some(Dialog::Correction(edit)) = &mut self.dialog
+            && let Some(client) = &self.client
+            && edit.pending.is_none()
+            && edit.reply.is_none()
+        {
+            edit.discard = None;
+            edit.reply = Some(client.store_draft(edit.draft.clone(), discard));
+        }
+    }
+
     pub(super) fn cancel_correction(&mut self) {
         if let Some(Dialog::Correction(edit)) = &mut self.dialog {
-            if edit.reply.is_some() || edit.review.take().is_some() {
+            if edit.reply.is_some() || edit.review.take().is_some() || edit.discard.take().is_some()
+            {
                 return;
             }
-            if edit.draft.changed(&self.state) || !edit.draft.current(&self.state) {
-                edit.discard = !edit.discard;
+            if !edit.draft.saved_locally(&self.state)
+                && (edit.draft.changed(&self.state) || !edit.draft.current(&self.state))
+            {
+                edit.discard = Some(Discard::Changes);
             } else {
                 self.dialog = None;
             }
@@ -188,9 +215,14 @@ impl Reader {
         edit: &Editor,
         cx: &Context<Self>,
     ) -> Div {
-        if edit.discard {
+        if let Some(discard) = &edit.discard {
+            let stored = matches!(discard, Discard::Stored);
             return sheet
-                .child(title(tr("Discard unsaved changes?")))
+                .child(title(tr(if stored {
+                    "Discard draft"
+                } else {
+                    "Discard unsaved changes?"
+                })))
                 .child(Self::button(
                     "keep-draft",
                     tr("Keep draft"),
@@ -203,7 +235,13 @@ impl Reader {
                     tr("Discard draft"),
                     false,
                     cx,
-                    |s| s.dialog = None,
+                    move |s| {
+                        if stored {
+                            s.store_correction(true)
+                        } else {
+                            s.dialog = None
+                        }
+                    },
                 ));
         }
         sheet = sheet
@@ -226,6 +264,9 @@ impl Reader {
             } else {
                 "Could not save. Check access and compare the latest material and source before retrying."
             })));
+        } else if !current && self.state.status == Status::Offline && edit.draft.colour().is_none()
+        {
+            sheet = sheet.child(label(tr("Offline corrections")));
         } else if !current {
             sheet = sheet.child(label(tr("The session changed. Review the latest edits.")));
         }
@@ -334,6 +375,28 @@ impl Reader {
                         && edit.draft.current(&s.state)
                     {
                         edit.reply = Some(client.save_correction(edit.draft.clone()));
+                    }
+                },
+            ));
+        }
+        if !edit.draft.saved_locally(&self.state) && edit.draft.can_queue(&self.state) {
+            sheet = sheet.child(Self::button(
+                "queue-edit",
+                tr("Save private copy"),
+                !current,
+                cx,
+                |s| s.store_correction(false),
+            ));
+        }
+        if edit.draft.queued(&self.state) {
+            sheet = sheet.child(Self::button(
+                "discard-private",
+                tr("Discard draft"),
+                false,
+                cx,
+                |s| {
+                    if let Some(Dialog::Correction(edit)) = &mut s.dialog {
+                        edit.discard = Some(Discard::Stored);
                     }
                 },
             ));
