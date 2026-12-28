@@ -6,6 +6,7 @@ mod library;
 mod manage;
 mod policy;
 pub(crate) mod preferences;
+mod relay;
 mod router;
 mod workspace;
 use policy::*;
@@ -13,6 +14,7 @@ use policy::*;
 #[derive(Default)]
 pub(crate) struct State {
     bridge: bridge::Bridge,
+    relay: relay::Relay,
     refresh: u64,
     return_to: String,
     pub(super) focus_preferences: bool,

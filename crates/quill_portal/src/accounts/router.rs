@@ -145,6 +145,9 @@ impl App {
             }
             "a:security" if self.demo => self.open("a:security"),
             _ if self.demo => {}
+            a if a.starts_with("a:relay") && self.administration_available() => {
+                self.relay_action(a, value)
+            }
             "a:security" => self.go("Settings"),
             "a:workspace-admin" if self.administration_available() => self.go("WorkspaceAdmin"),
             "a:campaign-admin"
@@ -207,6 +210,9 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag.starts_with("a:relay") {
+            self.close();
+        }
         if tag == "a:invited" {
             self.fields.remove("invite-pending");
         }
@@ -238,6 +244,7 @@ impl App {
     pub(crate) fn accounts_reply(&mut self, tag: &str, data: Value) {
         match tag {
             t if t.starts_with("a:peer:") => self.peer_reply(t, &data, None),
+            t if t.starts_with("a:relay") => self.relay_reply(t, data),
             "a:policy" => self.accounts.optional = data["require_invitation"] == false,
             "a:providers" => self.accounts.providers = data,
             "a:login" => self.logged_in(&data, false),
@@ -356,6 +363,7 @@ impl App {
         let a = &self.accounts;
         let info = &a.review;
         match self.modal.as_str() {
+            "a:relay" => self.relay_modal(),
             "a:loading" => sheet(
                 "Workspace",
                 vec![text(

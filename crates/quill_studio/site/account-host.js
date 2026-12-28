@@ -92,6 +92,12 @@ export async function accountEffect(effect,send) {
         case 'a:poll':
             setTimeout(()=>send('a:poll',effect.id),2000)
             break
+        case 'a:relay-copy':
+            return copyRelaySetup(effect,send)
+        case 'a:relay-start':
+            return connectRelay(effect,send)
+        case 'a:relay-stop':
+            return stopRelay()
         case 'a:copy':
             await navigator.clipboard.writeText(effect.value)
             send('a:copied','')
@@ -146,3 +152,72 @@ function connect(send){
     find=findPeer
 }
 let find=()=>{}
+
+// Keys live in this tab only while the player's relay panel is open. Never
+// send a registration token via a URL, PWQ request, event callback or storage.
+let setup,listener
+function stopRelay() {
+    setup=undefined
+    const previous=listener
+    listener=undefined
+    if (previous) {
+        clearTimeout(previous.timer)
+        previous.socket.close()
+    }
+}
+globalThis.addEventListener?.('pagehide',stopRelay)
+function notifyRelay(send,epoch,state,fields={}) {
+    send('a:relay-notify',JSON.stringify({epoch,state,...fields}))
+}
+async function copyRelaySetup({epoch,relay,world},send) {
+    stopRelay()
+    try {
+        const endpoint=new URL(relay)
+        if(endpoint.protocol!=='https:' || endpoint.origin!==relay || !world) throw Error()
+        const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
+        const current={epoch,relay,world,token}
+        setup=current
+        await navigator.clipboard.writeText(JSON.stringify({pwq:1,relay,world,token}))
+        if(setup===current)notifyRelay(send,epoch,'paired')
+    } catch {
+        if(setup?.epoch===epoch)stopRelay()
+        notifyRelay(send,epoch,'error')
+    }
+}
+function connectRelay({epoch,relay,world},send) {
+    const key=setup
+    const closed=()=>notifyRelay(send,epoch,'closed')
+    if(!key || key.epoch!==epoch || key.relay!==relay || key.world!==world || listener)return closed()
+    let socket
+    try { socket=new WebSocket('wss://'+relay.slice(8)+'/v1/browser-events') }
+    catch { return closed() }
+    let ready=false
+    function end() {
+        if(listener?.socket!==socket)return
+        clearTimeout(listener.timer)
+        listener=undefined
+        socket.close()
+        closed()
+    }
+    listener={socket,timer:setTimeout(end,10000)}
+    socket.onclose=socket.onerror=end
+    socket.onopen=()=>{
+        if(listener?.socket===socket && setup===key)
+            socket.send(JSON.stringify({world,token:key.token}))
+    }
+    socket.onmessage=({data})=>{
+        if(listener?.socket!==socket || setup!==key)return
+        if(typeof data!=='string' || data.length>16384)return end()
+        let frame
+        try { frame=JSON.parse(data) } catch { return end() }
+        if(!ready) {
+            if(frame?.ready!==true || frame.protocol!==1)return end()
+            ready=true
+            clearTimeout(listener.timer)
+            notifyRelay(send,epoch,'connected')
+            return
+        }
+        if(typeof frame?.user==='string' && typeof frame.text==='string')
+            notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text})
+    }
+}
