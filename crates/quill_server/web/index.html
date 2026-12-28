@@ -6,14 +6,16 @@
 <script type="module" src="/app.js"></script></head>
 <body>
 <header><img class="app-logo" src="/power-word-quill.svg" alt="" width="36" height="36"><strong>Power Word Quill</strong><div class="spacer"></div>
-<div id="account" hidden><select id="workspace" data-message="Workspace" aria-label="Workspace"></select><button id="manage" class="avatar" data-message="Account settings" aria-label="Account settings" title="Account settings"></button><div id="account-menu" hidden><button id="logout" data-message="Sign out">Sign out</button></div></div></header>
+<div id="account" hidden><button id="review-invite" hidden data-message="Review invitation">Review invitation</button><select id="workspace" data-message="Workspace" aria-label="Workspace"></select><button id="manage" class="avatar" data-message="Account settings" aria-label="Account settings" title="Account settings"></button><div id="account-menu" hidden><button id="logout" data-message="Sign out">Sign out</button></div></div></header>
 <div id="notice" role="status" hidden></div>
 <main id="gate">
+<div id="invite-hint" hidden><span data-message="Sign in or register to review your invitation.">Sign in or register to review your invitation.</span> <button type="button" id="forget-invite" data-message="Dismiss">Dismiss</button></div>
 <form id="login" method="post" class="card"><p class="kicker">PWQ Server</p><h1 data-message="Your campaign library">Your campaign library</h1>
 <label><span data-message="Username">Username</span><input name="username" autocomplete="username" required></label>
 <label><span data-message="Password">Password</span><input type="password" name="password" autocomplete="current-password" required></label>
 <label><span data-message="Invitation code">Invitation code</span> <small id="registration-policy" data-message="New accounts only">New accounts only</small><input name="invitation" autocomplete="off"></label>
 <div class="row"><button class="primary" value="login" data-message="Sign in">Sign in</button><button value="register" data-message="Create account">Create account</button></div>
+<div class="actions" id="other-login"></div>
 </form></main>
 <main id="library" hidden>
 <nav><div class="row"><h2 data-message="Sessions">Sessions</h2><span id="status"></span></div><input type="search" id="filter" placeholder="Find a session" data-message="Find a session" aria-label="Find a session"><div id="sessions"></div></nav>

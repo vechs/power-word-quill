@@ -277,3 +277,9 @@ dialog:has(.classification-filter){width:min(94vw,46rem)}
 .evidence-row p{white-space:pre-wrap}
 .evidence-prompt{margin:.4rem 0 .75rem}
 @media(max-width:480px){.evidence-settings{grid-template-columns:1fr;gap:0}}
+
+#invite-hint{margin-bottom:1rem;color:var(--gold)}
+#other-login:not(:empty){border-top:1px solid var(--edge);padding-top:1rem;margin:1rem 0 0}
+.login-qr{display:grid;gap:.8rem;justify-items:center;text-align:center;margin:1rem 0}
+.login-qr canvas{max-width:100%;height:auto}
+.login-qr strong{font:1.4rem monospace;letter-spacing:.15em;color:var(--gold)}

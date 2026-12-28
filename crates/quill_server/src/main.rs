@@ -285,6 +285,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(|| async { Html(include_str!("../web/index.html")) }),
         )
         .route(
+            "/invitation-tabs.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/invitation-tabs.js"),
+                )
+            }),
+        )
+        .route(
             "/app.js",
             get(|| async {
                 (
@@ -322,6 +331,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         include_str!("../web/foundry.js"),
                         ";\n",
                         include_str!("../web/home.js"),
+                        ";\n",
+                        include_str!("../web/invitations.js"),
                         ";\n",
                         include_str!("../web/app.js"),
                     ),

@@ -128,6 +128,8 @@ function reset() {
     refreshNumber++
     accountNumber++
     sessionStorage.removeItem('pwq.token')
+    sessionStorage.removeItem('pwq.qr')
+    if(typeof inviteTabs!=='undefined')inviteTabs?.postMessage('leave')
     clearTimeout(timer)
     socket?.close()
     socket = null
@@ -175,10 +177,13 @@ if(!demo){
         notice('')
         try {
             const values = Object.fromEntries(new FormData(event.target))
-            const {token} = await request('/'+event.submitter.value, 'POST',values)
-            sessionStorage.setItem('pwq.token',token)
-            event.target.reset()
-            await start()
+            const register=event.submitter?.value==='register'
+            const code=register?pendingLink()||invitationCode(values.invitation):null
+            delete values.invitation
+            if(code)Object.assign(values,{invitation:code,defer_join:true})
+            const result=await request(register?'/register':'/login','POST',values)
+            if(code)rememberInvitation(code)
+            await finishBrowserLogin(result)
         } catch(e) {report(e)}
     }
     $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
@@ -259,6 +264,7 @@ async function start(preferred) {
     const profile=spaces[0] || await request('/account/settings')
     if(epoch!==accountNumber)return
     avatarLabel(profile.display_name||profile.username)
+    if(typeof inviteTabs!=='undefined')inviteTabs?.postMessage('ready')
     $('workspace').hidden=!spaces.length
     $('gate').hidden=true
     $('library').hidden=$('account').hidden=false
@@ -272,6 +278,7 @@ async function start(preferred) {
     // workspaces invalidates the previous account generation and would
     // otherwise display the first session before opening account settings.
     await switchTo(space,hash==='#account')
+    if(!demo && typeof pendingLink==='function' && pendingLink() && workspace===space)await reviewInvitation()
     if(invite && workspace===space){
         const session=workspace?.id===ids[0]&&catalog?.sessions.find(s=>s.id===ids[1]+'/'+ids[2])
         if(!session){notice('This microphone invitation is unavailable to this account.');return}
@@ -1984,7 +1991,7 @@ function inviteCampaign(path,campaigns){
     const add=modal('New invitation','Create invitation',async()=>{
         const result=await request(path+'/invitations','POST',{role:role.value,campaign_id:campaign.value||null,
             hold_sessions:!!campaign.value && campaign.value!==workspaceOnly && start.value==='hold'})
-        if(campaign.isConnected && $('popup').open)showKey('Single-use invitation · 24 hours · #'+result.id.slice(0,8),result.invitation)
+        if(campaign.isConnected && $('popup').open)shareInvitation(result)
         return false
     })
     const role=add('Role','viewer','select',['viewer','player','editor','gm'])
@@ -2208,6 +2215,11 @@ async function settings(){
     const view=el('div')
     const path=workspace&&root()
     view.append(el('p',workspace?.username || 'Account','kicker'),el('h1',tr('Settings')))
+    if(!demo && sessionStorage.getItem('pwq.qr')){
+        view.append(el('p',tr('Sign in with a password or linked provider to manage account security.')))
+        $('view').replaceChildren(view)
+        return
+    }
     view.append(el('h3',tr('Security')),button(tr('Contact email'),changeEmail))
     if(typeof playerCharacters==='function')view.append(button(tr('My characters'),()=>playerCharacters()))
     view.append(el('h3',tr('Password')),button('Change password…',()=>{
@@ -2297,18 +2309,19 @@ async function settings(){
         const title=join?'Join workspace':'Create workspace'
         actions.append(button(title,()=>{
             const add=modal(title,join?'Join':'Create',async()=>{
-                const result=await request(join?'/join':'/workspaces','POST',{[join?'invitation':'name']:input.value})
-                tab='Transcript'
-                await start(result.id)
-                if(join && result.campaign && workspace?.id===result.id){
-                    const joined=catalog.sessions.find(row=>row.campaign_id===result.campaign)
-                    if(joined && campaignRole(result.campaign)!=='viewer' && typeof playerCharacters==='function'){
-                        $('popup').close()
-                        await playerCharacters(result.campaign,joined.campaign)
-                        return false
-                    }
+                if(join && input.value.trim().startsWith(invitationUrl(''))){
+                    rememberInvitation(invitationCode(input.value))
+                    $('popup').close()
+                    await reviewInvitation()
+                    return false
                 }
-                if(!join && Number.isSafeInteger(result.operator_limit)){
+                if(join){
+                    await joinedWorkspace(await request('/join','POST',{invitation:input.value}))
+                    return false
+                }
+                const result=await request('/workspaces','POST',{name:input.value})
+                await start(result.id)
+                if(Number.isSafeInteger(result.operator_limit)){
                     notice('Workspace created. Recording limit set by the operator · '+result.operator_limit.toLocaleString()+' bytes.')
                 }
             })
@@ -2367,7 +2380,7 @@ async function settings(){
 if(demo)demo.mount()
 if(!demo && typeof mountCollections==='function')mountCollections()
 if(typeof accountMenu==='function')accountMenu()
-if(!demo && token())start().catch(report)
+if(!demo && typeof mountInvitations==='function')mountInvitations()
 
 // Build only trusted DOM nodes. User text is never parsed as HTML.
 // Decode only bounded, static PNGs. Drop metadata before both display and
