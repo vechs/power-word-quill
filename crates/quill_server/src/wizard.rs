@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 mod pf2e;
-mod templates;
+pub(crate) mod templates;
 
 struct Ruleset {
     id: &'static str,
