@@ -73,11 +73,11 @@ pub(super) fn collection(i: usize) -> (&'static str, &'static str, u32) {
     let (name, icon) = match i {
         0 => ("Sessions", "audio-bars.svg"),
         1 => ("Characters", "group.svg"),
-        2 => ("Monsters", "die.svg"),
+        2 => ("Monsters", "d20.svg"),
         3 => ("Lore", "book.svg"),
         4 => ("Locations", "pin.svg"),
         5 => ("Factions", "flag.svg"),
-        6 => ("Items", "bookmark.svg"),
+        6 => ("Items", "sword.svg"),
         7 => ("Quests", "spark.svg"),
         8 => ("Timeline", "clock.svg"),
         _ => ("Notebook", "note.svg"),

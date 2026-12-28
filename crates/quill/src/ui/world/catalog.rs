@@ -44,7 +44,7 @@ impl Kind {
         match self {
             Self::Journal => "note.svg",
             Self::Actor => "group-add.svg",
-            Self::Item => "bookmark.svg",
+            Self::Item => "sword.svg",
             Self::Scene => "pin.svg",
             Self::Packs => "folder.svg",
             Self::Events => "history.svg",

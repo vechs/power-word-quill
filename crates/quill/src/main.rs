@@ -187,6 +187,7 @@ fn icons() -> Icons {
         outline!("flag.svg", r#"<path d="M4 22V4c6-5 10 5 16 0v11c-6 5-10-5-16 0"/>"#),
         outline!("spark.svg", r#"<path d="m13 4 2 7 7 2-7 2-2 7-2-7-7-2 7-2ZM5 2v6M2 5h6"/>"#),
         outline!("board.svg", r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/>"#),
+        outline!("sword.svg", r#"<path d="m7 13 10-10 5-1-1 5-10 10M5 11l8 8M9 15l-5 5M2 18l4 4"/>"#),
         outline!("audio-bars.svg", r#"<path d="M2 10v4M7 5v14M12 2v20M17 7v10M22 10v4"/>"#),
         outline!("book.svg",r#"<path d="M12 6c-2-2-6-3-10-2v15c4-1 8 0 10 2 2-2 6-3 10-2V4c-4-1-8 0-10 2Zm0 0v15"/>"#),
         outline!("knowledge.svg",r#"<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 8-4 7m7-7 4 7M8 18h8"/>"#),
