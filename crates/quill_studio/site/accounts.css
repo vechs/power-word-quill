@@ -17,3 +17,5 @@ body.hybrid #pwq-reader > div {
         & [role=dialog] label:has(> input[type=checkbox]) {min-height:44px}
     }
 }
+.foundry-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.foundry-entry { white-space: normal; overflow-wrap: anywhere; text-align: left; min-height: 44px; }

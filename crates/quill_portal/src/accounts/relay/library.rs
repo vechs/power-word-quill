@@ -1,0 +1,189 @@
+//! Only the currently authorised, live directory is searchable. Never copy
+//! Foundry data into the PWQ server, persistent drafts or the demo.
+use super::*;
+
+const PAGE: usize = 12;
+#[derive(Default)]
+pub(super) struct Library {
+    pub(super) visible: bool,
+    connected: bool,
+    pending: String,
+    directory: Value,
+    doc: Value,
+    page: usize,
+}
+
+impl Library {
+    fn reset(&mut self) {
+        self.pending.clear();
+        self.directory = Value::Null;
+        self.doc = Value::Null;
+        self.page = 0;
+    }
+    fn entries(&self, query: &str) -> Vec<(usize, &Value)> {
+        let query = query.trim().to_lowercase();
+        arr(&self.directory, "docs")
+            .iter()
+            .enumerate()
+            .filter(|(_, doc)| {
+                query.is_empty()
+                    || ["kind", "parent", "name"]
+                        .iter()
+                        .any(|key| s(doc, key).to_lowercase().contains(&query))
+            })
+            .collect()
+    }
+}
+
+impl App {
+    pub(super) fn library_action(&mut self, action: &str) {
+        if !matches!(
+            self.get("relay-stream"),
+            "paired" | "connecting" | "connected"
+        ) {
+            return;
+        }
+        let relay = &mut self.accounts.relay;
+        let lib = &mut relay.library;
+        match action {
+            "a:relay-library-hide" => lib.visible = false,
+            "a:relay-library" => {
+                lib.visible = true;
+                if !lib.connected && lib.pending.is_empty() {
+                    lib.pending = "connecting".into();
+                    let d = &relay.preset;
+                    let e = json!({"kind":"a:relay-library","epoch":self.form_epoch,"relay":d["relay_url"],"world":d["world"]});
+                    self.notice.clear();
+                    self.effect(e);
+                }
+            }
+            _ if !lib.visible || !lib.connected || !lib.pending.is_empty() => {}
+            "a:relay-library-list" => {
+                self.notice.clear();
+                lib.reset();
+                lib.pending = "list".into();
+                self.effect(json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"list"}}));
+            }
+            "a:relay-library-next" => lib.page = lib.page.saturating_add(1),
+            "a:relay-library-previous" => lib.page = lib.page.saturating_sub(1),
+            "a:relay-library-filter" => lib.page = 0,
+            "a:relay-library-back" => lib.doc = Value::Null,
+            _ => {
+                let Some(doc) = action
+                    .strip_prefix("a:relay-library-read:")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|i| arr(&lib.directory, "docs").get(i))
+                else {
+                    return;
+                };
+                lib.pending = s(doc, "uuid").into();
+                let e = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"read","uuid":lib.pending}});
+                self.effect(e);
+            }
+        }
+    }
+    pub(super) fn library_notification(&mut self, mut msg: Value) {
+        let lib = &mut self.accounts.relay.library;
+        match s(&msg, "state") {
+            "library-ready" if lib.pending == "connecting" => {
+                lib.connected = true;
+                lib.pending.clear();
+                if lib.visible {
+                    self.library_action("a:relay-library-list");
+                }
+            }
+            "library-closed" => {
+                lib.reset();
+                lib.connected = false;
+                self.notice="Library closed. Check player approval, Allow desktop library and other readers in Foundry.".into();
+            }
+            "library" if lib.connected => {
+                let data = &mut msg["data"];
+                match s(data, "op") {
+                    "list"
+                        if lib.pending == "list"
+                            && data["docs"].is_array()
+                            && arr(data, "docs").len() <= 10_000 =>
+                    {
+                        lib.directory = data.take();
+                        lib.pending.clear();
+                    }
+                    "read" if !lib.pending.is_empty() && data["doc"]["uuid"] == lib.pending => {
+                        lib.doc = data["doc"].take();
+                        lib.pending.clear();
+                    }
+                    _ => {
+                        lib.reset();
+                        self.notice="The library changed or access was denied. Refresh to check permissions.".into();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn library_rows(&self, rows: &mut Vec<Node>) {
+        let lib = &self.accounts.relay.library;
+        if !lib.pending.is_empty() {
+            rows.push(caption("p", "Loading from Foundry…"));
+        } else if !lib.connected {
+            rows.push(command("Reconnect library", "a:relay-library"));
+        } else if lib.doc.is_object() {
+            rows.push(command("Back to library", "a:relay-library-back"));
+            let doc = &lib.doc;
+            rows.push(text("small", s(doc, "parent")));
+            rows.push(text("h3", s(doc, "name")));
+            for detail in arr(doc, "details").iter().take(24) {
+                rows.push(row(vec![
+                    text("strong", s(detail, "label")),
+                    text("span", s(detail, "value")),
+                ]));
+            }
+            if s(doc, "text").trim().is_empty() && arr(doc, "details").is_empty() {
+                rows.push(caption("small", "No details are shared for this entry."));
+            } else {
+                rows.push(text("p", s(doc, "text")).class("foundry-body"));
+            }
+        } else {
+            rows.push(command("Refresh library", "a:relay-library-list"));
+            if lib.directory.is_null() {
+                return;
+            }
+            let filter = self.get("relay-filter");
+            rows.push(
+                field("search", "relay-filter", filter)
+                    .hint("Find a journal, actor or item")
+                    .action("a:relay-library-filter"),
+            );
+            let entries = lib.entries(filter);
+            let pages = entries.len().div_ceil(PAGE);
+            if pages == 0 {
+                rows.push(caption("small", "No matching entries."));
+            }
+            if lib.directory["truncated"] == true {
+                rows.push(caption("small", "Foundry returned a partial directory."));
+            }
+            let page = lib.page.min(pages.saturating_sub(1));
+            if pages > 1 {
+                rows.push(row(vec![
+                    command("Previous", "a:relay-library-previous").disabled(page == 0),
+                    text("span", format!("{} / {pages}", page + 1)),
+                    command("Next", "a:relay-library-next").disabled(page + 1 >= pages),
+                ]));
+            }
+            for (i, doc) in entries.into_iter().skip(page * PAGE).take(PAGE) {
+                let title = ["kind", "parent", "name"]
+                    .into_iter()
+                    .map(|key| s(doc, key))
+                    .filter(|v| !v.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                rows.push(
+                    text("button", title)
+                        .class("foundry-entry")
+                        .action(format!("a:relay-library-read:{i}")),
+                );
+            }
+        }
+    }
+}

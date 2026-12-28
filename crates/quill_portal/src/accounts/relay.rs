@@ -1,11 +1,18 @@
 //! A live, read-only relay viewer. Never write events or player setup to PWQ.
 use super::*;
+mod library;
+
+struct LiveEvent {
+    offset_ms: u64,
+    body: String,
+}
 
 #[derive(Default)]
 pub(super) struct Relay {
     preset: Value,
     gm_key: String,
-    events: std::collections::VecDeque<String>,
+    events: std::collections::VecDeque<LiveEvent>,
+    library: library::Library,
     busy: bool,
 }
 
@@ -142,6 +149,7 @@ impl App {
                 self.notice.clear();
             }
             "a:relay-notify" if stream => self.relay_notification(value),
+            a if stream && a.starts_with("a:relay-library") => self.library_action(a),
             _ => {}
         }
     }
@@ -157,6 +165,7 @@ impl App {
             return;
         }
         match (s(&msg, "state"), self.get("relay-stream")) {
+            ("library" | "library-ready" | "library-closed", _) => self.library_notification(msg),
             ("paired", "copying") => self.set("relay-stream", "paired"),
             ("error", "copying") => {
                 self.set("relay-stream", "");
@@ -171,7 +180,10 @@ impl App {
                 let user = s(&msg, "user").chars().take(80).collect::<String>();
                 let body = s(&msg, "text").chars().take(500).collect::<String>();
                 let events = &mut self.accounts.relay.events;
-                events.push_front(format!("{user} · {body}"));
+                events.push_front(LiveEvent {
+                    offset_ms: msg["offset_ms"].as_u64().unwrap_or_default(),
+                    body: format!("{user} · {body}"),
+                });
                 events.truncate(30);
             }
             _ => {}
@@ -249,16 +261,39 @@ impl App {
                 ]));
             }
             if d["browser"] == true && self.accounts.secure {
-                rows.push(caption("h3", "Live Foundry events"));
-                rows.push(caption("small","Disconnect the desktop listener first. Paste your private setup into the Foundry module and approve it. Closing this panel ends the connection and clears events."));
-                rows.push(match self.get("relay-stream") {
-                    "connected" => caption("strong", "Connected · latest 30 events"),
-                    "copying" => caption("small", "Copying setup…"),
-                    "connecting" => caption("small", "Connecting…"),
-                    "paired" => primary("Connect after approval", "a:relay-start"),
-                    _ => primary("Copy player setup", "a:relay-copy"),
-                });
-                rows.extend(relay.events.iter().map(|e| text("p", e)));
+                if matches!(self.get("relay-stream"), "" | "copying") {
+                    rows.push(caption("small","Paste your private setup into the Foundry module and approve it. It replaces the previous player token. To browse authorised documents, also enable Allow desktop library."));
+                    rows.push(
+                        primary("Copy player setup", "a:relay-copy")
+                            .disabled(self.get("relay-stream") == "copying"),
+                    );
+                } else {
+                    rows.push(caption("small","Close any desktop listeners first. Closing this panel clears live events and documents."));
+                    rows.push(row(vec![
+                        command("Library", "a:relay-library").class(if relay.library.visible {
+                            "primary"
+                        } else {
+                            ""
+                        }),
+                        command("Live events", "a:relay-library-hide")
+                            .class(if relay.library.visible { "" } else { "primary" }),
+                    ]));
+                    if relay.library.visible {
+                        self.library_rows(&mut rows);
+                    } else {
+                        rows.push(match self.get("relay-stream") {
+                            "connected" => {
+                                caption("strong", "Connected · time since first connection")
+                            }
+                            "connecting" => caption("small", "Connecting…"),
+                            _ => primary("Connect after approval", "a:relay-start"),
+                        });
+                        rows.extend(relay.events.iter().map(|e| {
+                            let secs = e.offset_ms / 1000;
+                            text("p", format!("+{}:{:02} · {}", secs / 60, secs % 60, e.body))
+                        }));
+                    }
+                }
             } else {
                 rows.push(caption("small","Desktop setup available. Live browser access requires HTTPS and a relay origin allowed by the server."));
             }
