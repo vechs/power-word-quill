@@ -43,11 +43,11 @@ Each speech entry has six equal tabs at the top right. The strip stays the same 
 | Table Talk | Violet | `tag:table` |
 | Unclassified | White | `tag:unclassified` |
 
-Click a tab to [cascade the classification](#cascade-edits-or-change-one-entry) or use the pencil for one entry. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
+Click a tab or choose a tag from the menu beside the classification name to [cascade the classification](#cascade-edits-or-change-one-entry). For one entry, choose **Edit this line** in that menu or use the pencil. **Suggest classification** fills in the draft using English phrases, the actor and the campaign GM. You can change it or cancel. Existing dialogue starts as Unclassified. Foundry events have no classification.
 
 [Curate](knowledge.md) sends classifications to the selected model and asks it to leave rules, table talk and out-of-character discussion out of the narrative. Check its suggestions before confirming.
 
-[![Transcript with a green insertion line below Mara’s question and classification tabs on the right](../images/classification.png)](../images/classification.png)
+[![Mara’s classification menu with In Character selected, five other tags and Edit this line](../images/classification.png)](../images/classification.png)
 
 ## Split a line
 

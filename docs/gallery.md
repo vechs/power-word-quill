@@ -58,9 +58,9 @@ Select a passage across the microphone and Discord tracks and listen again befor
 
 ### Classification
 
-Separate Robin’s narration from the captain’s dialogue. [Classify a line](guide/editing.md#classify-dialogue)
+Open the classification beside Mara’s question. Choose **In Character** for the rest of her speaker block, or **Edit this line** for just this question. [Classify a line](guide/editing.md#classify-dialogue)
 
-[![Coloured classification tabs on the right, with a green insertion line beneath Mara’s question](images/classification.png)](images/classification.png)
+[![The six classification choices beside Mara’s question, with In Character selected and Edit this line below](images/classification.png)](images/classification.png)
 
 ### Single-entry edit
 
@@ -147,6 +147,22 @@ Switch Robin from narration to Captain Lark during a scene. [Switch the GM’s c
 Compare microphone positions for six players around one table. [Place and calibrate the array](guide/table.md)
 
 [![Heatmap over a rectangular table with six seats and a central microphone](images/in-person.png)](images/in-person.png)
+
+## Follow the clues in a browser
+
+In the [browser demo](server/signin.md#try-the-demo), open **Transcript** and find Robin’s line about the lighthouse. The note beside it asks who put out the light.
+
+[![The Silent Beacon in the default browser demo, with Robin’s highlighted line and Taylor’s Perception check](images/browser-demo.png)](images/browser-demo.png)
+
+Open **Notebook → The harbour chart** to find the east pier. The handout links to the missing ferry and back to Glass Harbour.
+
+[![The harbour chart in Notebook with a dotted route and links to two related entries](images/browser-handout.png)](images/browser-handout.png)
+
+Use the [Board](images/browser-board.png) to separate theories from confirmed accounts. In **Graph**, select **The Hollow Beacon** and follow the link to **Mira Vale**. Check the [Timeline](images/browser-timeline.png) for her account of the locked lantern room.
+
+[![The Hollow Beacon at the centre of eight linked entries in the browser demo](images/browser-graph.png)](images/browser-graph.png)
+
+The [optional hybrid portal](development/shared-ui.md#run-the-hybrid-portal) groups the same investigation under **Knowledge**. On a phone, try the [Android Journal, Board and Graph](development/android.md#explore-knowledge-on-a-phone).
 
 ## Configure the app
 

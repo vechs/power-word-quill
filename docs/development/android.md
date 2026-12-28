@@ -16,11 +16,11 @@ These screenshots show eight fictional entries on an Android 15 ARM64 emulator. 
 
 | Journal | Board | Graph |
 | --- | --- | --- |
-| [![Private journal listing quests, lore and events](../images/android-journal.png)](../images/android-journal.png) | [![Board grouping confirmed events, open questions and theories](../images/android-board.png)](../images/android-board.png) | [![A Light at Dusk points to a captain and a lantern](../images/android-graph.png)](../images/android-graph.png) |
+| [![Private journal listing a quest, a character, an item and a location](../images/android-journal.png)](../images/android-journal.png) | [![Board grouping entries by status, with Captain Lark and Glass Harbour under Confirmed](../images/android-board.png)](../images/android-board.png) | [![A Light at Dusk points to a captain and a lantern](../images/android-graph.png)](../images/android-graph.png) |
 
 | Timeline | Transfer | Entry and discussion |
 | --- | --- | --- |
-| [![Timeline starting with Glass Harbour and the captain’s return](../images/android-timeline.png)](../images/android-timeline.png) | [![Preview of a quest being copied to Notebook](../images/android-transfer.png)](../images/android-transfer.png) | [![Event with linked text, reactions and a private comment control](../images/android-entry.png)](../images/android-entry.png) |
+| [![Timeline starting with Glass Harbour and the captain’s return](../images/android-timeline.png)](../images/android-timeline.png) | [![Preview of a quest being copied to Notebook](../images/android-transfer.png)](../images/android-transfer.png) | [![Links to Captain Lark and the storm lantern above a private comment about the harbour log](../images/android-entry.png)](../images/android-entry.png) |
 
 The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
 
@@ -30,7 +30,7 @@ Select **Review & history** on a server copy you wrote. Compare the wording and 
 
 | Review one suggestion | Follow a discussion |
 | --- | --- |
-| [![Android word comparison with the proposed text selected and the original title retained](../images/android-peer-comparison.png)](../images/android-peer-comparison.png) | [![Android discussion with Robin selected for a mention, a follow control and one unread comment](../images/android-discussion.png)](../images/android-discussion.png) |
+| [![Android word comparison with the proposed text selected and the original title retained](../images/android-peer-comparison.png)](../images/android-peer-comparison.png) | [![Android discussion with Finch selected for a mention and a reply button under the question about the east pier](../images/android-discussion.png)](../images/android-discussion.png) |
 
 These two emulator captures use an in-memory example of a server response. They show the [Android review controls](../server/readers.md#suggest-changes-and-review-history-on-android) without a real account or campaign.
 

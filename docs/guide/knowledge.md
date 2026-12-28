@@ -32,11 +32,11 @@ For Foundry, select **Transfer → Foundry**, enter the HTTPS relay URL and play
 
 When connected, use **Search** to find a shared Notebook entry by tag. **Graph** also shows relationships between visible server documents and entries citing the same source. A matching title in your private journal stays separate. A relationship never grants access to another document.
 
-**Two links away** shows each route through a visible intermediary. For example, A Light at Dusk → Captain Lark ← Find the Keeper means both the event and the quest link to the same captain. Tap a route to centre its destination. The arrows describe the direction of saved links. They do not establish a story fact. This view omits direct neighbours, loops and links through unavailable documents. If an entry is no longer visible, the phone skips it when you go back.
+**Two links away** shows each route through a visible intermediary. For example, A Light at Dusk → Captain Lark ← Ferry crossing means the quest and the event both link to the same captain. Tap a route to centre its destination. The arrows describe the direction of saved links. They do not establish a story fact. This view omits direct neighbours, loops and links through unavailable documents. If an entry is no longer visible, the phone skips it when you go back.
 
 | Explore indirect links | Follow the route to Glass Harbour |
 | --- | --- |
-| [![A Light at Dusk reaches three indirect entries through the captain or the lantern](../images/android-routes.png)](../images/android-routes.png) | [![Graph centred on Glass Harbour with backlinks to four visible entries](../images/android-route-focus.png)](../images/android-route-focus.png) |
+| [![Routes from A Light at Dusk to Ferry crossing and Glass Harbour via Captain Lark or the storm lantern](../images/android-routes.png)](../images/android-routes.png) | [![Graph centred on Glass Harbour with backlinks to four visible entries](../images/android-route-focus.png)](../images/android-route-focus.png) |
 
 Offline discussions stay on the phone. Local Sync does not mirror the desktop's private journal. When connected to [PWQ Server](../server/readers.md#android), open **Show server entries** from the private entry and select the published copy to comment, reply or react. If no copy exists, review the audience under **Share** before publishing one. Earlier phone discussions remain private and read-only while connected. Export important private entries before uninstalling or clearing app storage.
 

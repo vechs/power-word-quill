@@ -2,6 +2,12 @@
 
 The site uses [Zensical](https://zensical.org/docs/) and the navigation in `zensical.toml`. Edit Markdown under `docs/` and use relative links to other Markdown files. Use a temporary campaign with synthetic data for screenshots. Save PNGs under `docs/images/`, link the full-size capture and give it descriptive alt text. Keep the README to three screenshots or fewer.
 
+## Capture the tour
+
+Use Original Gold for the main walkthrough and show other palettes in the theme and accessibility examples. For the [classification screenshot](../guide/editing.md#classify-dialogue), open the classification name beside Mara’s question. Keep the pointer away from the left margin and leave the insertion preview inactive. The green divider belongs to [inserting a missed line](../guide/editing.md#insert-a-missed-line).
+
+Capture the default browser demo with `PWQ_PORTAL_DIR` unset. Label [hybrid captures](shared-ui.md#compare-browser-screens) separately so readers can identify which controls their server offers.
+
 ## Update credits
 
 Edit `crates/quill/assets/acknowledgements.json` and translate any new role in each desktop catalogue. Check each licence against its upstream source. Only reuse the MIT or Apache template if its terms match. Run `python3 scripts/package-rust-licenses.py --docs` and commit the generated `docs/reference/acknowledgements.md`. CI checks this page against the desktop credits before publishing.

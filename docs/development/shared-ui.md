@@ -1,6 +1,6 @@
 # Shared UI experiment
 
-The current experiment lives on `prototype-hybrid/ui-prototype`. The earlier full GPUI experiment remains on `prototype/ui-prototype`. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
+The hybrid and full GPUI renderers are available in the main checkout as opt-in builds. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
 ## 1. Audit the existing surfaces
 
@@ -250,6 +250,16 @@ PWQ_PORTAL_DIR="$PWD/dist/hybrid" PWQ_LISTEN=127.0.0.1:8711 target/server/debug/
 
 Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For the account service, set the same directory when starting the configured test server without `--demo-only`. Restart after rebuilding. Use `dist/portal` to compare the full GPUI build or unset the variable for classic. The classic escape link also works with `?classic=1`.
 
+### Compare browser screens
+
+On a configured server, the [hybrid sign-in page](../images/hybrid-signin.png) shows the available login methods. In the demo, open **Sessions** to compare the transcript with the [desktop view](../images/transcript.png). Check the speaker grouping, Foundry rolls and classification tabs.
+
+[![The hybrid Sessions view with The Silent Beacon, a highlighted passage and public rolls](../images/hybrid-sessions.png)](../images/hybrid-sessions.png)
+
+Choose the avatar and **Preferences** to check the account controls. Compare the [light and dark previews](../images/hybrid-theme.png) under **Theme**. Text zoom stays local to the device.
+
+[![General preferences for language, sharing, submit key, colour vision and text zoom in the hybrid portal](../images/hybrid-preferences.png)](../images/hybrid-preferences.png)
+
 ### Keep the two renderers aligned
 
 The hybrid shell runs the Rust controller and presents its authorised controls as native HTML. Sign-in, workspace management, Sessions, Notebook, Journal, Board, Graph and Timeline work without a GPUI runtime. Both builds share Rust definitions for actions, field kinds, graph layout, Knowledge cards, theme values and icon choices. The host handles browser I/O. Keep grants, server responses and storage decisions out of the skin. Change colours and dimensions in `quill_design` and regenerate the CSS through the build script. Add shared icons to the Rust catalogue.
@@ -257,6 +267,8 @@ The hybrid shell runs the Rust controller and presents its authorised controls a
 ### Use the shared Graph
 
 In the hybrid build, open **Knowledge → Graph** to see native HTML cards joined by SVG paths. The desktop and browser use the same Rust code for card bounds, typography, connector routes, arrowheads and stroke patterns. The browser recomputes the paths on resize. Labels stay in the original authorised buttons. The SVG contains only drawing instructions and is hidden from screen readers.
+
+[![Hybrid Graph with the Hollow Beacon, directional links and a source inspector](../images/hybrid-graph.png)](../images/hybrid-graph.png)
 
 - Select a neighbour to centre it. **Back** and **Forward** follow the selection history. **Find path** shows the route to another linked entry.
 - Use **Layers** to change layer depth and zoom. Drag empty space to pan, or use the arrow keys with a card focused. **Home** centres the hub. Touch and trackpad scrolling work on oversized diagrams.

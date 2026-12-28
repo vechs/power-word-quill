@@ -220,11 +220,11 @@ As the author, choose **Review & history**, open a suggestion and compare it wit
 
 If two people suggest edits to the same version, select the two checkboxes in **Review & history** and choose **Compare together**. PWQ can combine a title edit with a body edit, identical changes or changes to separate lines. It treats the span from a person’s first changed line to their last changed line as one edit. If the spans overlap or the titles disagree, review the suggestions separately.
 
-![Selecting two proposed edits on desktop](../images/peer-selection.png)
+[![Selecting two proposed edits on desktop](../images/peer-selection.png)](../images/peer-selection.png)
 
 Check the combined wording and choose **Publish together**. Confirm only if you want every change in the preview to reach the current audience. The author’s history credits both contributors. Publishing expires any other pending suggestions. To accept just one field, open an individual suggestion instead.
 
-![Reviewing the combined edits before publication](../images/peer-comparison.png)
+[![Reviewing the combined edits before publication](../images/peer-comparison.png)](../images/peer-comparison.png)
 
 ### Review together
 

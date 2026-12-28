@@ -10,10 +10,15 @@ Choose a location before entering credentials. The desktop and Android apps offe
 
 - **Desktop** — Select **? → Sign in** at the top right or open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
 - **Android** — Open the left drawer, then **PWQ Server → Connect to server**. Choose a workspace after signing in. Local Sync pairing stays separate.
+- **Browser** — Open your server’s address. The sign-in page shows the identity providers configured by the operator. This example has Google, Discord, Facebook and a single sign-on provider enabled.
+
+[![PWQ Server sign-in with username and password, four configured providers, QR login and a registration link](../images/browser-signin.png)](../images/browser-signin.png)
 
 ## Try the demo
 
-A full-width banner at the top of the app reads **Connected to Demo. Local campaign temporarily disabled.** It uses the active D20 colour on desktop and Original Gold on Android. Your regular campaigns, sessions, notebook and knowledge stay outside the demo. You can edit the sample transcript, explore the graph and try the notebook. Capture and account settings are unavailable. Choose **Sign out** in the desktop banner or **Close demo** on Android to return to your local workspace.
+In a browser, open the [demo](deploy.md#optional-lantern-coast-demo) at `/demo` and use `demo` for both fields. [Follow the clues in the screenshot tour](../gallery.md#follow-the-clues-in-a-browser).
+
+In the app, a full-width banner reads **Connected to Demo. Local campaign temporarily disabled.** It uses the active D20 colour on desktop and Original Gold on Android. Your regular campaigns, sessions, notebook and knowledge stay outside the demo. You can edit the sample transcript, explore the graph and try the notebook. Capture and account settings are unavailable. Choose **Sign out** in the desktop banner or **Close demo** on Android to return to your local workspace.
 
 The demo resets on each hour and half hour. Edits stay in your temporary copy. They never update the server or another visitor’s copy. Only use synthetic examples. If the desktop cannot load a snapshot, check that the [demo deployment](deploy.md) includes the native endpoint.
 
