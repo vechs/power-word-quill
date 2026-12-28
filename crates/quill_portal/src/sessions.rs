@@ -383,6 +383,90 @@ impl App {
         );
     }
 
+    fn scope_choices(&self) -> Node {
+        let entry = self.modal == "s:edit";
+        let whole = self.get("whole") == "true";
+        row(vec![
+            command("This entry", "s:scope:entry").checked(entry),
+            command("From here", "s:scope:forward").checked(!entry && !whole),
+            command("Whole turn", "s:scope:whole").checked(!entry && whole),
+        ])
+    }
+    fn change_preview(&self) -> Vec<Node> {
+        let edits = self
+            .sessions
+            .changes
+            .iter()
+            .map(|edit| (s(edit, "id"), edit))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut filter =
+            (!self.sessions.query.is_empty()).then(|| advanced::Find::compile(self).ok());
+        let mut hidden = 0;
+        let mut examples = vec![];
+        let mut from = "";
+        let mut to = "";
+        for line in arr(&self.transcript, "lines") {
+            let visible = match &mut filter {
+                Some(Some(q)) => q.matches(line, |term| self.matching(line, false, term, false)),
+                Some(None) => false,
+                None => true,
+            };
+            let Some(change) = edits.get(s(line, "id")) else {
+                continue;
+            };
+            hidden += usize::from(!visible);
+            to = s(line, "time");
+            if from.is_empty() {
+                from = to;
+            }
+            if examples.len() < 4
+                && let Some(key) = ["speaker", "actor", "tag"]
+                    .into_iter()
+                    .find(|key| change.get(key).is_some())
+            {
+                let display = |value| {
+                    if key == "tag" {
+                        classification(value).to_owned()
+                    } else if value.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        String::from(value)
+                    }
+                };
+                examples.push(text(
+                    "p",
+                    format!(
+                        "{to} · {} → {}",
+                        display(s(line, key)),
+                        display(s(change, key))
+                    ),
+                ));
+            }
+        }
+        let count = edits.len();
+        let mut parts = vec![text("strong", format!("{count} changes · {from} – {to}"))];
+        if filter.is_some() {
+            parts.push(text(
+                "small",
+                format!(
+                    "{} match your current search · {hidden} hidden by filters",
+                    count - hidden
+                ),
+            ));
+        }
+        parts.extend(examples);
+        if count > 4 {
+            parts.push(text("small", format!("{} more changes", count - 4)));
+        }
+        parts.push(caption("small","Changes apply to this session revision. Review the affected entries before confirming."));
+        parts.push(
+            command("Confirm", "s:save")
+                .class("primary")
+                .disabled(!self.session_current()),
+        );
+        parts
+    }
+
     fn edit_modal(&self) -> Node {
         let input = |key: &str| field("textinput", key, self.get(key));
         let submit = |title: &str| button(title, "s:save").class("primary");
@@ -390,6 +474,11 @@ impl App {
             "s:edit" => sheet(
                 "Edit transcript",
                 vec![
+                    if self.demo {
+                        caption("small", "This entry")
+                    } else {
+                        self.scope_choices()
+                    },
                     labelled("Speaker", input("speaker")),
                     labelled("Actor", input("actor")),
                     labelled("Tag", select("tag", self.get("tag"), tags())),
@@ -425,6 +514,11 @@ impl App {
             "s:cascade" => sheet(
                 "Cascade",
                 vec![
+                    self.scope_choices(),
+                    caption(
+                        "small",
+                        "Only the selected label changes. Dialogue stays as written.",
+                    ),
                     labelled(
                         "Type",
                         select("key", self.get("key"), opt(&["speaker", "actor", "tag"])),
@@ -432,35 +526,13 @@ impl App {
                     match self.get("key") {
                         "tag" => labelled("Classification", select("tag", self.get("tag"), tags())),
                         "actor" => labelled("Actor", input("actor")),
-                        _ => group(
-                            "",
-                            vec![
-                                labelled("Speaker", input("speaker")),
-                                indicator("whole", "Whole turn", self.get("whole") == "true"),
-                            ],
-                        ),
+                        _ => labelled("Speaker", input("speaker")),
                     },
                     caption("small", "Includes matching entries hidden by search."),
                     submit("Review changes"),
                 ],
             ),
-            _ => sheet(
-                "Review changes",
-                vec![
-                    text(
-                        "p",
-                        match self.get("classification") {
-                            "" => format!("Publish {} corrections?", self.sessions.changes.len()),
-                            tag => format!(
-                                "Apply {} to {} entries from this line onwards? This includes matching entries hidden by search.",
-                                classification(tag),
-                                self.sessions.changes.len()
-                            ),
-                        },
-                    ),
-                    submit("Confirm"),
-                ],
-            ),
+            _ => sheet("Review changes", self.change_preview()),
         }
     }
 
@@ -521,7 +593,7 @@ impl App {
                 let scope = dialogue::turn(
                     arr(&self.transcript, "lines"),
                     self.get("line").parse().unwrap_or(usize::MAX),
-                    key == "speaker" && self.get("whole") == "true",
+                    self.get("whole") == "true",
                 );
                 let (changes, inverse) = dialogue::changes(scope, key, self.get(key));
                 if changes.is_empty() {
@@ -661,6 +733,20 @@ impl App {
                     }
                 }
             }
+            "scope"
+                if matches!(self.modal.as_str(), "s:edit" | "s:cascade")
+                    && !self.demo
+                    && self.can_edit_session()
+                    && self.session_current() =>
+            {
+                self.modal = if arg == "entry" {
+                    "s:edit"
+                } else {
+                    "s:cascade"
+                }
+                .into();
+                self.set("whole", arg == "whole");
+            }
             "undo" if self.can_edit_session() => {
                 if let Some((path, version, changes)) = &self.sessions.undo
                     && self.session_path() == *path
@@ -741,6 +827,32 @@ mod toolbar_tests {
         node.action == action || node.children.iter().any(|n| has_intent(n, action))
     }
 
+    #[test]
+    fn whole_turn_previews_filtered_labels_and_stops_at_markers() {
+        let mut app = App {
+            workspace: json!({"role":"gm"}),
+            tab: "Transcript".into(),
+            transcript: json!({"version":2,"lines":[
+                {"id":"a","speaker":"Robin","text":"Away","tag":"ic"},
+                {"id":"b","speaker":"Robin","text":"Here","tag":"table"},
+                {"id":"c","speaker":"Robin","text":"Here","marker":"New","tag":"table"},
+            ]}),
+            ..Default::default()
+        };
+        app.sessions_action("s:search", "Here");
+        app.sessions_action("s:edit:1", "");
+        app.sessions_action("s:scope:whole", "");
+        app.set("key", "tag");
+        app.set("tag", "rules");
+        app.sessions_action("s:save", "");
+        assert_eq!(app.sessions.changes.len(), 2);
+        assert_eq!(app.sessions.previous[1]["tag"], "table");
+        assert!(
+            app.change_preview()
+                .iter()
+                .any(|n| n.text.contains("1 hidden"))
+        );
+    }
     #[test]
     fn permission_changes_and_stale_revisions_invalidate_review_actions() {
         let mut app = App {

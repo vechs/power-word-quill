@@ -113,19 +113,12 @@ impl App {
             return;
         }
         let lines = dialogue::turn(arr(&self.transcript, "lines"), index, false);
-        let end = lines
-            .iter()
-            .enumerate()
-            .skip(1)
-            .find(|(_, l)| l["marker"].is_string())
-            .map_or(lines.len(), |(i, _)| i);
-        let (changes, inverse) = dialogue::changes(&lines[..end], "tag", tag);
+        let (changes, inverse) = dialogue::changes(lines, "tag", tag);
         if changes.is_empty() {
             return;
         }
         self.open_session("s:confirm");
         self.sessions.previous = inverse;
-        self.set("classification", tag);
         self.sessions.changes = changes;
         if self.demo && self.sessions.query.is_empty() {
             self.edit_save();
@@ -162,7 +155,7 @@ impl App {
         })
     }
 
-    fn matching(&self, line: &Value, events: bool, query: &str, links: bool) -> bool {
+    pub(super) fn matching(&self, line: &Value, events: bool, query: &str, links: bool) -> bool {
         let details = if foundry(line) {
             let kind = event_kind(line);
             if events && !self.sessions.kind.is_empty() && kind != self.sessions.kind {

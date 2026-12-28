@@ -24,14 +24,18 @@ pub(super) fn turn(lines: &[Value], anchor: usize, whole: bool) -> &[Value] {
             && line["speaker"] == other["speaker"]
             && field(line, "actor") == field(other, "actor")
     };
+    let boundary = |row: &Value| !field(row, "marker").trim().is_empty();
     let mut start = anchor;
     if whole {
-        while start > 0 && matches(&lines[start - 1]) {
+        while start > 0 && !boundary(&lines[start]) && matches(&lines[start - 1]) {
             start -= 1;
         }
     }
     let mut end = anchor + 1;
-    while lines.get(end).is_some_and(matches) {
+    while lines
+        .get(end)
+        .is_some_and(|row| !boundary(row) && matches(row))
+    {
         end += 1;
     }
     &lines[start..end]
