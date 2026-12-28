@@ -406,3 +406,26 @@ fn invitation_filter_preserves_scope_and_bulk_expiry_requires_live_preview() {
     );
     assert_eq!(request(&app)["method"], "DELETE");
 }
+
+#[test]
+fn device_revocation_identifies_affected_sessions_and_hides_technical_details_until_requested() {
+    let mut app = workspace();
+    app.now = "2026-05-07T11:45:01Z".into();
+    app.accounts_action("a:security", "");
+    app.accounts_reply(
+        "a:devices",
+        json!([
+            {"label":"Harbour tablet","id":"abc12345","created":"2026-05-07T09:45:00Z"},
+            {"label":"Pier browser","id":"child","approved_by":"abc12345","kind":"qr"},
+            {"label":"Personal phone","id":"other"}
+        ]),
+    );
+    assert!(contains(&app.accounts_view(), "2 hours ago"));
+    assert!(!contains(&app.accounts_view(), "#abc12345"));
+    app.accounts_action("a:device-details:abc12345", "");
+    assert!(contains(&app.accounts_modal(), "#abc12345"));
+    app.close();
+    app.accounts_action("a:device:abc12345", "");
+    assert!(contains(&app.accounts_modal(), "Pier browser"));
+    assert!(!contains(&app.accounts_modal(), "Personal phone"));
+}

@@ -75,3 +75,22 @@
         & table[data-shortcut] input[type=text] {font-size:var(--pwq-caption); padding-inline:3px}
     }
 }
+
+#pwq-reader > div [data-preferences] {
+    & > [data-row] {
+        position:sticky; inset-block-start:0; z-index:4;
+        padding-block:var(--pwq-gap); border-block-end:var(--line);
+        background:var(--pwq-paper);
+    }
+    & :is(input,button) {scroll-margin-block-start:6rem}
+    & table[data-shortcut] tbody + tbody {border-block-start:2px solid var(--pwq-accent)}
+    @media (width < 640px), (pointer:coarse) {
+        --pwq-control:max(44px,2.75rem);
+        & [data-pref-fields][role=tabpanel] :is(input:not([type=checkbox]),[role=combobox],[role=option]) {min-height:var(--pwq-control)}
+        & [data-pref-fields][role=tabpanel] [role=option] {padding-block:10px}
+        & table[data-shortcut] tbody::before {
+            display:table-row; content:attr(aria-label);
+            font-weight:650; color:var(--pwq-accent); line-height:2.4;
+        }
+    }
+}

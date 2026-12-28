@@ -52,6 +52,10 @@ async function exercise(host){
     if(call)await call('Emulation.setDeviceMetricsOverride',{width:375,height:520,deviceScaleFactor:1,mobile:true})
     const zoom=picker('Transcript text zoom')
     await evaluate(zoom+'.scrollIntoView({block:"end"})')
+    if(call) {
+        assert(await evaluate('[...document.querySelectorAll("[data-preferences] > [data-row] button,[data-pref-picker] [role=combobox]")].every(b=>b.getBoundingClientRect().height>=44)'))
+        assert(await evaluate('document.querySelector("[data-preferences] > [data-row]").getBoundingClientRect().top>=0'))
+    }
     await hit(zoom)
     const menu=zoom+'.nextElementSibling'
     await wait(menu+'?.hidden===false')

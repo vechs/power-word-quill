@@ -1,40 +1,82 @@
 //! Account security and device administration.
 use super::*;
 
-fn device_title(d: &Value) -> String {
-    format!(
-        "{} · #{}{}",
-        s(d, "label"),
-        short(s(d, "id")),
-        if d["current"] == true {
-            " · Current"
-        } else {
-            ""
-        }
-    )
+fn device_title(d: &Value) -> &str {
+    if d["current"] == true {
+        return "This browser";
+    }
+    match s(d, "label") {
+        "" | "Browser" => match s(d, "kind") {
+            "browser" => "Browser session",
+            "qr" => "QR login",
+            _ => "Application token",
+        },
+        label => label,
+    }
 }
 
-fn device_info(device: &Value, devices: &Value) -> String {
-    let mut parts = vec![
-        match s(device, "kind") {
-            "browser" => "Browser",
-            "qr" => "QR login",
-            _ => "App or token",
-        }
-        .to_owned(),
-    ];
+fn device_history(device: &Value, devices: &Value) -> Node {
+    let mut rows = vec![text(
+        "small",
+        format!("Device reference · #{}", short(s(device, "id"))),
+    )];
     if let Some(parent) = list(devices)
         .iter()
         .find(|v| v["id"] == device["approved_by"])
     {
-        parts.push(format!("Approved by {}", device_title(parent)));
+        rows.push(text(
+            "small",
+            format!("Approved by {}", device_title(parent)),
+        ));
     }
     for (key, label) in [("created", "Connected"), ("expires", "Expires")] {
         if let Some(time) = device[key].as_str() {
-            parts.push(format!("{label} {time}"));
+            rows.push(row(vec![caption("small", label), local_time(time)]));
         }
     }
-    parts.join(" · ")
+    group("", rows)
+}
+
+fn connected(device: &Value, now: &str) -> Node {
+    let date = s(device, "created");
+    let (Ok(start), Ok(end)) = (
+        date.parse::<jiff::Timestamp>(),
+        now.parse::<jiff::Timestamp>(),
+    ) else {
+        return local_time(date);
+    };
+    let seconds = end.as_second().saturating_sub(start.as_second());
+    let (amount, unit) = match seconds {
+        ..60 => return caption("small", "Connected just now"),
+        60..3600 => (seconds / 60, "minute"),
+        3600..86400 => (seconds / 3600, "hour"),
+        _ => (seconds / 86400, "day"),
+    };
+    text(
+        "small",
+        format!(
+            "Connected {amount} {unit}{} ago",
+            if amount == 1 { "" } else { "s" }
+        ),
+    )
+}
+
+fn affected(devices: &Value, except: &str, only_children: bool) -> Node {
+    let affected = list(devices).iter().filter(|d| {
+        if only_children {
+            d["approved_by"] == except
+        } else {
+            s(d, "id") != except
+        }
+    });
+    let mut rows = vec![];
+    for device in affected {
+        rows.push(row(vec![
+            text("strong", device_title(device)),
+            local_time(s(device, "created")),
+        ]));
+    }
+    group(if rows.is_empty() { "" } else { "card" }, rows)
 }
 
 impl App {
@@ -73,7 +115,8 @@ impl App {
         {
             let mut card = vec![
                 text("strong", device_title(device)),
-                text("small", device_info(device, &a.devices)),
+                connected(device, &self.now),
+                command("Details", format!("a:device-details:{}", s(device, "id"))),
             ];
             if device["current"] != true {
                 card.push(command("Revoke", format!("a:device:{}", s(device, "id"))));
@@ -115,6 +158,7 @@ impl App {
                         "p",
                         "All browser sessions and device tokens will be revoked. Linked sign-in providers stay connected.",
                     ),
+                    affected(&self.accounts.devices, "", false),
                     primary("Change password and sign out", "a:change-password"),
                 ],
             ),
@@ -138,16 +182,32 @@ impl App {
                         "p",
                         "Other browsers, app tokens and QR sessions will be signed out. Downloaded copies remain on those devices.",
                     ),
+                    affected(
+                        &self.accounts.devices,
+                        list(&self.accounts.devices)
+                            .iter()
+                            .find(|d| d["current"] == true)
+                            .map_or("", |d| s(d, "id")),
+                        false,
+                    ),
                     primary("Sign out other devices", "a:logout-others"),
                 ],
+            ),
+            "a:device-details" => dialog(
+                device_title(d),
+                vec![device_history(d, &self.accounts.devices)],
             ),
             "a:device" => sheet(
                 "Revoke this login?",
                 vec![
                     text("strong", device_title(d)),
-                    text("small", device_info(d, &self.accounts.devices)),
+                    device_history(d, &self.accounts.devices),
                     caption("p", "This also ends any QR logins approved by this device."),
-                    primary("Revoke", "a:revoke-device"),
+                    affected(&self.accounts.devices, s(d, "id"), true),
+                    row(vec![
+                        command("Cancel", "close"),
+                        command("Revoke login", "a:revoke-device").class("danger"),
+                    ]),
                 ],
             ),
             "a:new-device" => sheet(
@@ -197,7 +257,7 @@ impl App {
                         .join(" · ");
                     rows.push(group(
                         "card",
-                        vec![text("small", s(event, "at")), text("p", message)],
+                        vec![local_time(s(event, "at")), text("p", message)],
                     ));
                 }
                 if rows.is_empty() {
@@ -287,6 +347,15 @@ impl App {
                 &format!("/devices/{}", s(&self.accounts.detail, "id")),
                 Value::Null,
             ),
+            a if a.starts_with("a:device-details:") => {
+                if let Some(device) = list(&self.accounts.devices)
+                    .iter()
+                    .find(|v| v["id"] == a[17..])
+                {
+                    self.accounts.detail = device.clone();
+                    self.open("a:device-details");
+                }
+            }
             a if a.starts_with("a:device:") => {
                 let Some(device) = list(&self.accounts.devices)
                     .iter()
