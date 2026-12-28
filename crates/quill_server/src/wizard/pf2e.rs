@@ -49,13 +49,26 @@ struct Creature {
     count: i32,
 }
 
+// Mirror the connector's plain-text boundary, including hidden format controls,
+// token-shaped strings and enrichers such as @UUID[...] or @Check [...].
 fn plain(s: &str, description: bool) -> bool {
+    use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
+    let enriches = |after: &str| {
+        let suffix = after.trim_start_matches(|c: char| c.is_alphanumeric() || "_.:-".contains(c));
+        suffix.len() != after.len() && suffix.trim_start().starts_with('[')
+    };
     s.chars().count() <= if description { 3000 } else { 80 }
         && (description || (!s.is_empty() && s.trim() == s))
         && !s.chars().any(|c| {
             (c.is_control() && !(description && c == '\n'))
-                || matches!(c, '<' | '>' | '[' | ']' | '{' | '}')
+                || c.general_category() == GeneralCategory::Format
+                || matches!(c, '<' | '>')
         })
+        && !["[[", "]]", "{{"].iter().any(|marker| s.contains(marker))
+        && !s.split('@').skip(1).any(enriches)
+        && !s
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .any(|run| run.len() >= 64)
 }
 
 fn damage(s: &str) -> bool {
@@ -206,6 +219,11 @@ mod tests {
         for (key, value) in [
             ("name", json!(" Lamp")),
             ("description", json!("@UUID[Item.secret]")),
+            ("description", json!("@Check [type:will]")),
+            ("description", json!("Hidden\u{202e}control")),
+            ("description", json!("abc0".repeat(16))),
+            ("description", json!("[[2d6]]")),
+            ("description", json!("{{field}}")),
             ("description", json!("<script>")),
             ("name", json!("x\ty")),
             ("world", json!("other")),
