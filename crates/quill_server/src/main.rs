@@ -12,6 +12,7 @@ mod media;
 mod operations;
 mod operator;
 mod portal;
+mod relay;
 mod restore;
 mod schema;
 mod search;
@@ -224,6 +225,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         include_str!("../migrations/0041_browser_preferences.sql"),
     ),
     (42, include_str!("../migrations/0042_invitation_email.sql")),
+    (43, include_str!("../migrations/0043_foundry_relay.sql")),
 ];
 
 #[tokio::main]
@@ -260,6 +262,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let require_invitation = auth::invitation_policy(&env::var("PWQ_REQUIRE_INVITATION"))?;
     let mail = mail::Mailer::configured()?.map(Arc::new);
     auth::hints::validate()?;
+    relay::configure()?;
     schema::prepare(&pool, true).await?;
     media::configure().map_err(|e| e.1)?;
     media::probe::configure(&pool, true)
@@ -281,6 +284,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let api = Router::new()
         .merge(auth::routes()?)
+        .merge(relay::routes())
         .merge(materials::routes())
         .merge(annotations::routes())
         .merge(search::routes())
