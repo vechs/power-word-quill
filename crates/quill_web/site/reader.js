@@ -1,5 +1,5 @@
 import init, {
-    open_session, begin_session, append_session, total_rows, attach_confidence, filter, save_copy,
+    reader_colours, open_session, begin_session, append_session, total_rows, attach_confidence, filter, save_copy,
     search_plan, search_values, attach_search, jump_result
 } from "./quill_web.js"
 import { bindFind, searchData } from "./find.js"
@@ -533,6 +533,9 @@ try {
     const [module] = await Promise.all([compiled, painted])
     performance.mark("pwq-init")
     await init(module ? {module_or_path: module} : undefined)
+    const palette = document.createElement('style')
+    palette.textContent = ':root{' + reader_colours() + '}'
+    document.head.append(palette)
 } catch {
     byId("splash").hidden = true
     status("Could not start the browser renderer.")

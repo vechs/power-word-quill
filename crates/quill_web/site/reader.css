@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  --paper:#281925; --panel:#3b2b31; --ink:#fff4dc; --muted:#c6b7a9;
-  --gold:#ffd66b; --line:#59434a;
+  --paper:var(--pwq-paper,#281925); --panel:var(--pwq-panel,#3b2b31); --ink:var(--pwq-text,#fff4dc); --muted:var(--pwq-muted,#c6b7a9);
+  --gold:var(--pwq-accent,#ffd66b); --line:var(--pwq-border,#59434a);
   background:var(--paper); color:var(--ink); font:14px system-ui, sans-serif;
 }
 body { margin:0; height:100dvh; display:grid; grid-template: auto auto auto minmax(0,1fr) / minmax(0,1fr); overflow:hidden }

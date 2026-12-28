@@ -1,6 +1,8 @@
 //! Shared Power Word Quill GPUI controls. Hosts supply labels, glyphs, values
 //! and action handlers. No application state or storage is accessed here.
 
+mod neighbourhood;
+pub use neighbourhood::neighbourhood;
 #[cfg(feature = "kit")]
 mod select;
 use gpui::{Div, ElementId, Role, SharedString, Stateful, div, prelude::*, px, rgb};
@@ -273,4 +275,31 @@ impl Controls {
             .text_color(rgb(self.palette.muted))
             .child(label.into())
     }
+}
+
+/// Apply PWQ's semantic colours to Kit-owned inputs and focus indicators.
+/// Call on appearance changes only. Hosts retain native window management.
+#[cfg(feature = "kit")]
+pub fn apply_theme(palette: Palette, appearance: gpui_base::ThemeAppearance, cx: &mut gpui::App) {
+    let theme = gpui_base::Theme::global_mut(cx);
+    theme.appearance = appearance;
+    let colors = &mut theme.tokens.colors;
+    colors.background = rgb(palette.paper).into();
+    colors.foreground = rgb(palette.text).into();
+    colors.surface = rgb(palette.panel).into();
+    colors.surface_foreground = colors.foreground;
+    colors.primary = rgb(palette.accent).into();
+    colors.primary_foreground = colors.background;
+    colors.secondary = rgb(palette.secondary).into();
+    colors.secondary_foreground = colors.background;
+    colors.accent = rgb(palette.selected).into();
+    colors.accent_foreground = colors.primary;
+    colors.muted = rgb(palette.sidebar).into();
+    colors.muted_foreground = rgb(palette.muted).into();
+    colors.destructive = rgb(palette.danger).into();
+    colors.destructive_foreground = colors.background;
+    colors.border = rgb(palette.border).into();
+    colors.input = colors.border;
+    colors.ring = colors.primary;
+    colors.selection = rgb(palette.highlight).into();
 }

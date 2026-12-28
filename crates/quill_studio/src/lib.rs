@@ -33,6 +33,7 @@ struct Studio {
 
 impl Studio {
     fn mount(model: Knowledge, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        quill_ui::apply_theme(palette(0), gpui_base::ThemeAppearance::Dark, cx);
         let view = cx.new(|_| model);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search campaign"));
         cx.subscribe(&search, |host, field, event: &InputEvent, cx| {
@@ -119,6 +120,12 @@ impl Render for Studio {
         let ui = Controls::new(p, 1.);
         let set_theme = cx.listener(|host, index: &usize, _, cx| {
             host.theme = *index;
+            let appearance = if *index == 1 {
+                gpui_base::ThemeAppearance::Light
+            } else {
+                gpui_base::ThemeAppearance::Dark
+            };
+            quill_ui::apply_theme(palette(*index), appearance, cx);
             host.view.update(cx, |view, cx| {
                 view.set_palette(palette(*index));
                 cx.notify();

@@ -201,7 +201,7 @@ mod tests {
     ];
 
     fn simulate(fill: u32, matrix: Matrix) -> [f32; 3] {
-        let [r, g, b] = [fill >> 16, fill >> 8, fill].map(palette::linear);
+        let [r, g, b] = [fill >> 16, fill >> 8, fill].map(quill_design::linear);
         matrix.map(|[x, y, z]| (x * r + y * g + z * b).clamp(0., 1.))
     }
 

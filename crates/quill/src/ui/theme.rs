@@ -26,7 +26,6 @@ pub(super) const DANGER: Tint = Tint(|p| p.danger);
 pub(super) const SELECTED: Tint = Tint(|p| p.selected);
 pub(super) const FOUNDRY: Tint = Tint(|p| p.foundry);
 pub(super) const ENCOUNTER: Tint = Tint(|p| p.encounter);
-pub(super) const HIGHLIGHT: Tint = Tint(|p| p.highlight);
 
 pub(super) fn active() -> Palette {
     ACTIVE.get()
@@ -92,28 +91,7 @@ pub(super) fn sync(settings: &Settings, magic: &magic::Magic, cx: &mut gpui::App
             gpui::WindowAppearance::Dark
         }));
     }
-    let theme = gpui_base::Theme::global_mut(cx);
-    theme.appearance = appearance;
-    let colors = &mut theme.tokens.colors;
-    let color = |tint: Tint| rgb(tint.0(palette));
-    colors.background = color(BACKGROUND).into();
-    colors.foreground = color(TEXT).into();
-    colors.surface = color(PANEL).into();
-    colors.surface_foreground = colors.foreground;
-    colors.primary = color(ACCENT).into();
-    colors.primary_foreground = colors.background;
-    colors.secondary = color(SECONDARY).into();
-    colors.secondary_foreground = colors.background;
-    colors.accent = color(SELECTED).into();
-    colors.accent_foreground = colors.primary;
-    colors.muted = color(SIDEBAR).into();
-    colors.muted_foreground = color(MUTED).into();
-    colors.destructive = color(DANGER).into();
-    colors.destructive_foreground = colors.background;
-    colors.border = color(BORDER).into();
-    colors.input = colors.border;
-    colors.ring = colors.primary;
-    colors.selection = color(HIGHLIGHT).into();
+    quill_ui::apply_theme(palette, appearance, cx);
 }
 
 fn mark(size: f32, p: Palette) -> Div {

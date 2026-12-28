@@ -1,0 +1,78 @@
+// A fresh WebDriver profile per benchmark. Reuse the same ordinary tab and
+// HTTP cache for repeat visits, never a contributor's personal profile.
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
+
+const binary=process.env.PWQ_FIREFOX || (process.platform==='darwin'
+    ? '/Applications/Firefox.app/Contents/MacOS/firefox' : undefined)
+
+export async function withFirefox(url,run) {
+    const origin=new URL(url)
+    if(origin.protocol!=='http:' || origin.hostname!=='127.0.0.1')throw Error('Expected local Studio server')
+    const profiles=await mkdtemp(join(tmpdir(),'pwq-studio-firefox-'))
+    const child=spawn('geckodriver',['--host','127.0.0.1','--port','0','--profile-root',profiles],
+        {stdio:['ignore','pipe',process.env.PWQ_FIREFOX_DEBUG ? 'inherit' : 'ignore']})
+    const exited=once(child,'exit')
+    let endpoint,session=''
+    async function request(method,path,data) {
+        const response=await fetch(endpoint+session+path,{method,redirect:'error',
+            headers:{'Content-Type':'application/json'},body:JSON.stringify(data),
+            signal:AbortSignal.timeout(30000)})
+        const {value}=await response.json()
+        if(!response.ok)throw Error(value?.message || 'WebDriver error '+response.status)
+        return value
+    }
+    const post=(path,data)=>request('POST',path,data)
+    const evaluate=expression=>post('/execute/sync',{script:'return ('+expression+'\n)',args:[]})
+    const click=(x,y)=>post('/actions',{actions:[{
+        type:'pointer',id:'mouse',parameters:{pointerType:'mouse'},actions:[
+            {type:'pointerMove',duration:0,origin:'viewport',x,y},
+            {type:'pointerDown',button:0},{type:'pointerUp',button:0}
+        ]
+    }]})
+    const wait=async expression=>{
+        for(let i=0;i<400;i++){
+            if(await evaluate(expression))return
+            await delay(25)
+        }
+        throw Error('Timed out waiting for '+expression+' '+await evaluate('document.body?.innerText.slice(0,100)'))
+    }
+    const visit=async target=>{
+        if(new URL(target).origin!==origin.origin)throw Error('Expected same Studio origin')
+        await post('/url',{url:target})
+        await wait('location.href.split("#")[0] === '+JSON.stringify(target.split('#')[0])+' && !!document.body')
+    }
+    try {
+        const ready=new Promise(resolve=>{
+            let log=''
+            child.stdout.setEncoding('utf8').on('data',chunk=>{
+                if(endpoint)return
+                log=(log+chunk).slice(-2048)
+                const match=log.match(/Listening on 127\.0\.0\.1:(\d+)\s/)
+                if(match)resolve('http://127.0.0.1:'+match[1])
+            })
+        })
+        endpoint=await Promise.race([ready,exited.then(()=>{throw Error('geckodriver stopped')}),
+            delay(10000,null,{ref:false}).then(()=>{throw Error('geckodriver startup timeout')})])
+        const {sessionId}=await post('/session',{capabilities:{alwaysMatch:{
+            browserName:'firefox','moz:firefoxOptions':{binary,args:['-headless']}
+        }}})
+        session='/session/'+sessionId
+        // WebDriver sizes the outer frame. Compensate for Firefox's toolbar.
+        const {width,height}=await evaluate('({width:1360+outerWidth-innerWidth,height:850+outerHeight-innerHeight})')
+        await post('/window/rect',{width,height})
+        await visit(url)
+        return await run({evaluate,click,wait,visit})
+    }finally{
+        if(session)await request('DELETE','').catch(()=>{})
+        if(child.pid && child.exitCode===null){
+            child.kill()
+            await Promise.race([exited,delay(3000,null,{ref:false})])
+        }
+        await rm(profiles,{recursive:true,force:true,maxRetries:3})
+    }
+}

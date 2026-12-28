@@ -2,6 +2,8 @@
 
 Review a single Power Word Quill session locally in a browser. The `quill_web` crate runs GPUI and the transcript reader in WebAssembly. It uses the browser's file picker, audio player and editing controls. The desktop app still handles capture, Whisper, campaigns, ZIP transfers and integrations.
 
+On the [shared UI branch](shared-ui.md), the reader uses the shared theme palette and edit glyph. The Knowledge preview has its own build and launch path.
+
 Check the badge next to the title before editing.
 
 | Badge | Where your changes go |

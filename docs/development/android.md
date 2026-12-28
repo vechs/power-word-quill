@@ -2,6 +2,8 @@
 
 The experimental [Local Sync reader](../guide/local-sync.md) starts empty. Pair with a desktop to browse campaigns, follow a live session and save opened transcripts offline. Only one view is visible at a time. The reader uses the network and asks for camera permission when scanning a QR code. It has no audio capture or transcription pipeline. The [release workflow](release.md#android-signing) produces a signed ARM64 APK.
 
+The [shared UI experiment](shared-ui.md) exercises a touch-sized Kit picker in the colour vision settings.
+
 Choose **Open Knowledge on this phone** to write without pairing. The five [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android) and [foreground playback](../server/readers.md#play-shared-audio) of published recordings.
 
 ## Explore Knowledge on a phone

@@ -4430,6 +4430,8 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "jiff",
+ "quill_design",
+ "quill_ui",
  "serde",
  "serde_json",
  "wasm-bindgen",

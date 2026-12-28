@@ -38,11 +38,34 @@ impl Entry {
             _ => Glyph::Book,
         }
     }
-    fn lane(&self) -> usize {
+    pub(super) fn lane(&self) -> usize {
         match self.status.as_str() {
             "confirmed" => 0,
             "theory" | "statement" => 1,
             _ => 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum List {
+    Index,
+    Lane(usize),
+    Dates,
+}
+impl List {
+    fn slot(self) -> usize {
+        match self {
+            Self::Index => 0,
+            Self::Lane(n) => 1 + n,
+            Self::Dates => 4,
+        }
+    }
+    fn indices(self, view: &Knowledge) -> &[usize] {
+        match self {
+            Self::Index => &view.results,
+            Self::Lane(n) => &view.lanes[n],
+            Self::Dates => &view.dates,
         }
     }
 }
@@ -104,17 +127,15 @@ impl Knowledge {
                 )
             })
     }
-    fn card(
-        &self,
-        i: usize,
-        entry: &Entry,
-        board: bool,
-        cx: &Context<Self>,
-    ) -> gpui::Stateful<Div> {
+    fn card(&self, i: usize, entry: &Entry, list: List, cx: &Context<Self>) -> gpui::Stateful<Div> {
         let selected = self.selected == Some(i);
+        let board = !matches!(list, List::Index);
         let p = self.palette;
         let ui = self.controls();
         ui.control(("entry", i))
+            .aria_label(entry.title.clone())
+            .w_full()
+            .overflow_hidden()
             .flex_none()
             .flex()
             .flex_col()
@@ -126,19 +147,24 @@ impl Knowledge {
             .child(
                 row()
                     .child(ui.glyph(entry.icon().path(), 14., p.secondary))
-                    .child(ui.caption(entry.collection().to_owned())),
+                    .child(ui.caption(entry.collection().to_owned()).truncate()),
             )
             .child(
                 div()
                     .text_color(rgb(if selected { p.accent } else { p.text }))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
                     .child(entry.title.clone()),
             )
             .when(board, |card| {
-                card.child(ui.caption(crate::prose::preview(&entry.text, 110)))
-                    .when(!entry.event_date.is_empty(), |card| {
-                        card.child(ui.caption(entry.event_date.clone()))
-                    })
+                card.child(
+                    ui.caption(crate::prose::preview(&entry.text, 110))
+                        .truncate(),
+                )
+                .when(
+                    matches!(list, List::Lane(_)) && !entry.event_date.is_empty(),
+                    |card| card.child(ui.caption(entry.event_date.clone())),
+                )
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select(i, board);
@@ -152,8 +178,60 @@ impl Knowledge {
         self.history.clear();
         self.selected = Some(index);
         if read {
-            self.tab = Tab::Journal;
+            self.set_tab(Tab::Journal);
         }
+    }
+
+    fn virtual_cards(&self, list: List, cx: &Context<Self>) -> gpui::UniformList {
+        // GPUI measures a single row. Keep each list's geometry independent
+        // of the length of its titles, prose or optional date labels.
+        let height = match list {
+            List::Index => 68.,
+            List::Lane(_) => 108.,
+            List::Dates => 88.,
+        };
+        gpui::uniform_list(
+            ("cards", list.slot()),
+            list.indices(self).len(),
+            cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                let indices = list.indices(view);
+                range
+                    .filter_map(|pos| {
+                        let &i = indices.get(pos)?;
+                        let entry = &view.snapshot.items[i];
+                        let card = view.card(i, entry, list, cx);
+                        let cell = div().h(px(height)).w_full().pb_2();
+                        Some(if matches!(list, List::Dates) {
+                            cell.flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    view.controls()
+                                        .caption(entry.event_date.clone())
+                                        .w(px(86.))
+                                        .flex_none()
+                                        .text_color(rgb(view.palette.secondary)),
+                                )
+                                .child(
+                                    div()
+                                        .border_l_2()
+                                        .border_color(rgb(view.palette.border))
+                                        .pl_3()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(card),
+                                )
+                        } else {
+                            cell.child(card)
+                        })
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.scroll[list.slot()])
+        .flex_1()
+        .min_h_0()
+        .w_full()
     }
 
     fn list(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -163,7 +241,7 @@ impl Knowledge {
             .min_w(px(145.))
             .max_w(px(320.))
             .flex_none()
-            .overflow_y_scroll()
+            .overflow_hidden()
             .p_3()
             .border_r_1()
             .border_color(rgb(self.palette.border))
@@ -172,7 +250,7 @@ impl Knowledge {
                 self.snapshot.campaign,
                 self.visible_count()
             )))
-            .children(self.visible().map(|(i, e)| self.card(i, e, false, cx)))
+            .child(self.virtual_cards(List::Index, cx))
     }
 
     fn article(&self, i: usize, cx: &Context<Self>) -> impl IntoElement {
@@ -277,15 +355,12 @@ impl Knowledge {
                 .into_iter()
                 .enumerate()
                 .map(|(n, label)| {
-                    let cards = self
-                        .visible()
-                        .filter(|(_, e)| e.lane() == n)
-                        .collect::<Vec<_>>();
+                    let cards = &self.lanes[n];
                     stack()
                         .id(("lane", n))
                         .flex_1()
                         .min_w_0()
-                        .overflow_y_scroll()
+                        .overflow_hidden()
                         .bg(rgb(self.palette.sidebar))
                         .rounded_md()
                         .p_2()
@@ -295,13 +370,13 @@ impl Knowledge {
                                 .child(ui.heading(label))
                                 .child(ui.caption(cards.len().to_string())),
                         )
-                        .children(cards.into_iter().map(|(i, e)| self.card(i, e, true, cx)))
+                        .child(self.virtual_cards(List::Lane(n), cx))
                 }),
         )
     }
     fn timeline_panel(&self, cx: &Context<Self>) -> impl IntoElement {
         let ui = self.controls();
-        let timeline = self.timeline();
+        let timeline = &self.dates;
         let undated = self.visible_count() - timeline.len();
         let (label, icon) = if self.newest_first {
             ("Newest first", Glyph::ArrowDownWideShort)
@@ -310,7 +385,7 @@ impl Knowledge {
         };
         stack()
             .id("events")
-            .overflow_y_scroll()
+            .overflow_hidden()
             .size_full()
             .p_4()
             .child(
@@ -327,24 +402,7 @@ impl Knowledge {
                             })),
                     ),
             )
-            .children(timeline.into_iter().map(|i| {
-                let e = &self.snapshot.items[i];
-                row()
-                    .flex_none()
-                    .child(
-                        ui.caption(e.event_date.clone())
-                            .w(px(86.))
-                            .text_color(rgb(self.palette.secondary)),
-                    )
-                    .child(
-                        div()
-                            .border_l_2()
-                            .border_color(rgb(self.palette.border))
-                            .pl_3()
-                            .flex_1()
-                            .child(self.card(i, e, true, cx)),
-                    )
-            }))
+            .child(self.virtual_cards(List::Dates, cx))
     }
 }
 
@@ -418,14 +476,14 @@ impl Knowledge {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if i == center {
-                        this.tab = Tab::Journal;
+                        this.set_tab(Tab::Journal);
                     } else {
                         this.follow(i);
                     }
                     cx.notify();
                 }))
         };
-        let field = crate::neighbourhood(p, card(center), links.into_iter().map(card));
+        let field = quill_ui::neighbourhood(p, card(center), links.into_iter().map(card));
         stack()
             .size_full()
             .p_3()
@@ -448,7 +506,7 @@ impl Knowledge {
                     })
                     .child(ui.button("read", "Read entry").on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.tab = Tab::Journal;
+                            this.set_tab(Tab::Journal);
                             cx.notify();
                         },
                     ))),

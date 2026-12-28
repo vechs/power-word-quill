@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(pwq_frame_bench)]
     ui::frame_bench::validate_fixture()?;
+    quill_design::initialise_themes(std::env::var("POWER_WORD_QUILL_BASE16").ok().as_deref());
     let runtime = Runtime::new()?;
     let handle = runtime.handle().clone();
     #[cfg(target_os = "linux")]

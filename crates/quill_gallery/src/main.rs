@@ -55,6 +55,9 @@ impl Gallery {
             ] {
                 let checks = Rc::new(Cell::new(0usize));
                 weak.update(cx, |view, cx| {
+                    if contrast {
+                        view.page = 2;
+                    }
                     view.light = light;
                     view.contrast = contrast;
                     view.enlarged = enlarged;
@@ -196,6 +199,27 @@ impl Render for Gallery {
                         cx.notify();
                     }))
             }));
+        // Exercise the same graph outside Knowledge. No document type, query
+        // or adapter is required to render a neighbourhood of controls.
+        let node = |name: &'static str, glyph: Glyph| {
+            ui.choice(
+                (gpui::ElementId::from("graph-node"), name),
+                name,
+                Some(glyph.path()),
+                glyph == self.icon,
+            )
+            .size_full()
+            .justify_center()
+            .bg(rgb(if glyph == self.icon {
+                p.selected
+            } else {
+                p.panel
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.icon = glyph;
+                cx.notify();
+            }))
+        };
         let buttons = row()
             .child(
                 ui.action("primary", "New entry", self.icon.path())
@@ -273,6 +297,17 @@ impl Render for Gallery {
                             .child(tabs)
                             .child(ui.caption(format!("Current page · {}", PAGES[self.page].0))),
                     )
+                    .when(PAGES[self.page].1 == Glyph::Graph, |page| {
+                        page.child(
+                            panel(p)
+                                .child(ui.caption("Select a node to change the action glyph"))
+                                .child(div().h(px(360.)).child(quill_ui::neighbourhood(
+                                    p,
+                                    node("Preview", self.icon),
+                                    PAGES.into_iter().map(|(label, glyph)| node(label, glyph)),
+                                ))),
+                        )
+                    })
                     .child(panel(p).child(ui.heading("Actions")).child(buttons))
                     .child(
                         panel(p)

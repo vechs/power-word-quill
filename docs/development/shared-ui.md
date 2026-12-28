@@ -24,3 +24,88 @@ Use a single select for a small list of values, a searchable combobox for a rost
 The host owns credentials, access checks, transport, files, storage and effects. Pass only permitted entries to a view. Rebuild the view when identity or campaign changes. Never send hidden data and rely on a rendering filter. A view owns selection and transient drafts. A reusable component receives its label, glyph, state and action. Keep application-specific styling and graph rendering in local crates so they can be iterated on without a GPUI fork.
 
 The [GPUI Kit mobile guide](https://gpui-kit.com/docs/mobile/) covers mobile integration. PWQ's Android build pins the published GPUI runtime and the desktop patches GPUI to a vendored revision. Check that each binary resolves one runtime. Matching version numbers alone do not guarantee compatible Rust types across package sources.
+
+## 2. Share the visual language
+
+`quill_design` resolves named and custom colours, high contrast, type sizes and spacing. It also exposes CSS variables and named SVG glyphs. The host chooses the theme and handles platform discovery. The same roles now drive the desktop and the browser transcript preview on this branch. Keep the action name stable when swapping the SVG in a button.
+
+## 3. Compose controls around Kit
+
+`quill_ui` supplies reusable GPUI buttons, tabs, checkbox, select styling and a graph neighbourhood. The graph takes display nodes and callbacks. Its caller decides what an edge means and where a click leads. The desktop retains its specialised menu interactions. The Android colour vision picker exercises a Kit select and popup with touch-sized controls. Verify touch and focus on a device before adopting it elsewhere.
+
+## 4. Inspect controls in the gallery
+
+Run `cargo run --locked -p quill_gallery` from the repository root. Explore themes, controls, icons and the example graph without opening a campaign. On a Mac, `cargo run --locked -p quill_gallery -- --check` exercises layout, scaling, contrast themes and keyboard selection in a hidden window. These checks cover geometry and interaction. Inspect screenshots separately for visual quality.
+
+## 5. Separate Knowledge from storage
+
+`quill_views` projects a synthetic campaign or a wrapped demo snapshot into presentation state. It indexes entries by ID, orders the timeline and precomputes incoming and outgoing links. The Studio host uses the same GPUI view on native and web. Journal, Board and Timeline use virtual lists. Graph shows the selected entry's immediate connections. Transfer demonstrates a temporary copy with a link to its source.
+
+Run `cargo run --locked -p quill_studio --example knowledge`. Try searching, following a link, creating a draft and copying an entry. Changes live in memory and disappear when the preview closes. The server snapshot test runs read-only and disables edits and transfers. Authorisation stays with the host and server.
+
+## 6. Build and test the WebAssembly preview
+
+Use the Rust WebAssembly target and matching wasm-bindgen CLI from the [browser guide](browser.md). The optional optimised build also needs Binaryen's `wasm-opt` on PATH. Run the commands from the repository root.
+
+```sh
+./scripts/build-studio.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/studio
+```
+
+Open the loopback URL. This serves only the generated synthetic preview. Stop the preview server before running the automated comparisons. They start their own loopback servers. The tests use Node 24 and fresh headless profiles. Set `PWQ_CHROME` or `PWQ_FIREFOX` to override browser paths. Put geckodriver on PATH for Firefox. Set `PWQ_SERVER` to an existing server executable to skip the server build.
+
+```sh
+cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir target/server
+./scripts/build-studio.sh --small
+./scripts/build-studio.sh --oz
+node tests/studio/compare.mjs 5 studio
+node tests/studio/compare.mjs 5 studio-small
+node tests/studio/compare.mjs 5 studio-oz
+node tests/studio/scale.mjs
+node tests/studio/cache.mjs 5
+node tests/studio/cache.mjs 5 --firefox
+```
+
+The comparison saves synthetic screenshots in `dist/<variant>-checks/`. It also exercises a read-only snapshot from the server's demo-only mode. The cache test uses the optimised build by default. Append `--release` to measure the ordinary release build.
+
+## 7. Measure before migrating
+
+### Brotli and versioned assets
+
+These are medians from five fresh profiles per client and browser on Apple Silicon, with a 1360 × 850 viewport. Each profile made a cold visit followed by an ordinary navigation in the same tab. Each time, the driver opened Graph and checked for eight neighbours. Times start at navigation and include two animation frames after the target state appears. Graph times include the first view and the automated click. The existing demo opens Transcript and Studio opens Journal. Compare Graph within a browser for the closest common task.
+
+| Browser and client | Cold first view | Repeat first view | Cold Graph | Repeat Graph |
+| --- | ---: | ---: | ---: | ---: |
+| Chrome 159, existing demo | 61.5 ms | 31.5 ms | 109.1 ms | 81.4 ms |
+| Chrome 159, GPUI | 224.5 ms | 98.9 ms | 307.2 ms | 182.0 ms |
+| Firefox 153, existing demo | 1,447 ms | 40 ms | 1,472 ms | 57 ms |
+| Firefox 153, GPUI | 1,524 ms | 219 ms | 1,582 ms | 252 ms |
+
+Chrome used DevTools and Firefox used WebDriver. Fresh-profile startup and automation affect the measurements, especially in Firefox. These are readiness proxies on loopback. They exclude real network latency, accounts, production server work and any comparison of pixel-level presentation times.
+
+| Response body bytes, both browsers | Cold | Repeat | Static bytes on repeat |
+| --- | ---: | ---: | ---: |
+| Existing demo | 125,879 | 1,019 | 0 |
+| GPUI | 3,336,088 | 3,815 | 0 |
+
+The benchmark host serves the actual demo bundle and the Studio build under the same delivery policy. It precompresses text and WASM with Brotli quality 6, varies by Accept-Encoding and uses `application/wasm`. It hashes each static file independently and gives the resulting URL `Cache-Control: public, max-age=31536000, immutable`. HTML uses `no-cache` and is served again on every visit. Only the benchmark host applies these policies.
+
+Server logs count response bodies, excluding headers. The existing tour embeds sample data in JavaScript. Studio fetches a separate `private, no-store` snapshot. Its repeat visit transferred 423 bytes of HTML and 3,392 bytes of JSON. A third visit in one profile per browser picked up a fourteenth entry with 3,834 bytes in total and no static requests. This tests freshness independently of a build. It does not measure disk persistence after restart, cache eviction, a forced reload, offline access or compiled code reuse.
+
+### Size and memory
+
+In a separate uncompressed Chrome comparison, the Rust size profile used size optimisation, fat LTO, one codegen unit and aborting panics. Binaryen 133 applied a further optimisation pass.
+
+| Build | WASM bytes | First view | Graph | Subsequent tab switch |
+| --- | ---: | ---: | ---: | ---: |
+| Release | 14,463,247 | 230.2 ms | 313.3 ms | 82.8 ms |
+| Size profile | 11,349,261 | 237.7 ms | 312.6 ms | 83.0 ms |
+| Size profile plus Binaryen -Oz | 9,937,994 | 200.6 ms | 272.4 ms | 82.9 ms |
+
+All three builds reported 10 MiB of WASM linear capacity at the first Graph and 10.75 MiB after nine switches. In the release stress test with 10,013 entries, capacity held at 19,070,976 bytes through ten cycles of tab changes and draft cancellation. A final search returned the expected single entry. [Linear capacity](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Memory/buffer) excludes JavaScript, graphics buffers and browser overhead. A flat reading cannot rule out leaks inside an allocated heap.
+
+Both WASM hosts already use single-threaded GPUI. The observed initial stack pointer was 1 MiB. The experiment retains the default allocator and native pixel scaling. At scale factors 1, 1.5 and 2, the canvas needs about 4.6, 10.4 and 18.5 MB respectively for a single RGBA8 surface. These estimates exclude additional buffers and textures. Test scaling and pointer coordinates together before trying a resolution cap.
+
+### Adoption decision
+
+Keep the lightweight web shell and try loading GPUI on demand for Knowledge. Keep asset URLs stable across content changes. A normal [HTTP cache](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control) suffices for static files. A browser may also [cache compiled WASM](https://v8.dev/blog/wasm-code-caching). A full navigation still creates a new runtime and renderer. For live updates, keep the view mounted and feed it authorised changes since the last snapshot, with a fresh snapshot on gaps. Clear view state on logout, access revocation or campaign change. These incremental updates remain future work.

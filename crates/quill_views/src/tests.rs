@@ -110,3 +110,53 @@ fn read_only_disables_commands_and_cancels_pending_drafts() -> Result<(), &'stat
     assert!(view.copy_selected(&source));
     Ok(())
 }
+
+#[test]
+fn result_positions_track_edits_copies_and_sort_at_scale() -> Result<(), &'static str> {
+    let mut view = Knowledge::from_snapshot(Snapshot {
+        campaign: "test".to_owned(),
+        items: (0..10000)
+            .map(|i| Entry {
+                id: i.to_string(),
+                title: format!("Item {i}"),
+                status: "confirmed".into(),
+                event_date: format!("2026-04-{:02}", i % 20 + 1),
+                ..Entry::default()
+            })
+            .collect(),
+    })?;
+    view.set_search("Item 999");
+    assert_eq!(view.visible_count(), 11);
+    assert_eq!(view.lanes[0], view.results);
+    assert!(view.focus("9999"));
+    assert_eq!(view.timeline().last(), Some(&9999));
+    view.reverse_timeline();
+    assert_eq!(view.timeline().first(), Some(&999));
+    assert!(view.copy_selected("9999"));
+    assert_eq!(view.connections(), vec![9999]);
+    assert_eq!(view.visible_count(), 12);
+    assert_eq!(view.dates.len(), 11);
+    assert_eq!(view.lanes[2].len(), 1);
+    assert!(view.focus("9999"));
+    assert_eq!(view.connections(), vec![10000]);
+    assert!(view.save("9999", "Changed", ""));
+    assert_eq!(view.visible_count(), 10001);
+    view.set_search("changed");
+    assert_eq!(view.results, [9999]);
+    assert!(view.connections().is_empty());
+    assert!(!view.focus("999"));
+    view.set_search("nothing");
+    assert!(view.dates.is_empty());
+    assert!(view.lanes.iter().all(Vec::is_empty));
+    Ok(())
+}
+
+#[test]
+fn server_and_direct_projection_must_be_unambiguous() -> Result<(), &'static str> {
+    let wrapped = format!(r#"{{"format":1,"sample":{SAMPLE}}}"#);
+    assert_eq!(Knowledge::from_json(&wrapped)?.visible_count(), 13);
+    let ambiguous = format!(r#"{{"sample":{SAMPLE},"campaign":"Other","items":[]}}"#);
+    assert!(Knowledge::from_json(&ambiguous).is_err());
+    assert!(Knowledge::from_json(r#"{"campaign":"Missing"}"#).is_err());
+    Ok(())
+}

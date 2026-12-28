@@ -417,13 +417,12 @@ pub fn custom(colours: CustomTheme) -> Theme {
     theme
 }
 
-/// Built-in themes and the optional Base16 theme supplied by the host environment.
-pub fn themes() -> &'static [Theme] {
+/// Initialise the palette catalogue once, before creating the first view.
+/// Hosts own discovery of any optional Base16 customisation.
+pub fn initialise_themes(base16: Option<&str>) -> &'static [Theme] {
     static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
     THEMES.get_or_init(|| {
-        let system = std::env::var("POWER_WORD_QUILL_BASE16")
-            .ok()
-            .and_then(|json| Theme::stylix(&json));
+        let system = base16.and_then(Theme::stylix);
         system
             .into_iter()
             .chain(BUILTINS.iter().map(|&(name, dark, light)| Theme {
@@ -434,6 +433,11 @@ pub fn themes() -> &'static [Theme] {
             }))
             .collect()
     })
+}
+
+/// Current catalogue. Standalone previews use the bundled themes by default.
+pub fn themes() -> &'static [Theme] {
+    initialise_themes(None)
 }
 
 /// Original Gold, independent of the system theme.

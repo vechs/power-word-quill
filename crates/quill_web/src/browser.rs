@@ -3,6 +3,7 @@
 use super::feed::{Entry, Feed, TAGS};
 use super::query::Query;
 use gpui::{prelude::*, *};
+use quill_design::{Glyph, original_gold};
 use std::{borrow::Cow, cell::OnceCell};
 use wasm_bindgen::prelude::*;
 
@@ -14,11 +15,12 @@ extern "C" {
     fn pwq_translate(key: &str) -> String;
 }
 
-const GOLD: u32 = 0xffd66b;
-const PAPER: u32 = 0x281925;
-const INK: u32 = 0xfff4dc;
-const PANEL: u32 = 0x3b2b31;
-const BORDER: u32 = 0x59434a;
+/// Resolve the DOM shell and GPUI canvas from the same design tokens.
+#[wasm_bindgen]
+pub fn reader_colours() -> String {
+    original_gold(false).css_variables()
+}
+
 const NAMES: [&str; 6] = [
     "In Character",
     "Out of Character",
@@ -27,7 +29,6 @@ const NAMES: [&str; 6] = [
     "Table Talk",
     "Unclassified",
 ];
-const INKS: [u32; 6] = [0xff888d, 0xffd458, 0x50d597, 0x84c5ff, 0xcaa4ff, INK];
 
 struct WordHint(String);
 impl Render for WordHint {
@@ -35,8 +36,8 @@ impl Render for WordHint {
         div()
             .p_2()
             .rounded_md()
-            .bg(rgb(PAPER))
-            .text_color(rgb(INK))
+            .bg(rgb(original_gold(false).paper))
+            .text_color(rgb(original_gold(false).text))
             .child(self.0.clone())
     }
 }
@@ -57,40 +58,42 @@ thread_local! {
 #[wasm_bindgen(start)]
 fn start() {
     gpui_platform::web_init();
-    gpui_platform::single_threaded_web().run(|cx| {
-        // Cosmic Text in the browser has no access to installed fonts.
-        if cx
-            .text_system()
-            .add_fonts(vec![
-                Cow::Borrowed(include_bytes!(
-                    "../../../vendor/gpui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
-                )),
-                Cow::Borrowed(include_bytes!(
-                    "../../../vendor/gpui/assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
-                )),
-            ])
-            .is_err()
-        {
-            pwq_ready(false);
-            return;
-        }
-        let opening = cx.open_window(WindowOptions::default(), |_, cx| {
-            let reader = cx.new(|_| Reader {
-                feed: Feed::default(),
-                matches: Vec::new(),
-                list: ListState::new(0, ListAlignment::Top, px(300.)),
-                confidence: false,
-                query: Query::default(),
-                tag: String::new(),
+    gpui_platform::single_threaded_web()
+        .with_assets(quill_ui::Assets)
+        .run(|cx| {
+            // Cosmic Text in the browser has no access to installed fonts.
+            if cx
+                .text_system()
+                .add_fonts(vec![
+                    Cow::Borrowed(include_bytes!(
+                        "../../../vendor/gpui/assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+                    )),
+                    Cow::Borrowed(include_bytes!(
+                        "../../../vendor/gpui/assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
+                    )),
+                ])
+                .is_err()
+            {
+                pwq_ready(false);
+                return;
+            }
+            let opening = cx.open_window(WindowOptions::default(), |_, cx| {
+                let reader = cx.new(|_| Reader {
+                    feed: Feed::default(),
+                    matches: Vec::new(),
+                    list: ListState::new(0, ListAlignment::Top, px(300.)),
+                    confidence: false,
+                    query: Query::default(),
+                    tag: String::new(),
+                });
+                READER.with(|slot| {
+                    slot.get_or_init(|| (cx.to_async(), reader.clone()));
+                });
+                reader
             });
-            READER.with(|slot| {
-                slot.get_or_init(|| (cx.to_async(), reader.clone()));
-            });
-            reader
+            cx.spawn(async move |_| pwq_ready(opening.await.is_ok()))
+                .detach();
         });
-        cx.spawn(async move |_| pwq_ready(opening.await.is_ok()))
-            .detach();
-    });
 }
 
 fn update<R>(f: impl FnOnce(&mut Reader, &mut Context<Reader>) -> R) -> Result<R, JsError> {
@@ -337,6 +340,8 @@ impl Reader {
     }
 
     fn row(&self, index: usize) -> AnyElement {
+        let p = original_gold(false);
+        let inks = [0xff888d, 0xffd458, 0x50d597, 0x84c5ff, 0xcaa4ff, p.text];
         let position = self.matches[index];
         let entry = &self.feed.rows[position];
         let Entry {
@@ -369,7 +374,7 @@ impl Reader {
                         HighlightStyle {
                             underline: Some(UnderlineStyle {
                                 thickness: px(1.5),
-                                color: Some(rgb(INKS[3]).into()),
+                                color: Some(rgb(inks[3]).into()),
                                 wavy: true,
                             }),
                             ..Default::default()
@@ -415,7 +420,7 @@ impl Reader {
         } else {
             text.into_any_element()
         };
-        let stamp = div().text_color(rgb(GOLD)).child(clock);
+        let stamp = div().text_color(rgb(p.accent)).child(clock);
         let header = div()
             .flex()
             .items_center()
@@ -437,16 +442,18 @@ impl Reader {
             .when(!entry.event, |h| {
                 h.child(
                     div()
-                        .text_color(rgb(INKS[*tag]))
+                        .text_color(rgb(inks[*tag]))
                         .child(pwq_translate(NAMES[*tag])),
                 )
                 .child(
-                    div()
-                        .id(("edit", position))
-                        .cursor_pointer()
-                        .text_color(rgb(GOLD))
-                        .hover(|s| s.underline())
-                        .child(pwq_translate("Edit"))
+                    quill_ui::Controls::new(p, 1.)
+                        .tinted_icon_button(
+                            ("edit", position),
+                            pwq_translate("Edit"),
+                            Glyph::Edit.path(),
+                            p.accent,
+                        )
+                        .tooltip(|_, cx| cx.new(|_| WordHint(pwq_translate("Edit"))).into())
                         .on_click({
                             let (speaker, actor, transcript, tag) =
                                 (speaker.clone(), actor.clone(), entry.text.clone(), *tag);
@@ -464,8 +471,8 @@ impl Reader {
                 div()
                     .px_4()
                     .py_2()
-                    .bg(rgb(PANEL))
-                    .border_color(rgb(BORDER))
+                    .bg(rgb(p.panel))
+                    .border_color(rgb(p.border))
                     .border_b_1()
                     .border_x_1()
                     .when(last, |v| v.rounded_b_lg())
@@ -473,7 +480,7 @@ impl Reader {
                         v.rounded_t_lg().border_t_1().child(
                             div()
                                 .pb_1()
-                                .text_color(rgb(GOLD))
+                                .text_color(rgb(p.accent))
                                 .font_weight(FontWeight::BOLD)
                                 .child(speaker.clone()),
                         )
@@ -490,8 +497,8 @@ impl Render for Reader {
         let view = cx.entity();
         let root = div()
             .size_full()
-            .bg(rgb(PAPER))
-            .text_color(rgb(INK))
+            .bg(rgb(original_gold(false).paper))
+            .text_color(rgb(original_gold(false).text))
             .font_family("IBM Plex Sans");
         if self.matches.is_empty() {
             root.flex()

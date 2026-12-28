@@ -2,10 +2,8 @@
 //! Replace the entire entity on campaign or identity change. Edits and copies are
 //! deliberately confined to this instance, with no persistence or provider access.
 
-mod neighbourhood;
 mod prose;
 mod render;
-pub use neighbourhood::neighbourhood;
 use serde::Deserialize;
 use std::{collections::HashSet, fmt};
 
@@ -127,6 +125,12 @@ impl fmt::Debug for Snapshot {
 /// GPUI notification from their host after a state change.
 pub struct Knowledge {
     snapshot: Snapshot,
+    // Positions only. Avoid retaining duplicate bodies or rebuilding every frame.
+    results: Vec<usize>,
+    scroll: [gpui::UniformListScrollHandle; 5],
+    lanes: [Vec<usize>; 3],
+    dates: Vec<usize>,
+    adjacency: Vec<Vec<usize>>,
     tab: Tab,
     query: String,
     selected: Option<usize>,
@@ -153,14 +157,19 @@ impl Knowledge {
     /// # Errors
     /// Returns a generic error for malformed data or missing or duplicate identifiers.
     pub fn from_json(json: &str) -> Result<Self, &'static str> {
+        // Decode once. An untagged enum buffers the entire JSON tree, even
+        // fields such as embedded images and speech that this view never uses.
         #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Source {
-            Wrapped { sample: Snapshot },
-            Direct(Snapshot),
+        struct Source {
+            sample: Option<Snapshot>,
+            campaign: Option<String>,
+            items: Option<Vec<Entry>>,
         }
-        let snapshot = match serde_json::from_str(json).map_err(|_| "Invalid journal snapshot")? {
-            Source::Direct(snapshot) | Source::Wrapped { sample: snapshot } => snapshot,
+        let data: Source = serde_json::from_str(json).map_err(|_| "Invalid journal snapshot")?;
+        let snapshot = match (data.sample, data.campaign, data.items) {
+            (Some(sample), None, None) => sample,
+            (None, Some(campaign), Some(items)) => Snapshot { campaign, items },
+            _ => return Err("Invalid journal snapshot"),
         };
         Self::from_snapshot(snapshot)
     }
@@ -187,8 +196,35 @@ impl Knowledge {
             .iter()
             .position(|e| e.kind == "knowledge")
             .or_else(|| snapshot.items.first().map(|_| 0));
-        Ok(Self {
+        drop(ids);
+        let adjacency = {
+            let by_id = snapshot
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.id.as_str(), i))
+                .collect::<std::collections::HashMap<_, _>>();
+            let mut links = vec![Vec::new(); snapshot.items.len()];
+            for (i, entry) in snapshot.items.iter().enumerate() {
+                for id in &entry.related {
+                    let j = by_id[id.as_str()];
+                    links[i].push(j);
+                    links[j].push(i);
+                }
+            }
+            for row in &mut links {
+                row.sort_unstable();
+                row.dedup();
+            }
+            links
+        };
+        let mut view = Self {
             snapshot,
+            results: Vec::new(),
+            scroll: std::array::from_fn(|_| gpui::UniformListScrollHandle::new()),
+            dates: Vec::new(),
+            lanes: Default::default(),
+            adjacency,
             tab: Tab::Journal,
             selected,
             query: String::new(),
@@ -198,7 +234,53 @@ impl Knowledge {
             newest_first: false,
             history: Vec::new(),
             palette: quill_design::original_gold(false),
-        })
+        };
+        view.refresh_results();
+        Ok(view)
+    }
+
+    fn refresh_results(&mut self) {
+        for handle in &self.scroll {
+            handle.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        }
+        self.results.clear();
+        self.dates.clear();
+        for lane in &mut self.lanes {
+            lane.clear();
+        }
+        for (i, entry) in self.snapshot.items.iter().enumerate() {
+            if entry.matches(&self.query) {
+                self.results.push(i);
+                self.lanes[entry.lane()].push(i);
+                if !entry.event_date.is_empty() {
+                    self.dates.push(i);
+                }
+            }
+        }
+        self.sort_dates();
+    }
+
+    fn reveal_selection(&self) {
+        if let Some(i) = self
+            .selected
+            .and_then(|i| self.results.binary_search(&i).ok())
+        {
+            self.scroll[0].scroll_to_item(i, gpui::ScrollStrategy::Center);
+        }
+    }
+
+    fn sort_dates(&mut self) {
+        self.scroll[4].scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.dates.sort_by(|&a, &b| {
+            let order = self.snapshot.items[a]
+                .event_date
+                .cmp(&self.snapshot.items[b].event_date);
+            if self.newest_first {
+                order.reverse()
+            } else {
+                order
+            }
+        });
     }
 
     /// Current authorised campaign label.
@@ -239,6 +321,7 @@ impl Knowledge {
     pub fn set_tab(&mut self, tab: Tab) {
         if self.available_tabs().any(|item| item == tab) {
             self.tab = tab;
+            self.reveal_selection();
         }
     }
 
@@ -248,11 +331,7 @@ impl Knowledge {
     }
 
     fn visible(&self) -> impl Iterator<Item = (usize, &Entry)> {
-        self.snapshot
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.matches(&self.query))
+        self.results.iter().map(|&i| (i, &self.snapshot.items[i]))
     }
 
     /// Direct links in both directions within the currently visible set.
@@ -260,21 +339,19 @@ impl Knowledge {
         let Some(center) = self.selected else {
             return Vec::new();
         };
-        let selected = &self.snapshot.items[center];
-        self.visible()
-            .filter(|(_, entry)| {
-                selected.related.contains(&entry.id) || entry.related.contains(&selected.id)
-            })
-            .map(|(i, _)| i)
+        self.adjacency[center]
+            .iter()
+            .copied()
+            .filter(|i| self.results.binary_search(i).is_ok())
             .collect()
     }
 
     /// Resolve a visible position returned by the list or graph.
     pub fn entry(&self, index: usize) -> Option<&Entry> {
-        self.snapshot
-            .items
-            .get(index)
-            .filter(|e| e.matches(&self.query))
+        self.results
+            .binary_search(&index)
+            .ok()
+            .and_then(|_| self.snapshot.items.get(index))
     }
 
     /// Recenter the graph, keeping a short trail for Back.
@@ -304,24 +381,13 @@ impl Knowledge {
 
     /// Retrieve story order without substituting a revision date for missing dates.
     pub fn timeline(&self) -> Vec<usize> {
-        let mut dates = self
-            .visible()
-            .filter(|(_, e)| !e.event_date.is_empty())
-            .collect::<Vec<_>>();
-        dates.sort_by(|(_, a), (_, b)| {
-            let order = a.event_date.cmp(&b.event_date);
-            if self.newest_first {
-                order.reverse()
-            } else {
-                order
-            }
-        });
-        dates.into_iter().map(|(i, _)| i).collect()
+        self.dates.clone()
     }
 
     /// Reverse dated groups while retaining the order of entries on a single day.
     pub fn reverse_timeline(&mut self) {
         self.newest_first = !self.newest_first;
+        self.sort_dates();
     }
 
     /// Copy only the visible title and text into a temporary, unverified draft.
@@ -343,6 +409,8 @@ impl Knowledge {
             return false;
         }
         if let Some(copy) = self.selected {
+            self.adjacency[copy].push(source);
+            self.adjacency[source].push(copy);
             self.snapshot.items[copy]
                 .related
                 .push(reviewed_id.to_owned());
@@ -372,7 +440,7 @@ impl Knowledge {
 
     /// Count of entries available for this query, across all views.
     pub fn visible_count(&self) -> usize {
-        self.visible().count()
+        self.results.len()
     }
 
     /// Filter this campaign, preserving selection where possible.
@@ -383,13 +451,11 @@ impl Knowledge {
         }
         self.history.clear();
         self.query = query;
-        if !self
-            .selected
-            .is_some_and(|i| self.snapshot.items[i].matches(&self.query))
-        {
-            let first = self.visible().next().map(|(i, _)| i);
-            self.selected = first;
+        self.refresh_results();
+        if !self.selected.is_some_and(|i| self.entry(i).is_some()) {
+            self.selected = self.results.first().copied();
         }
+        self.reveal_selection();
     }
 
     /// Select a visible entry, ignoring unknown or filtered identifiers.
@@ -398,6 +464,7 @@ impl Knowledge {
         if index.is_some() {
             self.history.clear();
             self.selected = index;
+            self.reveal_selection();
         }
         index.is_some()
     }
@@ -442,6 +509,7 @@ impl Knowledge {
                 }
                 seq += 1;
             };
+            self.adjacency.push(Vec::new());
             self.snapshot.items.push(Entry {
                 id,
                 kind: "note".into(),
@@ -460,8 +528,10 @@ impl Knowledge {
         if !entry.matches(&self.query) {
             self.query.clear();
         }
+        self.refresh_results();
         self.history.clear();
         self.selected = Some(i);
+        self.reveal_selection();
         self.tab = Tab::Journal;
         true
     }
