@@ -437,7 +437,7 @@ impl Controller {
                     let status = r["status"].as_u64().unwrap_or(0) as u16;
                     self.app.connection.online = Some(status != 0);
                     if status == 401 && r["expired"] == true {
-                        self.app.logout();
+                        self.app.end_session(tag == "a:end");
                         self.app.notice = "Your server session ended. Sign in again.".into();
                         self.pending.clear();
                     } else if request["workspace"] == self.app.workspace["id"]

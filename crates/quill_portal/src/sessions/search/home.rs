@@ -93,7 +93,7 @@ impl App {
         }
         self.set("home-query", &query);
         self.sessions.search.query = query.clone();
-        if self.search_scope().next().is_none() {
+        if self.campaign_paused() || self.search_scope().next().is_none() {
             return;
         }
         let ticket = format!("home:result:{}", self.uid());
@@ -147,7 +147,15 @@ impl App {
                     .filter(|v| s(v, "name").to_lowercase().contains(&q))
                     .map(|v| {
                         button(
-                            format!("{} · Session", s(v, "name")),
+                            format!(
+                                "{} · {}",
+                                s(v, "name"),
+                                if self.pending_offline(s(v, "id")) {
+                                    "Session · Offline changes"
+                                } else {
+                                    "Session"
+                                }
+                            ),
                             format!("a:session:{}", s(v, "id")),
                         )
                         .class("home-link")
@@ -202,6 +210,29 @@ impl App {
         let mut links = vec![caption("h2", "Inbox")];
         if invite {
             links.push(command("Review invitation", "a:review"));
+        }
+        if self.editor() {
+            for session in self.search_scope().filter(|v| {
+                v["access"]["copy"] != false
+                    && v["access"]["edit"] != false
+                    && self.pending_offline(s(v, "id"))
+            }) {
+                let action = if self.campaign_paused() {
+                    "x:status".to_owned()
+                } else {
+                    format!("a:session:{}", s(session, "id"))
+                };
+                links.push(
+                    button(format!("{} · Offline changes", s(session, "name")), action)
+                        .class("home-link")
+                        .glyph(quill_design::Glyph::CloudOffline.path()),
+                );
+                if links.len() > self.home_limit() + 1 {
+                    links.truncate(self.home_limit() + 1);
+                    links.push(command("Show more", "home:more"));
+                    return Some(group("card", links));
+                }
+            }
         }
         for item in self.items.iter().filter(|m| m["local"] != true) {
             let id = s(item, "id");

@@ -169,15 +169,17 @@ async function draftIO(e){
             const store=tx.objectStore('changes')
             tx.onabort=()=>reject(tx.error)
             if(e.op==='purge'){
-                const keep=new Set(e.keep)
+                const keep=new Set(e.keep), present=[]
                 const cursor=store.openKeyCursor(IDBKeyRange.bound(e.scope,[...e.scope,[]]))
                 cursor.onsuccess=()=>{
                     const row=cursor.result
                     if(!row)return
-                    if(!keep.has(row.key.slice(e.scope.length).join('/')))store.delete(row.key)
+                    const id=row.key.slice(e.scope.length).join('/')
+                    if(keep.has(id))present.push(id)
+                    else store.delete(row.key)
                     row.continue()
                 }
-                tx.oncomplete=()=>resolve(null)
+                tx.oncomplete=()=>resolve(present)
                 return
             }
             const lookup=store.get(e.scope)
@@ -190,6 +192,7 @@ async function draftIO(e){
             }
             tx.oncomplete=()=>resolve(e.op==='read'?lookup.result:null)
         })
+        if(e.op==='purge')return current
         if(!current)return null
         const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:current.iv,additionalData:aad},current.key,current.cipher)
         const data=JSON.parse(new TextDecoder().decode(bytes))

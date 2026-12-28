@@ -70,8 +70,17 @@ await withPreviews(async(origin,_,password)=>{
         await evaluate('location.reload()')
         await wait('performance.getEntriesByType("navigation")[0]?.type==="reload"')
         await wait('document.querySelector(".campaign-picker .offline")')
-        await cloud()
-        await activate(host,'Resume sync')
+        if(width===390){
+            await host.visit(origin+'campaigns')
+            await wait('document.querySelector(".campaign-picker .offline")')
+            await activate(host,'Beacon · Offline changes')
+            await activate(host,'Resume sync')
+            await wait('!document.querySelector(".campaign-picker .offline")')
+            await activate(host,'Beacon · Offline changes')
+        }else{
+            await cloud()
+            await activate(host,'Resume sync')
+        }
         await activate(host,'Review changes')
         await wait('document.body.innerText.includes("Conflict")')
         assert(await evaluate('document.body.innerText.includes('+JSON.stringify(correction)+')'))

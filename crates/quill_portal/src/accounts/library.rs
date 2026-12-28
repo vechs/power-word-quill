@@ -178,6 +178,7 @@ impl App {
         // the next catalogue is still loading or the connection is offline.
         self.notebook = notebook::State::default();
         self.sessions = sessions::State::default();
+        self.offline_index = Default::default();
         self.knowledge = knowledge::Knowledge::default();
         self.set("k:query", "");
         self.workspace = space.unwrap_or_default();

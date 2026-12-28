@@ -8,7 +8,7 @@ mod dialogue;
 mod feed;
 mod focused;
 mod offline;
-pub(crate) use offline::Offline;
+pub(crate) use offline::{Offline, OfflineIndex};
 mod room;
 mod search;
 mod swatches;

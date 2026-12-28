@@ -13,6 +13,14 @@ struct Draft {
     edits: Edits,
 }
 
+// The campaign inbox gets only identifiers. Do not decrypt or search
+// corrections before opening a fresh authorised transcript.
+#[derive(Default)]
+pub(crate) struct OfflineIndex {
+    ticket: String,
+    sessions: std::collections::HashSet<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Offline {
     scope: Vec<String>,
@@ -67,7 +75,14 @@ impl App {
             })
             .map(|row| s(row, "id"))
             .collect();
-        self.effect(json!({"kind":"draft","scope":[user,wid],"op":"purge","keep":keep}));
+        self.offline_index = OfflineIndex {
+            ticket: self.uid(),
+            ..Default::default()
+        };
+        self.effect(json!({"kind":"draft","scope":[user,wid],"op":"purge","keep":keep,"ticket":self.offline_index.ticket}));
+    }
+    pub(super) fn pending_offline(&self, id: &str) -> bool {
+        self.offline_index.sessions.contains(id)
     }
     fn offline_scope(&self) -> Option<Vec<String>> {
         if !self.logged_in
@@ -121,6 +136,17 @@ impl App {
         let Ok(mut result) = serde_json::from_str::<Value>(value) else {
             return;
         };
+        if !self.offline_index.ticket.is_empty() && result["ticket"] == self.offline_index.ticket {
+            self.offline_index.ticket.clear();
+            if result["ok"] == true {
+                self.offline_index.sessions = arr(&result, "data")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+            }
+            return;
+        }
         if self.offline.ticket.is_empty()
             || result["ticket"] != self.offline.ticket
             || self.offline_scope().as_ref() != Some(&self.offline.scope)
@@ -166,6 +192,12 @@ impl App {
                 return;
             }
             self.offline.current = draft;
+        }
+        let id = s(&self.selected, "id");
+        if self.offline.current.edits.is_empty() {
+            self.offline_index.sessions.remove(id);
+        } else {
+            self.offline_index.sessions.insert(id.to_owned());
         }
         self.offline.ready = true;
     }
@@ -441,6 +473,29 @@ mod tests {
         assert_eq!(app.transcript["lines"][0]["text"], "Line");
         assert!(app.offline_bar().is_none());
     }
+    #[test]
+    fn inbox_uses_current_grants_and_rejects_superseded_inventory() {
+        let mut app = fixture();
+        app.tab = "Home".into();
+        app.catalog = json!({"sessions":[app.selected]});
+        app.prune_offline(false);
+        let older = app.offline_index.ticket.clone();
+        app.prune_offline(false);
+        app.offline_result(&json!({"ticket":older,"ok":true,"data":["c/s"]}).to_string());
+        assert!(app.campaign_inbox(false).is_none());
+        app.offline_result(
+            &json!({"ticket":app.offline_index.ticket,"ok":true,"data":["c/s"]}).to_string(),
+        );
+        assert!(app.campaign_inbox(false).is_some());
+        app.catalog["sessions"][0]["access"]["copy"] = json!(false);
+        assert!(app.campaign_inbox(false).is_none());
+        app.end_session(false);
+        assert!(app.effects.last().expect("logout")["user"].is_null());
+        let mut signed_out = fixture();
+        signed_out.logout();
+        assert_eq!(signed_out.effects.last().expect("logout")["user"], "u");
+    }
+
     #[test]
     fn offline_edit_requires_complete_speech_and_all_grants() {
         let mut app = fixture();

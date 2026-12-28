@@ -177,10 +177,13 @@ impl App {
         if self.campaign_paused() && !matches!(tab, "Settings" | "WorkspaceAdmin") {
             sections.push(row(vec![
                 caption("strong", "Working offline"),
-                command("Resume sync", "x:status")
+                command("Campaign connection", "x:status")
                     .glyph(quill_design::Glyph::CloudConnected.path()),
             ]));
             if tab != "Transcript" || self.transcript.is_null() {
+                if tab == "Home" {
+                    sections.extend(self.campaign_inbox(false));
+                }
                 sections.push(caption("p", "Resume sync to open campaign content."));
                 return layout.child(
                     node("section")
@@ -376,9 +379,12 @@ impl App {
         }
     }
     pub(super) fn logout(&mut self) {
+        self.end_session(true);
+    }
+    pub(super) fn end_session(&mut self, explicit: bool) {
         let demo = self.demo;
         let generation = self.generation + 1;
-        let user = self.workspace["user_id"].clone();
+        let user = explicit.then(|| self.workspace["user_id"].clone());
         *self = Self {
             demo,
             generation,

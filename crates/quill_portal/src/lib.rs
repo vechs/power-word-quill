@@ -30,6 +30,7 @@ pub(crate) struct App {
     notebook: notebook::State,
     sessions: sessions::State,
     offline: sessions::Offline,
+    offline_index: sessions::OfflineIndex,
     tour: tour::Tour,
     now: String,
     drawer: bool,
