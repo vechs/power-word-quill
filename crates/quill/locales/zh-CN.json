@@ -1,4 +1,11 @@
 {
+  "Sync notes and Knowledge": "同步笔记和知识",
+  "Create Only Me server copies. Future title and text edits sync both ways.": "在服务器上创建仅自己可见的副本。今后对标题和正文的修改将双向同步。",
+  "Only new plain notes and Knowledge entries are eligible.": "仅限新的纯文本笔记和知识条目。",
+  "No eligible entries.": "没有符合条件的条目。",
+  "Clear this page": "取消选择本页",
+  "Select this page": "选择本页",
+  "Some copies could not be linked. Check the server before trying again.": "部分副本无法关联。请在重试前检查服务器。",
   "Ready": "就绪",
   "Transcript": "转录",
   "Create or choose a campaign first.": "请先创建或选择战役。",

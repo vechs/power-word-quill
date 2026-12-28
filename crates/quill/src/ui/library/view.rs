@@ -62,6 +62,9 @@ impl Desktop {
         if !self.prepare_materials(cx) {
             return self.materials_unavailable(false, cx);
         }
+        if let Some(review) = self.private_upload_review(cx) {
+            return review;
+        }
         let slot = 0;
         self.materials.filters[slot].query.get_or_insert_with(|| {
             let query = field("", cx);
@@ -163,6 +166,7 @@ impl Desktop {
             row()
                 .child(heading(tr("Notebook")))
                 .child(div().flex_1())
+                .children(self.private_upload_button(cx))
                 .when(
                     m.edit.is_none() && m.share.is_none() && m.book.drafts[slot].is_none(),
                     |r| {

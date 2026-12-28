@@ -4,6 +4,7 @@
 use super::*;
 use crate::server::DocumentLink;
 use remote::Target;
+pub(super) mod bulk;
 
 fn content(item: &Material) -> String {
     quill_sync::digest(format!("{}:{}{}", item.title.len(), item.title, item.text).as_bytes())
@@ -267,6 +268,7 @@ impl Desktop {
         };
         let m = &self.materials;
         if m.failed
+            || m.remote.as_ref().is_some_and(|r| r.batch.is_some())
             || m.campaign != self.active
             || m.edit.is_some()
             || m.share.is_some()

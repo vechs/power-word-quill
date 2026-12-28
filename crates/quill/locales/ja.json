@@ -1,4 +1,11 @@
 {
+  "Sync notes and Knowledge": "ノートとナレッジを同期",
+  "Create Only Me server copies. Future title and text edits sync both ways.": "サーバーに自分だけが見られるコピーを作成します。今後はタイトルと本文の変更が双方向に同期されます。",
+  "Only new plain notes and Knowledge entries are eligible.": "新規のテキストのみのノートとナレッジ項目が対象です。",
+  "No eligible entries.": "対象の項目はありません。",
+  "Clear this page": "このページの選択を解除",
+  "Select this page": "このページを選択",
+  "Some copies could not be linked. Check the server before trying again.": "一部のコピーをリンクできませんでした。再試行する前にサーバーを確認してください。",
   "Ready": "準備完了",
   "Transcript": "文字起こし",
   "Create or choose a campaign first.": "まずキャンペーンを作成または選択してください。",

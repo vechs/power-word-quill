@@ -179,6 +179,7 @@ impl Snapshot {
 
 pub(super) struct Remote {
     pub target: Target,
+    pub batch: Option<document_sync::bulk::Review>,
     pub data: Option<Snapshot>,
     pub busy: bool,
     request: Uuid,
@@ -202,6 +203,7 @@ pub(super) enum Action {
     Verify(Box<preview::Verification>),
     Save(Box<Material>, bool),
     SyncText(document_sync::Pending),
+    CreatePrivate(Box<document_sync::bulk::Job>),
     Reveal(Uuid, u64, Uuid, bool),
     Remove(Uuid, u64),
     Unshare(Uuid, u64),
@@ -223,6 +225,7 @@ impl Action {
                     &json!({"base":base,"revealed":revealed}),
                 )?;
             }
+            Self::CreatePrivate(job) => job.send(api, target)?,
             Self::SyncText(pending) => pending.send(api, &path)?,
             Self::Save(item, gm) => {
                 if !item.local_files.is_empty() {
@@ -328,6 +331,7 @@ impl Desktop {
                 self.materials.image = None;
             }
             *remote = target.map(|target| Remote {
+                batch: None,
                 target,
                 data: None,
                 next: Instant::now(),
@@ -363,7 +367,10 @@ impl Desktop {
         };
         let request = Uuid::new_v4();
         remote.request = request;
-        remote.writing = matches!(action, Action::Save(..) | Action::SyncText(..));
+        remote.writing = matches!(
+            action,
+            Action::Save(..) | Action::SyncText(..) | Action::CreatePrivate(..)
+        );
         remote.reviewing = match &action {
             Action::Review(job) => Some(job.id()),
             _ => None,
@@ -452,6 +459,7 @@ impl Desktop {
             m.share = None;
             m.secret_confirmation = None;
             m.gallery.retain_visible(None);
+            remote.batch = None;
             remote.data = None;
             m.verified_citation = None;
             m.discussion.receive(None, None);
@@ -473,6 +481,7 @@ impl Desktop {
             }
             return;
         }
+        let mut completed = None;
         let reconcile = ok && matches!(action, Action::Load | Action::SyncText(..));
         // Do not retain a prior reader check across a snapshot refresh.
         m.verified_citation = None;
@@ -497,6 +506,8 @@ impl Desktop {
             } else {
                 self.error = Some(tr("Could not update the discussion. Check access and refresh before retrying.").into());
             }
+        } else if let Action::CreatePrivate(job) = action {
+            completed = Some(job);
         } else if matches!(action, Action::SyncText(..)) {
             if !ok {
                 self.error = Some(tr("Document sync needs review. Both copies were kept.").into());
@@ -531,6 +542,7 @@ impl Desktop {
             }) {
                 m.edit = None;
             }
+            remote.batch = None;
             m.share = None;
             m.confirm = None;
             for f in &mut m.filters {
@@ -558,7 +570,9 @@ impl Desktop {
         {
             m.image = None;
         }
-        if reconcile {
+        if let Some(job) = completed {
+            self.finish_private_uploads(&job, cx);
+        } else if reconcile {
             self.reconcile_documents(cx);
         }
     }

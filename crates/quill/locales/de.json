@@ -1,4 +1,11 @@
 {
+  "Sync notes and Knowledge": "Notizen und Wissen synchronisieren",
+  "Create Only Me server copies. Future title and text edits sync both ways.": "Serverkopien mit „Nur ich“ erstellen. Änderungen an Titel und Text werden künftig in beide Richtungen synchronisiert.",
+  "Only new plain notes and Knowledge entries are eligible.": "Nur neue, einfache Notizen und Wissenseinträge sind verfügbar.",
+  "No eligible entries.": "Keine geeigneten Einträge.",
+  "Clear this page": "Auswahl auf dieser Seite aufheben",
+  "Select this page": "Diese Seite auswählen",
+  "Some copies could not be linked. Check the server before trying again.": "Einige Kopien konnten nicht verknüpft werden. Vor einem neuen Versuch den Server prüfen.",
   "Ready": "Bereit",
   "Transcript": "Transkript",
   "Create or choose a campaign first.": "Erstellen oder wählen Sie zuerst eine Kampagne.",

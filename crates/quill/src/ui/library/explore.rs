@@ -355,6 +355,7 @@ impl Desktop {
                                 MUTED,
                             ))),
                     )
+                    .children(self.private_upload_button(cx))
                     .child(
                         control("new-knowledge-entry")
                             .flex()
@@ -419,6 +420,9 @@ impl Desktop {
 
     pub(super) fn explore_knowledge(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let ready = self.prepare_materials(cx);
+        if ready && let Some(review) = self.private_upload_review(cx) {
+            return review;
+        }
         let tab = self.materials.explore.tab;
         self.materials
             .explore
