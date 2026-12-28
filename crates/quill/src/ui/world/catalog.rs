@@ -739,21 +739,8 @@ pub(super) struct LinkFile {
     actors: BTreeMap<String, String>,
 }
 
-#[derive(PartialEq)]
-pub(super) struct JournalTarget {
-    key: String,
-    pub id: String,
-    revision: String,
-    body: String,
-}
-
-#[derive(PartialEq)]
-pub(super) struct ItemTarget {
-    key: String,
-    pub id: String,
-    revision: String,
-    pub observation: library::FoundryItem,
-}
+pub(super) type JournalTarget = quill_sync::replication::Observation<String>;
+pub(super) type ItemTarget = quill_sync::replication::Observation<library::FoundryItem>;
 
 pub(super) struct ActorTarget {
     key: String,
@@ -779,11 +766,14 @@ impl LinkFile {
             && opaque(&doc.revision)
             && !page.text.trim().is_empty()
             && catalog.matches(&doc.uuid, page))
-        .then(|| JournalTarget {
-            key: self.key.clone(),
-            id: doc.uuid.clone(),
-            revision: doc.revision.clone(),
-            body: quill_sync::digest(page.text.as_bytes()),
+        .then(|| {
+            JournalTarget::new(
+                "foundry.journal",
+                &self.key,
+                &doc.uuid,
+                &doc.revision,
+                quill_sync::digest(page.text.as_bytes()),
+            )
         })
     }
 
@@ -818,17 +808,18 @@ impl LinkFile {
             _ => return None,
         };
         let (item_type, quantity) = rich::item_fields(&page.details)?;
-        Some(ItemTarget {
-            key: self.key.clone(),
-            id: doc.uuid.clone(),
-            revision: doc.revision.clone(),
-            observation: library::FoundryItem {
+        Some(ItemTarget::new(
+            "foundry.item",
+            &self.key,
+            &doc.uuid,
+            &doc.revision,
+            library::FoundryItem {
                 name: doc.name.clone(),
                 carrier,
                 item_type,
                 quantity,
             },
-        })
+        ))
     }
 
     pub(super) fn refresh_cast(&mut self, names: &[String]) {

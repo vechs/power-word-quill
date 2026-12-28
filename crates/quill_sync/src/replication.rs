@@ -65,6 +65,48 @@ impl Manifest {
     }
 }
 
+/// A provider's reviewed public projection. Re-read under the live grant
+/// and compare the complete observation before using it. This value cannot
+/// authorise a read or a write, and deliberately has no wire format.
+#[derive(PartialEq, Eq)]
+pub struct Observation<T> {
+    provider: &'static str,
+    scope: String,
+    /// Stable provider document identity.
+    pub id: String,
+    revision: String,
+    /// Only the fields the user actually reviewed, or a digest of them.
+    pub observation: T,
+}
+
+impl<T> Observation<T> {
+    /// Bind the identity to the registration (including account and world).
+    /// Pass an opaque scope, never a token or connection string.
+    pub fn new(
+        provider: &'static str,
+        scope: &str,
+        id: &str,
+        revision: &str,
+        observation: T,
+    ) -> Self {
+        Self {
+            provider,
+            scope: scope.to_owned(),
+            id: id.to_owned(),
+            revision: revision.to_owned(),
+            observation,
+        }
+    }
+}
+
+impl<T> std::fmt::Debug for Observation<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Observation")
+            .field("provider", &self.provider)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Outcome for one complete, independently versioned value.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -131,6 +173,18 @@ impl std::fmt::Debug for Manifest {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn observations_are_bound_to_the_provider_and_reviewed_content() {
+        let source = |provider, scope: &str, body: &str| {
+            Observation::new(provider, scope, "1", "a", body.to_owned())
+        };
+        let live = source("journal", "world-a", "private");
+        assert_ne!(live, source("item", "world-a", "private"));
+        assert_ne!(live, source("journal", "world-b", "private"));
+        assert_ne!(live, source("journal", "world-a", "edited"));
+        assert!(!format!("{live:?}").contains("private"));
+    }
+
     #[test]
     fn nested_merge_preserves_removals_nulls_and_independent_fields() {
         let base = json!({"x":{"a":1,"b":2},"obsolete":true});
