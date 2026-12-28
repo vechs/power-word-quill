@@ -252,6 +252,7 @@ impl App {
         let revised = self.selected["revision"] != selected["revision"];
         self.selected = selected;
         self.catalog = catalog;
+        self.prune_offline(false);
         let changed =
             changed || role != self.role() || workspace_role != s(&self.workspace, "role");
         if !changed && !new && !start {

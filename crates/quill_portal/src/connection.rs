@@ -96,6 +96,11 @@ impl App {
             self.notice = "Resume another campaign before pausing more.".into();
             return;
         }
+        if paused && self.offline_waiting() {
+            self.notice =
+                "Review the existing offline changes before starting another draft.".into();
+            return;
+        }
         self.close();
         if paused {
             self.connection.paused.push(key);
@@ -185,6 +190,9 @@ impl App {
         if self.pause_key(s(&self.selected, "campaign_id")).is_some() {
             items.push(command("Work offline", "x:pause").glyph(Glyph::CloudOffline.path()));
             items.push(caption("small","Keep this completed transcript open. Audio and document transfers stop. Requests already sent may finish."));
+            if self.offline_editable() {
+                items.push(caption("small","Transcript corrections are stored on this browser until reviewed or signed out. Resume sync to compare before saving to the server."));
+            }
         }
         if self.connection.online == Some(false) {
             items.push(caption(

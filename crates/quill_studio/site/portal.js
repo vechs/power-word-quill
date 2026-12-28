@@ -141,7 +141,72 @@ function pickFile(e,deliver){
 }
 const zoomKey=demo?'pwq.demo.textZoom':'pwq.textZoom'
 const pauseKey='pwq.paused.'+base
+// Keep edits out of local/sessionStorage and serialize operations per tab.
+// The non-exportable key is structured-cloned alongside the ciphertext.
+// Same-origin scripts remain trusted. Rust checks grants before every read.
+let draftQueue=Promise.resolve()
+function draftStore(){
+    return new Promise((resolve,reject)=>{
+        const operation=indexedDB.open('pwq.drafts.'+base,1)
+        operation.onupgradeneeded=()=>operation.result.createObjectStore('changes')
+        operation.onsuccess=()=>resolve(operation.result)
+        operation.onerror=()=>reject(operation.error)
+    })
+}
+async function draftIO(e){
+    const aad=new TextEncoder().encode(JSON.stringify([base,...e.scope]))
+    let record
+    if(e.op==='write' && e.data){
+        const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+        const iv=crypto.getRandomValues(new Uint8Array(12))
+        const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},key,new TextEncoder().encode(JSON.stringify(e.data)))
+        record={key,iv,cipher,stamp:e.data.stamp}
+    }
+    const db=await draftStore()
+    try{
+        const current=await new Promise((resolve,reject)=>{
+            const tx=db.transaction('changes',e.op==='read'?'readonly':'readwrite')
+            const store=tx.objectStore('changes')
+            tx.onabort=()=>reject(tx.error)
+            if(e.op==='purge'){
+                const keep=new Set(e.keep)
+                const cursor=store.openKeyCursor(IDBKeyRange.bound(e.scope,[...e.scope,[]]))
+                cursor.onsuccess=()=>{
+                    const row=cursor.result
+                    if(!row)return
+                    if(!keep.has(row.key.slice(e.scope.length).join('/')))store.delete(row.key)
+                    row.continue()
+                }
+                tx.oncomplete=()=>resolve(null)
+                return
+            }
+            const lookup=store.get(e.scope)
+            lookup.onsuccess=()=>{
+                if(e.op!=='write')return
+                // Do not overwrite a newer correction from a second tab.
+                if((lookup.result?.stamp||'')!==e.previous)return tx.abort()
+                if(record)store.put(record,e.scope)
+                else store.delete(e.scope)
+            }
+            tx.oncomplete=()=>resolve(e.op==='read'?lookup.result:null)
+        })
+        if(!current)return null
+        const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:current.iv,additionalData:aad},current.key,current.cipher)
+        const data=JSON.parse(new TextDecoder().decode(bytes))
+        if(data.stamp!==current.stamp)throw Error()
+        return data
+    }finally{db.close()}
+}
+function draftEffect(e,deliver){
+    draftQueue=draftQueue.then(()=>draftIO(e)).then(data=>{
+        if(e.ticket)deliver('offline-result',JSON.stringify({ticket:e.ticket,ok:true,data}))
+    }).catch(()=>{
+        if(e.ticket)deliver('offline-result',JSON.stringify({ticket:e.ticket,ok:false}))
+    })
+    return draftQueue
+}
 async function effect(e,deliver){
+    if(e.kind==='draft'&&!demo)return draftEffect(e,deliver)
     if(e.kind==='pause-list'&&!demo){
         try{localStorage.setItem(pauseKey,JSON.stringify(e.list))}
         catch{deliver('error','The offline setting will only last until reload.')}
@@ -160,6 +225,7 @@ async function effect(e,deliver){
             sessionStorage.removeItem('pwq.token'+base)
             sessionStorage.removeItem('pwq.qr'+base)
             watch(null)
+            if(e.user)await draftEffect({op:'purge',scope:[e.user]},deliver)
             const {sessionEffect}=await import('./session-host.js')
             await sessionEffect({kind:'s:stop'},()=>{},'')
         }

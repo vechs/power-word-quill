@@ -7,6 +7,8 @@ mod completions;
 mod dialogue;
 mod feed;
 mod focused;
+mod offline;
+pub(crate) use offline::Offline;
 mod room;
 mod search;
 mod swatches;
@@ -226,6 +228,7 @@ impl App {
             );
         } else {
             panel.push(self.transcript_toolbar());
+            panel.extend(self.offline_bar());
         }
         if self.can_hear_session() {
             if self.sessions.audio.is_object() || !events && !rows(&self.sessions.tracks).is_empty()
@@ -410,6 +413,10 @@ impl App {
             || !self.sessions.revision.is_u64()
         {
             self.notice = "The transcript changed. Reopen this entry.".into();
+            return;
+        }
+        if self.campaign_paused() {
+            self.stage_offline(&edits);
             return;
         }
         let mut body =
@@ -652,6 +659,7 @@ impl App {
 
     pub(crate) fn sessions_modal(&self) -> Node {
         match self.modal.as_str() {
+            "s:draft" | "s:forget" => self.draft_view(),
             "s:queue" => self.review_queue(),
             "s:query" | "s:query-delete" => self.search_modal(),
             "s:room-confirm" => sheet(
@@ -685,6 +693,7 @@ impl App {
         let line = &self.transcript["lines"][index];
         let j = tokens.next().and_then(|v| v.parse::<usize>().ok());
         match cmd {
+            "draft" | "discard" | "forget" | "publish" => self.offline_action(cmd),
             _ if cmd.starts_with("query") => self.search_action(cmd, index, value),
             _ if cmd.starts_with("mic-") => self.mic_action(cmd, value),
             "tools" => self.tools_action(arg, j),
@@ -816,6 +825,7 @@ impl App {
 
     pub(crate) fn sessions_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "s:draft-saved" => self.finish_offline(),
             "s:comparison" => self.comparison_reply(&data),
             _ if tag.starts_with("s:query-") => self.search_reply(tag, data),
             _ if tag.starts_with("s:mic-") => self.mic_reply(tag, data),

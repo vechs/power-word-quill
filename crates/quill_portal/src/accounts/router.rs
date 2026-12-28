@@ -252,6 +252,9 @@ impl App {
                 // Loss of transport isn't a grant revocation.
                 return;
             }
+            if matches!(status, 403 | 404) {
+                self.prune_offline(true);
+            }
             self.initial_route.clear();
             self.accounts.preferred_session.clear();
             self.catalog = Value::Null;

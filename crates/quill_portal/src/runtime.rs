@@ -425,6 +425,7 @@ impl Controller {
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
+            "offline-result" => self.app.offline_result(value),
             "compact" => self.app.compact = value == "true",
             "history" => self.app.restore_route(value),
             "response" => {
@@ -455,6 +456,10 @@ impl Controller {
                     {
                         if (200..300).contains(&status) {
                             self.app.reply(tag, r["data"].take());
+                        } else if tag == "s:draft-saved" && matches!(status, 403 | 404 | 409) {
+                            self.app.go("Transcript");
+                            self.app.accounts_refresh();
+                            self.app.notice="Session or access changed. Check the latest version before reviewing again.".into();
                         } else if tag.starts_with("a:") {
                             self.app.accounts_error(tag, status, s(&r, "error"));
                         } else if tag.starts_with("c:") {

@@ -52,6 +52,7 @@ impl App {
             self.collections = collections::Library::default();
         }
         self.generation += 1;
+        self.offline = Default::default();
         self.drawer = false;
         if !self.demo {
             self.effect(json!({"kind":"s:stop"}));
@@ -362,7 +363,10 @@ impl App {
                 self.items = data.as_array().cloned().unwrap_or_default();
                 self.graph_start();
             }
-            "transcript" => self.transcript = data,
+            "transcript" => {
+                self.transcript = data;
+                self.load_offline();
+            }
             _ if tag.starts_with("c:") => self.collections_reply(tag, data),
             _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
             _ if tag.starts_with("home:result:") => self.home_reply(tag, data),
@@ -374,6 +378,7 @@ impl App {
     pub(super) fn logout(&mut self) {
         let demo = self.demo;
         let generation = self.generation + 1;
+        let user = self.workspace["user_id"].clone();
         *self = Self {
             demo,
             generation,
@@ -383,7 +388,7 @@ impl App {
         };
         self.effect(json!({"kind":"a:wizard-stop"}));
         self.effect(json!({"kind":"a:relay-stop"}));
-        self.effect(json!({"kind":"logout"}));
+        self.effect(json!({"kind":"logout","user":user}));
     }
     pub(super) fn enter_demo(&mut self) {
         if !self.demo {

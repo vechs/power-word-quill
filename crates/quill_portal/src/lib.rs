@@ -29,6 +29,7 @@ pub(crate) struct App {
     collections: collections::Library,
     notebook: notebook::State,
     sessions: sessions::State,
+    offline: sessions::Offline,
     tour: tour::Tour,
     now: String,
     drawer: bool,
@@ -104,7 +105,9 @@ impl App {
         )
     }
     fn role(&self) -> String {
-        let id = s(&self.selected, "campaign_id");
+        self.campaign_role_for(s(&self.selected, "campaign_id"))
+    }
+    fn campaign_role_for(&self, id: &str) -> String {
         let role = self.catalog["campaign_roles"][id]
             .as_str()
             .or_else(|| self.workspace["campaign_roles"][id].as_str())
