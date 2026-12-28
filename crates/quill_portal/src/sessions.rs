@@ -207,7 +207,7 @@ impl App {
                         }
                     },
                 );
-            panel.push(text("small",format!("Recorded with the transcript · {age} · Open the desktop library for journals, actors and scenes.")));
+            panel.push(text("small",format!("Recorded with the transcript · {age} · Scene maps and compendiums are available on desktop.")));
             panel.push(select("event-kind", &self.sessions.kind, options).action("s:kind"));
             panel.push(
                 field("search", "session-filter", &self.sessions.query)

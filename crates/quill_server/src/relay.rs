@@ -185,7 +185,7 @@ async fn write(
     if !owner && !gm {
         return Err(DENIED);
     }
-    sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR UPDATE")
+    sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
         .bind(wid)
         .bind(cid)
         .fetch_one(&mut *tx)
