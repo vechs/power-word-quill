@@ -565,7 +565,13 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     assert!(contains(&modal, "AC"));
     assert!(!contains(&modal, "unavailable"));
     notify(&mut app, "library", json!({"op":"invalidate"}));
+    assert!(!contains(&app.accounts_modal(), "Navigator"));
+    assert_eq!(
+        app.effects.last().expect("refresh timer")["kind"],
+        "a:relay-refresh"
+    );
     app.effects.clear();
+    notify(&mut app, "library", json!({"op":"invalidate"}));
     app.accounts_action("a:relay-library-read:14", "");
     assert!(app.effects.is_empty());
     notify(
@@ -574,6 +580,19 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
         json!({"op":"read","doc":{"uuid":"Actor.14","name":"Sailor 14","text":"Navigator"}}),
     );
     assert!(!contains(&app.accounts_modal(), "Navigator"));
+    notify(&mut app, "library-refresh", Value::Null);
+    assert_eq!(app.effects.len(), 1);
+    assert_eq!(app.effects[0]["request"], json!({"op":"list"}));
+    notify(&mut app, "library", json!({"op":"list","docs":documents}));
+    app.accounts_action("a:relay-library-hide", "");
+    app.effects.clear();
+    notify(&mut app, "library", json!({"op":"invalidate"}));
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:relay-library", "");
+    assert_eq!(
+        app.effects.last().expect("reopen")["request"],
+        json!({"op":"list"})
+    );
     notify(&mut app, "library-closed", Value::Null);
     assert!(contains(&app.accounts_modal(), "Reconnect library"));
     notify(&mut app, "suspended", Value::Null);

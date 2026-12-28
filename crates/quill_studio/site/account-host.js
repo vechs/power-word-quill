@@ -144,6 +144,16 @@ export async function accountEffect(effect,send) {
         }
         case 'a:relay-library':
             return connectRelay(effect,send,2)
+        case 'a:relay-refresh': {
+            const reader=readers.get(2)
+            if(reader?.ready && setup?.epoch===effect.epoch && !reader.refresh){
+                reader.refresh=setTimeout(()=>{
+                    reader.refresh=undefined
+                    if(readers.get(2)===reader)notifyRelay(send,effect.epoch,'library-refresh')
+                },350)
+            }
+            break
+        }
         case 'a:relay-request':
             return requestDocument(effect,send)
         case 'a:relay-stop':
@@ -213,6 +223,7 @@ function stopRelay() {
     readers.clear()
     for(const reader of previous) {
         clearTimeout(reader.timer)
+        clearTimeout(reader.refresh)
         reader.socket.close()
     }
 }
@@ -258,6 +269,7 @@ function connectRelay({epoch,relay,world},send,protocol) {
     function end() {
         if(readers.get(protocol)!==reader)return
         clearTimeout(reader.timer)
+        clearTimeout(reader.refresh)
         readers.delete(protocol)
         socket.close()
         closed()

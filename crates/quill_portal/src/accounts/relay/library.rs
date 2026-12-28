@@ -7,6 +7,7 @@ const PAGE: usize = 12;
 pub(super) struct Library {
     pub(super) visible: bool,
     connected: bool,
+    dirty: bool,
     pending: String,
     directory: Value,
     doc: Value,
@@ -16,6 +17,7 @@ pub(super) struct Library {
 impl Library {
     fn reset(&mut self) {
         self.pending.clear();
+        self.dirty = false;
         self.directory = Value::Null;
         self.doc = Value::Null;
         self.page = 0;
@@ -55,6 +57,11 @@ impl App {
                     let e = json!({"kind":"a:relay-library","epoch":self.form_epoch,"relay":d["relay_url"],"world":d["world"]});
                     self.notice.clear();
                     self.effect(e);
+                } else if lib.connected
+                    && lib.pending.is_empty()
+                    && (lib.dirty || lib.directory.is_null())
+                {
+                    self.library_action("a:relay-library-list");
                 }
             }
             _ if !lib.visible || !lib.connected || !lib.pending.is_empty() => {}
@@ -92,6 +99,9 @@ impl App {
                     self.library_action("a:relay-library-list");
                 }
             }
+            "library-refresh" if lib.connected && lib.visible && lib.dirty => {
+                self.library_action("a:relay-library-list");
+            }
             "library-closed" => {
                 lib.reset();
                 lib.connected = false;
@@ -100,6 +110,17 @@ impl App {
             "library" if lib.connected => {
                 let data = &mut msg["data"];
                 match s(data, "op") {
+                    // The relay replaces an in-flight response with this frame.
+                    // Drop all readable data synchronously, including a document
+                    // already on screen. Coalesce bursts to one directory read.
+                    "invalidate" if !lib.dirty => {
+                        lib.reset();
+                        lib.dirty = true;
+                        if lib.visible {
+                            self.effect(json!({"kind":"a:relay-refresh","epoch":self.form_epoch}));
+                        }
+                    }
+                    _ if lib.dirty => {}
                     "list"
                         if lib.pending == "list"
                             && data["docs"].is_array()
@@ -124,7 +145,12 @@ impl App {
 
     pub(super) fn library_rows(&self, rows: &mut Vec<Node>) {
         let lib = &self.accounts.relay.library;
-        if !lib.pending.is_empty() {
+        if lib.dirty {
+            rows.push(caption(
+                "p",
+                "Foundry changed. Refreshing the authorised library…",
+            ));
+        } else if !lib.pending.is_empty() {
             rows.push(caption("p", "Loading from Foundry…"));
         } else if !lib.connected {
             rows.push(command("Reconnect library", "a:relay-library"));
