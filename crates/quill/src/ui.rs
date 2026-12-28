@@ -233,6 +233,7 @@ enum Dialog {
         name: Field,
     },
     Foundry {
+        preset: Option<Box<foundry::Preset>>,
         parent: Box<Dialog>,
         url: Field,
         secret: String,
