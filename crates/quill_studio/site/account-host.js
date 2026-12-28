@@ -96,6 +96,17 @@ export async function accountEffect(effect,send) {
             return copyRelaySetup(effect,send)
         case 'a:relay-start':
             return connectRelay(effect,send,1)
+        case 'a:relay-align':
+            if(setup?.epoch===effect.epoch && Number.isFinite(setup.start))
+                notifyRelay(send,effect.epoch,'align',{roundtrip_ms:Math.round(performance.now()-setup.start)})
+            break
+        case 'a:relay-download': {
+            const anchor=document.createElement('a')
+            anchor.href=URL.createObjectURL(new Blob([JSON.stringify(effect.data)],{type:'application/json'}))
+            anchor.download='PWQ-public-rolls.json'
+            try { anchor.click() } finally { setTimeout(()=>URL.revokeObjectURL(anchor.href),30000) }
+            break
+        }
         case 'a:relay-library':
             return connectRelay(effect,send,2)
         case 'a:relay-request':
@@ -237,7 +248,8 @@ function connectRelay({epoch,relay,world},send,protocol) {
             notifyRelay(send,epoch,'library',{data:frame})
         } else if(typeof frame?.user==='string' && typeof frame.text==='string') {
             const offset_ms=Math.max(0,Math.round(performance.now()-key.start))
-            notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text,offset_ms})
+            notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text,offset_ms,
+                event_kind:frame.kind,total:frame.total,d20:frame.d20})
         }
     }
 }

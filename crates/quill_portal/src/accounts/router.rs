@@ -210,6 +210,9 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag == "a:relay-clock" {
+            return; // The optional microphone clock can be unavailable.
+        }
         if tag.starts_with("a:relay") {
             self.close();
         }

@@ -579,3 +579,95 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     notify(&mut app, "suspended", Value::Null);
     assert!(app.modal.is_empty());
 }
+
+fn relay_listener() -> App {
+    let mut app = workspace();
+    app.selected = json!({"id":"c/s","campaign_id":"c","campaign":"Coast","access":{"edit":true,"audio":true,"copy":true}});
+    app.accounts.secure = true;
+    app.tab = "Foundry".into();
+    app.accounts_reply("a:relay",json!({"revision":2,"editable":false,"configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
+    app.set("relay-stream", "connecting");
+    app.accounts_action(
+        "a:relay-notify",
+        &json!({"epoch":app.form_epoch,"state":"connected"}).to_string(),
+    );
+    app
+}
+
+#[test]
+fn live_clock_aligns_to_an_existing_room_and_exports_only_explicit_roll_facts() {
+    let mut app = relay_listener();
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/sessions/c/s/microphone"
+    );
+    assert_eq!(request(&app)["method"], "GET");
+    let epoch = app.form_epoch;
+    app.accounts_reply(
+        "a:relay-clock",
+        json!({"room":"private","opened":1_000,"now":61_100,"participants":[{"track":"secret"}]}),
+    );
+    app.accounts_action(
+        "a:relay-notify",
+        &json!({"epoch":epoch,"state":"align","roundtrip_ms":200}).to_string(),
+    );
+    app.effects.clear();
+    for (kind, time, face) in [("check", 3000, 18), ("chat", 3050, 1), ("roll", 2000, 31)] {
+        app.accounts_action("a:relay-notify",&json!({"epoch":epoch,"state":"event","offset_ms":time,"user":"Robin","text":"Roll 31","event_kind":kind,"total":31,"d20":face,"token":"private"}).to_string());
+    }
+    assert!(app.effects.is_empty());
+    assert!(contains(&app.accounts_modal(), "Room clock"));
+    assert!(contains(&app.accounts_modal(), "+1:03"));
+    app.accounts_action("a:relay-export", "");
+    assert_eq!(
+        app.effects.pop(),
+        Some(
+            json!({"kind":"a:relay-download","data":{"version":1,"clock":"room","rolls":[
+                {"kind":"check","offset_ms":63000,"total":31,"d20":18},
+                {"kind":"roll","offset_ms":63050,"total":31}
+            ]}})
+        )
+    );
+    app.selected["access"]["copy"] = json!(false);
+    app.accounts_action("a:relay-export", "");
+    assert!(app.effects.is_empty());
+    assert!(!contains(&app.accounts_modal(), "Download public rolls"));
+}
+
+#[test]
+fn missing_or_unreliable_clocks_do_not_interrupt_the_relay_or_attach_another_session() {
+    for mode in [
+        "denied",
+        "unavailable",
+        "slow",
+        "session changed",
+        "wrong order",
+    ] {
+        let mut app = relay_listener();
+        match mode {
+            "denied" => app.accounts_error("a:relay-clock", 403, "denied"),
+            "unavailable" => app.accounts_reply("a:relay-clock", json!({"room":null})),
+            "wrong order" => app.accounts_reply(
+                "a:relay-clock",
+                json!({"room":"private","opened":2,"now":1}),
+            ),
+            _ => {
+                app.accounts_reply(
+                    "a:relay-clock",
+                    json!({"room":"private","opened":1_000,"now":61_100}),
+                );
+                if mode == "session changed" {
+                    app.selected["id"] = json!("c/t");
+                }
+                let rtt = if mode == "slow" { 2001 } else { 5 };
+                app.accounts_action(
+                    "a:relay-notify",
+                    &json!({"epoch":app.form_epoch,"state":"align","roundtrip_ms":rtt}).to_string(),
+                );
+            }
+        }
+        assert_eq!(app.modal, "a:relay");
+        assert!(contains(&app.accounts_modal(), "Listener clock"));
+        assert_eq!(app.get("relay-stream"), "connected");
+    }
+}
