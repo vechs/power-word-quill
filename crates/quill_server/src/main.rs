@@ -14,6 +14,7 @@ mod operations;
 mod operator;
 mod portal;
 mod relay;
+mod replication;
 mod restore;
 mod schema;
 mod search;
@@ -245,6 +246,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (45, include_str!("../migrations/0045_wizard.sql")),
     (46, include_str!("../migrations/0046_wizard_mcp.sql")),
     (47, include_str!("../migrations/0047_entitlements.sql")),
+    (48, include_str!("../migrations/0048_replication.sql")),
 ];
 
 #[tokio::main]
@@ -315,6 +317,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/capabilities", get(entitlements::read))
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(256 * 1024))
+        .merge(replication::routes())
         .merge(library::routes())
         .merge(media::routes());
     let mut app = Router::new()

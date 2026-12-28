@@ -1,0 +1,59 @@
+"""Two replicas, replay after a lost reply, stale writes and scoped revocation."""
+from concurrent.futures import ThreadPoolExecutor
+from accounts import api
+from media import database, server, uid
+
+
+def check(env, a, b):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    owner = api(a, "/login", body=dict(username="admin", password=password))
+    token = owner["token"]
+    wid = api(a, "/workspaces", token)[0]["id"]
+    ws = "/workspaces/"+wid
+    cid, sid = uid(), uid()
+    path = ws+"/campaigns/"+cid
+    sync = path+"/sync"
+    line = dict(id=uid(),speaker="Jo",text="The lighthouse",actor=None,tag="ic",time="12:01",notes=[])
+    api(a, ws+"/publish", token, dict(campaign_id=cid,id=sid,campaign="Port",name="Gate",
+        live=False,revision="1",operation_id=uid(),base=0,references=[],lines=[line]),"PUT")
+    invitation = api(a, ws+"/invitations", token, dict(role="editor"))
+    guest = api(b, "/register", body=dict(invitation,username="guest",password=password))
+    player = guest["token"]
+    before = api(a,sync,player)
+    assert list(before["resources"]) == ["session/"+sid]
+    unchanged = api(b,sync+"?cursor="+before["cursor"],player)
+    assert unchanged["unchanged"] and unchanged["resources"] == {}
+    body = dict(members=["Robin"],gm=None,defaults={})
+    upload = dict(account=owner["user_id"],operation=uid(),base=0,body=body)
+    route = sync+"/roster"
+    api(a,route,player,upload,"PUT",403)
+    api(a,route,token,dict(upload,body=dict(body,path="private")),"PUT",400)
+    for host in (a,b):
+        assert api(host,route,token,upload,"PUT")=={"version":1}
+    assert api(b,route,token)["body"] == body
+    api(b,route,player,status=403)
+    assert api(b,sync,player)==before
+    with ThreadPoolExecutor(2) as pool:
+        def update(host):
+            return api(host,route,token,dict(upload,operation=uid(),base=1),"PUT",None)
+        assert sorted(pool.map(update,(a,b))) == [200,409]
+    assert api(a,sync,token)["resources"]["roster"]=="2"
+    api(a,route,token,upload,"PUT",409)
+    prev = dict(account=guest["user_id"],version=1,workspace=wid,campaign=cid,known=before["resources"])
+    api(a,sync,token,prev,status=400)
+    rights = dict(role="editor",revision=None,sessions=[],tracks=[],edit=True,audio=False,
+                  copy=True,transcript=True,publish=False)
+    api(b,path+"/access/"+guest["user_id"],token,rights,"PUT",204)
+    delta = api(a,sync,player,prev)
+    assert delta["removed"] == ["session/"+sid] and delta["resources"] == {}
+    assert not api(b,sync+"?cursor="+before["cursor"],player)["unchanged"]
+    api(a,ws+"/sessions/"+cid+"/"+sid,player,status=404)
+    return sync,token,api(b,sync,token)
+
+
+with database() as env:
+    with server(env) as a,server(env) as b:
+        path,key,checkpoint=check(env,a,b)
+    with server(env) as restart:
+        assert api(restart,path,key)==checkpoint
+print("Permission-filtered replication, replay, conflict, withdrawal and restart passed")

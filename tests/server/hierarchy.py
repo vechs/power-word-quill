@@ -76,6 +76,7 @@ def check(env, west, east):
     materials = campaigns + "/" + cid + "/materials"
     assert api(east, materials, player)[0]["id"] == leaf
     assert not api(west, recovery, player)  # readable but not cloneable
+    assert not api(west, campaigns + "/" + cid + "/sync", player)["resources"]
     assert not api(west, recovery, device)  # same rule for the author
     assert "recovery" not in api(east, root + "/catalog", admin)
     api(east, inventory + "&view=true", player, status=400)
@@ -94,6 +95,7 @@ def check(env, west, east):
     assert manifest["version"] == 1
     assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3})]
     recovered, = api(west, recovery, player)
+    assert api(east, campaigns + "/" + cid + "/sync", player)["resources"]["document/" + leaf].startswith("3:")
     assert recovered["id"] == leaf and recovered["text"] == "A lighthouse."
     assert recovered["version"] == 3 and not {"recipients", "author", "secrets", "source"} & recovered.keys()
     assert api(west, recovery + "?after=" + leaf, player) == []
