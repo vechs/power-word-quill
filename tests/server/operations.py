@@ -169,6 +169,46 @@ def defaults(env, east, west, owner):
     print("New workspaces inherit shared defaults with explicit exceptions and unchanged older limits")
 
 
+def intelligence(env):
+    account = sql(env, "SELECT id FROM users WHERE username='river'")
+    initial = sql(env, "SELECT * FROM memberships")
+    check = ("--intelligence-plan", account)
+    grant = ("--set-intelligence-plan", account, "--if-current")
+    retire = ("--retire-intelligence-plan", account, "--if-current")
+    plan = dict(monthly_bytes=123456, region="eu-1", valid_until="2099-01-01T00:00:00Z")
+    assert run(env, *check)["revision"] == "absent"
+    run(env, "--intelligence-plan", uid(), success=False)
+    run(env, *grant, "absent", "--confirm-database", "wrong", body=plan, success=False)
+    run(env, *grant, "absent", body=plan, success=False)
+    run(env, *grant, "absent", *confirm, body=" " * 8193, success=False)
+    for override in [dict(monthly_bytes=0), dict(region="EU 1"), dict(region="a" * 49),
+                     dict(valid_until="2099-02-30T01:22:33Z"), dict(valid_until="2000-01-01T00:00:00Z"),
+                     dict(password=secrets.token_hex(20))]:
+        run(env, *grant, "absent", *confirm, body={**plan, **override}, success=False)
+    created = run(env, *grant, "absent", *confirm, body=plan)
+    assert created["active"] and created["changed"] and created["account"] == account
+    assert all(created[k] == v for k, v in plan.items())
+    assert not run(env, *grant, "absent", *confirm, body=plan)["changed"]
+
+    def change(ceiling):
+        return subprocess.run(["quill_server", *grant, created["revision"], *confirm],
+                              input=json.dumps(dict(plan, monthly_bytes=ceiling)), text=True,
+                              env=env, timeout=20, capture_output=True).returncode == 0
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sum(pool.map(change, [777, 999])) == 1
+    run(env, *retire, created["revision"], *confirm, success=False)
+    sql(env, "INSERT INTO intelligence_usage(run,account,bytes,settled) SELECT gen_random_uuid(),id,42,true FROM users")
+    live = run(env, *check)
+    assert live["monthly_bytes"] in (777, 999) and live["settled_bytes"] == 42
+    removed = run(env, *retire, live["revision"], *confirm)
+    assert removed["changed"] and not removed["active"] and removed["revision"] == "absent"
+    assert not run(env, *retire, live["revision"], *confirm)["changed"]
+    assert run(env, *grant, "absent", *confirm, body=plan)["settled_bytes"] == 42
+    assert sql(env, "SELECT * FROM memberships") == initial
+    print("Managed intelligence grants guard concurrent changes and preserve usage and membership")
+
+
 def exercise(env):
     del env["PWQ_ADMIN_PASSWORD"]
     private_env = dict(env)
@@ -192,6 +232,7 @@ def exercise(env):
         replies = list(pool.map(lambda _: run(env, *provision, body=first), range(2)))
     assert sorted(r["created"] for r in replies) == [False, True]
     assert all(r["workspace_id"] == first["workspace_id"] for r in replies)
+    intelligence(env)
     for override in [dict(workspace_id=uid()), dict(owner="someone-else"), dict(name="Other team"),
                      dict(recording_limit=None), dict(password=secrets.token_hex(22))]:
         run(env, *provision, body={**first, **override}, success=False)

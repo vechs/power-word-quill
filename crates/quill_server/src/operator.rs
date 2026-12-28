@@ -1,5 +1,6 @@
 //! One-shot commands never start network listeners. Passwords and provisioning
 //! requests use private stdin. Unknown flags and values are never echoed.
+mod intelligence;
 use crate::{auth, media, restore, schema};
 use sqlx::PgPool;
 
@@ -11,12 +12,15 @@ Usage
 
 Read-only checks
   --check-schema                           Print current and pending versions
+  --intelligence-plan ACCOUNT              Check managed allowance and UTC monthly usage
   --usage-report                           Print private workspace storage counts
   --expired-grants                         Preview expired sign-in metadata
   --audit-media                            Verify recording objects and manifests
 
 Database and media maintenance
   --migrate-only --confirm-database NAME
+  --set-intelligence-plan ACCOUNT --if-current REVISION --confirm-database NAME < PRIVATE_JSON
+  --retire-intelligence-plan ACCOUNT --if-current REVISION --confirm-database NAME
   --provision-workspace --confirm-database NAME < PRIVATE_JSON
   --prune-expired-grants --confirm-database NAME
   --invalidate-restored-credentials --confirm-database NAME
@@ -32,6 +36,23 @@ Never put passwords or database credentials in command arguments.";
 
 pub(super) async fn run(pool: &PgPool, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     match args {
+        ["--intelligence-plan", account] => intelligence::check(pool, account).await,
+        [
+            "--set-intelligence-plan",
+            account,
+            "--if-current",
+            prior,
+            "--confirm-database",
+            name,
+        ] => intelligence::apply(pool, account, prior, name, false).await,
+        [
+            "--retire-intelligence-plan",
+            account,
+            "--if-current",
+            prior,
+            "--confirm-database",
+            name,
+        ] => intelligence::apply(pool, account, prior, name, true).await,
         ["--expired-grants"] => auth::expired(pool, None).await,
         ["--usage-report"] => media::quota::report(pool).await,
         ["--check-schema"] => schema::check(pool).await,

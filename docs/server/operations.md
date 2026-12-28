@@ -31,6 +31,35 @@ The request accepts at most 8 KiB. Passwords must be 12 to 512 UTF-8 bytes witho
 
 A single transaction creates the workspace, owner, limit and audit event. Replaying the same request after a lost response returns `created: false` while the original workspace, ownership, owner credentials and operator limit still match. A conflicting retry fails without attaching an existing account or resetting a password. On a newly migrated empty database, creating this first owner before starting the web process also satisfies initial account setup.
 
+## Managed intelligence allowances
+
+Check an existing account by user UUID. The report contains the plan, a short-lived revision for changes, and settled and reserved source bytes for the current UTC calendar month. Keep the report private.
+
+```sh
+account=be5c63ba-63a3-456c-8261-9d63e274cb04
+quill_server --intelligence-plan "$account"
+```
+
+For a grant or renewal, prepare a private JSON file (maximum 8 KiB). Choose a positive monthly allowance in source bytes, the managed worker region (1–48 lowercase ASCII letters, digits or hyphens) and a future UTC expiry in whole seconds.
+
+```json
+{"monthly_bytes":104857600,"region":"eu-1","valid_until":"2030-01-01T00:00:00Z"}
+```
+
+Replace `REVISION` with the reported revision (`absent` for a first grant) and confirm the writer database name. Run only the intended operation.
+
+```sh
+quill_server --set-intelligence-plan "$account" --if-current REVISION --confirm-database pwq < /secure/plan.json
+```
+
+To withdraw the allowance, check the plan again and use its latest revision.
+
+```sh
+quill_server --retire-intelligence-plan "$account" --if-current REVISION --confirm-database pwq
+```
+
+An exact retry returns `changed: false`. If another operator changed the plan, review a fresh report before retrying. Retirement and renewal preserve settled usage. The commands leave workspace and campaign access unchanged and do not process payments.
+
 ## Default recording limit for new workspaces
 
 By default, new workspaces have unlimited logical recording storage. Operators can set a starting limit for future workspaces created through the browser or on first launch. All replicas use the same PostgreSQL policy. Existing workspaces keep their own limits, even if they had no limit before upgrading. The explicit `recording_limit` on private operator provisioning takes precedence over this default.
