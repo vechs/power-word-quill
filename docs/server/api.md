@@ -83,6 +83,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `/workspaces`, `POST /join` | List or create workspaces, accept an invitation. A new workspace response includes the assigned `operator_limit` in bytes or `null`. |
 | `POST /join/preview`, `POST /join/decline` | Use the same `{"invitation":"…"}` body as `POST /join`. Preview leaves membership unchanged. Decline consumes the code without granting access. Browser QR sessions can answer invitations. |
 | `/workspaces/{w}/invitations` | POST returns the one-time code and an independent management ID. The browser formats the link as `/#invite=<code>` on its own origin. GET returns up to 50 unused workspace codes by ID without secrets. Pass `campaign_id` to list only that campaign and `after` with the last ID to page. DELETE expires all scopes for a workspace owner. |
+| `GET /workspaces/{w}/invitation-summary` | Workspace owner previews the pending count and revision across all scopes. Submit `DELETE /workspaces/{w}/invitations?revision={revision}` to expire that exact set. A change returns 409 without expiring any links. |
 | `DELETE /workspaces/{w}/invitations/{id}` | Revoke one pending invitation. Include `campaign_id` for a campaign invitation. The caller must own that exact scope. Already used or expired invitations return 404. |
 | `/workspaces/{w}/members` | List members and remove a member by ID |
 | `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |
@@ -91,6 +92,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /workspaces/{w}/audit` | Owner-only recent activity. Use `?before={id}` for the next page of 50 |
 | `GET /workspaces/{w}/campaigns` | List permitted campaign IDs and names, including campaigns without sessions, without loading transcript or track metadata |
 | `POST /workspaces/{w}/campaigns` | Workspace owner with a browser login sends `{"name":"Crossing"}` (1–160 UTF-8 bytes after trimming). Returns `id` and `name`. Use this campaign ID for invitations, materials and publication. |
+| `GET /workspaces/{w}/campaigns/{c}/foundry-relay` | Read the permitted campaign relay preset. Unshared settings are hidden from ordinary members. The reply never includes a key. |
+| `PUT /workspaces/{w}/campaigns/{c}/foundry-relay` | A campaign owner or GM with a full login sends `base` (the previous revision), `relay_url` (an HTTPS origin), `world` and `shared`. Clear with empty URL and world, and `shared: false`. Only owners can request a managed relay using `foundry_origin` instead of `relay_url`. The managed save response includes a GM registration secret. Keep it private. |
 | `GET /workspaces/{w}/campaigns/{c}/access` | Campaign owner lists eligible members, policies, published sessions and track names |
 | `PUT /workspaces/{w}/campaigns/{c}/access/{user_id}` | Campaign owner replaces one member’s session access in a browser login |
 | `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |

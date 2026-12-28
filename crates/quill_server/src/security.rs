@@ -91,12 +91,13 @@ async fn headers(req: Request, next: Next) -> Response {
     // callbacks, the demo and API responses keep their stricter policy.
     let mut response = next.run(req).await;
     let status = response.status();
-    let referrer =
-        if response.extensions().get::<portal::LibraryPage>().is_some() && status.is_success() {
-            "same-origin"
-        } else {
-            "no-referrer"
-        };
+    let library =
+        response.extensions().get::<portal::LibraryPage>().is_some() && status.is_success();
+    let referrer = if library {
+        "same-origin"
+    } else {
+        "no-referrer"
+    };
     // Axum's extractor diagnostics can include input fragments and Rust type names.
     // Keep protocol headers (e.g. Content-Range, Allow) when replacing the body.
     if status.is_server_error()
@@ -142,6 +143,22 @@ async fn headers(req: Request, next: Next) -> Response {
         ),
     ] {
         h.insert(key, HeaderValue::from_static(value));
+    }
+    // Only a library shell can connect to trusted WSS origins. Neither an
+    // API response nor the demo inherits a campaign's external connections.
+    if library {
+        let sockets = relay::connections();
+        if !sockets.is_empty()
+            && let Some(policy) = h
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok())
+            && let Ok(value) = HeaderValue::from_str(&policy.replace(
+                "connect-src 'self';",
+                &format!("connect-src 'self'{sockets};"),
+            ))
+        {
+            h.insert(header::CONTENT_SECURITY_POLICY, value);
+        }
     }
     response
 }

@@ -102,6 +102,7 @@ pub(super) async fn change(
     }
     hints::consume(&mut tx, wid, target, body.suggestion, &body.role).await?;
     if transfer {
+        crate::relay::require_detached(&mut tx, wid, None, user.id).await?;
         if scope.is_some() {
             return Err(INVALID);
         }

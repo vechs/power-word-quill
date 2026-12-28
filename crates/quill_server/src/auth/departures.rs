@@ -30,6 +30,9 @@ pub(super) async fn leave(
         .bind(cid)
         .fetch_one(&mut *tx)
         .await?;
+    if m.owns(cid) {
+        crate::relay::require_detached(&mut tx, wid, Some(cid), user.id).await?;
+    }
     let (event, target) = match &action {
         Decision::Leave {} => ("Left campaign", None),
         Decision::Delete { .. } => ("Deleted campaign", None),
