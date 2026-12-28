@@ -163,7 +163,7 @@ impl App {
         let (title, content) = match self.tab.as_str() {
             "Jobs" => ("Jobs", self.job_view()),
             "Audio" => ("Audio", self.audio_view()),
-            "Foundry" => ("Foundry events", self.lines_view()),
+            "Foundry" => ("Foundry", self.lines_view()),
             _ => return self.lines_view(),
         };
         group(

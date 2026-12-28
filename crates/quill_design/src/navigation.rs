@@ -102,7 +102,7 @@ impl Destination {
             Self::Sessions => Glyph::Headphones,
             Self::Notebook => Glyph::Book,
             Self::Knowledge => Glyph::Graph,
-            Self::Foundry => Glyph::Fort,
+            Self::Foundry => Glyph::Anvil,
         }
     }
 }

@@ -148,8 +148,6 @@ impl App {
                 // Keep existing transcript routes and history tokens stable.
                 let title = if choice == "Transcript" {
                     quill_design::navigation::Destination::Sessions.title()
-                } else if choice == "Foundry" {
-                    "Foundry events"
                 } else {
                     choice
                 };

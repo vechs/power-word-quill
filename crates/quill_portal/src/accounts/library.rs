@@ -17,7 +17,6 @@ impl App {
             {
                 let title = match choice {
                     "Transcript" => "Sessions",
-                    "Foundry" => "Foundry events",
                     other => other,
                 };
                 choices.push(command(title, format!("tab:{choice}")).checked(self.tab == choice));
