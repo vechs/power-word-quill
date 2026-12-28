@@ -279,3 +279,112 @@ impl App {
         group("plan-panel", rows)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn managed() -> Value {
+        json!({
+            "version":1,"deployment":"managed","tier":"Reader","capabilities":{"billing":true},
+            "storage":{"limit_bytes":100,"used_bytes":101},"campaigns":{"owned":4,"limit":null},
+            "intelligence":{"monthly_bytes":0,"used_bytes":0,"monthly_usd_micros":0,"used_usd_micros":0},
+            "billing":{"portal":true,"status":"canceling","valid_until":"2027-03-01T00:00:00Z",
+                "plans":[{"tier":"Reader","checkout":true},{"tier":"Story_2","checkout":true},
+                {"tier":"../invalid","checkout":true},{"tier":"Paused","checkout":false}]}
+        })
+    }
+
+    fn app() -> App {
+        let mut app = App {
+            logged_in: true,
+            profile: json!({"version":1,"default_visibility":"private"}),
+            ..App::default()
+        };
+        app.accounts.secure = true;
+        app.start_preferences();
+        app.enter_plan();
+        app.plan_reply("a:capabilities:1", managed());
+        app.effects.clear();
+        app
+    }
+
+    #[test]
+    fn plans_require_a_compatible_managed_server_and_full_login() {
+        for key in ["demo", "qr", "deployment", "version", "disabled"] {
+            let mut app = app();
+            match key {
+                "demo" => app.demo = true,
+                "qr" => app.accounts.qr = true,
+                "deployment" => app.accounts.billing.data["deployment"] = json!("self_hosted"),
+                "version" => app.accounts.billing.data["version"] = json!(2),
+                _ => app.accounts.billing.data["capabilities"]["billing"] = json!(false),
+            }
+            assert!(!app.has_plan());
+            app.accounts_action("a:plan-checkout:0", "");
+            assert!(app.effects.is_empty());
+            assert!(!format!("{:?}", app.preferences_view()).contains("Plan and usage"));
+        }
+    }
+
+    #[test]
+    fn quota_explanations_and_choices_are_bound_to_the_latest_plan() {
+        let mut app = app();
+        let view = format!("{:?}", app.preferences_view());
+        for phrase in [
+            "Over limit",
+            "Subscription ends",
+            "Story_2",
+            "Unlimited",
+            "Not included",
+        ] {
+            assert!(view.contains(phrase), "{phrase}");
+        }
+        assert!(!view.contains("../invalid"));
+        app.accounts_action("a:plan-checkout:1", "");
+        app.accounts_action("a:plan-checkout:2", "");
+        assert!(app.effects.is_empty());
+        app.accounts_action("a:plan-checkout:0", "");
+        app.accounts_action("a:plan-checkout:0", "");
+        assert_eq!(app.effects.len(), 1);
+        assert_eq!(app.effects[0]["path"], "/checkout/Story_2");
+        assert_eq!(app.effects[0]["method"], "POST");
+        let old = app.form_epoch;
+        app.accounts_action("a:pref-tab:0", "");
+        app.accounts_action("a:pref-tab:plan", "");
+        app.accounts_reply("a:capabilities:2", managed());
+        app.accounts_action("a:plan-portal", "");
+        assert_eq!(
+            app.effects.last().expect("payment action")["path"],
+            "/portal"
+        );
+        assert!(!app.accounts_current("a:plan-location", app.generation, old));
+        app.accounts_reply(
+            "a:plan-location",
+            json!({"url":"https://billing.stripe.com/p/session/example"}),
+        );
+        assert_eq!(
+            app.effects.last().expect("payment action")["kind"],
+            "a:plan-redirect"
+        );
+        assert!(!format!("{:?}", app.preferences_view()).contains("session/example"));
+    }
+
+    #[test]
+    fn stale_and_dirty_preferences_cannot_navigate_to_checkout() {
+        let mut app = app();
+        app.set("interface_zoom", "125");
+        app.accounts_action("a:plan-portal", "");
+        assert!(app.effects.is_empty());
+        app.set("interface_zoom", "100");
+        app.accounts_action("a:plan-refresh", "");
+        app.effects.clear();
+        app.accounts_reply("a:capabilities:1", managed());
+        app.accounts_action("a:plan-checkout:0", "");
+        assert!(app.effects.is_empty());
+        app.accounts_error("a:capabilities:2", 503, "private details");
+        assert!(!format!("{:?}", app.preferences_view()).contains("private details"));
+        app.accounts_action("a:plan-checkout:0", "");
+        assert!(app.effects.is_empty());
+    }
+}
