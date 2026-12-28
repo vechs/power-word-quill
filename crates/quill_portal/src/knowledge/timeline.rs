@@ -148,11 +148,28 @@ impl App {
             "all" => t.clock = Clock::Mixed,
             "story" => t.clock = Clock::Story,
             "recording" => t.clock = Clock::Recording,
-            "filters" => t.filters = !t.filters,
+            "filters" => {
+                t.filters = !t.filters;
+                return;
+            }
+            "clear" => {
+                t.subjects = Default::default();
+                t.calendar = false;
+                t.range = false;
+                t.both = false;
+                t.page = 0;
+                for key in ["k:day", "k:month", "k:from", "k:through"] {
+                    self.set(key, "");
+                }
+                return;
+            }
             "either" => t.both = false,
             "both" => t.both = true,
             "first" | "second" => t.subjects[usize::from(action == "second")] = value.to_string(),
-            "bars" => t.bars = !t.bars,
+            "bars" => {
+                t.bars = !t.bars;
+                return;
+            }
             "calendar" => {
                 t.calendar = !t.calendar;
                 t.range = false;
@@ -300,6 +317,7 @@ impl App {
         }
         events.sort_by(|a, b| compare(a.key(), b.key(), t.reverse));
         let mut more = vec![];
+        let mut date_summary = String::new();
         if t.calendar {
             let mut months = std::collections::BTreeSet::new();
             for event in &events {
@@ -353,6 +371,11 @@ impl App {
                         .action("k:time:apply")
                         .hint("Day"),
                 );
+                date_summary = if day.is_empty() {
+                    month.to_owned()
+                } else {
+                    day.to_owned()
+                };
                 events.retain(|e| {
                     e.span().is_some_and(|(a, b)| {
                         if day.is_empty() {
@@ -371,6 +394,7 @@ impl App {
                 command("Apply dates", "k:time:apply"),
             ]);
             if valid_date(from) && valid_date(through) && from <= through {
+                date_summary = format!("{from} – {through}");
                 events.retain(|v| v.span().is_some_and(|(a, b)| overlaps(a, b, from, through)));
             } else if !from.is_empty() || !through.is_empty() {
                 more.push(caption("small", "Choose a valid date range."));
@@ -400,9 +424,11 @@ impl App {
             .action("k:time:order")
             .hint("Order"),
         );
+        let count = subjects.len() + usize::from(!date_summary.is_empty());
         let mut filters = vec![
-            command("Filter by linked entry", "k:time:filters")
-                .checked(t.filters || !subjects.is_empty()),
+            command("Filter by month", "k:time:calendar").checked(t.calendar),
+            command("Date range", "k:time:range").checked(t.range),
+            command("Clear filters", "k:time:clear"),
         ];
         if t.filters {
             for (i, name) in ["first", "second"].into_iter().enumerate() {
@@ -413,15 +439,17 @@ impl App {
                             .map(|item| (s(item, "id").to_owned(), s(item, "title").to_owned())),
                     )
                     .collect();
-                filters.push(
+                let label = if i == 0 {
+                    "First linked entry"
+                } else {
+                    "Second linked entry"
+                };
+                filters.push(labelled(
+                    label,
                     select(&format!("k:{name}"), &t.subjects[i], choices)
                         .action(format!("k:time:{name}"))
-                        .hint(if i == 0 {
-                            "Linked entry"
-                        } else {
-                            "Second linked entry"
-                        }),
-                );
+                        .hint(label),
+                ));
             }
             if subjects.len() == 2 {
                 filters.extend([
@@ -435,24 +463,29 @@ impl App {
             .zip(["k:time:all", "k:time:story", "k:time:recording"])
             .map(|((clock, label), action)| command(label, action).checked(t.clock == clock))
             .collect::<Vec<_>>();
-        clocks.extend([
-            command("Timeline bars", "k:time:bars").checked(t.bars),
-            command("Calendar", "k:time:calendar").checked(t.calendar),
-            command("Date range", "k:time:range").checked(t.range),
-        ]);
-        let mut list = vec![
-            group("row timeline-header", header),
-            row(filters),
-            row(clocks),
-        ];
-        if !more.is_empty() {
-            list.push(row(more));
+        clocks.push(command("Timeline bars", "k:time:bars").checked(t.bars));
+        header.push(button(format!("Filters · {count}"), "k:time:filters").checked(t.filters));
+        if !date_summary.is_empty() {
+            header.push(text("small", date_summary));
+        }
+        let mut list = vec![group("row timeline-header", header), row(clocks)];
+        if t.filters {
+            filters.extend(more);
+            filters.push(command("Done", "k:time:filters").class("primary"));
+            list.push(group("row time-filters", filters));
         }
         let selected = page
             .iter()
             .find(|event| {
                 t.selected.as_ref().is_some_and(|(day, id)| {
                     event.item["id"] == *id && event.day.unwrap_or_default() == day
+                })
+            })
+            .or_else(|| {
+                page.iter().find(|e| {
+                    t.selected
+                        .as_ref()
+                        .is_some_and(|(_, id)| e.item["id"] == *id)
                 })
             })
             .or_else(|| page.first());
@@ -594,6 +627,9 @@ mod tests {
         app.set("k:from", "2024-02-29");
         app.set("k:through", "2024-03-02");
         assert_eq!(count(&app), ["k:time:pick:2024-02-01:a"]);
+        app.knowledge_action("k:time:clear", "");
+        assert_eq!(count(&app).len(), 3);
+        assert!(app.get("k:through").is_empty());
         app.knowledge_action("k:time:linked:X", "");
         assert!(app.modal.is_empty());
     }

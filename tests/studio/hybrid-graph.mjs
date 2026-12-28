@@ -82,6 +82,11 @@ async function checkSvg(host){
         assert.equal(await evaluate(runtimes),1)
         assert(await evaluate('!document.querySelector("canvas")'))
     }
+    await activate(host,'List')
+    await wait('document.querySelector(".graph-list .hub .excerpt")')
+    assert.equal(await evaluate('document.querySelectorAll(".graph-list .neighbour").length'),8)
+    await activate(host,'Diagram')
+    await wait(svgReady)
     await noGpu()
     await checkGeometry()
     assert.equal(await evaluate(buttons+'.length'),9)
@@ -125,6 +130,10 @@ async function checkSvg(host){
         await wait('!'+svgReady)
         assert.equal(await evaluate(buttons+'.length'),9)
         assert(await evaluate('document.querySelector("#pwq-reader").scrollWidth<=innerWidth+1'))
+        assert.equal(await evaluate('document.querySelector(".graph-inspector").offsetHeight'),0)
+        await activate(host,'Details')
+        await wait('document.querySelector(".graph-inspector").offsetHeight > 0')
+        await activate(host,'Hide details')
         await resize(1360)
         await wait(svgReady)
     }

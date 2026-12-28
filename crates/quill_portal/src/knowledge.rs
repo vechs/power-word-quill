@@ -14,6 +14,8 @@ pub(super) struct Knowledge {
     filter: GraphInspector,
     saved: Vec<Visit<String, GraphInspector>>,
     paths: bool,
+    list_mode: bool,
+    inspect: bool,
     destination: String,
     home: String,
     board: board::Board,
@@ -124,7 +126,9 @@ impl App {
         let k = &mut self.knowledge;
         match action {
             _ if action.starts_with("k:time:") => self.timeline_action(&action[7..], value),
-            "k:group" | "k:lane" | "k:compact" | "k:empty" => self.board_action(action, value),
+            "k:group" | "k:lane" | "k:compact" | "k:detailed" | "k:empty" => {
+                self.board_action(action, value)
+            }
             _ if ["k:focus-column:", "k:forward:", "k:backward:", "k:add:"]
                 .iter()
                 .any(|prefix| action.starts_with(prefix)) =>

@@ -11,7 +11,7 @@ pub(super) struct Board {
     group: Group,
     pub(super) focus: Option<usize>,
     pub(super) pages: [usize; 10],
-    compact: bool,
+    compact: Option<bool>,
     hide_empty: bool,
 }
 
@@ -103,7 +103,7 @@ impl App {
                         || group == Group::Collection && COLLECTIONS[i] == value
                 })
             }
-            "k:compact" => board.compact = !board.compact,
+            "k:compact" | "k:detailed" => board.compact = Some(action == "k:compact"),
             "k:empty" => board.hide_empty = !board.hide_empty,
             _ => {
                 let Some((intent, i)) = action.rsplit_once(':') else {
@@ -150,14 +150,29 @@ impl App {
                 columns[i].push(item);
             }
         }
-        let mut controls = vec![
-            text("h2", s(&self.selected, "campaign")),
-            if board.compact {
-                icon("Detailed cards", "k:compact", Glyph::ExpandVertical)
-            } else {
-                icon("Compact cards", "k:compact", Glyph::CollapseVertical)
-            },
-        ];
+        let mut controls = vec![text("h2", s(&self.selected, "campaign"))];
+        if board.compact != Some(true) {
+            controls.push(
+                icon("Compact cards", "k:compact", Glyph::CollapseVertical).class(
+                    if board.compact.is_none() {
+                        "tool-icon desktop-default"
+                    } else {
+                        "tool-icon"
+                    },
+                ),
+            );
+        }
+        if board.compact != Some(false) {
+            controls.push(
+                icon("Detailed cards", "k:detailed", Glyph::ExpandVertical).class(
+                    if board.compact.is_none() {
+                        "tool-icon phone-default"
+                    } else {
+                        "tool-icon"
+                    },
+                ),
+            );
+        }
         if board.focus.is_none() {
             controls.push(
                 icon(
@@ -187,6 +202,27 @@ impl App {
             select("k:group", group_id(kind), options)
                 .hint("Group by")
                 .action("k:group"),
+        );
+        // The same focus and per-lane pages survive switching between columns.
+        let mut choices = vec![(
+            "".to_string(),
+            format!(
+                "All columns · {}",
+                columns.iter().map(Vec::len).sum::<usize>()
+            ),
+        )];
+        for (i, entries) in columns.iter().enumerate() {
+            let name = heading(kind, i);
+            choices.push((name.to_string(), format!("{name} · {}", entries.len())));
+        }
+        controls.push(
+            select(
+                "k:lane",
+                board.focus.map(|i| heading(kind, i)).unwrap_or_default(),
+                choices,
+            )
+            .hint("Show column")
+            .action("k:lane"),
         );
         let mut lanes = vec![];
         for (i, entries) in columns.into_iter().enumerate() {
@@ -228,7 +264,7 @@ impl App {
                 .into_iter()
                 .skip(current * per)
                 .take(per)
-                .map(|i| self.knowledge_card(i, visible, board.compact))
+                .map(|i| self.knowledge_card(i, visible, board.compact.unwrap_or_default()))
                 .collect();
             column.children.push(group("lane-cards", cards));
             if last > 0 {
@@ -245,7 +281,17 @@ impl App {
         }
         group(
             "board-page",
-            vec![group("row board-tools", controls), group("lanes", lanes)],
+            vec![
+                group("row board-tools", controls),
+                group(
+                    if board.compact.is_none() {
+                        "lanes auto-density"
+                    } else {
+                        "lanes"
+                    },
+                    lanes,
+                ),
+            ],
         )
     }
 }

@@ -67,6 +67,7 @@ impl App {
         self.leave_review();
         self.notebook.review = Review::default();
         self.notebook.confirmation = None;
+        self.park_draft();
         self.notebook.draft = editor::Draft::default();
         self.notebook.discussion = discussion::Discussion::default();
     }
@@ -333,10 +334,13 @@ impl App {
                 if joint {
                     entry.push(flag(self, &format!("n:pair:{id}"), "Compare"));
                 }
-                entry.push(button(
-                    join(&[s(p, "name"), s(p, "at")]),
-                    format!("n:review:proposal:{id}"),
-                ));
+                entry.push(
+                    button(
+                        format!("{} · v{}", s(p, "name"), version(m)),
+                        format!("n:review:proposal:{id}"),
+                    )
+                    .child(text("timestamp", s(p, "at")).class("discussion-time")),
+                );
                 children.push(row(entry));
             }
             if joint {
@@ -350,15 +354,13 @@ impl App {
                 let history = arr(&r.list, "history");
                 for entry in history {
                     let n = &entry["revision"];
-                    children.push(button(
-                        join(&[
-                            &format!("v{n}"),
-                            s(entry, "at"),
-                            s(entry, "name"),
-                            s(entry, "also"),
-                        ]),
-                        format!("n:review:revision:{n}"),
-                    ));
+                    children.push(
+                        button(
+                            join(&[&format!("v{n}"), s(entry, "name"), s(entry, "also")]),
+                            format!("n:review:revision:{n}"),
+                        )
+                        .child(text("timestamp", s(entry, "at")).class("discussion-time")),
+                    );
                 }
                 if history.len() == 25
                     && let Some(old) = history.last()

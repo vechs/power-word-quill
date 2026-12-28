@@ -388,6 +388,39 @@ function sessionSheet(root) {
     }
 }
 narrowSession.addEventListener('change',()=>sessionSheet(surface))
+// Retain geometry only within the active campaign. No document IDs, text or
+// positions leave memory. Hidden mobile sections have no scroll box to save.
+const readingPositions=new Map()
+let positionScope
+function rememberReadingPositions(scope){
+    if(positionScope!==scope){
+        positionScope=scope
+        readingPositions.clear()
+        return
+    }
+    for(const el of surface?.querySelectorAll('.journal-collections,.journal-inspector,.note-index,.lanes,.lane-cards')??[]){
+        if(!el.getClientRects().length)continue
+        const key=readingPositionKey(el)
+        readingPositions.set(key,[el.scrollLeft,el.scrollTop])
+    }
+}
+function readingPositionKey(el){
+    const lane=el.closest('.lane')
+    const laneIndex=lane?[...lane.parentElement.children].indexOf(lane):0
+    return [el.className,Boolean(el.closest('.notebook-screen')),laneIndex].join('/')
+}
+function restoreReadingPositions(next){
+    for(const el of next.querySelectorAll('.journal-collections,.journal-inspector,.note-index,.lanes,.lane-cards')){
+        const offset=readingPositions.get(readingPositionKey(el))
+        if(offset)el.scrollTo(...offset)
+    }
+    for(const stamp of next.querySelectorAll('time.discussion-time')){
+        const date=new Date(stamp.textContent)
+        if(!Number.isFinite(date.getTime()))continue
+        stamp.dateTime=date.toISOString()
+        stamp.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
+    }
+}
 globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(next.lang)document.documentElement.lang=next.lang
     recordDestination(route,scope)
@@ -419,10 +452,12 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     }
     login=gate
     clearGraph()
+    if(hybrid)rememberReadingPositions(scope)
     surface?.remove()
     surface=next
     chooseView(reading,false)
     if(hybrid){
+        restoreReadingPositions(next)
         presentGraph(next)
         sessionSheet(next)
         const panel=next.querySelector('.session-tools')

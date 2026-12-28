@@ -88,3 +88,28 @@ body.hybrid #pwq-reader > div .graph-stage {
     & .mapped .compact .title {font-family:system-ui,sans-serif; text-align:center}
     & .mapped .compact .neighbour .title {font-weight:500}
 }
+
+/* Failed or narrow diagrams and the explicit reading mode use the same cards. */
+body.hybrid #pwq-reader > div .graph-explorer {
+    & .mapped .excerpt {display:none}
+    & .graph-stage h2 {margin-inline-end:auto}
+    & .graph-details-toggle {display:none}
+    &:not(:has(.mapped)) {
+        & .diagram-only {display:none}
+        & :is(.graph-list,.constellation) {
+            display:grid; grid-template-columns:minmax(0,1fr); min-height:0; gap:var(--pwq-gap);
+            padding:var(--pwq-gap); background:none;
+        }
+        & .hub {color:var(--pwq-accent); border-color:currentColor; background:var(--pwq-selected)}
+        & [data-tile] .excerpt {color:var(--pwq-muted); font-size:var(--pwq-caption)}
+        & [data-tile] .title {font:700 18px/1.3 Georgia,serif}
+        @media (max-width:1199px) {
+            & .graph-stage {display:contents}
+            & .graph-stage > .row:first-child {grid-row:1; padding:0}
+            & .graph-details-toggle {display:inline-flex}
+            & .graph-inspector {grid-row:2; max-height:none; border:var(--line)}
+            &:not(.inspecting) .graph-inspector {display:none}
+            & :is(button,select) {min-height:44px}
+        }
+    }
+}

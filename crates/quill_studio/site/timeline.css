@@ -125,3 +125,20 @@ body.hybrid #pwq-reader > div {
         & .event.bar button {grid-column:1}
     }
 }
+body.hybrid #pwq-reader > div .timeline-page {
+    & .story {position:relative; min-width:0}
+    & .time-filters {
+        position:absolute; inset-inline:var(--space); top:calc(var(--pwq-control) + var(--space));
+        max-height:55dvh; overflow:auto; padding:var(--pair); z-index:2;
+        background:var(--pwq-panel); border:var(--line); border-radius:var(--pwq-gap);
+        box-shadow:0 6px 25px #0004;
+    }
+    & .time-filters label {flex:1 1 180px}
+    & .time-filters select {width:100%}
+    & :is(.story,.story-inspector) .row > button {min-height:var(--pwq-control)}
+    @media (max-width:900px), (pointer:coarse) {
+        & :is(.story,.story-inspector) .row > button, & :is(select,input) {min-height:44px}
+        & .timeline-header h2 {flex-basis:100%}
+        & .time-filters {position:relative; inset:auto}
+    }
+}

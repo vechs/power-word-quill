@@ -1,0 +1,44 @@
+/* Metadata remains readable even when a title has to be shortened. */
+body.hybrid #pwq-reader > div {
+    & .note-result small {
+        display:block; white-space:normal; overflow-wrap:anywhere; margin-top:3px;
+        color:var(--pwq-muted); font-weight:400;
+    }
+    & .index-return {display:none}
+    & .note-page {overflow-wrap:anywhere}
+    & .reply-bar {
+        display:grid; gap:var(--pwq-gap); position:sticky; bottom:0; z-index:1;
+        padding-block:var(--space); border-top:var(--line); background:var(--pwq-panel);
+    }
+    & .reply-bar textarea {min-height:64px; max-height:20dvh}
+    & .reply-bar select {flex:1 1 130px; width:100%}
+    & button .discussion-time {display:block}
+    & [role=dialog] label:has(> input[type=checkbox]) {justify-content:flex-end; width:fit-content}
+    & [role=dialog] label:has(> input[type=checkbox]) > span {flex:none; width:auto; max-width:calc(100% - 36px); overflow-wrap:anywhere}
+    @media (max-width:829px) {
+        & .notebook:not(.reading-note) > .note-index + .note-page,
+        & .notebook.reading-note > .note-index {display:none}
+        & .notebook > .note-index {max-height:none}
+        & .index-return {display:inline-flex; margin-block-end:var(--pwq-gap); align-items:center}
+        & :is(.notebook,.notebook-screen,[role=dialog]) :is(button,select,input:not([type=checkbox]),label:has(>input[type=checkbox])) {min-height:44px}
+        & .reply-bar {padding-block:var(--pwq-gap)}
+    }
+}
+
+body.hybrid #pwq-reader > div [role=dialog] {
+    & .composer-heading {
+        display:flex; flex-wrap:wrap; gap:var(--pwq-gap); align-items:end;
+        padding-block:var(--pwq-gap); position:sticky; top:0; z-index:1;
+        background:var(--pwq-panel); border-bottom:var(--line);
+    }
+    & .composer-heading > label:first-child {flex:1 1 60%}
+    & .composer-heading > label:first-child input {width:100%}
+    & .composer-heading select {max-width:100%}
+    & .composer-heading ~ label textarea {min-height:clamp(8rem,30dvh,25rem); width:100%}
+    & .composer-heading ~ .note-toolbar {gap:var(--pwq-gap)}
+    @media (max-width:829px) {
+        & .composer-heading > label:first-child {flex-basis:55%}
+        & .composer-heading > select {flex:1 1 120px}
+        & .composer-heading ~ .note-toolbar button {min-width:44px}
+    }
+}
