@@ -1,0 +1,142 @@
+//! The journal and saved acknowledgements are the outbox. A preview does not
+//! store another copy of the transcript or issue any authenticated request.
+use super::*;
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct Outbox {
+    pub new: usize,
+    pub changed: usize,
+    pub withdrawals: usize,
+}
+
+impl Profile {
+    pub fn pending_sessions(&self, live: Option<(Uuid, Uuid)>) -> StorageResult<Outbox> {
+        let source = sync_archive::scoped_library(
+            self.root.clone(),
+            Arc::new(Mutex::new(live)),
+            Some(self.campaign),
+        );
+        let catalog = source.catalog()?;
+        let heads = store::read(&self.directory()?.join("heads.json"))?.unwrap_or_default();
+        let folder = campaigns::load(&self.root)?
+            .into_iter()
+            .find(|c| c.id == self.campaign)
+            .ok_or_else(invalid)?;
+        let bin = self.root.join(folder.name).join(".callnotes/Bin");
+        self.outbox(catalog, &heads, &bin)
+    }
+
+    fn outbox(
+        &self,
+        mut catalog: Catalog,
+        heads: &BTreeMap<Uuid, Head>,
+        bin: &Path,
+    ) -> StorageResult<Outbox> {
+        let mut pending = Outbox::default();
+        let mut active = std::collections::BTreeSet::new();
+        let campaign = self.campaign.to_string();
+        catalog.references.retain(|row| row.campaign_id == campaign);
+        let refs = stamp(&catalog.references)?;
+        for session in &catalog.sessions {
+            if session.campaign_id != campaign {
+                continue;
+            }
+            let (cid, sid) = session.id.split_once('/').ok_or_else(invalid)?;
+            let id = Uuid::parse_str(sid)?;
+            if cid != campaign || id.is_nil() || !active.insert(id) {
+                return Err(invalid().into());
+            }
+            if self.scope.includes(id) {
+                match heads.get(&id) {
+                    Some(head) if !head.deleted => {
+                        if head.revision != stamp(&(session, &refs))? {
+                            pending.changed += 1;
+                        }
+                    }
+                    _ => pending.new += 1,
+                }
+            }
+        }
+        pending.withdrawals = heads
+            .iter()
+            .filter(|&(id, head)| {
+                !head.deleted
+                    && self.scope.includes(*id)
+                    && !active.contains(id)
+                    && archive::package(bin, *id).is_dir()
+            })
+            .count();
+        Ok(pending)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_preview_is_scoped_and_requires_a_positive_bin_marker() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let cid = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let session = Session {
+            campaign_id: cid.to_string(),
+            id: format!("{cid}/{id}"),
+            ..Default::default()
+        };
+        let mut profile = Profile {
+            campaign: cid,
+            url: "https://quill.example".into(),
+            workspace: serde_json::from_value(
+                json!({"id":Uuid::new_v4(),"name":"Demo","role":"owner"}),
+            )?,
+            root: root.path().to_owned(),
+            recordings: false,
+            scope: Scope {
+                paused: true,
+                ..Default::default()
+            },
+        };
+        let sample = Catalog {
+            sessions: vec![session],
+            ..Default::default()
+        };
+        assert_eq!(
+            profile
+                .outbox(sample.clone(), &BTreeMap::new(), root.path())?
+                .new,
+            1
+        );
+        let heads = BTreeMap::from([(
+            id,
+            Head {
+                version: 1,
+                ..Default::default()
+            },
+        )]);
+        assert_eq!(
+            profile.outbox(sample.clone(), &heads, root.path())?.changed,
+            1
+        );
+        assert_eq!(
+            profile.outbox(Catalog::default(), &heads, root.path())?,
+            Outbox::default()
+        );
+        std::fs::create_dir_all(archive::package(root.path(), id))?;
+        assert_eq!(
+            profile
+                .outbox(Catalog::default(), &heads, root.path())?
+                .withdrawals,
+            1
+        );
+        profile.scope.sessions = Some(Default::default());
+        assert_eq!(
+            profile.outbox(Catalog::default(), &heads, root.path())?,
+            Outbox::default()
+        );
+        assert_eq!(
+            profile.outbox(sample, &heads, root.path())?,
+            Outbox::default()
+        );
+        Ok(())
+    }
+}

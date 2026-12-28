@@ -25,6 +25,7 @@ mod audio;
 pub(crate) mod keychain;
 #[cfg(target_os = "linux")]
 pub(crate) mod keyring;
+mod outbox;
 pub(crate) mod recovery;
 mod review;
 pub(crate) use review::{Review, Verification};

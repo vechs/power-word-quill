@@ -55,6 +55,8 @@ struct Publication {
     // Separate from the upload generation. Changing the audio selection
     // must never close a shared editor. Going offline invalidates both.
     material_stop: Arc<AtomicBool>,
+    outbox: Option<String>,
+    scanning: bool,
     review: Option<Box<Review>>,
     status: &'static str,
 }
@@ -69,6 +71,8 @@ impl Default for Publication {
             engine: None,
             publication_stop: Arc::default(),
             material_stop: Arc::default(),
+            outbox: None,
+            scanning: false,
             review: None,
             status: "",
         }
