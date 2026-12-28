@@ -95,3 +95,18 @@ body.hybrid #pwq-reader > div {
         & :is(button,select) {min-height:44px; text-align:start}
     }
 }
+
+body.hybrid #pwq-reader .campaign-home {
+    & .home-link {
+        display:block; width:100%; text-align:start; white-space:pre-line;
+        overflow-wrap:anywhere; height:auto; padding:var(--pwq-gap) var(--space);
+    }
+    & .home-search .row {flex-wrap:wrap}
+    & .home-search :is(input,.search-field) {min-width:0; flex:1 1 min(15rem,100%)}
+    & .home-search strong {overflow-wrap:anywhere}
+    @media (max-width:560px) {
+        & .home-search :is(input,.search-field) {flex-basis:100%}
+        & .home-search .row button {flex:1}
+        & button {min-height:44px}
+    }
+}

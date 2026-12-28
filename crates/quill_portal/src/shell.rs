@@ -42,6 +42,9 @@ impl App {
         )
     }
     pub(super) fn go(&mut self, tab: &str) {
+        if self.tab == "Home" || tab == "Home" {
+            self.clear_home_search();
+        }
         self.close();
         self.accounts.saving = None;
         if self.tab == "Collections" && tab != "Collections" {
@@ -326,6 +329,7 @@ impl App {
             "error" => value.clone_into(&mut self.notice),
             "k:search" => self.knowledge.reset_pages(),
             _ if action.starts_with("k:") => self.knowledge_action(action, value),
+            _ if action.starts_with("home:") => self.home_action(action),
             _ if action.starts_with("read:") => self.open_note(&action[5..]),
             _ if action.starts_with("tab:") => self.go(&action[4..]),
             _ if action.starts_with("a:") => self.accounts_action(action, value),
@@ -343,6 +347,7 @@ impl App {
             "transcript" => self.transcript = data,
             _ if tag.starts_with("c:") => self.collections_reply(tag, data),
             _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
+            _ if tag.starts_with("home:result:") => self.home_reply(tag, data),
             _ if tag.starts_with("s:") => self.sessions_reply(tag, data),
             _ if tag.starts_with("n:") => self.notebook_reply(tag, data),
             _ => {}
