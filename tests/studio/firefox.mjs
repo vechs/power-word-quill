@@ -43,8 +43,11 @@ export async function withFirefox(url,run) {
         type:'key',id:'keyboard',actions:[{type:'keyDown',value},{type:'keyUp',value}]
     }]})
     const wait=async expression=>{
+        // Only return a boolean to WebDriver. A matching node can be replaced
+        // during the next render before Firefox serialises the element handle.
+        const predicate='Promise.resolve(('+expression+'\n)).then(Boolean)'
         for(let i=0;i<400;i++){
-            if(await evaluate(expression))return
+            if(await evaluate(predicate))return
             await delay(25)
         }
         throw Error('Timed out waiting for '+expression+' '+await evaluate('document.body?.innerText.slice(0,100)'))
