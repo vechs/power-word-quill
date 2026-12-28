@@ -67,6 +67,7 @@ pub(crate) struct Library {
     scope: Scope,
     data: Value,
     current: String,
+    positions: [String; 3],
     filter: String,
     revision: u64,
     focus: bool,
@@ -144,10 +145,23 @@ impl App {
             self.notice = "This library is unavailable.".into();
             return;
         }
+        let mut positions = std::mem::take(&mut self.collections.positions);
+        if self.tab == "Collections" {
+            positions[self.collections.scope as usize].clone_from(&self.collections.current);
+        } else if self.tab == "Knowledge" {
+            positions[Campaign as usize] = self.current_journal_id();
+        }
+        let specific = !focus.is_empty();
+        let focus = if specific {
+            focus
+        } else {
+            positions[scope as usize].clone()
+        };
         self.go("Collections");
         self.collections = Library {
             scope,
-            focus: !focus.is_empty(),
+            focus: specific,
+            positions,
             current: focus,
             ..Library::default()
         };
@@ -228,6 +242,9 @@ impl App {
                 json!("private")
             };
             self.set("c:destination", description(&policy));
+            if let Some(n) = policy["promotions"].as_u64() {
+                self.set("c:duplicates", n);
+            }
         }
     }
     pub(crate) fn collections_action(&mut self, action: &str, value: &str) {
@@ -280,7 +297,7 @@ impl App {
     pub(crate) fn collections_view(&self) -> Node {
         let library = &self.collections;
         let scope = library.scope;
-        let mut tabs = vec![caption("h2", "Knowledge")];
+        let mut tabs = vec![caption("h2", "Transfer")];
         for (tier, action) in [
             (Personal, "collection:personal"),
             (Workspace, "collection:workspace"),
@@ -297,7 +314,7 @@ impl App {
             command("Settings", "tab:Settings")
         });
         let mut toolbar = vec![command("Refresh", "c:refresh").glyph("refresh")];
-        let mut content = vec![group("actions section-tabs", tabs)];
+        let mut content = vec![group("row transfer-scopes", tabs)];
         if library.data.is_null() {
             content.push(row(toolbar));
             if self.notice.is_empty() {
@@ -321,7 +338,11 @@ impl App {
             list.push(
                 button(s(page, "title"), format!("c:page:{}", s(page, "id")))
                     .checked(page["id"] == library.current)
-                    .child(text("small", category(page))),
+                    .class("note-result")
+                    .child(text(
+                        "small",
+                        format!("{} · {}", category(page), access(s(page, "access"))),
+                    )),
             );
         }
         let index = group(

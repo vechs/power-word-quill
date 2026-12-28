@@ -65,6 +65,11 @@ impl App {
             "Lore"
         }
     }
+    pub(crate) fn current_journal_id(&self) -> String {
+        self.journal_entries()
+            .3
+            .map_or_else(String::new, |m| s(m, "id").to_owned())
+    }
     pub(crate) fn open_journal(&mut self, id: &str) {
         self.go("Knowledge");
         self.notebook.journal = Journal {

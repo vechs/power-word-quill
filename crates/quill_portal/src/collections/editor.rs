@@ -87,7 +87,11 @@ impl App {
                     self.request(
                         "c:destination",
                         "GET",
-                        &format!("/collections/defaults{}", next.path(self)),
+                        &format!(
+                            "/collections/defaults{}&origin={}",
+                            next.path(self),
+                            s(&page, "id")
+                        ),
                         Value::Null,
                     );
                 }
@@ -206,6 +210,7 @@ impl App {
                 .into()
             }
             "c:selection" => self.set("c:selection", value),
+            "c:override" => self.set("c:inherited", self.get("c:inherited") != "true"),
             "c:preview" => self.set("c:preview", self.get("c:preview") != "true"),
             _ => {
                 if let Some(format) = action
@@ -247,20 +252,29 @@ impl App {
             ),
         ];
         if self.get("c:preview") == "true" {
-            fields.push(notebook::prose::toolbar("c", true));
+            let mut fields = vec![
+                text("h1", self.get("c:title")),
+                text("small", self.get("c:category")),
+                notebook::prose::toolbar("c", true),
+            ];
             fields.extend(self.note_prose(&json!({"text":self.get("c:text")})));
             return sheet("Preview", fields);
         }
+        let title = fields.remove(0);
+        let save = submit(if self.modal == "c:import" {
+            "Confirm"
+        } else {
+            "Save"
+        });
+        fields.insert(0, group("composer-heading", vec![title, save]));
         fields.push(notebook::prose::toolbar("c", false));
         let mut body = field("textarea", "c:text", self.get("c:text"));
         (body.start, body.end) = self.collection_selection();
         fields.push(labelled("Text", body));
         if self.modal == "c:import" {
             fields.push(caption("small","Only the reviewed title, category and text are sent to your account when you confirm."));
-            fields.push(submit("Confirm"));
             return sheet("Import documents · My knowledge", fields);
         }
-        fields.push(submit("Save"));
         dialog(
             if self.modal == "c:new" {
                 "New entry"
@@ -284,11 +298,25 @@ impl App {
                 "Turn off inheritance to keep this page independent."
             },
         )];
+        let parent = if !defaults {
+            self.collections.scope
+        } else if self.collections.scope == Campaign {
+            Workspace
+        } else {
+            Personal
+        };
         if !personal || !defaults {
-            fields.push(labelled(
-                "Inherit permissions",
-                field("checkbox", "c:inherited", "").checked(inherited),
-            ));
+            fields.push(row(vec![
+                text(
+                    "small",
+                    format!(
+                        "{} · {}",
+                        parent.name(self),
+                        description(&self.collections.data["defaults"])
+                    ),
+                ),
+                command(if inherited { "Override" } else { "Inherit" }, "c:override"),
+            ]));
         }
         if !inherited {
             if !personal || defaults {
@@ -394,14 +422,37 @@ impl App {
                 ],
             ),
             "c:promote" => {
-                let mut fields = vec![text("strong", title)];
+                let mut fields = vec![
+                    text("strong", title),
+                    text(
+                        "p",
+                        format!(
+                            "From {} · v{}",
+                            self.collections.scope.name(self),
+                            self.get("c:base")
+                        ),
+                    ),
+                    caption(
+                        "small",
+                        "Creates a linked copy of the title, category and text. Images, secrets, comments and audience overrides stay behind.",
+                    ),
+                ];
                 if let Some(dest) = self.collections.scope.next(self) {
-                    fields.push(text("p", dest.name(self)));
+                    fields.push(text("p", format!("To {}", dest.name(self))));
                 }
                 if self.get("c:destination").is_empty() {
                     fields.push(caption("small", "Checking the destination audience…"));
                 } else {
                     fields.push(text("p", self.get("c:destination")));
+                    let count = self.get("c:duplicates");
+                    if !count.is_empty() {
+                        fields.push(text(
+                            "small",
+                            format!(
+                                "Previous copies here · {count}. Promotion creates a new entry."
+                            ),
+                        ));
+                    }
                     fields.push(submit("Promote"));
                 }
                 sheet("Promote entry", fields)

@@ -4,6 +4,18 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 
 Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and use **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
+## Notebook and Knowledge in the browser
+
+On a phone, select a Notebook title to read it and choose **All notes** to return. The second line shows where the note lives and who can read it. In the editor, choose **Override** to change an inherited audience. **Preview as** lets you check a campaign member's view. New or edited secret blocks stay hidden until saved and explicitly revealed. Use **Details, images and links** for sources, categories and attachments.
+
+Closing the editor keeps one unfinished Notebook or campaign Knowledge draft in memory in this tab. Choose **Resume draft** in the same campaign and session. Closing a different draft replaces it. A changed role or document version prevents resuming. Reloading, changing campaigns or signing out can discard it. Choose **Discard draft** to close without keeping the current work.
+
+- **Journal** puts the article first on phones. Toggle **Collections**, **Sources** or **Discussion** above it.
+- **Board** shows counts in the column picker. Choose a lane to focus it or **All columns** to return. On phones, use **Detailed cards** to see covers and excerpts.
+- **Graph** offers a directional list under **List**. Narrow screens use the list automatically. Choose **Details** for sources and relationship options.
+- **Timeline** distinguishes in-world dates from recording dates. Open **Filters** to narrow the dates or compare two linked entries. **Clear filters** keeps your chosen clock.
+- **Transfer** keeps personal, workspace and campaign libraries separate. Preview the destination and its audience before promotion. The previous copy count covers your own promotions of that source into this destination. Each promotion creates another linked copy.
+
 ## Android
 
 1. In the Android prototype open the left drawer and choose **PWQ Server → Connect to server**.

@@ -94,7 +94,7 @@ impl App {
         for page in header.pages() {
             let mode = page.as_str();
             let button = if page == KnowledgePage::Transfer {
-                command(mode, "collection:campaign")
+                command(mode, "collection:campaign").checked(self.tab == "Collections")
             } else {
                 let route = if page == KnowledgePage::Journal {
                     "Knowledge"
@@ -105,6 +105,10 @@ impl App {
             };
             tools.push(button.glyph(page.icon().path()).hint(mode));
         }
+        if self.tab == "Collections" {
+            return group("actions knowledge-nav", tools);
+        }
+        tools.extend(self.resume_action());
         tools.push(
             field("search", "k:query", self.get("k:query"))
                 .hint(Header::SEARCH)
@@ -124,13 +128,14 @@ impl App {
             );
         }
         let mut sections = vec![];
-        let library = self.library_tab();
+        let library = self.library_tab()
+            || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
         let workspace = library || self.tab == "Transcript";
-        if !self.demo && self.tab != "Collections" && (!workspace || self.drawer) {
+        if !self.demo && ((!workspace && self.tab != "Collections") || self.drawer) {
             layout.children.push(self.accounts_nav());
         }
         let tab = self.tab.as_str();
-        if self.selected.is_object() && !matches!(tab, "Settings" | "Collections") {
+        if self.selected.is_object() && tab != "Settings" {
             let mut tabs = vec![];
             if workspace && !self.demo {
                 tabs.push(command("Campaigns", "drawer").checked(self.drawer));
