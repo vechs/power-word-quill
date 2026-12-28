@@ -174,6 +174,7 @@ Keep these three kinds of ordering distinct.
 <!-- /coderabbit-ai-generated:v1 -->
 
 - Keep the library and standalone demo behind the shared HTTP controls in `crates/quill_server/src/security.rs`. Bind SQL values and use compile-time query strings. Keep extractor diagnostics private. Validate uploads before storage and exercise the real browser, desktop sync, recording and backup fixtures with synthetic data. See [server security](docs/server/security.md).
+- Preserve `Referrer-Policy: same-origin` on the library page and `no-referrer` on OAuth callbacks. Check browser sign-in over HTTPS with `PWQ_PUBLIC_ORIGIN` set in Firefox and Chromium. Never accept `Origin: null` as a match for a configured origin.
 - Keep OIDC discovery bound to the configured HTTPS issuer and signed ID tokens bound to the application, one-use state and nonce. Use the AWS-LC backend for JWT verification. Exercise key rotation, client secret basic and post, and invalid claims with the synthetic issuer in `tests/server/signin.py`.
 - Run the four first-party RustSec audits in ordinary pull request and main checks only. Keep tag-triggered release workflows independent of the audit. Use Jiff for application dates and preserve the archive epoch, local calendar dates and explicit recording offsets.
 

@@ -86,8 +86,17 @@ pub(super) fn limit<S: Clone + Send + Sync + 'static>(
 }
 
 async fn headers(req: Request, next: Next) -> Response {
+    // With no-referrer, Firefox sends Origin: null for same-origin POSTs.
+    // Scope the exception to the library shell, including ?classic=1. OAuth
+    // callbacks, the demo and API responses keep their stricter policy.
+    let library = req.uri().path() == "/" && matches!(*req.method(), Method::GET | Method::HEAD);
     let mut response = next.run(req).await;
     let status = response.status();
+    let referrer = if library && status.is_success() {
+        "same-origin"
+    } else {
+        "no-referrer"
+    };
     // Axum's extractor diagnostics can include input fragments and Rust type names.
     // Keep protocol headers (e.g. Content-Range, Allow) when replacing the body.
     if status.is_server_error()
@@ -119,7 +128,7 @@ async fn headers(req: Request, next: Next) -> Response {
     for (key, value) in [
         ("cache-control", cache),
         ("x-content-type-options", "nosniff"),
-        ("referrer-policy", "no-referrer"),
+        ("referrer-policy", referrer),
         ("x-frame-options", "DENY"),
         ("strict-transport-security", "max-age=31536000"),
         (
@@ -228,6 +237,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn browser_sign_in_preserves_origin_only_on_the_library_page() {
+        let app = portal::page(None, "", include_str!("../web/index.html"))
+            .merge(crate::demo::routes(None))
+            .route("/api/v1/oauth/callback/discord", get(|| async { "ok" }));
+        let app = configure(app, "https://library.example").expect("origin");
+        for (uri, policy) in [
+            ("/", "same-origin"),
+            ("/?classic=1", "same-origin"),
+            ("/demo", "no-referrer"),
+            ("/api/v1/oauth/callback/discord", "no-referrer"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(request().uri(uri).body(Body::empty()).expect("request"))
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::REFERRER_POLICY], policy, "{uri}");
+        }
+    }
+
+    #[tokio::test]
     async fn origins_headers_and_body_limits() {
         const HOME: &str = "https://library.example";
         let app =
@@ -249,6 +280,10 @@ mod tests {
             "max-age=31536000"
         );
         assert_eq!(valid.headers()["x-frame-options"], "DENY");
+        assert_eq!(
+            run("null", 0).await.expect("opaque origin").status(),
+            StatusCode::FORBIDDEN
+        );
         let foreign = run("https://other.example", 0).await.expect("response");
         assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
         assert!(

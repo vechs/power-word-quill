@@ -51,6 +51,20 @@ Validate the merged file with your installed Caddy before reloading. Preserve th
 
 [Limit request bodies](https://caddyserver.com/docs/caddyfile/directives/request_body) to at least 64 MiB at every intermediary to allow the largest session publications. Set finite header-read and idle timeouts at the public listener. Keep the proxy response-header timeout above 180 seconds and avoid a short overall timeout on playback or WebSockets. Suppress OAuth query strings in all proxy, tracing and WAF logs. Never record bodies, credentials, cookies or authorisation headers.
 
+### Browser sign-in returns 403
+
+If password, QR and provider sign-in all return **Access denied** while the desktop app works, check the browser's Network panel. The login request's `Origin` should match `PWQ_PUBLIC_ORIGIN` exactly. If it is `null`, check the response headers on the **page** at `/`. A [no-referrer policy can suppress the request origin](https://fetch.spec.whatwg.org/#append-a-request-origin-header) on a same-origin POST.
+
+PWQ sends `Referrer-Policy: same-origin` on the library page. The demo, API and OAuth callbacks retain `no-referrer`. Keep the `?` fallback in the example above and let the server set the policy. Do not allow `null` origins or rewrite the incoming `Origin` header.
+
+For an older image that still sends `no-referrer` on `/`, add the following directive at the **site level** in the library's HTTPS block, after `import pwq_edge` and outside `reverse_proxy`. The [deferred header override](https://caddyserver.com/docs/caddyfile/directives/header) applies only to the root path.
+
+```caddyfile
+header / >Referrer-Policy "same-origin"
+```
+
+Validate and reload Caddy, then reload the page before signing in. Remove the override after updating the server image.
+
 ## Rate limits and proxies
 
 Each process allows a burst of 512 requests per source IP and restores 50 requests per second. Login, native password login, registration and password changes also share a bucket of 30 per IP that restores one request per second. Existing account checks and the four concurrent password work slots remain in effect. A depleted bucket returns HTTP 429 and a `Retry-After` delay in seconds. Buckets are local to each replica. Enforce a separate aggregate limit at the gateway for a multi-replica service.
