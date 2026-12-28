@@ -3,6 +3,7 @@
 //! discovery and desktop pairing are deliberately unavailable on this client.
 pub(crate) mod audio;
 pub(crate) mod edits;
+pub(crate) mod intelligence;
 pub(crate) mod materials;
 use super::*;
 use std::net::ToSocketAddrs;
@@ -305,6 +306,7 @@ impl Remote {
             Action::JoinReview(lease) => self.join_review(lease)?,
             Action::LeaveReview(id) => self.stop_review(Some(id)),
             Action::Correct(request) => self.submit_correction(&request)?,
+            Action::Intelligence(request) => self.intelligence(&request),
             Action::Audio(request) => self.authorise_playback(&request),
             Action::Materials(request) => self.material_request(*request)?,
             Action::SigningIn if self.account.is_none() => {

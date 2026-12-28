@@ -189,6 +189,8 @@ pub struct ClientState {
 mod cache;
 mod client;
 #[cfg(feature = "server-client")]
+pub mod intelligence;
+#[cfg(feature = "server-client")]
 pub mod signin;
 mod wire;
 pub use client::Client;

@@ -163,6 +163,10 @@ impl TranscriptEdits {
         }
     }
 
+    pub(super) fn version(&self) -> u64 {
+        self.version
+    }
+
     /// Whether a row can show the edit action.
     pub fn editable(&self, id: &str) -> bool {
         uuid(id) && !self.protected.contains(id)

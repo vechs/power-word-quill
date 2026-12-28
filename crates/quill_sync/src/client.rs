@@ -21,6 +21,8 @@ enum Action {
     #[cfg(feature = "server-client")]
     LeaveReview(uuid::Uuid),
     #[cfg(feature = "server-client")]
+    Intelligence(Box<remote::intelligence::Request>),
+    #[cfg(feature = "server-client")]
     Audio(remote::audio::Request),
     #[cfg(feature = "server-client")]
     Correct(Box<remote::edits::Request>),
@@ -268,6 +270,7 @@ impl Worker {
             Action::Materials(_)
             | Action::JoinReview(_)
             | Action::LeaveReview(_)
+            | Action::Intelligence(_)
             | Action::Audio(_)
             | Action::Correct(_)
             | Action::Login(..)
