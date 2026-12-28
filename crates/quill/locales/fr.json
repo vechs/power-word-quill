@@ -669,6 +669,7 @@
   "Language": "Langue",
   "Accessibility": "Accessibilité",
   "High contrast": "Contraste élevé",
+  "High contrast overrides the theme colours.": "Le contraste élevé remplace les couleurs du thème.",
   "Transcript text zoom": "Taille du texte de la transcription",
   "Keep notices visible": "Garder les messages visibles",
   "Reduce motion": "Réduire les animations",

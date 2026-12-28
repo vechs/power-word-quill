@@ -669,6 +669,7 @@
   "Language": "言語",
   "Accessibility": "アクセシビリティ",
   "High contrast": "高コントラスト",
+  "High contrast overrides the theme colours.": "ハイコントラストがテーマの色より優先されます。",
   "Transcript text zoom": "文字起こしの表示倍率",
   "Keep notices visible": "通知を表示し続ける",
   "Reduce motion": "動きを減らす",

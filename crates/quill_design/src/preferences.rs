@@ -8,13 +8,64 @@ pub const DEFAULT_COLOURS: [[u32; 4]; 2] = [
     [0xf7fafc, 0x202536, 0x006e68, 0x853881],
 ];
 
-/// Editable shortcuts in playback, rewind, advance and session-tools order.
-pub const SHORTCUTS: [&str; 4] = [
+/// Append only. Each profile stores pairs of keys in this action order.
+pub const SHORTCUTS: [&str; 14] = [
     "Play or pause",
     "Skip back",
     "Skip forward",
     "Session tools",
+    "Find",
+    "Review",
+    "Sessions",
+    "Notebook",
+    "Knowledge",
+    "Foundry",
+    "Board",
+    "Graph",
+    "Timeline",
+    "Preferences",
 ];
+
+const DEFAULT_KEYS: [&str; SHORTCUTS.len()] = [
+    "Space",
+    "ArrowLeft",
+    "ArrowRight",
+    "S",
+    "F",
+    "Q",
+    "1",
+    "2",
+    "3",
+    "4",
+    "B",
+    "G",
+    "T",
+    "P",
+];
+
+type Bindings = [[String; 2]; SHORTCUTS.len()];
+
+fn read_hotkeys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Bindings, D::Error> {
+    let previous = Vec::<[String; 2]>::deserialize(d)?;
+    if previous.len() != 4 {
+        return previous
+            .try_into()
+            .map_err(|_| serde::de::Error::custom("Unexpected shortcut count"));
+    }
+    // Never steal a user's binding for a newly introduced command.
+    let mut keys = DEFAULT_KEYS.map(|key| [key.into(), String::new()]);
+    for [primary, _] in &mut keys[previous.len()..] {
+        if previous
+            .iter()
+            .flatten()
+            .any(|k| k.eq_ignore_ascii_case(primary))
+        {
+            primary.clear();
+        }
+    }
+    keys[..previous.len()].clone_from_slice(&previous);
+    Ok(keys)
+}
 
 /// Presentation choices. No local paths, credentials, permissions or scripts.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -45,6 +96,7 @@ pub struct Preferences {
     /// Playback skip forward in seconds.
     pub forward: u16,
     /// Primary and alternate bindings in SHORTCUTS order.
+    #[serde(deserialize_with = "read_hotkeys")]
     pub hotkeys: [[String; 2]; SHORTCUTS.len()],
 }
 
@@ -63,8 +115,7 @@ impl Default for Preferences {
             reduce_motion: false,
             backward: 10,
             forward: 30,
-            hotkeys: ["Space", "ArrowLeft", "ArrowRight", ""]
-                .map(|key| [key.into(), String::new()]),
+            hotkeys: DEFAULT_KEYS.map(|key| [key.into(), String::new()]),
         }
     }
 }
@@ -96,6 +147,27 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_profiles_keep_both_bindings_and_only_get_free_defaults() {
+        let old = serde_json::json!([["Space", "f"], ["G", ""], ["", ""], ["", "1"]]);
+        let p: Preferences =
+            serde_json::from_value(serde_json::json!({"hotkeys": old})).expect("legacy");
+        assert!(p.valid());
+        assert_eq!(serde_json::json!(&p.hotkeys[..4]), old);
+        for i in [4, 6, 11] {
+            assert!(p.hotkeys[i][0].is_empty());
+        }
+        assert_eq!(p.hotkeys[13][0], "P");
+        assert_eq!(
+            serde_json::from_value::<Preferences>(serde_json::json!(p)).expect("current"),
+            p
+        );
+        assert!(
+            serde_json::from_value::<Preferences>(serde_json::json!({"hotkeys":vec![["",""];5]}))
+                .is_err()
+        );
+    }
+
     #[test]
     fn bounded_settings_reject_duplicates_and_invalid_payloads() {
         let mut p = Preferences::default();

@@ -669,6 +669,7 @@
   "Language": "Sprache",
   "Accessibility": "Barrierefreiheit",
   "High contrast": "Hoher Kontrast",
+  "High contrast overrides the theme colours.": "Hoher Kontrast ersetzt die Farben des Designs.",
   "Transcript text zoom": "Textgröße im Transkript",
   "Keep notices visible": "Hinweise sichtbar lassen",
   "Reduce motion": "Bewegung reduzieren",

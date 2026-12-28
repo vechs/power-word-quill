@@ -227,9 +227,3 @@ body #pwq-reader > div main form:has([name=username]) {
     & [data-signup] {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px}
     & [data-signup] button {text-decoration:underline; text-underline-offset:3px; color:var(--pwq-die); background:none; border:0; padding:0}
 }
-#pwq-reader [data-preferences] {
-    max-width:52rem; margin:auto;
-    & [data-pref-fields] > label {display:flex;align-items:center;justify-content:space-between;gap:12px}
-    & [data-pref-fields] > label > :is(select,input:not([type=checkbox])) {width:min(52%,18rem)}
-    & input[type=checkbox] {width:20px; height:20px; flex:none; accent-color:var(--pwq-die)}
-}

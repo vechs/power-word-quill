@@ -316,7 +316,9 @@ const control=(root,id)=>root?.querySelector('[data-control="'+Number(id)+'"]')
 function chooseView(enabled,focus){
     reading=enabled
     const canvas=hybrid?null:document.querySelector('body > canvas')
-    const shown=!canvas||login||reading
+    // Preferences shares the same live form and focus owner in both hosts.
+    const form=login||!!surface?.querySelector('[data-preferences]')
+    const shown=!canvas||form||reading
     moveNavigation(shown)
     if(shown){
         if(!reader.isConnected)document.body.append(reader)
@@ -328,9 +330,9 @@ function chooseView(enabled,focus){
     if(canvas)canvas.inert=shown
     // The separate IME textarea belongs to GPUI, never to a native form.
     for(const ime of document.querySelectorAll('body > textarea'))ime.inert=shown
-    switchView.hidden=login||!canvas
+    switchView.hidden=form||!canvas
     switchView.textContent=reading?'Return to canvas':'Keyboard and screen reader view'
-    switchView.setAttribute('aria-pressed',String(reading))
+    switchView.setAttribute('aria-pressed',String(reading&&!form))
     if(focus)(shown?reader:canvas).focus()
 }
 switchView.onclick=()=>{
@@ -376,6 +378,17 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(loading.hidden===false)performance.mark('pwq-presented')
     loading.hidden=true
     if(!reader.isConnected){
+        const search=control(navigation,focus)
+        if(search?.matches('input[type=search]')){
+            search.focus()
+            return
+        }
+        if(control(next,focus)?.matches('input[type=search]')){
+            // The GPUI field receives text through its mirror, even when
+            // Find was requested from a DOM tab or immediately after a form.
+            document.querySelector('body > textarea')?.focus({preventScroll:true})
+            return
+        }
         if(navGroup){
             const group=navigation.querySelector(navSelector)
             if(active.matches('input[type=search]')){
@@ -408,11 +421,104 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         reader.focus()
     }
 }
+// Keep the native picker (and text selection/undo) alive during a drag.
+// Rust resolves the sample colours and supplies the paired field's value.
+globalThis.pwqPreviewInk=(id,css,colour)=>{
+    const source=control(surface,id)
+    const row=source?.closest('[data-theme-ink]')
+    if(!row)return
+    row.closest('[data-theme-column]').querySelector('[data-theme-preview]').style.cssText=css
+    for(const field of row.querySelectorAll('input'))if(field!==source)field.value=colour
+}
 function nativeInput(el,kind,value=''){
     if(!live(el)||el.disabled||el.readOnly)return
     if(demo && period!==slot()){location.reload();return}
     try{portal_input(Number(el.dataset.control),kind,value)}catch{failure()}
 }
+// Select-only comboboxes retain focus on the trigger while moving the
+// accessible cursor. Escape, Tab and light dismissal never edit the draft.
+const pickerKeys=new WeakMap()
+function focusOption(trigger,option){
+    if(!option)return
+    const menu=trigger.nextElementSibling
+    menu.querySelector('[data-current]')?.removeAttribute('data-current')
+    option.setAttribute('data-current','')
+    trigger.setAttribute('aria-activedescendant',option.id)
+    const top=option.offsetTop, bottom=top+option.offsetHeight
+    if(top<menu.scrollTop)menu.scrollTop=top
+    else if(bottom>menu.scrollTop+menu.clientHeight)menu.scrollTop=bottom-menu.clientHeight
+}
+function closePicker(trigger,option){
+    const menu=trigger.nextElementSibling
+    if(menu.hidden)return
+    menu.hidden=true
+    pickerKeys.delete(trigger)
+    trigger.setAttribute('aria-expanded','false')
+    trigger.removeAttribute('aria-activedescendant')
+    if(option)nativeInput(trigger,'change',option.dataset.optionValue)
+}
+function openPicker(trigger){
+    if(trigger.disabled)return
+    trigger.focus({preventScroll:true})
+    const menu=trigger.nextElementSibling
+    menu.hidden=false
+    const rect=trigger.getBoundingClientRect()
+    menu.style.removeProperty('--room')
+    menu.style.setProperty('--available-width',Math.max(0,rect.right-8)+'px')
+    const below=innerHeight-rect.bottom-12, above=rect.top-12
+    const up=below<menu.offsetHeight && above>below
+    menu.toggleAttribute('data-up',up)
+    menu.style.setProperty('--room',Math.max(0,up?above:below)+'px')
+    trigger.setAttribute('aria-expanded','true')
+    focusOption(trigger,menu.querySelector('[aria-selected=true]')||menu.firstElementChild)
+}
+function pickerKey(event,trigger){
+    if(event.altKey||event.metaKey||event.ctrlKey||event.isComposing)return
+    const menu=trigger.nextElementSibling, key=event.key
+    if(key==='Tab'||key==='Escape'){
+        if(key==='Escape'&&!menu.hidden)event.preventDefault()
+        closePicker(trigger)
+        return
+    }
+    if(key==='Enter'||key===' '){
+        event.preventDefault()
+        if(!event.repeat){
+            if(menu.hidden)openPicker(trigger)
+            else closePicker(trigger,menu.querySelector('[data-current]:not([aria-disabled])'))
+        }
+        return
+    }
+    if(key.length!==1&&!['ArrowUp','ArrowDown','Home','End'].includes(key))return
+    event.preventDefault()
+    if(menu.hidden)openPicker(trigger)
+    const options=[...menu.querySelectorAll('[role=option]:not([aria-disabled])')]
+    const index=options.findIndex(o=>o.hasAttribute('data-current'))
+    if(key==='ArrowUp')focusOption(trigger,options[Math.max(0,index-1)])
+    else if(key==='ArrowDown')focusOption(trigger,options[index+1])
+    else if(key==='Home')focusOption(trigger,options[0])
+    else if(key==='End')focusOption(trigger,options.at(-1))
+    else{
+        const previous=pickerKeys.get(trigger)
+        const prefix=previous && event.timeStamp-previous.time<800 ? previous.prefix : ''
+        const text=(prefix+key).toLocaleLowerCase()
+        pickerKeys.set(trigger,{prefix:text,time:event.timeStamp})
+        focusOption(trigger,options.find(o=>o.textContent.toLocaleLowerCase().startsWith(text)))
+    }
+}
+document.addEventListener('pointerdown',event=>{
+    const active=document.activeElement
+    if(active?.matches('[data-pref-picker] [aria-expanded=true]')&&!active.parentElement.contains(event.target))
+        closePicker(active)
+})
+document.addEventListener('mousedown',event=>{
+    if(event.target.closest('[data-pref-picker] [role=listbox]'))event.preventDefault()
+})
+document.addEventListener('focusout',({target})=>{
+    if(target.matches('[data-pref-picker] button'))closePicker(target)
+})
+document.addEventListener('keydown',event=>{
+    if(event.target.matches?.('[data-pref-picker] button'))pickerKey(event,event.target)
+})
 // Rust owns the active term, candidate list and selection. The host only
 // forwards interaction at the caret and keeps the chosen option visible.
 function showFind(input){
@@ -436,6 +542,18 @@ document.addEventListener('focusin',event=>{
     }
 })
 document.addEventListener('click',event=>{
+    const picker=event.target.closest('[data-pref-picker]')
+    if(picker){
+        event.preventDefault() // Suppress the wrapping label's second click.
+        const trigger=picker.querySelector('button')
+        if(event.target===trigger){
+            if(trigger.nextElementSibling.hidden)openPicker(trigger)
+            else closePicker(trigger)
+        }else if(event.target.matches('[role=option]:not([aria-disabled])')){
+            closePicker(trigger,event.target)
+        }
+        return
+    }
     if(event.target.matches('[data-find] input'))showFind(event.target)
     const choice=event.target.closest('[data-find] [data-choice]')
     if(choice){
@@ -474,13 +592,44 @@ document.addEventListener('change',({target:el})=>{
 document.addEventListener('select',({target:el})=>{
     if(el.matches?.('textarea'))nativeInput(el,'selection',el.selectionStart+','+el.selectionEnd)
 })
+function shortcutCandidate(event){
+    return surface && !login && !event.isComposing && !event.defaultPrevented && !event.repeat &&
+        !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
+}
+// GPUI consumes printable keys on its IME mirror before they bubble.
+// Ask the canvas host about focus before handling a shortcut there.
+if(!hybrid)document.addEventListener('keydown',event=>{
+    if(reader.isConnected || !event.target.matches?.('body > textarea') || !shortcutCandidate(event))return
+    if(demo && period!==slot()){location.reload();return}
+    try{
+        if(portal.portal_canvas_shortcut(event.key)){
+            event.preventDefault()
+            event.stopPropagation()
+        }
+    }catch{failure()}
+},true)
 document.addEventListener('keydown',event=>{
     const el=event.target
-    if(surface && !login && !event.isComposing && !event.defaultPrevented && !event.repeat &&
-        !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
-        !el.closest?.('button,textarea,input,select,[contenteditable],[role=dialog]') &&
-        portal.portal_shortcut(event.key)){event.preventDefault();return}
+    if(shortcutCandidate(event) &&
+        !el.closest?.('textarea,input,select,[contenteditable],[role=dialog],[role=combobox],[role=textbox],audio,video') &&
+        (!el.closest?.('button,a,[role=button]') || /^[a-z0-9]$/i.test(event.key))){
+        if(demo && period!==slot()){location.reload();return}
+        try{
+            if(portal.portal_shortcut(event.key)){event.preventDefault();return}
+        }catch{failure();return}
+    }
     if(!surface?.contains(el)||event.isComposing)return
+    if(el.matches('[data-pref-tabs] [role=tab]') && !event.altKey && !event.ctrlKey && !event.metaKey){
+        const tabs=[...el.parentElement.querySelectorAll('[role=tab]')]
+        const index=tabs.indexOf(el)
+        const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[event.key]
+        if(tabs[next]){
+            event.preventDefault()
+            tabs[next].focus()
+            tabs[next].click()
+            return
+        }
+    }
     if(el.matches('[data-swatch]') && !event.altKey && !event.ctrlKey && !event.metaKey){
         const current=Number(el.dataset.swatch)
         const next=portal.portal_swatch_destination(current,event.key)
@@ -509,7 +658,7 @@ document.addEventListener('keydown',event=>{
         }
     }
     const chord=event.shiftKey?'shift-enter':'enter'
-    if(event.key==='Enter' && (el.dataset.submit===chord || el.matches('input:not(form input)'))){
+    if(event.key==='Enter' && (el.dataset.submit===chord || el.matches('input:not(form input,[type=color])'))){
         event.preventDefault()
         nativeInput(el,chord)
     }

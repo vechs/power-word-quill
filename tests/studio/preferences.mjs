@@ -9,7 +9,9 @@ import {activate,withPreviews} from './portal-host.mjs'
 
 const avatar='document.querySelector("header button[data-avatar]")'
 const page='document.querySelector("main h1")?.textContent==="Preferences"'
-const field=name=>`[...document.querySelectorAll('main label')].find(label=>label.querySelector('span')?.textContent===${JSON.stringify(name)})?.querySelector('input,select')`
+const field=name=>name.endsWith(' Hotkey')
+    ?`document.querySelector('[data-shortcut] tbody tr:first-child td:nth-of-type(${name==='Primary Hotkey'?1:2}) input')`
+    :`[...document.querySelectorAll('main label')].find(label=>label.querySelector('span')?.textContent===${JSON.stringify(name)})?.querySelector('input,select,button[role=combobox]')`
 
 async function login({wait,evaluate},name,password){
     await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
@@ -40,7 +42,7 @@ async function open(host){
     await activate(host,'Preferences')
     await wait(page)
     assert.equal(await evaluate('!!document.querySelector("[role=dialog]")'),false)
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("main button")].map(b=>b.textContent)'),
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-preferences] > [data-row] button, [data-pref-tabs] button")].map(b=>b.textContent)'),
         ['Cancel','Save','General','Theme','Hotkeys','Playback'])
     await activate(host,'General')
     await wait(field('Language'))
@@ -50,7 +52,11 @@ async function set({wait,evaluate},name,value){
     await evaluate(`(()=>{
         const f=${field(name)}
         if(f.type==='checkbox')f.click()
-        else{
+        else if(f.matches('[role=combobox]')){
+            f.click()
+            const options=[...f.nextElementSibling.querySelectorAll('[data-option-value]')]
+            options.find(o=>o.dataset.optionValue===${JSON.stringify(value)}).click()
+        }else{
             f.value=${JSON.stringify(value)}
             f.dispatchEvent(new Event(f.matches('select')?'change':'input',{bubbles:true}))
         }
@@ -70,19 +76,28 @@ async function zoom(host,ui,text){
     await check(host,'Transcript text zoom',text)
 }
 
+async function capture(host,browser,section){
+    if(!process.argv.includes('--capture'))return
+    const hybrid=await host.evaluate('document.body.classList.contains("hybrid")')
+    await mkdir('dist/review',{recursive:true})
+    if(host.call){
+        const resize=height=>host.call('Emulation.setDeviceMetricsOverride',{width:1200,height,deviceScaleFactor:1,mobile:false})
+        await resize(900)
+        const bottom=await host.evaluate('document.querySelector("[data-preferences]").getBoundingClientRect().bottom')
+        await resize(Math.max(780,Math.ceil(bottom+60)))
+    }
+    await delay(150)
+    await host.capture('dist/review/'+browser+'-'+(hybrid?'hybrid':'portal')+'-preferences-'+section+'.png')
+}
+
 async function edit(host,browser){
     await open(host)
-    if(process.argv.includes('--capture')){
-        const hybrid=await host.evaluate('document.body.classList.contains("hybrid")')
-        if(!hybrid){
-            await host.wait('document.querySelector("body > canvas")?.width')
-            await host.evaluate('document.querySelector("#pwq-switch").click()')
-            await host.wait('!document.querySelector("#pwq-reader")')
-        }
-        await mkdir('dist/review',{recursive:true})
-        await delay(350) // GPUI paints asynchronously after publishing the controls.
-        await host.capture('dist/review/'+browser+'-'+(hybrid?'hybrid':'portal')+'-preferences.png')
-        if(!hybrid)await host.evaluate('document.querySelector("#pwq-switch").click()')
+    assert.equal(await host.evaluate('document.querySelectorAll("[role=tab][data-glyph]").length'),4)
+    await capture(host,browser,'general')
+    await host.evaluate('document.querySelector("[role=tab][aria-selected=true]").focus()')
+    for(const [key,title] of [['ArrowRight','Theme'],['End','Playback'],['Home','General']]){
+        await host.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'${key}'}))`)
+        await host.wait(`document.activeElement.matches('[role=tab][aria-selected=true]') && document.activeElement.textContent==='${title}'`)
     }
     await set(host,'Colour vision','monochrome')
     await set(host,'Interface text zoom','115')
@@ -95,15 +110,35 @@ async function edit(host,browser){
     await set(host,'Colour vision','deuteranopia')
     await set(host,'Submit edits with','true')
     await set(host,'Reduce motion',true)
+    if(process.argv.includes('--capture')){
+        await host.evaluate(field('Colour vision')+'.click()')
+        await capture(host,browser,'picker')
+        await host.evaluate(field('Colour vision')+'.click()')
+    }
     await set(host,'Interface text zoom','110')
     await set(host,'Transcript text zoom','125')
     await activate(host,'Theme')
+    await host.wait('document.querySelectorAll("[data-theme-preview]").length===2')
+    await capture(host,browser,'theme')
     await set(host,'Appearance','true')
     await set(host,'Colour theme','Custom')
+    await host.wait('document.querySelectorAll("[data-theme-ink] input[type=color]").length===8')
+    await capture(host,browser,'custom')
+    const colour='document.querySelectorAll("[data-theme-ink] input[type=color]")[2]'
+    await host.evaluate(`(()=>{const f=${colour};f.value='#aabbcc';f.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    await check(host,'D20','#aabbcc')
     await set(host,'D20','#FECD00')
+    assert.equal(await host.evaluate(colour+'.value'),'#fecd00')
+    await host.wait('document.querySelector("[data-theme-preview][data-current]").style.getPropertyValue("--pwq-die").trim().toLowerCase()==="#fecd00"')
     await activate(host,'Hotkeys')
+    await host.wait('document.querySelectorAll("[data-shortcut] tbody tr").length===14')
+    assert.deepEqual(await host.evaluate('[...document.querySelectorAll("[data-shortcut] thead th")].map(e=>e.textContent)'),['Action','Primary Hotkey','Alternate Hotkey'])
+    assert(await host.evaluate(`[...document.querySelectorAll('[data-shortcut] input')].every(el=>el.getAttribute('aria-labelledby').split(' ').every(id=>document.getElementById(id)?.textContent))`))
     await set(host,'Alternate Hotkey','X')
+    await capture(host,browser,'hotkeys')
     await activate(host,'Playback')
+    await host.wait(field('Skip back'))
+    await capture(host,browser,'playback')
     await set(host,'Skip back','0')
     await activate(host,'Save')
     await host.wait('document.querySelector("[role=alert]")?.textContent.includes("300")')

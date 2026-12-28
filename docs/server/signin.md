@@ -43,6 +43,23 @@ The signed-in profile can carry the following choices between clients.
 - **Desktop and browser** also share language, edit submission keys, larger classification controls, confidence display, reduced motion and playback skip intervals from 1 to 300 seconds.
 - **Browser hotkeys** travel with the account between browsers. Desktop shortcuts remain independent.
 
+Use **Left** and **Right** to move between focused Preferences tabs. **Home** and **End** select the first and last tabs. In a dropdown, type the start of a choice or use the arrow keys. **Enter** selects it. **Escape** or **Tab** closes the list without changing the value.
+
+Under **Theme**, compare Light and Dark side by side. A check marks the selected appearance. Choose **Custom** to change a swatch with the browser colour picker or enter a six-digit hex value. The previews update as you edit. High contrast overrides the theme colours. **Cancel** discards the draft.
+
+Under **Hotkeys**, edit either binding or clear it to remove the shortcut. Each key can have one action. The browser recognises single letters and digits, `Space`, `ArrowLeft` and `ArrowRight`. Shortcuts pause while typing, in dialogs and in Preferences. An action must be available on the current page.
+
+| Action | Default key |
+| --- | --- |
+| Play or pause | Space |
+| Skip back or forward | Left or Right |
+| Session tools | S |
+| Find on the current page | F |
+| Review | Q |
+| Sessions, Notebook, Knowledge, Foundry | 1, 2, 3, 4 respectively |
+| Board, Graph, Timeline in Knowledge | B, G, T respectively |
+| Preferences | P |
+
 Refresh by returning to the browser tab or opening Preferences. Desktop checks when signing in and periodically while connected. Android refreshes on connection and when opening Settings. If a save conflicts with another device, reopen Preferences to check the latest values. Signing out restores the device appearance. Capture sources, file paths, device pairing and zoom stay local.
 
 ## Account menu

@@ -33,6 +33,8 @@ pub struct Node {
     pub card: Option<Box<quill_design::knowledge::KnowledgeCard>>,
     /// Visible graph positions and indexed edges, with no record identifiers.
     pub graph: Option<Box<quill_design::graph::Scene>>,
+    /// A self-contained sample of a draft palette, independent of the host theme.
+    pub preview: Option<Box<quill_design::Palette>>,
     /// Catalogue key for fixed interface text only. Never set on user content.
     pub message: Option<&'static str>,
     /// Accessible description or placeholder.

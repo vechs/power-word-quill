@@ -669,6 +669,7 @@
   "Language": "语言",
   "Accessibility": "辅助功能",
   "High contrast": "高对比度",
+  "High contrast overrides the theme colours.": "高对比度模式会覆盖主题颜色。",
   "Transcript text zoom": "转录文字缩放",
   "Keep notices visible": "保持通知可见",
   "Reduce motion": "减少动态效果",

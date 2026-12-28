@@ -21,6 +21,7 @@ pub struct Controller {
     bindings: HashMap<u32, Binding>,
     pending: BTreeMap<u32, Value>,
     primary: String,
+    search_focus: Option<u32>,
     context: (u64, u64),
 }
 impl std::fmt::Debug for Controller {
@@ -83,6 +84,16 @@ impl Controller {
     pub fn preferences(&self) -> quill_design::preferences::Preferences {
         accounts::preferences::decode(&self.app.profile)
     }
+    /// Resolve a valid custom ink after an edit without rebuilding the open
+    /// native picker. A partial hexadecimal value leaves its last sample visible.
+    pub fn preview_ink(&self, id: u32) -> Option<(quill_design::Palette, String)> {
+        let binding = self.bindings.get(&id)?;
+        let index = binding.key.strip_prefix("rgb")?.parse::<usize>().ok()?;
+        let ink = quill_design::parse_hex(self.app.get(&binding.key))?;
+        let mut draft = self.app.theme_draft();
+        draft.light = index >= draft.custom[0].len();
+        Some((draft.palette(), format!("#{ink:06x}")))
+    }
     /// Device-specific interface and transcript text percentages.
     pub fn zoom(&self) -> [u16; 2] {
         self.app.zoom.0
@@ -120,7 +131,11 @@ impl Controller {
         self.primary.clear();
         let mut focus = 0;
         self.bind(&mut root, &mut next, &mut focus);
-        root.focus = focus;
+        root.focus = self
+            .search_focus
+            .take()
+            .filter(|id| self.bindings.contains_key(id))
+            .unwrap_or(focus);
         self.app.accounts.focus_preferences = false;
         if focus != 0 {
             self.app.sessions.focus_offset = None;
@@ -210,7 +225,9 @@ impl Controller {
         if !self.app.logged_in
             || !self.app.modal.is_empty()
             || self.app.accounts.menu
-            || !matches!(self.app.tab.as_str(), "Transcript" | "Audio")
+            || self.app.tab == "Preferences"
+            || self.app.accounts.saving.is_some()
+            || self.context != (self.app.generation, self.app.form_epoch)
         {
             return false;
         }
@@ -221,7 +238,50 @@ impl Controller {
         }) else {
             return false;
         };
-        let action = ["s:toggle", "s:back", "s:forward", "s:tools:toggle"][index];
+        const ACTIONS: [&str; quill_design::preferences::SHORTCUTS.len()] = [
+            "s:toggle",
+            "s:back",
+            "s:forward",
+            "s:tools:toggle",
+            "find",
+            "s:queue",
+            "tab:Transcript",
+            "tab:Notebook",
+            "tab:Knowledge",
+            "tab:Foundry",
+            "tab:Board",
+            "tab:Graph",
+            "tab:Timeline",
+            "a:preferences",
+        ];
+        let action = ACTIONS[index];
+        if action.strip_prefix("tab:") == Some(self.app.tab.as_str()) {
+            return false;
+        }
+        if action == "find" {
+            // Prefer the page search to the session drawer's filter.
+            let key = match self.app.tab.as_str() {
+                "Transcript" | "Foundry" => "session-filter",
+                "Knowledge" | "Board" | "Graph" | "Timeline" => "k:query",
+                "Notebook" => "n:filter",
+                "Collections" => "c:filter",
+                "Settings" => "device-search",
+                "Home" => "campaign-search",
+                _ => "filter",
+            };
+            self.search_focus = self
+                .bindings
+                .iter()
+                .filter(|(_, b)| b.kind == "search" && (b.key == key || b.key == "filter"))
+                .min_by_key(|(_, b)| b.key != key)
+                .map(|(&id, _)| id);
+            return self.search_focus.is_some();
+        }
+        // Preferences lives inside the signed-in avatar menu.
+        if action == "a:preferences" && self.bindings.values().any(|b| b.action == "a:menu") {
+            self.app.accounts_action(action, "");
+            return true;
+        }
         if let Some((&id, _)) = self
             .bindings
             .iter()
@@ -418,6 +478,75 @@ mod tests {
             return Some(node);
         }
         node.children.iter().find_map(|child| find(child, action))
+    }
+
+    #[test]
+    fn shortcuts_only_use_available_controls_and_focus_one_search() {
+        let mut c = Controller::start(json!({"demo":true,"auto":true,"slot":42}));
+        c.view();
+        assert!(!c.shortcut("4"), "Foundry is unavailable in the demo");
+        assert!(!c.shortcut("g"), "Graph requires the Knowledge toolbar");
+        for (key, tab, search) in [
+            ("2", "Notebook", "n:filter"),
+            ("3", "Knowledge", "k:query"),
+            ("b", "Board", "k:query"),
+            ("g", "Graph", "k:query"),
+            ("t", "Timeline", "k:query"),
+            ("1", "Transcript", "session-filter"),
+        ] {
+            assert!(c.shortcut(key), "{tab}");
+            assert!(!c.shortcut("f"), "previous bindings are stale");
+            c.view();
+            assert_eq!(c.app.tab, tab);
+            assert!(!c.shortcut(key), "avoid reloading {tab}");
+            assert!(c.shortcut("f"), "find in {tab}");
+            let focus = c.view().focus;
+            assert_eq!(c.bindings[&focus].key, search);
+            assert_eq!(c.view().focus, 0);
+        }
+        assert!(c.shortcut("s"));
+        c.view();
+        assert!(c.shortcut("q"));
+        assert_eq!(c.app.modal, "s:queue");
+        c.view();
+        assert!(!c.shortcut("2"));
+        assert!(!c.shortcut("p"));
+    }
+
+    #[test]
+    fn foundry_shortcut_follows_transcript_access() {
+        let mut c = Controller::default();
+        c.app.logged_in = true;
+        c.app.tab = "Home".into();
+        c.app.selected = json!({"access":{"transcript":false}});
+        c.view();
+        assert!(!c.shortcut("4"));
+        c.app.selected["access"]["transcript"] = json!(true);
+        c.view();
+        assert!(c.shortcut("4"));
+        assert_eq!(c.app.tab, "Foundry");
+    }
+
+    #[test]
+    fn shortcuts_obey_custom_bindings_and_protect_account_edits() {
+        let mut c = Controller::start(json!({"demo":true}));
+        c.view();
+        assert!(!c.shortcut("p"));
+        c.app.enter_demo();
+        let mut p = c.preferences();
+        p.hotkeys[13] = [String::new(), "X".into()];
+        c.app.profile = json!({"preferences":p});
+        c.view();
+        assert!(!c.shortcut("p"));
+        c.app.accounts.menu = true;
+        assert!(!c.shortcut("x"));
+        c.app.accounts.menu = false;
+        assert!(c.shortcut("x"));
+        c.effects();
+        c.view();
+        assert_eq!(c.app.tab, "Preferences");
+        assert!(!c.shortcut("2"));
+        assert!(!c.shortcut("x"));
     }
 
     #[test]

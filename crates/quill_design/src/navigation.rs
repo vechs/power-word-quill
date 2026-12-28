@@ -2,6 +2,14 @@
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
 
+/// Profile sections offered by browser hosts, in keyboard traversal order.
+pub const PREFERENCE_TABS: [(&str, Glyph); 4] = [
+    ("General", Glyph::Settings),
+    ("Theme", Glyph::Palette),
+    ("Hotkeys", Glyph::Keyboard),
+    ("Playback", Glyph::Headphones),
+];
+
 /// One mark for all account buttons. Omit the domain of an email address.
 /// An absent account has its own mark, distinct from a signed-in profile
 /// whose public name is temporarily unavailable.

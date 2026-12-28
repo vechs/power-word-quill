@@ -25,7 +25,7 @@ The desktop recording group combines timer, pause or resume and stop behind one 
 | Audio | Waveform editing, split, merge and review | Playback and review without the full waveform editor | Playback where available |
 | Confidence | Per-word alternatives and confidence marks | Confidence display without the desktop word picker | No equivalent word picker |
 
-Reuse the [account preference model](../server/signin.md#appearance-and-preferences) for display choices. Test against an isolated server with `node tests/studio/preferences.mjs` and `node tests/studio/signin.mjs --capture` after building both browser renderers. The sign-in fixture discovers configured providers from a disposable server and never authenticates with an external provider. Screenshots appear under `dist/review/`.
+Reuse the [account preference model](../server/signin.md#appearance-and-preferences) for display choices. Both browser builds project the same Rust Preferences form into HTML. The GPUI canvas stays mounted and inert until the user leaves the form. Keep colour resolution in Rust and use browser inputs for colour selection. After rebuilding the server and both renderers, run `node tests/studio/preferences-controls.mjs`, `node tests/studio/preferences.mjs --capture` and `node tests/studio/signin.mjs --capture`. These check keyboard and pointer input, tab focus, draft cancellation, paired colours, shortcut labels, account persistence and demo isolation. The sign-in fixture discovers configured providers from a disposable server and never authenticates with an external provider. Screenshots appear under `dist/review/`.
 
 ### Choose the smallest suitable control
 

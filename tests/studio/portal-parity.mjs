@@ -102,6 +102,10 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                         assert.equal(await evaluate('!!document.querySelector("canvas")'),false)
                     }else assert.equal(await evaluate('!!document.querySelector("body > canvas")'),false,'GPU started before Graph')
                 }
+                if(hybrid && (page==='Journal'||page==='Board')){
+                    // Firefox can publish the controls before decoding the demo artwork.
+                    await wait('[...document.querySelectorAll("main img")].every(img=>img.complete && img.naturalWidth>0)')
+                }
                 // The GPUI scene is painted asynchronously after publishing the controls.
                 await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')
                 await delay(220)

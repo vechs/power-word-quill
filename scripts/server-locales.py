@@ -22,17 +22,20 @@ def generate():
     # Fixed swatch names also serve as accessible labels in the Rust portal.
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})
+    # Browser hotkey labels shared with the session toolbar.
+    labels.update({'Find', 'Review'})
     # Fixed preferences and account actions in the Rust browser hosts.
     labels.update({
         'General', 'Theme', 'Hotkeys', 'Playback',
         'Language', 'Default sharing', 'Submit edits with', 'Accessibility',
         'Colour vision', 'Standard', 'Interface text zoom', 'Transcript text zoom',
         'Show confidence', 'Larger classification buttons', 'High contrast', 'Reduce motion',
-        'Colour theme', 'Primary Hotkey', 'Alternate Hotkey', 'Skip back',
+        'Colour theme', 'Action', 'Primary Hotkey', 'Alternate Hotkey', 'Skip back',
         'Skip forward', 'Session tools', 'Light', 'Dark',
         'Custom', 'Monochrome', 'Preferences', 'Saving…',
         'Browser default', 'Appearance', 'Play or pause', 'Text zoom applies only to this browser.',
         'Paper', 'Text', 'D20', 'Quill',
+        'High contrast overrides the theme colours.',
         'Deuteranopia', 'Tritanopia', 'Protanopia', 'Or continue with',
         'Sign up', "Don't have an account?", 'Sign in with Google', 'Sign in with Discord',
         'Sign in with Facebook', 'Single sign-on', 'QR login', 'Recipient email',

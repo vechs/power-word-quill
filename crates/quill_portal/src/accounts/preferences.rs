@@ -1,5 +1,6 @@
 //! One versioned profile draft, independent of campaign and workspace.
 use super::*;
+use quill_design::navigation::PREFERENCE_TABS;
 use quill_design::preferences::{Preferences, SHORTCUTS};
 
 pub(crate) fn decode(profile: &Value) -> Preferences {
@@ -42,7 +43,7 @@ pub(crate) fn cycle(profile: &Value) -> Value {
     json!({"base":profile["version"],"display_name":s(profile,"display_name"),
            "default_visibility":s(profile,"default_visibility"),"preferences":p})
 }
-const SECTIONS: [&str; 4] = ["General", "Theme", "Hotkeys", "Playback"];
+mod theme;
 
 impl App {
     pub(super) fn start_preferences(&mut self) {
@@ -150,7 +151,7 @@ impl App {
             .get("pref-tab")
             .parse::<usize>()
             .unwrap_or_default()
-            .min(3);
+            .min(PREFERENCE_TABS.len() - 1);
         let choice = |key: &str, title, list: &[(&str, &str)]| {
             labelled(
                 title,
@@ -230,9 +231,9 @@ impl App {
                         ("monochrome", "Monochrome"),
                     ],
                 ));
-                options.push(caption("small", "Text zoom applies only to this browser."));
                 options.push(zoom("interface_zoom", "Interface text zoom", 100, 130));
                 options.push(zoom("transcript_zoom", "Transcript text zoom", 75, 200));
+                options.push(caption("small", "Text zoom applies only to this browser."));
                 options.push(toggle("confidence", "Show confidence"));
                 options.push(toggle("large_tags", "Larger classification buttons"));
                 options.push(toggle("contrast", "High contrast"));
@@ -256,28 +257,34 @@ impl App {
                         names.map(|name| (name.into(), name.into())).collect(),
                     ),
                 ));
-                if self.get("theme") == quill_design::CUSTOM {
-                    for (mode, name) in ["Dark", "Light"].iter().enumerate() {
-                        options.push(text("h3", format!("{name} · #RRGGBB")));
-                        for (i, title) in ["Paper", "Text", "D20", "Quill"].into_iter().enumerate()
-                        {
-                            options.push(input(&format!("rgb{}", mode * 4 + i), title));
-                        }
-                    }
-                }
+                options.extend(self.theme_options());
             }
             2 => {
                 options.push(caption("small","Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing."));
-                for (i, title) in SHORTCUTS.iter().enumerate() {
-                    options.push(group(
-                        "row shortcut",
-                        vec![
-                            caption("strong", title),
-                            input(&format!("shortcut{}", i * 2), "Primary Hotkey"),
-                            input(&format!("shortcut{}", i * 2 + 1), "Alternate Hotkey"),
-                        ],
-                    ));
-                }
+                let header = node("tr").children(
+                    ["Action", "Primary Hotkey", "Alternate Hotkey"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, title)| caption("th", title).class("column").value(i.to_string()))
+                        .collect(),
+                );
+                let rows = SHORTCUTS.iter().enumerate().map(|(i, title)| {
+                    let binding = |slot| {
+                        let key = format!("shortcut{slot}");
+                        node("td").children(vec![
+                            field("textinput", &key, self.get(&key)).class("binding"),
+                        ])
+                    };
+                    node("tr").children(vec![
+                        caption("th", title).value(i.to_string()),
+                        binding(i * 2),
+                        binding(i * 2 + 1),
+                    ])
+                });
+                options.push(node("table").class("shortcut").children(vec![
+                    node("thead").children(vec![header]),
+                    node("tbody").children(rows.collect()),
+                ]));
             }
             _ => {
                 options.push(caption(
@@ -288,7 +295,7 @@ impl App {
                 options.push(input("forward", "Skip forward"));
             }
         }
-        let mut title = caption("h1", "Preferences");
+        let mut title = caption("h1", "Preferences").class("pref-title");
         title.focused = self.accounts.focus_preferences;
         let saving = self.accounts.saving.is_some();
         let mut save = primary(
@@ -298,17 +305,22 @@ impl App {
         save.disabled = saving;
         let mut cancel = command("Cancel", "a:cancel-preferences");
         cancel.disabled = saving;
-        let tabs = SECTIONS
+        let tabs = PREFERENCE_TABS
             .iter()
             .enumerate()
-            .map(|(i, section)| command(section, format!("a:pref-tab:{i}")).checked(i == page))
+            .map(|(i, &(section, icon))| {
+                command(section, format!("a:pref-tab:{i}"))
+                    .class("pref-tab")
+                    .glyph(icon.path())
+                    .checked(i == page)
+            })
             .collect();
         group(
             "preferences",
             vec![
                 row(vec![title, node("div").class("spacer"), cancel, save]),
-                group("actions pref-tabs", tabs),
-                group("card pref-fields", options),
+                group("pref-tabs", tabs),
+                group("pref-fields", options),
             ],
         )
     }

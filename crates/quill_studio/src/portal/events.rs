@@ -3,13 +3,28 @@ use super::update;
 use quill_portal::Controller;
 use wasm_bindgen::prelude::*;
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = pwqPreviewInk)]
+    fn preview_ink(id: u32, css: &str, colour: &str);
+}
+
 /// Dispatch a browser-native interaction through the current bindings.
 ///
 /// # Errors
 /// The portal window is no longer mounted.
 #[wasm_bindgen]
 pub fn portal_input(id: u32, event: &str, value: &str) -> Result<(), JsError> {
-    update(|model| model.input(id, event, value))
+    update(|model| {
+        let repaint = model.input(id, event, value);
+        if !repaint
+            && event == "input"
+            && let Some((palette, ink)) = model.preview_ink(id)
+        {
+            preview_ink(id, &palette.css_variables(), &ink);
+        }
+        repaint
+    })
 }
 
 /// Deliver browser capabilities at startup or complete a platform effect.

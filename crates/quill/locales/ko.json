@@ -669,6 +669,7 @@
   "Language": "언어",
   "Accessibility": "접근성",
   "High contrast": "고대비",
+  "High contrast overrides the theme colours.": "고대비 모드가 테마 색상보다 우선합니다.",
   "Transcript text zoom": "전사 기록 글자 크기",
   "Keep notices visible": "알림 계속 표시",
   "Reduce motion": "동작 줄이기",

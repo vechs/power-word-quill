@@ -808,6 +808,10 @@ impl Render for Portal {
             .text_size(px(quill_design::metrics::BODY * appearance::scale()))
             .line_height(px(20. * appearance::scale()))
             .when(modal, |el| el.p_4().justify_center().items_center());
+        // The shared browser form is the only interactive Preferences surface.
+        if root.route == "preferences" {
+            return layout;
+        }
         for n in &root.children {
             #[cfg(target_family = "wasm")]
             if n.key == "library" {

@@ -183,7 +183,11 @@ mod wasm {
                             if super::semantics::publish(&root).is_err() {
                                 portal_failed();
                             }
-                            host.sync_fields(&root, window, cx);
+                            if root.route == "preferences" {
+                                host.fields = Fields::default();
+                            } else {
+                                host.sync_fields(&root, window, cx);
+                            }
                             host.countdown = None;
                             host.images.clear();
                             host.root = Rc::new(root);
@@ -198,6 +202,27 @@ mod wasm {
             }
             Ok(())
         })
+    }
+
+    /// The browser's IME mirror is active even with no focused GPUI field.
+    /// Leave typing and keyboard interaction to the focused native control.
+    ///
+    /// # Errors
+    /// The window closed while dispatching the action.
+    #[wasm_bindgen]
+    pub fn portal_canvas_shortcut(key: &str) -> Result<bool, JsError> {
+        let idle = SESSION.with(|cell| {
+            cell.get().is_some_and(|(app, _)| {
+                app.clone()
+                    .update(|window, cx| window.focused(cx).is_none())
+                    .unwrap_or(false)
+            })
+        });
+        if idle {
+            super::events::portal_shortcut(key)
+        } else {
+            Ok(false)
+        }
     }
 
     /// Invalidate layout when browser text wraps or the viewport changes.

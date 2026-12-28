@@ -33,7 +33,7 @@ pub(super) fn publish(root: &Node) -> Result<(), JsValue> {
         .and_then(|w| w.document())
         .ok_or(JsValue::NULL)?;
     present(
-        element(&doc, root)?,
+        element(&doc, root, false)?,
         root.children.iter().any(|n| n.key == "gate"),
         root.focus,
         root.route,
@@ -65,14 +65,60 @@ fn icon(el: &Element, glyph: Glyph) -> Result<(), JsValue> {
     Ok(())
 }
 
-fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
+// Use the same options, selection and change binding as the canvas. Only
+// the browser's transient listbox focus belongs to the native event host.
+fn preference_picker(doc: &Document, n: &Node, label: &str) -> Result<Element, JsValue> {
+    let wrapper = doc.create_element("span")?;
+    wrapper.set_attribute("data-pref-picker", "")?;
+    let trigger = doc.create_element("button")?;
+    let menu = doc.create_element("span")?;
+    let id = format!("pref-options-{}", n.id);
+    trigger.set_attribute("data-control", &n.id.to_string())?;
+    trigger.set_attribute("type", "button")?;
+    trigger.set_attribute("role", "combobox")?;
+    trigger.set_attribute("aria-label", label)?;
+    trigger.set_attribute("aria-haspopup", "listbox")?;
+    trigger.set_attribute("aria-controls", &id)?;
+    trigger.set_attribute("aria-expanded", "false")?;
+    if n.disabled || n.readonly {
+        trigger.set_attribute("disabled", "")?;
+    }
+    icon(&trigger, Glyph::ChevronDown)?;
+    menu.set_attribute("role", "listbox")?;
+    menu.set_attribute("id", &id)?;
+    menu.set_attribute("aria-label", label)?;
+    menu.set_attribute("hidden", "")?;
+    for (index, choice) in n.options.iter().enumerate() {
+        let option = doc.create_element("span")?;
+        option.set_attribute("role", "option")?;
+        option.set_attribute("id", &format!("{id}-{index}"))?;
+        option.set_attribute("data-option-value", &choice.value)?;
+        option.set_attribute(
+            "aria-selected",
+            if choice.selected { "true" } else { "false" },
+        )?;
+        if choice.disabled {
+            option.set_attribute("aria-disabled", "true")?;
+        }
+        option.set_text_content(Some(&choice.label));
+        menu.append_child(&option)?;
+        if choice.selected {
+            trigger.set_attribute("value", &choice.value)?;
+            trigger.set_text_content(Some(&choice.label));
+        }
+    }
+    wrapper.append_child(&trigger)?;
+    wrapper.append_child(&menu)?;
+    Ok(wrapper)
+}
+
+fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsValue> {
     let kind = n.kind.as_str();
     let tag = match kind {
-        "header" | "main" | "nav" | "article" | "section" | "form" | "label" | "textarea"
-        | "select" | "h1" | "h2" | "h3" | "small" | "span" | "strong" | "em" | "p" | "ul"
-        | "ol" | "li" | "br" | "button" | "fieldset" | "legend" | "blockquote" | "mark" | "hr" => {
-            kind
-        }
+        "table" | "thead" | "tbody" | "tr" | "th" | "td" | "header" | "main" | "nav"
+        | "article" | "section" | "form" | "label" | "textarea" | "select" | "h1" | "h2" | "h3"
+        | "small" | "span" | "strong" | "em" | "p" | "ul" | "ol" | "li" | "br" | "button"
+        | "fieldset" | "legend" | "blockquote" | "mark" | "hr" => kind,
         "timestamp" => "time",
         "file" => "button",
         "text" => "span",
@@ -82,6 +128,7 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         {
             "img"
         }
+        "color" => "input",
         _ if super::fields::is_field(kind) => "input",
         _ => "div",
     };
@@ -112,6 +159,47 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         if n.has(name) {
             attr(&format!("data-{name}"), "")?;
         }
+    }
+    if tag == "th" {
+        let axis = if n.has("column") { "col" } else { "row" };
+        attr("scope", axis)?;
+        attr("id", &format!("binding-{axis}-{}", n.value))?;
+    }
+    if n.has("pref-tabs") {
+        attr("role", "tablist")?;
+        attr("aria-labelledby", "preferences-title")?;
+    } else if n.has("pref-tab") {
+        attr("role", "tab")?;
+        attr("aria-selected", if n.checked { "true" } else { "false" })?;
+        attr("tabindex", if n.checked { "0" } else { "-1" })?;
+        attr("aria-controls", "preferences-panel")?;
+        if n.checked {
+            attr("id", "preferences-active")?;
+        }
+    } else if n.has("pref-fields") {
+        attr("role", "tabpanel")?;
+        attr("id", "preferences-panel")?;
+        attr("aria-labelledby", "preferences-active")?;
+    } else if n.has("pref-title") {
+        attr("id", "preferences-title")?;
+    }
+    if let Some(palette) = &n.preview {
+        attr("data-theme-preview", "")?;
+        attr("style", &palette.css_variables())?;
+        if n.checked {
+            attr("data-current", "")?;
+            attr("aria-current", "true")?;
+        }
+    }
+    if n.has("theme-light") || n.has("theme-dark") {
+        icon(
+            &el,
+            if n.has("theme-light") {
+                Glyph::Sun
+            } else {
+                Glyph::Moon
+            },
+        )?;
     }
     if n.has("provider")
         && let Some(name) = n.action.strip_prefix("a:provider:")
@@ -187,7 +275,7 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             attr("data-swatch", &n.value)?;
         }
         if swatch
-            || n.checked
+            || (n.checked && !n.has("pref-tab"))
             || n.has("active")
             || n.has("tag-tab")
             || n.action.starts_with("tab:")
@@ -251,12 +339,29 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
         }
     } else if matches!(tag, "input" | "textarea") {
         if tag == "input" {
+            if n.has("binding")
+                && let Some(slot) = n
+                    .key
+                    .strip_prefix("shortcut")
+                    .and_then(|s| s.parse::<usize>().ok())
+            {
+                attr(
+                    "aria-labelledby",
+                    &format!("binding-row-{} binding-col-{}", slot / 2, slot % 2 + 1),
+                )?;
+                attr("autocomplete", "off")?;
+                attr("spellcheck", "false")?;
+                attr("autocapitalize", "off")?;
+            }
             attr("type", if kind == "textinput" { "text" } else { kind })?;
             if kind != "password" {
                 attr("value", &n.value)?;
             }
             if matches!(kind, "checkbox" | "radio") && n.checked {
                 attr("checked", "")?;
+            }
+            if preferences && kind == "checkbox" {
+                icon(&el, Glyph::Check)?;
             }
             if kind == "password" && n.checked {
                 attr("data-retain", "")?;
@@ -305,9 +410,15 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             )?;
             el.append_child(&logo)?;
         } else {
-            let part = element(doc, child)?;
+            let part =
+                if preferences && kind == "label" && child.kind == "select" && !child.multiple {
+                    let title = n.children.first().map_or("", |first| first.text.as_str());
+                    preference_picker(doc, child, title)?
+                } else {
+                    element(doc, child, preferences || n.has("pref-fields"))?
+                };
             #[cfg(not(all(feature = "hybrid", not(feature = "portal"))))]
-            if (n.has("section-tabs") || n.has("knowledge-nav"))
+            if (n.has("section-tabs") || n.has("knowledge-nav") || n.has("pref-tabs"))
                 && child.kind == "button"
                 && let Some(icon) = super::controls::symbol(child)
             {
@@ -315,6 +426,38 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             }
             el.append_child(&part)?;
         }
+    }
+    if n.preview.is_some() && n.checked {
+        let mark = doc.create_element("span")?;
+        icon(&mark, Glyph::Check)?;
+        mark.set_attribute("aria-hidden", "true")?;
+        el.append_child(&mark)?;
+    }
+    if n.has("theme-grid") {
+        attr("data-theme-grid", "")?;
+    } else if n.has("theme-column") {
+        attr("data-theme-column", "")?;
+        attr("role", "group")?;
+        let id = format!("mode-{}", n.id);
+        el.query_selector("strong")?
+            .ok_or(JsValue::NULL)?
+            .set_attribute("id", &id)?;
+        attr("aria-labelledby", &id)?;
+    } else if n.has("theme-ink") {
+        attr("data-theme-ink", "")?;
+        let label = el.query_selector("label span")?.ok_or(JsValue::NULL)?;
+        let id = format!("ink-{}", n.id);
+        label.set_attribute("id", &id)?;
+        let hex = el
+            .query_selector("input[type=text]")?
+            .ok_or(JsValue::NULL)?;
+        hex.set_attribute("placeholder", "#RRGGBB")?;
+        hex.set_attribute("pattern", r"\s*#?[0-9A-Fa-f]{6}\s*")?;
+        hex.set_attribute("required", "")?;
+        hex.set_attribute("spellcheck", "false")?;
+        el.query_selector("input[type=color]")?
+            .ok_or(JsValue::NULL)?
+            .set_attribute("aria-labelledby", &id)?;
     }
     if n.has("session-find") {
         return find_menu(doc, &el, n);

@@ -1,0 +1,77 @@
+/* One form for the hybrid and canvas hosts. Keep the renderer-specific
+   shells outside these rules and use the active account's theme metrics. */
+#pwq-reader > div [data-preferences] {
+    --line:1px solid var(--pwq-border);
+    --pair:calc(2 * var(--pwq-gap));
+    --space:calc(1.5 * var(--pwq-gap));
+    display:flex; flex-direction:column; gap:var(--space);
+    width:min(100%,52rem); margin-inline:auto; padding:var(--space);
+    font:400 var(--pwq-body)/1.45 system-ui,sans-serif;
+    & * {min-width:0}
+    & :is(h1,h3,label,small,button,input) {margin:0}
+    & h1 {font:700 calc(var(--pwq-title) + 4px)/1.25 Georgia,serif}
+    & h3 {font:650 calc(var(--pwq-body) + 2px)/1.35 system-ui,sans-serif; color:var(--pwq-accent)}
+    & > [data-row] button {
+        min-height:var(--pwq-control); border-radius:var(--pwq-radius);
+        padding:5px var(--pair); font-weight:600; border:var(--line); background:var(--pwq-panel);
+        &[data-primary] {background:var(--pwq-accent); color:var(--pwq-paper); border-color:transparent}
+        &:hover:enabled {outline:1px solid var(--pwq-accent); outline-offset:1px}
+    }
+    & [data-pref-tabs] {
+        display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
+        background:var(--pwq-panel); border:var(--line); border-radius:var(--pwq-gap); padding:4px;
+        & button[role=tab] {
+            display:flex; align-items:center; justify-content:center; gap:var(--pwq-gap);
+            background:none; color:var(--pwq-muted); border:1px solid transparent;
+            font:500 var(--pwq-body)/1.4 system-ui,sans-serif; padding:7px 4px;
+            overflow-wrap:anywhere; border-radius:var(--pwq-radius);
+            &:hover {color:var(--pwq-text); background:var(--pwq-paper)}
+            &[aria-selected=true] {
+                color:var(--pwq-accent); background:var(--pwq-selected); font-weight:650;
+                border-color:color-mix(in srgb,currentColor 50%,transparent);
+            }
+            &[data-glyph]::before {
+                content:""; display:block; flex:none; margin:0;
+                width:var(--pwq-icon); height:var(--pwq-icon);
+                background:currentColor; mask:var(--glyph) center / contain no-repeat;
+            }
+        }
+    }
+    & [data-pref-fields][role=tabpanel] {
+        display:flex; flex-direction:column; gap:0; padding:0 var(--pair);
+        background:var(--pwq-panel); border:var(--line); border-radius:var(--pwq-gap);
+        & > label {
+            display:flex; flex-direction:row; align-items:center; justify-content:space-between;
+            gap:var(--pair); min-height:52px; padding-block:var(--pwq-gap);
+            &:not(:last-child,:has(+ small)) {border-bottom:var(--line)}
+            & > input:not([type=checkbox]) {width:min(52%,18rem); background:var(--pwq-paper)}
+        }
+        & > small {
+            color:var(--pwq-muted); font-size:var(--pwq-caption); padding-block:var(--space);
+            &:not(:last-child) {border-bottom:var(--line)}
+        }
+        & > label + small {padding-top:0}
+        & > h3 {padding:var(--pair) 0 var(--pwq-gap)}
+    }
+    & table[data-shortcut] {
+        table-layout:fixed; width:100%; border-collapse:collapse; text-align:start;
+        & th {text-align:start; font-weight:500}
+        & thead th {font-size:var(--pwq-caption); color:var(--pwq-accent); font-weight:650; padding-block:var(--space)}
+        & :is(th,td) {padding:6px 0; overflow-wrap:anywhere}
+        & :is(th,td):not(:first-child) {padding-inline-start:var(--space)}
+        & tbody tr {border-top:var(--line)}
+        & input[type=text] {
+            background:var(--pwq-paper); font:500 var(--pwq-body)/1.4 ui-monospace,monospace;
+            width:100%; padding:5px 8px; border-radius:var(--pwq-radius);
+        }
+    }
+    @media (width < 640px) {
+        padding:0;
+        & h1 {font-size:var(--pwq-title)}
+        & > [data-row] button {padding-inline:var(--pwq-gap)}
+        & [data-pref-tabs] button[role=tab] {flex-direction:column; gap:4px; font-size:var(--pwq-caption)}
+        & [data-pref-fields][role=tabpanel] {padding-inline:var(--pwq-gap)}
+        & table[data-shortcut] :is(th,td):not(:first-child) {padding-inline-start:4px}
+        & table[data-shortcut] input[type=text] {font-size:var(--pwq-caption); padding-inline:3px}
+    }
+}
