@@ -501,3 +501,7 @@ For capture or UI changes, distinguish automated checks from testing on a real d
 Keep `GET /api/v1/capabilities` account-scoped, versioned and non-cacheable. Use feature flags and allowances for presentation. Recheck authority and the actual payer in the database for every operation. Keep tier identifiers, prices and commercial limits outside public code. Preserve the self-hosted provider without any payment dependency. Test discovery with `tests/server/capabilities.py`, billing transport with `node tests/studio/billing-host.mjs` and the hybrid page with `node tests/studio/billing.mjs --firefox`. Verify worker cost reservations separately from source bytes.
 
 Keep the campaign selector, connection state and management controls independently accessible. Preserve the upload and download anchors across all states. Render the phone menu before the logo and the theme switch before the avatar. Test both touch and pointer layouts. Authenticate and authorise the selected campaign on the server. Hosted provisioning and payment secrets belong outside this repository. Review budgets are UTC source bytes and never override session permissions. Run tests/server/intelligence.py against two disposable replicas when changing sponsor precedence or leases.
+
+### Release qualification
+
+Keep workspace tests, the disposable desktop/server round trip and unsigned Android checks on main before tagging. Keep shared portal parity checks on main and relevant PRs. Never pass signing secrets to ordinary CI or infer on-device behaviour from an APK build.

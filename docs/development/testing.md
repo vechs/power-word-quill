@@ -335,3 +335,14 @@ cargo test --locked --lib -p fontdb@0.24.0
 ```
 
 When upstream validates the table in both loading paths, run the truncated-table regression against that release. Remove the two `fontdb_024` patches, the workspace exclusion, this local copy, the special licence packaging branch and the dedicated CI step together. Refresh both lockfiles and check desktop and Android licence bundles. Keep the separate `crates/compat/fontdb` adapter until cosmic-text no longer requests 0.23.
+
+## Before tagging
+
+Check the Desktop, Android, Server and Portal parity workflows for the intended
+revision on main. Desktop checks run the workspace tests and exercise the real
+desktop client against a disposable PostgreSQL server. The Android check builds
+an unsigned ARM64 package, checks its manifest and runs the host fixtures.
+It never receives the release signing key. Run the [Android device checks](android.md)
+separately. Portal comparisons use synthetic sessions in Chrome and Firefox.
+Keep the [long recording checks](#check-long-recordings) and real microphone
+verification separate from ordinary CI.

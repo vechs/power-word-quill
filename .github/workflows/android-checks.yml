@@ -1,0 +1,42 @@
+name: Android companion checks
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: android-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  unsigned:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Prepare Linux AMD64 cross-compiler and pinned Android SDK
+        run: |
+          test "$RUNNER_ARCH" = X64
+          python3 -m unittest discover -s tests/android
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: vars.PWQ_CLEAN_BUILD != 'true'
+        with:
+          workspaces: crates/quill_mobile -> ../../.build/android/target
+          shared-key: android-arm64-ndk-r28c
+          cache-bin: false
+      - name: Build and inspect the unsigned ARM64 reader
+        run: |
+          version=$(python3 scripts/release-version.py)
+          PWQ_ANDROID_RELEASE_VERSION="$version" ./scripts/build.sh android-arm64
+          "$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/android-arm64/unsigned.apk > "$RUNNER_TEMP/badging"
+          code=$(python3 scripts/android-version.py "$version")
+          grep -F "name='local.powerwordquill.prototype' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/badging"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging"

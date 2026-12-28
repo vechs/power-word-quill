@@ -37,7 +37,7 @@ jobs:
   checks:
     name: Rust and build configuration
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -66,7 +66,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            restic pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libwayland-dev libvulkan-dev
+            postgresql restic pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libwayland-dev libvulkan-dev
       - name: Rehearse incremental library backup and restore
         run: python3 tests/build/test_library_backup.py
       - name: Check formatting
@@ -86,10 +86,12 @@ jobs:
           cargo check --locked --workspace --all-targets
           cargo clippy --locked --workspace --all-targets --all-features --no-deps
           cargo doc --locked --workspace --all-features --no-deps
-      - name: Replay the shared Graph fixture on desktop and browser adapters
+      - name: Run all workspace suites including both Graph adapters
+        run: cargo test --locked --workspace
+      - name: Round-trip desktop sync through a disposable server
         run: |
-          cargo test --locked -p power-word-quill --bin power-word-quill graph_controls_parity
-          cargo test --locked -p quill_portal --lib graph_controls_parity
+          cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir .build/sync-server
+          PATH="$(pg_config --bindir):$PWD/.build/sync-server/debug:$PATH" python3 tests/server/desktop.py
       - name: Lint the standalone PipeWire reader without linking native libraries
         run: |
           reader=platform/linux/pipewire/pipewire-frames.rs

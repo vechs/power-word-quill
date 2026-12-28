@@ -22,7 +22,7 @@ on:
       - '.github/workflows/portal-parity.yml'
       - 'Cargo.*'
   push:
-    branches: ['prototype-hybrid/**']
+    branches: [main, 'prototype-hybrid/**']
 permissions:
   contents: read
 concurrency:
@@ -52,9 +52,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri fonts-liberation postgresql
           pg_config --bindir >> "$GITHUB_PATH"
-          rustup target add wasm32-unknown-unknown
-          version=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)
-          cargo install --locked wasm-bindgen-cli --version "$version"
+      - uses: ./.github/actions/web-tools
+        with:
+          clean: ${{ vars.PWQ_CLEAN_BUILD }}
+      - name: Check test browsers
+        run: |
           geckodriver --version
           firefox --version
           google-chrome --version
