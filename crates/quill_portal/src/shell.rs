@@ -81,7 +81,7 @@ impl App {
         match tab {
             "Notebook" | "Knowledge" => self.notebook_load(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_load(),
-            "Home" | "Settings" => self.accounts_load(),
+            "Home" | "Settings" | "CampaignAdmin" | "WorkspaceAdmin" => self.accounts_load(),
             _ => {}
         }
     }
@@ -125,28 +125,20 @@ impl App {
         }
         let mut sections = vec![];
         let library = self.library_tab();
-        let workspace = library || self.tab == "Transcript";
-        if !self.demo && self.tab != "Collections" && (!workspace || self.drawer) {
-            layout.children.push(self.accounts_nav());
-        }
         let tab = self.tab.as_str();
-        if self.selected.is_object() && !matches!(tab, "Settings" | "Collections") {
-            let mut tabs = vec![];
-            if workspace && !self.demo {
-                tabs.push(command("Campaigns", "drawer").checked(self.drawer));
-            }
-            if workspace || self.demo {
-                tabs.push(text("h2", s(&self.selected, "campaign")));
-            } else if tab != "Home" {
-                sections.extend([
-                    text("p", s(&self.selected, "campaign")).class("kicker"),
-                    text("h1", s(&self.selected, "name")),
-                ]);
-            }
+        if self.selected.is_object()
+            && !matches!(
+                tab,
+                "Settings" | "Collections" | "CampaignAdmin" | "WorkspaceAdmin"
+            )
+        {
+            let mut tabs = vec![self.campaign_picker()];
             for choice in self.tabs() {
                 // Keep existing transcript routes and history tokens stable.
                 let title = if choice == "Transcript" {
                     quill_design::navigation::Destination::Sessions.title()
+                } else if choice == "Foundry" {
+                    "Foundry events"
                 } else {
                     choice
                 };
@@ -161,6 +153,9 @@ impl App {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
+            if self.drawer && !self.demo {
+                sections.push(group("campaign-drawer", vec![self.accounts_nav()]));
+            }
             if library && tab != "Notebook" {
                 sections.push(self.knowledge_header());
             }
@@ -182,6 +177,7 @@ impl App {
         let mut root = node("root");
         if !self.modal.is_empty() {
             let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'x') => self.connection_details(),
                 Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
                 Some(b's') => self.sessions_modal(),
@@ -238,6 +234,20 @@ impl App {
                 }
             }
             "drawer" => self.drawer = !self.drawer,
+            "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
+            "x:status" if self.logged_in => self.open("x:status"),
+            "x:retry" if self.logged_in && !self.demo => {
+                self.close();
+                self.accounts_refresh();
+                self.go(&self.tab.clone());
+            }
+            "network" => {
+                self.connection.online = match value {
+                    "offline" => Some(false),
+                    "online" => Some(true),
+                    _ => None,
+                }
+            }
             "close" | "escape" => self.accounts_action("a:escape", ""),
             "reset?" if self.demo => self.open("reset"),
             "reset" if self.demo => {

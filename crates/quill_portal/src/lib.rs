@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 mod accounts;
 mod collections;
+mod connection;
 mod history;
 mod knowledge;
 mod notebook;
@@ -31,6 +32,7 @@ pub(crate) struct App {
     tour: tour::Tour,
     now: String,
     drawer: bool,
+    connection: connection::Connection,
     editor_available: bool,
     generation: u64,
     route_scope: u32,

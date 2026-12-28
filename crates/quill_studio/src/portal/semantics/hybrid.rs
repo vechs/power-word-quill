@@ -17,6 +17,7 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
         el.set_attribute("data-geometry", &geometry)?;
     }
     if n.kind == "root" {
+        el.set_attribute("lang", &n.value)?;
         let mode = theme();
         el.set_attribute(
             "data-theme",

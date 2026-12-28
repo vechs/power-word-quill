@@ -227,6 +227,10 @@ globalThis.studio_open = async ok => {
         if(!demo)document.addEventListener('visibilitychange',()=>{
             if(!document.hidden && token())send('profile-refresh')
         })
+        if(!demo){
+            window.addEventListener('offline',()=>send('network','offline'))
+            window.addEventListener('online',()=>send('watch'))
+        }
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch(base+'/editor/index.html',{method:'HEAD',redirect:'error'})
@@ -363,6 +367,7 @@ switchView.onclick=()=>{
 }
 let returnIndex=-1
 globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
+    if(next.lang)document.documentElement.lang=next.lang
     recordDestination(route,scope)
     for(const property of next.style) if(property.startsWith('--pwq-')) navigation.style.setProperty(property,next.style.getPropertyValue(property))
     for(const property of next.style) if(property.startsWith('--pwq-')) reader.style.setProperty(property,next.style.getPropertyValue(property))
