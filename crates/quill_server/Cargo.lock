@@ -1721,6 +1721,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quill_intelligence"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "quill_server"
 version = "0.5.2"
 dependencies = [
@@ -1733,6 +1741,7 @@ dependencies = [
  "opendal-core",
  "opendal-http-transport-reqwest",
  "png",
+ "quill_intelligence",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "reqwest 0.13.5",

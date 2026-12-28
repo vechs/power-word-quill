@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - 'crates/quill_server/**'
+      - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
       - 'deployment/**'
@@ -22,6 +23,7 @@ on:
     branches: [main]
     paths:
       - 'crates/quill_server/**'
+      - 'crates/quill_intelligence/**'
       - 'crates/quill_worker/**'
       - 'tests/server/**'
       - 'deployment/**'

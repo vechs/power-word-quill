@@ -36,7 +36,7 @@ jobs:
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
         with:
-          context: crates/quill_${{ matrix.component }}
+          context: ${{ matrix.component == 'server' && 'crates' || 'crates/quill_worker' }}
           file: crates/quill_${{ matrix.component }}/Containerfile
           platforms: linux/${{ matrix.arch }}
           tags: pwq-${{ matrix.component }}:test-${{ matrix.arch }}

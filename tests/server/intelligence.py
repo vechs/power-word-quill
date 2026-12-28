@@ -1,0 +1,105 @@
+"""Full-session review with synthetic dialogue, two server replicas and stubbed model replies."""
+import json
+import secrets
+import subprocess
+import urllib.request
+import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+from accounts import api
+from media import database, server, uid
+
+
+def test(env, base, replica):
+    admin = api(base, '/login', body=dict(username='admin', password=env['PWQ_ADMIN_PASSWORD']))['token']
+    w = '/workspaces/' + api(base, '/workspaces', admin)[0]['id']
+    cid, sid = uid(), uid()
+    lines = [dict(id=uid(), speaker='A', actor=None, time='10:00', tag='ic',
+                  text=f'Ferry to the lighthouse {i}', notes=[dict(id=uid(), text='HIDDEN', colour=1)])
+             for i in range(2564)]
+    data = dict(campaign_id=cid, id=sid, campaign='Cove', name='Ferry', live=False, revision='1',
+                operation_id=uid(), base=0, references=[], lines=lines)
+    api(base, w+'/publish', admin, data, 'PUT')
+    path = w+'/sessions/'+cid+'/'+sid+'/intelligence'
+    token = api(base,w+'/workers',admin,dict(name='Local',capabilities=['llm']))['token']
+    managed = env['PWQ_MANAGED_WORKER_TOKEN']
+
+    def sql(statement):
+        return subprocess.check_output(['psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', env['PWQ_DATABASE_URL'],
+                                        '-c', statement], text=True).strip()
+
+    def worker(task=None, result=None, key=token, status=None, host=base):
+        headers = {'Authorization': 'Bearer '+key, 'PWQ-Intelligence':'1','Content-Type':'application/json'}
+        if task:
+            headers['Job-Lease'] = task['lease']
+        suffix = task['id']+'/complete' if task else 'claim'
+        body = dict(result=result,usage=dict(input_tokens=4,output_tokens=5,model='mock')) if task else {}
+        req = urllib.request.Request(host+'/api/v1/worker/'+suffix,json.dumps(body).encode(),headers)
+        try:
+            response = urllib.request.urlopen(req,timeout=10)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            assert response.status == (status or (204 if task else 200)), (suffix,response.status)
+            if response.status == 200:
+                return json.load(response)
+
+    def submit(location='workspace', **kw):
+        return dict(operation_id=uid(), version=1, tags=['ic'], question='', location=location, **kw)
+
+    spec = submit()
+    api(base,path,admin,submit('managed'),status=403)
+    first = api(base,path,admin,spec)
+    assert first['total']==21 and first['id']==api(replica,path,admin,spec)['id']
+    api(base,path,admin,dict(spec,question='Changed'),status=409)
+    assert worker(key=managed) is None
+    run = path+'/'+first['id']
+    task = worker()
+    assert worker() is None
+    worker(task,'{"claims":[{"category":"Session","text":"No","title":"No","status":"confirmed","sources":[999]}]}')
+    assert api(base,path,admin)['runs'][0]['status']=='failed'
+    api(base,run,admin,dict(action='retry'))
+    count = 0
+    while task := worker(host=replica):
+        assert task['id']==first['id'] and 'HIDDEN' not in task['prompt']
+        title = 'Whole voyage' if count>=21 else f'Step {count}'
+        result = json.dumps(dict(claims=[dict(title=title,category='Session',status='unverified',text='Ferry.',sources=[1])]))
+        worker(task,result)
+        count += 1
+        assert count<=23
+    current = api(replica,path,admin)['runs'][0]
+    assert count==22 and current['status']=='completed' and current['completed']==22
+    assert current['drafts'][0]['title']=='Whole voyage' and current['drafts'][0]['sources']==[lines[0]['id']]
+    assert current['input_tokens']==23*4
+    action = dict(action='approve',index=0,title='Checked voyage')
+    api(replica,run,admin,action)
+    api(base,run,admin,action,status=409)
+    assert sql("SELECT count(*) FROM materials WHERE visibility='private' AND body->>'title'='Checked voyage' AND body->>'status'='unverified'")=='1'
+    api(base,run,admin,dict(action='reject',index=1))
+    size = first['bytes']
+    sql(f"INSERT INTO intelligence_plans SELECT id,{size},now()+interval '1 day','east' FROM users WHERE username='admin'")
+    api(base,w+'/intelligence-sponsor',admin,dict(roles=['owner']),'PUT',204)
+    with ThreadPoolExecutor(2) as pool:
+        results=list(pool.map(lambda loc:api(base,path,admin,submit(loc),status=None),['sponsored','managed']))
+    assert sorted(results)==[200,429], results
+    pending = api(base,path,admin)['runs'][0]
+    assert worker() is None
+    task = worker(key=managed)
+    assert task['id']==pending['id']
+    api(base,path+'/'+pending['id'],admin,dict(action='cancel'))
+    worker(task,'{"claims":[]}',key=managed,status=403)
+    assert api(base,path,admin)['remaining_bytes']==size
+    other = dict(data,id=uid(),operation_id=uid(),lines=[dict(lines[0],id=uid(),text='Historical lighthouse')])
+    api(base,w+'/publish',admin,other,'PUT')
+    cross=api(base,path,admin,dict(submit(),question='lighthouse',include_previous=True))
+    assert len(cross['anchors'])==2
+    api(base,w+'/publish',admin,dict(other,revision='2',operation_id=uid(),base=1),'PUT')
+    assert api(base,path,admin)['runs'][0]['status']=='stale'
+    assert worker() is None
+    print('Full review, two replicas, typed citations, approval, retries, invalidation and monthly allowance race passed')
+
+
+if __name__=='__main__':
+    with database() as env:
+        env.update(PWQ_MANAGED_WORKER_TOKEN='worker_'+secrets.token_hex(24),PWQ_INFERENCE_REGION='east')
+        with server(env) as base, server(env) as replica:
+            test(env,base,replica)

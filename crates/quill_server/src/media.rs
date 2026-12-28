@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::{env, ops::Range, sync::OnceLock};
 use uuid::Uuid;
 
+mod intelligence;
 mod jobs;
 mod maintenance;
 pub(crate) mod probe;
@@ -50,6 +51,7 @@ fn checksum(data: &[u8]) -> String {
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .merge(rooms::routes())
+        .merge(intelligence::routes())
         .route("/workspaces/{wid}/usage", get(quota::usage).put(quota::set))
         .route("/workspaces/{wid}/sessions/{cid}/{sid}/audio", get(tracks))
         .route(

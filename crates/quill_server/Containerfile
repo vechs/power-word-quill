@@ -1,21 +1,22 @@
 FROM docker.io/library/rust:1.100.0-slim-trixie AS build
-WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+WORKDIR /build/quill_server
+COPY quill_intelligence/ /build/quill_intelligence/
+COPY quill_server/Cargo.toml quill_server/Cargo.lock ./
 # Keep compiled dependencies in a reusable layer when only PWQ changes.
 ARG CARGO_BUILD_JOBS=3
 RUN mkdir src && echo '#![doc = "Dependency cache"] fn main() {}' > src/main.rs \
     && cargo build --locked --release -j "$CARGO_BUILD_JOBS" \
     && cargo clean --release --package quill_server && rm src/main.rs
-COPY src/ ./src/
-COPY migrations/ ./migrations/
-COPY web/ ./web/
+COPY quill_server/src/ ./src/
+COPY quill_server/migrations/ ./migrations/
+COPY quill_server/web/ ./web/
 RUN cargo build --locked --release -j "$CARGO_BUILD_JOBS"
 
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o 10001 -g 10001 -m 0700 /var/lib/pwq
-COPY --from=build /build/target/release/quill_server /usr/local/bin/quill_server
+COPY --from=build /build/quill_server/target/release/quill_server /usr/local/bin/quill_server
 ENV PWQ_MEDIA_DIR=/var/lib/pwq/media PWQ_LISTEN=0.0.0.0:8700
 USER 10001:10001
 EXPOSE 8700

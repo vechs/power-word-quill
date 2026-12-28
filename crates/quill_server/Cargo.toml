@@ -61,6 +61,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+quill_intelligence = {path="../quill_intelligence"}
 png = "0.18"
 unicode-properties = "0.1.5"
 unicode-segmentation = "1.14"

@@ -139,7 +139,7 @@ If Caddy itself is containerised, attach Caddy and the server to a shared privat
 To build from a checkout, use the individual crate as the build context. Run these commands at the repository root.
 
 ```sh
-docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile crates/quill_server
+docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile crates
 docker build -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile crates/quill_worker
 ```
 

@@ -267,6 +267,10 @@ fn hash(headers: &HeaderMap) -> ApiResult<Vec<u8>> {
 }
 pub(super) async fn claim(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let mut tx = s.pool.begin().await?;
+    if let Some(reply) = intelligence::dispatch::claim(&mut tx, &headers, &hash(&headers)?).await? {
+        tx.commit().await?;
+        return Ok(Json(reply));
+    }
     let offer = plan::Offer::parse(&headers)?;
     let (worker,w,caps):(Uuid,Uuid,Vec<String>)=sqlx::query_as("UPDATE inference_workers SET last_seen=now(),compute=$2,models=$3 WHERE token_hash=$1 RETURNING id,workspace_id,capabilities")
         .bind(hash(&headers)?).bind(offer.compute).bind(&offer.models).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
@@ -352,6 +356,9 @@ pub(super) async fn heartbeat(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
+    if intelligence::dispatch::update(&s, id, &headers, &hash(&headers)?, None).await? {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let (mut tx, lease, _, _) = leased(&s, id, &headers).await?;
     let phase = match headers.get("Job-Phase") {
         None => None,
@@ -382,6 +389,7 @@ pub(super) async fn heartbeat(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Completion {
+    usage: Option<intelligence::dispatch::Usage>,
     result: Option<String>,
     speech: Option<speech::Speech>,
 }
@@ -391,6 +399,17 @@ pub(super) async fn complete(
     headers: HeaderMap,
     Json(body): Json<Completion>,
 ) -> ApiResult<StatusCode> {
+    if intelligence::dispatch::update(
+        &s,
+        id,
+        &headers,
+        &hash(&headers)?,
+        Some((body.result.as_deref(), body.usage.as_ref())),
+    )
+    .await?
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let (mut tx, lease, w, upload) = leased(&s, id, &headers).await?;
     if body
         .result

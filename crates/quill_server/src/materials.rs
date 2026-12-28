@@ -195,6 +195,37 @@ async fn save(
     Json(item): Json<Material>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    let version = write_material(&mut tx, &user, (wid, cid, id), role, item).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"version":version})))
+}
+
+pub(crate) async fn save_review(
+    tx: &mut auth::Tx,
+    user: &User,
+    key: (Uuid, Uuid, Uuid),
+    body: Value,
+) -> ApiResult<()> {
+    let member = user.lock_workspace(tx, key.0).await?;
+    let role = member.check(key.1, true)?.to_owned();
+    write_material(
+        tx,
+        user,
+        key,
+        role,
+        serde_json::from_value(body).map_err(|_| INVALID)?,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn write_material(
+    tx: &mut auth::Tx,
+    user: &User,
+    (wid, cid, id): (Uuid, Uuid, Uuid),
+    role: String,
+    item: Material,
+) -> ApiResult<i64> {
     let is_editor = matches!(role.as_str(), "gm" | "editor" | "owner");
     if role == "viewer"
         || (item.kind == "handout" && !is_editor)
@@ -220,7 +251,7 @@ async fn save(
           SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL)) AND user_id=ANY($3)
           AND NOT EXISTS (SELECT FROM campaign_departures d WHERE d.rejoined_as IS NULL AND (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2))
           ORDER BY user_id FOR SHARE) AS recipients")
-            .bind(wid).bind(cid).bind(&item.recipients).fetch_one(&mut *tx).await?;
+            .bind(wid).bind(cid).bind(&item.recipients).fetch_one(&mut **tx).await?;
         if count == 0 || count as usize != item.recipients.len() {
             return Err(INVALID);
         }
@@ -262,18 +293,18 @@ async fn save(
         }
         body["status"] = json!(status);
     }
-    citations::prepare(&mut tx, (wid, cid, id), user.id, &item, &mut body).await?;
-    story::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
-    gallery::prepare(&mut tx, &item, (wid, cid, id), user.id, &mut body).await?;
-    notebook::prepare(&mut tx, &item, (wid, cid, id), &user, &role, &mut body).await?;
+    citations::prepare(tx, (wid, cid, id), user.id, &item, &mut body).await?;
+    story::prepare(tx, &item, (wid, cid, id), user.id, &mut body).await?;
+    gallery::prepare(tx, &item, (wid, cid, id), user.id, &mut body).await?;
+    notebook::prepare(tx, &item, (wid, cid, id), user, &role, &mut body).await?;
     let version: Option<i64> = if item.base == 0 {
         let cloning = match item.inherit_epoch {
             Some(epoch) => {
-                collections::check_new(&mut tx, user.id, wid, cid, epoch, &item.visibility).await?
+                collections::check_new(tx, user.id, wid, cid, epoch, &item.visibility).await?
             }
             None => false,
         };
-        lock_material_id(&mut tx, wid, cid, id).await?;
+        lock_material_id(tx, wid, cid, id).await?;
         let previous: Option<i64> = sqlx::query_scalar(
             "DELETE FROM deleted_material_versions WHERE workspace_id=$1 AND campaign_id=$2
              AND material_id=$3 RETURNING version",
@@ -281,7 +312,7 @@ async fn save(
         .bind(wid)
         .bind(cid)
         .bind(id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         sqlx::query_scalar(
             "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version,inherit_access,allow_clone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1,$10,$11)
@@ -296,7 +327,7 @@ async fn save(
         .bind(item.recipients)
         .bind(body)
         .bind(previous.unwrap_or_default()).bind(item.inherit_epoch.is_some()).bind(cloning)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
     } else {
         // The original browser editor sends neither category nor image. Keep
@@ -338,16 +369,15 @@ async fn save(
         .bind(item.reviewed_cover)
         .bind(item.tags.is_some())
         .bind(item.related.is_some())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
     };
     let version = version.ok_or(ApiError(
         StatusCode::CONFLICT,
         "Material changed or unavailable",
     ))?;
-    crate::changes::workspace(&mut tx, wid).await?;
-    tx.commit().await?;
-    Ok(Json(json!({"version":version})))
+    crate::changes::workspace(tx, wid).await?;
+    Ok(version)
 }
 
 // A material row may not exist during a delete/recreate race. Serialise
