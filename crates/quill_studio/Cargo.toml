@@ -13,7 +13,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 quill_portal = { path = "../quill_portal", optional = true }
-serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 base64 = { version = "0.23", optional = true }
 gpui-base = { version = "=1.1.0", optional = true }
@@ -33,9 +32,7 @@ gpui_platform = { optional = true, path = "../../vendor/gpui/crates/gpui_platfor
 
 [features]
 default = ["studio"]
-studio = ["graphics", "quill_ui/kit", "dep:gpui-base", "dep:quill_views"]
-graphics = ["dep:gpui", "dep:gpui_platform", "dep:quill_ui"]
-graph = ["graphics", "dep:serde", "dep:serde_json", "dep:wasm-bindgen-futures"]
+studio = ["dep:gpui", "dep:gpui_platform", "dep:quill_ui", "quill_ui/kit", "dep:gpui-base", "dep:quill_views"]
 hybrid = ["browser"]
 portal = ["studio", "browser", "dep:wasm-bindgen-futures"]
 browser = ["dep:web-sys", "dep:quill_portal", "dep:serde_json", "dep:base64"]

@@ -21,22 +21,13 @@ case "${1:-}" in
     *) echo "Usage: $0 [--small|--oz|--portal|--hybrid]" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
-compile() {
-    local name="$1"
-    shift
-    cargo build --locked "$@" --profile "$profile" -p quill_studio --lib --target "$target"
-    wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-        --out-name "$name" --out-dir "$out" "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm"
-    if [[ "$profile" == studio-small && "$out" != dist/studio-small ]]; then
-        wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
-            --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
-            "$out/${name}_bg.wasm" -o "$out/${name}_bg.wasm"
-    fi
-}
-compile quill_studio ${features[@]+"${features[@]}"}
-if [[ ${1:-} == --hybrid ]]; then
-    compile quill_graph --no-default-features --features graph
-    cp crates/quill_studio/site/graph-host.js "$out/"
+cargo build --locked ${features[@]+"${features[@]}"} --profile "$profile" -p quill_studio --lib --target "$target"
+wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
+    --out-dir "$out" "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm"
+if [[ "$profile" == studio-small && "$out" != dist/studio-small ]]; then
+    wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
+        --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
+        "$out/quill_studio_bg.wasm" -o "$out/quill_studio_bg.wasm"
 fi
 if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
     cp crates/quill_studio/site/{portal.js,drawable.js,account-host.js,notebook-host.js,session-host.js} "$out/"
@@ -44,6 +35,9 @@ if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
     cat crates/quill_studio/site/portal.css >> "$out/portal.css"
     cp crates/quill_server/web/microphone-io.js "$out/"
     if [[ ${1:-} == --hybrid ]]; then
+        # Drop obsolete generated files on incremental builds too.
+        rm -f "$out"/{graph-host.js,quill_graph.js,quill_graph_bg.wasm}{,.br}
+        cp crates/quill_studio/site/{graph-svg,graph-pan}.js "$out/"
         cat crates/quill_studio/site/{hybrid,board,graph,journal,timeline,sessions-toolbar,sessions-rows,sessions-tools}.css >> "$out/portal.css"
     fi
     node scripts/compress-portal.mjs "$out"

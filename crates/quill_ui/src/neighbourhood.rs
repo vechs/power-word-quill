@@ -82,7 +82,7 @@ pub fn neighbourhood<E: IntoElement>(
 
 use super::Controls;
 use gpui::{Stateful, Window};
-use quill_design::graph::Position;
+use quill_design::graph::{self, CardStyle, Ink, Pen, Position};
 
 impl Controls {
     /// Desktop, full WASM and lazy WASM nodes have the same position and frame.
@@ -96,7 +96,23 @@ impl Controls {
         badge: Div,
     ) -> Stateful<Div> {
         let center = index == 0;
-        let ui_px = |v: f32| px(v * self.scale);
+        let style = CardStyle::new(index, compact, pos.height, self.scale);
+        let heading = if compact {
+            div()
+                .font_weight(if center {
+                    gpui::FontWeight::BOLD
+                } else {
+                    gpui::FontWeight::MEDIUM
+                })
+                .text_center()
+        } else {
+            self.heading_style()
+        }
+        .text_size(px(style.title_size))
+        .line_height(px(style.line_height))
+        .when(style.lines > 1, |v| v.line_clamp(usize::from(style.lines)))
+        .when(style.lines == 1, |v| v.truncate())
+        .child(title);
         self.control(("graph-node", index))
             .absolute()
             .left(gpui::relative(pos.x - pos.width * 0.5))
@@ -108,43 +124,21 @@ impl Controls {
             .flex_col()
             .justify_center()
             .gap_1()
-            .rounded_lg()
+            .rounded(gpui::rems(style.radius / 16.))
             .border_1()
-            .when(compact, |node| node.px_1().py_0().overflow_hidden())
-            .when(!compact, |node| node.px_4())
-            .border_color(rgb(self.palette.border).blend(rgb(self.palette.muted).alpha(0.22)))
+            .px(gpui::rems(style.padding / 16.))
+            .when(compact, |node| node.py_0().overflow_hidden())
+            .border_color(
+                rgb(self.palette.border).blend(rgb(self.palette.muted).alpha(style.border_blend)),
+            )
             .when(center, |node| {
                 node.border_color(rgb(self.palette.accent))
                     .text_color(rgb(self.palette.accent))
-                    .bg(rgb(self.palette.panel).blend(rgb(self.palette.accent).alpha(0.14)))
+                    .bg(rgb(self.palette.panel)
+                        .blend(rgb(self.palette.accent).alpha(style.accent_blend)))
             })
-            .when(compact, |node| {
-                let two_lines = px(pos.height) >= ui_px(42.);
-                node.child(
-                    div()
-                        .text_size(ui_px(if center { 16. } else { 14. }))
-                        .line_height(ui_px(18.))
-                        .font_weight(if center {
-                            gpui::FontWeight::BOLD
-                        } else {
-                            gpui::FontWeight::MEDIUM
-                        })
-                        .text_center()
-                        .when(two_lines, |v| v.line_clamp(2))
-                        .when(!two_lines, |v| v.truncate())
-                        .child(title.clone()),
-                )
-            })
-            .when(!compact, |node| {
-                node.child(badge).child(
-                    self.heading_style()
-                        .text_size(ui_px(if center { 22. } else { 17. }))
-                        .line_height(ui_px(if center { 25. } else { 21. }))
-                        .when(center, |title| title.line_clamp(2))
-                        .when(!center, |title| title.truncate())
-                        .child(title),
-                )
-            })
+            .when(!compact, |node| node.child(badge))
+            .child(heading)
     }
 }
 
@@ -156,17 +150,8 @@ pub fn canvas<F: FnOnce(&mut Window) + 'static>(
     layered: bool,
     on_paint: F,
 ) -> impl IntoElement + use<F> {
-    let edges: Vec<_> = indices
-        .iter()
-        .filter_map(|&(from, to)| {
-            Some((
-                *positions.get(from)?,
-                *positions.get(to)?,
-                from == 0,
-                to == 0,
-            ))
-        })
-        .collect();
+    let positions = positions.to_vec();
+    let edges = indices.to_vec();
     gpui::canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -174,74 +159,49 @@ pub fn canvas<F: FnOnce(&mut Window) + 'static>(
             let width = f32::from(bounds.size.width);
             let height = f32::from(bounds.size.height);
             let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
-            let mut dots = PathBuilder::stroke(px(1.3)).dash_array(&[px(1.3), px(19.7)]);
-            for y in (10..height as usize).step_by(21) {
-                dots.move_to(at(10., y as f32));
-                dots.line_to(at(width, y as f32));
+            let stroke = |pen: Pen| {
+                let path = PathBuilder::stroke(px(pen.width));
+                match pen.dasharray {
+                    Some(dashes) => path.dash_array(&dashes.map(px)),
+                    None => path,
+                }
+            };
+            let color = |pen: Pen| {
+                let tint = match pen.kind {
+                    Ink::Related | Ink::Grid => p.muted,
+                    _ => p.accent,
+                };
+                rgb(tint).alpha(pen.opacity)
+            };
+            let (grid, rows) = graph::grid(width, height);
+            let mut dots = stroke(grid);
+            for [(x0, y0), (x1, y1)] in rows {
+                dots.move_to(at(x0, y0));
+                dots.line_to(at(x1, y1));
             }
             if let Ok(path) = dots.build() {
-                window.paint_path(path, rgb(p.muted).alpha(0.26));
+                window.paint_path(path, color(grid));
             }
-            for (a, b, outbound, inbound) in edges {
-                let dx = (b.x - a.x) * width;
-                let dy = (b.y - a.y) * height;
-                let length = dx.hypot(dy);
-                if length < 1. {
+            for edge in graph::connectors(&positions, &edges, layered, width, height) {
+                let mut line = stroke(edge.stroke);
+                let [(x, y), rest @ ..] = edge.line.as_slice() else {
                     continue;
+                };
+                line.move_to(at(*x, *y));
+                for &(x, y) in rest {
+                    line.line_to(at(x, y));
                 }
-                let (ux, uy) = (dx / length, dy / length);
-                // Intersect the centre-to-centre ray with each card's edge.
-                let inset = |p: Position| {
-                    0.5 / (ux.abs() / (p.width * width)).max(uy.abs() / p.height) + 2.
-                };
-                let (x, y) = (b.x * width - ux * inset(b), b.y * height - uy * inset(b));
-                let mut line = if outbound {
-                    PathBuilder::stroke(px(1.8))
-                } else {
-                    PathBuilder::stroke(px(1.3)).dash_array(&[px(5.), px(5.)])
-                };
-                let (x, y, ux, uy) = if layered && a.x != b.x {
-                    let sign = dx.signum();
-                    let x0 = (a.x + sign * a.width * 0.5) * width;
-                    let x = (b.x - sign * b.width * 0.5) * width - sign * 2.;
-                    let y = b.y * height;
-                    line.move_to(at(x0, a.y * height));
-                    if dx.abs() > a.width * width * 2. {
-                        let bridge = 82. + (a.x * 12.).round();
-                        line.line_to(at(x0 + sign * 16., a.y * height));
-                        line.line_to(at(x0 + sign * 16., bridge));
-                        line.line_to(at(x - sign * 18., bridge));
-                        line.line_to(at(x - sign * 18., y));
-                    } else {
-                        line.line_to(at(x0 + sign * 10., a.y * height));
-                        line.line_to(at(x - sign * 12., y));
-                    }
-                    (x, y, sign, 0.)
-                } else {
-                    line.move_to(at(
-                        a.x * width + ux * inset(a),
-                        a.y * height + uy * inset(a),
-                    ));
-                    (x, y, ux, uy)
-                };
-                line.line_to(at(x, y));
                 if let Ok(path) = line.build() {
-                    let tint = if outbound {
-                        rgb(p.accent).alpha(0.85)
-                    } else if inbound {
-                        rgb(p.accent).alpha(0.60)
-                    } else {
-                        rgb(p.muted).alpha(0.42)
-                    };
-                    window.paint_path(path, tint);
+                    window.paint_path(path, color(edge.stroke));
                 }
                 let mut arrow = PathBuilder::fill();
+                let [(x, y), (xa, ya), (xb, yb)] = edge.arrow;
                 arrow.move_to(at(x, y));
-                arrow.line_to(at(x - ux * 11. + uy * 5., y - uy * 11. - ux * 5.));
-                arrow.line_to(at(x - ux * 11. - uy * 5., y - uy * 11. + ux * 5.));
+                arrow.line_to(at(xa, ya));
+                arrow.line_to(at(xb, yb));
                 arrow.close();
                 if let Ok(path) = arrow.build() {
-                    window.paint_path(path, rgb(p.accent).alpha(0.88));
+                    window.paint_path(path, color(edge.fill));
                 }
             }
         },

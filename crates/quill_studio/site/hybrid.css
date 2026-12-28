@@ -205,6 +205,7 @@ body.hybrid #pwq-reader > div {
         align-content:start; gap:var(--space); min-height:425px; padding:var(--pair);
         background:radial-gradient(circle,var(--pwq-border) 1px,transparent 1px) 0 0/21px 21px;
     }
+    & .constellation.mapped.panning {cursor:grabbing;user-select:none}
     & .constellation .hub {grid-column:1/-1}
     & .graph-inspector .row {gap:4px}
     & .graph-inspector button {padding:4px 5px}

@@ -3,6 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 const desktop=process.env.PWQ_DESKTOP_CAPTURES || 'dist/desktop-parity'
 const directory='dist/portal-parity'
+const graph=process.argv.includes('--graph')
 const previous=process.env.PWQ_PREVIOUS_CAPTURES
 const screens=['Sessions','Journal','Board','Graph','Timeline']
 const images={}
@@ -17,8 +18,11 @@ for(const page of screens){
     for(const host of ['Chrome','Firefox']){
         const file=host.toLowerCase()+'-hybrid-'+suffix
         await add(host+page,join(directory,file))
+        if(graph && page==='Graph'){
+            await add('Full'+host+page,join(directory,host.toLowerCase()+'-portal-graph.png'))
+        }
         if(previous)await add('Earlier'+host+page,join(previous,file))
     }
 }
 const html=await readFile(new URL('workspace-report.html',import.meta.url),'utf8')
-await writeFile(join(directory,'workspaces.html'),html.replace('___CAPTURES___',JSON.stringify(images)))
+await writeFile(join(directory,graph?'graph.html':'workspaces.html'),html.replace('___CAPTURES___',JSON.stringify(images)))

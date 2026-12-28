@@ -91,8 +91,11 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                 for(const step of steps)await activate(host,step)
                 await wait(`[...document.querySelectorAll('button[aria-pressed=true]')].some(b=>b.textContent==='${page}')`)
                 if(hybrid){
-                    if(page==='Graph')await wait('document.body.classList.contains("graph-ready")')
-                    else assert.equal(await evaluate('!!document.querySelector("body > canvas")'),false,'GPU started before Graph')
+                    if(page==='Graph'){
+                        await wait('document.body.classList.contains("graph-svg-ready")')
+                        assert(await evaluate('!!document.querySelector(".graph-paths path.arrow")'))
+                        assert.equal(await evaluate('!!document.querySelector("canvas")'),false)
+                    }else assert.equal(await evaluate('!!document.querySelector("body > canvas")'),false,'GPU started before Graph')
                 }
                 // The GPUI scene is painted asynchronously after publishing the controls.
                 await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))')

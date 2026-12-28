@@ -1,18 +1,3 @@
-/* GPUI creates one window and one IME mirror in body. Only the graph uses
-   that window. Text, keyboard controls and all dialogs belong to the host. */
-body.hybrid > textarea {display:none!important}
-body.hybrid > canvas {
-    position:fixed!important; left:var(--graph-x)!important; top:var(--graph-y)!important;
-    width:var(--graph-w,1px)!important; height:var(--graph-h,1px)!important;
-    z-index:21; pointer-events:none; visibility:hidden;
-}
-body.hybrid.graph-ready:not(.graph-narrow):not(:has(.constellation:focus-within,[role=dialog],[data-account-menu])) > canvas {
-    visibility:visible; pointer-events:auto;
-}
-body.hybrid.graph-ready:not(.graph-narrow):not(:has([role=dialog],[data-account-menu])) .constellation:not(:focus-within) > button {
-    opacity:0;
-}
-
 body.hybrid #pwq-reader > div {
     & .graph-stage {min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--pwq-gap)}
     & .graph-stage > .row {padding-inline:var(--pair)}
@@ -40,10 +25,6 @@ body.hybrid #pwq-reader > div {
     body.hybrid #pwq-reader > div .graph-explorer {grid-template-columns:minmax(0,1fr)}
     body.hybrid #pwq-reader > div .graph-stage {grid-row:1}
 }
-body.hybrid.graph-ready:not(.graph-narrow) #pwq-reader > div .graph-stage .constellation:not(:focus-within) {
-    position:relative; height:max(460px,calc(100dvh - 330px)); overflow:hidden;
-}
-body.hybrid.graph-ready:not(.graph-narrow) .constellation:not(:focus-within) > button {position:absolute}
 body.hybrid #pwq-reader > div {
     & .graph-stage h2, & .graph-inspector h2, & .graph-inspector h3 {
         font-family:Georgia,serif;
@@ -60,4 +41,50 @@ body.hybrid #pwq-reader > div {
     & .graph-inspector .graph-category-7 {color:var(--pwq-collection-7)}
     & .graph-inspector .graph-category-8 {color:var(--pwq-collection-8)}
     & .graph-inspector .graph-category-9 {color:var(--pwq-collection-9)}
+}
+
+/* Keep the reading order and tab stops of the fallback grid. Only the
+   decorative paths and the placement of the original controls change. */
+body.hybrid #pwq-reader > div .graph-stage {
+    & .graph-scene {display:contents}
+    & .graph-paths {display:none}
+    & .constellation.mapped {
+        display:block; overflow:auto; padding:0; background:var(--pwq-paper);
+        height:max(460px,calc(100dvh - 330px)); overscroll-behavior:contain;
+    }
+    & .mapped .graph-scene {display:block; position:relative; max-width:none}
+    & .mapped .graph-paths {
+        display:block; position:absolute; inset:0; width:100%; height:100%;
+        color:var(--pwq-accent); pointer-events:none;
+    }
+    & .graph-paths :is(.grid,.related) {color:var(--pwq-muted)}
+    & .mapped button[data-tile] {
+        position:absolute; left:var(--centre-x); top:var(--centre-y); translate:-50% -50%;
+        width:var(--card-width); height:var(--card-height); min-height:0;
+        border-radius:var(--card-radius); padding:0 var(--card-inset);
+        border-color:color-mix(in srgb,var(--pwq-muted) var(--card-border),var(--pwq-border));
+        align-content:center; align-items:center; gap:4px;
+        grid-template-columns:auto minmax(0,1fr); font-weight:400;
+    }
+    & .mapped button.hub {
+        color:var(--pwq-accent); border-color:currentColor;
+        background:color-mix(in srgb,var(--pwq-accent) var(--card-accent),var(--pwq-panel));
+    }
+    & .mapped button[data-tile]:is(:enabled:hover,:focus-visible) {
+        z-index:1; border-color:var(--pwq-accent); background:var(--pwq-selected);
+    }
+    & .mapped .category {color:var(--graph-ink); font-size:0; line-height:0}
+    & .mapped .category::before {display:block; width:15px; height:15px; margin:0}
+    & .mapped .origin {
+        color:var(--graph-ink); font:400 12px/17px system-ui,sans-serif;
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    & .mapped .title {
+        font:700 var(--card-size)/var(--card-line) Georgia,serif;
+        display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:var(--card-lines);
+        overflow:hidden; white-space:normal;
+    }
+    & .mapped .compact :is(.origin,.category) {display:none}
+    & .mapped .compact .title {font-family:system-ui,sans-serif; text-align:center}
+    & .mapped .compact .neighbour .title {font-weight:500}
 }

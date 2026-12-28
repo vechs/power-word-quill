@@ -64,7 +64,9 @@ jobs:
             echo "Move GPU dependencies into the on-demand graph feature"
             exit 1
           fi
-      - name: Build the two renderers from one revision
+      - name: Check shared geometry and the hybrid projection boundary
+        run: cargo test --locked -p quill_design -p quill_studio --no-default-features --features hybrid --lib
+      - name: Build the browser renderers from one revision
         run: |
           cargo build --locked --manifest-path crates/quill_server/Cargo.toml --target-dir target/server
           ./scripts/build-studio.sh --portal

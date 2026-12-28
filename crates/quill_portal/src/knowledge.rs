@@ -192,7 +192,7 @@ impl App {
             .collect::<HashSet<_>>();
         match self.tab.as_str() {
             "Timeline" => self.timeline_view(&items, &visible),
-            "Graph" => k.graph_view(&items, page),
+            "Graph" => k.graph_view(&items, page, self.demo),
             _ => self.board_view(&items, &visible),
         }
     }

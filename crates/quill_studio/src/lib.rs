@@ -1,5 +1,6 @@
 //! Developer Knowledge host and optional web portal renderer.
 //! Only the browser controller communicates with the server.
+#[cfg(any(feature = "studio", all(target_family = "wasm", feature = "hybrid")))]
 use quill_design::studio_palette as palette;
 
 #[cfg(feature = "studio")]
@@ -9,8 +10,11 @@ pub use gallery::preview;
 #[cfg(all(feature = "portal", target_family = "wasm"))]
 use gallery::web;
 
-#[cfg(all(feature = "graph", target_family = "wasm"))]
-mod graph;
+#[cfg(any(
+    all(test, feature = "browser"),
+    all(target_family = "wasm", feature = "hybrid", not(feature = "portal"))
+))]
+mod graph_projection;
 
 #[cfg(all(feature = "hybrid", not(feature = "portal"), target_family = "wasm"))]
 #[path = "portal/hybrid.rs"]

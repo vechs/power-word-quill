@@ -14,7 +14,7 @@ header,section{justify-content:space-between}
 section{margin:20px 0 12px;padding:10px 0;border-block:1px solid #503c47}
 button,select{font:inherit;border-radius:6px;color:inherit;background:#372934;border:1px solid transparent;cursor:pointer;padding:7px 13px}
 button:hover,select:hover{border-color:#ffd66b}
-button:focus-visible,select:focus-visible{outline:2px solid #ffd66b;outline-offset:2px}
+button:focus-visible,select:focus-visible,img:focus-visible{outline:2px solid #ffd66b;outline-offset:2px}
 button[aria-pressed=true]{background:#ffd66b;color:#281925;font-weight:600}
 main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 figure{min-width:0;margin:0}
@@ -40,13 +40,11 @@ const descriptions={
     Sessions:'Compare the speaker blocks, classification tabs and Foundry events. The browser uses the selected session and shows tools allowed by its permissions.',
     Journal:'Compare collections, the illustrated article, linked names and discussion. The browser identifies demo participants and displays UTC times.',
     Board:'Compare grouping, column widths, illustrations, dates and link counts. Desktop also shows discussion counts.',
-    Graph:'Both views use the same GPUI drawing code. The browser loads it on demand and keeps navigation and the inspector in HTML.',
+    Graph:'Compare the card positions, badges and directed links. The hybrid browser draws SVG connectors between HTML buttons using the same Rust geometry as desktop GPUI.',
     Timeline:'Compare event order, dates, the vertical track and the story inspector. The browser uses native selectors for the calendar.'
 }
 const pages=Object.keys(descriptions)
-const modes=['Compare','Desktop','Browser']
-if(data.EarlierChromeJournal)modes.push('Before & after')
-let page=0,mode=0
+let page=data.FullChromeGraph?pages.indexOf('Graph'):0,mode=0,detail=null
 const by=s=>document.querySelector(s)
 function buttons(selector,names,current,choose){
     by(selector).replaceChildren(...names.map((name,index)=>{
@@ -59,17 +57,42 @@ function buttons(selector,names,current,choose){
 }
 function draw(){
     const title=pages[page],host=by('#host').value
-    buttons('nav',pages,page,i=>page=i)
-    buttons('#modes',modes,mode,i=>mode=i)
-    const native=['Desktop','macOS · GPUI'],current=[host,host+' · Hybrid'],before=['Earlier'+host,host+' · Previous hybrid']
-    const shown=[[native,current],[native],[current],[before,current],[before]][mode]
+    const graph=title==='Graph'
+    const current=name=>[name,name+(graph?' · SVG':' · Hybrid')]
+    const native=['Desktop','macOS · GPUI']
+    const modes={
+        'Compare':[native,current(host)],
+        'Desktop':[native],
+        'Browser':[current(host)]
+    }
+    if(graph && data.FullChromeGraph){
+        modes['Full GPUI vs SVG']=[['Full'+host,host+' · Full GPUI'],current(host)]
+        modes['Both browsers']=[current('Chrome'),current('Firefox')]
+    }
+    if(data.EarlierChromeJournal)modes['Before & after']=[['Earlier'+host,host+' · Previous hybrid'],current(host)]
+    buttons('nav',pages,page,i=>{page=i;mode=0;detail=null})
+    buttons('#modes',Object.keys(modes),mode,i=>{mode=i;detail=null})
+    const pair=Object.values(modes)[mode]
+    const shown=detail==null?pair:[pair[detail]]
     by('main').className=shown.length===1?'one':''
-    by('main').replaceChildren(...shown.map(([key,label])=>{
+    by('main').replaceChildren(...shown.map(([key,label],index)=>{
         const figure=document.createElement('figure'),caption=document.createElement('figcaption'),image=new Image()
         caption.textContent=label+'  /  '+title
         image.alt=caption.textContent
         image.src=data[key+title]
-        image.onclick=()=>{mode=shown.length===1?(mode===4?3:0):key==='Desktop'?1:key===host?2:4;draw()}
+        image.tabIndex=0
+        image.setAttribute('role','button')
+        image.setAttribute('aria-label',(shown.length===1?'Return to comparison':'Enlarge')+' · '+caption.textContent)
+        image.onclick=()=>{
+            if(shown.length===1){
+                if(pair.length===1)mode=0
+                detail=null
+            }else detail=index
+            draw()
+        }
+        image.onkeydown=e=>{
+            if(e.key==='Enter'||e.key===' '){e.preventDefault();image.click();by('main img').focus()}
+        }
         figure.append(caption,image)
         return figure
     }))
@@ -79,8 +102,9 @@ by('#host').onchange=draw
 document.onkeydown=e=>{
     if(e.target.tagName==='SELECT'||e.metaKey||e.altKey||e.ctrlKey)return
     if(e.key==='ArrowRight'||e.key==='ArrowLeft')page=(page+(e.key==='ArrowRight'?1:pages.length-1))%pages.length
-    else if(e.key==='Escape')mode=0
-    else return
+    else if(e.key!=='Escape')return
+    mode=0
+    detail=null
     draw()
 }
 draw()

@@ -1,4 +1,6 @@
 //! Authorised, index-only Knowledge graph layout and route search.
+mod drawing;
+pub use drawing::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 

@@ -48,6 +48,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     .timer(Duration::from_millis(80))
                     .await;
                 cx.update(|window, app| {
+                    // Hidden windows can inherit the real pointer position and
+                    // render a hovered card. Only move the test window's pointer.
+                    window.dispatch_mouse_move(gpui::point(px(-1.), px(-1.)), app);
                     window.refresh();
                     window.draw(app).clear(app);
                 })

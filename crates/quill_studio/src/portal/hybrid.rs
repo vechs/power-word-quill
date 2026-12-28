@@ -1,5 +1,4 @@
-//! GPU-independent browser host. The authorised controller stays here even
-//! when a specialist surface loads or loses its graphics device.
+//! GPU-independent browser host for all views, including the Graph.
 use quill_portal::Controller;
 use std::cell::{Cell, RefCell};
 use wasm_bindgen::prelude::*;

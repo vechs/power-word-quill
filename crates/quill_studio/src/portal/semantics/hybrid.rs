@@ -120,6 +120,15 @@ pub(super) fn tile(
 ) -> Result<(), JsValue> {
     el.set_attribute("aria-label", label)?;
     el.set_attribute("data-tile", "")?;
+    if matches!(el.class_name().as_str(), "hub" | "neighbour") {
+        let palette = crate::palette(theme());
+        let index = quill_design::journal::COLLECTIONS
+            .iter()
+            .position(|v| *v == card.category)
+            .unwrap_or(quill_design::journal::CATEGORIES.len());
+        let colour = quill_design::journal::collection_ink(index, palette.panel, palette.text);
+        el.set_attribute("style", &format!("--graph-ink:#{colour:06x}"))?;
+    }
     let links = card.links.map(|x| x.to_string()).unwrap_or_default();
     for (role, field, glyph) in [
         ("category", &card.category, Some(card.glyph)),

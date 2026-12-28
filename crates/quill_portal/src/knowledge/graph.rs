@@ -120,7 +120,7 @@ impl Knowledge {
         }
     }
 
-    pub(super) fn graph_view(&self, items: &[&Value], page: Node) -> Node {
+    pub(super) fn graph_view(&self, items: &[&Value], page: Node, demo: bool) -> Node {
         let f = self.filter;
         let index: HashMap<_, _> = items
             .iter()
@@ -244,17 +244,10 @@ impl Knowledge {
                 let item = items[i];
                 let key = s(item, "id");
                 let title = s(item, "title");
-                let mut card =
-                    KnowledgeCard::compact(category(item), collection_glyph(category(item)), title);
-                card.origin = arr(item, "sources")
-                    .iter()
-                    .find_map(|source| match s(source, "target") {
-                        "Foundry" => Some("Foundry VTT"),
-                        "Markdown" => Some("Markdown"),
-                        _ => None,
-                    })
-                    .unwrap_or("PWQ")
-                    .into();
+                // Notes and handouts remain Notebook entries even if tagged as Lore.
+                let name = quill_design::journal::COLLECTIONS[collection(item)];
+                let mut card = KnowledgeCard::compact(name, collection_glyph(name), title);
+                card.origin = origin(item, demo).into();
                 let (action, class) = if n == 0 {
                     (format!("read:{key}"), "hub")
                 } else {
@@ -280,16 +273,14 @@ impl Knowledge {
             width: if compact { 450. } else { width },
             height: if compact { 214. } else { height },
         }));
-        let collection = quill_design::journal::collection_index(
-            center["kind"] == "knowledge",
-            category(center),
-        );
+        let collection = collection(center);
+        let label = collection_name(collection);
         let mut inspector = group(
             "graph-inspector card",
             vec![
-                caption("small", quill_design::journal::collection_name(collection))
+                caption("small", label)
                     .class(format!("graph-badge graph-category-{collection}"))
-                    .glyph(collection_glyph(category(center)).path()),
+                    .glyph(collection_glyph(label).path()),
                 text("h2", s(center, "title")),
                 text(
                     "p",
@@ -514,6 +505,36 @@ mod tests {
         } else {
             node.children.iter().find_map(find_graph)
         }
+    }
+
+    #[test]
+    fn notebook_badges_override_lore_without_reordering_links() {
+        let mut app = App {
+            tab: "Graph".into(),
+            demo: true,
+            items: vec![
+                json!({"id":"note","title":"Letter","kind":"note","category":"Lore","related":["handout"]}),
+                json!({"id":"lore","title":"A legend","kind":"knowledge","category":"Lore","related":["note"]}),
+                json!({"id":"handout","title":"Map","kind":"handout","category":"Lore","sources":[{"target":"Foundry"}]}),
+            ],
+            ..App::default()
+        };
+        app.graph_start();
+        let page = app.knowledge_view();
+        let graph = find_graph(&page).expect("graph");
+        let cards = graph
+            .children
+            .iter()
+            .filter_map(|n| n.card.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(cards.len(), 3);
+        for card in &cards[..2] {
+            assert_eq!(card.category, "Notebook");
+            assert_eq!(card.glyph, quill_design::Glyph::Note);
+        }
+        assert_eq!(cards[1].origin, "Foundry VTT");
+        assert_eq!(cards[2].glyph, quill_design::Glyph::Book);
+        assert_eq!(graph.graph.as_ref().expect("scene").edges, [(0, 1), (2, 0)]);
     }
 
     #[test]

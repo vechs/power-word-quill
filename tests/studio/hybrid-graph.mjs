@@ -1,17 +1,13 @@
-// Exercise the hybrid graph against synthetic, disposable server data. Both
-// renderers must follow the same controller binding for each visible button.
+// Exercise the hybrid graph against synthetic, disposable server data.
 import assert from 'node:assert/strict'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {serve,activate} from './portal-host.mjs'
 
 process.env.PWQ_PORTAL_DIR ??= 'dist/hybrid'
-const ready='document.body.matches(".hybrid.graph-ready")'
-const canvas='document.querySelector("body > canvas")'
 const graph='document.querySelector("#pwq-reader .constellation")'
 const title='document.querySelector("#pwq-reader .graph-inspector h2")?.textContent'
-const downloads='performance.getEntriesByType("resource").filter(r=>new URL(r.name).pathname.endsWith("/quill_graph_bg.wasm")).length'
-const frames='new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))'
+const runtimes='performance.getEntriesByType("resource").filter(r=>new URL(r.name).pathname.endsWith(".wasm")).length'
 
 async function keyboardNeighbour({evaluate,wait,key,call}){
     const target=graph+'.querySelectorAll("button")[1]'
@@ -55,88 +51,110 @@ async function layeredRoute(host){
     await wait('!'+scene+'.layered')
 }
 
-async function check(host){
-    const {evaluate,wait,click}=host
+const svgReady='document.body.classList.contains("graph-svg-ready")'
+const svgScene='JSON.parse('+graph+'.dataset.geometry)'
+// Use actual card bounding boxes so CSS drift cannot move them away
+// from the shared connector endpoints without failing the browser suite.
+function registered(){
+    const viewport=document.querySelector('.graph-scene')
+    const rect=viewport.getBoundingClientRect()
+    const {positions}=JSON.parse(viewport.parentElement.dataset.geometry)
+    const cards=[...viewport.querySelectorAll('button[data-tile]')]
+    const close=(a,b)=>Math.abs(a-b)<1
+    const svg=viewport.querySelector('svg').viewBox.baseVal
+    return close(rect.width,svg.width)&&close(rect.height,svg.height)&&
+        cards.length===positions.length&&cards.every((card,i)=>{
+            const r=card.getBoundingClientRect(),p=positions[i]
+            return close(r.height,p.height)&&close(r.width,rect.width*p.width)&&
+                close(r.x+r.width/2,rect.x+rect.width*p.x)&&close(r.y+r.height/2,rect.y+rect.height*p.y)
+        })
+}
+
+async function checkSvg(host){
+    const {evaluate,wait,click,call}=host
     await wait('document.querySelectorAll("#pwq-reader article").length===12')
     await activate(host,'Knowledge')
-    await activate(host,'Board')
-    await wait('document.querySelector("#pwq-reader .lanes")')
-    assert.equal(await evaluate(downloads),0,'GPUI must stay cold until needed')
-    assert(await evaluate(canvas+'===null'))
     await activate(host,'Graph')
-    await wait(ready)
-    assert.equal(await evaluate(downloads),1)
-    assert.equal(await evaluate(graph+'.querySelectorAll("button").length'),9)
-    assert.equal(await evaluate(title),'The Hollow Beacon')
-    await evaluate('window.firstGraph='+canvas+',true')
-
-    // GPUI puts the first of eight neighbours in the upper right of the ring.
-    // Click the actual GPU surface, not the HTML fallback beneath it.
+    await wait(svgReady)
+    const buttons=graph+'.querySelectorAll("button[data-tile]")'
+    const checkGeometry=async()=>assert(await evaluate('('+registered+')()'),'Card and connector coordinates must agree')
+    const noGpu=async()=>{
+        assert.equal(await evaluate(runtimes),1)
+        assert(await evaluate('!document.querySelector("canvas")'))
+    }
+    await noGpu()
+    await checkGeometry()
+    assert.equal(await evaluate(buttons+'.length'),9)
+    assert.equal(await evaluate(graph+'.querySelectorAll("path.arrow").length'),await evaluate(svgScene+'.edges.length'))
+    assert(await evaluate(graph+'.querySelector("svg").getAttribute("aria-hidden")==="true"'))
     const [x,y]=await evaluate(`(()=>{
-        const rect=window.firstGraph.getBoundingClientRect()
-        return [Math.round(rect.x+rect.width*0.78),Math.round(rect.y+rect.height*0.30)]
+        const box=[...${buttons}].find(button=>button.textContent.includes('Mira Vale')).getBoundingClientRect()
+        return [Math.round(box.left+box.width/2),Math.round(box.top+box.height/2)]
     })()`)
-    assert(await evaluate(`document.elementFromPoint(${x},${y})===window.firstGraph`))
     await click(x,y)
     await wait(title+'==="Mira Vale"')
     await activate(host,'Back')
-    await wait(ready+' && '+title+'==="The Hollow Beacon"')
+    await wait(title+'==="The Hollow Beacon" && '+svgReady)
+    await activate(host,'Fit diagram')
+    await wait(graph+'.querySelector(".graph-scene.compact")')
+    await checkGeometry()
+    await activate(host,'Fit diagram')
+    await wait(svgReady+' && !'+svgScene+'.compact')
     await layeredRoute(host)
+    await activate(host,'Layers')
+    await wait(svgReady+' && '+svgScene+'.layered')
+    const initial=await evaluate(svgScene+'.width')
+    await evaluate('document.querySelector(\'button[aria-label="Zoom in"]\').click()')
+    await wait(svgReady+' && '+svgScene+'.width>'+initial)
+    await checkGeometry()
+    await evaluate(graph+'.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}))')
+    await wait(graph+'.scrollTop>0')
+    await evaluate(graph+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Home",bubbles:true}))')
+    await wait(graph+'.scrollTop===0')
+    if(call){
+        const {x,y}=await evaluate(`(()=>{const r=${graph}.getBoundingClientRect();return {x:r.left+30,y:r.top+350}})()`)
+        for(const [type,dy] of [['mousePressed',0],['mouseMoved',-90],['mouseReleased',-90]])
+            await call('Input.dispatchMouseEvent',{type,x,y:y+dy,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1})
+        await wait(graph+'.scrollTop>0')
+    }
+    await activate(host,'Layers')
+    await wait(svgReady+' && !'+svgScene+'.layered')
+    if(call){
+        const resize=width=>call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
+        await resize(390)
+        await wait('!'+svgReady)
+        assert.equal(await evaluate(buttons+'.length'),9)
+        assert(await evaluate('document.querySelector("#pwq-reader").scrollWidth<=innerWidth+1'))
+        await resize(1360)
+        await wait(svgReady)
+    }
     await keyboardNeighbour(host)
-
-    // Leave while a newly selected frame may still be pending. Neither the
-    // old draw nor a previous button handle may resurrect the graph.
     await activate(host,'Board')
     await wait('document.querySelector("#pwq-reader .lanes")')
-    await evaluate(frames)
-    assert.equal(await evaluate(ready),false)
-    assert.equal(await evaluate(graph+'===null'),true)
-    assert(await evaluate(`document.elementFromPoint(${x},${y})!==window.firstGraph`))
+    assert(await evaluate('!'+svgReady+' && !document.querySelector(".graph-paths")'))
     await activate(host,'Graph')
-    await wait(ready)
-    assert(await evaluate(canvas+'===window.firstGraph'))
-    assert.equal(await evaluate(downloads),1)
-    assert.equal(await evaluate('document.activeElement.matches("body > textarea")'),false)
+    await wait(svgReady)
+    await noGpu()
+    await checkGeometry()
 }
 
 await serve(null,async url=>{
     for(const [name,browser] of [['Chrome',withBrowser],['Firefox',withFirefox]]){
-        await browser(url+'#pwq-demo',check)
-        console.log(name,'lazy graph, GPU selection, layered pathfinding, native keyboard and warm revisit passed')
+        await browser(url+'#pwq-demo',checkSvg)
+        console.log(name,'SVG routes, zoom, keyboard, navigation and zero GPU downloads passed')
     }
-    await withBrowser(url+'#pwq-demo',async host=>{
-        await host.wait('document.querySelectorAll("#pwq-reader article").length===12')
-        // Delay only the graph binary in this disposable browser. Leave the
-        // graph after import but before the wasm-bindgen module is initialised.
-        await host.evaluate(`(()=>{
-            const fetchAsset=window.fetch
-            window.fetch=(path,options)=>String(path).endsWith('/quill_graph_bg.wasm')
-                ?new Promise(resolve=>window.resumeGraph=()=>resolve(fetchAsset(path,options)))
-                :fetchAsset(path,options)
-        })()`)
-        await activate(host,'Knowledge')
-        await activate(host,'Graph')
-        await host.wait('!!window.resumeGraph')
-        await activate(host,'Board')
-        await host.evaluate('window.resumeGraph()')
-        await host.wait(downloads+'===1')
-        await host.evaluate(frames)
-        assert.equal(await host.evaluate(ready),false)
-        await activate(host,'Graph')
-        await host.wait(ready)
-        assert.equal(await host.evaluate(downloads),1)
-        console.log('Navigation during compilation does not discard the next graph')
-    })
+    // Blocking the lazy SVG module must leave the authorised controls usable.
     await withBrowser(url+'#pwq-demo',async host=>{
         await host.call('Network.enable')
-        await host.call('Network.setBlockedURLs',{urls:['*quill_graph_bg.wasm*']})
+        await host.call('Network.setBlockedURLs',{urls:['*graph-svg.js*']})
+        await host.wait('document.querySelectorAll("#pwq-reader article").length===12')
         await activate(host,'Knowledge')
         await activate(host,'Graph')
         await host.wait('document.body.matches(".hybrid.graph-fallback")')
-        assert.equal(await host.evaluate(ready),false)
+        assert.equal(await host.evaluate(runtimes),1)
         await keyboardNeighbour(host)
         await activate(host,'Sessions')
         await host.wait('document.querySelectorAll("#pwq-reader article").length===12')
-        console.log('Chrome blocked graph module, DOM fallback and navigation passed')
+        console.log('Blocked SVG module leaves keyboard navigation usable without GPUI')
     })
 })

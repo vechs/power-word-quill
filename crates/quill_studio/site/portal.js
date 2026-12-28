@@ -6,10 +6,15 @@ import * as portal from './quill_studio.js'
 import {mountNavigation} from './drawable.js'
 
 performance.mark('pwq-loader')
-const graphUrl=document.body.dataset.graph
-const hybrid=Boolean(graphUrl)
+const hybrid=document.body.hasAttribute('data-hybrid')
 document.body.classList.toggle('hybrid',hybrid)
-let graph, loadingGraph, pendingGraph
+let graph, pendingGraph
+function clearGraph(){
+    pendingGraph?.disconnect()
+    pendingGraph=undefined
+    graph?.clear()
+    document.body.classList.remove('graph-fallback')
+}
 function presentGraph(root){
     const element=root.querySelector('.constellation')
     if(!element || root.querySelector('[role=dialog]'))return
@@ -25,11 +30,14 @@ function presentGraph(root){
         pendingGraph.observe(element)
         return
     }
-    loadingGraph??=import(graphUrl)
-    loadingGraph.then(module=>{
-        graph=module
-        if(element.isConnected)return graph.show(element,root.dataset.theme,width)
-    }).catch(()=>document.body.classList.add('graph-fallback'))
+    Promise.all([import('./graph-svg.js'),import('./graph-pan.js')]).then(([svg,pan])=>{
+        if(!element.isConnected)return
+        graph=svg
+        pan.bindViewport(element)
+        svg.show(element,width)
+    }).catch(()=>{
+        if(element.isConnected)document.body.classList.add('graph-fallback')
+    })
 }
 const demo = document.body.dataset.demo === 'true'
 const loading = document.getElementById('pwq-loading')
@@ -129,7 +137,7 @@ function pickFile(e,deliver){
 async function effect(e,deliver){
     if(e.kind==='logout'){
         epoch++
-        graph?.clear()
+        clearGraph()
         if(demo)sessionStorage.removeItem(demoKey)
         else{
             sessionStorage.removeItem('pwq.token')
@@ -340,8 +348,7 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         if(current?.type==='password')fresh.replaceWith(current)
     }
     login=gate
-    pendingGraph?.disconnect()
-    graph?.clear()
+    clearGraph()
     surface?.remove()
     surface=next
     chooseView(reading,false)
