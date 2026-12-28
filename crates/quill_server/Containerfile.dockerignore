@@ -23,5 +23,7 @@
 !quill_server/web/demo/beacon.png
 !quill_intelligence/Cargo.toml
 !quill_intelligence/src/**
+# Cargo resolves declared benchmark targets even for a release build of the server.
+!quill_intelligence/benches/review.rs
 !quill_server/web/eye.svg
 !quill_server/web/eye-closed.svg

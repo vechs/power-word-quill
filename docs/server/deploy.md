@@ -144,14 +144,14 @@ If Caddy itself is containerised, attach Caddy and the server to a shared privat
 
 ## Build and run individual images
 
-To build from a checkout, use the individual crate as the build context. Run these commands at the repository root.
+Run these commands at the repository root. The server uses `crates/` as its build context so Cargo can read both `quill_server` and `quill_intelligence`. The worker uses its own crate directory.
 
 ```sh
 docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile crates
 docker build -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile crates/quill_worker
 ```
 
-To use these local images with Compose, set `PWQ_IMAGE_PREFIX=localhost` and `PWQ_IMAGE_TAG=local` in `.env` and skip the pull step. Both recipes support `podman build`. Use a native builder on each target or a configured cross-architecture builder with `--platform linux/amd64` or `--platform linux/arm64`. Reduce parallelism on memory-constrained builders with `--build-arg CARGO_BUILD_JOBS=1`.
+To use these local images with Compose, set `PWQ_IMAGE_PREFIX=localhost` and `PWQ_IMAGE_TAG=local` in `.env` and skip the pull step. Both recipes support `podman build`. For the server, pass `--ignorefile crates/quill_server/Containerfile.dockerignore` to use the same file list as Docker. Use a native builder on each target or a configured cross-architecture builder with `--platform linux/amd64` or `--platform linux/arm64`. Reduce parallelism on memory-constrained builders with `--build-arg CARGO_BUILD_JOBS=1`.
 
 To run the prebuilt images directly with an existing PostgreSQL database, give the server a private environment file with `PWQ_DATABASE_URL` and a first-run `PWQ_ADMIN_PASSWORD`. The optional `PWQ_ADMIN_USER` defaults to `admin`. The database role must be able to create tables and run migrations. For the worker, set `PWQ_SERVER_URL`, `PWQ_WORKER_TOKEN` and the appropriate model variables in a **separate** environment file. Use paths inside the container, for example `PWQ_WHISPER_MODEL=/models/ggml-small.en-q5_1.bin`. Run each service as needed.
 
