@@ -340,7 +340,11 @@ impl App {
             );
         }
         if !readonly {
-            choices.push(command("Add reaction", format!("n:thread:pick:{id}")).glyph("emoji-add"));
+            choices.push(
+                command("Add reaction", format!("n:thread:pick:{id}"))
+                    .glyph("emoji-add")
+                    .class("line-action"),
+            );
         }
         group("reaction-row", choices)
     }
@@ -434,7 +438,7 @@ impl App {
                 .map_or("Former member", |v| s(v, "name"));
             let mut header = vec![
                 text("strong", format!("#{} · {name}", c["seq"])),
-                text("small", s(c, "created_at")),
+                text("timestamp", s(c, "created_at")).class("discussion-time"),
             ];
             if d.alert
                 .as_ref()
@@ -486,6 +490,7 @@ impl App {
         }
         body.push(row(pager));
         if write {
+            let start = body.len();
             if let Some(p) = &d.parent {
                 body.push(row(vec![
                     text("small", format!("Replying to #{}", p["seq"])),
@@ -496,7 +501,13 @@ impl App {
                 field("textarea", "n:comment", self.get("n:comment")).action("n:comment");
             input.submit = true;
             input.shift = self.get("n:chord") == "shift";
+            let hint = if input.shift {
+                "Shift+Enter to send · Enter for a new line"
+            } else {
+                "Enter to send · Shift+Enter for a new line"
+            };
             body.push(labelled("Add a comment", input));
+            body.push(caption("small", hint));
             let mut choices = vec![("".into(), "Mention someone (optional)".into())];
             choices.extend(
                 self.recipients()
@@ -515,6 +526,8 @@ impl App {
                 .action("n:thread:chord"),
                 command("Post comment", "n:comment").class("primary"),
             ]));
+            let composer = body.split_off(start);
+            body.push(group("reply-bar", composer));
         }
         dialog(s(m, "title"), body)
     }

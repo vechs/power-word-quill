@@ -11,6 +11,8 @@ pub(super) struct Journal {
     current: String,
     collection: Option<usize>,
     expanded: bool,
+    browse: bool,
+    inspect: bool,
     status: Option<ClaimStatus>,
     choose_status: bool,
     unread: bool,
@@ -73,6 +75,16 @@ impl App {
     pub(super) fn journal_action(&mut self, op: &str, arg: &str, value: &str) {
         let j = &mut self.notebook.journal;
         match op {
+            "browse" => {
+                j.browse = !j.browse;
+                j.inspect = false;
+            }
+            "show-comments" | "show-sources" => {
+                j.browse = false;
+                let sources = op == "show-sources";
+                j.inspect = !j.inspect || j.sources != sources;
+                j.sources = sources;
+            }
             "collection" => {
                 let filter = arg.parse::<usize>().ok().filter(|i| *i < COLLECTIONS.len());
                 j.expanded = j.collection != filter || !j.expanded;
@@ -86,6 +98,8 @@ impl App {
                     *j = Journal::default();
                     self.fields.remove("k:query");
                 }
+                j.browse = false;
+                j.inspect = false;
                 arg.clone_into(&mut j.current);
                 self.notebook.images.clear();
             }
@@ -224,7 +238,32 @@ impl App {
                 ],
             ));
         }
-        group("journal", vec![group("journal-layout", columns)])
+        let mut strip = vec![
+            command("Collections", "n:journal:browse")
+                .glyph(Glyph::Book.path())
+                .checked(j.browse),
+        ];
+        if selected.is_some() {
+            strip
+                .push(command("Sources", "n:journal:show-sources").checked(j.inspect && j.sources));
+            strip.push(
+                command("Discussion", "n:journal:show-comments").checked(j.inspect && !j.sources),
+            );
+        }
+        let class = if j.browse {
+            "journal browse"
+        } else if j.inspect {
+            "journal inspect"
+        } else {
+            "journal"
+        };
+        group(
+            class,
+            vec![
+                group("row journal-strip", strip),
+                group("journal-layout", columns),
+            ],
+        )
     }
 
     fn journal_article(&self, m: &Value, actions: &[Node]) -> Node {
@@ -465,12 +504,10 @@ impl App {
                     .map_or("Member", |v| s(v, "name"))
             };
             let stamp = s(c, "created_at");
-            let clock = stamp
-                .strip_suffix('Z')
-                .and_then(|v| v.split_once('T'))
-                .and_then(|(date, time)| time.get(..5).map(|hour| format!("{date} {hour} UTC")))
-                .unwrap_or_else(|| stamp.to_owned());
-            let mut detail = vec![text("small", format!("#{} · {name} · {clock}", c["seq"]))];
+            let mut detail = vec![
+                text("small", format!("#{} · {name}", c["seq"])),
+                text("timestamp", stamp).class("discussion-time"),
+            ];
             if let Some(parent) = c["reply_to_seq"].as_u64() {
                 detail.push(text("small", format!("Replying to #{parent}")));
             }

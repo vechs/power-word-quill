@@ -109,3 +109,21 @@ body.hybrid #pwq-reader > div .journal {
         & .journal-title {font-size:calc(var(--pwq-journal-title) * .8)}
     }
 }
+
+body.hybrid #pwq-reader > div .journal .journal-strip {display:none}
+@container journal (width < 610px) {
+    body.hybrid #pwq-reader > div .journal {
+        & .journal-strip {
+            display:flex; flex-wrap:wrap; gap:4px; padding:var(--pwq-gap);
+            background:var(--pwq-sidebar); border-bottom:var(--line);
+        }
+        & .journal-strip button {flex:1 1 auto; padding-inline:5px}
+        & :is(.journal-strip,.journal-inspector,.journal-collections) button {min-height:44px}
+        &:not(.browse) .journal-collections,
+        &:not(.inspect) .journal-inspector,
+        & .journal-tabs {display:none}
+        & .journal-layout {min-height:0}
+        & .journal-collections {max-height:50dvh}
+        & .journal-inspector {order:-1; max-height:45dvh; overflow:auto}
+    }
+}

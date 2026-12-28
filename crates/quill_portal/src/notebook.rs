@@ -20,6 +20,7 @@ pub(crate) struct State {
     scope: String,
     private: Vec<Value>,
     current: String,
+    detail: bool,
     journal: journal::Journal,
     unread: bool,
     members: Vec<Value>,
@@ -241,6 +242,7 @@ impl App {
         }
         self.go("Notebook");
         self.notebook.current = id.to_owned();
+        self.notebook.detail = true;
         self.notebook.unread = false;
         self.set("n:filter", "");
     }
@@ -288,11 +290,18 @@ impl App {
                 }
             }
             side.push(
-                button(
-                    format!("{}\n{subtitle}", s(m, "title")),
-                    format!("n:read:{}", s(m, "id")),
-                )
-                .checked(active.is_some_and(|v| v["id"] == m["id"])),
+                button(s(m, "title"), format!("n:read:{}", s(m, "id")))
+                    .class("note-result")
+                    .child(
+                        text("small", subtitle)
+                            .class("graph-badge note-audience")
+                            .glyph(
+                                Destination::new(m["local"] == true, self.demo)
+                                    .glyph()
+                                    .path(),
+                            ),
+                    )
+                    .checked(active.is_some_and(|v| v["id"] == m["id"])),
             );
         }
         let card = active.map_or_else(
@@ -309,8 +318,23 @@ impl App {
             |m| self.note_card(m),
         );
         group(
-            "notebook",
-            vec![group("note-index", side), group("note-page", vec![card])],
+            if self.notebook.detail && active.is_some() {
+                "notebook reading-note"
+            } else {
+                "notebook"
+            },
+            vec![
+                group("note-index", side),
+                group(
+                    "note-page",
+                    vec![
+                        command("All notes", "n:index")
+                            .class("index-return")
+                            .glyph("previous"),
+                        card,
+                    ],
+                ),
+            ],
         )
     }
 
@@ -575,12 +599,14 @@ impl App {
         match op {
             "journal" if self.tab == "Knowledge" => self.journal_action(id, arg, value),
             "link" if self.tab == "Knowledge" => self.journal_action("link", id, value),
+            "index" => self.notebook.detail = false,
             "unread" => self.notebook.unread = !self.notebook.unread,
             "link" | "read" => {
                 if op == "link" {
                     self.set("n:filter", "");
                     self.notebook.unread = false;
                 }
+                self.notebook.detail = true;
                 self.notebook.current = id.into();
                 self.notebook.images.clear();
             }
@@ -636,7 +662,23 @@ impl App {
                     {
                         "Hide this block? Readers may have saved a copy."
                     }
-                    "secret" => "Reveal this block to everyone who can read this entry?",
+                    "secret" => {
+                        if let Some(m) = self.anchored() {
+                            let readers = match s(m, "visibility") {
+                                "selected" => {
+                                    format!("{} selected readers", arr(m, "recipients").len())
+                                }
+                                "gm" => "campaign GMs".to_owned(),
+                                "private" => "yourself only".to_owned(),
+                                _ => "all campaign members".to_owned(),
+                            };
+                            self.confirm_note(
+                                format!("Reveal this block in “{}” to {readers}?", s(m, "title")),
+                                &format!("n:perform:secret:{arg}"),
+                            );
+                        }
+                        return;
+                    }
                     "unshare" => "Make this entry private and clear comments and reactions?",
                     _ => "Remove this entry and its discussion?",
                 };
