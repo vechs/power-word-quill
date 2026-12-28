@@ -108,3 +108,24 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
         & :is(.search-field,input[type=search]) {flex:1 1 130px}
     }
 }
+
+/* Campaign identity and destination tabs share the left edge at any width. */
+:is(#pwq-navigation,body.hybrid #pwq-reader > div) [data-section-tabs] {
+    justify-content:flex-start;
+    & h2 {
+        flex:0 1 auto; width:auto; max-width:min(42%,28rem);
+        padding-inline-end:18px; margin-inline-end:14px;
+        border-inline-end:1px solid var(--pwq-border);
+    }
+}
+#pwq-reader header {position:relative}
+#pwq-reader header [data-avatar] {
+    border-radius:50%; width:34px; height:34px; padding:0;
+    background:var(--pwq-selected); border:1px solid var(--pwq-accent); color:var(--pwq-accent);
+}
+#pwq-reader header [data-account-menu] {
+    position:absolute; z-index:5; inset-block-start:100%; inset-inline-end:16px;
+    display:flex; flex-flow:column; align-items:stretch; background:var(--pwq-sidebar);
+    gap:4px; padding:6px; border:1px solid var(--pwq-border); border-radius:8px;
+}
+#pwq-reader header [data-account-menu] button {width:100%; text-align:start}

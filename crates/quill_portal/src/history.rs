@@ -7,6 +7,7 @@ use super::*;
 const TABS: &[(&str, &str)] = &[
     ("Home", "home"),
     ("Settings", "settings"),
+    ("Preferences", "preferences"),
     ("Transcript", "transcript"),
     ("Notebook", "notebook"),
     ("Knowledge", "journal"),
@@ -56,6 +57,13 @@ impl App {
             || self.tour.pending.is_some()
             || route == self.current_route()
         {
+            return;
+        }
+        if self.accounts.saving.is_some() {
+            return;
+        }
+        if route == "preferences" {
+            self.accounts_action("a:preferences", "");
             return;
         }
         // Libraries check their own tier and workspace grants on every open.

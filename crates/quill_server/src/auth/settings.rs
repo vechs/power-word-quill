@@ -1,11 +1,13 @@
 //! Account defaults are independent of campaign membership and never grant access.
 use super::*;
+#[path = "../../../quill_design/src/preferences.rs"]
+mod browser;
 
 pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult<Json<Value>> {
     let mut tx = user.begin(&state.pool).await?;
     let row=sqlx::query_scalar("SELECT jsonb_build_object('username',u.username,
         'display_name',coalesce(s.display_name,''),'default_visibility',coalesce(s.default_visibility,'private'),
-        'version',coalesce(s.version,0)) FROM users u LEFT JOIN account_settings s ON s.user_id=u.id WHERE u.id=$1")
+        'preferences',coalesce(s.preferences,'{}'::jsonb),'version',coalesce(s.version,0)) FROM users u LEFT JOIN account_settings s ON s.user_id=u.id WHERE u.id=$1")
         .bind(user.id).fetch_one(&mut *tx).await?;
     Ok(Json(row))
 }
@@ -16,6 +18,7 @@ pub(super) struct Update {
     base: i64,
     display_name: String,
     default_visibility: String,
+    preferences: Option<browser::Preferences>,
 }
 
 pub(super) async fn update(
@@ -24,7 +27,8 @@ pub(super) async fn update(
     Json(body): Json<Update>,
 ) -> ApiResult<Json<Value>> {
     let name = body.display_name.trim();
-    if name.len() > 120
+    if body.preferences.as_ref().is_some_and(|p| !p.valid())
+        || name.len() > 120
         || name.chars().any(char::is_control)
         || !matches!(
             body.default_visibility.as_str(),
@@ -39,13 +43,14 @@ pub(super) async fn update(
         .execute(&mut *tx)
         .await?;
     let version: i64 = sqlx::query_scalar(
-        "UPDATE account_settings SET display_name=$1,default_visibility=$2,version=version+1
+        "UPDATE account_settings SET display_name=$1,default_visibility=$2,preferences=coalesce($5,preferences),version=version+1
         WHERE user_id=$3 AND version=$4 RETURNING version",
     )
     .bind(name)
     .bind(body.default_visibility)
     .bind(user.id)
     .bind(body.base)
+    .bind(body.preferences.map(sqlx::types::Json))
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError(

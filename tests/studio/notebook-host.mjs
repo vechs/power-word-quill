@@ -45,16 +45,11 @@ try {
         for(const key of [['other','studio','coast'],['reader','other','coast'],['reader','studio','other']]){
             assert.deepEqual(await read(JSON.stringify(key)),[])
         }
-        assert.deepEqual(await effect({kind:'n:chord'}),[])
-        await effect({kind:'n:chord',shift:true})
 
-        // A fresh document must read the same upload bytes and chord setting.
+        // A fresh document must read the same upload bytes.
         await visit(url+'?reopen')
         await boot()
         assert.deepEqual(await read(),[first])
-        assert.deepEqual(await effect({kind:'n:chord'}),[['n:thread:shift:shift','']])
-        await effect({kind:'n:chord',shift:false})
-        assert.deepEqual(await effect({kind:'n:chord'}),[])
 
         // Only one concurrent edit based on revision 1 may commit.
         const writes=['Beacon','Bell'].map(title=>local({id,base:1,item:{...first,version:2,title}}))

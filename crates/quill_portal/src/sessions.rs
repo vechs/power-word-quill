@@ -363,7 +363,14 @@ impl App {
                     labelled("Speaker", input("speaker")),
                     labelled("Actor", input("actor")),
                     labelled("Tag", select("tag", self.get("tag"), tags())),
-                    labelled("Dialogue", field("textarea", "text", self.get("text"))),
+                    labelled(
+                        "Dialogue",
+                        Node {
+                            submit: true,
+                            shift: accounts::preferences::decode(&self.profile).shift_submits,
+                            ..field("textarea", "text", self.get("text"))
+                        },
+                    ),
                     submit("Save changes"),
                 ],
             ),

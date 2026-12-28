@@ -46,11 +46,35 @@ impl App {
             return;
         }
         self.accounts.menu = false;
+        if action == "a:escape" && self.modal.is_empty() {
+            return;
+        }
         if action == "a:escape" {
             self.close();
             return;
         }
+        if self.tab == "Preferences" && self.modal.is_empty() {
+            if self.accounts.saving.is_some() {
+                return;
+            }
+            if let Some(page) = action.strip_prefix("a:pref-tab:") {
+                self.set("pref-tab", page);
+                return;
+            }
+            match action {
+                "a:cancel-preferences" => {
+                    self.exit_preferences();
+                    return;
+                }
+                "a:save-preferences" => {
+                    self.save_preferences();
+                    return;
+                }
+                _ => {}
+            }
+        }
         match action {
+            "a:show-login" if !self.logged_in => self.accounts.focus_login = true,
             "a:forget" => self.remember_invite(String::new()),
             "a:login" | "a:register" if !self.logged_in => self.login(action == "a:register"),
             "a:proof" => self.proof(value),
@@ -154,6 +178,9 @@ impl App {
             self.peer_reply(tag, &Value::Null, Some(status));
             return;
         }
+        if tag == "a:saved-preferences" {
+            self.accounts.saving = None;
+        }
         if tag == "a:end" {
             self.logout();
             return;
@@ -203,16 +230,30 @@ impl App {
                     self.apply_catalog(data);
                 }
             }
-            "a:profile" | "a:preferences" => {
+            "a:preferences" => {
+                self.profile = data;
+                self.start_preferences();
+                self.accounts.focus_preferences = true;
+            }
+            "a:profile" => {
                 self.open(tag);
                 self.set("display_name", s(&data, "display_name"));
                 self.set("visibility", s(&data, "default_visibility"));
                 self.profile = data;
             }
-            "a:saved-profile" => {
+            "a:saved-profile" | "a:saved-preferences" => {
                 self.profile["version"] = data["version"].clone();
-                self.profile["display_name"] = json!(self.get("display_name").trim());
-                self.profile["default_visibility"] = json!(self.get("visibility"));
+                if tag == "a:saved-preferences" {
+                    let Some((p, visibility)) = self.accounts.saving.take() else {
+                        return;
+                    };
+                    self.save_device_zoom();
+                    self.profile["preferences"] = json!(p);
+                    self.profile["default_visibility"] = json!(visibility);
+                } else {
+                    self.profile["display_name"] = json!(self.get("display_name").trim());
+                    self.profile["default_visibility"] = json!(self.get("visibility"));
+                }
                 for space in self
                     .accounts
                     .spaces
@@ -220,12 +261,16 @@ impl App {
                     .chain(std::iter::once(&mut self.workspace))
                 {
                     if !space.is_null() {
-                        for key in ["display_name", "default_visibility"] {
+                        for key in ["display_name", "default_visibility", "preferences"] {
                             space[key] = self.profile[key].clone();
                         }
                     }
                 }
-                self.close();
+                if tag == "a:saved-preferences" {
+                    self.exit_preferences();
+                } else {
+                    self.close();
+                }
             }
             "a:end" => self.logout(),
             "a:save-campaign" => {
@@ -301,26 +346,6 @@ impl App {
                     labelled(
                         "Display name",
                         field("textinput", "display_name", self.get("display_name")),
-                    ),
-                    primary("Save", "a:save-profile"),
-                ],
-            ),
-            "a:preferences" => sheet(
-                "Preferences",
-                vec![
-                    labelled(
-                        "Default sharing",
-                        select(
-                            "visibility",
-                            self.get("visibility"),
-                            quill_design::composer::Audience::ALL
-                                .map(|a| (a.key().to_string(), a.label_key().to_string()))
-                                .to_vec(),
-                        ),
-                    ),
-                    caption(
-                        "small",
-                        "GM only falls back to Only me outside your GM campaigns.",
                     ),
                     primary("Save", "a:save-profile"),
                 ],

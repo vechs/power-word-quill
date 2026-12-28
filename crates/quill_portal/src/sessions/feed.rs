@@ -284,7 +284,7 @@ impl App {
                 head.push(
                     text("strong", label)
                         .class("roll-label")
-                        .glyph(Glyph::Die.path()),
+                        .glyph(Glyph::D20.path()),
                 );
             } else {
                 let mut heading = vec![];
@@ -606,6 +606,7 @@ mod tests {
             .iter()
             .find(|n| n.has("roll"))
             .expect("event");
+        assert_eq!(event.children[0].children[0].glyph, Glyph::D20.path());
         assert!(
             !event.children[0]
                 .children

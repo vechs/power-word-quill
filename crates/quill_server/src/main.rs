@@ -217,6 +217,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (38, include_str!("../migrations/0038_intelligence.sql")),
     (39, include_str!("../migrations/0039_review_lifecycle.sql")),
     (40, include_str!("../migrations/0040_invitation_links.sql")),
+    (41, include_str!("../migrations/0041_browser_preferences.sql")),
 ];
 
 #[tokio::main]

@@ -107,6 +107,13 @@ fn element(doc: &Document, n: &Node) -> Result<Element, JsValue> {
             attr(&format!("data-{name}"), "")?;
         }
     }
+    if n.has("avatar") {
+        attr("data-avatar", "")?;
+        attr("aria-expanded", if n.checked { "true" } else { "false" })?;
+    }
+    if n.key == "account-menu" {
+        attr("data-account-menu", "")?;
+    }
     if n.disabled {
         attr("disabled", "")?;
     }

@@ -38,29 +38,6 @@ enum Login {
     Resume(Api),
 }
 
-fn initials(username: &str) -> String {
-    let name = username.split('@').next().unwrap_or_default();
-    let words: Vec<_> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let first = words.first().and_then(|s| s.chars().next());
-    let last = if words.len() > 1 {
-        words.last().and_then(|s| s.chars().next())
-    } else {
-        words.first().and_then(|s| s.chars().nth(1))
-    };
-    if first.is_none() {
-        return "PW".into();
-    }
-    first
-        .into_iter()
-        .chain(last)
-        .flat_map(char::to_uppercase)
-        .take(2)
-        .collect()
-}
-
 struct Choices {
     username: String,
     url: String,
@@ -222,10 +199,10 @@ impl Panel {
         self.account.is_some() || self.current.profile.is_some()
     }
 
-    pub(super) fn avatar(&self) -> Option<String> {
-        self.signed_in().then_some(())?;
+    pub(super) fn account_name(&self) -> Option<&str> {
+        (self.signed_in() && !self.rejected()).then_some(())?;
         if !self.display_name.is_empty() {
-            return Some(initials(&self.display_name));
+            return Some(&self.display_name);
         }
         let name = self
             .choices
@@ -238,7 +215,7 @@ impl Panel {
                     .map(|p| p.workspace.username.as_str())
             })
             .unwrap_or_default();
-        Some(initials(name))
+        Some(name)
     }
 
     pub(super) fn publishes(&self, campaign: Option<Uuid>) -> bool {
@@ -454,6 +431,22 @@ impl Desktop {
         .detach();
     }
 
+    pub(super) fn showing_server(&self) -> bool {
+        matches!(self.dialog, Some(Dialog::SignIn)) || self.showing_devices()
+    }
+
+    pub(super) fn open_sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.settings.demo || self.demo.is_some() || self.server.account_name().is_some() {
+            return;
+        }
+        self.server.clear_confirmation();
+        self.dialog = Some(Dialog::SignIn);
+        if self.server.rejected() {
+            self.sign_out_server(cx);
+        }
+        cx.notify();
+    }
+
     fn sign_in_server(&mut self, method: Method, window: &Window, cx: &mut Context<Self>) {
         if self.server.busy || self.server.account.is_some() {
             return;
@@ -641,6 +634,9 @@ impl Desktop {
                     v.server.confirm = None;
                     v.server.choices = Some(choices);
                     v.server.current.status = "";
+                    if matches!(v.dialog, Some(Dialog::SignIn)) {
+                        v.dismiss_dialog();
+                    }
                 } else {
                     if saved {
                         cx.delete_credentials(&key).detach();
@@ -784,7 +780,7 @@ impl Desktop {
                 }
                 if self.dialog.is_none() && self.live.is_none() {
                     self.settings_at(SettingsPage::Devices, cx);
-                } else if !self.showing_devices() {
+                } else if !self.showing_server() {
                     self.error = Some(tr(EXPIRED).into());
                 }
                 cx.notify();
@@ -797,7 +793,7 @@ impl Desktop {
         {
             self.load_personal(None, cx);
         }
-        if !self.showing_devices() && self.server.current.profile.is_none() {
+        if !self.showing_server() && self.server.current.profile.is_none() {
             if self.server.cancellable {
                 self.server.cancel(cx);
             }
@@ -1542,9 +1538,7 @@ mod account_tests {
     }
 
     #[test]
-    fn initials_and_ownership_follow_the_current_campaign() -> Result<(), serde_json::Error> {
-        assert_eq!(initials("robin.lark@example.test"), "RL");
-        assert_eq!(initials("林.雲"), "林雲");
+    fn ownership_follows_the_current_campaign() -> Result<(), serde_json::Error> {
         let cid = Uuid::new_v4();
         let mut w: Workspace = serde_json::from_value(
             serde_json::json!({"id":Uuid::new_v4(),"name":"Harbour","role":"owner"}),

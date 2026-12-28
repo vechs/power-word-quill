@@ -40,6 +40,7 @@ pub(crate) struct App {
     logged_in: bool,
     tab: String,
     profile: Value,
+    zoom: accounts::preferences::DeviceZoom,
     workspace: Value,
     catalog: Value,
     selected: Value,

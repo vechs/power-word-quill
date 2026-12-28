@@ -415,7 +415,7 @@
   "Round": "Round",
   "Turn": "Turn",
   "Action": "Action",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "Play recording at this event",
   "Bin Foundry event": "Bin Foundry event",
   "No recording available for this session.": "No recording available for this session.",

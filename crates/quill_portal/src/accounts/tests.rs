@@ -200,3 +200,48 @@ fn new_tab_requires_an_explicit_decision_and_never_receives_a_token() {
     app.accounts_action("a:result", r#"{"result":{"id":"w"}}"#);
     assert!(app.modal.is_empty() && app.accounts.invite.is_empty() && !app.logged_in);
 }
+
+#[test]
+fn signed_out_avatar_opens_login_without_submitting() {
+    let mut app = App::default();
+    let header = app.accounts_header();
+    assert_eq!(header[0].children[0].text, "?");
+    app.accounts_action("a:menu", "");
+    let menu = app.accounts_header();
+    assert_eq!(menu[0].children[1].children[0].action, "a:show-login");
+    app.accounts_action("a:show-login", "");
+    assert!(app.accounts.focus_login);
+    assert!(app.effects.is_empty());
+    assert!(!app.accounts.menu);
+}
+
+#[test]
+fn account_draft_is_versioned_but_zoom_never_leaves_this_browser() {
+    let mut app = workspace();
+    app.tab = "Home".into();
+    let profile = json!({"display_name":"Robin","default_visibility":"private","version":3,"preferences":{"theme":"Moonmint","vision":"protanopia"}});
+    app.accounts_reply("a:preferences", profile.clone());
+    assert!(app.modal.is_empty());
+    assert_eq!(app.tab, "Preferences");
+    assert_eq!(app.get("theme"), "Moonmint");
+    app.set("interface_zoom", "120");
+    app.set("transcript_zoom", "140");
+    app.set("vision", "tritanopia");
+    app.accounts_action("a:save-preferences", "");
+    let body = &request(&app)["body"];
+    assert_eq!(body["base"], 3);
+    assert_eq!(body["preferences"]["vision"], "tritanopia");
+    assert!(!body.to_string().contains("zoom"));
+    app.accounts_error("a:saved-preferences", 409, "Conflict");
+    assert!(app.accounts.saving.is_none());
+    assert_eq!(app.profile, profile);
+    assert_eq!(app.zoom.0, [100, 100]);
+    app.accounts_action("a:save-preferences", "");
+    app.accounts_reply("a:saved-preferences", json!({"version":4}));
+    assert_eq!(app.tab, "Home");
+    assert_eq!(app.profile["preferences"]["theme"], "Moonmint");
+    assert_eq!(app.zoom.0, [120, 140]);
+    app.logout();
+    assert!(app.profile.is_null());
+    assert_eq!(app.zoom.0, [120, 140]);
+}

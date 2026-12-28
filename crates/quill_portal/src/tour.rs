@@ -191,7 +191,14 @@ pub(super) fn route(
     let (path, query) = path.split_once('?').unwrap_or((path, ""));
     if path == "/account/settings" {
         if method != "GET" {
+            if body["base"] != data["profile"]["version"] {
+                return Err("Reopen account settings to review the latest changes.".into());
+            }
+            let saved = data["profile"]["preferences"].take();
             data["profile"] = body.clone();
+            if body["preferences"].is_null() {
+                data["profile"]["preferences"] = saved;
+            }
             data["profile"]["username"] = json!("demo");
             data["profile"]["version"] = json!(body["base"].as_u64().unwrap_or_default() + 1);
         }

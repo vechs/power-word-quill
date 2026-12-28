@@ -86,6 +86,28 @@ impl Controls {
             .focus_visible(|style| style.border_1().border_color(rgb(self.palette.accent)))
     }
 
+    /// Profile button shared by compact and desktop headers. The host
+    /// attaches the account menu and can enlarge the touch target.
+    pub fn avatar(self, name: Option<&str>, label: impl Into<SharedString>) -> Stateful<Div> {
+        let ink = rgb(self.palette.accent);
+        self.control("account-avatar")
+            .size(px(31.))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_0()
+            .border_1()
+            .border_color(ink)
+            .bg(ink.alpha(0.16))
+            .text_color(ink)
+            .text_size(px(12. * self.scale))
+            .font_weight(gpui::FontWeight::BOLD)
+            .aria_label(label)
+            .child(quill_design::navigation::avatar(name))
+    }
+
     /// Secondary text button.
     pub fn button(self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
         self.control(id).child(label.into())

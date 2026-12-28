@@ -1,7 +1,7 @@
 // Storage only. Preserve the existing browser profile's private note store.
 // Compare revisions in the same IndexedDB transaction as the write.
 let timer, stopWatching
-export async function notebookEffect({kind,scope,change,tag,lease,wait,shift},send){
+export async function notebookEffect({kind,scope,change,tag,lease,wait},send){
     if(kind==='n:lease'){
         clearTimeout(timer)
         stopWatching?.()
@@ -12,15 +12,6 @@ export async function notebookEffect({kind,scope,change,tag,lease,wait,shift},se
             if(document.hidden)queueMicrotask(leave)
             else if(wait)timer=setTimeout(()=>send('n:review:renew:'+lease,''),15000)
         }
-        return
-    }
-    if(kind==='n:chord'){
-        try {
-            if(shift===undefined){
-                const setting=localStorage.getItem('pwq.shiftSubmits')
-                if(setting==='1')queueMicrotask(()=>send('n:thread:shift:shift',''))
-            } else localStorage.setItem('pwq.shiftSubmits',shift?'1':'0')
-        } catch { /* Browser preferences can be unavailable. */ }
         return
     }
     if(kind!=='n:local')return

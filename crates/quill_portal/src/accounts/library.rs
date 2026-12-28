@@ -2,12 +2,9 @@ use super::*;
 
 impl App {
     pub(crate) fn accounts_header(&self) -> Vec<Node> {
-        if !self.logged_in {
-            return vec![];
-        }
         let a = &self.accounts;
         let mut controls = vec![];
-        if !self.demo {
+        if self.logged_in && !self.demo {
             if !a.invite.is_empty() {
                 controls.push(command("Review invitation", "a:review"));
             }
@@ -35,20 +32,31 @@ impl App {
         .find(|s| !s.is_empty())
         .unwrap_or(if self.demo { "Demo" } else { "Account" });
         controls.push(
-            button(initials(name), "a:menu")
-                .class("avatar")
-                .key("manage")
-                .checked(a.menu)
-                .hint(format!("{name} · Account settings")),
+            button(
+                quill_design::navigation::avatar(self.logged_in.then_some(name)),
+                "a:menu",
+            )
+            .class("avatar")
+            .key("manage")
+            .checked(a.menu)
+            .hint(if self.logged_in {
+                format!("{name} · Account settings")
+            } else {
+                "Account menu".into()
+            }),
         );
         if a.menu {
             controls.push(
-                row(vec![
-                    command("Profile", "a:profile"),
-                    command("Preferences", "a:preferences"),
-                    command("Security", "a:security"),
-                    command("Sign out", "a:signout"),
-                ])
+                row(if self.logged_in {
+                    vec![
+                        command("Profile", "a:profile"),
+                        command("Preferences", "a:preferences"),
+                        command("Security", "a:security"),
+                        command("Sign out", "a:signout"),
+                    ]
+                } else {
+                    vec![command("Sign in", "a:show-login")]
+                })
                 .key("account-menu"),
             );
         }

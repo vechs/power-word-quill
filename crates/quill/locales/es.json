@@ -415,7 +415,7 @@
   "Round": "Asalto",
   "Turn": "Turno",
   "Action": "Acción",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "Reproducir desde este evento",
   "Bin Foundry event": "Mover evento de Foundry a la papelera",
   "No recording available for this session.": "No hay grabación para esta sesión.",

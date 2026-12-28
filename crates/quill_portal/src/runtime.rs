@@ -14,6 +14,8 @@ struct Binding {
 pub struct Controller {
     app: App,
     labels: Value,
+    languages: Vec<Value>,
+    locale: String,
     sequence: u32,
     previous: HashMap<String, u32>,
     bindings: HashMap<u32, Binding>,
@@ -55,8 +57,12 @@ impl Controller {
     pub fn start(boot: Value) -> Self {
         let mut this = Self {
             labels: labels(arr(&boot, "languages")),
+            languages: arr(&boot, "languages").to_vec(),
             ..Self::default()
         };
+        if let Ok(pair) = serde_json::from_value(boot["deviceZoom"].clone()) {
+            this.app.zoom = accounts::preferences::DeviceZoom::safe(pair);
+        }
         this.app.demo = boot["demo"] == true;
         if this.app.demo {
             this.app.tour.slot = boot["slot"].as_i64().unwrap_or_default();
@@ -73,6 +79,14 @@ impl Controller {
         this.app.accounts_start(boot);
         this
     }
+    /// Authenticated display settings with bounded defaults for missing or legacy profiles.
+    pub fn preferences(&self) -> quill_design::preferences::Preferences {
+        accounts::preferences::decode(&self.app.profile)
+    }
+    /// Device-specific interface and transcript text percentages.
+    pub fn zoom(&self) -> [u16; 2] {
+        self.app.zoom.0
+    }
     /// Update host time for demo comment timestamps.
     pub fn time(&mut self, now: &str) {
         now.clone_into(&mut self.app.now);
@@ -83,6 +97,15 @@ impl Controller {
     }
     /// Get the live view and discard actions for removed controls.
     pub fn view(&mut self) -> Node {
+        let prefs = self.preferences();
+        if self.locale != prefs.language {
+            self.locale = prefs.language;
+            self.labels = if self.locale.is_empty() {
+                labels(&self.languages)
+            } else {
+                labels(&[json!(self.locale)])
+            };
+        }
         self.app.resolve_feed_jump();
         let mut root = self.app.view();
         root.route = self.app.current_route();
@@ -98,6 +121,7 @@ impl Controller {
         let mut focus = 0;
         self.bind(&mut root, &mut next, &mut focus);
         root.focus = focus;
+        self.app.accounts.focus_preferences = false;
         if focus != 0 {
             self.app.sessions.focus_offset = None;
         }
@@ -132,6 +156,9 @@ impl Controller {
                     label.clone_into(&mut choice.label);
                 }
             }
+        }
+        if n.key == "username" && std::mem::take(&mut self.app.accounts.focus_login) {
+            n.focused = true;
         }
         if n.focused {
             *focus = id;
@@ -168,6 +195,9 @@ impl Controller {
         let Some(b) = self.bindings.get(&id) else {
             return false;
         };
+        if self.app.accounts.saving.is_some() {
+            return false;
+        }
         let key = &b.key;
         let mut action = b.action.as_str();
         let mut arg = value;
@@ -263,6 +293,7 @@ impl Controller {
                         self.app.items = arr(&self.app.tour.data, "items").to_vec();
                         self.app.reply(&tag, reply);
                     } else {
+                        self.app.accounts.saving = None;
                         self.app.notice =
                             "Unable to save the demo. Check tab storage or reset the demo.".into();
                     }
@@ -304,7 +335,10 @@ impl Controller {
                 let method = s(&e, "method");
                 let tag = s(&e, "tag");
                 match tour::route(&mut data, method, s(&e, "path"), &e["body"], &self.app.now) {
-                    Err(message) => self.app.notice = message,
+                    Err(message) => {
+                        self.app.accounts.saving = None;
+                        self.app.notice = message;
+                    }
                     Ok(result) if method == "GET" => self.app.reply(tag, result),
                     Ok(_) if self.app.tour.pending.is_some() => {
                         self.app.notice = "Wait for the current save to finish.".into()

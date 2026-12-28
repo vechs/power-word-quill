@@ -346,7 +346,10 @@ def test(base, password):
     change = dict(base=0, display_name="Lantern Keeper", default_visibility="selected")
     assert call(settings, pub)["default_visibility"] == "private"
     call(settings, admin, dict(change, default_visibility="everyone"), method="PUT", status=400)
-    assert call(settings, pub, change, method="PUT")["version"] == 1
+    call(settings, admin, dict(change, preferences={"forward": 999}), method="PUT", status=400)
+    assert call(settings, pub, dict(change, preferences={"theme":"Moonmint","backward":5}), method="PUT")["version"] == 1
+    assert call(settings, admin)["preferences"]["theme"] == "Moonmint"
+    assert call("/workspaces", pub)[0]["preferences"]["backward"] == 5
     call(settings, admin, change, method="PUT", status=409)
     assert call(settings, admin)["display_name"] == "Lantern Keeper"
     assert call("/workspaces", pub)[0]["default_visibility"] == "selected"
@@ -358,6 +361,7 @@ def test(base, password):
     assert call("/account/email", admin)["email"] == email["email"]
     assert email["email"] not in str(call(settings, pub))
     call(settings, admin, dict(change, base=1, display_name="", default_visibility="private"), method="PUT")
+    assert call(settings, pub)["preferences"]["backward"] == 5
     ws = "/workspaces/" + call("/workspaces", pub)[0]["id"]
     cid, sid = uid(), uid()
     session = ws + "/sessions/" + cid + "/" + sid

@@ -532,14 +532,18 @@ impl Desktop {
                     .flex_wrap()
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .text_sm()
                             .text_color(color(if marker { ENCOUNTER } else { FOUNDRY }))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(crate::i18n::tr_format!(
-                                "{} FoundryVTT · {kind}",
-                                [kind],
-                                if marker { "⚑" } else { "◆" }
-                            )),
+                            .child(if marker {
+                                glyph(quill_design::Glyph::Flag.path(), 16., ENCOUNTER)
+                            } else {
+                                glyph(quill_design::Glyph::D20.path(), 16., FOUNDRY)
+                            })
+                            .child(crate::i18n::tr_format!("FoundryVTT · {kind}", [kind])),
                     )
                     .child(label(store::clock(line.time)))
                     .when(!marker || event.kind == "turn", |row| {

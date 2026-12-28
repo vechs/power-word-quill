@@ -415,7 +415,7 @@
   "Round": "라운드",
   "Turn": "턴",
   "Action": "행동",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "이 이벤트 시점부터 녹음 재생",
   "Bin Foundry event": "Foundry 이벤트를 휴지통으로 이동",
   "No recording available for this session.": "이 세션에 녹음이 없습니다.",

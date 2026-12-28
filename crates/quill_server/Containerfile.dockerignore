@@ -1,4 +1,5 @@
 *
+!quill_design/src/preferences.rs
 !quill_server/Cargo.toml
 !quill_server/Cargo.lock
 !quill_server/src/

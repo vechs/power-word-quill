@@ -8,6 +8,7 @@ pub mod journal;
 pub mod knowledge;
 pub mod navigation;
 mod palette;
+pub mod preferences;
 pub mod timeline;
 pub mod transcript;
 

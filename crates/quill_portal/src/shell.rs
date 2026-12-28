@@ -43,6 +43,7 @@ impl App {
     }
     pub(super) fn go(&mut self, tab: &str) {
         self.close();
+        self.accounts.saving = None;
         if self.tab == "Collections" && tab != "Collections" {
             self.collections = collections::Library::default();
         }
@@ -115,6 +116,13 @@ impl App {
 
     fn library(&self) -> Node {
         let mut layout = node("main").key("library");
+        if self.tab == "Preferences" {
+            return layout.child(
+                node("section")
+                    .key("page")
+                    .child(self.preferences_view().key("view")),
+            );
+        }
         let mut sections = vec![];
         let library = self.library_tab();
         let workspace = library || self.tab == "Transcript";
@@ -280,6 +288,7 @@ impl App {
             demo,
             generation,
             route_scope: self.route_scope.wrapping_add(1),
+            zoom: self.zoom,
             ..Self::default()
         };
         self.effect(json!({"kind":"logout"}));

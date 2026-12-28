@@ -415,7 +415,7 @@
   "Round": "Runde",
   "Turn": "Zug",
   "Action": "Aktion",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "Aufnahme ab diesem Ereignis abspielen",
   "Bin Foundry event": "Foundry-Ereignis in den Papierkorb verschieben",
   "No recording available for this session.": "Für diese Sitzung ist keine Aufnahme verfügbar.",

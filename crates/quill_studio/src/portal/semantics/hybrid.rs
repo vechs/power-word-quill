@@ -64,12 +64,6 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
         el.set_attribute("role", "group")?;
         el.set_attribute("aria-label", "Classification")?;
     }
-    if n.has("avatar") {
-        el.set_attribute("aria-expanded", if n.checked { "true" } else { "false" })?;
-    }
-    if n.key == "account-menu" {
-        el.set_attribute("data-account-menu", "")?;
-    }
     if n.has("section-tabs") || n.has("knowledge-nav") {
         el.set_attribute("role", "navigation")?;
         el.set_attribute(

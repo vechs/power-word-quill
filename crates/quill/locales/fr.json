@@ -415,7 +415,7 @@
   "Round": "Round",
   "Turn": "Tour",
   "Action": "Action",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "Lire l’enregistrement à partir de cet événement",
   "Bin Foundry event": "Mettre l’événement Foundry à la corbeille",
   "No recording available for this session.": "Aucun enregistrement disponible pour cette séance.",

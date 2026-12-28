@@ -172,6 +172,7 @@ enum Menu {
 }
 
 enum Dialog {
+    SignIn,
     SignOut(Option<Box<Dialog>>),
     Personal(Box<server::Personal>),
     PreparingCopy(Uuid),
@@ -3489,6 +3490,7 @@ impl Desktop {
                             )
                             .when(locked, shield),
                     )
+                    .child(div().flex_none().w(px(1.)).h(px(20.)).bg(color(BORDER)))
                     .child(self.workspace_tabs(window, cx).when(locked, shield))
                     .child(
                         div()
@@ -3584,91 +3586,47 @@ impl Desktop {
                                 )
                             })
                             .when_some(self.live.as_ref(), |row, live| {
-                                let id = live.id;
-                                let action = if live.control.paused {
-                                    quick::Action::Resume
-                                } else {
-                                    quick::Action::Pause
-                                };
-                                row.child(self.live_position(live, cx))
-                                    .when(live.started && !live.stopping, |row| {
-                                        row.child(self.picker(
-                                            Menu::Quick(id),
-                                            tool_button(
-                                                "quick-marker",
-                                                "bookmark.svg",
-                                                tr("Quick markers"),
-                                            ),
-                                            cx,
-                                        ))
-                                    })
-                                    .when(live.started && !live.stopping, |row| {
-                                        row.child(
-                                            tool_button(
-                                                "pause-capture",
-                                                if live.control.paused {
-                                                    "play.svg"
-                                                } else {
-                                                    "pause.svg"
-                                                },
-                                                if live.control.paused {
-                                                    tr("Resume")
-                                                } else {
-                                                    tr("Pause")
-                                                },
-                                            )
+                                if live.stopping {
+                                    row.child(label(tr("Finishing…")))
+                                } else if !live.started {
+                                    row.child(
+                                        button("stop", tr("Cancel"))
+                                            .text_color(color(DANGER))
                                             .on_click(
-                                                cx.listener(move |view, _, _, cx| {
-                                                    view.capture_action(id, action, cx)
-                                                }),
+                                                cx.listener(|v, _, _, cx| v.stop_recording(cx)),
                                             ),
-                                        )
-                                    })
-                                    .child(
-                                        button(
-                                            "stop",
-                                            if live.stopping {
-                                                tr("Finishing…")
-                                            } else if !live.started {
-                                                tr("Cancel")
-                                            } else {
-                                                tr("Stop recording")
-                                            },
-                                        )
-                                        .text_color(color(DANGER))
-                                        .on_click(cx.listener(|v, _, _, cx| v.stop_recording(cx))),
                                     )
+                                } else {
+                                    row.child(self.picker(
+                                        Menu::Quick(live.id),
+                                        tool_button(
+                                            "quick-marker",
+                                            "bookmark.svg",
+                                            tr("Quick markers"),
+                                        ),
+                                        cx,
+                                    ))
+                                    .child(self.recording_bar(live, window, cx))
+                                }
                             })
                             .when(locked, shield),
                     )
-                    .when_some(self.server.avatar(), |bar, initials| {
-                        bar.child(
-                            div()
-                                .relative()
-                                .child(
-                                    self.picker(
-                                        Menu::Account,
-                                        control("account-avatar")
-                                            .size(px(31.))
-                                            .flex_none()
-                                            .rounded_full()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .p_0()
-                                            .border_1()
-                                            .border_color(color(ACCENT))
-                                            .bg(color(ACCENT).alpha(0.16))
-                                            .text_color(color(ACCENT))
-                                            .text_size(ui_px(12.))
-                                            .font_weight(gpui::FontWeight::BOLD)
-                                            .aria_label(tr("PWQ Server"))
-                                            .child(initials),
-                                        cx,
-                                    ),
-                                )
-                                .when(locked, shield),
-                        )
+                    .child({
+                        let name = if self.settings.demo {
+                            Some("demo")
+                        } else {
+                            self.server.account_name()
+                        };
+                        let label = if name.is_some() {
+                            tr("PWQ Server")
+                        } else {
+                            tr("Sign in")
+                        };
+                        div()
+                            .relative()
+                            .flex_none()
+                            .child(self.picker(Menu::Account, controls().avatar(name, label), cx))
+                            .when(locked, shield)
                     }),
             )
     }
@@ -4870,6 +4828,7 @@ impl Desktop {
         };
         let (heading, form, action): (String, _, _) = match dialog {
             Dialog::Personal(form) => self.personal_form(form, cx),
+            Dialog::SignIn => (tr("Sign in").into(), self.server_settings(cx), None),
             Dialog::SignOut(_) => (
                 tr("Sign out").into(),
                 div().child(tr("Sign out of PWQ Server?")),

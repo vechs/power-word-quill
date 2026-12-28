@@ -134,7 +134,13 @@ function pickFile(e,deliver){
     }
     picker.click()
 }
+const zoomKey=demo?'pwq.demo.textZoom':'pwq.textZoom'
 async function effect(e,deliver){
+    if(e.kind==='device-zoom'){
+        try{(demo?sessionStorage:localStorage).setItem(zoomKey,JSON.stringify(e.pair))}
+        catch{deliver('error','Zoom will only last until you reload this page.')}
+        return
+    }
     if(e.kind==='logout'){
         epoch++
         clearGraph()
@@ -205,6 +211,7 @@ globalThis.studio_open = async ok => {
             const {accountBoot}=await import('./account-host.js')
             boot={demo,origin:location.origin,authenticated:!!token(),...accountBoot()}
         }
+        try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch('/editor/index.html',{method:'HEAD',redirect:'error'})

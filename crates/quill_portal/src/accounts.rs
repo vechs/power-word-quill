@@ -5,6 +5,7 @@ mod grants;
 mod library;
 mod manage;
 mod policy;
+pub(crate) mod preferences;
 mod router;
 mod workspace;
 use policy::*;
@@ -13,12 +14,16 @@ use policy::*;
 pub(crate) struct State {
     bridge: bridge::Bridge,
     refresh: u64,
+    return_to: String,
+    pub(super) focus_preferences: bool,
+    pub(super) saving: Option<(quill_design::preferences::Preferences, String)>,
     mic: Option<(String, String)>,
     origin: String,
     invite: String,
     secure: bool,
     qr: bool,
-    menu: bool,
+    pub(super) menu: bool,
+    pub(super) focus_login: bool,
     settings: bool,
     providers: Value,
     optional: bool,

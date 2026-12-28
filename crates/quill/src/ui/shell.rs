@@ -147,7 +147,6 @@ impl Desktop {
             .relative()
             .min_w_0()
             .flex()
-            .justify_center()
             .items_center()
             .child(
                 div()
@@ -219,36 +218,75 @@ impl Desktop {
             )
     }
 
-    pub(super) fn live_position(
+    pub(super) fn recording_bar(
         &self,
         live: &ActiveRecording,
+        window: &Window,
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let s = live.timer.seconds;
+    ) -> Div {
+        use quill_design::{Glyph, navigation::RecordingBar};
+
+        let id = live.id;
         let paused = live.control.paused;
-        let tint = if paused { MUTED } else { DANGER };
-        let help = if paused {
-            tr("Recording paused")
+        let bar = RecordingBar::new(live.timer.seconds, paused);
+        let toggle = if paused {
+            quick::Action::Resume
         } else {
-            tr("Return to live session")
+            quick::Action::Pause
         };
-        control("live-session")
-            .aria_label(help)
+        let tint = if paused { MUTED } else { DANGER };
+        let help = tr("Return to live session");
+        let height = ui_px(28.);
+        let border = color(tint).alpha(0.55);
+        let segment = |id, icon: Glyph, title: &'static str| {
+            controls()
+                .tinted_icon_button(id, title, icon.path(), theme::active().text)
+                .rounded_none()
+                .h(height)
+                .w(ui_px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_l_1()
+                .border_color(border)
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(title.into())).into())
+        };
+        let timer = control("live-session")
+            .aria_label(format!("{} {} · {help}", tr(bar.status), bar.clock))
             .flex()
             .items_center()
             .gap_1()
+            .h(height)
+            .rounded_none()
+            .bg(gpui::transparent_black())
             .flex_none()
-            .child(glyph(
-                if paused { "pause.svg" } else { "record.svg" },
-                13.,
-                tint,
-            ))
-            .child(format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(8.))
+                    .rounded_full()
+                    .bg(color(tint)),
+            )
+            .when(window.viewport_size().width >= ui_px(1260.), |button| {
+                button.child(tr(bar.status))
+            })
+            .child(
+                div()
+                    .font_family(if cfg!(target_os = "macos") {
+                        "Menlo"
+                    } else if cfg!(target_os = "windows") {
+                        "Consolas"
+                    } else {
+                        "DejaVu Sans Mono"
+                    })
+                    .text_size(ui_px(12.))
+                    .child(bar.clock),
+            )
             .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(help.into())).into())
-            .on_click(cx.listener(|v, _, window, cx| {
-                let Some(id) = v.live.as_ref().filter(|l| l.started).map(|l| l.id) else {
+            .on_click(cx.listener(move |v, _, window, cx| {
+                if !v.live.as_ref().is_some_and(|l| l.id == id && l.started) {
                     return;
-                };
+                }
                 v.go_to(Workspace::Sessions, cx);
                 v.review_queue = None;
                 v.selection = Default::default();
@@ -258,7 +296,30 @@ impl Desktop {
                 v.follow_live = true;
                 v.timeline.follow_pending = true;
                 window.focus(&v.focus, cx);
-            }))
+            }));
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .rounded_md()
+            .overflow_hidden()
+            .border_1()
+            .border_color(border)
+            .bg(color(tint).alpha(0.08))
+            .child(timer)
+            .child(
+                segment("pause-capture", bar.toggle.1, tr(bar.toggle.0))
+                    .on_click(cx.listener(move |v, _, _, cx| v.capture_action(id, toggle, cx))),
+            )
+            .child(
+                segment("stop", Glyph::Stop, tr("Stop recording")).on_click(cx.listener(
+                    move |v, _, _, cx| {
+                        if v.live.as_ref().is_some_and(|l| l.id == id && !l.stopping) {
+                            v.stop_recording(cx);
+                        }
+                    },
+                )),
+            )
     }
 
     pub(super) fn session_tools(&self, cx: &Context<Self>) -> Div {

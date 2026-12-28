@@ -188,7 +188,14 @@ impl App {
                 None
             };
             self.open("n:discussion");
-            self.effect(json!({"kind":"n:chord"}));
+            self.set(
+                "n:chord",
+                if accounts::preferences::decode(&self.profile).shift_submits {
+                    "shift"
+                } else {
+                    ""
+                },
+            );
             let journal_intent = match arg.split_once(':') {
                 Some(("reply", id)) => Some(JournalIntent::Reply(id.to_owned())),
                 Some(("pick", id)) => Some(JournalIntent::Pick(id.to_owned())),
@@ -213,8 +220,7 @@ impl App {
         let base = self.notebook.anchor.base;
         let cmd = if op == "comment" { "post" } else { id };
         match cmd {
-            "chord" => self.effect(json!({"kind":"n:chord","shift":self.get("n:chord")=="shift"})),
-            "shift" => self.set("n:chord", arg),
+            "chord" => {} // Override only this thread. Profile changes go through Preferences.
             "page" => {
                 self.notebook.discussion.alert = None;
                 self.notebook.discussion.after = arg.parse().unwrap_or_default();

@@ -415,7 +415,7 @@
   "Round": "轮次",
   "Turn": "回合",
   "Action": "动作",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "从此事件播放录音",
   "Bin Foundry event": "将 Foundry 事件移至回收站",
   "No recording available for this session.": "此场次没有可用录音。",

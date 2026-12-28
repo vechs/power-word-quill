@@ -2,6 +2,68 @@
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
 
+/// One mark for all account buttons. Omit the domain of an email address.
+/// An absent account has its own mark, distinct from a signed-in profile
+/// whose public name is temporarily unavailable.
+pub fn avatar(name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return "?".into();
+    };
+    let mut words = name
+        .split('@')
+        .next()
+        .unwrap_or_default()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let Some(first) = words.next() else {
+        return "PW".into();
+    };
+    let mut chars = first.chars();
+    let initial = chars.next();
+    let last = words
+        .next_back()
+        .and_then(|s| s.chars().next())
+        .or_else(|| chars.next());
+    initial
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .take(2)
+        .collect()
+}
+
+/// Shared presentation for the active capture group. The host supplies
+/// elapsed audio time (excluding pauses) and owns the actual recording.
+#[derive(Debug)]
+pub struct RecordingBar {
+    /// Clock displayed in the return-to-live button.
+    pub clock: String,
+    /// Localisable active state.
+    pub status: &'static str,
+    /// The visible action and glyph swap together when capture pauses.
+    pub toggle: (&'static str, Glyph),
+}
+
+impl RecordingBar {
+    /// Build only for active captures. Starting and finalising have no transport.
+    pub fn new(seconds: u64, paused: bool) -> Self {
+        Self {
+            clock: format!(
+                "{:02}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            ),
+            status: if paused { "Paused" } else { "Recording" },
+            toggle: if paused {
+                ("Resume", Glyph::Play)
+            } else {
+                ("Pause", Glyph::Pause)
+            },
+        }
+    }
+}
+
 /// Campaign destinations in presentation order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
@@ -191,6 +253,28 @@ impl KnowledgeHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_marks_distinguish_sign_in_and_never_include_email_domains() {
+        assert_eq!(avatar(None), "?");
+        assert_eq!(avatar(Some("")), "PW");
+        assert_eq!(avatar(Some("robin.lark@example.test")), "RL");
+        assert_eq!(avatar(Some("é@example.test")), "É");
+        assert_eq!(avatar(Some("Robin North Lark")), "RL");
+        assert_eq!(avatar(Some("林.雲")), "林雲");
+        assert_eq!(avatar(Some("ßon")), "SS");
+    }
+
+    #[test]
+    fn transport_keeps_the_recording_clock_and_swaps_the_action() {
+        let live = RecordingBar::new(45_023, false);
+        assert_eq!(live.clock, "12:30:23");
+        assert_eq!(live.toggle, ("Pause", Glyph::Pause));
+        let paused = RecordingBar::new(45_023, true);
+        assert_eq!(live.clock, paused.clock);
+        assert_eq!(paused.status, "Paused");
+        assert_eq!(paused.toggle, ("Resume", Glyph::Play));
+    }
 
     #[test]
     fn only_transfer_depends_on_provider_availability() {

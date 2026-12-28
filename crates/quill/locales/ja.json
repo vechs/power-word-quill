@@ -415,7 +415,7 @@
   "Round": "ラウンド",
   "Turn": "ターン",
   "Action": "アクション",
-  "{} FoundryVTT · {kind}": "{} FoundryVTT · {kind}",
+  "FoundryVTT · {kind}": "FoundryVTT · {kind}",
   "Play recording at this event": "このイベントの位置から録音を再生",
   "Bin Foundry event": "Foundry イベントをゴミ箱へ移動",
   "No recording available for this session.": "このセッションに録音はありません。",

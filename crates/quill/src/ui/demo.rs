@@ -72,7 +72,7 @@ impl Desktop {
         if self.demo.is_some()
             || self.settings.demo
             || self.installing_release()
-            || !self.ready_for_transition()
+            || !self.ready_for_demo()
             || !self.flush_material_draft(cx)
         {
             self.error = Some(tr("Finish active work before starting the demo.").into());
@@ -100,8 +100,8 @@ impl Desktop {
                     .update_in(cx, |host, window, cx| {
                         if previous.is_none() {
                             if !host.server.finish_demo(base, cx)
-                                || !host.showing_devices()
-                                || !host.ready_for_transition()
+                                || !host.showing_server()
+                                || !host.ready_for_demo()
                             {
                                 return None;
                             }
@@ -142,6 +142,9 @@ impl Desktop {
                         });
                         let id = view.entity_id();
                         window.focus(&view.read(cx).focus.clone(), cx);
+                        if matches!(host.dialog, Some(Dialog::SignIn)) {
+                            host.dismiss_dialog();
+                        }
                         host.demo = Some(Visit {
                             view,
                             _folder: folder,

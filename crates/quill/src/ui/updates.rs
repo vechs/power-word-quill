@@ -97,7 +97,7 @@ impl Desktop {
         )
     }
 
-    pub(super) fn ready_for_transition(&self) -> bool {
+    fn ready_to_switch(&self) -> bool {
         self.demo.is_none()
             && !self.settings.demo
             && self.idle_for_exit()
@@ -105,6 +105,18 @@ impl Desktop {
             && !self.importing_references
             && !self.assistant.busy
             && matches!(self.capture, CaptureState::Ready)
+    }
+
+    pub(super) fn ready_for_demo(&self) -> bool {
+        if matches!(self.dialog, Some(Dialog::SignIn)) {
+            self.ready_to_switch()
+        } else {
+            self.ready_for_transition()
+        }
+    }
+
+    fn ready_for_transition(&self) -> bool {
+        self.ready_to_switch()
             && matches!(&self.dialog, Some(Dialog::Settings {model,review_model,template:None,..})
                 if !model.busy() && !review_model.busy())
     }

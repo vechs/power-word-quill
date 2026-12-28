@@ -1632,7 +1632,17 @@ impl Desktop {
             Menu::KnowledgeOrder => return self.order_choices(),
             Menu::KnowledgeProvider(source) => return self.transfer_choices(*source),
             Menu::Account => {
-                if self.server.can_manage() {
+                if let Some(host) = self.demo_host.clone() {
+                    choices.push(Choice::new(tr("Sign out"), move |_, window, cx| {
+                        let _ = host.update(cx, |host, cx| {
+                            host.demo = None;
+                            window.focus(&host.focus, cx);
+                            cx.notify();
+                        });
+                    }));
+                } else if self.server.account_name().is_none() {
+                    choices.push(Choice::new(tr("Sign in"), |v, _, cx| v.open_sign_in(cx)));
+                } else if self.server.can_manage() {
                     choices.push(Choice::new(tr("Profile"), |v, _, cx| {
                         v.load_personal(Some(server::AccountPage::Profile), cx)
                     }));

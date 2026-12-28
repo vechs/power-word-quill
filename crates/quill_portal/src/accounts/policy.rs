@@ -3,23 +3,6 @@ use serde_json::Value;
 
 pub(super) const WORKSPACE_ONLY: &str = "00000000-0000-0000-0000-000000000000";
 
-pub(super) fn initials(name: &str) -> String {
-    let mut words = name
-        .split('@')
-        .next()
-        .unwrap_or_default()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    let Some(first) = words.next() else {
-        return "?".into();
-    };
-    let letters: String = match words.next_back() {
-        Some(last) => first.chars().take(1).chain(last.chars().take(1)).collect(),
-        None => first.chars().take(2).collect(),
-    };
-    letters.to_uppercase()
-}
-
 /// Invite links are a single fixed destination. Never follow a user-supplied URL.
 pub(super) fn invitation<'a>(input: &'a str, origin: &str) -> Option<&'a str> {
     let text = input.trim();
@@ -82,10 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn initials_and_devices_use_human_labels() {
-        assert_eq!(initials("Robin North Lark"), "RL");
-        assert_eq!(initials("élise@the.coast"), "ÉL");
-        assert_eq!(initials(""), "?");
+    fn devices_use_human_labels() {
         let device = json!({"id":"abc012349876","label":"Harbour tablet"});
         for query in ["#ABC", "abc01234", "TaB"] {
             assert!(device_matches(&device, query));

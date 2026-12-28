@@ -11,10 +11,8 @@ pub struct CustomTheme {
 
 impl Default for CustomTheme {
     fn default() -> Self {
-        Self {
-            dark: [0x17202b, 0xf2f3ff, 0x7de0cf, 0xeba5e8],
-            light: [0xf7fafc, 0x202536, 0x006e68, 0x853881],
-        }
+        let [dark, light] = crate::preferences::DEFAULT_COLOURS;
+        Self { dark, light }
     }
 }
 
