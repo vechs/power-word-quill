@@ -27,8 +27,10 @@ def test(env, base, replica):
         return subprocess.check_output(['psql', '-XAtq', '-v', 'ON_ERROR_STOP=1', env['PWQ_DATABASE_URL'],
                                         '-c', statement], text=True).strip()
 
-    def worker(task=None, result=None, key=token, status=None, host=base):
+    def worker(task=None, result=None, key=token, status=None, host=base, model=None):
         headers = {'Authorization': 'Bearer '+key, 'PWQ-Intelligence':'1','Content-Type':'application/json'}
+        if model:
+            headers['PWQ-Model-Alias']=model
         if task:
             headers['Job-Lease'] = task['lease']
         suffix = task['id']+'/complete' if task else 'claim'
@@ -103,6 +105,27 @@ def test(env, base, replica):
     worker(task,'{"claims":[]}',key=managed,status=403)
     assert api(base,path,admin)['remaining_bytes']==size
     assert sql("SELECT count(*) FROM intelligence_usage")=='0'
+    # Explicit player funding never grants workspace worker access.
+    invite=api(base,w+'/invitations',admin,dict(role='player'))
+    player=api(base,'/register',body=dict(invite,username='lee',password=secrets.token_hex(16)))['token']
+    recipient=sql("SELECT id FROM users WHERE username='lee'")
+    api(base,path,player,submit('sponsored'),status=403)
+    budget=w+'/review-budget'
+    api(base,budget,admin,dict(recipient=recipient,monthly_bytes=size),'PUT',204)
+    api(base,budget,player,dict(recipient=recipient,monthly_bytes=size),'PUT',403)
+    api(base,path,player,submit(),status=403)
+    api(base,path,player,submit('sponsored',model='unknown'),status=400)
+    api(base,budget,admin,dict(recipient=recipient,campaign=cid,monthly_bytes=size-1),'PUT',204)
+    api(replica,path,player,submit('sponsored'),status=429)
+    api(base,budget,admin,dict(recipient=recipient,campaign=cid,monthly_bytes=size),'PUT',204)
+    sql("UPDATE intelligence_plans SET region='east', monthly_bytes=monthly_bytes*4")
+    with ThreadPoolExecutor(2) as pool:
+        results=list(pool.map(lambda host:api(host,path,player,submit('sponsored',model='swift'),status=None),[base,replica]))
+    assert sorted(results)==[200,429],results
+    assert worker(key=managed) is None  # alias required
+    assert worker(key=managed,model='swift')
+    api(base,budget,admin,dict(recipient=recipient,campaign=cid,monthly_bytes=0),'PUT',204)
+    assert api(replica,path,player)['runs'][0]['status']=='cancelled'
     # A failed model request can be resumed without resending completed batches.
     leased=api(base,path,admin,submit())
     task=worker()
@@ -119,6 +142,6 @@ def test(env, base, replica):
 
 if __name__=='__main__':
     with database() as env:
-        env.update(PWQ_MANAGED_WORKER_TOKEN='worker_'+secrets.token_hex(24),PWQ_INFERENCE_REGION='east')
+        env.update(PWQ_MANAGED_WORKER_TOKEN='worker_'+secrets.token_hex(24),PWQ_INFERENCE_REGION='east',PWQ_MANAGED_MODELS='swift')
         with server(env) as base, server(env) as replica:
             test(env,base,replica)

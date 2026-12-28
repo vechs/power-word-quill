@@ -65,3 +65,12 @@ body.hybrid #pwq-reader > div .session {
         & .line-action[data-compact] {width:32px; height:32px}
     }
 }
+body.hybrid #pwq-reader > div .session {
+    @media(pointer:coarse),(max-width:700px) {
+        & article button.cue, & article .line-action[data-compact] {min-height:44px}
+        & article .line-action[data-compact] {width:44px}
+        & article .line-actor {margin-inline-end:0; max-width:32%}
+        & .turn article .line-meta {gap:2px}
+        & .turn article .line-source::before {margin:0}
+    }
+}

@@ -227,6 +227,15 @@ globalThis.studio_open = async ok => {
         if(!demo)document.addEventListener('visibilitychange',()=>{
             if(!document.hidden && token())send('profile-refresh')
         })
+        if(!demo){
+            window.addEventListener('offline',()=>send('network','offline'))
+            window.addEventListener('online',()=>send('watch'))
+        }
+        if(hybrid){
+            const compact=matchMedia('(max-width: 700px)')
+            boot.compact=compact.matches
+            compact.addEventListener('change',()=>send('compact',String(compact.matches)))
+        }
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch(base+'/editor/index.html',{method:'HEAD',redirect:'error'})
@@ -361,6 +370,29 @@ switchView.onclick=()=>{
     send('refresh-view')
     chooseView(!reading,true)
 }
+let returnIndex=-1, sessionScroll
+const narrowSession=matchMedia('(max-width: 700px)')
+function sessionSheet(root) {
+    const panel=root?.querySelector('.session-tools')
+    if (!panel) return
+    if (narrowSession.matches) {
+        panel.setAttribute('role','dialog')
+        panel.setAttribute('aria-modal','true')
+        panel.setAttribute('aria-label',panel.querySelector('h2').textContent)
+        for (let child=panel;child && child!==root;child=child.parentElement) {
+            for (const sibling of child.parentElement.children) {
+                if (sibling!==child && !sibling.inert) { sibling.inert=true; sibling.dataset.sessionInert='' }
+            }
+        }
+        if(!panel.contains(document.activeElement)) panel.querySelector('button')?.focus({preventScroll:true})
+    } else if (panel.getAttribute('role')==='dialog') {
+        for(const el of root.querySelectorAll('[data-session-inert]')) {el.inert=false; delete el.dataset.sessionInert}
+        panel.removeAttribute('role')
+        panel.removeAttribute('aria-modal')
+        panel.removeAttribute('aria-label')
+    }
+}
+narrowSession.addEventListener('change',()=>sessionSheet(surface))
 // Retain geometry only within the active campaign. No document IDs, text or
 // positions leave memory. Hidden mobile sections have no scroll box to save.
 const readingPositions=new Map()
@@ -394,8 +426,8 @@ function restoreReadingPositions(next){
         stamp.textContent=date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})
     }
 }
-let returnIndex=-1
 globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
+    if(next.lang)document.documentElement.lang=next.lang
     recordDestination(route,scope)
     for(const property of next.style) if(property.startsWith('--pwq-')) navigation.style.setProperty(property,next.style.getPropertyValue(property))
     for(const property of next.style) if(property.startsWith('--pwq-')) reader.style.setProperty(property,next.style.getPropertyValue(property))
@@ -408,6 +440,14 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     const oldDialog=surface?.querySelector('[role=dialog]')
     const dialog=next.querySelector('[role=dialog]')
     if(dialog&&!oldDialog && previous) returnIndex=[...buttons].indexOf(previous)
+    if (hybrid && !oldDialog && dialog && surface?.querySelector('.session')) {
+        sessionScroll={scope,route,top:reader.scrollTop}
+        const sessionTrigger=previous?.closest('.session-extras')?.previousElementSibling
+        if (sessionTrigger?.offsetWidth) returnIndex=[...buttons].indexOf(sessionTrigger)
+    }
+    const panelScroll=surface?.querySelector('.session-tools')?.scrollTop
+    const openActions=hybrid && CSS.supports('selector(:popover-open)') ?
+        surface?.querySelector('.session-extras:popover-open')?.id : null
     const selection=previous?.selectionStart==null?null:[previous.selectionStart,previous.selectionEnd]
     // Preserve a live password input across provider discovery. Never copy
     // its value into a DOM attribute, presentation snapshot or JS cache.
@@ -424,6 +464,16 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(hybrid){
         restoreReadingPositions(next)
         presentGraph(next)
+        sessionSheet(next)
+        const panel=next.querySelector('.session-tools')
+        if(panel && panelScroll)panel.scrollTop=panelScroll
+        if(openActions && !panel && previous?.closest('.session-extras')===null){
+            document.getElementById(openActions)?.showPopover?.()
+        }
+        if(sessionScroll && !dialog) {
+            if (sessionScroll.scope===scope && sessionScroll.route===route && !focus)reader.scrollTop=sessionScroll.top
+            sessionScroll=undefined
+        }
         if(dialog){
             // Keep the current modal reachable and its background inert.
             for(let child=dialog;child && child!==next;child=child.parentElement)
@@ -457,6 +507,11 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
             const selected=matching || group?.querySelector('[aria-pressed=true]')
             selected?.focus({preventScroll:true})
         }
+        return
+    }
+    if(hybrid && next.querySelector('.session-tools[aria-modal]')) {
+        const target=control(next,previous?.dataset.control)
+        if(target?.closest('.session-tools'))target.focus({preventScroll:true})
         return
     }
     const returning=oldDialog&&!dialog
@@ -598,6 +653,11 @@ document.addEventListener('focusin',event=>{
     }
 })
 document.addEventListener('click',event=>{
+    if(hybrid && event.target.closest('.open-find')){
+        const input=event.target.closest('.session-toolbar').querySelector('[data-find] input')
+        input.focus()
+        return
+    }
     const picker=event.target.closest('[data-pref-picker]')
     if(picker){
         event.preventDefault() // Suppress the wrapping label's second click.
@@ -675,6 +735,11 @@ document.addEventListener('keydown',event=>{
         }catch{failure();return}
     }
     if(!surface?.contains(el)||event.isComposing)return
+    if(hybrid && event.key==='Escape' && el.closest('.session-tools[aria-modal]')){
+        event.preventDefault()
+        el.closest('.session-tools').querySelector('.tools-close').click()
+        return
+    }
     if(el.matches('[data-pref-tabs] [role=tab]') && !event.altKey && !event.ctrlKey && !event.metaKey){
         const tabs=[...el.parentElement.querySelectorAll('[role=tab]')]
         const index=tabs.indexOf(el)

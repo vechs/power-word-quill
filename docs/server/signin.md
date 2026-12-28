@@ -26,7 +26,7 @@ The demo resets on each hour and half hour. Edits stay in your temporary copy. T
 
 ## Username and password
 
-Enter your username and password and choose **Sign in**. To create an account, enter a username and a new password of 12–512 bytes and choose **Sign up** below the other sign-in methods. On an invitation-only server, open the invitation URL first. The form reads the invitation from the link. If the server [allows open registration](deploy.md#registration-policy), you can sign up without a link and start without a workspace. Create a workspace or use **Join workspace** after signing in.
+Enter your username and password and choose **Sign in**. To create an account, choose **Sign up** below the other sign-in methods. Enter a username and a new password of 12–512 bytes and select **Create account**. On an invitation-only server, open the invitation URL first. The form reads the invitation from the link. If the server [allows open registration](deploy.md#registration-policy), you can sign up without a link and start without a workspace. Create a workspace or use **Join workspace** after signing in.
 
 ### Sign in from an invitation
 
@@ -100,7 +100,7 @@ To keep only the current browser session, choose **Sign out other devices** and 
 
 ### Check account activity
 
-Choose **Settings → Devices → Account activity** in the server browser. You can review your last 50 successful account events across all workspaces. This includes browser, password, QR and provider sign-ins, device grants and revocations, linked provider changes, password changes and operator recovery. QR approval and redemption are separate steps.
+Choose **Security → Account activity** in the server browser. You can review your last 50 successful account events across all workspaces. This includes browser, password, QR and provider sign-ins, device grants and revocations, linked provider changes, password changes and operator recovery. QR approval and redemption are separate steps.
 
 The list shows the action and time in your local time zone. It omits IP addresses, device names, provider identities, codes and credentials. It starts when a server upgrades to this version. It excludes failed attempts and older activity. Each new event replaces the oldest once the history fills. Workspace owners cannot read another account’s history.
 
@@ -126,11 +126,11 @@ For a native installation use `quill_server --reset-password admin < /secure/rec
 
 ## Sign in with a browser
 
-1. The first time, sign in to your server's browser library with your password. Open **Settings → Sign in to the app** and choose **Link** beside the provider. Complete the provider's consent flow in that tab. Only link an identity you control.
+1. The first time, sign in to your server's browser library with your password. Open **Security** and choose **Link** beside the provider. Complete the provider's consent flow in that tab. Only link an identity you control.
 2. In PWQ choose **Sign in with browser**. Select an enabled provider in the system browser and authorise access.
 3. Return to the app after the browser confirms sign-in. If the request expired or the system stopped the app, start again. Use the same device and browser for the whole attempt.
 
-Each identity is linked by its provider and stable subject. A matching name or email never grants membership. **Unlink** stops future sign-ins through that provider. Revoke existing devices separately under **Settings → Devices**. Changing the issuer, client ID or public origin requires unlinking and linking again.
+Each identity is linked by its provider and stable subject. A matching name or email never grants membership. **Unlink** stops future sign-ins through that provider. Revoke existing devices separately under **Security → Devices**. Changing the issuer, client ID or public origin requires unlinking and linking again.
 
 The app opens a temporary listener on `127.0.0.1` using a free OS-assigned port. The identity provider returns to the fixed HTTPS callback on the server. PWQ Server then returns a one-use code to the app on the loopback interface. Only that app has the verifier needed to redeem it. The browser attempt lasts five minutes and the final code expires after 60 seconds. No inbound firewall rule is needed.
 
@@ -185,7 +185,7 @@ PWQ does not accept raw SAML assertions. A broker can supply verified group clai
 
 ### Suggest roles from single sign-on
 
-Optionally configure your custom OIDC issuer to include a `groups` array of strings in its signed ID token with the `openid` scope. This does not affect Discord, Facebook or Google. Use the workspace UUID from **Settings → Workspace usage** and exact, case-sensitive group names. For example, use this single-line value in the private server environment.
+Optionally configure your custom OIDC issuer to include a `groups` array of strings in its signed ID token with the `openid` scope. This does not affect Discord, Facebook or Google. Use the workspace UUID from **Workspace settings → Workspace usage** and exact, case-sensitive group names. For example, use this single-line value in the private server environment.
 
 ```dotenv
 PWQ_OIDC_ROLE_HINTS={"00000000-0000-4000-8000-000000000001":{"map-editors":"editor","readers":"viewer"}}
@@ -194,7 +194,7 @@ PWQ_OIDC_ROLE_HINTS={"00000000-0000-4000-8000-000000000001":{"map-editors":"edit
 Replace the example UUID and group names. Use identical settings on each replica. Restart the servers. Leave the value empty to disable suggestions. Supported roles are `viewer`, `player`, `editor` and `gm`. Ownership is excluded.
 
 1. An existing member links their identity and signs in to the app through **Single sign-on**. PWQ checks the signed identity token for that linked account. Missing, malformed or conflicting group claims produce no suggestion.
-2. The workspace owner opens or reloads **Settings → Members** and selects **Review SSO** beside the member. The proposal expires with the signed token or after ten minutes, whichever comes first. Unlinking, a new provider sign-in or a manual role change invalidates an older proposal. Group names from tokens are neither stored nor shown to the owner.
+2. The workspace owner opens or reloads **Workspace settings → Members** and selects **Review SSO** beside the member. The proposal expires with the signed token or after ten minutes, whichever comes first. Unlinking, a new provider sign-in or a manual role change invalidates an older proposal. Group names from tokens are neither stored nor shown to the owner.
 3. Check the proposed role and member scope. **Save role** applies the change and records it in workspace activity. Dismissing the dialog leaves access unchanged.
 
 This workflow never creates an account, accepts an invitation or grants access automatically. Approved roles persist until changed manually. Leaving an external group does not end password sessions, revoke device tokens or remove membership. Revoke workspace access directly when offboarding a member. Continuous group enforcement would require a separate process for deprovisioning and refreshing permissions across all sign-in methods.

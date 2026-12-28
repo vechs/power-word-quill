@@ -37,6 +37,7 @@ fn invitation_does_not_autojoin_after_registration() {
     let mut app = App::default();
     let code = "e".repeat(64);
     app.accounts_start(json!({"origin":"https://synthetic.example","invite":code}));
+    app.accounts_action("a:signup", "");
     app.set("username", "piper");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
@@ -267,6 +268,7 @@ fn registration_uses_the_pending_url_and_login_lists_only_enabled_providers() {
     app.accounts_action("a:register", "");
     assert!(app.effects.is_empty());
     app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.accounts_action("a:signup", "");
     app.set("password", "synthetic fixture");
     app.accounts_action("a:register", "");
     assert_eq!(request(&app)["path"], "/register");
@@ -313,4 +315,267 @@ fn invitations_only_request_email_on_explicit_send_and_keep_a_manual_fallback() 
     );
     assert_eq!(app.get("delivery"), "false");
     assert!(app.get("key").ends_with("/#invite=abc"));
+}
+
+#[test]
+fn signup_is_a_separate_validated_form_and_never_submits_login_values() {
+    let mut app = App::default();
+    app.accounts_reply("a:policy", json!({"require_invitation":false}));
+    app.set("username", "invalid name");
+    app.set("password", "synthetic login password");
+    app.accounts_action("a:signup", "");
+    assert!(app.accounts.registering && app.get("password").is_empty());
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:register", "");
+    assert!(app.accounts.invalid_username && app.accounts.invalid_password);
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:signin", "");
+    assert!(!app.accounts.registering && !app.accounts.invalid_username);
+    app.accounts_action("a:register", "");
+    assert!(app.effects.is_empty());
+}
+
+fn contains(root: &Node, phrase: &str) -> bool {
+    root.text.contains(phrase) || root.children.iter().any(|child| contains(child, phrase))
+}
+
+#[test]
+fn security_admin_and_campaign_have_disjoint_authorised_surfaces() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:security", "");
+    assert!(contains(&app.accounts_view(), "Devices"));
+    assert!(!contains(&app.accounts_view(), "Invite member"));
+    assert!(
+        app.effects
+            .iter()
+            .all(|e| !s(e, "path").contains("/workspaces"))
+    );
+    app.accounts_action("a:password", "");
+    assert_eq!(
+        app.accounts_modal().children[0].children[0].text,
+        "Change password"
+    );
+    app.close();
+    app.accounts_action("a:workspace-admin", "");
+    assert!(contains(&app.accounts_view(), "Invite member"));
+    assert!(!contains(&app.accounts_view(), "Change password"));
+    app.accounts_action("a:campaign-admin", "");
+    assert!(contains(&app.accounts_view(), "Session access"));
+    assert!(!contains(&app.accounts_view(), "Register worker"));
+    app.workspace["role"] = json!("viewer");
+    assert!(!contains(&app.accounts_view(), "Session access"));
+    assert!(contains(&app.accounts_view(), "Leave campaign"));
+    app.accounts.qr = true;
+    app.accounts_action("a:security", "");
+    app.restore_route("workspace-admin");
+    app.accounts_action("a:campaign-admin", "");
+    assert_eq!(app.tab, "Settings");
+}
+
+#[test]
+fn invitation_filter_preserves_scope_and_bulk_expiry_requires_live_preview() {
+    let mut app = workspace();
+    app.accounts_action(&format!("a:pending:{WORKSPACE_ONLY}"), "");
+    app.accounts_reply("a:pending", json!([]));
+    assert!(contains(&app.accounts_modal(), "Invitation scope"));
+    app.set("pending-scope", "unknown");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(app.modal, "a:pending");
+    app.set("pending-scope", "c");
+    app.accounts_action("a:filter-pending", "");
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/invitations?campaign_id=c"
+    );
+    app.accounts_reply(
+        "a:pending",
+        json!([{"id":"i","hold_sessions":true,"expires":"2026-01-04T08:00:00Z"}]),
+    );
+    assert!(contains(&app.accounts_modal(), "No session access"));
+    app.accounts_action("a:expire", "");
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(request(&app)["method"], "GET");
+    let revision = "a".repeat(64);
+    app.accounts_reply("a:expire", json!({"count":7,"revision":revision}));
+    assert!(contains(&app.accounts_modal(), "7 pending"));
+    app.accounts_action("a:expire-confirm", "");
+    assert_eq!(
+        request(&app)["path"],
+        format!("/workspaces/w/invitations?revision={revision}")
+    );
+    assert_eq!(request(&app)["method"], "DELETE");
+}
+
+#[test]
+fn device_revocation_identifies_affected_sessions_and_hides_technical_details_until_requested() {
+    let mut app = workspace();
+    app.now = "2026-05-07T11:45:01Z".into();
+    app.accounts_action("a:security", "");
+    app.accounts_reply(
+        "a:devices",
+        json!([
+            {"label":"Harbour tablet","id":"abc12345","created":"2026-05-07T09:45:00Z"},
+            {"label":"Pier browser","id":"child","approved_by":"abc12345","kind":"qr"},
+            {"label":"Personal phone","id":"other"}
+        ]),
+    );
+    assert!(contains(&app.accounts_view(), "2 hours ago"));
+    assert!(!contains(&app.accounts_view(), "#abc12345"));
+    app.accounts_action("a:device-details:abc12345", "");
+    assert!(contains(&app.accounts_modal(), "#abc12345"));
+    app.close();
+    app.accounts_action("a:device:abc12345", "");
+    assert!(contains(&app.accounts_modal(), "Pier browser"));
+    assert!(!contains(&app.accounts_modal(), "Personal phone"));
+}
+
+#[test]
+fn relay_provisioning_never_exposes_a_registration_key_in_views_or_server_writes() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:relay", "");
+    assert_eq!(
+        request(&app)["path"],
+        "/workspaces/w/campaigns/c/foundry-relay"
+    );
+    app.accounts_reply(
+        "a:relay",
+        json!({"managed_available":true,"editable":true,"revision":4}),
+    );
+    app.set("relay-mode", "managed");
+    app.set("relay-origin", "https://foundry.example/");
+    app.set("relay-world", "coast");
+    app.accounts_action("a:relay-save", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"base":4,"world":"coast","shared":false,"foundry_origin":"https://foundry.example"})
+    );
+    let secret = "a".repeat(64);
+    let preset = json!({"revision":5,"configured":true,"managed":true,"editable":true,"gm_secret":secret,"managed_available":true,"world":"coast","relay_url":"https://relay.example","foundry_origin":"https://foundry.example"});
+    app.accounts_reply("a:relay-saved", preset);
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "Copy GM"));
+    assert!(!contains(&modal, &secret));
+    app.accounts_action("a:relay-key", "");
+    assert_eq!(app.effects.last().expect("clipboard")["value"], secret);
+    app.accounts_action("a:relay-delete", "");
+    assert_eq!(request(&app)["body"]["base"], 4);
+    app.accounts_action("a:relay-remove", "");
+    app.accounts_action("a:relay-delete", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"base":5,"world":"","shared":false})
+    );
+    app.close();
+    app.effects.clear();
+    app.accounts_action("a:relay-key", "");
+    assert!(app.effects.is_empty());
+    app.demo = true;
+    app.accounts_action("a:relay", "");
+    assert!(app.effects.is_empty());
+}
+#[test]
+fn live_events_need_a_current_shared_relay_and_acknowledgement() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    let mut preset = json!({"revision":2,"editable":false,"configured":true,"world":"coast","shared":true,"browser":false,"relay_url":"https://relay.example"});
+    app.accounts_reply("a:relay", preset.clone());
+    app.accounts_action("a:relay-copy", "");
+    assert!(app.effects.is_empty());
+    preset["browser"] = json!(true);
+    app.accounts_reply("a:relay", preset);
+    assert!(!contains(&app.accounts_modal(), "Edit relay"));
+    app.accounts_action("a:relay-copy", "");
+    let epoch = app.form_epoch;
+    let notify = |app: &mut App, state: &str, n: u64| {
+        app.accounts_action(
+            "a:relay-notify",
+            &json!({"epoch":n,"state":state,"user":"Robin","text":"Roll 7","offset_ms":73003})
+                .to_string(),
+        )
+    };
+    notify(&mut app, "paired", epoch);
+    app.accounts_action("a:relay-start", "");
+    notify(&mut app, "connected", epoch - 1);
+    notify(&mut app, "event", epoch);
+    assert!(!contains(&app.accounts_modal(), "Roll 7"));
+    notify(&mut app, "connected", epoch);
+    for _ in 0..35 {
+        notify(&mut app, "event", epoch);
+    }
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "+1:13 · Robin · Roll 7"));
+    app.accounts_reply("a:relay-recheck", json!({"configured":false}));
+    assert_eq!(
+        app.effects.last().expect("disconnect")["kind"],
+        "a:relay-stop"
+    );
+    assert!(app.modal.is_empty());
+    notify(&mut app, "event", epoch);
+    assert!(app.get("relay-stream").is_empty());
+}
+
+#[test]
+fn browser_library_pages_searches_and_discards_documents_on_revocation() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    app.tab = "Foundry".into();
+    assert!(contains(&app.sessions_view(), "Library and live events"));
+    app.accounts_reply("a:relay",json!({"revision":3,"configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
+    let epoch = app.form_epoch;
+    let notify = |app: &mut App, state: &str, data: Value| {
+        app.accounts_action(
+            "a:relay-notify",
+            &json!({"epoch":epoch,"state":state,"data":data}).to_string(),
+        )
+    };
+    app.accounts_action("a:relay-copy", "");
+    notify(&mut app, "paired", Value::Null);
+    app.accounts_action("a:relay-library", "");
+    assert_eq!(
+        app.effects.last().expect("connect")["kind"],
+        "a:relay-library"
+    );
+    notify(&mut app, "library-ready", Value::Null);
+    assert_eq!(app.effects.last().expect("list")["request"]["op"], "list");
+    let documents=(0..16).map(|i|json!({"uuid":format!("Actor.{i}"),"name":format!("Sailor {i}"),"kind":"actor","parent":""})).collect::<Vec<_>>();
+    notify(&mut app, "library", json!({"op":"list","docs":documents}));
+    assert!(contains(&app.accounts_modal(), "1 / 2"));
+    assert!(!contains(&app.accounts_modal(), "Sailor 15"));
+    app.accounts_action("a:relay-library-next", "");
+    assert!(contains(&app.accounts_modal(), "Sailor 15"));
+    app.set("relay-filter", "SAILOR 14");
+    app.accounts_action("a:relay-library-filter", "");
+    assert!(!contains(&app.accounts_modal(), "Sailor 15"));
+    app.accounts_action("a:relay-library-read:14", "");
+    assert_eq!(
+        app.effects.last().expect("read")["request"],
+        json!({"op":"read","uuid":"Actor.14"})
+    );
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":"Actor.14","name":"Sailor 14","text":"Navigator","details":[{"label":"AC","value":"17"}],"secret":"unavailable"}}),
+    );
+    let modal = app.accounts_modal();
+    assert!(contains(&modal, "Navigator"));
+    assert!(contains(&modal, "AC"));
+    assert!(!contains(&modal, "unavailable"));
+    notify(&mut app, "library", json!({"op":"invalidate"}));
+    app.effects.clear();
+    app.accounts_action("a:relay-library-read:14", "");
+    assert!(app.effects.is_empty());
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":"Actor.14","name":"Sailor 14","text":"Navigator"}}),
+    );
+    assert!(!contains(&app.accounts_modal(), "Navigator"));
+    notify(&mut app, "library-closed", Value::Null);
+    assert!(contains(&app.accounts_modal(), "Reconnect library"));
+    notify(&mut app, "suspended", Value::Null);
+    assert!(app.modal.is_empty());
 }

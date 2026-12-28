@@ -177,6 +177,8 @@ pub(super) struct History {
     speech: bool,
     #[serde(default)]
     summary: bool,
+    #[serde(default)]
+    availability: bool,
 }
 
 pub(super) async fn list(
@@ -202,7 +204,21 @@ pub(super) async fn list(
     } else {
         rows.bind(history.summary)
     };
-    Ok(Json(Value::Array(rows.fetch_all(&mut *tx).await?)))
+    let jobs: Vec<Value> = rows.fetch_all(&mut *tx).await?;
+    if history.availability && history.summary && !history.speech {
+        // Authorised job submitters only need a recent signal for each task.
+        // Keep worker registration details and other users' queues private.
+        let recent: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT unnest(capabilities) FROM inference_workers
+             WHERE workspace_id=$1 AND token_hash IS NOT NULL
+               AND last_seen >= now() - interval '2 minutes'",
+        )
+        .bind(w)
+        .fetch_all(&mut *tx)
+        .await?;
+        return Ok(Json(json!({"jobs":jobs,"recent":recent})));
+    }
+    Ok(Json(Value::Array(jobs)))
 }
 #[derive(Deserialize)]
 pub(super) struct Detail {

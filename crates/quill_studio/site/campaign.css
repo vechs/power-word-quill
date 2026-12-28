@@ -1,0 +1,97 @@
+body.hybrid #pwq-reader > div {
+    & .campaign-picker {
+        display:flex; align-items:stretch; flex:0 1 auto; max-width:min(28rem,36%);
+        gap:2px; margin-block:6px; margin-inline-end:10px; padding-inline-end:14px;
+        border-inline-end:var(--line);
+        & button:is(.campaign-name,.tool-icon) {
+            color:var(--pwq-die); background:var(--pwq-sidebar); border:1px solid var(--pwq-border);
+            border-radius:0; min-height:38px; height:auto; flex:none;
+        }
+        & button.campaign-name {
+            flex:1 1 auto; border-radius:8px 0 0 8px; font-size:var(--pwq-body);
+            padding:6px 26px 6px 10px; color:var(--pwq-text); font-weight:700;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; position:relative;
+            &::after {content:""; position:absolute; right:10px; top:40%; width:6px; height:6px; transform:rotate(45deg); border:solid currentColor; border-width:0 1.5px 1.5px 0}
+        }
+        & button.tool-icon {font-size:0; width:42px; padding:0}
+        & button.tool-icon[data-glyph]::before {display:inline-block; margin:0; width:21px; height:21px}
+        & button.offline {color:var(--pwq-muted)}
+        & button:last-child {border-radius:0 8px 8px 0}
+        & button:is(:hover,:focus-visible,[aria-pressed=true]) {border-color:var(--pwq-die)}
+    }
+    & .campaign-drawer {
+        position:relative; z-index:4;
+        & nav {
+            position:absolute; inset:auto auto auto var(--inset); width:min(26rem,calc(100% - var(--inset)*2));
+            background:var(--pwq-sidebar); border:var(--line); border-radius:10px;
+            height:auto; max-height:55dvh; box-shadow:0 12px 26px #0003; overflow:auto;
+            & button {min-height:40px}
+        }
+    }
+    @media (max-width:1120px) {
+        & .actions.section-tabs {gap:2px}
+        & .campaign-picker {max-width:100%; padding-inline-end:0; margin-inline-end:4px; border:0}
+        & .actions.section-tabs > button[aria-pressed] {padding:9px 7px}
+    }
+    @media (max-width:690px) {
+        & .actions.section-tabs {gap:0; justify-content:space-between}
+        & .campaign-picker {flex:1 0 100%; margin-inline-end:0; & button {min-height:44px}}
+        & .actions.section-tabs:has(.campaign-picker) > button[aria-pressed][data-glyph] {
+            padding:6px; flex:auto; min-height:44px;
+            &::before {display:none}
+            &:is(:first-of-type,:nth-of-type(n+5)) {font-size:0;width:40px;flex:none}
+            &:is(:first-of-type,:nth-of-type(n+5))::before {display:inline-block;margin:0}
+        }
+        & header {gap:4px; flex-wrap:nowrap}
+        & header select {max-width:30vw}
+    }
+}
+@media (pointer:coarse) {
+    body.hybrid #pwq-reader > div[data-large-tags] .session {
+        & .turn article.speech {min-height:194px; padding-inline-end:43px}
+        & .tag-rail {width:32px}
+        & .tag-rail button.tag-tab {width:32px; height:32px; min-height:32px}
+        & .tag-rail button.tag-tab:is(:hover,:focus-visible) {width:35px}
+        & .tag-rail button.tag-tab.active {width:38px}
+    }
+}
+@media(max-width:690px) {
+    body.hybrid #pwq-reader > div .actions.section-tabs:has(.campaign-picker) {
+        & > button[aria-pressed][data-glyph] {
+            font-size:0; flex:1 1 0; width:auto; min-width:36px; padding:4px;
+            &::before {display:inline-block; margin:0; width:20px; height:20px}
+        }
+        & > button[aria-pressed=true][data-glyph] {
+            font-size:var(--pwq-body); flex:1 1 auto; max-width:35%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+            &::before {display:none}
+        }
+    }
+}
+body.hybrid #pwq-reader > div {
+    & header button[data-theme-cycle] {
+        flex:none; position:relative; height:24px; min-height:24px; width:40px; border:1px solid var(--pwq-muted);
+        background:var(--pwq-border); border-radius:30px; color:var(--pwq-paper);
+        &::after, &::before {content:""; display:block; position:absolute; top:50%; right:2px; width:18px; height:18px; transform:translateY(-50%); border-radius:50%}
+        &::after {background:var(--pwq-accent)}
+        &::before {width:14px; height:14px; margin:0 2px; z-index:1; background:var(--pwq-paper); mask:var(--glyph) center/contain no-repeat}
+    }
+    &[data-theme=light] header button[data-theme-cycle]::before,
+    &[data-theme=light] header button[data-theme-cycle]::after {left:2px;right:auto}
+    & header.phone-header {
+        gap:5px; padding:4px 8px; display:flex; flex-wrap:nowrap;
+        & > img {width:28px; height:30px; flex:none}
+        & > button[data-compact] {width:30px; flex:none}
+        & > button[data-compact]::before {display:block; height:21px; width:21px; margin:auto}
+        & > .spacer {margin-inline-start:auto;flex:0}
+        & > .row {flex:none;flex-wrap:nowrap;gap:6px}
+        & .avatar {width:34px; height:34px; min-width:34px; min-height:34px}
+        & .campaign-picker {flex:1 1 auto; max-width:none; margin:0; border:0; padding:0}
+        & .campaign-picker button.campaign-name {flex:1 1 0; padding-left:6px; font-size:var(--pwq-body); text-align:start}
+        & .campaign-picker button.tool-icon {width:36px}
+    }
+    & .phone-header ~ main .section-tabs > button[aria-pressed] {flex:1 1 auto}
+    &:has(>.side-menu) {display:flex;align-items:stretch; padding:0; justify-content:flex-start}
+    & [role=dialog].side-menu {margin:0; width:min(86vw,340px); border-radius:0; padding:16px;
+        & :is(button,select) {min-height:44px; text-align:start}
+    }
+}

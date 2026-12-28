@@ -153,6 +153,9 @@ def test(base, password):
             assert call(jobs+"?speech=true") == []
             llm = call(jobs+"?summary=true")[0]
             assert llm["kind"] == "llm" and "result" not in llm
+            panel = call(jobs+"?summary=true&availability=true")
+            assert panel["jobs"][0] == llm and "llm" in panel["recent"]
+            assert set(panel) == {"jobs", "recent"}
             assert call(jobs+"/"+llm["id"]+"?result=true")["result"] == "The ferry docked."
         finally:
             model.shutdown()

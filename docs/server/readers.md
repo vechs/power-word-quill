@@ -2,7 +2,7 @@
 
 A PWQ Server workspace contains the sessions published to it. Your desktop can be offline once publication finishes. Local Sync still connects directly to your paired desktop.
 
-Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and use **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
+Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
 ## Notebook and Knowledge in the browser
 
@@ -104,15 +104,23 @@ Sign-out clears server downloads. Private entries stay encrypted on the phone, s
 
 ## Browser playback
 
-In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after you select a timestamp. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
+In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after a playback command. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
 
-Use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
+In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
+
+In the classic browser interface, use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
 
 Confirmation dialogs open inside the app. Cancel or press Escape to return to your draft. The browser may still ask for microphone access when recording or warn you before leaving a tab with unsaved changes.
 
+**Foundry events** lists the events recorded in the selected transcript with its last server update when available. Choose **Open in transcript** to see the surrounding dialogue. For a live Foundry library, connect from the desktop app.
+
 ## Change a turn or export a session
 
-In the signed-in transcript, the pencil (**Edit**) changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.
+Find in a session and **Search campaign** both support keyboard suggestions. Type `?` to see the filters available at each scope. Choose **Back to results** to reopen the last campaign query while access and revisions are unchanged. Opening another result in the same session preserves playback. Switching sessions closes the previous recording.
+
+On a phone, open the magnifying glass for Find and the three dots for session tools, export or additional row actions. **Edit** starts on **This entry**. Choose **From here** or **Whole turn** before editing a repeated label. The preview counts entries hidden by search and shows examples. A marker starts a new turn.
+
+In the classic signed-in transcript, the pencil (**Edit**) changes just one row. For repeated labels, choose **Cascade…** on the first row you want to change. Select the speaker, actor or classification field and check the count and time range. The change follows the current speaker and actor until either changes or a Foundry event intervenes. It includes rows hidden by search. For a speaker change, **Whole turn** also includes earlier rows in the same turn. Confirming publishes one revision.
 
 **Undo cascade** restores each original label from the last batch while this browser retains the same session revision. Another edit, a change of access, a reload or signing out can invalidate this in-memory action.
 

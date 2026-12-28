@@ -17,6 +17,7 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
         el.set_attribute("data-geometry", &geometry)?;
     }
     if n.kind == "root" {
+        el.set_attribute("lang", &n.value)?;
         let mode = theme();
         el.set_attribute(
             "data-theme",
@@ -102,7 +103,13 @@ pub(super) fn theme_button(doc: &Document, header: &Element) -> Result<(), JsVal
             Glyph::Moon
         },
     )?;
-    header.append_child(&button)?;
+    if let Some(avatar) = header.query_selector("[data-avatar]")?
+        && let Some(parent) = avatar.parent_node()
+    {
+        parent.insert_before(&button, Some(&avatar))?;
+    } else {
+        header.append_child(&button)?;
+    }
     Ok(())
 }
 
@@ -142,6 +149,55 @@ pub(super) fn tile(
         }
         part.set_text_content(Some(field));
         el.append_child(&part)?;
+    }
+    Ok(())
+}
+
+// Reparent existing controls without duplicating intents or changing the
+// action tree used for canvas and keyboard navigation.
+pub(super) fn session_disclosure(doc: &Document, el: &Element, node: &Node) -> Result<(), JsValue> {
+    let toolbar = node.has("transcript-actions");
+    let menu = doc.create_element("div")?;
+    for action in &node.children {
+        let secondary = if toolbar {
+            action.kind == "button" && !action.has("review-trigger")
+        } else {
+            action.has("line-action") && !action.has("line-edit")
+        };
+        if secondary
+            && let Some(button) = el.query_selector(&format!("[data-control='{}']", action.id))?
+        {
+            menu.append_child(&button)?;
+        }
+    }
+    if toolbar {
+        let find = doc.create_element("button")?;
+        find.set_attribute("type", "button")?;
+        find.set_attribute("class", "open-find")?;
+        find.set_attribute("aria-label", "Find in session")?;
+        super::icon(&find, Glyph::Search)?;
+        el.append_child(&find)?;
+    }
+    if menu.has_child_nodes() {
+        let id = format!("pwq-more-{}", node.id);
+        let trigger = doc.create_element("button")?;
+        trigger.set_attribute("type", "button")?;
+        trigger.set_attribute(
+            "aria-label",
+            if toolbar {
+                "More session actions"
+            } else {
+                "More entry actions"
+            },
+        )?;
+        trigger.set_attribute("popovertarget", &id)?;
+        trigger.set_attribute("class", "open-actions")?;
+        super::icon(&trigger, Glyph::Ellipsis)?;
+        menu.set_attribute("id", &id)?;
+        menu.set_attribute("popover", "auto")?;
+        menu.set_attribute("class", "session-extras")?;
+        el.append_child(&trigger)?;
+        el.append_child(&menu)?;
     }
     Ok(())
 }

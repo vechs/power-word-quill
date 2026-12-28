@@ -215,6 +215,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
             attr("data-reduce-motion", "")?;
         }
     }
+    if n.has("campaign-name") {
+        attr("aria-expanded", if n.checked { "true" } else { "false" })?;
+    }
     if n.has("avatar") {
         attr("data-avatar", "")?;
         attr("aria-expanded", if n.checked { "true" } else { "false" })?;
@@ -272,7 +275,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     } else if tag == "button" {
         attr(
             "type",
-            if n.action == "a:login" {
+            if matches!(n.action.as_str(), "a:login" | "a:register") {
                 "submit"
             } else {
                 "button"
@@ -381,7 +384,14 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
                 }
                 "password" => {
                     attr("name", "password")?;
-                    attr("autocomplete", "current-password")?;
+                    attr(
+                        "autocomplete",
+                        if n.has("new-password") {
+                            "new-password"
+                        } else {
+                            "current-password"
+                        },
+                    )?;
                 }
                 "invite-email" => attr("autocomplete", "off")?,
                 _ => {}
@@ -399,6 +409,16 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         }
         if !n.hint.is_empty() {
             attr("placeholder", &n.hint)?;
+        }
+    } else if tag == "time" && n.has("local-time") {
+        let date = web_sys::js_sys::Date::new(&JsValue::from_str(&n.text));
+        if date.get_time().is_finite() {
+            attr("datetime", &n.text)?;
+            attr("title", &n.text)?;
+            let local: String = date.to_locale_string("default", &JsValue::UNDEFINED).into();
+            el.set_text_content(Some(&local));
+        } else {
+            el.set_text_content(Some(&n.text));
         }
     } else if !n.text.is_empty() {
         el.set_text_content(Some(&n.text));
@@ -472,6 +492,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     }
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
     match kind {
+        _ if n.has("transcript-actions") || n.has("line-meta") => {
+            hybrid::session_disclosure(doc, &el, n)?
+        }
         "header" => hybrid::theme_button(doc, &el)?,
         "search" => return hybrid::search_field(doc, &el),
         _ => (),

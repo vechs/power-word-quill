@@ -61,3 +61,11 @@ services:
 A review accepts up to 32,768 lines, 4 MiB of source text including the question and 512 initial batches. Each prompt fits within 16 KiB and cites at most 128 lines. Make sure at least one matching worker advertises this much prompt capacity after reserving space for output. Oversized rows require a smaller selection or a transcript split.
 
 PostgreSQL holds queued prompts, checkpoints and private draft decisions. One worker leases one step at a time, renewing a two-minute lease every 30 seconds. Successful steps discard the consumed prompt. A lost lease can be retried without starting the whole review again. Questions get priority alongside jobs waiting at least a minute. If a run stays queued, check the region, worker capability and prompt budget. See [inference benchmarks](../development/inference.md) for reproducible synthetic workloads.
+
+### Per-member sponsorship and model routing
+
+In **Sessions → Campaign intelligence**, a workspace owner with an active allowance can set a monthly limit for an individual member. Choose this campaign or the workspace. An explicit campaign limit takes precedence over the workspace default. Set zero to block funding. Changing the limit cancels pending sponsored requests for the affected scope. An allowance never grants access to a restricted session, raw recording or another player's drafts.
+
+Usage counts source bytes in UTC calendar months. The service checks the payer’s remaining credit and the individual limit in the same transaction. Workspace limits count that member’s sponsored work across the workspace. The payer’s overall limit applies across workspaces. A player can use sponsored processing only with the necessary transcript, copying and edit permissions. They cannot submit arbitrary worker jobs.
+
+To offer a choice of managed models, set `PWQ_MANAGED_MODELS` on every API replica to a comma-separated list of public aliases. Set `PWQ_LLM_MODEL_LABEL` on each corresponding regional worker. An explicit choice waits for a matching worker. Leave the list unset for automatic dispatch. Avoid advertising absent workers.

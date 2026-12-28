@@ -65,6 +65,7 @@ impl Controller {
         if let Ok(pair) = serde_json::from_value(boot["deviceZoom"].clone()) {
             this.app.zoom = accounts::preferences::DeviceZoom::safe(pair);
         }
+        this.app.compact = boot["compact"] == true;
         this.app.demo = boot["demo"] == true;
         if s(&boot, "mic").is_empty() && s(&boot, "invite").is_empty() && boot["account"] != true {
             this.app.initial_route = s(&boot, "route").into();
@@ -122,7 +123,23 @@ impl Controller {
             };
         }
         self.app.resolve_feed_jump();
+        self.app.connection.measure(
+            self.pending.values(),
+            &self.app.workspace,
+            &self.app.selected,
+        );
         let mut root = self.app.view();
+        root.value = if self.locale.is_empty() {
+            self.languages
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|v| v.split('-').next().unwrap_or(""))
+                .find(|v| matches!(*v, "en" | "de" | "fr" | "es" | "ja" | "ko" | "zh"))
+                .unwrap_or("en")
+                .to_owned()
+        } else {
+            self.locale.clone()
+        };
         // A deep link must not be replaced by the transient Home page while
         // loading grants, or while fetching the editable Preferences profile.
         root.route = if !self.app.initial_route.is_empty() {
@@ -177,6 +194,20 @@ impl Controller {
             && let Some(label) = self.labels[key].as_str()
         {
             label.clone_into(&mut n.text);
+        }
+        if n.message == Some("Home") && n.action == "tab:Home" {
+            n.text = match self.labels["Home"].as_str() {
+                Some("Pos1") => "Startseite",
+                Some("行首") => "首页",
+                Some("Début") => "Accueil",
+                _ => &n.text,
+            }
+            .into();
+        }
+        if (n.kind == "search" || n.kind == "button" && n.message.is_some())
+            && let Some(label) = self.labels[n.hint.as_str()].as_str()
+        {
+            label.clone_into(&mut n.hint);
         }
         if n.has("swatch") {
             n.hint = format!("{} · {}", n.text, n.value);
@@ -379,6 +410,7 @@ impl Controller {
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
+            "compact" => self.app.compact = value == "true",
             "history" => self.app.restore_route(value),
             "response" => {
                 if let Ok(mut r) = serde_json::from_str::<Value>(value)
@@ -387,6 +419,7 @@ impl Controller {
                 {
                     let tag = s(&request, "tag");
                     let status = r["status"].as_u64().unwrap_or(0) as u16;
+                    self.app.connection.online = Some(status != 0);
                     if status == 401 && r["expired"] == true {
                         self.app.logout();
                         self.app.notice = "Your server session ended. Sign in again.".into();

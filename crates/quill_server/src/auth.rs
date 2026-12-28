@@ -62,6 +62,10 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
                 .delete(invitations::clear),
         )
         .route(
+            "/workspaces/{wid}/invitation-summary",
+            get(invitations::summary),
+        )
+        .route(
             "/workspaces/{wid}/invitations/{id}",
             delete(invitations::revoke),
         )

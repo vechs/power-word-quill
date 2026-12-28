@@ -37,7 +37,7 @@ pub(super) fn symbol(node: &Node) -> Option<Glyph> {
             "Home" => Glyph::Home,
             "Sessions" | "Transcript" => Glyph::Headphones,
             "Knowledge" | "Graph" => Glyph::Graph,
-            "Foundry" => Glyph::Fort,
+            "Foundry" => Glyph::Anvil,
             "Board" => Glyph::Board,
             "Audio" => Glyph::AudioBars,
             "Jobs" => Glyph::Checklist,

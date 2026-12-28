@@ -11,6 +11,23 @@ After signing in, choose a workspace. **Home** shows the selected campaign. Choo
 
 Use the refresh icon to check for changes. The overview reads the current server catalogue and permitted campaign materials. It excludes device-only notes and does not download transcripts, recordings, attachments or discussion bodies.
 
+## Set up a Foundry relay
+
+Choose **Campaign settings → Foundry relay** in the hybrid portal. Use a full sign-in. The demo and QR sessions do not manage relays.
+
+1. A campaign owner or GM can save a self-hosted relay’s HTTPS origin, such as `https://relay.example.org`, and the Foundry world ID. Do not include a path, password or token. Start with private access for the owner and GMs.
+2. If your host offers **Managed**, the campaign owner can provision a relay against their eligible plan. Enter the **Foundry** HTTPS origin and world ID. Copy the private GM registration key directly to the Foundry module before closing the panel. Disconnect the managed relay before transferring or deleting the campaign.
+3. Choose **Campaign members** to share the relay address and world ID with current campaign members. Each player still approves their own setup in Foundry. Turning sharing off stops further distribution. Revoke existing registrations in Foundry if required.
+
+For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.example.org` and restart PWQ Server. List trusted HTTPS origins separated by commas. Managed deployments can allow their dedicated tenant domain with `https://*.relay.example.org`. Do not allow a domain others can claim. Configure the connector relay with `pwq_origins: ["https://quill.example.org"]`, substituting your exact PWQ site origin without a path or trailing slash. Restart the relay and forward WebSocket upgrades for `/v1/browser-events` and `/v2/browser-library`, preserving the original Origin header. Leave both lists empty to disable live browser viewing.
+
+Open **Foundry → Library and live events** or use the campaign relay settings. Choose **Copy player setup** and paste it into the Foundry module. This replaces the previous player token. Treat the clipboard as a private credential. Disconnect any desktop listeners for this registration. To allow document access, also enable **Allow desktop library** in Foundry. Save and approve the connection there.
+
+- Choose **Library** to browse the current player’s permitted world journals, actors and items. Search names, parent titles or document types. Select an entry to read plain text and any visible details. Changes in Foundry can invalidate a page. Choose **Refresh library** to check access again. The browser cannot publish documents, access GM secrets, read offline copies or browse compendiums and maps.
+- Choose **Live events → Connect after approval** for public events. The latest 30 entries show elapsed time since the viewer’s first successful event connection. This is the browser receipt time, independent of any published recording.
+
+Closing the panel disconnects both sockets and drops the tab’s key, documents and events. PWQ Server receives none of the player credentials or live content. Starting a new viewer requires fresh approval.
+
 ## Link a recorded Foundry event
 
 Select a shared session and open **Foundry**. Filter recorded events by type or search for an actor, speaker, title or result. Checks with a verified face display the die and adjustment separately. Rolls that only supplied a total keep that total. **Open in transcript** returns to the original row.
@@ -39,9 +56,9 @@ Search and unread filters apply across views. Clearing the search restores visib
 
 ## Start before your first recording
 
-Choose a workspace you own, or use **Settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. Open **Notebook** or **Knowledge** from the campaign tabs. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.
+Choose a workspace you own, or use **Workspace settings → Create workspace**. Select **New Campaign**, enter a name and choose **Save**. Open **Notebook** or **Knowledge** from the campaign tabs. You can now create a handout, write a Knowledge entry and configure invitations and session permissions before recording.
 
-Use **Campaigns** in Notebook to reopen navigation. The search field checks campaign and session names across the entire workspace, even before you choose **Show more**. In Settings, search for a campaign to manage its members. Withdrawing the last session leaves the campaign and its materials available.
+Use **Campaigns** in Notebook to reopen navigation. The search field checks campaign and session names across the entire workspace, even before you choose **Show more**. Select a campaign and open **Campaign settings** to manage its members. Withdrawing the last session leaves the campaign and its materials available.
 
 Desktop publication also creates campaigns automatically. Campaign identity comes from its ID, so choosing the same name on desktop and in the browser creates two independent campaigns.
 
@@ -75,11 +92,11 @@ If asked to sign in, use your password, a previously linked provider or **QR log
 
 **Workspace only** is the default. The member joins the workspace library without access to any campaigns. Invite them separately to each campaign, or deliberately choose **All current and future campaigns** for broad membership. A direct campaign invitation alone grants no workspace library access. Accepting a later **Workspace only** invitation adds that library and keeps your campaign role unchanged. After accepting a campaign invitation, choose a character to share or dismiss the picker.
 
-For a single campaign the browser starts with **Notebook only until configured**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
+For a single campaign the browser starts with **No sessions until granted**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
 
-Keep the short reference shown beside the code. In **Settings**, use **Pending invitations** beside a campaign you own, or **Pending workspace invitations** for invitations to every campaign. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** requires confirmation and affects every campaign in the workspace.
+Keep the short reference shown beside the code. Open **Pending invitations** in **Workspace settings** or **Campaign settings**. Filter by workspace only, all current and future campaigns, or a campaign you own. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** previews the workspace-wide count and affects every campaign in the workspace. If the set changes before confirmation, reopen the preview.
 
-New users on invitation-only servers need the URL to register. Ask the sender for the full link if you received only a code. Existing users can still redeem the code directly in **Settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
+New users on invitation-only servers need the URL to register. Ask the sender for the full link if you received only a code. Existing users can still redeem the code directly in **Workspace settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
 
 | Action within scope | Viewer | Player | Editor | GM | Owner |
 | --- | --- | --- | --- | --- | --- |
@@ -102,7 +119,7 @@ Under **Campaigns**, choose **Characters** beside the campaign. Add one of your 
 
 ## Choose session access
 
-In the browser, open **Settings → Campaigns → Session access…** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
+In the browser, open **Campaign settings → Session access** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
 
 - **Sessions** controls which session names and contents the member can see. Turn off **All current and future sessions** to choose individual sessions. Leave the list empty to keep only Notebook access.
 - **Read transcripts, highlights and references** and **Play recordings** work separately. For example, share the transcript without sharing voices. Limit playback to selected **Track names** if necessary. A name such as `speaker` matches that track in every allowed session. Check the contents of mixed recordings before sharing them.
@@ -110,13 +127,13 @@ In the browser, open **Settings → Campaigns → Session access…** as the cam
 - **Edit transcripts and upload recordings** is available to editors and GMs. Editing requires transcript access. Uploading requires permission for that track. Worker jobs require transcript, copy and edit access. Changing permissions revokes current browser playback grants and cancels jobs that lose access.
 - **Publish and replace sessions** lets an editor or GM with transcript, copy and edit access replace whole transcripts within the selected sessions via the API. Only **All current and future sessions** allows new session IDs. Confirm this grant carefully. It never grants withdrawal, invitations or ownership. A role change clears delegated publication.
 
-Choose **Save access** before switching members. If another owner action changed the membership or permissions, reopen the dialog. A new campaign owner receives full session rights. A fresh invitation after removal creates a new membership. Use **Notebook only until configured** if the previous access should stay restricted.
+Choose **Save access** before switching members. If another owner action changed the membership or permissions, reopen the dialog. A new campaign owner receives full session rights. A fresh invitation after removal creates a new membership. Use **No sessions until granted** if the previous access should stay restricted.
 
 Notebook audiences, discussions and GM secrets are independent. The server withholds transcript citations when their source is unavailable for copying. A quotation or picture in the body of an entry remains visible to its audience. Review those entries before inviting someone even if you plan to share no sessions.
 
 ## Manage a workspace
 
-In the browser choose **Settings → Members**. Use a browser login for administration. A device token cannot change permissions.
+In the browser choose **Workspace settings → Members**. Use a browser login for administration. A device token cannot change permissions.
 
 - **Change role** updates a member without another invitation. The scope, explicit campaign ownership and separately rejoined campaign roles stay in place. Switching to Viewer or Player cancels queued and running jobs for that member in the workspace. A changed membership requires refreshing Settings before retrying.
 - **Transfer ownership** is available for a member with a workspace-wide invitation. Review the successor carefully, then type `TRANSFER`. You become an editor, and the successor takes over workspace management and its default campaign ownership. A workspace-wide GM becoming owner loses the default GM role. Separately transferred campaigns keep their existing owners. Outstanding invitations expire. A successor who previously left a campaign with no separate owner must resolve that exception before transfer.
@@ -318,4 +335,4 @@ Edits require the revision you opened. If someone else saved first, copy your dr
 
 ## Revoke access
 
-A workspace owner can **Remove** a member or **Expire all invitations** in Settings. Rejoining requires a new invitation. Check selected audiences again before sharing more. Revoke a lost device separately under **Devices**. A device token carries its account's library permissions across workspaces. Keep each token private and create a fresh one for each client.
+A workspace owner can **Remove** a member or **Expire all invitations** in **Workspace settings**. Rejoining requires a new invitation. Check selected audiences again before sharing more. Revoke a lost device separately under **Devices**. A device token carries its account's library permissions across workspaces. Keep each token private and create a fresh one for each client.

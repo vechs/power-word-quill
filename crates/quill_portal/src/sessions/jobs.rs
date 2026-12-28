@@ -11,7 +11,32 @@ fn interval(start: &str, end: &str) -> Option<(u32, u32)> {
     (start < end).then_some((start, end))
 }
 
+fn task_label(task: &str) -> &'static str {
+    match task {
+        "whisper" => "Transcription",
+        "rewhisper" => "Rewhisper",
+        "llm" => "Text prompt",
+        _ => "Worker task",
+    }
+}
+
 impl App {
+    fn worker_signal(&self, task: &str) -> Node {
+        caption(
+            "small",
+            if !self.sessions.recent_workers.is_array() {
+                "Worker availability unknown. Jobs wait for a matching workspace worker."
+            } else if rows(&self.sessions.recent_workers)
+                .iter()
+                .any(|v| v == task)
+            {
+                "A worker for this task checked in during the last two minutes. Availability depends on your model and device selection."
+            } else {
+                "No recent worker for this task. Your job will wait in the queue."
+            },
+        )
+    }
+
     pub(super) fn job_version(&self) -> u64 {
         self.selected["revision"]
             .as_u64()
@@ -42,6 +67,15 @@ impl App {
                 "Only you can see your results. Review them before editing the transcript.",
             ),
         ];
+        if rows(&self.sessions.jobs).is_empty() {
+            panel.push(caption("p","No recent jobs for this session. Send a text prompt or select a recording for transcription."));
+            if rows(&self.sessions.tracks).is_empty() && self.can_hear_session() {
+                panel.push(
+                    command("Share a recording", "tab:Audio")
+                        .glyph(quill_design::Glyph::AudioBars.path()),
+                );
+            }
+        }
         for job in rows(&self.sessions.jobs) {
             let id = s(job, "id");
             let status = s(job, "status");
@@ -68,7 +102,7 @@ impl App {
                 text(
                     "h3",
                     [
-                        s(job, "kind"),
+                        task_label(s(job, "kind")),
                         s(job, "track"),
                         status,
                         s(job, "phase"),
@@ -86,6 +120,31 @@ impl App {
                 ),
                 row(actions),
             ];
+            if let Some(status) = match s(job, "queue_state") {
+                "expired" => {
+                    Some("Worker stopped responding. Waiting for the server to recover the job.")
+                }
+                "scheduled" => Some("Scheduled for later."),
+                "waiting" => Some("Waiting for a matching worker."),
+                _ => None,
+            } {
+                card.push(caption("small", status));
+            }
+            if let Some(earlier) = job["earlier"].as_u64() {
+                card.push(text(
+                    "small",
+                    format!("Your earlier jobs in this session · {earlier}"),
+                ));
+            }
+            if let Some(seconds) = job["estimate_seconds"].as_f64() {
+                card.push(text(
+                    "small",
+                    format!(
+                        "Estimated processing time · {} min based on similar jobs",
+                        (seconds / 60.).ceil().max(1.)
+                    ),
+                ));
+            }
             if job["version"] != self.job_version() {
                 card.push(caption(
                     "small",
@@ -113,17 +172,40 @@ impl App {
             "s:job" => {
                 let tracks = rows(&self.sessions.tracks);
                 let options = if tracks.is_empty() {
-                    opt(&["llm"])
+                    &["llm"][..]
                 } else {
-                    opt(&["whisper", "rewhisper", "llm"])
-                };
-                let mut fields = vec![labelled("Task", select("kind", self.get("kind"), options))];
+                    &["whisper", "rewhisper", "llm"][..]
+                }
+                .iter()
+                .map(|&k| (k.to_owned(), task_label(k).to_owned()))
+                .collect();
+                let mut fields = vec![
+                    labelled("Task", select("kind", self.get("kind"), options)),
+                    caption("small", "Workspace worker · No managed AI allowance used."),
+                    self.worker_signal(self.get("kind")),
+                ];
                 if self.get("kind") == "llm" {
                     fields.push(labelled(
-                        "Prompt sent to the worker",
+                        "Prompt sent to the workspace worker’s configured model",
                         field("textarea", "prompt", self.get("prompt")),
                     ));
                 } else {
+                    if let Some((from, to)) = interval(self.get("start"), self.get("end")) {
+                        fields.push(text(
+                            "small",
+                            format!("{:.1} minutes of audio", f64::from(to - from) / 60_000.),
+                        ));
+                    } else if let Some(track) =
+                        tracks.iter().find(|t| t["track"] == self.get("track"))
+                    {
+                        fields.push(text(
+                            "small",
+                            format!(
+                                "Full track · {:.1} MiB",
+                                track["size"].as_f64().unwrap_or_default() / 1048576.
+                            ),
+                        ));
+                    }
                     fields.extend([
                         caption("small","The worker can access the complete recording even for a selected range."),
                         labelled("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
@@ -233,6 +315,10 @@ impl App {
 
     pub(super) fn job_action(&mut self, cmd: &str, arg: &str, value: &str) {
         let path = self.session_path();
+        if cmd.starts_with("review") && self.role() == "player" && self.can_copy_session() {
+            self.review_action(cmd, arg);
+            return;
+        }
         if !self.worker_access() {
             self.audio_action(cmd, arg, value);
             return;
@@ -249,9 +335,9 @@ impl App {
                 );
             }
             "poll" if self.tab == "Jobs" && value == path => {
-                self.session_get("s:jobs", "/jobs?summary=true")
+                self.session_get("s:jobs", "/jobs?summary=true&availability=true")
             }
-            "refresh" => self.session_get("s:jobs", "/jobs?summary=true"),
+            "refresh" => self.session_get("s:jobs", "/jobs?summary=true&availability=true"),
             "job" => {
                 let track = s(&self.sessions.tracks[0], "track").to_owned();
                 self.open_session("s:job");
@@ -319,6 +405,14 @@ impl App {
     pub(super) fn job_reply(&mut self, tag: &str, data: Value) {
         match tag {
             "s:jobs" if self.tab == "Jobs" && self.worker_access() => {
+                let mut data = data;
+                let data = if data["jobs"].is_array() {
+                    self.sessions.recent_workers = data["recent"].take();
+                    data["jobs"].take()
+                } else {
+                    self.sessions.recent_workers = Value::Null;
+                    data
+                };
                 let ms = rows(&data)
                     .iter()
                     .filter_map(|job| job["check_after_ms"].as_u64())
@@ -341,7 +435,7 @@ impl App {
                 {
                     self.close();
                     self.notice = format!("Job received · {}", s(&data, "status"));
-                    self.session_get("s:jobs", "/jobs?summary=true");
+                    self.session_get("s:jobs", "/jobs?summary=true&availability=true");
                 } else {
                     self.notice =
                         "No matching receipt yet. Check again before creating another job.".into();
@@ -360,7 +454,7 @@ impl App {
             }
             "s:submitted" => {
                 self.close();
-                self.session_get("s:jobs", "/jobs?summary=true");
+                self.session_get("s:jobs", "/jobs?summary=true&availability=true");
             }
             "s:reviews" if data["version"] == self.transcript["version"] => {
                 self.sessions.reviews = data
@@ -378,6 +472,26 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn worker_signal_is_task_specific_and_legacy_jobs_still_open() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"a/b","revision":"3"}),
+            ..Default::default()
+        };
+        app.sessions_reply(
+            "s:jobs",
+            json!({"recent":["whisper"],"jobs":[{"kind":"whisper"}]}),
+        );
+        assert!(app.worker_signal("whisper").text.contains("checked in"));
+        assert!(app.worker_signal("llm").text.contains("No recent worker"));
+        assert_eq!(rows(&app.sessions.jobs).len(), 1);
+        app.sessions_reply("s:jobs", json!([{"kind":"llm"}]));
+        assert!(app.worker_signal("whisper").text.contains("unknown"));
+        assert_eq!(app.sessions.jobs[0]["kind"], "llm");
+    }
+
     #[test]
     fn missing_job_reply_can_only_check_same_receipt() {
         let mut app = App {

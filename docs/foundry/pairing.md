@@ -22,6 +22,14 @@ If you installed the old `0.1` release manually, install once using the GitHub U
 4. Start a Power Word Quill transcript and select **Connect Foundry**. Keep the player's Foundry tab open. New eligible events appear while subscribed. There is no historical replay. One player publisher and one desktop subscription are allowed per registered account.
 5. To revoke registration use **Disconnect and forget** from the player’s module settings. To rotate a player key, generate a replacement in Power Word Quill and register it in Foundry. The relay closes old subscriptions. GM logout or loss of the GM socket clears only that world's registrations from relay memory until its GM reconnects.
 
+### Use a shared campaign relay
+
+Open the linked campaign while signed in on desktop. Choose **Campaign Settings → Register FoundryVTT**. When a server preset is available, the form fills an empty address and shows the Foundry world. For an existing registration at a different address, **Use campaign relay** generates a new local token. Verify the world and relay with your GM.
+
+Players can choose **Copy player setup**, **Use registration**, then save the campaign. In the updated connector paste into **Player token or PWQ setup** and confirm. Only use a setup copied from your own account. It contains your private token. Never share it. PWQ checks the preset again before copying, and the module verifies the world and GM-configured relay before accepting it. On an older connector use **Copy desktop token** and pair manually.
+
+This only shares the relay address and world. The server does not receive the player token or grant Foundry access. Turning off preset sharing hides the setup from other members. To revoke an existing registration use the connector or relay.
+
 **To record as GM**, use a matching module and relay with GM event support. The active full GM can open **Configure relay**, paste their own PWQ campaign token into **GM desktop key**, tick **Relay public events to my recorder** and select **Save and connect**. A previously paired GM desktop can keep its saved key. Keep the GM relay key separate. Leave **Allow desktop library** off if you only need events. Start a transcript and select **Connect Foundry** in PWQ. To stop offering the feed, untick the recorder option and save.
 
 **Returning to a world.** The active GM reconnects and syncs the roster automatically. Registered players can sign in first and wait for the GM. Once connected, a player sees **Connected · waiting for the recorder** until they select **Connect Foundry** in Power Word Quill. Audio recording alone never starts the event feed.

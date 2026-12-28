@@ -6,10 +6,39 @@ impl App {
             "s:export" => sheet(
                 "Export transcript",
                 vec![
-                    select("format", self.get("format"), opt(&["txt", "csv", "srt"])),
+                    labelled(
+                        "File format",
+                        select(
+                            "format",
+                            self.get("format"),
+                            [
+                                ("txt", "Plain text (.txt)"),
+                                ("csv", "Spreadsheet (.csv)"),
+                                ("srt", "Subtitles (.srt)"),
+                            ]
+                            .map(|(key, title)| (key.to_owned(), title.to_owned()))
+                            .to_vec(),
+                        ),
+                    ),
+                    caption(
+                        "p",
+                        match self.get("format") {
+                            "csv" => {
+                                "All entries with dialogue, speakers, actors, times, classifications and sources."
+                            }
+                            "srt" => {
+                                "Only lines with recording times. Includes dialogue, speakers and actors."
+                            }
+                            _ => "All dialogue, speakers, actors and timestamps in reading order.",
+                        },
+                    ),
                     caption(
                         "small",
-                        "Includes speakers and actors. Check the dialogue for secrets.",
+                        "Includes entries hidden by filters. Check for private dialogue before sharing. Highlights and notes stay out of the file.",
+                    ),
+                    caption(
+                        "small",
+                        "For PDF, Markdown, HTML, WebVTT or audio, open the original session in PWQ Desktop and choose Export.",
                     ),
                     command("Download", "s:download").class("primary"),
                 ],

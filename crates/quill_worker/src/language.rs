@@ -113,6 +113,9 @@ impl Language {
 
     // Conservative planning bound for byte-level tokenizers with a separate
     // allowance for the operator's chat template. Actual usage comes only from the model.
+    pub(super) fn label(&self) -> &str {
+        &self.label
+    }
     pub(super) fn prompt_bytes(&self) -> usize {
         (self.context - self.output - 256).min(131072)
     }

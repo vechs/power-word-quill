@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 mod accounts;
 mod collections;
+mod connection;
 mod history;
 mod knowledge;
 mod notebook;
@@ -31,6 +32,8 @@ pub(crate) struct App {
     tour: tour::Tour,
     now: String,
     drawer: bool,
+    compact: bool,
+    connection: connection::Connection,
     editor_available: bool,
     generation: u64,
     route_scope: u32,
@@ -64,12 +67,18 @@ impl App {
         self.fields.insert(key.to_owned(), value.to_string());
     }
     fn open(&mut self, modal: &str) {
+        if self.modal == "a:relay" {
+            self.stop_relay();
+        }
         self.form_epoch += 1;
         self.fields.clear();
         modal.clone_into(&mut self.modal);
         self.notice.clear();
     }
     fn close(&mut self) {
+        if self.modal.starts_with("s:query") {
+            self.reset_find_draft();
+        }
         if self.modal.starts_with("n:") {
             self.notebook_close();
         }

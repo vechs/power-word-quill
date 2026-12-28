@@ -96,6 +96,11 @@ impl App {
             )
             .action("a:grant-user"),
         )];
+        fields.push(caption("small", if member["policy"].is_null() {
+            "Inheriting role defaults. Saving creates a campaign-specific policy for this member."
+        } else {
+            "A campaign-specific policy overrides role defaults for this member."
+        }));
         let check = |key: &str, on: bool| {
             field("checkbox", key, "")
                 .checked(on && self.account_checked(key))
@@ -123,6 +128,20 @@ impl App {
             };
             fields.push(label(title, check(key, enabled)));
         }
+        let sessions = if self.account_checked("sessions") {
+            "all sessions".to_string()
+        } else {
+            let count = choices(&self.accounts.detail, member, "sessions")
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| self.account_checked(&format!("sessions-{i}")))
+                .count();
+            format!("{count} selected sessions")
+        };
+        fields.push(text(
+            "strong",
+            format!("{} · {} · {sessions}", s(member, "name"), s(member, "role")),
+        ));
         fields.push(caption("small", "Copy restrictions keep sessions in the browser. Readers can still retain text or audio they receive. Notebook audiences remain separate."));
         if self.guard_publish(member) {
             fields.push(label(
@@ -214,7 +233,17 @@ impl App {
                 &message,
                 vec![
                     text("strong", self.get("character")),
-                    primary("Confirm", "a:character-confirm"),
+                    row(vec![
+                        command("Cancel", "close"),
+                        primary(
+                            match self.get("operation") {
+                                "a:assign" => "Share character",
+                                "a:unassign" => "Remove character",
+                                _ => "Delete character",
+                            },
+                            "a:character-confirm",
+                        ),
+                    ]),
                 ],
             );
         }

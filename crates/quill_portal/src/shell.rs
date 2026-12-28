@@ -28,7 +28,7 @@ impl App {
         }
         tabs
     }
-    fn editor_available(&self) -> bool {
+    pub(crate) fn editor_available(&self) -> bool {
         !self.demo
             && self.editor_available
             && self.selected["id"].is_string()
@@ -81,7 +81,7 @@ impl App {
         match tab {
             "Notebook" | "Knowledge" => self.notebook_load(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_load(),
-            "Home" | "Settings" => self.accounts_load(),
+            "Home" | "Settings" | "CampaignAdmin" | "WorkspaceAdmin" => self.accounts_load(),
             _ => {}
         }
     }
@@ -119,7 +119,7 @@ impl App {
     }
 
     fn library(&self) -> Node {
-        let mut layout = node("main").key("library");
+        let layout = node("main").key("library");
         if self.tab == "Preferences" {
             return layout.child(
                 node("section")
@@ -130,42 +130,41 @@ impl App {
         let mut sections = vec![];
         let library = self.library_tab()
             || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
-        let workspace = library || self.tab == "Transcript";
-        if !self.demo && ((!workspace && self.tab != "Collections") || self.drawer) {
-            layout.children.push(self.accounts_nav());
-        }
         let tab = self.tab.as_str();
-        if self.selected.is_object() && tab != "Settings" {
-            let mut tabs = vec![];
-            if workspace && !self.demo {
-                tabs.push(command("Campaigns", "drawer").checked(self.drawer));
-            }
-            if workspace || self.demo {
-                tabs.push(text("h2", s(&self.selected, "campaign")));
-            } else if tab != "Home" {
-                sections.extend([
-                    text("p", s(&self.selected, "campaign")).class("kicker"),
-                    text("h1", s(&self.selected, "name")),
-                ]);
-            }
+        if self.selected.is_object()
+            && !matches!(tab, "Settings" | "CampaignAdmin" | "WorkspaceAdmin")
+        {
+            let mut tabs = if self.compact && !self.demo {
+                vec![]
+            } else {
+                vec![self.campaign_picker()]
+            };
             for choice in self.tabs() {
+                if choice == "Audio" && self.tabs().contains(&"Transcript")
+                    || self.compact && !self.demo && matches!(choice, "Jobs" | "Foundry" | "Home")
+                {
+                    continue;
+                }
                 // Keep existing transcript routes and history tokens stable.
                 let title = if choice == "Transcript" {
                     quill_design::navigation::Destination::Sessions.title()
                 } else {
                     choice
                 };
-                tabs.push(command(title, format!("tab:{choice}")).checked(
+                tabs.push(command(title, format!("tab:{choice}")).hint(title).checked(
                     choice == tab || choice == "Knowledge" && library && tab != "Notebook",
                 ));
             }
-            if tab != "Home" && self.editor_available() {
+            if !self.compact && tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
             if tab == "Notebook" {
                 tabs.extend(self.notebook_actions());
             }
             sections.push(group("actions section-tabs", tabs));
+            if self.drawer && !self.demo && !self.compact {
+                sections.push(group("campaign-drawer", vec![self.accounts_nav()]));
+            }
             if library && tab != "Notebook" {
                 sections.push(self.knowledge_header());
             }
@@ -187,6 +186,8 @@ impl App {
         let mut root = node("root");
         if !self.modal.is_empty() {
             let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'x') if self.modal == "x:menu" => self.side_menu(),
+                Some(b'x') => self.connection_details(),
                 Some(b'c') => self.collections_modal(),
                 Some(b'n') => self.notebook_modal(),
                 Some(b's') => self.sessions_modal(),
@@ -207,9 +208,27 @@ impl App {
             }
             return root.child(sheet);
         }
-        let mut header = node("header")
-            .child(node("img").class("app-logo"))
-            .child(caption("strong", "Power Word Quill"));
+        let mut header = node("header");
+        let compact = self.compact && self.logged_in && !self.demo;
+        if compact {
+            header = header.class("phone-header").child(
+                command("Menu", "x:menu")
+                    .glyph(quill_design::Glyph::Menu.path())
+                    .class("tool-icon"),
+            );
+        }
+        header.children.push(node("img").class("app-logo"));
+        if compact
+            && self.selected.is_object()
+            && !matches!(
+                self.tab.as_str(),
+                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences"
+            )
+        {
+            header.children.push(self.campaign_picker());
+        } else {
+            header.children.push(caption("strong", "Power Word Quill"));
+        }
         if self.demo {
             header
                 .children
@@ -225,6 +244,10 @@ impl App {
         }
         header.children.extend(self.accounts_header());
         root.children.push(header);
+        if compact && self.drawer {
+            root.children
+                .push(group("campaign-drawer", vec![self.accounts_nav()]));
+        }
         if !self.notice.is_empty() {
             root.children.push(text("p", &self.notice).key("notice"));
         }
@@ -235,6 +258,19 @@ impl App {
         })
     }
     pub(super) fn action(&mut self, action: &str, value: &str) {
+        if self.modal == "x:menu"
+            && !matches!(
+                action,
+                "refresh-view"
+                    | "watch"
+                    | "network"
+                    | "editor-ready"
+                    | "profile-refresh"
+                    | "compact"
+            )
+        {
+            self.close();
+        }
         match action {
             "editor-ready" if !self.demo => self.editor_available = true,
             "editor" if self.editor_available() => {
@@ -243,6 +279,24 @@ impl App {
                 }
             }
             "drawer" => self.drawer = !self.drawer,
+            "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
+            "x:menu" if !self.demo && self.logged_in => {
+                self.drawer = false;
+                self.open("x:menu");
+            }
+            "x:status" if self.logged_in => self.open("x:status"),
+            "x:retry" if self.logged_in && !self.demo => {
+                self.close();
+                self.accounts_refresh();
+                self.go(&self.tab.clone());
+            }
+            "network" => {
+                self.connection.online = match value {
+                    "offline" => Some(false),
+                    "online" => Some(true),
+                    _ => None,
+                }
+            }
             "close" | "escape" => self.accounts_action("a:escape", ""),
             "reset?" if self.demo => self.open("reset"),
             "reset" if self.demo => {
@@ -304,6 +358,7 @@ impl App {
             zoom: self.zoom,
             ..Self::default()
         };
+        self.effect(json!({"kind":"a:relay-stop"}));
         self.effect(json!({"kind":"logout"}));
     }
     pub(super) fn enter_demo(&mut self) {
