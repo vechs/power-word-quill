@@ -36,6 +36,7 @@ pub(super) async fn invalidate(pool: &PgPool, name: &str) -> Result<()> {
     // rooms retires interrupted takes, preserving already completed tracks.
     sqlx::raw_sql(
         "DELETE FROM invitations;
+         DELETE FROM intelligence_runs WHERE status IN ('queued','running','failed');
          DELETE FROM desktop_requests;
          DELETE FROM oauth_requests;
          DELETE FROM oauth_grants;
