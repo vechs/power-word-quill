@@ -80,6 +80,7 @@ async fn list(
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png' - 'image_data') || jsonb_build_object(
+        'has_source', body ? 'session',
         'missing_source', body ? 'session' AND NOT EXISTS(SELECT FROM sessions s WHERE
           (s.workspace_id,s.campaign_id,s.id)=(materials.workspace_id,materials.campaign_id,(materials.body->>'session')::uuid)
           AND NOT s.deleted),
