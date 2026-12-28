@@ -61,6 +61,7 @@ body.hybrid #pwq-reader > div {
         & .audio-player .audio-controls > input.pwq-seek {flex:1 1 100%;order:1}
         & .audio-controls > :is(select,strong):nth-child(2) {flex:1;max-width:none}
         & .audio-controls > .audio-speed {max-width:5.3rem}
+        & .audio-elapsed::after {content:" /"; color:var(--pwq-muted)}
         & .audio-player .audio-settings {justify-content:start}
     }
     & .audio-track {padding:var(--space); border-bottom:var(--line)}

@@ -378,7 +378,7 @@ impl Controller {
                 self.app.set(key, arg);
             }
             "input" | "change" => {
-                if self.app.get(key) == value && event == "input" {
+                if self.app.get(key) == value && event == "input" && b.kind != "range" {
                     return false;
                 }
                 self.app.set(key, value);
@@ -407,6 +407,20 @@ impl Controller {
         }
         true
     }
+    /// Current volume for an authorised transport slider. The browser may
+    /// update its readout without replacing a control during a pointer drag.
+    pub fn playback_slider(&self, id: u32) -> Option<u8> {
+        let b = self.bindings.get(&id)?;
+        (b.kind == "range" && matches!(b.action.as_str(), "s:volume" | "s:seek"))
+            .then(|| self.app.playback_volume())
+    }
+
+    /// Consume a media progress event. A position and clock label permit a
+    /// partial repaint. All other state changes require the full control tree.
+    pub fn playback_motion(&mut self, value: &str) -> Option<(f64, String)> {
+        self.app.playback_motion(value)
+    }
+
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {

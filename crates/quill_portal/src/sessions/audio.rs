@@ -39,6 +39,29 @@ impl App {
             .find(|t| t["upload_id"] == upload)
     }
 
+    pub(crate) fn playback_volume(&self) -> u8 {
+        self.sessions.transport.volume
+    }
+
+    // Return a cheap update only when the transport controls are unchanged.
+    // Always apply progress through the normal upload and grant checks first.
+    pub(crate) fn playback_motion(&mut self, value: &str) -> Option<(f64, String)> {
+        let before = &self.sessions.audio;
+        let paused = before["paused"].as_bool();
+        let duration = before["total"].as_f64();
+        self.audio_action("progress", "", value);
+        let audio = &self.sessions.audio;
+        if !self.can_hear_session()
+            || self.active_track().is_none()
+            || paused != audio["paused"].as_bool()
+            || duration != audio["total"].as_f64()
+        {
+            return None;
+        }
+        let at = audio["at"].as_f64()?;
+        Some((at, clock(at)))
+    }
+
     pub(super) fn audio_management(&self) -> bool {
         self.can_hear_session()
             && (self.tab == "Audio" || self.tab == "Transcript" && self.sessions.transport.manage)
@@ -104,7 +127,7 @@ impl App {
                 .hint(if paused { "Play" } else { "Pause" })
                 .class("tool-icon audio-toggle"),
             current,
-            text("small", clock(at)),
+            text("small", clock(at)).class("audio-elapsed"),
             seek,
             text(
                 "small",
@@ -134,7 +157,7 @@ impl App {
             }
             .class("tool-icon"),
             volume,
-            text("small", format!("{}%", transport.volume)),
+            text("small", format!("{}%", transport.volume)).class("audio-volume-label"),
         ];
         if active.is_some() {
             settings.extend([
@@ -431,6 +454,29 @@ mod tests {
     fn contains(view: &Node, action: &str) -> bool {
         view.action == action || view.children.iter().any(|child| contains(child, action))
     }
+    #[test]
+    fn only_position_changes_can_skip_a_full_paint() {
+        let mut app = App::default();
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"x"}]);
+        app.sessions.audio = json!({"upload":"x","at":1.2,"paused":false,"total":3600});
+        assert_eq!(
+            app.playback_motion(r#"{"upload":"x","at":102.7,"paused":false,"total":3600}"#),
+            Some((102.7, "1:42".into()))
+        );
+        assert_eq!(
+            app.playback_motion(r#"{"upload":"y","at":800,"paused":false,"total":3600}"#),
+            Some((102.7, "1:42".into()))
+        );
+        assert_eq!(
+            app.playback_motion(r#"{"upload":"x","at":112,"paused":true,"total":3600}"#),
+            None
+        );
+        assert_eq!(
+            app.playback_motion(r#"{"upload":"x","at":112,"paused":true,"total":3700}"#),
+            None
+        );
+    }
+
     #[test]
     fn session_audio_is_opt_in_and_respects_the_campaign_grant() {
         let mut app = App {

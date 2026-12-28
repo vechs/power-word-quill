@@ -250,6 +250,8 @@ PWQ_PORTAL_DIR="$PWD/dist/hybrid" PWQ_LISTEN=127.0.0.1:8711 target/server/debug/
 
 Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For the account service, set the same directory when starting the configured test server without `--demo-only`. Restart after rebuilding. Use `dist/portal` to compare the full GPUI build or unset the variable for classic. The classic escape link also works with `?classic=1`.
 
+Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with silent audio and checks that the Sessions player keeps both sliders mounted during playback and pointer drags on desktop and phone widths.
+
 ### Compare browser screens
 
 On a configured server, the [hybrid sign-in page](../images/hybrid-signin.png) shows the available login methods. In the demo, open **Sessions** to compare the transcript with the [desktop view](../images/transcript.png). Check the speaker grouping, Foundry rolls and classification tabs.
