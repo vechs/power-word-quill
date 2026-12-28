@@ -108,7 +108,7 @@ Use one collection of documents for all five [Knowledge views](../guide/knowledg
 
 ## P2 · Make campaign intelligence trustworthy
 
-The current [optional worker](../server/media.md) can process recordings and submit a prompt to Ollama. The next step is giving a reviewer control over evidence, proposed changes and audience. Manual journalling, search, sharing and review should work without a worker or GPU.
+The [current review workflow](../server/intelligence.md) covers filtered session reviews, cited private proposals, bounded cross-session questions and optional managed allowances. The priorities below also cover broader evidence sources, collaborative decisions and direct transcript proposals. Manual journalling, search, sharing and review should work without a worker or GPU.
 
 1. **Select evidence.** Pick a campaign, sessions, chapters, passages or documents. Show which material would leave the device or server and which provider receives it. Keep private notes and unpublished recordings out by default. Start with structured and full-text retrieval. Evaluate optional semantic retrieval against real search tasks later.
 2. **Extract claims.** Record who said what, the character they spoke as, the source session, line, timestamp and revision. Distinguish unverified extraction, character statement, player theory, contradiction and confirmed fact. Let a document contain claims in several states. Keep confidence separate from truth.

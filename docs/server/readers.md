@@ -108,7 +108,9 @@ With permission to copy the session, choose **Export** for the complete transcri
 
 ## Draft Knowledge from selected dialogue
 
-In a completed session, open **Transcript → Campaign intelligence**. This requires editor, GM or owner access, transcript editing and copying, and a registered language model worker to process the request.
+For a full review or a question, open [**Transcript → Campaign intelligence**](intelligence.md). PWQ divides the selected dialogue into requests automatically and keeps your review history across devices.
+
+For a single prompt, use the magnifying glass (**Review a range**) beside **Campaign intelligence** in a completed session. This requires editor, GM or owner access, transcript editing and copying, and a registered workspace language model worker.
 
 1. Choose **Session recap**, **Clues and quests** or **Knowledge** and a category. GMs and owners also have **GM preparation**. Open **Classification** to exclude dialogue such as **Rules** or **Table Talk**. All six classifications start enabled, including **Unclassified**. Searching by dialogue, speaker or actor further limits the evidence.
 2. Check the numbered preview. When the matches exceed 128 lines or the 128 KiB prompt limit, choose one time range for this request. Each range produces its own draft. Changing a filter recalculates the ranges. A line too large to fit by itself cannot be sent.

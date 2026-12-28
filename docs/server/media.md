@@ -20,15 +20,15 @@ The draft key comes from the server. It is available to the same authorised acco
 
 Use the [base Compose file](deploy.md#compose-reference) for publishing and editing sessions, sharing notes and handouts, uploading recordings and playing them back. The desktop runs its own live transcription and local Rewhisper. None of these tasks requires a server worker or GPU.
 
-Only jobs submitted through **Jobs** or the server API need a worker. Uploading audio does not start a job. Without a connected worker registered for that task, a job stays queued until a matching worker claims it, you cancel it or its inputs or permissions become invalid.
+Use a worker for [campaign intelligence](intelligence.md), **Jobs** and equivalent API requests. Uploading audio does not start a job. Without a connected worker registered for that task, a job stays queued until a matching worker claims it, you cancel it or its inputs or permissions become invalid.
 
 | Worker task | What it does | What to supply |
 | --- | --- | --- |
-| Whisper | Converts a complete uploaded track to mono 16 kHz WAV with FFmpeg and transcribes it with whisper.cpp | `PWQ_WHISPER_MODEL` |
-| Rewhisper | Transcribes the complete uploaded track again, optionally with a different model | `PWQ_REWHISPER_MODEL` or the Whisper model if omitted |
-| Language model (`llm`) | Sends just the prompt you submit to Ollama and returns the response | An Ollama service and `PWQ_OLLAMA_MODEL` |
+| Whisper | Transcribes an uploaded track or range with whisper.cpp, converting with FFmpeg when necessary | `PWQ_WHISPER_MODEL` |
+| Rewhisper | Transcribes an uploaded track or range again, optionally with a different model | `PWQ_REWHISPER_MODEL` or the Whisper model if omitted |
+| Language model (`llm`) | Processes a campaign review step or a prompt submitted through Jobs | [Ollama or a Chat Completions endpoint](deploy.md#optional-inference-worker) |
 
-The [worker image](deploy.md#optional-inference-worker) runs speech jobs on a CPU and includes FFmpeg and whisper.cpp. You supply the models. Each worker processes one job at a time. Allow temporary space for the original track and the WAV file. Long recordings and larger models can take time on a CPU. The worker limits each FFmpeg and whisper.cpp command to six hours and each Ollama request to 30 minutes. Results are suggestions for review and never update a transcript automatically.
+The [worker image](deploy.md#optional-inference-worker) runs speech jobs on a CPU and includes FFmpeg and whisper.cpp. You supply the models. Each worker processes one job at a time. Allow temporary space for the original track and the WAV file. Long recordings and larger models can take time on a CPU. The worker limits each FFmpeg and whisper.cpp command to six hours and each language model request to 30 minutes. Results are suggestions for review and never update a transcript automatically.
 
 ## Bind a shared recording store
 

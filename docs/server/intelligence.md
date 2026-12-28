@@ -1,0 +1,63 @@
+# Campaign intelligence
+
+Review a completed server transcript or ask a question about it. You need permission to read, copy and edit the transcript. No recording upload is necessary. A workspace can use its own worker for all of these features.
+
+## Start a review
+
+Open **Transcript → Campaign intelligence** in the browser, [Curate on desktop](desktop.md#review-a-server-session) or [Review session on Android](readers.md#campaign-intelligence-on-android). Opening the history does not start inference.
+
+1. Choose **Processing**. The default **Workspace worker** uses the model configured by your operator. **My allowance** and **Workspace allowance** send selected dialogue to a managed worker when available. Check with the operator about the model endpoint and its data retention before proceeding.
+2. Open **Classification**. All six categories start enabled. For a narrative recap you might exclude Rules, Table Talk and Out of Character. Check the selected line count. Filters apply to the server copy, so sync recent edits first.
+3. Choose **Review session** for a recap and Knowledge proposals. For a specific answer, enter a question such as “What did we learn about the ferry?” and submit it.
+4. Close the panel whenever you like. Return to the same session and refresh **Review history** on any signed-in device. Progress counts finished requests. The total can grow when the worker starts combining the findings.
+
+Each request sends numbered dialogue with speaker, actor and classification to the worker and its configured model. The server keeps line identifiers for citations. Audio, Foundry events, private annotations and local files are excluded. Dialogue itself can contain private information. For an exact prompt preview and a smaller selection in the browser, use [Review a range](readers.md#draft-knowledge-from-selected-dialogue).
+
+### Questions across sessions
+
+**Include matching dialogue from other sessions** is optional. PWQ uses up to twelve question terms of at least three characters each. It looks in up to four other accessible, completed sessions in the same campaign, most recently updated first. It takes up to 24 matching rows from each, then applies your classification choices. The current session still contributes all selected dialogue. This keyword search can miss synonyms and older events.
+
+A result using another session is read-only. Check the source sessions before relying on the answer. Changing an included session invalidates the review.
+
+## Check and save a proposal
+
+Open a draft and inspect its citations. PWQ checks the cited line numbers against the exact request. A citation alone cannot establish whether the model interpreted a speaker correctly. Character statements, theories and contradictions remain distinct from unverified findings. The model cannot confirm a fact.
+
+- Edit the title or text, then use the check mark to save the displayed proposal to **private Knowledge**. Use the cross to reject it. Refreshing, closing the view or switching devices discards unsaved edits.
+- Suggested classifications, missing actors and highlighted passages also become private Knowledge when approved. Apply any wanted transcript changes separately. PWQ checks proposed quotations against their cited lines and skips actor suggestions on lines with assigned actors.
+- Share or confirm saved material separately. Deleting a review leaves saved material in place.
+
+History shows the twelve most recent runs for your account and session. Up to three reviews can be queued or running per account. A failed step can be retried from the last checkpoint within 24 hours of the initial request, provided the source and permissions are still current. If the source changes, reload and start a new review. Cancelling stops further work. It cannot recall evidence already sent to a model.
+
+## Fund a review
+
+A workspace worker consumes no managed allowance. Its operator covers any provider fees. A personal allowance follows the account across workspaces. An eligible workspace owner can open **Sponsor reviews** in the browser, select campaign roles and save. Members with an eligible role can then choose to draw from the owner's balance. Funding grants no extra permissions. Changing sponsorship can cancel outstanding sponsored requests.
+
+Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed question, including any matching dialogue from other sessions. The current-session selection count excludes those extra bytes. Repeated instructions and synthesis steps do not consume extra allowance. The server settles the reservation once on success. Failed and cancelled work releases it. Retrying requires sufficient remaining allowance. Removing a completed review does not refund it. Monthly accounting uses UTC. Provider token counts, when available, are separate from this allowance.
+
+## Configure workers
+
+For a self-hosted installation, [register a workspace worker](media.md#register-a-worker) and [configure a language model](deploy.md#optional-inference-worker). Use Ollama or an OpenAI-compatible Chat Completions endpoint. Speech jobs and [optional speaker grouping](media.md#optional-speaker-grouping) use separate capabilities. For Discord, prefer [Craig](https://craig.chat/) tracks with verified participant labels over diarisation. Keep existing desktop and microphone array attribution when available.
+
+### Optional managed service
+
+1. Apply the [server migrations](deploy.md#check-and-apply-schema-updates-separately). For each region, generate a separate private token with the prefix `worker_` followed by at least 32 random characters. Set `PWQ_MANAGED_WORKER_TOKEN` and `PWQ_INFERENCE_REGION` on the API replicas serving that region. Keep secrets out of source control.
+2. On dedicated language workers, set `PWQ_WORKER_TOKEN` to the matching secret and `PWQ_SERVER_URL` to the HTTPS endpoint pinned to those replicas. Configure the provider on the worker. A regional credential can claim structured reviews for that region across workspaces. It cannot browse campaigns, fetch recordings or take arbitrary **Jobs** prompts.
+3. [Grant an allowance](operations.md#managed-intelligence-allowances) to an eligible account with the same region. Renew or retire it when membership changes. PWQ includes operator commands for this step. Payment processing and automatic subscription renewal are external.
+4. Check a synthetic review before enabling the service. Verify the worker and provider are in the intended region. Regional routing alone places no constraints on where a provider processes data or where PostgreSQL is replicated.
+
+The base Compose configuration leaves managed service settings unset. To pass them through to the server, include this additional Compose file when starting the stack. Supply both variables from your deployment environment.
+
+```yaml
+services:
+  server:
+    environment:
+      PWQ_INFERENCE_REGION: ${PWQ_INFERENCE_REGION:?Set the inference region}
+      PWQ_MANAGED_WORKER_TOKEN: ${PWQ_MANAGED_WORKER_TOKEN:?Set the regional worker secret}
+```
+
+### Capacity and recovery
+
+A review accepts up to 32,768 lines, 4 MiB of source text including the question and 512 initial batches. Each prompt fits within 16 KiB and cites at most 128 lines. Make sure at least one matching worker advertises this much prompt capacity after reserving space for output. Oversized rows require a smaller selection or a transcript split.
+
+PostgreSQL holds queued prompts, checkpoints and private draft decisions. One worker leases one step at a time, renewing a two-minute lease every 30 seconds. Successful steps discard the consumed prompt. A lost lease can be retried without starting the whole review again. Questions get priority alongside jobs waiting at least a minute. If a run stays queued, check the region, worker capability and prompt budget. See [inference benchmarks](../development/inference.md) for reproducible synthetic workloads.
