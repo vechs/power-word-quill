@@ -3,6 +3,11 @@ name: Compiler probes
 on:
   workflow_dispatch:
     inputs:
+      experiment:
+        description: Toolchains or pinned release profile variants
+        type: choice
+        options: [toolchains, profiles]
+        default: toolchains
       scope:
         description: Which binaries to measure
         type: choice
@@ -21,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(inputs.scope == 'server' && '["quill_server"]' || inputs.scope == 'desktop' && '["power-word-quill"]' || '["quill_server","power-word-quill"]') }}
-        compiler: [pinned, nightly, parallel]
+        compiler: ${{ fromJSON(inputs.experiment == 'profiles' && '["pinned","thin16","off1","off16"]' || '["pinned","nightly","parallel"]') }}
     env:
       CARGO_BUILD_JOBS: '3'
       CARGO_INCREMENTAL: '0'
@@ -37,7 +42,7 @@ jobs:
           bash .github/scripts/prepare-runner.sh linux-amd64
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mold libpq-dev \
             libfontconfig-dev libfreetype-dev libxkbcommon-dev libwayland-dev libvulkan-dev
-          if [[ $COMPILER != pinned ]]; then
+          if [[ $COMPILER == nightly || $COMPILER == parallel ]]; then
             rustup toolchain install nightly --profile minimal --no-self-update
           fi
       - name: Measure a clean release compile and paired final links
@@ -45,7 +50,7 @@ jobs:
           set -euo pipefail
           manifest=Cargo.toml
           if [[ $PACKAGE == quill_server ]]; then manifest=crates/quill_server/Cargo.toml; fi
-          if [[ $COMPILER != pinned ]]; then
+          if [[ $COMPILER == nightly || $COMPILER == parallel ]]; then
             export RUSTUP_TOOLCHAIN=nightly
             nightly_rustc=$(rustup which --toolchain nightly rustc)
             export PATH="${nightly_rustc%/*}:$PATH"
@@ -54,7 +59,12 @@ jobs:
           mold --version
           nproc
           cargo fetch --locked --manifest-path "$manifest" --target x86_64-unknown-linux-gnu
-          if [[ $COMPILER == parallel ]]; then export RUSTFLAGS=-Zthreads=4; fi
+          case "$COMPILER" in
+            parallel) export RUSTFLAGS=-Zthreads=4 ;;
+            thin16) export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ;;
+            off1) export CARGO_PROFILE_RELEASE_LTO=off ;;
+            off16) export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ;;
+          esac
           /usr/bin/time -f '%e %M' -o "$RUNNER_TEMP/elapsed.txt" cargo rustc --locked --release \
             --manifest-path "$manifest" -p "$PACKAGE" --bin "$PACKAGE" --timings \
             --target-dir target -- -Clinker="$PWD/.github/scripts/probe-linker.py"

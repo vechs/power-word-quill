@@ -38,7 +38,9 @@ The macOS test job and archive builder run independently on the same verified co
 
 ## Compiler probes
 
-Run **Actions → Compiler probes → Run workflow** to compare the pinned toolchain, nightly defaults and nightly with four frontend threads. Six independent Linux AMD64 runners compile the server or desktop executable using the release profile. They skip distribution packaging. Each job records its exact compiler revision, Cargo timings and elapsed time after dependency downloads. Compare matching nightly commits only and repeat runs to account for runner variation.
+Run **Actions → Compiler probes → Run workflow** to compare the pinned toolchain, nightly defaults and nightly with four frontend threads. By default six independent Linux AMD64 runners compile the server or desktop executable using the release profile. Use the scope selector to measure only one binary. They skip distribution packaging. Each job records its exact compiler revision, Cargo timings and elapsed time after dependency downloads. Compare matching nightly commits only and repeat runs to account for runner variation.
+
+Select **profiles** to hold the compiler constant and compare ThinLTO with LTO off, each with one or 16 codegen units. The pinned control uses the release defaults of ThinLTO and one unit. Compare both elapsed time and output size in the artifacts. Check runtime performance before considering changes to production profiles.
 
 The final link runs once with the toolchain defaults, then three more times with each linker in alternating order using identical objects. The summary subtracts the six replay durations. Compare the warm medians separately from the full build time. The workflow discards the binaries, has read-only access and cannot publish a release.
 
