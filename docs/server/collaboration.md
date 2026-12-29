@@ -154,7 +154,15 @@ If you already belong to the workspace, use **Join workspace** with a campaign i
 
 Under **Campaigns**, choose **Characters** beside the campaign. Add one of your characters and confirm the audience. Campaign members see the character name and account username. Viewers can read this roster. You or the campaign owner can remove an assignment. Leaving a campaign removes your assignments there only. Remove all assignments before deleting a character. Roster changes leave transcript labels unchanged.
 
+### Invite a temporary viewer
+
+For a visitor who is new to the workspace, choose a single campaign and **viewer**, then set **Access duration** to 6 hours, 24 hours or 7 days. The invitation itself lasts 24 hours. The visit starts when accepted. Visitors can check the end time on campaign Home. Workspace owners can see it in Members and remove a guest early. Choose **No sessions until granted** to start with shared writing alone. A guest can read permitted transcripts in the browser but cannot download them, play recordings, edit or take ownership. A person can still retain information they see.
+
+**Session access** shows when the visit ends. The server checks expiry on subsequent requests and live subscriptions. Previously displayed content may remain on screen. Remove the member to end the visit early. Temporary visitors cannot combine a second membership in that workspace with the visit. After expiry or removal, issue a new invitation for the required scope.
+
 ## Choose session access
+
+**Preview as** updates while you edit. It counts existing transcripts and recording tracks that would be available under the proposed policy and shows up to five examples. The writing count covers your own saved notes, handouts and Knowledge visible to that member. It includes inherited audiences and excludes other writers’ documents. Use each document’s audience controls to change who can read it.
 
 In the browser, open **Campaign settings → Session access** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
 

@@ -503,7 +503,11 @@ impl App {
                             s(info, "role")
                         ),
                     ),
-                    invite_access(s(info, "campaign_id"), info["hold_sessions"] == true),
+                    invite_access(
+                        s(info, "campaign_id"),
+                        info["hold_sessions"] == true,
+                        info["guest_hours"].as_u64(),
+                    ),
                     row(vec![
                         caption("small", "Expires"),
                         local_time(s(info, "expires")),

@@ -100,6 +100,15 @@ impl App {
         ));
         group("admin-page", rows)
     }
+    fn guest_hours(&self) -> Option<u64> {
+        if self.get("role") != "viewer" || matches!(self.get("scope"), "" | WORKSPACE_ONLY) {
+            return None;
+        }
+        self.get("guest-hours")
+            .parse()
+            .ok()
+            .filter(|n| matches!(n, 6 | 24 | 168))
+    }
     fn invitation_scopes(&self) -> Vec<(String, String)> {
         let mut choices = vec![];
         if self.workspace["role"] == "owner" {
@@ -163,7 +172,10 @@ impl App {
                     ),
                 ),
             ];
-            if m["role"] != "owner" {
+            if let Some(expiry) = m["guest_until"].as_str() {
+                card.push(caption("small", "Guest access ends"));
+                card.push(local_time(expiry));
+            } else if m["role"] != "owner" {
                 if let Some(hint) = list(&a.hints).iter().find(|v| v["user_id"] == id) {
                     card.push(button(
                         format!("Review SSO · {}", s(hint, "role")),
@@ -296,6 +308,19 @@ impl App {
                     selector("Role", "role", self.get("role"), options(ROLES)),
                 ];
                 if !matches!(scope, "" | WORKSPACE_ONLY) {
+                    if self.get("role") == "viewer" {
+                        inputs.push(selector(
+                            "Access duration",
+                            "guest-hours",
+                            self.get("guest-hours"),
+                            vec![
+                                ("".into(), "Until removed".into()),
+                                ("6".into(), "Guest · 6 hours".into()),
+                                ("24".into(), "Guest · 24 hours".into()),
+                                ("168".into(), "Guest · 7 days".into()),
+                            ],
+                        ));
+                    }
                     inputs.push(selector(
                         "Initial session access",
                         "start",
@@ -306,7 +331,11 @@ impl App {
                         ],
                     ));
                 }
-                inputs.push(invite_access(scope, self.get("start") == "hold"));
+                inputs.push(invite_access(
+                    scope,
+                    self.get("start") == "hold",
+                    self.guest_hours(),
+                ));
                 inputs.push(caption(
                     "small",
                     "A single recipient can accept this invitation within 24 hours.",
@@ -376,7 +405,11 @@ impl App {
                         "card",
                         vec![
                             text("strong", format!("{} · #{}", s(entry, "role"), short(id))),
-                            invite_access(&a.scope, entry["hold_sessions"] == true),
+                            invite_access(
+                                &a.scope,
+                                entry["hold_sessions"] == true,
+                                entry["guest_hours"].as_u64(),
+                            ),
                             row(vec![
                                 caption("small", "Expires"),
                                 local_time(s(entry, "expires")),
@@ -593,6 +626,9 @@ impl App {
                     "campaign_id": (!scope.is_empty()).then_some(scope),
                     "hold_sessions": !scope.is_empty() && scope != WORKSPACE_ONLY && self.get("start") == "hold",
                 });
+                if let Some(n) = self.guest_hours() {
+                    body["guest_hours"] = json!(n);
+                }
                 if action == "a:send-invitation" {
                     let email = self.get("invite-email").trim();
                     if self.workspace["smtp_enabled"] != true || email.is_empty() {
@@ -602,7 +638,12 @@ impl App {
                     body["email"] = json!(email);
                 }
                 self.set("invite-pending", true);
-                self.request("a:invited", "POST", &base, body);
+                let endpoint = if body["guest_hours"].is_number() {
+                    format!("{root}/guest-invitations")
+                } else {
+                    base
+                };
+                self.request("a:invited", "POST", &endpoint, body);
             }
             "a:copy-code" => self.effect(json!({"kind":"a:copy","value":self.get("code")})),
             "a:revoke-confirm" => self.request("a:saved", "DELETE", &format!("{base}/{}{}", self.get("revoke"), query(&self.accounts.scope)), Value::Null),

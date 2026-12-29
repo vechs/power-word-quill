@@ -258,7 +258,7 @@ async fn comment(
              FROM memberships m JOIN materials t ON (t.workspace_id,t.campaign_id,t.id)=($1,$2,$3)
              LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=($1,$2,m.user_id)
              LEFT JOIN material_watches w ON (w.workspace_id,w.campaign_id,w.material_id,w.user_id)=($1,$2,$3,m.user_id)
-             WHERE m.workspace_id=$1 AND m.user_id<>$5 AND (m.user_id=$6 OR w.user_id IS NOT NULL)
+             WHERE m.workspace_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) AND m.user_id<>$5 AND (m.user_id=$6 OR w.user_id IS NOT NULL)
                AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
                AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
                AND (m.user_id=t.author OR t.visibility='campaign'

@@ -106,11 +106,11 @@ fn check_owner(m: &Membership, cid: Uuid) -> ApiResult<()> {
 }
 
 const MEMBERS:&str="SELECT jsonb_build_object('user_id',m.user_id,'name',u.username,
-    'role',coalesce(d.rejoined_as,m.role),'policy',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id')
+    'role',coalesce(d.rejoined_as,m.role),'guest_until',m.guest_until,'policy',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id')
     FROM memberships m JOIN users u ON u.id=m.user_id
     LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=($1,$2,m.user_id)
     LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,m.user_id)
-    WHERE m.workspace_id=$1 AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
+    WHERE m.workspace_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
     AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
     AND coalesce(d.rejoined_as,m.role)<>'owner' AND NOT EXISTS(
         SELECT FROM campaign_owners o WHERE (o.workspace_id,o.campaign_id,o.user_id)=($1,$2,m.user_id))
@@ -142,7 +142,25 @@ pub(super) async fn list(
             .fetch_one(&mut *tx)
             .await?;
     }
-    Ok(Json(json!({"members":members,"sessions":sessions})))
+    // Preview only material the caller authored. Do not expose another
+    // writer's pages, recipient lists, titles, secret blocks or citations.
+    // Aggregate once per campaign, independently of the size of the roster.
+    let writing:Value=sqlx::query_scalar(
+        "WITH own AS (
+             SELECT visibility,recipients FROM materials
+             WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3),
+          counts AS (
+             SELECT recipient,count(*) AS total FROM own,unnest(recipients) recipient
+             WHERE visibility='selected' GROUP BY recipient)
+         SELECT jsonb_build_object('total',count(*),
+             'campaign',count(*) FILTER (WHERE visibility='campaign'),
+             'gm',count(*) FILTER (WHERE visibility='gm'),
+             'selected',coalesce((SELECT jsonb_object_agg(recipient,total) FROM counts),'{}'::jsonb))
+         FROM own")
+         .bind(wid).bind(cid).bind(user.id).fetch_one(&mut *tx).await?;
+    Ok(Json(
+        json!({"members":members,"sessions":sessions,"writing":writing}),
+    ))
 }
 
 pub(super) async fn change(
@@ -169,6 +187,11 @@ pub(super) async fn change(
             StatusCode::CONFLICT,
             "Access changed. Reopen campaign access.",
         ));
+    }
+    if !member["guest_until"].is_null()
+        && (update.audio || update.copy || update.edit || update.publish)
+    {
+        return Err(DENIED);
     }
     if update.publish
         && !(matches!(update.role.as_str(), "editor" | "gm")

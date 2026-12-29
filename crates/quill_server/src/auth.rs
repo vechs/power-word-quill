@@ -62,6 +62,10 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
                 .delete(invitations::clear),
         )
         .route(
+            "/workspaces/{wid}/guest-invitations",
+            post(invitations::guest),
+        )
+        .route(
             "/workspaces/{wid}/invitation-summary",
             get(invitations::summary),
         )
@@ -282,7 +286,7 @@ pub(super) async fn subscription_account(pool: &PgPool, key: &str, wid: Uuid) ->
     sqlx::query_scalar(
         "SELECT d.user_id FROM devices d
          JOIN memberships m ON m.user_id=d.user_id AND m.workspace_id=$2
-         WHERE d.digest=$1 AND d.expires>now()",
+         WHERE d.digest=$1 AND d.expires>now() AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp())",
     )
     .bind(digest(key))
     .bind(wid)
@@ -327,7 +331,7 @@ impl User {
                 ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
                       UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1)
              FROM memberships
-            WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
+            WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) FOR SHARE",
         )
         .bind(wid)
         .bind(self.id)
@@ -548,16 +552,37 @@ async fn consume(
 ) -> ApiResult<(Uuid, Option<Uuid>)> {
     sqlx::query("SELECT w.id FROM workspaces w JOIN invitations i ON i.workspace_id=w.id WHERE i.digest=$1 FOR SHARE OF w")
         .bind(digest(code.trim())).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
-    let (wid,role,cid,hold):(Uuid,String,Option<Uuid>,bool)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() AND (reserved_for IS NULL OR reserved_for=$2) RETURNING workspace_id,role,campaign_id,hold_sessions").bind(digest(code.trim())).bind(uid).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    let (wid,role,cid,hold,guest):(Uuid,String,Option<Uuid>,bool,Option<i32>)=sqlx::query_as("DELETE FROM invitations WHERE digest=$1 AND expires>clock_timestamp() AND (reserved_for IS NULL OR reserved_for=$2) RETURNING workspace_id,role,campaign_id,hold_sessions,guest_hours").bind(digest(code.trim())).bind(uid).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    // Expiry is checked on reads, independent of cleanup. Discard the
+    // previous policy and individual grants before redeeming a fresh link.
+    let expired = sqlx::query("DELETE FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND guest_until <= clock_timestamp()")
+        .bind(wid).bind(uid).execute(&mut **tx).await?;
+    if expired.rows_affected() > 0 {
+        sqlx::query(
+            "UPDATE materials SET recipients=array_remove(recipients,$2),version=version+1
+            WHERE workspace_id=$1 AND $2=ANY(recipients)",
+        )
+        .bind(wid)
+        .bind(uid)
+        .execute(&mut **tx)
+        .await?;
+    }
     // Keep the primary scope intact. A second campaign code grants only
     // that specific campaign. Never let a code upgrade an active grant.
-    let current: Option<Option<Uuid>> = sqlx::query_scalar(
-        "SELECT campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2 FOR UPDATE",
+    let membership: Option<(Option<Uuid>,bool)> = sqlx::query_as(
+        "SELECT campaign_id,guest_until IS NOT NULL FROM memberships WHERE workspace_id=$1 AND user_id=$2 FOR UPDATE",
     )
     .bind(wid)
     .bind(uid)
     .fetch_optional(&mut **tx)
     .await?;
+    if membership.is_some_and(|(_, temporary)| temporary || guest.is_some()) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A guest visit cannot be combined with another workspace membership.",
+        ));
+    }
+    let current = membership.map(|(scope, _)| scope);
     if let (Some(Some(primary)), Some(scope)) = (current, cid)
         && scope.is_nil()
     {
@@ -602,16 +627,20 @@ async fn consume(
             return Err(DENIED);
         }
     } else {
-        sqlx::query("INSERT INTO memberships(workspace_id,user_id,role,campaign_id,library_access) VALUES ($1,$2,$3,$4,$5)")
+        sqlx::query("INSERT INTO memberships(workspace_id,user_id,role,campaign_id,library_access,guest_until) VALUES ($1,$2,$3,$4,$5,clock_timestamp()+make_interval(hours=>$6))")
             .bind(wid)
             .bind(uid)
             .bind(&role)
             .bind(cid)
-            .bind(cid.is_none_or(|id|id.is_nil()))
+            .bind(cid.is_none_or(|id|id.is_nil())).bind(guest)
             .execute(&mut **tx)
             .await?;
     }
-    if hold {
+    if guest.is_some() && !hold {
+        sqlx::query("INSERT INTO campaign_access (workspace_id,campaign_id,user_id,revision,sessions,tracks,transcript,audio,copy,edit,publish)
+            VALUES ($1,$2,$3,gen_random_uuid(),NULL,'{}',true,false,false,false,false)")
+            .bind(wid).bind(cid).bind(uid).execute(&mut **tx).await?;
+    } else if hold {
         sqlx::query("INSERT INTO campaign_access (workspace_id,campaign_id,user_id,revision,sessions,tracks,transcript,audio,copy,edit,publish)
             VALUES ($1,$2,$3,gen_random_uuid(),'{}','{}',false,false,false,false,false)
             ON CONFLICT (workspace_id,campaign_id,user_id) DO UPDATE SET
@@ -795,14 +824,14 @@ async fn account(State(state): State<AppState>, user: User) -> ApiResult<Json<Va
 }
 async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json<Vec<Value>>> {
     let mut tx = user.begin(&state.pool).await?;
-    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'smtp_enabled',$2::boolean,'role',m.role,'campaign_id',m.campaign_id,'library_access',m.library_access,'user_id',m.user_id,
+    Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'smtp_enabled',$2::boolean,'role',m.role,'campaign_id',m.campaign_id,'guest_until',m.guest_until,'library_access',m.library_access,'user_id',m.user_id,
         'username',u.username,'preferences',coalesce(s.preferences,'{}'::jsonb),'display_name',s.display_name,'default_visibility',coalesce(s.default_visibility,'private'),'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
           WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
         'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NULL),
         'campaign_roles',COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb))
-        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 ORDER BY w.name,w.id").bind(user.id).bind(state.mail.is_some()).fetch_all(&mut *tx).await?))
+        FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) ORDER BY w.name,w.id").bind(user.id).bind(state.mail.is_some()).fetch_all(&mut *tx).await?))
 }
 async fn create_workspace(
     State(state): State<AppState>,
@@ -863,16 +892,17 @@ async fn members(
             'role',CASE WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
               THEN 'owner' ELSE COALESCE(d.rejoined_as,m.role) END,
             'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',CASE WHEN m.campaign_id IS NULL THEN NULL ELSE coalesce($2,m.campaign_id) END,
+            'guest_until',CASE WHEN $3 THEN m.guest_until END,
             'protected',m.role='owner' OR ($2::uuid IS NULL AND EXISTS(SELECT FROM campaign_owners c
                 WHERE c.workspace_id=m.workspace_id AND c.user_id=m.user_id)))
          FROM memberships m JOIN users u ON u.id=m.user_id
          LEFT JOIN account_settings s ON s.user_id=m.user_id
          LEFT JOIN campaign_owners o ON (o.workspace_id,o.user_id,o.campaign_id)=($1,m.user_id,$2)
          LEFT JOIN campaign_departures d ON (d.workspace_id,d.user_id,d.campaign_id)=($1,m.user_id,$2)
-         WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
+         WHERE m.workspace_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
          AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
          ORDER BY u.username")
-         .bind(wid).bind(scope).fetch_all(&mut *tx).await?;
+         .bind(wid).bind(scope).bind(m.role == "owner").fetch_all(&mut *tx).await?;
     Ok(Json(rows))
 }
 async fn remove(

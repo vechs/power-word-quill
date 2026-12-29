@@ -251,7 +251,7 @@ async fn write_material(
         return Err(INVALID);
     }
     if item.visibility == "selected" {
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM (SELECT user_id FROM memberships WHERE workspace_id=$1 AND (guest_until IS NULL OR guest_until>clock_timestamp()) AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
           SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL)) AND user_id=ANY($3)
           AND NOT EXISTS (SELECT FROM campaign_departures d WHERE d.rejoined_as IS NULL AND (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2))
           ORDER BY user_id FOR SHARE) AS recipients")

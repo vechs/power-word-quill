@@ -177,7 +177,7 @@ async fn list(
         FROM memberships m JOIN users u ON m.user_id=u.id
         LEFT JOIN review_budgets b ON b.workspace_id=m.workspace_id AND b.recipient=m.user_id AND b.campaign_id IS NULL
         LEFT JOIN review_budgets a ON a.workspace_id=m.workspace_id AND a.recipient=m.user_id AND a.campaign_id=$2
-        WHERE m.workspace_id=$1 AND m.user_id<>$3 ORDER BY u.username")
+        WHERE m.workspace_id=$1 AND m.guest_until IS NULL AND m.user_id<>$3 ORDER BY u.username")
         .bind(w).bind(c).bind(user.id).fetch_all(&mut *tx).await?
     } else {
         vec![]

@@ -33,6 +33,7 @@ pub(super) async fn list(
     let mut tx = authorised(&user, &state.pool, wid, page.campaign_id).await?;
     let invitations = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',id,'role',role,'expires',expires,'hold_sessions',hold_sessions)
+           || jsonb_strip_nulls(jsonb_build_object('guest_hours',guest_hours))
          FROM invitations WHERE workspace_id=$1 AND campaign_id IS NOT DISTINCT FROM $2
          AND expires>clock_timestamp() AND ($3::uuid IS NULL OR id>$3)
          ORDER BY id LIMIT 50"
@@ -86,8 +87,23 @@ pub(super) struct Invite {
     campaign_id: Option<Uuid>,
     #[serde(default)]
     hold_sessions: bool,
+    guest_hours: Option<i32>,
     email: Option<String>,
 }
+// A separate endpoint prevents older servers from silently ignoring the
+// requested duration and issuing a permanent invitation.
+pub(super) async fn guest(
+    state: State<AppState>,
+    user: User,
+    wid: Path<Uuid>,
+    body: Json<Invite>,
+) -> ApiResult<Json<Value>> {
+    if body.guest_hours.is_none() {
+        return Err(INVALID);
+    }
+    invite(state, user, wid, body).await
+}
+
 pub(super) async fn invite(
     State(state): State<AppState>,
     user: User,
@@ -95,7 +111,11 @@ pub(super) async fn invite(
     Json(body): Json<Invite>,
 ) -> ApiResult<Json<Value>> {
     let mut tx = authorised(&user, &state.pool, wid, body.campaign_id).await?;
-    if body.hold_sessions && body.campaign_id.is_none_or(|id| id.is_nil())
+    if body.guest_hours.is_some_and(|hours| {
+        !matches!(hours, 6 | 24 | 168)
+            || body.role != "viewer"
+            || body.campaign_id.is_none_or(|id| id.is_nil())
+    }) || body.hold_sessions && body.campaign_id.is_none_or(|id| id.is_nil())
         || !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer")
     {
         return Err(INVALID);
@@ -117,13 +137,13 @@ pub(super) async fn invite(
         && reserve_delivery(&mut tx, wid, user.id).await?;
     let code = secret();
     let id:Uuid=sqlx::query_scalar(
-        "INSERT INTO invitations(digest,workspace_id,role,campaign_id,hold_sessions) VALUES($1,$2,$3,$4,$5) RETURNING id",
+        "INSERT INTO invitations(digest,workspace_id,role,campaign_id,hold_sessions,guest_hours) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
     )
     .bind(digest(&code))
     .bind(wid)
     .bind(&body.role)
     .bind(body.campaign_id)
-    .bind(body.hold_sessions)
+    .bind(body.hold_sessions).bind(body.guest_hours)
     .fetch_one(&mut *tx)
     .await?;
     admin::audit(
@@ -270,7 +290,7 @@ pub(super) async fn preview(
     let mut tx = recipient(&user, &state.pool).await?;
     let invite = sqlx::query_scalar(
         "SELECT jsonb_build_object('workspace',w.name,'campaign_id',i.campaign_id,
-             'campaign',c.name,'role',i.role,'hold_sessions',i.hold_sessions,'expires',i.expires,
+             'campaign',c.name,'role',i.role,'guest_hours',i.guest_hours,'hold_sessions',i.hold_sessions,'expires',i.expires,
              'username',(SELECT username FROM users WHERE id=$2))
          FROM invitations i JOIN workspaces w ON w.id=i.workspace_id
          LEFT JOIN campaigns c ON (c.workspace_id,c.id)=(w.id,i.campaign_id)

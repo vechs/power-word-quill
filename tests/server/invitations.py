@@ -1,6 +1,7 @@
 """Secret-free invitation review, individual revocation and racing registration."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import subprocess
 
 from accounts import api
 from media import database, server, uid
@@ -46,6 +47,50 @@ def campaign_lifecycle(owner, password, west, east):
     api(east, camp + "/leave", player, dict(action="delete", confirmation="DELETE"), status=204)
     assert [item["name"] for item in api(west, path, owner)] == ["Hidden"]
     api(west, camp + "/materials", owner, status=404)
+
+
+def check_guest(env, west, east):
+    password = env["PWQ_ADMIN_PASSWORD"]
+    owner = api(west, "/login", body=dict(username="admin", password=password))["token"]
+    wid = api(west, "/workspaces", owner, dict(name="Outreach"))["id"]
+    ws = "/workspaces/" + wid
+    cid = api(west, ws + "/campaigns", owner, dict(name="Guest table"))["id"]
+    camp = ws + "/campaigns/" + cid
+    invite = ws + "/invitations"
+    seed = dict(role="viewer", campaign_id=cid, guest_hours=6)
+    for invalid in [dict(seed,role="gm"), dict(seed,guest_hours=1), dict(seed,campaign_id=None)]:
+        api(west, invite, owner, invalid, status=400)
+    note = dict(base=0, title="Handout", kind="handout", text="The pier", visibility="campaign")
+    api(west, camp + "/materials/" + uid(), owner, note, "PUT")
+    endpoint = ws + "/guest-invitations"
+    api(west, endpoint, owner, dict(role="viewer", campaign_id=cid),status=400)
+    link = api(east, endpoint, owner, seed)
+    member = api(west, "/register", body=dict(link, username="visitor", password=password))
+    token, user = member["token"], member["user_id"]
+    assert api(east, camp + "/materials", token)[0]["title"] == "Handout"
+    private = dict(note,title="Do not expose",visibility="private")
+    api(west, camp+"/materials/"+uid(), owner, private,"PUT")
+    preview = api(east, camp+"/access", owner)
+    assert preview["writing"] == {"total":2,"campaign":1,"gm":0,"selected":{}}
+    assert "Do not expose" not in json.dumps(preview)
+    access = preview["members"][0]
+    assert access["guest_until"] and access["policy"]["transcript"]
+    assert api(west, "/workspaces", token)[0]["guest_until"] == access["guest_until"]
+    assert any(m["guest_until"] == access["guest_until"] for m in api(east, ws+"/members", owner))
+    assert not any(m["guest_until"] for m in api(east, ws+"/members", token))
+    assert not any(access["policy"][key] for key in ("copy", "edit", "audio", "publish"))
+    api(east, camp + "/leave", owner, dict(action="transfer",successor=user), status=404)
+    new_link = api(west, invite, owner, dict(role="player",campaign_id=cid))
+    api(east, "/join", token, new_link, status=409)
+    subprocess.run(["psql", "-Xq", "-v", "ON_ERROR_STOP=1", env["PWQ_DATABASE_URL"],
+                    "-c", f"UPDATE memberships SET guest_until=now() WHERE workspace_id='{wid}' AND guest_until IS NOT NULL"], check=True)
+    assert not api(west, "/workspaces", token)
+    assert not api(east, camp + "/access", owner)["members"]
+    api(east, camp + "/materials", token, status=404)
+    api(west, ws + "/catalog?view=true", token, status=404)
+    api(east, "/join", token, new_link)
+    assert api(west, "/workspaces", token)[0]["role"] == "player"
+    print("Guest scope, expiry and explicit re-invitation passed")
 
 
 def check_links(env, west, east):
@@ -235,4 +280,7 @@ if __name__ == "__main__":
             check(fixture, first, second)
             check_players(fixture, first, second)
             check_links(fixture, first, second)
+    with database() as fixture:
+        with server(fixture) as first, server(fixture) as second:
+            check_guest(fixture, first, second)
         registration(fixture)

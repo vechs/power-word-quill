@@ -50,7 +50,7 @@ pub(super) async fn leave(
             sqlx::query(
                 "INSERT INTO campaign_owners(workspace_id,campaign_id,user_id)
                  SELECT $1,$2,$3 FROM memberships
-                 WHERE workspace_id=$1 AND user_id=$3 AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
+                 WHERE workspace_id=$1 AND user_id=$3 AND guest_until IS NULL AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
           SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL))
                  AND NOT EXISTS(SELECT FROM campaign_departures WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3 AND rejoined_as IS NULL)
                  ON CONFLICT (workspace_id,campaign_id) DO UPDATE SET user_id=EXCLUDED.user_id

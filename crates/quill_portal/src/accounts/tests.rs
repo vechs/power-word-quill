@@ -690,3 +690,52 @@ fn missing_or_unreliable_clocks_do_not_interrupt_the_relay_or_attach_another_ses
         assert_eq!(app.get("relay-stream"), "connected");
     }
 }
+
+#[test]
+fn only_single_campaign_viewers_can_receive_a_guest_duration() {
+    for (role, scope, eligible) in [
+        ("viewer", "c", true),
+        ("gm", "c", false),
+        ("viewer", "", false),
+        ("viewer", WORKSPACE_ONLY, false),
+    ] {
+        let mut app = workspace();
+        app.accounts_action("a:invite:c", "");
+        app.set("guest-hours", "24");
+        app.set("role", role);
+        app.set("scope", scope);
+        app.accounts_action("a:create-invitation", "");
+        let body = &request(&app)["body"];
+        assert_eq!(body["guest_hours"].as_u64(), eligible.then_some(24));
+        assert_eq!(
+            request(&app)["path"] == "/workspaces/w/guest-invitations",
+            eligible
+        );
+    }
+}
+
+#[test]
+fn preview_reflects_the_draft_policy_and_each_members_current_audience() {
+    let mut app = workspace();
+    app.accounts_action("a:access:c", "");
+    app.accounts_reply("a:access", json!({
+        "sessions":[{"id":"a","name":"Rain","tracks":["east","west"]},{"id":"b","name":"Solstice","tracks":["east"]}],
+        "members":[{"user_id":"u","role":"viewer","name":"River"},{"user_id":"v","role":"gm","name":"Light"}],
+        "writing":{"total":8,"campaign":2,"gm":3,"selected":{"u":1}}}));
+    assert!(contains(&app.grants_modal(), "3 of 8 visible"));
+    app.set("sessions", false);
+    app.set("sessions-0", true);
+    app.set("tracks", false);
+    app.set("tracks-0", true);
+    let panel = app.grants_modal();
+    assert!(contains(
+        &panel,
+        "Transcripts · 1 of 2    Recording tracks · 1"
+    ));
+    assert!(contains(&panel, "Rain · Transcript and audio"));
+    assert!(!contains(&panel, "Solstice · Transcript and audio"));
+    app.set("grant", "v");
+    app.accounts_action("a:grant-user", "");
+    assert!(contains(&app.grants_modal(), "5 of 8 visible"));
+    assert_eq!(request(&app)["method"], "GET");
+}

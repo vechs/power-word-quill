@@ -52,7 +52,7 @@ pub(super) async fn check(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
 // a validated, locked workspace UUID. Never fetch tracks, prompts or names.
 const USAGE: &str = "
 SELECT w.id, jsonb_build_object(
-    'members',(SELECT count(*) FROM memberships WHERE workspace_id=w.id),
+    'members',(SELECT count(*) FROM memberships WHERE workspace_id=w.id AND (guest_until IS NULL OR guest_until>clock_timestamp())),
     'sessions',(SELECT count(*) FROM sessions WHERE workspace_id=w.id AND NOT deleted),
     'tracks',(SELECT count(*) FROM audio_tracks WHERE workspace_id=w.id),
     'received',a.received, 'reserved',a.reserved, 'retired_bytes',a.retired_bytes,

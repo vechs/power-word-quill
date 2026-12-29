@@ -88,7 +88,7 @@ pub(super) async fn change(
         return Err(INVALID);
     }
     let (role, scope): (String, Option<Uuid>) = sqlx::query_as(
-        "SELECT role,campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2 FOR UPDATE",
+        "SELECT role,campaign_id FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND guest_until IS NULL FOR UPDATE",
     )
     .bind(wid)
     .bind(target)

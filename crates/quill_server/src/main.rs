@@ -248,6 +248,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (47, include_str!("../migrations/0047_entitlements.sql")),
     (48, include_str!("../migrations/0048_replication.sql")),
     (49, include_str!("../migrations/0049_document_search.sql")),
+    (51, include_str!("../migrations/0051_guests.sql")),
     (52, include_str!("../migrations/0052_evidence.sql")),
 ];
 

@@ -62,7 +62,7 @@ pub(super) async fn refresh(tx: &mut Tx, uid: Uuid, groups: &Value, expiry: i64)
         };
         sqlx::query("INSERT INTO oidc_role_hints(workspace_id,user_id,id,policy,proposed,expires)
             SELECT workspace_id,user_id,$3,$4,$5,least(now()+interval '10 minutes',to_timestamp($6::bigint))
-            FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role NOT IN ('owner',$5)
+            FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND guest_until IS NULL AND role NOT IN ('owner',$5)
             ON CONFLICT (workspace_id,user_id) DO UPDATE SET id=EXCLUDED.id,policy=EXCLUDED.policy,
               proposed=EXCLUDED.proposed,expires=EXCLUDED.expires")
             .bind(wid).bind(uid).bind(Uuid::new_v4()).bind(&binding).bind(role).bind(expiry)
@@ -84,7 +84,7 @@ pub(super) async fn list(
         "SELECT jsonb_build_object('id',h.id,'user_id',h.user_id,'role',h.proposed)
         FROM oidc_role_hints h JOIN memberships m USING(workspace_id,user_id)
         WHERE h.workspace_id=$1 AND h.policy=$2 AND h.expires>clock_timestamp()
-        AND m.role NOT IN ('owner',h.proposed)",
+        AND m.guest_until IS NULL AND m.role NOT IN ('owner',h.proposed)",
     )
     .bind(wid)
     .bind(binding)

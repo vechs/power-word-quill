@@ -409,6 +409,12 @@ impl App {
             text("h1", s(&self.selected, "campaign")),
             command("Refresh", "a:refresh").glyph("refresh"),
         ])];
+        if let Some(expiry) = self.workspace["guest_until"].as_str() {
+            groups.push(row(vec![
+                caption("strong", "Guest access ends"),
+                local_time(expiry),
+            ]));
+        }
         groups.push(self.home_search());
         if self.home_searching() {
             return group("campaign-home", groups);

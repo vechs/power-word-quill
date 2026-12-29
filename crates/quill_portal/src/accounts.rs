@@ -70,7 +70,20 @@ fn secret(title: &'static str, key: &str) -> Node {
 fn local_time(value: &str) -> Node {
     text("timestamp", value).class("local-time")
 }
-fn invite_access(scope: &str, hold: bool) -> Node {
+fn invite_access(scope: &str, hold: bool, hours: Option<u64>) -> Node {
+    if let Some(n) = hours {
+        let access = if hold {
+            "Shared documents only until transcripts are granted."
+        } else {
+            "Shared documents and transcripts."
+        };
+        return text(
+            "small",
+            format!(
+                "Guest for {n} hours from acceptance. {access} No recordings or transcript downloads. For visitors who are new to this workspace."
+            ),
+        );
+    }
     caption(
         "small",
         match scope {

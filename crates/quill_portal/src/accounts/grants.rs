@@ -78,6 +78,75 @@ impl App {
                 .iter()
                 .all(|k| self.account_checked(k))
     }
+    fn access_preview(&self, member: &Value) -> Node {
+        let sessions = arr(&self.accounts.detail, "sessions");
+        let grants = choices(&self.accounts.detail, member, "tracks")
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| self.account_checked(&format!("tracks-{i}")))
+            .map(|(_, (track, _))| track)
+            .collect::<std::collections::BTreeSet<_>>();
+        let read = self.account_checked("transcript");
+        let listen = self.account_checked("audio");
+        let mut pages = 0;
+        let mut audio = 0;
+        let mut examples = vec![];
+        for (i, session) in sessions.iter().enumerate() {
+            if !self.account_checked("sessions") && !self.account_checked(&format!("sessions-{i}"))
+            {
+                continue;
+            }
+            let tracks = arr(session, "tracks")
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| listen && (self.account_checked("tracks") || grants.contains(*name)))
+                .count();
+            pages += usize::from(read);
+            audio += tracks;
+            if (read || tracks > 0) && examples.len() < 5 {
+                let content = match (read, tracks > 0) {
+                    (true, true) => "Transcript and audio",
+                    (true, false) => "Transcript",
+                    _ => "Audio",
+                };
+                examples.push(text("small", format!("{} · {content}", s(session, "name"))));
+            }
+        }
+        let mut rows = vec![
+            text(
+                "strong",
+                format!("Preview as {} · {}", s(member, "name"), s(member, "role")),
+            ),
+            text(
+                "p",
+                format!(
+                    "Transcripts · {pages} of {}    Recording tracks · {audio}",
+                    sessions.len()
+                ),
+            ),
+        ];
+        if !examples.is_empty() {
+            rows.push(caption("small", "Up to five examples after saving"));
+            rows.extend(examples);
+        }
+        let writing = &self.accounts.detail["writing"];
+        if let Some(total) = writing["total"].as_u64() {
+            let mut visible = writing["campaign"].as_u64().unwrap_or_default()
+                + writing["selected"][s(member, "user_id")]
+                    .as_u64()
+                    .unwrap_or_default();
+            if member["role"] == "gm" {
+                visible += writing["gm"].as_u64().unwrap_or_default();
+            }
+            rows.push(text(
+                "p",
+                format!("Your shared writing · {visible} of {total} visible"),
+            ));
+            rows.push(caption("small","This counts your saved notes, handouts and Knowledge, including inherited audiences. Changing session access leaves their audiences unchanged."));
+        }
+        group("card", rows)
+    }
+
     fn grant_fields(&self, member: &Value) -> Vec<Node> {
         let mut fields = vec![labelled(
             "Member",
@@ -101,12 +170,23 @@ impl App {
         } else {
             "A campaign-specific policy overrides role defaults for this member."
         }));
+        let guest = member["guest_until"].is_string();
+        if guest {
+            fields.push(row(vec![
+                caption("small", "Guest access ends"),
+                local_time(s(member, "guest_until")),
+            ]));
+            fields.push(caption("small","Guests can read shared writing and permitted transcripts. Playback, transcript downloads and editing stay disabled."));
+        }
         let check = |key: &str, on: bool| {
             field("checkbox", key, "")
                 .checked(on && self.account_checked(key))
                 .disabled(!on)
         };
         for (key, title) in [("sessions", "sessions"), ("tracks", "track names")] {
+            if guest && key == "tracks" {
+                continue;
+            }
             fields.push(label(
                 &format!("All current and future {title}"),
                 check(key, true),
@@ -122,26 +202,14 @@ impl App {
         }
         for (key, title) in FLAGS {
             let enabled = match key {
+                "audio" | "copy" if guest => false,
                 "edit" => editor(member),
                 "publish" => self.grant_publish(member),
                 _ => true,
             };
             fields.push(label(title, check(key, enabled)));
         }
-        let sessions = if self.account_checked("sessions") {
-            "all sessions".to_string()
-        } else {
-            let count = choices(&self.accounts.detail, member, "sessions")
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| self.account_checked(&format!("sessions-{i}")))
-                .count();
-            format!("{count} selected sessions")
-        };
-        fields.push(text(
-            "strong",
-            format!("{} · {} · {sessions}", s(member, "name"), s(member, "role")),
-        ));
+        fields.push(self.access_preview(member));
         fields.push(caption("small", "Copy restrictions keep sessions in the browser. Readers can still retain text or audio they receive. Notebook audiences remain separate."));
         if self.guard_publish(member) {
             fields.push(label(
