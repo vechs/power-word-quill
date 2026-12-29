@@ -84,7 +84,7 @@ export async function sessionEffect(effect, send, token) {
         stopPlayback()
         break
     case 's:download': {
-        const mime = {csv:'text/csv',srt:'application/x-subrip',txt:'text/plain'}[effect.ext]
+        const mime = {__proto__:null,md:'text/markdown',html:'text/html',vtt:'text/vtt',csv:'text/csv',srt:'application/x-subrip',txt:'text/plain'}[effect.ext]
         if (!mime) return
         const anchor = document.createElement('a')
         anchor.href = URL.createObjectURL(new Blob([effect.data],{type:mime+';charset=utf-8'}))

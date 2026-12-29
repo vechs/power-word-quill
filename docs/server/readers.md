@@ -144,7 +144,7 @@ In the classic signed-in transcript, the pencil (**Edit**) changes just one row.
 
 **Undo cascade** restores each original label from the last batch while this browser retains the same session revision. Another edit, a change of access, a reload or signing out can invalidate this in-memory action.
 
-With permission to copy the session, choose **Export** for the complete transcript as plain text, CSV or SRT subtitles. SRT uses recording offsets and skips untimed lines. A cue with no duration lasts two seconds. Search filters do not limit the export. Check for private material before sharing a file.
+With permission to copy the session, choose **Export** for the complete transcript as plain text, Markdown, printable HTML, CSV, SRT or WebVTT. Open the self-contained HTML file to search with your browser or print to PDF. The file includes no audio, notes or highlights. Both subtitle formats use recording offsets and skip untimed lines. A cue with no duration lasts two seconds. Search filters do not limit the export. Check for private material before sharing a file.
 
 ## Draft Knowledge from selected dialogue
 

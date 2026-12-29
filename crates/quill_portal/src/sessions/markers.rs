@@ -13,6 +13,9 @@ impl App {
                             self.get("format"),
                             [
                                 ("txt", "Plain text (.txt)"),
+                                ("md", "Markdown (.md)"),
+                                ("html", "Printable HTML (.html)"),
+                                ("vtt", "WebVTT (.vtt)"),
                                 ("csv", "Spreadsheet (.csv)"),
                                 ("srt", "Subtitles (.srt)"),
                             ]
@@ -26,7 +29,10 @@ impl App {
                             "csv" => {
                                 "All entries with dialogue, speakers, actors, times, classifications and sources."
                             }
-                            "srt" => {
+                            "html" => {
+                                "Open the downloaded file to search, print or save as PDF. Audio stays on the server."
+                            }
+                            "srt" | "vtt" => {
                                 "Only lines with recording times. Includes dialogue, speakers and actors."
                             }
                             _ => "All dialogue, speakers, actors and timestamps in reading order.",
@@ -38,7 +44,7 @@ impl App {
                     ),
                     caption(
                         "small",
-                        "For PDF, Markdown, HTML, WebVTT or audio, open the original session in PWQ Desktop and choose Export.",
+                        "For audio clips or chapter exports, open the original session in PWQ Desktop and choose Export.",
                     ),
                     command("Download", "s:download").class("primary"),
                 ],
@@ -187,7 +193,8 @@ impl App {
         let lines = arr(data, "lines");
         let body = match ext {
             "csv" => csv(lines),
-            "srt" => subtitles(lines),
+            "srt" | "vtt" => subtitles(lines, ext == "vtt"),
+            "html" | "md" => document(lines, ext == "html"),
             "txt" => lines
                 .iter()
                 .map(|l| format!("[{}] {}: {}\n", s(l, "time"), who(l), s(l, "text")))
@@ -241,10 +248,64 @@ fn csv(lines: &[Value]) -> String {
     output
 }
 
-fn subtitles(lines: &[Value]) -> String {
+// Only encode into text nodes. The standalone document requires no scripts,
+// resources, origin, authentication state or connection back to PWQ.
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn document(lines: &[Value], html: bool) -> String {
+    let mut body = if html {
+        String::from(concat!(
+            "<!doctype html><html lang=en><meta charset=utf-8>",
+            "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src 'unsafe-inline'\">",
+            "<meta name=viewport content=\"width=device-width,initial-scale=1\">",
+            "<title>PWQ transcript</title><style>body{font:1.1rem/1.55 system-ui;max-width:68ch;margin:auto;padding:1rem}",
+            "p{overflow-wrap:anywhere;break-inside:avoid}strong{display:block}small{font-variant-numeric:tabular-nums}",
+            "@media print{body{padding:0;font-size:11pt}}</style><main><h1>Transcript</h1>"
+        ))
+    } else {
+        String::from("# Transcript\n\n")
+    };
+    let literal = |text: &str| {
+        let plain = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if html {
+            return escaped(&plain);
+        }
+        let mut out = String::new();
+        for c in plain.chars() {
+            if c.is_ascii_punctuation() {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        out
+    };
+    for line in lines {
+        let time = literal(s(line, "time"));
+        let name = literal(&who(line));
+        let speech = literal(s(line, "text"));
+        if html {
+            body.push_str(&format!(
+                "<p><strong><small>{time}</small> {name}</strong>{speech}</p>"
+            ));
+        } else {
+            body.push_str(&format!("**{time} {name}** {speech}\n\n"));
+        }
+    }
+    if html {
+        body.push_str("</main></html>");
+    }
+    body
+}
+
+fn subtitles(lines: &[Value], web: bool) -> String {
+    let separator = if web { '.' } else { ',' };
     let stamp = |ms: u64| {
         format!(
-            "{:02}:{:02}:{:02},{:03}",
+            "{:02}:{:02}:{:02}{separator}{:03}",
             ms / 3600000,
             ms / 60000 % 60,
             ms / 1000 % 60,
@@ -257,15 +318,17 @@ fn subtitles(lines: &[Value]) -> String {
         .filter_map(|l| Some((l["recording_offset_ms"].as_u64()?, l)))
         .collect();
     timed.sort_by_key(|(start, _)| *start);
-    timed
+    let header = if web && !timed.is_empty() {
+        "WEBVTT\n\n"
+    } else {
+        ""
+    };
+    let cues: String = timed
         .iter()
         .enumerate()
         .map(|(i, (start, l))| {
             let duration = l["duration_ms"].as_u64().filter(|n| *n > 0).unwrap_or(2000);
-            let line = format!("{}: {}", who(l), s(l, "text"))
-                .replace(['\r', '\n'], " ")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;");
+            let line = escaped(&format!("{}: {}", who(l), s(l, "text"))).replace(['\r', '\n'], " ");
             format!(
                 "{}\n{} --> {}\n{}\n\n",
                 i + 1,
@@ -274,7 +337,8 @@ fn subtitles(lines: &[Value]) -> String {
                 line
             )
         })
-        .collect()
+        .collect();
+    header.to_owned() + &cues
 }
 
 #[cfg(test)]
@@ -284,9 +348,26 @@ mod tests {
     fn export_escapes_csv_formulas_and_skips_untimed_subtitles() {
         let input = json!([{"text":" =SUM(4)"},{"text":"<hello>","recording_offset_ms":1}]);
         assert!(csv(rows(&input)).contains("' =SUM(4)"));
-        let timed = subtitles(rows(&input));
+        let timed = subtitles(rows(&input), false);
         assert!(!timed.contains("SUM"));
         assert!(timed.contains("00:00:00,001 --> 00:00:02,001"));
         assert!(timed.contains("&lt;hello&gt;"));
+    }
+
+    #[test]
+    fn portable_exports_keep_dialogue_literal_and_annotations_private() {
+        let input = json!([{"time":"00:12","speaker":"<img>","text":"<script> &\n![x](url)","notes":["private"],"recording_offset_ms":101}]);
+        let lines = rows(&input);
+        let html = document(lines, true);
+        assert!(html.contains("&lt;script&gt; &amp;"));
+        assert!(!html.contains("<img>"));
+        let md = document(lines, false);
+        assert!(md.contains(r"\!\[x\]\(url\)"));
+        let vtt = subtitles(lines, true);
+        assert!(vtt.starts_with("WEBVTT\n\n1\n00:00:00.101 --> 00:00:02.101"));
+        assert!(subtitles(&[], true).is_empty());
+        for output in [html, md, vtt] {
+            assert!(!output.contains("private"));
+        }
     }
 }
