@@ -131,7 +131,7 @@ body.hybrid #pwq-reader > div .timeline-page {
         position:absolute; inset-inline:var(--space); top:calc(var(--pwq-control) + var(--space));
         max-height:55dvh; overflow:auto; padding:var(--pair); z-index:2;
         background:var(--pwq-panel); border:var(--line); border-radius:var(--pwq-gap);
-        box-shadow:0 6px 25px #0004;
+        box-shadow:0 6px 25px var(--pwq-panel-shadow);
     }
     & .time-filters label {flex:1 1 180px}
     & .time-filters select {width:100%}

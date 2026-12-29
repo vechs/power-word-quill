@@ -45,6 +45,20 @@ fn main() {
     ] {
         println!("--pwq-{name}:{value}px;");
     }
+    // Brand colours and elevation are independent of the campaign theme.
+    for (name, ink) in [
+        ("popover-shadow", "00000033"),
+        ("panel-shadow", "00000044"),
+        ("sheet-backdrop", "00000080"),
+        ("menu-backdrop", "00000075"),
+        ("provider-light", "ffffff"),
+        ("google-ink", "30343b"),
+        ("google-border", "d0d4db"),
+        ("discord-surface", "515de0"),
+        ("facebook-surface", "1467d8"),
+    ] {
+        println!("--pwq-{name}:#{ink};");
+    }
     theme(0);
     for (index, name) in [(1, "light"), (2, "contrast")] {
         println!("[data-theme={name}] {{");

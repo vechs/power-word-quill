@@ -67,7 +67,9 @@ export async function withBrowser(url, run, deviceScaleFactor = 1) {
         await call('Emulation.setDeviceMetricsOverride',{width:1360,height:850,deviceScaleFactor,mobile:false})
         async function visit(destination) {
             await call('Page.navigate',{url:destination})
-            await wait('location.href.split("#")[0] === '+JSON.stringify(destination.split('#')[0])+' && !!document.body')
+            // Match the document navigation, even if the SPA already canonicalised
+            // its route with replaceState before the driver regained control.
+            await wait('performance.getEntriesByType("navigation")[0]?.name.split("#")[0] === '+JSON.stringify(new URL(destination).href.split('#')[0])+' && !!document.body')
         }
         await visit(url)
         return run({evaluate,click,wait,capture,call,visit,pid:child.pid})

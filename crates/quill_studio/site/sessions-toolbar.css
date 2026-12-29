@@ -108,7 +108,7 @@ body.hybrid #pwq-reader > div .session {
                 border:var(--line); border-radius:var(--pair); margin-inline:auto; width:min(400px,95vw);
                 max-height:75dvh; overflow:auto;
             }
-            & .session-extras:popover-open::backdrop {background:rgb(0 0 0 / .46)}
+            & .session-extras:popover-open::backdrop {background:var(--pwq-menu-backdrop)}
             & .session-extras:popover-open button[data-compact] {
                 width:100%; height:auto; min-height:44px; font-size:var(--pwq-body);
                 padding:var(--pwq-gap); text-align:start; color:var(--pwq-text);

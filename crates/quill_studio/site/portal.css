@@ -177,7 +177,7 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
         display:block; position:absolute; top:100%; left:0; z-index:10;
         width:290px; max-height:min(192px,40dvh); overflow-y:auto; overscroll-behavior:contain;
         background:var(--pwq-panel); color:var(--pwq-text); border-radius:var(--pwq-radius,6px);
-        box-shadow:0 6px 16px #0003; padding:4px; border:1px solid var(--pwq-border);
+        box-shadow:0 6px 16px var(--pwq-popover-shadow); padding:4px; border:1px solid var(--pwq-border);
     }
     & [role=option] {
         display:flex; align-items:center; justify-content:space-between;
@@ -217,9 +217,9 @@ body #pwq-reader > div main form:has([name=username]) {
     & [data-provider]::before {
         content:""; width:20px; height:20px; flex:none; background:var(--provider-mark) center/contain no-repeat;
     }
-    & [data-provider=google] {--provider-mark:url(../../login-google.svg); background:#fff; color:#30343b; border-color:#d0d4db}
-    & [data-provider=discord] {--provider-mark:url(../../login-discord.svg); background:#515de0; color:white; border-color:transparent}
-    & [data-provider=facebook] {--provider-mark:url(../../login-facebook.svg); background:#1467d8; color:white; border-color:transparent}
+    & [data-provider=google] {--provider-mark:url(../../login-google.svg); background:var(--pwq-provider-light); color:var(--pwq-google-ink); border-color:var(--pwq-google-border)}
+    & [data-provider=discord] {--provider-mark:url(../../login-discord.svg); background:var(--pwq-discord-surface); color:var(--pwq-provider-light); border-color:transparent}
+    & [data-provider=facebook] {--provider-mark:url(../../login-facebook.svg); background:var(--pwq-facebook-surface); color:var(--pwq-provider-light); border-color:transparent}
     & [data-provider=oidc] {--provider-mark:url(../../login-oidc.svg)}
     & [data-provider=qr] {--provider-mark:url(../../login-qr.svg)}
     & :is([data-provider=oidc],[data-provider=qr])::before {mask:var(--provider-mark) center/contain no-repeat; background:currentColor}

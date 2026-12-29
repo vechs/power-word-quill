@@ -24,7 +24,7 @@ body.hybrid #pwq-reader > div {
         & nav {
             position:absolute; inset:auto auto auto var(--inset); width:min(26rem,calc(100% - var(--inset)*2));
             background:var(--pwq-sidebar); border:var(--line); border-radius:10px;
-            height:auto; max-height:55dvh; box-shadow:0 12px 26px #0003; overflow:auto;
+            height:auto; max-height:55dvh; box-shadow:0 12px 26px var(--pwq-popover-shadow); overflow:auto;
             & button {min-height:40px}
         }
     }

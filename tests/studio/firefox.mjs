@@ -55,7 +55,9 @@ export async function withFirefox(url,run) {
     const visit=async target=>{
         if(new URL(target).origin!==origin.origin)throw Error('Expected same Studio origin')
         await post('/url',{url:target})
-        await wait('location.href.split("#")[0] === '+JSON.stringify(target.split('#')[0])+' && !!document.body')
+        // Match the document navigation, even if the SPA already canonicalised
+        // its route with replaceState before the driver regained control.
+        await wait('performance.getEntriesByType("navigation")[0]?.name.split("#")[0] === '+JSON.stringify(new URL(target).href.split('#')[0])+' && !!document.body')
     }
     try {
         const ready=new Promise(resolve=>{

@@ -24,7 +24,7 @@
         max-height:min(18rem,var(--room,100vh)); overflow:auto; overscroll-behavior:contain;
         padding:4px; background:var(--pwq-panel); color:var(--pwq-text);
         border:1px solid var(--pwq-border); border-radius:var(--pwq-radius);
-        box-shadow:0 6px 16px #0003; cursor:default; scrollbar-width:thin;
+        box-shadow:0 6px 16px var(--pwq-popover-shadow); cursor:default; scrollbar-width:thin;
         &[data-up] {top:auto; bottom:calc(100% + 4px)}
     }
     & [data-pref-picker] [role=option] {
