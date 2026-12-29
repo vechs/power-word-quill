@@ -82,7 +82,7 @@ impl App {
                 && (tab == "WorkspaceAdmin"
                     || tab == "CampaignAdmin" && self.selected["campaign_id"].is_string())
             || self.tabs().contains(&tab.as_str())
-            || matches!(tab.as_str(), "Graph" | "Timeline" | "Board")
+            || matches!(tab.as_str(), "Graph" | "Timeline" | "Board" | "Prepare")
                 && self.tabs().contains(&"Knowledge")
         {
             &tab

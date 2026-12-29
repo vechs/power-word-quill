@@ -2607,5 +2607,19 @@
   "Use calendar": "달력 사용",
   "Inherit entry": "항목 상속",
   "Campaign override": "캠페인 변경 사항",
-  "Review world version": "세계 버전 검토"
+  "Review world version": "세계 버전 검토",
+  "Prepare": "준비",
+  "Assets": "자료",
+  "Next session": "다음 세션",
+  "Session plan": "세션 계획",
+  "Attendance": "참석",
+  "Campaign recap": "캠페인 요약",
+  "Create draft": "초안 만들기",
+  "No results": "결과 없음",
+  "Start a private plan with objectives and attendance.": "목표 및 참석자가 포함된 비공개 계획을 만드세요.",
+  "Choose evidence for a private draft. Review it before sharing.": "비공개 초안의 근거를 선택하세요. 공유 전에 검토하세요.",
+  "Statistics": "통계",
+  "Speaking time · lines": "발언 시간 · 발언 수",
+  "Actors · sessions": "캐릭터 · 세션",
+  "Reuse cover": "표지 재사용"
 }

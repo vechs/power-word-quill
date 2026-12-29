@@ -2607,5 +2607,19 @@
   "Use calendar": "Kalender verwenden",
   "Inherit entry": "Eintrag übernehmen",
   "Campaign override": "Kampagnenanpassung",
-  "Review world version": "Weltversion prüfen"
+  "Review world version": "Weltversion prüfen",
+  "Prepare": "Vorbereiten",
+  "Assets": "Medien",
+  "Next session": "Nächste Sitzung",
+  "Session plan": "Sitzungsplan",
+  "Attendance": "Anwesenheit",
+  "Campaign recap": "Kampagnenrückblick",
+  "Create draft": "Entwurf erstellen",
+  "No results": "Keine Ergebnisse",
+  "Start a private plan with objectives and attendance.": "Privaten Plan mit Zielen und Anwesenheit erstellen.",
+  "Choose evidence for a private draft. Review it before sharing.": "Belege für einen privaten Entwurf auswählen. Vor dem Teilen prüfen.",
+  "Statistics": "Statistik",
+  "Speaking time · lines": "Redezeit · Beiträge",
+  "Actors · sessions": "Figuren · Sitzungen",
+  "Reuse cover": "Titelbild übernehmen"
 }

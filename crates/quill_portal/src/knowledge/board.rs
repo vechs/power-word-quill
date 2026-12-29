@@ -15,7 +15,7 @@ pub(super) struct Board {
     hide_empty: bool,
 }
 
-fn status(item: &Value) -> ClaimStatus {
+pub(super) fn status(item: &Value) -> ClaimStatus {
     ClaimStatus::ALL
         .into_iter()
         .find(|state| ClaimStatus::WIRE[*state as usize] == s(item, "status"))

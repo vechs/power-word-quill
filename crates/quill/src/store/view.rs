@@ -302,3 +302,36 @@ impl Transcript {
         }
     }
 }
+
+impl Library {
+    /// Summarise compact pages from a single pinned read. Exclude merged copies,
+    /// Foundry activity and binned lines just as the all-session view does.
+    pub(crate) fn campaign_statistics(&self) -> StorageResult<quill_design::planning::Statistics> {
+        let index = Index::open(&self.folder)?;
+        let packages = serde_json::from_value(Value::Array(index.sessions()?))?;
+        let pages = pages::Pages::new(self.clone(), index.directory()?);
+        let visible = Transcript::assemble(packages, vec![], Some(Box::new(pages)));
+        let mut ids: std::collections::HashSet<_> = visible
+            .display_indices(None)
+            .map(|i| &visible.directory()[i])
+            .filter(|h| !h.foundry && !visible.binned.contains(&h.id))
+            .map(|h| h.id)
+            .collect();
+        let mut stats = quill_design::planning::Statistics::default();
+        index.visit_pages(None, 512, |batch| {
+            for row in batch {
+                let line = pages::compact(row)?;
+                if ids.remove(&line.id) {
+                    stats.record(
+                        &line.session.to_string(),
+                        &line.speaker,
+                        line.actor.as_deref().unwrap_or_default(),
+                        line.duration_ms,
+                    );
+                }
+            }
+            Ok(())
+        })?;
+        Ok(stats)
+    }
+}

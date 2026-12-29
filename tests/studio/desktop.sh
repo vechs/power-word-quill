@@ -10,4 +10,6 @@ mkdir "$PWQ_KNOWLEDGE_CAPTURES"
 preview=$(mktemp -d)
 trap 'rm -rf "$preview"' EXIT
 CALL_NOTES_PREVIEW_HOME="$preview" "$CARGO_TARGET_DIR/debug/power-word-quill"
-for page in sessions journal board graph timeline; do test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"; done
+for page in sessions journal board graph timeline prepare recap assets statistics atlas calendar worlds; do
+    test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
+done

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 jiff.workspace = true
+quill_intelligence = { path = "../quill_intelligence" }
 quill_design = { path = "../quill_design" }
 serde_json.workspace = true
 serde.workspace = true

@@ -2607,5 +2607,19 @@
   "Use calendar": "暦を使用",
   "Inherit entry": "項目を継承",
   "Campaign override": "キャンペーン独自の変更",
-  "Review world version": "世界の版を確認"
+  "Review world version": "世界の版を確認",
+  "Prepare": "準備",
+  "Assets": "素材",
+  "Next session": "次のセッション",
+  "Session plan": "セッション計画",
+  "Attendance": "出席",
+  "Campaign recap": "キャンペーンのまとめ",
+  "Create draft": "下書きを作成",
+  "No results": "結果なし",
+  "Start a private plan with objectives and attendance.": "目標と出席者を含む非公開の計画を作成します。",
+  "Choose evidence for a private draft. Review it before sharing.": "非公開の下書きに使う資料を選び、共有前に確認します。",
+  "Statistics": "統計",
+  "Speaking time · lines": "発話時間 · 行数",
+  "Actors · sessions": "キャラクター · セッション",
+  "Reuse cover": "表紙を再利用"
 }

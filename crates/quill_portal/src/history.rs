@@ -16,6 +16,7 @@ const TABS: &[(&str, &str)] = &[
     ("Board", "board"),
     ("Graph", "graph"),
     ("Timeline", "timeline"),
+    ("Prepare", "prepare"),
     ("Foundry", "foundry"),
     ("Audio", "audio"),
     ("Jobs", "jobs"),
@@ -93,7 +94,7 @@ impl App {
             }
             "Home" => !self.demo && self.workspace["id"].is_string(),
             _ if !self.selected["id"].is_string() => false,
-            "Board" | "Graph" | "Timeline" => self.tabs().contains(&"Knowledge"),
+            "Board" | "Graph" | "Timeline" | "Prepare" => self.tabs().contains(&"Knowledge"),
             _ => self.tabs().contains(&tab),
         };
         if allowed {

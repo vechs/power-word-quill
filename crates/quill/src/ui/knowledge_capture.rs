@@ -33,15 +33,32 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 break;
             }
         }
-        for page in std::iter::once(None).chain(
-            KnowledgePage::ALL
-                .into_iter()
-                .filter(|p| *p != KnowledgePage::Transfer)
-                .map(Some),
-        ) {
+        for (name, page) in std::iter::once(("Sessions", None))
+            .chain(
+                KnowledgePage::ALL
+                    .into_iter()
+                    .filter(|p| *p != KnowledgePage::Transfer)
+                    .map(|p| (p.as_str(), Some(p))),
+            )
+            .chain([
+                ("Prepare", None),
+                ("Recap", None),
+                ("Assets", None),
+                ("Statistics", None),
+                ("Atlas", None),
+                ("Calendar", None),
+                ("Worlds", None),
+            ])
+        {
             if let Some(tab) = page {
                 weak.update(cx, |v, cx| v.capture_tab(tab, cx))
                     .expect("select Knowledge page");
+            } else if matches!(name, "Calendar" | "Worlds") {
+                weak.update(cx, |v, cx| v.capture_world(name, cx))
+                    .expect("worlds");
+            } else if name != "Sessions" {
+                weak.update(cx, |v, cx| v.capture_desk(name, cx))
+                    .expect("prepare");
             }
             for _ in 0..4 {
                 cx.background_executor()
@@ -56,7 +73,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 })
                 .expect("draw synthetic desktop");
             }
-            cx.update(|window, _| capture(window, page).expect("capture synthetic desktop"))
+            cx.update(|window, _| capture(window, name).expect("capture synthetic desktop"))
                 .expect("desktop window");
         }
         cx.update(|_, app| app.quit()).expect("close desktop");
@@ -65,7 +82,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
     view
 }
 
-fn capture(window: &Window, page: Option<KnowledgePage>) -> Result<(), Box<dyn std::error::Error>> {
+fn capture(window: &Window, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let image = window.render_to_image()?;
     let size = image.size();
     let mut bytes = image.into_bytes();
@@ -74,10 +91,8 @@ fn capture(window: &Window, page: Option<KnowledgePage>) -> Result<(), Box<dyn s
     }
     let dir =
         PathBuf::from(std::env::var_os("PWQ_KNOWLEDGE_CAPTURES").ok_or("Missing output folder")?);
-    let file = std::fs::File::create_new(dir.join(format!(
-        "desktop-{}.png",
-        page.map_or("Sessions", |p| p.as_str()).to_ascii_lowercase()
-    )))?;
+    let file =
+        std::fs::File::create_new(dir.join(format!("desktop-{}.png", name.to_ascii_lowercase())))?;
     let mut encoder = png::Encoder::new(
         std::io::BufWriter::new(file),
         u32::from(size.width),

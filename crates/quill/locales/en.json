@@ -2607,5 +2607,19 @@
   "Use calendar": "Use calendar",
   "Inherit entry": "Inherit entry",
   "Campaign override": "Campaign override",
-  "Review world version": "Review world version"
+  "Review world version": "Review world version",
+  "Prepare": "Prepare",
+  "Assets": "Assets",
+  "Next session": "Next session",
+  "Session plan": "Session plan",
+  "Attendance": "Attendance",
+  "Campaign recap": "Campaign recap",
+  "Create draft": "Create draft",
+  "No results": "No results",
+  "Start a private plan with objectives and attendance.": "Start a private plan with objectives and attendance.",
+  "Choose evidence for a private draft. Review it before sharing.": "Choose evidence for a private draft. Review it before sharing.",
+  "Statistics": "Statistics",
+  "Speaking time · lines": "Speaking time · lines",
+  "Actors · sessions": "Actors · sessions",
+  "Reuse cover": "Reuse cover"
 }

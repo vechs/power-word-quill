@@ -254,6 +254,12 @@ Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For 
 
 Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with silent audio and checks that the Sessions player keeps both sliders mounted during playback and pointer drags on desktop and phone widths.
 
+### Verify session preparation
+
+Use the synthetic desktop captures for **Knowledge → Prepare** as the reference for the hybrid portal. Build the hybrid portal and set `PWQ_SERVER` to a disposable local server binary and `PWQ_PORTAL_DIR` to the absolute path of `dist/hybrid`. Run `node tests/studio/prepare.mjs` to create a plan, check attendance and open a recap from selected evidence in Chrome and Firefox. Compare the captures in `dist/preparation` at desktop width and at 390 CSS pixels. The campaign search and the draft action must stay reachable on the smaller screen. Check direct navigation to `/prepare` under both the root and the configured base path.
+
+For notification checks, use only the temporary loopback receiver in `tests/server/extensions.py`. Never use an actual Discord channel. The demo has no outbound destinations.
+
 ### Compare browser screens
 
 On a configured server, the [hybrid sign-in page](../images/hybrid-signin.png) shows the available login methods. In the demo, open **Sessions** to compare the transcript with the [desktop view](../images/transcript.png). Check the speaker grouping, Foundry rolls and classification tabs.

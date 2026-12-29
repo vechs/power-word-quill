@@ -105,7 +105,8 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
     :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav] {
         padding:6px 8px;
         & button[data-glyph]::before {margin:0}
-        & :is(.search-field,input[type=search]) {flex:1 1 130px}
+        & .search-field {flex:1 1 100%; width:100%; min-width:0}
+        & .search-field input[type=search] {width:100%; min-width:0; box-sizing:border-box}
     }
 }
 

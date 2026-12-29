@@ -310,7 +310,7 @@ impl Controller {
             // Prefer the page search to the session drawer's filter.
             let key = match self.app.tab.as_str() {
                 "Transcript" | "Foundry" => "session-filter",
-                "Knowledge" | "Board" | "Graph" | "Timeline" => "k:query",
+                "Knowledge" | "Board" | "Graph" | "Timeline" | "Prepare" => "k:query",
                 "Notebook" => "n:filter",
                 "Collections" => "c:filter",
                 "Settings" => "device-search",

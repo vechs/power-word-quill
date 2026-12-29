@@ -2607,5 +2607,19 @@
   "Use calendar": "Utiliser le calendrier",
   "Inherit entry": "Hériter de l’entrée",
   "Campaign override": "Personnalisation de campagne",
-  "Review world version": "Vérifier la version du monde"
+  "Review world version": "Vérifier la version du monde",
+  "Prepare": "Préparer",
+  "Assets": "Ressources",
+  "Next session": "Prochaine séance",
+  "Session plan": "Plan de séance",
+  "Attendance": "Présences",
+  "Campaign recap": "Résumé de campagne",
+  "Create draft": "Créer un brouillon",
+  "No results": "Aucun résultat",
+  "Start a private plan with objectives and attendance.": "Créez un plan privé avec objectifs et présences.",
+  "Choose evidence for a private draft. Review it before sharing.": "Choisissez les sources du brouillon privé. Relisez-le avant le partage.",
+  "Statistics": "Statistiques",
+  "Speaking time · lines": "Temps de parole · répliques",
+  "Actors · sessions": "Personnages · séances",
+  "Reuse cover": "Réutiliser la couverture"
 }

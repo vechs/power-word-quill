@@ -2607,5 +2607,19 @@
   "Use calendar": "使用此历法",
   "Inherit entry": "继承条目",
   "Campaign override": "战役自定义版本",
-  "Review world version": "查看世界版本"
+  "Review world version": "查看世界版本",
+  "Prepare": "准备",
+  "Assets": "素材",
+  "Next session": "下次游戏",
+  "Session plan": "游戏计划",
+  "Attendance": "出席",
+  "Campaign recap": "战役回顾",
+  "Create draft": "创建草稿",
+  "No results": "无结果",
+  "Start a private plan with objectives and attendance.": "创建包含目标和出席情况的私人计划。",
+  "Choose evidence for a private draft. Review it before sharing.": "为私人草稿选择证据。分享前请先审阅。",
+  "Statistics": "统计",
+  "Speaking time · lines": "发言时间 · 行数",
+  "Actors · sessions": "角色 · 场次",
+  "Reuse cover": "复用封面"
 }

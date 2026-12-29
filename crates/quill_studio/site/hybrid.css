@@ -285,3 +285,27 @@ body.hybrid #pwq-reader > div {
         & .tag-rail .tag-tab.active {width:29px}
     }
 }
+
+body.hybrid #pwq-reader .prep-desk {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(15rem,19rem);
+    align-items:start;
+    gap:var(--pair);
+    & :is(.prep-main,.prep-summary) { display:flex; flex-direction:column; gap:var(--space); min-width:0; overflow-wrap:anywhere; }
+    & .prep-summary { background:var(--pwq-panel); padding:var(--pair); border-inline-start:var(--line); }
+    & .prep-summary > div, & .prep-main > div:first-child {justify-content:space-between}
+    & .prep-main > div:first-child h2 {margin-inline-end:auto}
+    & .plan-heading h2 {margin-inline-end:auto}
+    & .card > button {display:block; text-align:start; width:100%; margin-block:var(--pwq-gap); white-space:normal}
+    @media(max-width: 850px) { grid-template-columns:minmax(0,1fr); }
+    @media(max-width: 620px) {
+        & .plan-heading h2 {flex-basis:100%}
+        & .prep-main > div:first-child {
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:var(--pwq-gap);
+            & h2 { grid-column:1/-1 }
+            & button { min-height:40px; white-space:normal }
+        }
+    }
+}

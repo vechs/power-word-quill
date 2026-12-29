@@ -39,7 +39,7 @@ impl App {
     fn library_tab(&self) -> bool {
         matches!(
             self.tab.as_str(),
-            "Knowledge" | "Notebook" | "Board" | "Graph" | "Timeline"
+            "Knowledge" | "Notebook" | "Board" | "Graph" | "Timeline" | "Prepare"
         )
     }
     pub(super) fn go(&mut self, tab: &str) {
@@ -51,6 +51,7 @@ impl App {
         if self.tab == "Collections" && tab != "Collections" {
             self.collections = collections::Library::default();
         }
+        self.knowledge.desk = Default::default();
         self.generation += 1;
         self.offline = Default::default();
         self.drawer = false;
@@ -84,7 +85,7 @@ impl App {
             }
         }
         match tab {
-            "Notebook" | "Knowledge" => self.notebook_load(),
+            "Notebook" | "Knowledge" | "Prepare" => self.notebook_load(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_load(),
             "Home" | "Settings" | "CampaignAdmin" | "WorkspaceAdmin" => self.accounts_load(),
             _ => {}
@@ -110,6 +111,12 @@ impl App {
             };
             tools.push(button.glyph(page.icon().path()).hint(mode));
         }
+        tools.push(
+            command("Prepare", "tab:Prepare")
+                .checked(self.tab == "Prepare")
+                .glyph("spark.svg")
+                .hint("Prepare"),
+        );
         if self.tab == "Collections" {
             return group("actions knowledge-nav", tools);
         }
@@ -119,7 +126,9 @@ impl App {
                 .hint(Header::SEARCH)
                 .action("k:search"),
         );
-        tools.extend(self.journal_new_entry());
+        if self.tab != "Prepare" {
+            tools.extend(self.journal_new_entry());
+        }
         group("actions knowledge-nav", tools)
     }
 
@@ -197,7 +206,7 @@ impl App {
         }
         sections.push(match tab {
             "Notebook" | "Knowledge" => self.notebook_view(),
-            "Board" | "Graph" | "Timeline" => self.knowledge_view(),
+            "Board" | "Graph" | "Timeline" | "Prepare" => self.knowledge_view(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_view(),
             "Collections" => self.collections_view(),
             _ => self.accounts_view(),
@@ -367,6 +376,7 @@ impl App {
         match tag {
             "items" => {
                 self.items = data.as_array().cloned().unwrap_or_default();
+                self.knowledge.desk.refresh_evidence(&self.items);
                 if data.is_array() {
                     self.prune_writing();
                 }

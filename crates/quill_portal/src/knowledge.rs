@@ -6,6 +6,7 @@ use quill_design::journal::{collection_index, collection_name};
 use quill_design::knowledge::{Direction, KnowledgeCard, collection_glyph};
 use std::collections::HashSet;
 mod board;
+mod planning;
 mod timeline;
 #[derive(Default)]
 pub(super) struct Knowledge {
@@ -19,6 +20,7 @@ pub(super) struct Knowledge {
     destination: String,
     home: String,
     board: board::Board,
+    pub(super) desk: planning::Desk,
     timeline: timeline::Timeline,
     pub(super) offset: usize,
 }
@@ -125,6 +127,9 @@ fn shared_source(a: &Value, b: &Value) -> bool {
 }
 impl App {
     pub(super) fn knowledge_action(&mut self, action: &str, value: &str) {
+        if let Some(a) = action.strip_prefix("k:desk:") {
+            return self.desk_action(a);
+        }
         let k = &mut self.knowledge;
         match action {
             _ if action.starts_with("k:time:") => self.timeline_action(&action[7..], value),
@@ -181,6 +186,7 @@ impl App {
             .map(|i| s(i, "id"))
             .collect::<HashSet<_>>();
         match self.tab.as_str() {
+            "Prepare" => self.desk_view(),
             "Timeline" => self.timeline_view(&items, &visible),
             "Graph" => k.graph_view(&items, page, self.demo),
             _ => self.board_view(&items, &visible),

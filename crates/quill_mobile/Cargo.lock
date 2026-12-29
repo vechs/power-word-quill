@@ -3431,6 +3431,7 @@ dependencies = [
 name = "quill_design"
 version = "0.5.2"
 dependencies = [
+ "jiff 1.1.1",
  "serde",
  "serde_json",
 ]

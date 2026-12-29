@@ -78,13 +78,7 @@ impl App {
         let mut body = json!({});
         let query = match action {
             "home:prepare" if self.can_prepare_session() => {
-                self.new_note("", "## Opening scene\n\n## Unresolved leads\n\n## People and places\n\n## Encounters\n\n## Handouts to share\n");
-                // A delayed collection default must never publish the GM's plan.
-                self.set("n:title", "Next session");
-                self.set("n:tags", "prep");
-                self.set("n:audience-chosen", true);
-                self.set("n:inherit", false);
-                self.set("n:visibility", "private");
+                self.new_plan();
                 return;
             }
             "home:clear" => {

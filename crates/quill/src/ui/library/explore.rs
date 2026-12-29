@@ -9,6 +9,7 @@ pub(super) use saved::SavedView;
 mod fit;
 mod graph;
 mod network;
+mod planning;
 mod ranges;
 mod routes;
 use graph::MaterialGraph;
@@ -23,6 +24,7 @@ enum Tab {
     Graph,
     Timeline,
     Transfer,
+    Prepare,
     Tool(Page),
 }
 
@@ -42,6 +44,7 @@ impl From<quill_design::navigation::KnowledgePage> for Tab {
 #[derive(Default)]
 pub(super) struct State {
     tab: Tab,
+    desk: planning::Desk,
     focus: Option<Uuid>,
     graph: GraphView,
     fit: Option<bool>,
@@ -249,7 +252,8 @@ impl Desktop {
         let header = Header { transfer: true };
         let tabs = header
             .pages()
-            .map(|page| (Tab::from(page), page.icon().path(), tr(page.as_str())));
+            .map(|page| (Tab::from(page), page.icon().path(), tr(page.as_str())))
+            .chain(std::iter::once((Tab::Prepare, "spark.svg", tr("Prepare"))));
         div()
             .flex()
             .items_center()
@@ -463,6 +467,7 @@ impl Desktop {
             Tab::Board if ready => self.knowledge_board(cx),
             Tab::Graph if ready => self.knowledge_graph(cx),
             Tab::Timeline if ready => self.knowledge_timeline(cx),
+            Tab::Prepare if ready => self.campaign_dashboard(cx),
             Tab::Transfer if ready => self.knowledge_transfer(cx),
             _ => self.materials_unavailable(true, cx),
         };

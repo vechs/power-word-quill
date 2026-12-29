@@ -296,6 +296,38 @@ Open **Graph** in a fresh demo to see **The Hollow Beacon** surrounded by eight 
 
 The seal links the key to the Lantern Guild. Nobody saw who put out the light. Keep that question open when reviewing the recap.
 
+## Prepare a session
+
+Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. On desktop, the plan starts with the campaign roster. In the browser, a campaign GM can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
+
+To use an existing note, add the `prep` tag. Keep the following headings and include a numeric UTC offset for reminders.
+
+```markdown
+When: 2027-02-07 19:30 +11:00
+
+## Objectives
+- [x] Trace the guild seal
+- [ ] Prepare the harbour chart
+
+## Attendance
+- [x] Robin
+- [ ] Alex
+```
+
+Select a plan to check off objectives and attendance. Desktop saves each change immediately. In the browser, review the changed note and save it. The summary counts all matching plans, so clear the campaign search to see the overall totals.
+
+Choose **Use as template** on your own plan to start another session with the same objectives and participant names. The new draft resets all checkboxes and the date. Other text, illustrations and sharing choices stay behind.
+
+### Draft a recap
+
+Choose **Campaign recap** and select up to twelve Knowledge entries. Use **Create draft** to open an editable private note with short excerpts, their status and links to the sources. The selection applies to the current revisions. Select changed entries again. The recap uses the main text of the selected entries and excludes separate secret blocks. Review names, spoilers and disputed accounts before [sharing the note](../server/collaboration.md). This step needs no model and sends no announcement.
+
+### Review recordings and illustrations
+
+**Assets** gathers visible illustrated entries. Desktop also lists recorded sessions and opens maps with their existing pins. **Reuse cover** copies an illustration into a new private Knowledge draft. Changes to the draft leave the original alone.
+
+**Statistics** shows attributed speech time and the number of lines. A dash indicates unavailable timing. Character counts show how many distinct sessions include that actor. Desktop scans the campaign on demand. The browser uses the current session.
+
 ## Curate session notes
 
 Use **Curate** in Session tools or Knowledge to turn a finished session into journal entries. **Chapters** and scenes are below the review controls and work without a vault or model.

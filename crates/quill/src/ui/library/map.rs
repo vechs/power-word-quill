@@ -68,7 +68,7 @@ impl Pin {
         )
     }
 
-    fn from_fraction(x: f32, y: f32) -> Option<Self> {
+    pub(super) fn from_fraction(x: f32, y: f32) -> Option<Self> {
         let coordinate = |value: f32| {
             (0.0..=1.0)
                 .contains(&value)
