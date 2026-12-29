@@ -42,7 +42,7 @@ def cargo_stacks(report):
     stacks = Counter()
     for unit in units:
         name = unit["name"]
-        group = "PWQ" if name.startswith("quill_") else "Dependencies"
+        group = "PWQ" if name.startswith("quill_") or name == "power-word-quill" else "Dependencies"
         stem = f"Cargo;{group};{name}{unit['target']}".replace("\n", " ")
         duration = round(unit["duration"] * 1000)
         cursor = 0
@@ -133,6 +133,7 @@ def clean(package, env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cargo-report", type=Path, help="Convert an existing Cargo timing report to folded stacks on stdout")
     parser.add_argument("--output", type=Path, default=ROOT / "dist/performance/compiler")
     parser.add_argument("--rounds", type=int, default=1)
     variants_group = parser.add_mutually_exclusive_group()
@@ -141,6 +142,9 @@ def main():
                                 help="Compare the active nightly's default and -Zthreads=4 on the WASM target")
     parser.add_argument("--sample", action="store_true", help="Also sample rustc on macOS")
     args = parser.parse_args()
+    if args.cargo_report:
+        sys.stdout.write(cargo_stacks(args.cargo_report.read_text(encoding="utf-8")))
+        return
     if args.rounds < 1:
         parser.error("Use at least one round")
     if args.sample and sys.platform != "darwin":

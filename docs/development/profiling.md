@@ -2,7 +2,7 @@
 
 ## Local profiles
 
-Use synthetic input in an isolated campaign. Render a folded stack file with `python3 scripts/render-flamegraph.py INPUT.folded OUTPUT.svg`. Hover over a frame to see its full symbol and share of all active thread samples. Use `--unit milliseconds` only for aggregated Cargo unit times. Parallel threads and concurrent compilations contribute independently, so these widths cannot be read as elapsed wall time.
+Start with the [synthetic desktop recording](runtime-profiling.md) in an isolated campaign. Render a folded stack file with `python3 scripts/render-flamegraph.py INPUT.folded OUTPUT.svg`. Hover over a frame to see its full symbol and share of all active thread samples. Use `--unit milliseconds` only for aggregated Cargo unit times. Parallel threads and concurrent compilations contribute independently, so these widths cannot be read as elapsed wall time.
 
 For the hybrid portal, [compare Cargo, wasm-bindgen and Binaryen](compiler-profiling.md). For paired Linux linker measurements and nightly compiler trials, see [Compiler probes](release.md#compiler-probes).
 

@@ -35,3 +35,14 @@ python3 scripts/render-flamegraph.py dist/performance/compiler/rustc-quill_porta
 ```
 
 Widths approximate active thread samples after filtering common blocking leaves. Functions include time in their descendants. Never sum a parent and its children. Absolute CPU seconds and scheduling delays require separate tracing.
+
+## Linux desktop and server profiles
+
+Download a [Compiler probes](release.md#compiler-probes) timing artifact, then convert its Cargo HTML to an SVG from the repository root.
+
+```sh
+python3 scripts/profile-compiler.py --cargo-report path/to/cargo-timing.html > build.folded
+python3 scripts/render-flamegraph.py build.folded build.svg --unit milliseconds --title "Linux compilation"
+```
+
+The final Cargo unit includes the six extra linker replays. The job summary subtracts those replays from elapsed time. Use the original HTML to inspect dependencies and simultaneous work. Only Cargo units with reported sections can distinguish code generation from other compiler work.

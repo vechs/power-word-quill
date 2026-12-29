@@ -14,6 +14,10 @@ def fold(units):
 
 
 class CompilerProfile(unittest.TestCase):
+    def test_desktop_binary(self):
+        units = [dict(name="power-word-quill", target=" bin", duration=0.7, sections=None)]
+        self.assertEqual(fold(units).strip(), "Cargo;PWQ;power-word-quill bin 700")
+
     def test_parallel_units_and_section_gaps(self):
         units = [
             dict(name="quill_portal", target="", start=0, duration=1, sections=[
