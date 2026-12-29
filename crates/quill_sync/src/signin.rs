@@ -244,13 +244,12 @@ fn platform() -> &'static str {
 /// Exchange a password once for a revocable device credential.
 /// # Errors
 /// Fails for an invalid origin, rejected credentials or unavailable server.
-pub fn password(base: &str, username: &str, password: &str) -> io::Result<String> {
-    token(&post(
-        base,
-        "native/password",
-        &json!({"username":username,"password":password,"platform":platform()}),
-        None,
-    )?)
+pub fn password(base: &str, username: &str, password: &str, factor: &str) -> io::Result<String> {
+    let mut body = json!({"username":username,"password":password,"platform":platform()});
+    if !factor.trim().is_empty() {
+        body["factor"] = factor.trim().into();
+    }
+    token(&post(base, "native/password", &body, None)?)
 }
 
 /// Discard a temporary device when a new sign-in is abandoned.

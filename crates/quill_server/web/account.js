@@ -54,7 +54,7 @@ async function changeEmail(){
     address.type='email'
     address.autocomplete='email'
     address.maxLength=254
-    address.parentElement.after(el('small',tr('For contact only. This does not change your login or password recovery.')))
+    address.parentElement.after(el('small',tr('Saving clears email verification. Verify the address again in the main browser app.')))
     const password=add(tr('Current password'))
     Object.assign(password,{type:'password',required:true,autocomplete:'current-password'})
     address.focus()

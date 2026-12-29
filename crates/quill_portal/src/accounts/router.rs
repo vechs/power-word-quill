@@ -98,7 +98,46 @@ impl App {
                     self.fields.remove("password");
                 }
             }
+            "a:forgot" if !self.logged_in && self.accounts.recovery && !self.demo => {
+                let username = self.get("username").to_owned();
+                self.close();
+                self.set("username", username);
+                self.accounts.forgotten = true;
+                self.accounts.focus_login = true;
+            }
+            "a:request-reset" if self.accounts.forgotten && !self.logged_in => {
+                if self.get("username").trim().is_empty() {
+                    self.notice = "Enter your username.".into();
+                } else {
+                    self.request(
+                        "a:enter-reset",
+                        "POST",
+                        "/recovery",
+                        json!({"username":self.get("username").trim()}),
+                    );
+                }
+            }
+            "a:enter-reset" if self.accounts.forgotten && !self.logged_in => {
+                self.close();
+                self.accounts.resetting = true;
+            }
+            "a:reset" if self.accounts.resetting && !self.logged_in => {
+                if self.get("next") != self.get("again")
+                    || !(12..=512).contains(&self.get("next").len())
+                {
+                    self.notice = "Enter matching passwords of 12 to 512 bytes.".into();
+                } else {
+                    self.request("a:reset","POST","/recovery/reset",json!({"code":self.get("reset-code").trim(),"replacement":self.get("next")}));
+                }
+                self.fields.clear();
+            }
             "a:signup" | "a:signin" if !self.logged_in && !self.demo => {
+                if self.accounts.forgotten {
+                    self.close();
+                }
+                self.accounts.forgotten = false;
+                self.accounts.resetting = false;
+                self.fields.remove("factor");
                 self.accounts.registering = action == "a:signup"
                     && (self.accounts.optional || !self.accounts.invite.is_empty());
                 self.accounts.invalid_username = false;
@@ -237,6 +276,10 @@ impl App {
         if tag.starts_with("a:relay") {
             self.close();
         }
+        // Recovery codes still work if the operator lost the sealing key.
+        if tag == "a:login" && status == 403 {
+            self.accounts.factor = true;
+        }
         if tag == "a:invited" {
             self.fields.remove("invite-pending");
         }
@@ -280,7 +323,16 @@ impl App {
             t if t.starts_with("a:peer:") => self.peer_reply(t, &data, None),
             t if t.starts_with("a:wizard") => self.wizard_reply(t, data),
             t if t.starts_with("a:relay") => self.relay_reply(t, data),
-            "a:policy" => self.accounts.optional = data["require_invitation"] == false,
+            "a:policy" => {
+                self.accounts.optional = data["require_invitation"] == false;
+                self.accounts.recovery = data["recovery"] == true;
+                self.accounts.factor = data["factor"] == true;
+            }
+            "a:enter-reset" => self.accounts_action("a:enter-reset", ""),
+            "a:reset" => {
+                self.accounts_action("a:signin", "");
+                self.notice = "Password changed. Sign in again on each device.".into();
+            }
             "a:providers" => self.accounts.providers = data,
             "a:login" => self.logged_in(&data, false),
             t if ["a:oauth:", "a:qr:", "a:exchange:"]

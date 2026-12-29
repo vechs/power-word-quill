@@ -85,7 +85,7 @@ Choose your initials at the top right of the desktop app or browser library.
 
 - **Profile** changes your display name and avatar initials. Your username stays the same.
 - **[Preferences](#appearance-and-preferences)** includes the default audience for [new server documents](collaboration.md#choose-where-to-save). Existing documents keep their current audience.
-- **Security** opens account settings in the browser. Sign in there independently if needed. Use your current password to update or clear your contact email. This address is for contact only. It cannot be used to sign in or recover a password.
+- **Security** opens account settings in the browser. Sign in there independently if needed. Use your current password to update or clear your contact email. A [verified address](#verify-your-recovery-email) lets you recover your password if your server supports email. Keep using your username to sign in.
 - **Sign out** asks for confirmation in the app or browser you are using.
 
 PWQ issues a revocable device token valid for up to 180 days. Browser sessions last up to 12 hours. Opening the app reuses a valid credential without extending its expiry. If the server rejects it, sign in again. Losing a campaign permission or going offline leaves the login intact.
@@ -110,9 +110,25 @@ If you see an unfamiliar event, check your devices and linked providers. Revoke 
 
 Open the server library in a browser and choose **Security → Change password**. Enter the current password and a different new one (12 to 512 UTF-8 bytes). This signs you out of every browser and revokes every device token, including QR logins. Sign in again on your devices. Linked providers stay linked. Review them under **Sign in to the app** and unlink any you no longer use.
 
+### Verify your recovery email
+
+On a server with an [SMTP relay](deploy.md#optional-smtp-relay), sign in to the default browser interface and choose **Security → Contact email**. Enter your email address and current password, then choose **Save**. Choose **Send verification code**, paste the code from your email and choose **Verify email**. Saving any address clears its previous verification and outstanding codes. Verify existing addresses after upgrading.
+
+If you forget your password, choose **Forgot password?** on the browser sign-in page. Enter your username. The page always shows the same confirmation. Only users with a verified address can receive a reset code. If you have already requested one, choose **I have a code**. Enter the emailed code and a new password twice. This signs every device out. Your authenticator and linked providers remain enabled.
+
+Codes expire after 15 minutes and work once. Allow two minutes before requesting another code. Use only your usual server address. A PWQ email never asks you to send a code to anyone.
+
+### Protect password sign-ins
+
+If your operator [enables authenticators](deploy.md#optional-authenticator-key), choose **Security → Authenticator** in the default browser interface. Enter your password and choose **Download setup file** on a trusted computer without shared downloads. Import the setup key manually into a time-based authenticator app. Keep the eight single-use recovery codes in a safe place separate from your password, then delete the download. **The file contains the authenticator secret.** If the download fails, start setup again. Only the latest setup can be confirmed.
+
+Enter your password and a fresh six-digit code within ten minutes to enable protection. This signs out your other devices. Each subsequent password sign-in in the browser, desktop and Android app requires a fresh code or one unused recovery code. Wait for a new code if you just used the current one. Linked providers enforce their own sign-in policies. QR sign-in uses approval from an existing authorised device.
+
+To change authenticators or replace recovery codes, disable the current authenticator with your password and a fresh code, then enrol again. Disabling it also signs out other devices. If you lose access to your authenticator and all recovery codes, contact your server operator. An email password reset cannot remove an authenticator.
+
 ### Recover a self-hosted account
 
-There is no public password reset endpoint. If you lose access, contact your server operator. Verify the requester's identity separately before recovery. Changing the initial admin environment variable does not reset an existing account.
+If you cannot use a verified email and any required second factor, contact your server operator. Verify the requester's identity separately before recovery. Changing the initial admin environment variable does not reset an existing account.
 
 As the operator, stop every server replica and keep PostgreSQL running. Use the matching server release with the existing database settings. Prepare the replacement password in a private, single-line file outside the checkout with mode 0600. Use a password manager or secret manager. Do not put the password in arguments or shell history. For example, for the `admin` account in [Compose](deploy.md) run the following commands.
 
@@ -122,7 +138,7 @@ docker compose run --rm -T --no-deps server --reset-password admin < /secure/rec
 docker compose up -d server
 ```
 
-For a native installation use `quill_server --reset-password admin < /secure/recovery-password`. This command requires database access and reads only redirected input. It revokes all devices and removes the account’s linked sign-in providers. It never creates an account or grants new roles. Transfer the replacement securely, remove the temporary file, then have the user change their password and relink trusted providers. Review workspace members, pending invitations and worker credentials separately after suspected compromise.
+For a native installation use `quill_server --reset-password admin < /secure/recovery-password`. This command requires database access and reads only redirected input. It revokes all devices, removes linked sign-in providers and authenticators, discards all recovery codes and clears the account’s email verification. It never creates an account or grants new roles. Transfer the replacement securely, remove the temporary file, then have the user change their password, verify their address, re-enable their authenticator and relink trusted providers. Review workspace members, pending invitations and worker credentials separately after suspected compromise.
 
 ## Sign in with a browser
 

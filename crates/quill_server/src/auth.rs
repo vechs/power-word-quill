@@ -3,11 +3,14 @@ pub(crate) mod access;
 mod activity;
 pub(crate) mod admin;
 mod departures;
+mod factor;
+pub(super) use factor::factor_key;
 pub(crate) mod hints;
 mod invitations;
 mod password;
 mod players;
 mod provision;
+mod recovery;
 mod retention;
 pub(super) use password::recover;
 pub(super) use provision::provision;
@@ -30,6 +33,16 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
         .route("/login", post(login))
         .route("/native/password", post(native_login))
         .route("/register", post(register))
+        .route("/recovery", post(recovery::request))
+        .route("/recovery/reset", post(recovery::reset))
+        .route(
+            "/account/email/request",
+            post(recovery::request_verification),
+        )
+        .route("/account/email/verify", post(recovery::verify))
+        .route("/account/factor", get(factor::status).post(factor::enrol))
+        .route("/account/factor/confirm", post(factor::confirm))
+        .route("/account/factor/disable", post(factor::disable))
         .route("/account/password", post(password::change));
     let app = Router::new()
         .merge(crate::security::limit(passwords, 1000, 30)?)
@@ -377,6 +390,8 @@ struct Credentials {
     password: String,
     invitation: Option<String>,
     #[serde(default)]
+    factor: String,
+    #[serde(default)]
     defer_join: bool,
     platform: Option<signin::Platform>,
 }
@@ -487,6 +502,7 @@ async fn check_password(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(UNAUTH)?;
+    factor::check(&state, &mut tx, uid, &body.factor, false).await?;
     let device = make_device(
         &mut tx,
         uid,
@@ -660,7 +676,14 @@ pub(super) fn invitation_policy(
 }
 
 async fn registration(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({"require_invitation": state.require_invitation}))
+    let mut policy = json!({"require_invitation": state.require_invitation});
+    if state.mail.is_some() {
+        policy["recovery"] = true.into();
+    }
+    if state.factor_key.is_some() {
+        policy["factor"] = true.into();
+    }
+    Json(policy)
 }
 
 async fn register(

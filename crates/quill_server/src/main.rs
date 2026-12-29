@@ -50,6 +50,7 @@ struct AppState {
     login: Arc<Semaphore>,
     require_invitation: bool,
     mail: Option<Arc<mail::Mailer>>,
+    factor_key: Option<Arc<ring::aead::LessSafeKey>>,
     metrics: Arc<operations::Metrics>,
     draining: watch::Receiver<bool>,
 }
@@ -248,6 +249,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (47, include_str!("../migrations/0047_entitlements.sql")),
     (48, include_str!("../migrations/0048_replication.sql")),
     (49, include_str!("../migrations/0049_document_search.sql")),
+    (50, include_str!("../migrations/0050_account_recovery.sql")),
     (51, include_str!("../migrations/0051_guests.sql")),
     (52, include_str!("../migrations/0052_evidence.sql")),
 ];
@@ -307,6 +309,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         login: Arc::new(Semaphore::new(4)),
         require_invitation,
         mail,
+        factor_key: auth::factor_key()?,
     };
     let api = Router::new()
         .merge(auth::routes()?)

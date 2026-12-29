@@ -74,7 +74,7 @@ public final class QuillActivity extends GpuiInputActivity {
         super.onDestroy();
     }
 
-    static native void nativeSignIn(String url, String username, String password, String method);
+    static native void nativeSignIn(String url, String username, String password, String factor, String method);
     static native void nativeApprove(String request);
     static native void nativeActive(boolean active);
     static native void nativePair(String code, String device);
@@ -302,9 +302,13 @@ public final class QuillActivity extends GpuiInputActivity {
             form.addView(method);
             form.addView(user);
             form.addView(password);
+            EditText factor = serverInput("Authenticator or recovery code (optional)", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            form.addView(factor);
+            android.widget.ScrollView fields = new android.widget.ScrollView(this);
+            fields.addView(form);
             AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle("Sign in to PWQ Server")
-                    .setView(form)
+                    .setView(fields)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Sign in", (d, button) -> {
                         if (!active || isFinishing()) return;
@@ -326,10 +330,11 @@ public final class QuillActivity extends GpuiInputActivity {
                             }
                         }
                         nativeSignIn(base, user.getText().toString().trim(), password.getText().toString(),
+                            index==0 ? factor.getText().toString().trim() : "",
                             index==0 ? "password" : index==1 ? "browser" : "token");
                     }).create();
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            dialog.setOnDismissListener(d -> password.getText().clear());
+            dialog.setOnDismissListener(d -> { password.getText().clear(); factor.getText().clear(); });
             dialog.show();
             Runnable update = () -> {
                 int selected = server.getSelectedItemPosition();
@@ -339,6 +344,8 @@ public final class QuillActivity extends GpuiInputActivity {
                 url.setVisibility(urls[selected] == null ? View.VISIBLE : View.GONE);
                 method.setVisibility(web ? View.GONE : View.VISIBLE);
                 user.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);
+                factor.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);
+                factor.getText().clear();
                 password.setVisibility(web || index == 1 ? View.GONE : View.VISIBLE);
                 password.setHint(index == 2 ? "Device token" : "Password");
                 password.getText().clear();

@@ -64,3 +64,23 @@ for (const [env,expected] of [
     }),{...env,PWQ_REQUIRE_INVITATION:'true'})
 }
 console.log('Provider configuration and invite-only registration passed')
+
+// No public request or real mail delivery. Exercise pre-login navigation with
+// a configured loopback mail sink, including clearing the previous credentials.
+await withPreviews(async url=>withBrowser(url,async ({wait,evaluate})=>{
+    const button=label=>'[...document.querySelectorAll("form button")].find(e=>e.textContent==='+JSON.stringify(label)+')'
+    const click=async label=>{
+        await wait(button(label)+'!=null')
+        await evaluate(button(label)+'.click()')
+    }
+    await click('Forgot password?')
+    await click('I have a code')
+    await wait('document.querySelector("form [autocomplete=one-time-code]")')
+    assert.equal(await evaluate('document.querySelectorAll("form [autocomplete=new-password]").length'),2)
+    await click('Back to sign in')
+    await wait('document.querySelector("form [autocomplete=current-password]")')
+    assert.equal(await evaluate('document.querySelectorAll("form [autocomplete=new-password]").length'),0)
+    assert.equal(await evaluate('performance.getEntriesByType("resource").some(e=>e.name.includes("/recovery"))'),false)
+}),{PWQ_PUBLIC_ORIGIN:'https://pwq.example', PWQ_SMTP_HOST:'127.0.0.1',
+    PWQ_SMTP_FROM:'quill@example.org', PWQ_SMTP_SECURITY:'loopback', PWQ_SMTP_PORT:'2525'})
+console.log('Recovery form navigation passed')

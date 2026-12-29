@@ -17,6 +17,7 @@ python3 tests/server/smoke.py  # Same package, temporary HTTPS gateway
 python3 tests/server/library.py
 python3 tests/server/accounts.py
 python3 tests/server/invitations.py
+python3 tests/server/invitation_mail.py  # Disposable SMTP sink, reset and MFA replay checks
 python3 tests/server/operations.py  # Local operator commands against a temporary database
 python3 tests/server/access.py
 python3 tests/server/pf2e_cache.py
@@ -68,7 +69,7 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 
 | Routes relative to the prefix | Purpose |
 | --- | --- |
-| `GET /registration` | Public `require_invitation` flag. Assume true on older servers. |
+| `GET /registration` | Public `require_invitation` flag (assume true when absent). Optional `recovery` and `factor` flags indicate configured SMTP and authenticator setup. |
 | `POST /login`, `POST /register`, `POST /logout` | Password login, [registration](deploy.md#registration-policy) and current login revocation. Registration without a code creates no membership. A valid code is redeemed atomically by default. Browser registration adds `defer_join: true` to reserve the code for this account without joining. |
 | `GET /browser/providers`, `POST /browser/oauth/{provider}` | List enabled providers and initiate a linked browser login with a verifier challenge. The provider callback returns a single-use browser grant. |
 | `POST /browser/qr`, `POST /browser/exchange` | Submit a challenge and browser origin to get a QR matrix. Exchange the approved request ID or OAuth grant using the original verifier. Browser and native exchanges are separate. |
@@ -80,6 +81,10 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /account` | Authenticated account name and ID, plus only this session’s display reference (first eight UUID characters), expiry and QR delegation flag. The display reference does not authorise requests. |
 | `GET /account/settings`, `PUT /account/settings` | Read the username, display name, default sharing and version. Submit `base`, `display_name` and `default_visibility` (`private`, `selected`, `campaign` or `gm`). A stale version returns 409. Document permissions are checked separately. |
 | `GET /account/email`, `POST /account/email` | Browser login only. Read your contact address or submit `current` (password) and `email` (empty to clear). Success returns 204. |
+| `POST /account/email/request`, `POST /account/email/verify` | Send a verification code to your saved address, then submit `code`. Saving an address clears verification. |
+| `POST /recovery`, `POST /recovery/reset` | Request with `username` (204 even if unknown). Send `code` and `replacement` within 15 minutes to reset the password and revoke devices. |
+| `GET /account/factor`, `POST /account/factor` | Read authenticator status. With `current` password, start a ten-minute enrolment and privately retain the returned `setup` key and `recovery` codes. |
+| `POST /account/factor/confirm`, `POST /account/factor/disable` | Supply `current` and `factor` to confirm setup or disable protection. Both actions revoke other devices. |
 | `GET /account/activity` | Browser login only. Up to 50 completed security events for this account in reverse order, with only `at` and `action`. |
 | `POST /account/logout-others` | Browser sends the password in `current`. Returns 204 after revoking other sessions. The bearer token identifies the only session to keep. |
 | `POST /account/password` | Browser login sends `current` and `replacement`. Success revokes all sessions and returns 204 |
@@ -119,6 +124,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `DELETE /workspaces/{w}/campaigns/{c}/emojis/{name}` | Remove the emoji and its reactions as a GM or owner |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 | `/workspaces/{w}/sessions/{c}/{s}/job-receipts/{operation_id}` | [Check one submission after an interrupted request](media.md#recover-a-submission-across-replicas) |
+
+For accounts with [authenticator protection](signin.md#protect-password-sign-ins), include `factor` as a string on `POST /login` and `POST /native/password`. Enter a six-digit time-based code or one single-use recovery code. Keep these values and emailed codes out of URLs, application logs and cached UI state.
 
 Connect to `/api/v1/events` over WSS. Send a first JSON message containing `token` and `wid` within five seconds. Treat change notifications as hints. Refetch the authorised catalogue after a notification or reconnect. The server does not stream private payloads on the event channel. All replicas subscribe to the same PostgreSQL channel. A committed change carries only a workspace or account UUID inside the database. The initial hint is immediate. After the first relevant update, PWQ collects changes for a fixed 50 milliseconds and sends one generic refresh hint for the batch. A busy channel never extends that window. Each socket rechecks the device and membership in one database query before each hint or heartbeat. Changes arriving during that check or the send trigger a subsequent refresh. Clients must not count hints to infer individual edits. A listener interruption triggers a fresh read on reconnect. See [replica deployment](deploy.md#run-multiple-server-replicas).
 

@@ -30,6 +30,7 @@ function shareInvitation({id,invitation,email_sent}){
 let openRegistration=false
 function registrationPolicy(config){
     openRegistration=config.require_invitation===false
+    if(config.factor)$('factor-login').hidden=false
     $('signup').hidden=!openRegistration && !pendingLink()
 }
 function rememberInvitation(code){

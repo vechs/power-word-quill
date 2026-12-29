@@ -98,6 +98,7 @@ impl App {
             row(vec![
                 command("Contact email", "a:email"),
                 command("Change password", "a:password"),
+                command("Authenticator", "a:factor"),
                 command("My characters", "a:players:"),
                 command("Account activity", "a:activity"),
             ]),
@@ -162,16 +163,66 @@ impl App {
                     primary("Change password and sign out", "a:change-password"),
                 ],
             ),
-            "a:email" => sheet(
-                "Contact email",
-                vec![
+            "a:email" => {
+                let mut rows = vec![
                     labelled("Contact email", field("email", "email", self.get("email"))),
                     caption(
                         "small",
-                        "For contact only. This does not change your login or password recovery.",
+                        "Saving an address clears verification. Verify the saved address to use password recovery.",
                     ),
                     current(),
                     primary("Save", "a:save-email"),
+                ];
+                if d["recovery"] == true && d["saved"] == true {
+                    if d["verified"] == true {
+                        rows.push(caption("p", "Saved address verified."));
+                    } else {
+                        rows.extend([
+                            caption("p", "Use your currently saved address."),
+                            command("Send verification code", "a:send-verify"),
+                            secret("Verification code", "verify-code"),
+                            command("Verify email", "a:verify-email"),
+                        ]);
+                    }
+                }
+                sheet("Contact email", rows)
+            }
+            "a:factor" => {
+                let mut rows = vec![caption(
+                    "p",
+                    "Protect password sign-ins with an authenticator. Other sign-in providers use their own security settings.",
+                )];
+                if d["active"] == true {
+                    rows.extend([
+                        text("p", format!("{} recovery codes remaining.", d["remaining"])),
+                        current(),
+                        secret("Authenticator or recovery code", "factor"),
+                        command(
+                            "Disable authenticator and sign out other devices",
+                            "a:disable-factor",
+                        ),
+                    ]);
+                } else if d["available"] == true {
+                    rows.extend([caption("p","Download a private setup file with one-time recovery codes. Keep them safe and delete the file after setup."),
+                        current(), primary("Download setup file","a:setup-factor")]);
+                } else {
+                    rows.push(caption(
+                        "p",
+                        "Your server operator has not enabled authenticators.",
+                    ));
+                }
+                sheet("Authenticator", rows)
+            }
+            "a:confirm-factor" => sheet(
+                "Enable authenticator",
+                vec![
+                    caption(
+                        "p",
+                        "Use the setup key from the download in your authenticator app. Save the recovery codes separately and delete the file. Enter the six-digit code within ten minutes.",
+                    ),
+                    current(),
+                    secret("Authenticator code", "factor"),
+                    primary("Enable and sign out other devices", "a:enable-factor"),
                 ],
             ),
             "a:others" => sheet(
@@ -282,6 +333,43 @@ impl App {
         match action {
             "a:settings-refresh" => self.accounts_load(),
             "a:email" => self.request(action, "GET", "/account/email", Value::Null),
+            "a:factor" => self.request(action, "GET", "/account/factor", Value::Null),
+            "a:send-verify" => {
+                self.request("a:verify-sent", "POST", "/account/email/request", json!({}));
+                self.fields.remove("current");
+            }
+            "a:verify-email" => {
+                self.request(
+                    "a:verified",
+                    "POST",
+                    "/account/email/verify",
+                    json!({"code":self.get("verify-code")}),
+                );
+                self.fields.clear();
+            }
+            "a:setup-factor" => {
+                self.request(
+                    "a:setup-factor",
+                    "POST",
+                    "/account/factor",
+                    json!({"current":self.get("current")}),
+                );
+                self.fields.clear();
+            }
+            "a:enable-factor" | "a:disable-factor" => {
+                let path = if action == "a:enable-factor" {
+                    "/account/factor/confirm"
+                } else {
+                    "/account/factor/disable"
+                };
+                self.request(
+                    "a:factor-updated",
+                    "POST",
+                    path,
+                    json!({"current":self.get("current"),"factor":self.get("factor")}),
+                );
+                self.fields.clear();
+            }
             "a:activity" => self.request(action, "GET", "/account/activity", Value::Null),
             "a:audit" | "a:earlier" => {
                 let mut path = format!("{}/audit", self.root());
@@ -317,7 +405,7 @@ impl App {
             }
             "a:save-email" => {
                 self.request(
-                    "a:saved",
+                    "a:email-updated",
                     "POST",
                     "/account/email",
                     json!({"current":self.get("current"),"email":self.get("email").trim()}),
@@ -391,6 +479,37 @@ impl App {
             "a:email" => {
                 self.open(tag);
                 self.set("email", s(&data, "email"));
+                self.accounts.detail = json!({
+                    "saved": !s(&data, "email").is_empty(),
+                    "recovery": data["recovery"],
+                    "verified": data["verified"]
+                });
+            }
+            "a:email-updated" | "a:verified" => {
+                self.close();
+                self.accounts_action("a:email", "");
+            }
+            "a:verify-sent" => {
+                self.notice = "Check your saved email for a verification code.".into()
+            }
+            "a:factor" => {
+                self.open(tag);
+                self.accounts.detail = data;
+            }
+            "a:factor-updated" => {
+                self.close();
+                self.accounts_load();
+                self.notice = "Authenticator settings updated. Other devices signed out.".into();
+            }
+            "a:setup-factor" => {
+                let codes = arr(&data, "recovery")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let key = s(&data, "setup");
+                self.effect(json!({"kind":"download","name":"pwq-private-setup.txt","text":format!("Power Word Quill authenticator setup\nEnter this time-based setup key (SHA1, six digits, 30 seconds) in your authenticator.\n{key}\n\nKeep these single-use recovery codes securely, separate from your password.\n{codes}\n\nDelete this file after setup.\n")}));
+                self.open("a:confirm-factor");
             }
             "a:activity" | "a:audit" => {
                 self.open(tag);

@@ -31,7 +31,11 @@ enum Method {
     Clipboard,
 }
 enum Login {
-    Password(String, zeroize::Zeroizing<String>),
+    Password(
+        String,
+        zeroize::Zeroizing<String>,
+        zeroize::Zeroizing<String>,
+    ),
     Browser(signin::Browser),
     Qr,
     Scan(signin::DesktopRequest),
@@ -92,6 +96,7 @@ pub(super) struct Panel {
     address: Field,
     username: Field,
     password: Field,
+    factor: Field,
     pub(super) location: Option<&'static signin::Location>,
     qr: Option<(Rc<qrcode::QrCode>, String)>,
     account: Option<String>,
@@ -144,6 +149,7 @@ impl Panel {
             address: field("", cx),
             username: field("", cx),
             password: fields::password_field(cx),
+            factor: fields::password_field(cx),
             location: signin::locations().first(),
             qr: None,
             account: None,
@@ -198,6 +204,7 @@ impl Panel {
             self.location = location;
             self.username = field("", cx);
             self.password = fields::password_field(cx);
+            self.factor = fields::password_field(cx);
             self.current.status = "";
             cx.notify();
         }
@@ -210,6 +217,7 @@ impl Panel {
         self.current.status = "";
         self.qr = None;
         self.password = fields::password_field(cx);
+        self.factor = fields::password_field(cx);
     }
 
     pub(super) fn signed_in(&self) -> bool {
@@ -479,12 +487,16 @@ impl Desktop {
             cx.notify();
             return;
         };
+        let factor =
+            zeroize::Zeroizing::new(self.server.factor.read(cx).as_str().trim().to_owned());
         let password = zeroize::Zeroizing::new(self.server.password.read(cx).as_str().to_owned());
         self.server.password = fields::password_field(cx);
+        self.server.factor = fields::password_field(cx);
         let login = match method {
             Method::Password => Login::Password(
                 self.server.username.read(cx).as_str().trim().to_owned(),
                 password,
+                factor,
             ),
             Method::Browser => {
                 let Ok((listener, link)) = signin::Browser::new(&url) else {
@@ -561,8 +573,8 @@ impl Desktop {
                     method => {
                         let token = match method {
                             Login::Clipboard(token) => token,
-                            Login::Password(user, password) => {
-                                signin::password(&base, &user, &password).ok()?
+                            Login::Password(user, password, factor) => {
+                                signin::password(&base, &user, &password, &factor).ok()?
                             }
                             Login::Browser(browser) => browser.wait(&cancel).ok()?,
                             Login::Scan(request) => request.wait(&cancel).ok()?,
@@ -858,8 +870,11 @@ impl Desktop {
             if self.server.cancellable {
                 self.server.cancel(cx);
             }
-            if !self.server.password.read(cx).as_str().is_empty() {
+            if !self.server.password.read(cx).as_str().is_empty()
+                || !self.server.factor.read(cx).as_str().is_empty()
+            {
                 self.server.password = fields::password_field(cx);
+                self.server.factor = fields::password_field(cx);
             }
             self.server.draft = scope::Draft::default();
         }
@@ -1549,6 +1564,17 @@ impl Desktop {
             .child(setting_row(
                 tr("Password"),
                 input("server-password", &panel.password, tr("Password")).on_key_down(cx.listener(
+                    |v, e: &gpui::KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "enter" {
+                            v.sign_in_server(Method::Password, window, cx);
+                            cx.stop_propagation();
+                        }
+                    },
+                )),
+            ))
+            .child(setting_row(
+                tr("Authenticator or recovery code"),
+                input("server-factor", &panel.factor, tr("Optional")).on_key_down(cx.listener(
                     |v, e: &gpui::KeyDownEvent, window, cx| {
                         if e.keystroke.key == "enter" {
                             v.sign_in_server(Method::Password, window, cx);

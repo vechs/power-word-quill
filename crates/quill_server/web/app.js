@@ -175,13 +175,19 @@ if(!demo){
         try {
             const values = Object.fromEntries(new FormData(event.target))
             const register=event.submitter?.value==='register'
+            if(register || !values.factor)delete values.factor
+            event.target.elements.factor.value=''
+            event.target.elements.password.value=''
             const code=register?pendingLink():null
             if(register && !code && !openRegistration)return
             if(code)Object.assign(values,{invitation:code,defer_join:true})
             const result=await request(register?'/register':'/login','POST',values)
             if(code)rememberInvitation(code)
             await finishBrowserLogin(result)
-        } catch(e) {report(e)}
+        } catch(e) {
+            if(e.status===403)$('factor-login').hidden=false
+            report(e)
+        }
     }
     $('logout').onclick=async()=>{try{await request('/logout','POST')}catch(e){report(e)}finally{reset()}}
 }

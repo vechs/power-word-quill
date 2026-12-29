@@ -13,6 +13,7 @@
 <form id="login" method="post" class="card"><p class="kicker">PWQ Server</p><h1 data-message="Your campaign library">Your campaign library</h1>
 <label><span data-message="Username">Username</span><input name="username" autocomplete="username" required></label>
 <label><span data-message="Password">Password</span><input type="password" name="password" autocomplete="current-password" required></label>
+<label id="factor-login" hidden><span data-message="Authenticator or recovery code">Authenticator or recovery code</span><input type="password" name="factor" autocomplete="one-time-code" data-message="Optional" placeholder="Optional"></label>
 <button class="primary" value="login" data-message="Sign in">Sign in</button>
 <div id="other-login" hidden>
 <p class="login-divider" data-message="Or continue with">Or continue with</p>

@@ -282,7 +282,10 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     } else if tag == "button" {
         attr(
             "type",
-            if matches!(n.action.as_str(), "a:login" | "a:register") {
+            if matches!(
+                n.action.as_str(),
+                "a:login" | "a:register" | "a:request-reset" | "a:reset"
+            ) {
                 "submit"
             } else {
                 "button"
@@ -400,6 +403,8 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
                         },
                     )?;
                 }
+                "factor" | "reset-code" | "verify-code" => attr("autocomplete", "one-time-code")?,
+                "next" | "again" if n.has("new-password") => attr("autocomplete", "new-password")?,
                 "invite-email" | "wizard-token" => attr("autocomplete", "off")?,
                 _ => {}
             }

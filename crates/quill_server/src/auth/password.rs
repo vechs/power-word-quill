@@ -12,10 +12,10 @@ pub(super) struct Change {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Confirm {
-    current: String,
+    pub(super) current: String,
 }
 
-async fn verify(state: &AppState, user: &User, current: String) -> ApiResult<String> {
+pub(super) async fn verify(state: &AppState, user: &User, current: String) -> ApiResult<String> {
     user.account()?;
     let name: String = sqlx::query_scalar("SELECT username FROM users WHERE id=$1")
         .bind(user.id)
@@ -34,7 +34,7 @@ async fn verify(state: &AppState, user: &User, current: String) -> ApiResult<Str
     Ok(previous)
 }
 
-async fn lock_account(pool: &PgPool, user: &User, previous: &str) -> ApiResult<Tx> {
+pub(super) async fn lock_account(pool: &PgPool, user: &User, previous: &str) -> ApiResult<Tx> {
     let mut tx = pool.begin().await?;
     // Serialize before locking any device. A stale verification cannot
     // authorise another change after a password rotation or revocation.
@@ -94,7 +94,7 @@ pub(super) async fn logout_others(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn revoke_sessions(tx: &mut Tx, uid: Uuid, keep: Option<Uuid>) -> ApiResult<()> {
+pub(super) async fn revoke_sessions(tx: &mut Tx, uid: Uuid, keep: Option<Uuid>) -> ApiResult<()> {
     sqlx::query("DELETE FROM oauth_grants WHERE user_id=$1")
         .bind(uid)
         .execute(&mut **tx)
@@ -108,14 +108,26 @@ async fn revoke_sessions(tx: &mut Tx, uid: Uuid, keep: Option<Uuid>) -> ApiResul
     Ok(())
 }
 
-async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiResult<()> {
+pub(super) async fn replace(mut tx: Tx, uid: Uuid, encoded: &str, recovery: bool) -> ApiResult<()> {
     sqlx::query("UPDATE users SET password_hash=$2,attempts=0,login_start=now() WHERE id=$1")
         .bind(uid)
         .bind(encoded)
         .execute(&mut *tx)
         .await?;
+    super::recovery::clear(&mut tx, uid).await?;
+    sqlx::query(
+        "DELETE FROM password_factors WHERE user_id=$1 AND ($2 OR pending_until IS NOT NULL)",
+    )
+    .bind(uid)
+    .bind(recovery)
+    .execute(&mut *tx)
+    .await?;
     revoke_sessions(&mut tx, uid, None).await?;
     if recovery {
+        sqlx::query("UPDATE users SET email_verified=false WHERE id=$1")
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM oauth_identities WHERE user_id=$1")
             .bind(uid)
             .execute(&mut *tx)
@@ -190,7 +202,8 @@ pub(super) async fn contact(
     }
     let previous = verify(&state, &user, body.current).await?;
     let mut tx = lock_account(&state.pool, &user, &previous).await?;
-    sqlx::query("UPDATE users SET contact_email=nullif($1,'') WHERE id=$2")
+    super::recovery::clear(&mut tx, user.id).await?;
+    sqlx::query("UPDATE users SET contact_email=nullif($1,''),email_verified=false WHERE id=$2")
         .bind(email)
         .bind(user.id)
         .execute(&mut *tx)

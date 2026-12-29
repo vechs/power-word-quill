@@ -2,7 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from email import policy
 from email.parser import BytesParser
+import base64
+import hmac
 import json
+import secrets
+import tempfile
+import time
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from threading import Thread
 
@@ -110,6 +115,84 @@ def check(env, sink, west, east, disabled, secure):
     print("Invitation SMTP delivery, manual fallback and cross-replica quotas passed")
 
 
+def account_security(settings, sink, disabled):
+    with tempfile.NamedTemporaryFile() as key:
+        key.write(secrets.token_bytes(32))
+        key.flush()
+        settings = dict(settings, PWQ_MFA_KEY_FILE=key.name)
+        with server(settings) as a, server(settings) as b:
+            account_flows(settings, sink, a, b, disabled)
+
+
+def account_flows(settings, sink, a, b, disabled):
+    old = settings["PWQ_ADMIN_PASSWORD"]
+    login = dict(username="admin", password=old)
+    user = api(a, "/login", body=login)["token"]
+    assert api(a, "/registration")["recovery"]
+    assert api(a, "/registration")["factor"]
+    assert not api(disabled, "/account/factor", user)["available"]
+    api(a, "/account/email", user, dict(email=RECIPIENT, current=old), status=204)
+    assert not api(b, "/account/email", user)["verified"]
+    sink.received.clear()
+    query = dict(username="admin")
+    api(a, "/recovery", body=dict(username="unknown"), status=204)
+    api(b, "/recovery", body=query, status=204)
+    api(a, "/account/email/request", user, {}, status=204)
+    api(b, "/account/email/request", user, {}, status=429)
+    message, = sink.received
+    code = next(word for word in message.get_content().split() if len(word) == 64)
+    assert len(code) == 64
+    api(a, "/recovery/reset", body=dict(code=code, replacement=old), status=400)
+    api(b, "/account/email/verify", user, dict(code=code), status=204)
+    api(a, "/account/email/verify", user, dict(code=code), status=400)
+    assert api(a, "/account/email", user)["verified"]
+    api(a, "/recovery", body=query, status=204)
+    for _ in range(100):
+        if len(sink.received) == 2:
+            break
+        time.sleep(0.05)
+    assert len(sink.received) == 2
+    message = sink.received[-1]
+    reset = next(word for word in message.get_content().split() if len(word) == 64)
+    new = secrets.token_hex(24)
+    body = dict(code=reset, replacement=new)
+    with ThreadPoolExecutor(2) as pool:
+        statuses = list(pool.map(lambda base: api(base, "/recovery/reset", body=body, status=None), (a,b)))
+    assert sorted(statuses) == [204,400]
+    api(a, "/account", user, status=401)
+    api(a, "/login", body=login, status=401)
+    login.update(password=new)
+    user = api(a, "/login", body=login)["token"]
+    second = api(b, "/login", body=login)["token"]
+    setup = api(a, "/account/factor", user, dict(current=new))
+    assert len(setup["recovery"]) == 8
+    seed = base64.b32decode(setup["setup"])
+    mac = hmac.digest(seed, (int(time.time())//30).to_bytes(8, 'big'), 'sha1')
+    idx = mac[-1] & 15
+    code = f"{(int.from_bytes(mac[idx:idx+4], 'big') & 0x7fffffff)%1000000:06d}"
+    proof = dict(current=new, factor=code)
+    api(b, "/account/factor/confirm", user, proof, status=204)
+    api(a, "/account", second, status=401)
+    api(b, "/login", body=login, status=403)
+    api(a, "/login", body=dict(login, factor=code), status=403)
+    api(disabled, "/login", body=login, status=403)
+    api(disabled, "/login", body=dict(login, factor=code), status=503)
+    token = setup["recovery"][0]
+    with ThreadPoolExecutor(2) as pool:
+        statuses = list(pool.map(lambda base: api(base, "/native/password",
+            body=dict(login, factor=token, platform="desktop"), status=None), (a,b)))
+    assert sorted(statuses) == [200,403]
+    assert api(a, "/account/factor", user)["remaining"] == 7
+    api(a, "/account/factor/disable", user, dict(proof, factor=setup["recovery"][1]), status=204)
+    api(b, "/login", body=login)
+    # Changing an address invalidates verification but cannot bypass the
+    # rolling mail budget on another replica.
+    api(a, "/account/email", user, dict(email=RECIPIENT, current=new), status=204)
+    assert not api(b, "/account/email", user)["verified"]
+    api(b, "/account/email/request", user, {}, status=429)
+    print("Verified mail recovery, factor enrollment and cross-replica replay checks passed")
+
+
 if __name__ == "__main__":
     with database() as env, ThreadingTCPServer(("127.0.0.1", 0), Sink) as sink:
         sink.received = []
@@ -123,5 +206,6 @@ if __name__ == "__main__":
             with (server(settings) as west, server(settings) as east, server(env) as disabled,
                   server(dict(settings, PWQ_SMTP_SECURITY="starttls")) as secure):
                 check(env, sink, west, east, disabled, secure)
+                account_security(settings, sink, disabled)
         finally:
             sink.shutdown()

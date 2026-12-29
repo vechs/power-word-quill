@@ -111,6 +111,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
     url: JString<'a>,
     user: JString<'a>,
     password: JString<'a>,
+    factor: JString<'a>,
     method: JString<'a>,
 ) {
     use quill_sync::signin;
@@ -131,6 +132,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
         };
         let user = user.to_string();
         let password = password.to_string();
+        let factor = factor.to_string();
         let browser = match method.to_string().as_str() {
             "browser" => {
                 let Ok((listener, link)) = signin::Browser::new(&base) else {
@@ -158,7 +160,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
             let token = if let Some(browser) = browser {
                 browser.wait(&stop)
             } else {
-                signin::password(&base, &user, &password)
+                signin::password(&base, &user, &password, &factor)
             };
             if !stop.load(Ordering::Acquire) {
                 c.sign_in(base, token.unwrap_or_default());

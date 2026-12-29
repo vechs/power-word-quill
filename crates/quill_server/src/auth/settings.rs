@@ -65,9 +65,12 @@ pub(super) async fn update(
 pub(super) async fn email(State(state): State<AppState>, user: User) -> ApiResult<Json<Value>> {
     user.account()?;
     let mut tx = user.begin(&state.pool).await?;
-    let address: Option<String> = sqlx::query_scalar("SELECT contact_email FROM users WHERE id=$1")
-        .bind(user.id)
-        .fetch_one(&mut *tx)
-        .await?;
-    Ok(Json(json!({"email":address})))
+    let (address, verified): (Option<String>, bool) =
+        sqlx::query_as("SELECT contact_email,email_verified FROM users WHERE id=$1")
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    Ok(Json(
+        json!({"email":address,"verified":verified,"recovery":state.mail.is_some()}),
+    ))
 }

@@ -36,6 +36,10 @@ pub(crate) struct State {
     providers: Value,
     optional: bool,
     registering: bool,
+    recovery: bool,
+    factor: bool,
+    forgotten: bool,
+    resetting: bool,
     invalid_username: bool,
     invalid_password: bool,
     proof: String,
@@ -168,6 +172,25 @@ impl App {
         let a = &self.accounts;
         let mut gate = node("main").key("gate");
         let mut form = node("form").key("login").class("card");
+        if a.forgotten && a.recovery && !self.demo {
+            form = form.child(caption("h1", "Reset password"));
+            form = if a.resetting {
+                form.child(caption("p", "If you have a verified email address, check it for a code. Codes expire in 15 minutes."))
+                    .child(secret("Reset code", "reset-code"))
+                    .child(labelled("New password (12 to 512 bytes)",field("password","next","").class("new-password")))
+                    .child(labelled("Repeat new password",field("password","again","").class("new-password")))
+                    .child(caption("small", "This signs out every device. Linked providers and your authenticator stay enabled."))
+                    .child(primary("Change password and sign out", "a:reset"))
+            } else {
+                form.child(labelled(
+                    "Username",
+                    field("textinput", "username", self.get("username")),
+                ))
+                .child(primary("Send reset code", "a:request-reset"))
+                .child(command("I have a code", "a:enter-reset"))
+            };
+            return gate.child(form.child(command("Back to sign in", "a:signin")));
+        }
         if self.demo {
             gate = gate.child(group(
                 "intro",
@@ -231,11 +254,20 @@ impl App {
         if self.demo {
             form = form.child(primary("Sign in", "a:login")).child(caption("small", "Edits stay in this tab. The campaign resets every 30 minutes, on the hour and half hour."));
         } else {
+            if a.factor && !a.registering {
+                form = form.child(secret(
+                    "Authenticator or recovery code (optional)",
+                    "factor",
+                ));
+            }
             form = form.child(if a.registering {
                 primary("Create account", "a:register")
             } else {
                 primary("Sign in", "a:login")
             });
+            if a.recovery && !a.registering {
+                form = form.child(command("Forgot password?", "a:forgot"));
+            }
             if a.secure {
                 form = form.child(caption("p", "Or continue with").class("separator"));
                 let enabled = arr(&a.providers, "enabled");
@@ -279,6 +311,7 @@ impl App {
     fn login(&mut self, register: bool) {
         let username = self.get("username").trim().to_owned();
         let password = self.fields.remove("password").unwrap_or_default();
+        let factor = self.fields.remove("factor").unwrap_or_default();
         if self.demo {
             if username == "demo" && password == "demo" {
                 self.enter_demo()
@@ -303,6 +336,9 @@ impl App {
             return;
         }
         let mut data = json!({"username":username,"password":password});
+        if !register && !factor.is_empty() {
+            data["factor"] = json!(factor.trim());
+        }
         if register {
             if !self.accounts.invite.is_empty() {
                 data["invitation"] = json!(self.accounts.invite);
@@ -340,6 +376,8 @@ impl App {
             return;
         }
         self.close();
+        self.accounts.forgotten = false;
+        self.accounts.resetting = false;
         self.logged_in = true;
         self.accounts.qr = qr;
         self.accounts.proof.clear();

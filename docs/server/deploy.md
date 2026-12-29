@@ -89,7 +89,7 @@ By default, new accounts require a valid invitation. For public sign-up, set `PW
 
 ### Optional SMTP relay
 
-To let workspace and campaign owners email [invitation links](collaboration.md#invite-someone), configure the server on every replica. For Compose, add these settings to the private `.env` beside `compose.yaml` and run `docker compose up -d server`. Keep the file out of version control.
+To enable [verified recovery email](signin.md#verify-your-recovery-email) and let workspace and campaign owners email [invitation links](collaboration.md#invite-someone), configure the server on every replica. For Compose, add these settings to the private `.env` beside `compose.yaml` and run `docker compose up -d server`. Keep the file out of version control.
 
 ```dotenv
 PWQ_PUBLIC_ORIGIN=https://quill.example.org
@@ -104,6 +104,29 @@ PWQ_SMTP_PASSWORD=replace-with-relay-secret
 Set the host to a bare hostname or IP address. Choose a sender address accepted by the relay. Leave both authentication variables empty for a relay that authorises the server without a password. The default transport requires STARTTLS on port 587. For implicit TLS, set `PWQ_SMTP_SECURITY=tls` and specify the relay port, usually 465. Only a local test sink on a literal loopback IP can use unauthenticated `loopback` mode. An empty host disables mail. Demo-only servers never send email.
 
 PWQ uses the configured public origin for links. A single message goes to one address after the invitation commits. Requests are limited to ten per sender and 120 per installation over a rolling hour, including failed attempts. Each replica allows four simultaneous sends and waits up to eight seconds. If delivery is unconfirmed, the same invitation remains available to copy. No automatic retries occur. Relay acceptance does not guarantee inbox delivery.
+
+Account verification and password reset emails include the public server address and a separate one-time code. Only a digest of the code is stored in PostgreSQL. Account email has a separate rolling hourly budget of ten attempts per account and 120 across all replicas, with two minutes between requests of the same kind. Keep mail previews, relay debug logs and request bodies out of public logs. Limit public requests on the proxy, particularly for the `/api/v1/recovery` endpoint.
+
+### Optional authenticator key
+
+Set `PWQ_MFA_KEY_FILE` on each replica to offer [second factors for password sign-in](signin.md#protect-password-sign-ins). This variable names a file containing **exactly 32 random bytes**, in binary. Generate it once in a protected folder outside the checkout. The following subshell refuses to overwrite an existing key.
+
+```sh
+(umask 077 && set -C && openssl rand 32 > pwq-mfa.key)
+```
+
+Provision the same key read-only to every replica, readable only by the service account (UID 10001 in the container) and the operator. Back it up separately from PostgreSQL. Keep server clocks synchronised. For example, add the following to `compose.override.yaml` alongside the supplied Compose file, adapting the host path to your private key.
+
+```yaml
+services:
+  server:
+    environment:
+      PWQ_MFA_KEY_FILE: /run/secrets/pwq-mfa
+    volumes:
+      - /secure/pwq-mfa.key:/run/secrets/pwq-mfa:ro
+```
+
+Restart the server after provisioning. A missing configuration disables new enrolments. An unreadable configured file or invalid length prevents startup. The key protects enrolled authenticator secrets in the database. Replacing or losing it prevents authenticator validation and **does not** remove the second-factor requirement. Restore the original key, use an unused recovery code or follow [operator recovery](signin.md#recover-a-self-hosted-account).
 
 ### Optional inference worker
 
@@ -371,7 +394,7 @@ A backup can bring back logins, invitations and worker tokens that were revoked 
 quill_server --invalidate-restored-credentials --confirm-database pwq_rehearsal
 ```
 
-The command checks the database name, schema and connected clients. It signs out every browser, phone and desktop, closes playback grants and expires pending QR approvals, OAuth exchanges, group suggestions and invitations. It also revokes worker registrations, cancels queued and running jobs and closes microphone rooms. **Unfinished browser room takes become unrecoverable.** Completed recordings and ordinary resumable uploads remain available under normal permissions. Changes commit together.
+The command checks the database name, schema and connected clients. It signs out every browser, phone and desktop, closes playback grants and expires pending QR approvals, OAuth exchanges, group suggestions and invitations. It clears email challenges, pending authenticator setups and every single-use recovery code, including unused ones. Enrolled authenticators remain required. Have affected users replace recovery codes after signing in. It also revokes worker registrations, cancels queued and running jobs and closes microphone rooms. **Unfinished browser room takes become unrecoverable.** Completed recordings and ordinary resumable uploads remain available under normal permissions. Changes commit together.
 
 Before restoring traffic, check passwords, linked identities, memberships, access policies and shared content against your records. These remain as of the backup. Use [account recovery](signin.md#recover-a-self-hosted-account) where needed, issue fresh invitations and register trusted workers again. Verify old tokens fail and new sign-ins work. Previously downloaded copies remain on client devices.
 

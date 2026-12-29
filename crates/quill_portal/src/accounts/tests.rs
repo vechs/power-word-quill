@@ -739,3 +739,88 @@ fn preview_reflects_the_draft_policy_and_each_members_current_audience() {
     assert!(contains(&app.grants_modal(), "5 of 8 visible"));
     assert_eq!(request(&app)["method"], "GET");
 }
+
+#[test]
+fn recovery_requires_discovery_and_never_retains_signin_or_reset_credentials() {
+    let mut app = App::default();
+    assert!(!contains(&app.accounts_login(), "Forgot password?"));
+    app.accounts_reply(
+        "a:policy",
+        json!({"recovery":true,"require_invitation":true}),
+    );
+    assert!(contains(&app.accounts_login(), "Forgot password?"));
+    app.set("username", "fern");
+    app.set("password", "private password");
+    app.accounts_action("a:forgot", "");
+    assert!(app.get("password").is_empty());
+    app.accounts_action("a:request-reset", "");
+    assert_eq!(request(&app)["path"], "/recovery");
+    assert_eq!(request(&app)["body"], json!({"username":"fern"}));
+    app.accounts_reply("a:enter-reset", Value::Null);
+    assert!(contains(&app.accounts_login(), "Reset code"));
+    app.set("reset-code", "synthetic code");
+    app.set("next", "synthetic password");
+    app.set("again", "synthetic password");
+    app.accounts_action("a:reset", "");
+    assert_eq!(request(&app)["path"], "/recovery/reset");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"code":"synthetic code","replacement":"synthetic password"})
+    );
+    assert!(app.fields.is_empty());
+    app.accounts_reply("a:reset", Value::Null);
+    assert!(contains(&app.accounts_login(), "Forgot password?"));
+    assert!(!app.logged_in);
+}
+
+#[test]
+fn authenticator_requires_confirmation_and_never_projects_setup_secrets() {
+    let mut app = workspace();
+    app.accounts_reply(
+        "a:email",
+        json!({"email":"fern@example.org","recovery":true,"verified":false}),
+    );
+    assert!(contains(&app.accounts_modal(), "Verify email"));
+    app.set("verify-code", "synthetic");
+    app.accounts_action("a:verify-email", "");
+    assert_eq!(request(&app)["path"], "/account/email/verify");
+    assert!(app.fields.is_empty());
+    app.accounts_reply("a:factor", json!({"available":true,"active":false}));
+    assert!(contains(&app.accounts_modal(), "Download setup file"));
+    app.set("current", "synthetic password");
+    app.accounts_action("a:setup-factor", "");
+    assert_eq!(request(&app)["path"], "/account/factor");
+    assert!(app.fields.is_empty());
+    app.accounts_reply(
+        "a:setup-factor",
+        json!({"setup":"fixture key","recovery":["fixture secret"]}),
+    );
+    assert_eq!(app.modal, "a:confirm-factor");
+    assert!(!contains(&app.accounts_modal(), "fixture"));
+    assert!(
+        app.effects
+            .iter()
+            .any(|e| e["kind"] == "download" && s(e, "text").contains("fixture secret"))
+    );
+    app.set("factor", "123456");
+    app.set("current", "synthetic password");
+    app.accounts_action("a:enable-factor", "");
+    assert_eq!(request(&app)["path"], "/account/factor/confirm");
+    assert!(app.fields.is_empty());
+}
+
+#[test]
+fn sign_in_forwards_factor_once_even_if_server_key_went_missing() {
+    let mut app = App::default();
+    app.accounts_error("a:login", 403, "Use a recovery code.");
+    assert!(contains(
+        &app.accounts_login(),
+        "Authenticator or recovery code"
+    ));
+    app.set("username", "fern");
+    app.set("password", "synthetic password");
+    app.set("factor", " 123456 ");
+    app.accounts_action("a:login", "");
+    assert_eq!(request(&app)["body"]["factor"], "123456");
+    assert!(app.get("factor").is_empty());
+}

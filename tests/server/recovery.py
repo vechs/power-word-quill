@@ -181,6 +181,12 @@ def exercise(env):
     sql("DELETE FROM schema_versions WHERE version=99999")
     sql("""
         INSERT INTO invitations(digest,workspace_id,role) SELECT 'synthetic',id,'player' FROM workspaces;
+        INSERT INTO account_codes(user_id,purpose,digest) SELECT id,'reset','synthetic' FROM users WHERE username='admin';
+        INSERT INTO password_factors(user_id,sealed,recovery,pending_until)
+            SELECT id,'pending','{}',now() FROM users WHERE username='admin';
+        INSERT INTO users(id,username,password_hash) VALUES(gen_random_uuid(),'synthetic','invalid');
+        INSERT INTO password_factors(user_id,sealed,recovery)
+            SELECT id,'enrolled','{synthetic}' FROM users WHERE username='synthetic';
         INSERT INTO desktop_requests(id,challenge) VALUES (gen_random_uuid(), 'fixture');
         CREATE FUNCTION fail_restore() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN RAISE EXCEPTION 'interrupted'; END; $$;
@@ -188,6 +194,8 @@ def exercise(env):
             FOR EACH STATEMENT EXECUTE FUNCTION fail_restore();
     """)
     invalidate(*confirmation)
+    assert sql("SELECT count(*) FROM account_codes") == "1"
+    assert sql("SELECT count(*) FROM password_factors") == "2"
     assert sql("SELECT count(*) FROM devices") == "1"
     assert sql("SELECT count(*) FROM invitations") == "1"
     assert sql("SELECT count(*) FROM inference_workers WHERE token_hash IS NOT NULL") == "1"
@@ -195,6 +203,9 @@ def exercise(env):
     assert "invalidated" in invalidate(*confirmation, success=True)
     assert sql("SELECT count(*) FROM invitations") == "0"
     assert sql("SELECT count(*) FROM desktop_requests") == "0"
+    assert sql("SELECT count(*) FROM account_codes") == "0"
+    assert sql("SELECT cardinality(recovery) FROM password_factors WHERE pending_until IS NULL") == "0"
+    assert sql("SELECT count(*) FROM password_factors") == "1"
     assert sql("SELECT count(*) FROM inference_jobs WHERE status='cancelled' AND lease IS NULL") == "1"
     with server(restored) as base:
         for path, kwargs in [(track, {}), ("/worker/claim", dict(method="POST",

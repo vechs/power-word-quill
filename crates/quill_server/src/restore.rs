@@ -34,8 +34,13 @@ pub(super) async fn invalidate(pool: &PgPool, name: &str) -> Result<()> {
     schema::current(&mut tx).await?;
     // Device removal also invalidates playback streams. Revoking microphone
     // rooms retires interrupted takes, preserving already completed tracks.
+    // A backup may resurrect a spent recovery code. Keep enrolled factors
+    // required, but discard those codes and any unconfirmed setup secrets.
     sqlx::raw_sql(
-        "DELETE FROM invitations;
+        "DELETE FROM account_codes;
+         DELETE FROM password_factors WHERE pending_until IS NOT NULL;
+         UPDATE password_factors SET recovery='{}';
+         DELETE FROM invitations;
          DELETE FROM intelligence_runs WHERE status IN ('queued','running','failed');
          DELETE FROM desktop_requests;
          DELETE FROM oauth_requests;

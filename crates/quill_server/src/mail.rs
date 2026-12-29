@@ -99,19 +99,42 @@ impl Mailer {
     }
 
     pub(super) async fn send(&self, to: Address, code: &str) -> bool {
+        self.deliver(to,"Power Word Quill invitation",format!(
+            "You have been invited to Power Word Quill. Open this private link to review the invitation and decide whether to join.\n\n{}/#invite={code}\n\nPlease do not forward this link. If you were not expecting this invitation, you can ignore this email.",
+            self.origin
+        )).await
+    }
+
+    pub(super) async fn account(&self, to: Address, code: &str, reset: bool) -> bool {
+        let (subject, step) = if reset {
+            (
+                "Reset your Power Word Quill password",
+                "Choose Forgot password on the sign-in page and enter this password reset code.",
+            )
+        } else {
+            (
+                "Verify your Power Word Quill email",
+                "Choose Contact email under Security and enter this verification code.",
+            )
+        };
+        self.deliver(to,subject,format!(
+            "Open {}/ in your browser. {step}\n\n{code}\n\nThis single-use code expires in 15 minutes. Never forward it. If you did not request it, ignore this message.",
+            self.origin
+        )).await
+    }
+
+    async fn deliver(&self, to: Address, subject: &str, body: String) -> bool {
         let Ok(_slot) = self.slots.try_acquire() else {
             return false;
         };
-        // No user-controlled names, links, HTML, or free text.
         let Ok(message) = Message::builder()
             .from(self.from.clone().into())
             .to(to.into())
-            .subject("Power Word Quill invitation")
-            .body(format!(
-                "You have been invited to Power Word Quill. Open this private link to review the invitation and decide whether to join.\n\n{}/#invite={code}\n\nPlease do not forward this link. If you were not expecting this invitation, you can ignore this email.",
-                self.origin
-            ))
-        else { return false };
+            .subject(subject)
+            .body(body)
+        else {
+            return false;
+        };
         matches!(
             timeout(DEADLINE, self.transport.send(message)).await,
             Ok(Ok(_))
