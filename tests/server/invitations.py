@@ -240,9 +240,12 @@ def check_players(env, west, east):
     ws = "/workspaces/" + api(west, "/workspaces", admin, dict(name="Maps"))["id"]
     invite = ws + "/invitations"
     first, second, excluded = [uid() for _ in range(3)]
+    session = uid()
+    line = dict(id=uid(), speaker="Morgan", text="The key", actor="Fern", tag="ic", time="12:01", notes=[])
     for cid in (first, second, excluded):
-        api(west, ws + "/publish", admin, dict(campaign_id=cid, id=uid(), campaign="Map",
-            name="One", live=False, revision="1", operation_id=uid(), base=0, references=[], lines=[]), "PUT")
+        api(west, ws + "/publish", admin, dict(campaign_id=cid, id=session if cid == second else uid(),
+            campaign="Map", name="One", live=False, revision="1", operation_id=uid(), base=0,
+            references=[], lines=[line] if cid == second else []), "PUT")
     account = api(west, "/register", body=dict(username="morgan", password=password,
         **api(west, invite, admin, dict(role="player", campaign_id=first))))
     token = account["token"]
@@ -262,6 +265,35 @@ def check_players(env, west, east):
     assert row["mine"] is None and row["name"] == "Fern" and a not in json.dumps(row)
     assert api(west, roster, token)[0]["mine"] == a
     api(west, people + "/" + a, token, method="DELETE", status=409)
+    # Two characters on one account and an identically named character on a
+    # different account must not change the scope of a Knowledge recipient.
+    second_role = api(east, roster, token, dict(player_id=b))["id"]
+    other = api(west, "/register", body=dict(username="birch", password=password,
+        **api(west, invite, admin, dict(role="player", campaign_id=second))))
+    fern = api(west, people, other["token"], dict(name="Fern"))["id"]
+    lookalike = api(east, roster, other["token"], dict(player_id=fern))["id"]
+    assert len(api(west, roster, admin)) == 3
+    pages = path + second + "/materials"
+    claim = pages + "/" + uid()
+    reader = account["user_id"]
+    entry = dict(base=0, kind="knowledge", category="Character", title="Fern", text="The vault",
+                 visibility="selected", recipients=[reader], session=session, line=line["id"], source_version=1)
+    for recipients in ([a], [row["id"]], [reader, second_role], [reader, reader], [lookalike]):
+        api(west, claim, admin, dict(entry, recipients=recipients), "PUT", status=400)
+    api(east, claim, admin, entry, "PUT")
+    disclosed, = api(west, pages, token)
+    assert disclosed["text"] == "The vault" and not disclosed["recipients"]
+    assert not api(east, pages, other["token"])
+    assert not api(west, path + first + "/materials", token)
+    writing = api(east, path + second + "/access", admin)["writing"]
+    assert writing["selected"] == {reader: 1}
+    preview = claim + "/reader-citation?base=1&reader="
+    assert api(west, preview + reader, admin)["text"] == line["text"]
+    for denied in (a, row["id"], second_role, lookalike, other["user_id"]):
+        api(east, preview + denied, admin, status=404)
+    api(west, roster + "/" + second_role, token, method="DELETE", status=204)
+    api(east, roster + "/" + lookalike, other["token"], method="DELETE", status=204)
+    assert api(west, preview + reader, admin)["text"] == line["text"]
     api(east, path + first + "/players", token, dict(player_id=b))
     api(west, path + first + "/leave", token, dict(action="leave"), status=204)
     assert {s["campaign_id"] for s in api(east, ws + "/catalog", token)["sessions"]} == {second}
@@ -271,6 +303,8 @@ def check_players(env, west, east):
     api(west, ws + "/members/" + account["user_id"], admin, method="DELETE", status=204)
     assert not api(east, roster, admin)
     api(west, roster, token, status=404)
+    api(east, pages, token, status=404)
+    api(east, preview + reader, admin, status=404)
     api(west, people + "/" + a, token, method="DELETE", status=204)
     print("Private players, scoped campaign joins and cross-replica revocation passed")
 

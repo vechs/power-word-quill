@@ -41,6 +41,7 @@ pub(super) async fn invalidate(pool: &PgPool, name: &str) -> Result<()> {
          DELETE FROM password_factors WHERE pending_until IS NOT NULL;
          UPDATE password_factors SET recovery='{}';
          DELETE FROM invitations;
+         DELETE FROM public_handouts;
          DELETE FROM intelligence_runs WHERE status IN ('queued','running','failed');
          DELETE FROM desktop_requests;
          DELETE FROM oauth_requests;

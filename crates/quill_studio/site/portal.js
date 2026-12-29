@@ -94,7 +94,7 @@ function base64(blob) {
         reader.readAsDataURL(blob)
     })
 }
-async function request({id,method,path,body},deliver) {
+async function request({id,method,path,body,tag},deliver) {
     const secret=token()
     const headers = new Headers()
     if (secret) headers.set('Authorization','Bearer '+secret)
@@ -106,8 +106,12 @@ async function request({id,method,path,body},deliver) {
         const response=await fetch(url,{method,headers,body:body==null?undefined:JSON.stringify(body),
             cache:'no-store',mode:'same-origin',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(60000)})
         const type=response.headers.get('Content-Type')||''
-        const data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
+        let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
             type.includes('json') ? await response.json() : await response.text()
+        if(tag?.startsWith('n:public:issue:')){
+            const host=await import('./notebook-host.js')
+            data=response.ok && secret===token() ? host.handoutReceipt(data) : null
+        }
         result={id,status:response.status,data,expired:response.status===401 && !!secret,
             error:typeof data?.error==='string'?data.error:'Request failed ('+response.status+')'}
     } catch { result={id,status:0,error:'The server could not be reached. Try again.'} }

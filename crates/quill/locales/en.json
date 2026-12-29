@@ -2621,5 +2621,17 @@
   "Statistics": "Statistics",
   "Speaking time · lines": "Speaking time · lines",
   "Actors · sessions": "Actors · sessions",
-  "Reuse cover": "Reuse cover"
+  "Reuse cover": "Reuse cover",
+  "Public link": "Public link",
+  "Version": "Version",
+  "Contacting server…": "Contacting server…",
+  "Create and copy 1-hour link": "Create and copy 1-hour link",
+  "Revoke link": "Revoke link",
+  "Confirm revocation": "Confirm revocation",
+  "Public links are disabled on this server.": "Public links are disabled on this server.",
+  "This handout and your campaign access must both allow copying.": "This handout and your campaign access must both allow copying.",
+  "Public link revoked.": "Public link revoked.",
+  "Link status unknown. Check your full sign-in and refresh before trying again.": "Link status unknown. Check your full sign-in and refresh before trying again.",
+  "Stop access for everyone with this link? Readers may have kept copies.": "Stop access for everyone with this link? Readers may have kept copies.",
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access."
 }

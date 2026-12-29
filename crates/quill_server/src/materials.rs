@@ -6,6 +6,7 @@ mod gallery;
 mod notebook;
 mod presence;
 mod preview;
+pub(crate) mod public;
 mod review;
 mod story;
 use super::*;

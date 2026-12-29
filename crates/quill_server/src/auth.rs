@@ -256,6 +256,38 @@ pub(super) struct Membership {
     pub excluded: Vec<Uuid>,
 }
 impl Membership {
+    // Interactive callers first lock the device. Durable event approvals
+    // recheck the original issuer's membership directly at dispatch.
+    pub(super) async fn lock(tx: &mut Tx, wid: Uuid, id: Uuid) -> ApiResult<Self> {
+        // Obtain a fresh statement snapshot after any concurrent departure.
+        sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE")
+            .bind(wid)
+            .fetch_one(&mut **tx)
+            .await?;
+        let (role, campaign, owned, sqlx::types::Json(roles), excluded) = sqlx::query_as(
+            "SELECT role,campaign_id,
+                ARRAY(SELECT campaign_id FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2),
+                COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures
+                          WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NOT NULL),'{}'::jsonb),
+                ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
+                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1)
+             FROM memberships
+            WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) FOR SHARE",
+        )
+        .bind(wid)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(MISSING)?;
+        Ok(Membership {
+            role,
+            campaign,
+            owned,
+            roles,
+            excluded,
+        })
+    }
+
     // A null scope grants the workspace default. Nil means workspace membership
     // alone. A non-nil legacy scope can coexist with explicit campaign grants.
     pub fn visible_campaigns(&self) -> Option<Vec<Uuid>> {
@@ -331,33 +363,7 @@ impl User {
     }
     pub(super) async fn lock_workspace(&self, tx: &mut Tx, wid: Uuid) -> ApiResult<Membership> {
         self.lock_device(tx).await?;
-        // Obtain a fresh statement snapshot after any concurrent departure.
-        sqlx::query("SELECT id FROM workspaces WHERE id=$1 FOR SHARE")
-            .bind(wid)
-            .fetch_one(&mut **tx)
-            .await?;
-        let (role, campaign, owned, sqlx::types::Json(roles), excluded) = sqlx::query_as(
-            "SELECT role,campaign_id,
-                ARRAY(SELECT campaign_id FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2),
-                COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures
-                          WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NOT NULL),'{}'::jsonb),
-                ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
-                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1)
-             FROM memberships
-            WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) FOR SHARE",
-        )
-        .bind(wid)
-        .bind(self.id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(MISSING)?;
-        Ok(Membership {
-            role,
-            campaign,
-            owned,
-            roles,
-            excluded,
-        })
+        Membership::lock(tx, wid, self.id).await
     }
     pub(super) async fn owner(&self, pool: &PgPool, wid: Uuid) -> ApiResult<Tx> {
         self.account()?;

@@ -69,6 +69,7 @@ impl Desktop {
         self.materials.filters[slot].query.get_or_insert_with(|| {
             let query = field("", cx);
             let sub = cx.subscribe(&query, move |app, _, _: &TextChanged, cx| {
+                app.materials.public_link = None;
                 app.materials.selected[slot] = None;
                 app.materials.confirm = None;
                 cx.notify();
@@ -145,6 +146,7 @@ impl Desktop {
             if slot == 1 {
                 self.materials.journal.linked = None;
             }
+            self.materials.public_link = None;
             self.materials.selected[slot] = Some(key);
             self.materials.confirm = None;
             self.materials.image = None;
@@ -652,6 +654,7 @@ impl Desktop {
             detail = detail.child(self.material_image(item, cx));
         }
         detail
+            .children(self.public_link_panel(item, cx))
             .child(self.journal_prose(item, cx))
             .children(self.linked_files(item, None, cx))
             .child(self.notebook_extras(item, false, cx))

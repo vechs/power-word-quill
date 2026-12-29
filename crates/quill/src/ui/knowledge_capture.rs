@@ -48,6 +48,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Atlas", None),
                 ("Calendar", None),
                 ("Worlds", None),
+                ("Public-link", None),
             ])
         {
             if let Some(tab) = page {
@@ -56,6 +57,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if matches!(name, "Calendar" | "Worlds") {
                 weak.update(cx, |v, cx| v.capture_world(name, cx))
                     .expect("worlds");
+            } else if name == "Public-link" {
+                weak.update(cx, |v, cx| v.capture_link(cx))
+                    .expect("public handout");
             } else if name != "Sessions" {
                 weak.update(cx, |v, cx| v.capture_desk(name, cx))
                     .expect("prepare");

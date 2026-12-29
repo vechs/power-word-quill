@@ -81,6 +81,12 @@ Use the full base URL in **Self-hosted** and in the worker's `PWQ_SERVER_URL`. T
 
 With `PWQ_DEMO=1` on the full server, the demo lives at `/tools/pwq/demo`. A standalone `--demo-only` server defaults to `/demo` and uses `PWQ_BASE_PATH` as its entire mount point. For example, set it to `/tour` to serve `/tour/graph`. Keep the existing standalone demo configuration to continue serving `/demo/graph`.
 
+### Public handout links
+
+[Public handout links](collaboration.md#public-handout-links) are off by default. Set `PWQ_PUBLIC_HANDOUTS=true` on every HTTP replica and restart to enable the read-only page at `/handout` under the configured base path. Use HTTPS and exclude request and response bodies from proxy logs and analytics. Treat each link as a credential.
+
+Disabling the feature stops new links and anonymous reads. GM authors can still check and revoke existing grants. An unexpired link can work again if you re-enable sharing before it expires.
+
 ### Registration policy
 
 By default, new accounts require a valid invitation. For public sign-up, set `PWQ_REQUIRE_INVITATION=false` in the Compose `.env` and run `docker compose up -d server`. With other deployments set the same variable on **every replica** and restart each one. Values are `true` or `1` for invitation-only and `false` or `0` for open registration. Invalid values prevent startup. To close registration again, restore `true` and recreate the service. Existing accounts remain active.
@@ -384,7 +390,7 @@ Monitor [snapshot age](monitoring.md#alert-on-missed-or-failed-backups) separate
 
 ### Invalidate credentials on an isolated restore
 
-A backup can bring back logins, invitations and worker tokens that were revoked after the snapshot. To force a fresh sign-in, use the following optional operator command **only on the restored copy** before opening it to users. Normal startup, media audits and backup verification never run it.
+A backup can bring back logins, invitations, public handout links and worker tokens that were revoked after the snapshot. To force a fresh sign-in, use the following optional operator command **only on the restored copy** before opening it to users. Normal startup, media audits and backup verification never run it.
 
 1. Keep an untouched, verified backup. Stop all PWQ services, workers and maintenance jobs. Block incoming database connections except from the recovery operator, disconnect other clients and bypass poolers.
 2. Check the host, port and database in the private `PWQ_DATABASE_URL`. Use the server version matching the restored schema. Confirm the actual restored database name on the command line. Multiple hosts can have databases with identical names.
@@ -394,7 +400,7 @@ A backup can bring back logins, invitations and worker tokens that were revoked 
 quill_server --invalidate-restored-credentials --confirm-database pwq_rehearsal
 ```
 
-The command checks the database name, schema and connected clients. It signs out every browser, phone and desktop, closes playback grants and expires pending QR approvals, OAuth exchanges, group suggestions and invitations. It clears email challenges, pending authenticator setups and every single-use recovery code, including unused ones. Enrolled authenticators remain required. Have affected users replace recovery codes after signing in. It also revokes worker registrations, cancels queued and running jobs and closes microphone rooms. **Unfinished browser room takes become unrecoverable.** Completed recordings and ordinary resumable uploads remain available under normal permissions. Changes commit together.
+The command checks the database name, schema and connected clients. It signs out every browser, phone and desktop, revokes public handout links, closes playback grants and expires pending QR approvals, OAuth exchanges, group suggestions and invitations. It clears email challenges, pending authenticator setups and every single-use recovery code, including unused ones. Enrolled authenticators remain required. Have affected users replace recovery codes after signing in. It also revokes worker registrations, cancels queued and running jobs and closes microphone rooms. **Unfinished browser room takes become unrecoverable.** Completed recordings and ordinary resumable uploads remain available under normal permissions. Changes commit together.
 
 Before restoring traffic, check passwords, linked identities, memberships, access policies and shared content against your records. These remain as of the backup. Use [account recovery](signin.md#recover-a-self-hosted-account) where needed, issue fresh invitations and register trusted workers again. Verify old tokens fail and new sign-ins work. Previously downloaded copies remain on client devices.
 

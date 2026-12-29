@@ -379,6 +379,28 @@ impl Api {
         Self::decode(response)
     }
 
+    pub(crate) fn post_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        data: &Value,
+    ) -> StorageResult<T> {
+        let _write = self.activity.upload();
+        let payload = serde_json::to_vec(data)?;
+        if payload.len() > 2048 {
+            return Err(invalid().into());
+        }
+        let request = self
+            .agent
+            .post(self.request(path)?)
+            .header("Authorization", self.bearer()?)
+            .header("Content-Type", "application/json");
+        self.check_active()?;
+        let response = request
+            .send(&payload)
+            .inspect_err(|e| self.observe_error(e))?;
+        Self::decode(response)
+    }
+
     pub(crate) fn remove_material(&self, path: &str) -> StorageResult<()> {
         let _write = self.activity.upload();
         let response = self

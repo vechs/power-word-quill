@@ -5,6 +5,7 @@ pub mod composer;
 pub mod find;
 mod glyphs;
 pub mod graph;
+pub mod handout;
 pub mod journal;
 pub mod knowledge;
 pub mod navigation;

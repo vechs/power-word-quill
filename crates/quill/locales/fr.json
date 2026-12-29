@@ -2621,5 +2621,17 @@
   "Statistics": "Statistiques",
   "Speaking time · lines": "Temps de parole · répliques",
   "Actors · sessions": "Personnages · séances",
-  "Reuse cover": "Réutiliser la couverture"
+  "Reuse cover": "Réutiliser la couverture",
+  "Public link": "Lien public",
+  "Version": "Version",
+  "Contacting server…": "Connexion au serveur…",
+  "Create and copy 1-hour link": "Créer et copier un lien valable 1 h",
+  "Revoke link": "Révoquer le lien",
+  "Confirm revocation": "Confirmer la révocation",
+  "Public links are disabled on this server.": "Les liens publics sont désactivés sur ce serveur.",
+  "This handout and your campaign access must both allow copying.": "Le document et votre accès à la campagne doivent autoriser la copie.",
+  "Public link revoked.": "Lien public révoqué.",
+  "Link status unknown. Check your full sign-in and refresh before trying again.": "État du lien inconnu. Vérifiez votre connexion et actualisez avant de réessayer.",
+  "Stop access for everyone with this link? Readers may have kept copies.": "Couper l’accès pour tous les détenteurs du lien ? Des copies peuvent subsister.",
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Toute personne ayant le lien pourra lire et copier le titre et le texte sans connexion pendant une heure. Les images, secrets et discussions restent privés. Toute modification coupe l’accès."
 }

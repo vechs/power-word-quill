@@ -321,15 +321,18 @@ impl App {
                 view.push(labelled("Preview as", select("n:reader", reader, choices)));
             }
             if !reader.is_empty()
-                && !self.recipients().any(|m| {
-                    m["user_id"] == reader
-                        && match self.audience() {
-                            "campaign" => true,
-                            "selected" => selected(self, &format!("n:recipients:{reader}")),
-                            "gm" => m["role"] == "gm",
-                            _ => false,
-                        }
-                })
+                && (self.notebook.anchor.scope != self.note_scope()
+                    || self.notebook.anchor.role != self.role()
+                    || !self.recipients().any(|m| {
+                        m["user_id"] == reader
+                            && Audience::choices(self.role() == "gm").any(|audience| {
+                                audience.key() == self.audience()
+                                    && audience.includes_reader(
+                                        m["role"] == "gm",
+                                        selected(self, &format!("n:recipients:{reader}")),
+                                    )
+                            })
+                    }))
             {
                 view.push(caption("small", "This reader cannot see the entry."));
                 return sheet("Preview", view);
@@ -591,10 +594,20 @@ impl App {
         sheet(kind.title_key(editing), form)
     }
     pub(super) fn recipients(&self) -> impl Iterator<Item = &Value> {
-        self.notebook.members.iter().filter(|m| {
-            m["user_id"] != self.workspace["user_id"]
-                && (!m["campaign_id"].is_string()
-                    || m["campaign_id"] == self.selected["campaign_id"])
+        let mut seen = std::collections::HashSet::new();
+        let mut ambiguous = std::collections::HashSet::new();
+        for member in &self.notebook.members {
+            let user = s(member, "user_id");
+            if !seen.insert(user) {
+                ambiguous.insert(user);
+            }
+        }
+        self.notebook.members.iter().filter(move |m| {
+            let user = s(m, "user_id");
+            !user.is_empty()
+                && !ambiguous.contains(user)
+                && m["user_id"] != self.workspace["user_id"]
+                && (m["campaign_id"].is_null() || m["campaign_id"] == self.selected["campaign_id"])
         })
     }
 

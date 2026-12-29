@@ -456,6 +456,8 @@ impl Controller {
                     {
                         if (200..300).contains(&status) {
                             self.app.reply(tag, r["data"].take());
+                        } else if tag.starts_with("n:public:") {
+                            self.app.notebook_reply(tag, Value::Bool(false));
                         } else if tag == "s:draft-saved" && matches!(status, 403 | 404 | 409) {
                             self.app.go("Transcript");
                             self.app.accounts_refresh();

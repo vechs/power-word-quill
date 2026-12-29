@@ -1,7 +1,32 @@
-// Storage only. Preserve the existing browser profile's private note store.
+// Browser-only operations. Preserve the existing browser profile's private note store.
 // Compare revisions in the same IndexedDB transaction as the write.
 let timer, stopWatching
-export async function notebookEffect({kind,scope,change,tag,lease,wait},send){
+// A code never enters a Rust view, effect, history entry or storage. Give the
+// controller a short window to recheck the revision and authorise one copy.
+let pendingLink
+export function handoutReceipt(data){
+    if(typeof data?.id!=='string' || typeof data.code!=='string' || !/^[a-f0-9]{64}$/.test(data.code))return null
+    const receipt={id:data.id,version:data.version,expires:data.expires}
+    pendingLink={receipt,code:data.code}
+    setTimeout(()=>{if(pendingLink?.receipt===receipt)pendingLink=undefined},5000)
+    return receipt
+}
+export async function notebookEffect({kind,scope,change,tag,lease,wait,link},send){
+    if(kind==='n:copy-handout'){
+        let copied=false
+        if(pendingLink && pendingLink.receipt.id===link){
+            const {code}=pendingLink
+            pendingLink=undefined
+            try {
+                const base=document.body.dataset.base || ''
+                if(!isSecureContext || !document.hasFocus() || document.hidden)throw Error()
+                await navigator.clipboard.writeText(location.origin+base+'/handout#'+code)
+                copied=true
+            } catch { /* Report only the outcome. Never surface clipboard errors. */ }
+        }
+        send(tag,copied?'ok':'failed')
+        return
+    }
     if(kind==='n:lease'){
         clearTimeout(timer)
         stopWatching?.()

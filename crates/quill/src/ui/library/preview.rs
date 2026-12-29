@@ -4,9 +4,11 @@ use super::*;
 use view::{row, stack};
 
 fn readable(item: &Material, reader: Uuid) -> bool {
-    item.author == Some(reader)
-        || item.visibility == Audience::Campaign
-        || (item.visibility == Audience::Selected && item.recipients.contains(&reader))
+    !reader.is_nil()
+        && (item.author == Some(reader)
+            || item
+                .visibility
+                .includes_reader(false, item.recipients.contains(&reader)))
 }
 
 fn visible_secrets<'a>(

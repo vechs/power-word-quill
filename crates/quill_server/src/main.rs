@@ -49,6 +49,7 @@ struct AppState {
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
     require_invitation: bool,
+    public_handouts: bool,
     mail: Option<Arc<mail::Mailer>>,
     factor_key: Option<Arc<ring::aead::LessSafeKey>>,
     metrics: Arc<operations::Metrics>,
@@ -253,6 +254,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (51, include_str!("../migrations/0051_guests.sql")),
     (52, include_str!("../migrations/0052_evidence.sql")),
     (53, include_str!("../migrations/0053_private_relations.sql")),
+    (59, include_str!("../migrations/0059_public_handouts.sql")),
 ];
 
 #[tokio::main]
@@ -291,6 +293,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     auth::hints::validate()?;
     relay::configure()?;
     wizard::configure()?;
+    let public_handouts = materials::public::configured()?;
     schema::prepare(&pool, true).await?;
     entitlements::configure(&pool).await?;
     media::configure().map_err(|e| e.1)?;
@@ -309,6 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool,
         login: Arc::new(Semaphore::new(4)),
         require_invitation,
+        public_handouts,
         mail,
         factor_key: auth::factor_key()?,
     };
@@ -328,6 +332,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(library::routes())
         .merge(media::routes());
     let mut app = Router::new()
+        .merge(materials::public::routes(public_handouts)?)
         .route("/power-word-quill.svg", get(app_logo))
         .route(
             "/invitation-tabs.js",

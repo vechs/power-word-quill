@@ -15,6 +15,7 @@ python3 tests/server/signin.py  # Requires the Python cryptography package
 python3 tests/server/lifecycle.py  # Same package, temporary loopback CA
 python3 tests/server/smoke.py  # Same package, temporary HTTPS gateway
 python3 tests/server/library.py
+python3 tests/server/public_handouts.py --browser  # Node, Chromium, Firefox and geckodriver
 python3 tests/server/accounts.py
 python3 tests/server/invitations.py
 python3 tests/server/invitation_mail.py  # Disposable SMTP sink, reset and MFA replay checks
@@ -112,6 +113,10 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit` | Update existing rows by ID |
 | `POST /workspaces/{w}/sessions/{c}/{s}/edit/speech` | Save explicitly reviewed speech corrections against one completed job and current recording |
 | `/workspaces/{w}/campaigns/{c}/materials` | List visible items, PUT or DELETE by item ID |
+| `GET /workspaces/{w}/campaigns/{c}/materials/{id}/public-link` | Fully signed-in GM author checks `enabled`, `eligible`, `version` and nullable link `id` and `expires`. No bearer code. |
+| `POST /workspaces/{w}/campaigns/{c}/materials/{id}/public-link` | Confirm one [public handout](collaboration.md#public-handout-links) with `{"base":3,"minutes":60,"confirm_public":true}`. Accepts 1–10080 minutes. Returns `id`, `version`, `expires` and a one-time disclosure of `code`. An active link or stale revision returns 409. |
+| `DELETE /workspaces/{w}/campaigns/{c}/materials/{id}/public-link/{link}` | GM author revokes that management ID. Returns 204. |
+| `POST /public/handout` | Anonymous reader sends `{"code":"…"}` from the fragment of `/handout#…` under the server base path. Returns only `title` and `text`. Never send the code as a path or query parameter. |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/image?base={version}` | Read a visible material’s cover PNG as a base64 JSON string after checking access and revision |
 | `GET /workspaces/{w}/campaigns/{c}/materials/{id}/images/{image}?base={version}` | Read a single illustration under the same visibility and revision checks as the cover |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/unshare` | Author sends `{"base":version}` to withdraw access without changing cited sources |

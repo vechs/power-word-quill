@@ -203,7 +203,7 @@ Run these from the repository root after both builds. The PostgreSQL test requir
 
 ```sh
 cargo test --locked -p quill_portal
-node tests/studio/notebook-host.mjs
+node tests/studio/notebook-host.mjs --firefox
 node tests/server/microphone-browser.mjs
 node tests/studio/portal.mjs --postgres
 node tests/studio/portal-access.mjs

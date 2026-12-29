@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {withBrowser} from './browser.mjs'
+import {withFirefox} from './firefox.mjs'
 
 const moduleBytes=await readFile(new URL('../../crates/quill_studio/site/notebook-host.js',import.meta.url))
 const host=createServer((req,res)=>{
@@ -78,6 +79,34 @@ try {
         })()`)
         assert.deepEqual(events,['n:review:leave:next'])
     })
+    for(const launch of process.argv.includes('--firefox')?[withBrowser,withFirefox]:[withBrowser]){
+        await launch(url,async ({evaluate})=>{
+            const safe=await evaluate(`(async()=>{
+                const {handoutReceipt,notebookEffect}=await import('/notebook-host.js')
+                const code='b'.repeat(64)
+                const response={id:'test',expires:'2027-01-01T14:00:00Z',version:7,code}
+                const receipt=handoutReceipt(response)
+                if(!receipt || JSON.stringify(receipt).includes(code))return false
+                const replies=[],writes=[]
+                document.body.dataset.base='/tools/pwq'
+                Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>writes.push(text)}})
+                const copy=link=>notebookEffect({kind:'n:copy-handout',link,tag:'receipt'},
+                    (tag,status)=>replies.push([tag,status]))
+                await copy('wrong')
+                await copy('test')
+                await copy('test')
+                handoutReceipt(response)
+                navigator.clipboard.writeText=async()=>{throw Error(code)}
+                await copy('test')
+                return writes.length===1 && writes[0]===location.origin+'/tools/pwq/handout#'+code
+                    && JSON.stringify(replies)===JSON.stringify(['failed','ok','failed','failed'].map(v=>['receipt',v]))
+                    && !location.href.includes(code) && !document.body.textContent.includes(code)
+                    && !JSON.stringify([history.state,sessionStorage,localStorage]).includes(code)
+            })()`)
+            assert.ok(safe)
+        })
+    }
+    console.log('Public handout clipboard isolation and failure checks passed.')
     console.log('Notebook browser storage, attachment, preference and lease checks passed.')
 } finally {
     host.close()

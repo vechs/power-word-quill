@@ -13,7 +13,7 @@ SUITES = (
     "cluster_metrics", "replicas", "worker", "intelligence", "intelligence_worker", "media", "shared_media", "operations",
     "consistency", "recovery", "failover", "signin", "lifecycle", "smoke", "library",
     "accounts", "invitations", "invitation_mail", "hierarchy", "search", "access", "microphone", "upgrade", "opaque_backup",
-    "deployment", "replication", "capabilities", "foundry_relay", "wizard", "wizard_mcp", "pf2e_cache",
+    "deployment", "replication", "capabilities", "public_handouts", "foundry_relay", "wizard", "wizard_mcp", "pf2e_cache",
 )
 
 

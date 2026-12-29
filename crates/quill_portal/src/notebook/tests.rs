@@ -16,6 +16,150 @@ fn app() -> App {
     app
 }
 
+fn link_app() -> App {
+    let mut a = app();
+    a.logged_in = true;
+    a.items[0]["kind"] = json!("handout");
+    a
+}
+
+fn link_action(a: &App, label: &str) -> String {
+    fn find(n: &Node, label: &str) -> Option<String> {
+        if n.kind == "button" && n.text == label {
+            return Some(n.action.clone());
+        }
+        n.children.iter().find_map(|child| find(child, label))
+    }
+    find(&a.notebook_view(), label).expect("visible action")
+}
+
+fn link_check(a: &mut App) -> String {
+    a.notebook_action(&link_action(a, "Public link"), "");
+    let check = a.effects.pop().expect("status");
+    assert_eq!(check["method"], "GET");
+    assert_eq!(
+        check["path"],
+        "/workspaces/w/campaigns/coast/materials/item/public-link"
+    );
+    s(&check, "tag").to_owned()
+}
+
+fn prepare_link(a: &mut App) -> String {
+    let tag = link_check(a);
+    a.notebook_reply(
+        &tag,
+        json!({"enabled":true,"eligible":true,"version":7,"id":null}),
+    );
+    assert!(a.effects.is_empty());
+    assert!(contains_text(
+        &a.notebook_view(),
+        quill_design::handout::WARNING
+    ));
+    link_action(a, "Create and copy 1-hour link")
+}
+
+#[test]
+fn public_handout_confirmation_pins_scope_role_revision_and_request() {
+    for change in [
+        "demo",
+        "user",
+        "campaign",
+        "workspace",
+        "version",
+        "owner",
+        "visibility",
+        "local",
+        "kind",
+        "epoch",
+        "signed out",
+        "selection",
+    ] {
+        let mut a = link_app();
+        let issue = prepare_link(&mut a);
+        match change {
+            "demo" => a.demo = true,
+            "user" => a.workspace["user_id"] = json!("other"),
+            "campaign" => a.selected["campaign_id"] = json!("other"),
+            "workspace" => a.workspace["id"] = json!("other"),
+            "version" => a.items[0]["version"] = json!(8),
+            "owner" => a.workspace["role"] = json!("owner"),
+            "visibility" => a.items[0]["visibility"] = json!("private"),
+            "local" => a.items[0]["local"] = json!(true),
+            "kind" => a.items[0]["kind"] = json!("note"),
+            "epoch" => a.form_epoch += 1,
+            "signed out" => a.logged_in = false,
+            _ => a.notebook_action("n:read:other", ""),
+        }
+        a.notebook_action(&issue, "");
+        assert!(a.effects.is_empty(), "{change}");
+    }
+    for data in [
+        json!({"enabled":false,"eligible":true,"version":7}),
+        json!({"enabled":true,"eligible":false,"version":7}),
+        json!({"enabled":true,"eligible":true,"version":8}),
+    ] {
+        let mut a = link_app();
+        let tag = link_check(&mut a);
+        a.notebook_reply(&tag, data);
+        assert!(!contains_text(&a.notebook_view(), "Create and copy"));
+    }
+}
+
+#[test]
+fn public_handout_host_receipt_and_confirmed_revocation_are_single_use() {
+    let mut a = link_app();
+    let issue = prepare_link(&mut a);
+    a.notebook_action(&issue, "");
+    a.notebook_action(&issue, "");
+    assert_eq!(a.effects.len(), 1);
+    let post = a.effects.pop().expect("issue");
+    assert_eq!(post["method"], "POST");
+    assert_eq!(
+        post["body"],
+        json!({"base":7,"minutes":60,"confirm_public":true})
+    );
+    let id = uuid::Uuid::new_v4();
+    let receipt = json!({"version":7,"id":id,"expires":"2027-01-01T14:00:00+00:00"});
+    a.notebook_reply(s(&post, "tag"), receipt.clone());
+    a.notebook_reply(s(&post, "tag"), receipt.clone());
+    assert_eq!(a.effects.len(), 1);
+    let copy = a.effects.pop().expect("copy once");
+    assert_eq!(copy["kind"], "n:copy-handout");
+    assert_eq!(copy["link"], json!(id));
+    assert!(copy.get("code").is_none());
+    assert!(!format!("{:?}", a.notebook_view()).contains(&id.to_string()));
+    a.notebook_action(s(&copy, "tag"), "failed");
+    assert!(contains_text(&a.notebook_view(), "copying failed"));
+    a.notebook_action(&link_action(&a, "Revoke link"), "");
+    assert!(a.effects.is_empty());
+    let revoke = link_action(&a, "Confirm revocation");
+    a.notebook_action(&revoke, "");
+    let delete = a.effects.pop().expect("revoke");
+    assert_eq!(delete["method"], "DELETE");
+    assert!(s(&delete, "path").ends_with(&format!("/public-link/{id}")));
+    a.notebook_reply(s(&delete, "tag"), Value::Bool(false));
+    assert!(contains_text(&a.notebook_view(), "status unknown"));
+    a.notebook_action(&link_action(&a, "Close"), "");
+    let tag = link_check(&mut a);
+    a.notebook_reply(&tag, receipt);
+    a.notebook_action(&revoke, "");
+    assert!(a.effects.is_empty());
+}
+
+#[test]
+fn public_link_abandoned_receipts_never_copy() {
+    let mut a = link_app();
+    let issue = prepare_link(&mut a);
+    a.notebook_action(&issue, "");
+    let post = a.effects.pop().expect("issue");
+    a.notebook_action(&link_action(&a, "Close"), "");
+    a.notebook_reply(
+        s(&post, "tag"),
+        json!({"version":7,"id":uuid::Uuid::new_v4(),"expires":"2027-01-01T14:00:00Z"}),
+    );
+    assert!(a.effects.is_empty());
+}
+
 #[test]
 fn device_drafts_never_post_to_server() {
     let mut a = app();
@@ -638,4 +782,35 @@ fn pausing_does_not_throw_away_an_ordinary_unsaved_draft() {
     a.action("x:pause", "");
     assert!(!a.campaign_paused());
     assert!(a.resume_action().is_some());
+}
+
+#[test]
+fn selected_knowledge_preview_uses_a_unique_current_account_not_character_labels() {
+    let mut a = app();
+    a.tab = "Knowledge".into();
+    a.new_note("", "Buried beneath the lighthouse.");
+    a.set("n:title", "Keeper's secret");
+    a.set("n:visibility", "selected");
+    a.set("n:recipients:one", true);
+    let member = json!({"user_id":"one", "name":"Fern", "role":"player", "campaign_id":"coast"});
+    a.notebook.members = vec![
+        member.clone(),
+        json!({"user_id":"two","name":"Fern","role":"gm"}),
+        json!({"user_id":"other","name":"Fern","campaign_id":"hills"}),
+    ];
+    a.effects.clear();
+    a.notebook_action("n:preview", "");
+    for reader in ["two", "Fern", "other", "one"] {
+        a.set("n:reader", reader);
+        assert_eq!(
+            contains_text(&a.note_editor(), "Keeper's secret"),
+            reader == "one"
+        );
+    }
+    a.notebook.members.push(member);
+    assert!(!contains_text(&a.note_editor(), "Keeper's secret"));
+    a.notebook.members.pop();
+    a.selected["campaign_id"] = json!("hills");
+    assert!(!contains_text(&a.note_editor(), "Keeper's secret"));
+    assert!(a.effects.is_empty());
 }

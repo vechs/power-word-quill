@@ -128,6 +128,16 @@ impl Audience {
     pub fn choices(gm: bool) -> impl Iterator<Item = Self> {
         Self::ALL.into_iter().filter(move |a| a.for_role(gm) == *a)
     }
+    /// Preview a non-author account already verified against the current campaign roster.
+    /// Character and assignment identifiers never establish an audience.
+    pub const fn includes_reader(self, campaign_gm: bool, selected_account: bool) -> bool {
+        match self {
+            Self::Private => false,
+            Self::Selected => selected_account,
+            Self::Campaign => true,
+            Self::Gm => campaign_gm,
+        }
+    }
     /// Stored visibility value.
     pub const fn key(self) -> &'static str {
         match self {
@@ -252,6 +262,17 @@ fn offset(text: &str, index: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_gm_does_not_inherit_another_accounts_selected_claim() {
+        for gm in [false, true] {
+            for chosen in [false, true] {
+                assert!(!Audience::Private.includes_reader(gm, chosen));
+                assert!(Audience::Campaign.includes_reader(gm, chosen));
+                assert_eq!(Audience::Gm.includes_reader(gm, chosen), gm);
+                assert_eq!(Audience::Selected.includes_reader(gm, chosen), chosen);
+            }
+        }
+    }
     #[test]
     fn writer_choices_match_persisted_keys() {
         for a in Audience::ALL {

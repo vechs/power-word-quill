@@ -2621,5 +2621,17 @@
   "Statistics": "统计",
   "Speaking time · lines": "发言时间 · 行数",
   "Actors · sessions": "角色 · 场次",
-  "Reuse cover": "复用封面"
+  "Reuse cover": "复用封面",
+  "Public link": "公开链接",
+  "Version": "版本",
+  "Contacting server…": "正在连接服务器…",
+  "Create and copy 1-hour link": "创建并复制一小时有效的链接",
+  "Revoke link": "撤销链接",
+  "Confirm revocation": "确认撤销",
+  "Public links are disabled on this server.": "此服务器已禁用公开链接。",
+  "This handout and your campaign access must both allow copying.": "讲义和战役访问权限都必须允许复制。",
+  "Public link revoked.": "公开链接已撤销。",
+  "Link status unknown. Check your full sign-in and refresh before trying again.": "链接状态未知。请确认已完整登录并刷新后再试。",
+  "Stop access for everyone with this link? Readers may have kept copies.": "停止所有持有此链接的人的访问？读者可能已保留副本。",
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "任何持有链接的人均可在一小时内免登录阅读和复制标题及正文。图片、秘密区块与讨论保持私密。编辑讲义会终止访问。"
 }

@@ -52,8 +52,37 @@ struct Access {
     default_visibility: Audience,
     id: Uuid,
     user_id: Uuid,
-    role: String,
     campaign_id: Option<Uuid>,
+    #[serde(default)]
+    campaign_roles: BTreeMap<Uuid, String>,
+    #[serde(default)]
+    departed_campaigns: Vec<Uuid>,
+}
+
+impl Access {
+    fn includes(&self, campaign: Uuid) -> bool {
+        !campaign.is_nil()
+            && !self.departed_campaigns.contains(&campaign)
+            && (self.campaign_id.is_none_or(|id| id == campaign)
+                || self.campaign_roles.contains_key(&campaign))
+    }
+
+    // Only the fresh campaign roster knows the effective role. A second
+    // invitation can have a narrower role than the original workspace grant.
+    fn roster_role(&self, members: &[Member]) -> Option<String> {
+        let mut seen = BTreeSet::new();
+        if members
+            .iter()
+            .any(|member| member.user_id.is_nil() || !seen.insert(member.user_id))
+        {
+            return None;
+        }
+        members
+            .iter()
+            .find(|member| member.user_id == self.user_id)?
+            .role
+            .clone()
+    }
 }
 #[derive(Deserialize)]
 pub(super) struct Member {
@@ -79,7 +108,7 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    #[cfg(test)]
+    #[cfg(any(test, pwq_knowledge_capture))]
     pub(super) fn for_test(user: Uuid, role: &str, items: Vec<Material>) -> Self {
         Self {
             user,
@@ -130,7 +159,7 @@ impl Snapshot {
             .find(|a| {
                 a.id == target.workspace
                     && target.account.is_none_or(|id| id == a.user_id)
-                    && a.campaign_id.is_none_or(|id| id == target.campaign)
+                    && a.includes(target.campaign)
             })?;
         let mut members: Vec<Member> = api
             .get(&format!(
@@ -139,6 +168,7 @@ impl Snapshot {
             ))
             .ok()?;
         members.retain(|m| m.campaign_id.is_none_or(|id| id == target.campaign));
+        let role = access.roster_role(&members)?;
         let mut items: Vec<Material> = api.get(&target.path()).ok()?;
         // A remote response may never introduce local source pointers or
         // impersonate a private item, including when copied into a local draft.
@@ -183,11 +213,6 @@ impl Snapshot {
             item.created = None;
             item.digest = None;
         }
-        let role = members
-            .iter()
-            .find(|m| m.user_id == access.user_id)
-            .and_then(|m| m.role.clone())
-            .unwrap_or(access.role);
         Some(Self {
             items,
             members,
@@ -332,6 +357,10 @@ impl Action {
 
 impl Desktop {
     pub(super) fn ensure_connection(&mut self, cx: &Context<Self>) {
+        #[cfg(pwq_knowledge_capture)]
+        if self.settings.demo && self.materials.public_link.is_some() {
+            return;
+        }
         let target = Target::open(self);
         let remote = &mut self.materials.remote;
         if !matches!((&remote,&target),(Some(r),Some(t)) if r.target.same(t)) {
@@ -342,6 +371,7 @@ impl Desktop {
                 self.materials.discussion.disconnect();
                 self.materials.review = None;
                 self.materials.verified_citation = None;
+                self.materials.public_link = None;
                 self.materials.secret_confirmation = None;
                 self.materials.share = None;
                 self.materials.confirm = None;
@@ -453,6 +483,7 @@ impl Desktop {
             return;
         };
         remote.busy = false;
+        m.public_link = None;
         remote.writing = false;
         remote.reviewing = None;
         remote.next = Instant::now() + Duration::from_secs(30);
@@ -624,6 +655,26 @@ mod tests {
     }
 
     #[test]
+    fn second_campaign_uses_its_own_roster_even_for_a_workspace_gm() -> StorageResult<()> {
+        let (first, second, user) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let mut access: Access = serde_json::from_value(json!({
+            "id":Uuid::new_v4(),"campaign_id":first,"role":"gm","user_id":user,
+            "campaign_roles":{second.to_string():"player"}
+        }))?;
+        assert!(access.includes(first) && access.includes(second));
+        assert!(!access.includes(Uuid::new_v4()));
+        let member = json!({"user_id":user,"role":"player","name":"Finch","campaign_id":second});
+        let mut roster: Vec<Member> = serde_json::from_value(json!([member]))?;
+        assert_eq!(access.roster_role(&roster).as_deref(), Some("player"));
+        assert!(access.roster_role(&[]).is_none());
+        roster.push(serde_json::from_value(member)?);
+        assert!(access.roster_role(&roster).is_none());
+        access.departed_campaigns.push(second);
+        assert!(!access.includes(second));
+        Ok(())
+    }
+
+    #[test]
     fn server_membership_controls_authorship_and_confirmation() {
         let mut data = Snapshot {
             default_visibility: Audience::Private,
@@ -645,5 +696,28 @@ mod tests {
         assert!(data.may_edit(&item));
         data.role = "viewer".into();
         assert!(!data.may_edit(&item));
+    }
+}
+
+#[cfg(pwq_knowledge_capture)]
+impl Remote {
+    pub(super) fn capture_handout(campaign: Uuid, user: Uuid, item: Material) -> Self {
+        Self {
+            target: Target {
+                url: "https://quill.example.invalid".into(),
+                name: "Lantern Coast".into(),
+                workspace: Uuid::new_v4(),
+                account: Some(user),
+                campaign,
+                stop: Arc::default(),
+            },
+            data: Some(Snapshot::for_test(user, "gm", vec![item])),
+            batch: None,
+            busy: false,
+            request: Uuid::nil(),
+            writing: false,
+            reviewing: None,
+            next: Instant::now(),
+        }
     }
 }

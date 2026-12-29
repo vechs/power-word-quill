@@ -34,6 +34,7 @@ mod notebook;
 use quill_sync::material_protocol::SecretBlock;
 mod preview;
 mod profile;
+mod public_link;
 mod publication;
 mod recovery;
 mod relationships;
@@ -117,6 +118,7 @@ pub(super) struct Materials {
     verified_citation: Option<Box<preview::Verification>>,
     audience_confirmation: Option<publication::AudienceChange>,
     tool_access_panel: Option<Uuid>,
+    public_link: Option<public_link::Panel>,
     secret_confirmation: Option<(Key, u64, Uuid)>,
     confirm: Option<(Key, u64, bool)>,
     pub(super) selection: Option<Uuid>,
@@ -139,6 +141,7 @@ impl Materials {
     }
 
     pub(super) fn sign_out(&mut self) {
+        self.public_link = None;
         self.verified_citation = None;
         self.secret_confirmation = None;
         self.selection = None;
@@ -489,6 +492,7 @@ impl Desktop {
     }
 
     fn edit_material(&mut self, item: Material, cx: &mut Context<Self>) {
+        self.materials.public_link = None;
         let title = field(item.title.clone(), cx);
         let body = field(item.text.clone(), cx);
         let calendar = self

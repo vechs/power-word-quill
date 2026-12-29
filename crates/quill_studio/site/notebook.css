@@ -6,6 +6,14 @@ body.hybrid #pwq-reader > div {
     }
     & .index-return {display:none}
     & .note-page {overflow-wrap:anywhere}
+    & .public-handout {
+        display:grid; gap:var(--space); padding:var(--space);
+        border-radius:var(--pwq-radius); background:var(--pwq-sidebar);
+    }
+    & .public-handout > strong {
+        background:var(--pwq-selected); border-radius:var(--pwq-radius);
+        padding:4px var(--pwq-gap); font-weight:500;
+    }
     & .reply-bar {
         display:grid; gap:var(--pwq-gap); position:sticky; bottom:0; z-index:1;
         padding-block:var(--space); border-top:var(--line); background:var(--pwq-panel);

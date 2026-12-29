@@ -13,6 +13,7 @@ pub(crate) mod prose;
     reason = "The portal uses the shared discussion rules but edits secrets as partial wire payloads."
 )]
 mod protocol;
+mod public_link;
 mod review;
 mod vault;
 
@@ -32,6 +33,7 @@ pub(crate) struct State {
     discussion: discussion::Discussion,
     review: review::Review,
     anchor: Anchor,
+    public_link: Option<public_link::Panel>,
     confirmation: Option<(String, String)>,
 }
 
@@ -158,6 +160,7 @@ impl App {
         ));
     }
     pub(crate) fn notebook_load(&mut self) {
+        self.notebook.public_link = None;
         let scope = self.note_scope();
         if scope != self.notebook.scope {
             self.notebook = State {
@@ -356,6 +359,7 @@ impl App {
             .class("kicker"),
             text("h1", s(m, "title")),
         ];
+        body.extend(self.public_link_view(m));
         let dates = join(&[s(m, "event_date"), s(m, "event_end"), s(m, "progress")]);
         if !dates.is_empty() {
             body.push(text("small", dates));
@@ -539,6 +543,7 @@ impl App {
             tag
         };
         match tag {
+            _ if tag.starts_with("n:public:") => self.public_link_reply(tag, &data),
             _ if tag.starts_with("n:preview:") => self.journal_reply(tag, data),
             "n:members" => self.notebook.members = data.as_array().cloned().unwrap_or_default(),
             "n:saved" => {
@@ -601,7 +606,11 @@ impl App {
             parts.next().unwrap_or_default(),
             parts.next().unwrap_or_default(),
         );
+        if matches!(op, "index" | "filter" | "read" | "link" | "unread") {
+            self.notebook.public_link = None;
+        }
         match op {
+            "public" => self.public_link_action(id, arg, value),
             "journal" if self.tab == "Knowledge" => self.journal_action(id, arg, value),
             "link" if self.tab == "Knowledge" => self.journal_action("link", id, value),
             "index" => self.notebook.detail = false,

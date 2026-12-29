@@ -363,6 +363,16 @@ The Notebook editor and **Suggest changes** use the same toolbar. **Heading**, *
 
 **Preview** shows the formatted body and illustrations. It excludes secret blocks. Return to **Edit** and review those separately before choosing **Save material** or **Send to author**. The browser warns before discarding an unsaved edit when you close the dialog. Drafts stay in memory only. If access is revoked, the dialog closes immediately.
 
+### Public handout links
+
+A [server operator can enable](deploy.md#public-handout-links) temporary read-only links. You need a full sign-in and the GM role. In desktop or hybrid browser **Notebook**, open a handout you authored on the server. It must be shared with the campaign and allow cloning. Your campaign permissions must allow copying. Check the handout’s **Permissions** in the browser if needed.
+
+Choose **Public link** to check the current revision. Review the title and text, including any pasted quotations or names. Choose **Create and copy 1-hour link** to put the link on your clipboard. PWQ sends nothing to recipients. Paste the link only where you intend to share it and clear the clipboard afterwards. You cannot retrieve the link again. If the browser blocks clipboard access, revoke the link and check your clipboard permission before creating a replacement.
+
+Anyone with the link can read or copy the title and plain text without signing in. The page excludes images, secret blocks including revealed ones, citations, tags, author details and discussion. Reopen the original link to read it again after a reload.
+
+To stop future reads, choose **Public link → Revoke link → Confirm revocation**. Edits, loss of the GM role or copying rights, departure and expiry also end access. Previously opened or saved copies can remain with readers. Only one link can be active for a handout. If creation was interrupted, check its status and revoke any existing link before creating another.
+
 ### Illustrate a note or handout
 
 1. In the server browser, open **New material** or **Edit**. Choose a **Cover PNG** if you want a picture at the top.
