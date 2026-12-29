@@ -195,8 +195,14 @@ assert web.index("actions/web-tools") < web.index("--stamp") < web.index("build.
 build = release.split("\n  build:\n")[1].split("\n  verify:\n")[0]
 assert "needs: preflight" in build and "actions: read" in build
 assert build.index("actions/native-libraries") < build.index("wait-web.sh") < build.index("name: web-editor")
-assert build.index("name: web-editor") < build.index("cargo test")
-assert "needs: [build, sign-android, web]" in release
+build, tests = build.split("\n  mac-tests:\n")
+assert "cargo test" not in build and "needs: [preflight, web]" in tests
+assert build.index("name: web-editor") < build.index("Build the Unix release archive")
+assert "ref: ${{ needs.preflight.outputs.commit }}" in tests
+assert tests.index("--stamp") < tests.index("build-mac-whisper.sh") < tests.index("name: web-editor")
+assert tests.index("name: web-editor") < tests.index("microphone/check.sh") < tests.index("cargo test")
+assert "streamable_http_auth_scope_and_lifecycle -- --ignored" in tests
+assert "needs: [build, mac-tests, sign-android, web]" in release
 PY
 
 # Exercise a cold install, exact hit, version change and bad install without

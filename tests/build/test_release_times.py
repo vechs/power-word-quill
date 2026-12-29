@@ -16,6 +16,11 @@ def stamp(time):
 
 
 class Timing(unittest.TestCase):
+    def test_parallel_mac_tests_have_their_own_interval(self):
+        tests = {"name": "Test macOS ARM64", "started_at": stamp("00:01"),
+                 "completed_at": stamp("05:01"), "conclusion": "success"}
+        self.assertEqual(timings["measurements"]([tests]), {"Test macOS ARM64": 300})
+
     def test_comparison_counts_overlapping_jobs_once_and_ignores_failures(self):
         start = {"name": "Check version tag on main", "started_at": stamp("00:01"), "conclusion": "success"}
         matrix = [{"name": name, "started_at": stamp("00:05"), "completed_at": stamp("01:30"),

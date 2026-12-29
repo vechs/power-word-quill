@@ -69,7 +69,8 @@ def measurements(jobs):
     if all(name in by_name for name in NATIVE):
         last = max((by_name[name] for name in NATIVE), key=lambda job: job["completed_at"])
         interval("Through last desktop upload", start, last)
-    for name in ("Prepare shared browser editor", *NATIVE, "Build Android ARM64",
+    for name in ("Prepare shared browser editor", *NATIVE, "Test macOS ARM64", "Build Android ARM64",
+                 "Server release / Build the shared hybrid portal",
                  "Server release / Server and worker integration"):
         job = by_name.get(name, {})
         interval(name, job, job)

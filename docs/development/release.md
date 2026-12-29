@@ -34,6 +34,8 @@ gh api 'repos/vechs/power-word-quill/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?p
 
 After the server images publish and all six checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with five archives, one signed APK and six SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
 
+The macOS test job and archive builder run independently on the same verified commit. Both use the editor built in that release run. The test runner builds its own Whisper adapter and checks the model digest. Checksum verification requires this job, even if all six packages are ready earlier. This trades a second Mac runner and some duplicate setup for less elapsed time.
+
 ## Build caches and timing
 
 [GitHub separates caches by tag](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache). Release jobs can reuse compatible caches from `main`. **Warm release caches** runs on `main` when the workspace manifests, root lockfile, toolchain or web cache setup change. It prepares the browser dependencies and the exact `wasm-bindgen` executable separately. The executable key includes the CLI version, OS, CPU and Rust toolchain. The release still stamps and builds its own editor.
