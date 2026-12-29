@@ -55,6 +55,9 @@ jobs:
           bash tests/build/ci.sh
           bash tests/build/distribution.sh
           python3 tests/build/test_release_times.py
+          python3 tests/build/test_profile_actions.py
+          python3 tests/build/test_compiler_profile.py
+          python3 tests/build/test_flamegraph.py
           python3 tests/build/test_translations.py
           python3 scripts/server-locales.py --check
       - name: Test browser editing, search and streaming snapshots

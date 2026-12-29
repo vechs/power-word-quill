@@ -83,6 +83,7 @@ nav = [
     { "Testing" = "development/testing.md" },
     { "Inference benchmarks" = "development/inference.md" },
     { "Performance profiling" = "development/profiling.md" },
+    { "Compiler measurements" = "development/compiler-profiling.md" },
     { "CI and releases" = "development/release.md" },
     { "Documentation" = "development/docs.md" },
   ] },

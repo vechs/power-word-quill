@@ -2,6 +2,12 @@ name: Compiler probes
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Which binaries to measure
+        type: choice
+        options: [both, server, desktop]
+        default: both
 
 permissions:
   contents: read
@@ -14,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [quill_server, power-word-quill]
+        package: ${{ fromJSON(inputs.scope == 'server' && '["quill_server"]' || inputs.scope == 'desktop' && '["power-word-quill"]' || '["quill_server","power-word-quill"]') }}
         compiler: [pinned, nightly, parallel]
     env:
       CARGO_BUILD_JOBS: '3'
@@ -29,7 +35,8 @@ jobs:
       - name: Install toolchain and Linux dependencies
         run: |
           bash .github/scripts/prepare-runner.sh linux-amd64
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mold libpq-dev
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends mold libpq-dev \
+            libfontconfig-dev libfreetype-dev libxkbcommon-dev libwayland-dev libvulkan-dev
           if [[ $COMPILER != pinned ]]; then
             rustup toolchain install nightly --profile minimal --no-self-update
           fi
