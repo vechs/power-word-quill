@@ -1,5 +1,11 @@
 # Performance profiling
 
+## Local profiles
+
+Use synthetic input in an isolated campaign. Render a folded stack file with `python3 scripts/render-flamegraph.py INPUT.folded OUTPUT.svg`. Hover over a frame to see its full symbol and share of all active thread samples. Use `--unit milliseconds` only for aggregated Cargo unit times. Parallel threads and concurrent compilations contribute independently, so these widths cannot be read as elapsed wall time.
+
+For paired Linux linker measurements and nightly compiler trials, see [Compiler probes](release.md#compiler-probes).
+
 ## GitHub Actions flame charts
 
 Use Python 3.9 or later and a recent authenticated GitHub CLI with `gh api --slurp` and read access to Actions. From the repository root, pass the IDs of successful workflow runs from **one push**. Keep release tags and branch checks separate, even when they target the same commit.
