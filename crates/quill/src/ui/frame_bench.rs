@@ -3,6 +3,8 @@
 
 use super::*;
 mod review;
+#[cfg(all(target_os = "macos", feature = "live-whisper"))]
+mod whisper;
 
 pub(crate) fn validate_fixture() -> Result<(), Box<dyn std::error::Error>> {
     let root =
@@ -19,6 +21,10 @@ pub(crate) fn validate_fixture() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub(super) fn start(window: &Window, cx: &Context<Desktop>) {
+    #[cfg(all(target_os = "macos", feature = "live-whisper"))]
+    if std::env::var_os("PWQ_PROFILE_WHISPER").is_some() {
+        return whisper::start(window, cx);
+    }
     if std::env::var_os("PWQ_REVIEW_FRAMES").is_some() {
         return review::start(window, cx);
     }
