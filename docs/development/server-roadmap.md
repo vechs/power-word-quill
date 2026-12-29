@@ -21,20 +21,34 @@ Use the [desktop linking guide](../server/desktop.md), [reader guide](../server/
 | 11. Providers | Scope and revision comparisons, reviewed Foundry imports, event-driven browser refresh | A fresh authorised provider read remains necessary. Scene maps require manual review |
 | 12. Operations | Two-replica restart, concurrent update and revocation fixtures, bounded API requests | Exercise real deployment capacity, backups and regional failover separately |
 
-## Implementation after 0.6.4
+## Release checks for 0.6.7
+
+Run the [workspace checks](testing.md), both browser hosts, the Android companion tests and the [server fixtures](../server/api.md) against the same revision. Use synthetic accounts and the previous schema for upgrade and recovery tests. Apply migrations 0050 through 0053 in order. Building the additional dialogue index can take time on large campaigns. Test that migration on a restored copy before upgrading a busy installation.
+
+| Area | Verify | Boundary |
+| --- | --- | --- |
+| Account access | Verify an address, reset a password and reject a reused recovery code on a second replica | [Mail and authenticator setup](../server/deploy.md) are independent. External identities use provider policies |
+| Campaign sync | Link campaigns in two workspaces and recover one without replacing the other | One server per client |
+| Documents | Review a private copy with a PNG and typed links, then change the peer revision before confirming | Automatic writing sync covers title and body. Rich transfers require review |
+| Permissions | Preview an audience, redeem a scoped guest invitation and check expiry | Withdrawal cannot erase a copy already downloaded |
+| Clients | Exercise Android Review filters, browser transcript exports and keyboard navigation | Unavailable source metadata stays unavailable offline |
+| Intelligence | Ask about an older character, follow a citation and stage a proposed correction | Ranked text search uses English word stems. Editing requires the current transcript and a separate save |
+| Collaboration | Start a private GM session plan and open unread mentions beyond the first page | In-app alerts require a connection |
+
+## Server capability inventory
 
 The middle column describes working paths in the source tree. An installation running 0.6.4 needs a newer server build to use these changes. The public tour uses disposable sample data and has its own views. Desktop, Android and the WebAssembly session editor have separate interfaces.
 
 | Phase | Working in the server and signed-in browser | Further work |
 | --- | --- | --- |
-| 1. Campaigns and accounts | Optional open registration, multiple workspaces, campaign creation, Home, scoped invitations and player characters | Guest expiry, identity mapping, account recovery, MFA and archival |
+| 1. Campaigns and accounts | Optional open registration, multiple workspaces, campaign creation, Home, expiring guest invitations, password recovery, optional authenticators and player characters | Identity mapping and archival |
 | 2. Permissions | Workspace and campaign grants, author defaults, closest override, page exceptions and separate cloning rights | Explain effective access per reader across all clients and preview bulk audience changes |
 | 3. Shared documents | Personal and workspace libraries, campaign materials, linked promotion, version checks and ordered transcript citations | Rich content round trips across every client and conflict resolution for simultaneous edits |
 | 4. Notebook | Notes, handouts, discussions, reactions and confirmed secret visibility changes with shared eye icons | Unified inbox, moderation and offline discussion drafts |
 | 5. Knowledge | Journal, Board, Graph, Timeline, story dates, quest progress and reusable world entries | Maps, custom calendars and richer relationship editing |
-| 6. Sessions | Campaign search and saved queries, chapter and scene markers, assigned review flags, cascade preview and undo, text, CSV and SRT exports | Full waveform editing and remaining desktop export formats |
-| 7. Intelligence | Review selected evidence before a worker request and save private, unverified drafts with checked sources | Multi-session reconciliation, model evaluation and broader Assistant and MCP support |
-| 8. Foundry VTT | Review recorded public roll events and connect them to Knowledge | Live world browsing, linked identities and GM-reviewed publishing through the connector |
+| 6. Sessions | Campaign search and saved queries, chapter and scene markers, assigned review flags, cascade preview and undo, text, Markdown, printable HTML, CSV, SRT and WebVTT exports | Full waveform editing and remaining desktop export formats |
+| 7. Intelligence | Rank permitted dialogue across sessions, review citations and stage edits | Multi-session reconciliation, model evaluation and broader Assistant and MCP support |
+| 8. Foundry VTT | Review recorded public roll events, browse approved libraries and prepare GM wizard drafts | Linked identities and broader system coverage |
 | 9. Transfers | Review one Markdown, Obsidian Markdown or JSON file at a time and export permitted text | Bulk vault transfers, reusable mappings and live provider synchronisation |
 | 10. Operations | Transactional changes, replica notifications, database migrations, indexed search and automated recovery checks | Regional deployment tests and repeatable end-to-end performance measurements |
 

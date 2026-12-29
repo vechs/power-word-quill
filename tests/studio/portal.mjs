@@ -8,7 +8,7 @@ import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
 
-import {activate,clickNavigation,serve} from './portal-host.mjs'
+import {activate,clickNavigation,serve,fill} from './portal-host.mjs'
 
 async function signIn({wait,evaluate},username,password){
     await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
@@ -31,17 +31,11 @@ async function canvas({click,call,wait,evaluate}) {
         await call('Input.insertText',{text})
         await delay(150)
     }
-    const save = async (x,y) => {
-        await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:650,y:534,deltaX:0,deltaY:1170})
-        await delay(400)
-        await press(x,y)
-        await delay(350)
-    }
-    return {press,type,save}
+    return {press,type}
 }
 
 await serve(null, url => withBrowser(url, async browser => {
-    const {press,type,save} = await canvas(browser)
+    const {press,type} = await canvas(browser)
     const {evaluate,call,wait,visit} = browser
     await signIn(browser,'demo','demo')
     const sample = 'JSON.parse(sessionStorage.getItem("pwq.lantern-demo.v1"))?.data'
@@ -64,8 +58,8 @@ await serve(null, url => withBrowser(url, async browser => {
     await clickNavigation(browser,'New note')
     await delay(350)
     await type(600,246,'The crossing')
-    await type(540,361,'Meet at the old bridge before dawn.')
-    await save(600,805)
+    await type(540,561,'Meet at the old bridge before dawn.')
+    await press(600,297)
     await wait(sample+'.items[0].text.includes("before dawn")')
     await visit(url+'?revisit=1#pwq-demo')
     await canvas(browser)
@@ -117,24 +111,24 @@ if (process.argv.includes('--postgres')) {
                     return response.ok && (await response.json()).some(item=>item.title==='Map room' && item.text.includes('old pier'))
                 })()`
                 await withBrowser(url, async browser => {
-                    const {press,type,save} = await login(browser)
-                    await press(651,139)
-                    await type(550,432,'Synthetic Harbour')
-                    await press(600,478)
-                    await delay(400)
-                    await clickNavigation(browser,'New note')
-                    await delay(300)
-                    await type(436,276,'Map room')
-                    await type(440,408,'Start at the old pier.')
-                    await save(628,720)
+                    await login(browser)
+                    // Exercise the actual accessible reading view as well as
+                    // pointer input in the demo canvas above.
+                    await browser.evaluate('document.querySelector("#pwq-switch").click()')
+                    await browser.wait('document.querySelector("#pwq-reader main")')
+                    await activate(browser,'New Campaign')
+                    await fill(browser,'Campaign name','Synthetic Harbour')
+                    await activate(browser,'Save')
+                    await activate(browser,'New note')
+                    await fill(browser,'Title','Map room')
+                    await fill(browser,'Text','Start at the old pier.')
+                    await activate(browser,'Save note')
                     await persisted(browser,saved)
                     await activate(browser,'Libraries')
-                    await delay(320)
                     await activate(browser,'New entry')
-                    await delay(250)
-                    await type(555,328,'The Lantern')
-                    await type(484,530,'Glass Harbour signals the ferry.')
-                    await press(678,585)
+                    await fill(browser,'Title','The Lantern')
+                    await fill(browser,'Text','Glass Harbour signals the ferry.')
+                    await activate(browser,'Save')
                     await persisted(browser,library)
                 })
                 await withBrowser(url, async browser => {

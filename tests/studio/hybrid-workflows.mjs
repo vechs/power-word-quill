@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
-import {serve,withPreviews,activate} from './portal-host.mjs'
+import {serve,withPreviews,activate,fill} from './portal-host.mjs'
 
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
 async function classicFallback(host){
@@ -21,16 +21,6 @@ async function login(host,name,password){
         f.elements.username.value=${JSON.stringify(name)}
         f.elements.password.value=${JSON.stringify(password)}
         f.requestSubmit()
-    })()`)
-}
-async function fill({wait,evaluate},label,value){
-    const field=`[...document.querySelectorAll('[role=dialog] label')].find(l=>l.querySelector('span')?.textContent===${JSON.stringify(label)})?.querySelector('input,textarea')`
-    await wait(field)
-    await evaluate(`(()=>{
-        const el=${field}
-        el.focus()
-        el.value=${JSON.stringify(value)}
-        el.dispatchEvent(new Event('input',{bubbles:true}))
     })()`)
 }
 const transcript='document.querySelectorAll("#pwq-reader article").length===12'

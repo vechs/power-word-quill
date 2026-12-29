@@ -61,3 +61,14 @@ export async function clickNavigation({evaluate,click,wait},label){
     })()`)
     await click(x,y)
 }
+
+export async function fill({wait,evaluate},label,value){
+    const field=`[...document.querySelectorAll('[role=dialog] label')].find(l=>l.querySelector('span')?.textContent===${JSON.stringify(label)})?.querySelector('input,textarea')`
+    await wait(field)
+    await evaluate(`(()=>{
+        const el=${field}
+        el.focus()
+        el.value=${JSON.stringify(value)}
+        el.dispatchEvent(new Event('input',{bubbles:true}))
+    })()`)
+}
