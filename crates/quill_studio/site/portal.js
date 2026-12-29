@@ -339,7 +339,27 @@ const switchView=document.createElement('button')
 switchView.id='pwq-switch'
 switchView.type='button'
 switchView.hidden=true
-document.body.append(switchView)
+// Keep this browser-only focus shortcut outside the replaceable surface.
+// It never navigates, writes a fragment or activates a Rust command.
+const skip=document.createElement('button')
+skip.id='pwq-skip'
+skip.type='button'
+skip.hidden=true
+skip.textContent='Skip to content'
+function pageContent(){
+    const view=reader.querySelector('main [data-page-view]')
+    return view?.matches('[data-preferences]')?view:view?.lastElementChild
+}
+skip.onclick=()=>{
+    const target=pageContent()
+    if(!target || target.closest('[inert]'))return
+    if(!target.hasAttribute('tabindex'))target.tabIndex=-1
+    target.focus()
+}
+function updateSkip(){
+    skip.hidden=!reader.isConnected || !pageContent() || !!reader.querySelector('[role=dialog]')
+}
+document.body.append(switchView,skip)
 let surface, login=false, reading=false
 // History stores only opaque view destinations. The mounted Rust controller
 // checks access again. Never resurrect account, workspace or draft snapshots.
@@ -443,6 +463,7 @@ function chooseView(enabled,focus){
     switchView.hidden=form||!canvas
     switchView.textContent=reading?'Return to canvas':'Keyboard and screen reader view'
     switchView.setAttribute('aria-pressed',String(reading&&!form))
+    updateSkip()
     if(focus)(shown?reader:canvas).focus()
 }
 switchView.onclick=()=>{
@@ -472,7 +493,7 @@ function sessionSheet(root) {
         panel.removeAttribute('aria-label')
     }
 }
-narrowSession.addEventListener('change',()=>sessionSheet(surface))
+narrowSession.addEventListener('change',()=>{sessionSheet(surface); updateSkip()})
 // Retain geometry only within the active campaign. No document IDs, text or
 // positions leave memory. Hidden mobile sections have no scroll box to save.
 const readingPositions=new Map()
@@ -545,6 +566,7 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         restoreReadingPositions(next)
         presentGraph(next)
         sessionSheet(next)
+        updateSkip()
         const panel=next.querySelector('.session-tools')
         if(panel && panelScroll)panel.scrollTop=panelScroll
         if(openActions && !panel && previous?.closest('.session-extras')===null){
@@ -852,7 +874,8 @@ document.addEventListener('keydown',event=>{
     }
     if(event.key==='Tab' && el.closest('[role=dialog]')){
         const dialog=el.closest('[role=dialog]')
-        const fields=[...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled')]
+        const fields=[...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled,a[href],[tabindex]')]
+            .filter(node=>node.tabIndex>=0 && !node.closest('[inert]') && node.checkVisibility({visibilityProperty:true}))
         if(fields.length && el===(event.shiftKey?fields[0]:fields.at(-1))){
             event.preventDefault()
             ;(event.shiftKey?fields.at(-1):fields[0]).focus()

@@ -2,6 +2,8 @@
 
 The server image defaults to the [hybrid portal](#run-the-hybrid-portal). The full GPUI portal remains an opt-in build. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
+The keyboard **Skip to content** button moves past repeated campaign navigation in the browser and GPUI reading view. It stays hidden during sign-in and modal dialogs. Check it with `node tests/studio/session-actions.mjs` after the hybrid build. Check reduced motion with the browser preference enabled.
+
 ## 1. Audit the existing surfaces
 
 | Surface | Current renderer and responsibility | Candidate for sharing |

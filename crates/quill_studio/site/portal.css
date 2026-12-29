@@ -227,3 +227,15 @@ body #pwq-reader > div main form:has([name=username]) {
     & [data-signup] {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px}
     & [data-signup] button {text-decoration:underline; text-underline-offset:3px; color:var(--pwq-die); background:none; border:0; padding:0}
 }
+
+#pwq-skip {
+    position:fixed; inset:8px auto auto 8px; z-index:10000;
+    color:var(--pwq-text); background:var(--pwq-paper); font:1rem system-ui;
+    border:2px solid var(--pwq-die); border-radius:8px; padding:10px 16px;
+}
+#pwq-skip:not(:focus) { transform:translateY(-160%) }
+@media (prefers-reduced-motion:reduce) {
+    #pwq-reader *, #pwq-reader *::before, #pwq-reader *::after {
+        animation:none !important; transition:none !important; scroll-behavior:auto !important;
+    }
+}

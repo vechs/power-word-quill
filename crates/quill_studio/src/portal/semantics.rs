@@ -241,6 +241,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         attr("data-swatch-grid", "")?;
         attr("role", "group")?;
     }
+    if n.key == "view" {
+        attr("data-page-view", "")?;
+    }
     if n.key == "clock" {
         attr("data-clock", "")?;
     }

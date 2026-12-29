@@ -159,6 +159,7 @@ jobs:
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
+          xvfb-run -a node tests/studio/session-actions.mjs
           xvfb-run -a node tests/studio/session-offline.mjs
       - name: Share the tested portal with both server architectures
         if: github.event_name == 'push'
