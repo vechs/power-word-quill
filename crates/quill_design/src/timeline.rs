@@ -1,4 +1,6 @@
 //! Calendar and timeline semantics shared across desktop and browser.
+mod fantasy;
+pub use fantasy::{FantasyCalendar, StoryDate};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 

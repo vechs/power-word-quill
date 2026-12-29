@@ -2,7 +2,25 @@
 //! Work in ranges so a long-lived event costs no more than a single day.
 use super::*;
 
-use quill_design::timeline::Clock;
+use quill_design::timeline::{Clock, FantasyCalendar};
+
+pub(super) fn month_title(calendar: Option<&FantasyCalendar>, day: Date) -> String {
+    calendar
+        .and_then(|c| c.date(fantasy::ordinal(day)?))
+        .map_or_else(
+            || i18n::date_label(day, i18n::DateLabel::Month),
+            |d| format!("{} {}", d.name, d.year),
+        )
+}
+
+pub(super) fn day_title(calendar: Option<&FantasyCalendar>, day: Date) -> String {
+    if calendar.is_some() {
+        fantasy::label_date(calendar, day)
+    } else {
+        i18n::date_label(day, i18n::DateLabel::DayAndYear)
+    }
+}
+
 trait ClockMoment {
     fn moment(self, item: &Material, source: Option<f64>) -> Option<Moment>;
 }
@@ -98,12 +116,17 @@ impl PeriodEditor {
                 button("timeline-apply-period", tr("Apply dates")).on_click(cx.listener(
                     |app, _, w, cx| {
                         let state = &mut app.materials.explore;
+                        let custom = app
+                            .materials
+                            .book
+                            .fantasy()
+                            .filter(|_| state.calendar.is_story());
                         let Some(editor) = &mut state.period_editor else {
                             return;
                         };
                         match parse_period(
-                            editor.start.read(cx).as_str(),
-                            editor.end.read(cx).as_str(),
+                            &fantasy::stored(custom, editor.start.read(cx).as_str().trim()),
+                            &fantasy::stored(custom, editor.end.read(cx).as_str().trim()),
                         ) {
                             Some(period) => {
                                 state.set_period(Some(period));
@@ -151,17 +174,33 @@ struct Month {
     last: Date,
     before: Option<Date>,
     after: Option<Date>,
-    counts: [usize; 31],
+    counts: Vec<usize>,
 }
 impl Month {
-    fn containing(day: Date, events: &[(Moment, &Material)]) -> Option<Self> {
-        let first = day.first_of_month();
-        let last = first.last_of_month();
+    fn index(&self, day: Date) -> usize {
+        (day.duration_since(self.first).as_secs() / 86_400) as usize
+    }
+    fn containing(
+        day: Date,
+        events: &[(Moment, &Material)],
+        custom: Option<&FantasyCalendar>,
+    ) -> Option<Self> {
+        let (first, last) = if let Some(calendar) = custom {
+            let date = calendar.date(fantasy::ordinal(day)?)?;
+            let first = fantasy::offset(day, 1 - i64::from(date.day))?;
+            (
+                first,
+                fantasy::offset(first, i64::from(date.length) - 1).unwrap_or(Date::MAX),
+            )
+        } else {
+            (day.first_of_month(), day.last_of_month())
+        };
         let mut month = Self {
             first,
             last,
             ..Self::default()
         };
+        month.counts.resize(month.index(last) + 1, 0);
         for (start, end) in events.iter().filter_map(|(moment, _)| moment.span()) {
             if start < first {
                 let candidate = end.min(first.yesterday().ok()?);
@@ -172,9 +211,8 @@ impl Month {
                 month.after = Some(month.after.map_or(candidate, |old| old.min(candidate)));
             }
             if start <= last && end >= first {
-                for count in &mut month.counts
-                    [start.max(first).day() as usize - 1..end.min(last).day() as usize]
-                {
+                let range = month.index(start.max(first))..=month.index(end.min(last));
+                for count in &mut month.counts[range] {
                     *count += 1;
                 }
             }
@@ -184,6 +222,9 @@ impl Month {
 }
 
 impl Calendar {
+    pub(super) fn is_story(self) -> bool {
+        self.clock == Clock::Story
+    }
     fn period(self) -> Option<(Date, Date)> {
         self.from
             .zip(self.through)
@@ -230,6 +271,7 @@ impl Calendar {
         &self,
         events: &mut Vec<(Moment, &Material)>,
         editor: Option<&PeriodEditor>,
+        custom: Option<&FantasyCalendar>,
         cx: &Context<Desktop>,
     ) -> (Div, Option<(Date, Date)>) {
         let clock_buttons = view::row()
@@ -284,8 +326,15 @@ impl Calendar {
                         .period()
                         .or_else(|| calendar.day.map(|d| (d, d)))
                         .unzip();
-                    let start = field(from.map_or_else(String::new, |d| d.to_string()), cx);
-                    let end = field(through.map_or_else(String::new, |d| d.to_string()), cx);
+                    let custom = app.materials.book.fantasy().filter(|_| calendar.is_story());
+                    let start = field(
+                        from.map_or_else(String::new, |d| fantasy::editable(custom, d)),
+                        cx,
+                    );
+                    let end = field(
+                        through.map_or_else(String::new, |d| fantasy::editable(custom, d)),
+                        cx,
+                    );
                     state.period_editor = Some(PeriodEditor {
                         start,
                         end,
@@ -305,7 +354,11 @@ impl Calendar {
         if let Some((from, through)) = period {
             events.retain(|(m, _)| m.overlaps(from, through));
             let summary = view::row()
-                .child(view::chip(format!("{from} – {through}")))
+                .child(view::chip(format!(
+                    "{} – {}",
+                    fantasy::label_date(custom, from),
+                    fantasy::label_date(custom, through)
+                )))
                 .child(
                     button("timeline-clear-period", tr("Clear")).on_click(cx.listener(
                         |app, _, w, cx| {
@@ -325,14 +378,14 @@ impl Calendar {
         };
         let Some(month) = self
             .month
-            .and_then(|d| Month::containing(d, events))
+            .and_then(|d| Month::containing(d, events, custom))
             .filter(|m| m.counts.iter().any(|&n| n > 0))
-            .or_else(|| Month::containing(start, events))
+            .or_else(|| Month::containing(start, events, custom))
         else {
             return (pane, None);
         };
         let selected = self.day.filter(|&day| {
-            day >= month.first && day <= month.last && month.counts[day.day() as usize - 1] > 0
+            day >= month.first && day <= month.last && month.counts[month.index(day)] > 0
         });
         let goto = |target: Date| {
             cx.listener(move |app, _: &ClickEvent, _, cx| {
@@ -348,7 +401,7 @@ impl Calendar {
                     r.child(button("cal-prev", tr("Previous")).on_click(goto(prev)))
                 })
                 .child(
-                    heading(i18n::date_label(month.first, i18n::DateLabel::Month))
+                    heading(month_title(custom, month.first))
                         .flex_1()
                         .text_center(),
                 )
@@ -356,22 +409,43 @@ impl Calendar {
                     r.child(button("cal-next", tr("Next")).on_click(goto(next)))
                 }),
         );
-        let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-        grid = grid.child(div().flex().gap_1().children(
-            weekdays.map(|name| label(tr(name)).flex_1().min_w_0().text_center().truncate()),
-        ));
-        let offset = month.first.weekday().to_monday_zero_offset() as u32;
-        for week in 0..(offset + month.last.day() as u32).div_ceil(7) {
+        let weekdays: Vec<_> = match custom {
+            Some(c) => c.weekdays().iter().map(String::as_str).collect(),
+            None => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                .into_iter()
+                .map(tr)
+                .collect(),
+        };
+        let columns = weekdays.len();
+        grid = grid.child(
+            div()
+                .flex()
+                .gap_1()
+                .children(weekdays.into_iter().map(|name| {
+                    label(name.to_owned())
+                        .flex_1()
+                        .min_w_0()
+                        .text_center()
+                        .truncate()
+                })),
+        );
+        let offset = if custom.is_some() {
+            fantasy::ordinal(month.first).unwrap_or_default() as usize % columns
+        } else {
+            month.first.weekday().to_monday_zero_offset() as usize
+        };
+        for week in 0..(offset + month.counts.len()).div_ceil(columns) {
             let mut row = div().flex().gap_1();
-            for column in 0..7 {
-                let date = (week * 7 + column)
+            for column in 0..columns {
+                let date = (week * columns + column)
                     .checked_sub(offset)
-                    .and_then(|n| month.first.with().day((n + 1) as i8).build().ok());
+                    .filter(|&index| index < month.counts.len())
+                    .and_then(|index| fantasy::offset(month.first, index as i64));
                 let Some(day) = date else {
                     row = row.child(div().flex_1());
                     continue;
                 };
-                let count = month.counts[day.day() as usize - 1];
+                let count = month.counts[month.index(day)];
                 let current = selected == Some(day);
                 let cell = div()
                     .flex()
@@ -382,15 +456,15 @@ impl Calendar {
                     .rounded_md()
                     .flex_1()
                     .min_w_0()
-                    .child(day.day().to_string());
+                    .child((month.index(day) + 1).to_string());
                 if count == 0 {
                     row = row.child(cell.text_color(color(MUTED)));
                 } else {
                     row = row.child(
-                        cell.id(("story-day", day.day() as usize))
+                        cell.id(("story-day", month.index(day) + 1))
                             .cursor_pointer()
                             .role(Role::Button)
-                            .aria_label(format!("{day} · {count}"))
+                            .aria_label(format!("{} · {count}", fantasy::label_date(custom, day)))
                             .aria_selected(current)
                             .bg(color(if current { ACCENT } else { PANEL }))
                             .text_color(color(if current { BACKGROUND } else { ACCENT }))
@@ -422,6 +496,10 @@ impl Calendar {
 }
 
 impl State {
+    pub(in crate::ui::library) fn story_clock(&mut self, clock: Clock) {
+        self.calendar.clock = clock;
+        self.set_period(None);
+    }
     fn set_period(&mut self, range: Option<(Date, Date)>) {
         self.period_editor = None;
         self.calendar.open = false;
@@ -516,9 +594,11 @@ mod tests {
         later.event_date = Some("1740-10-27".into());
         later.event_end = None;
         let events = [&entry, &later].map(|v| (Moment::new(v, None), v));
-        let feb = Month::containing(events[0].0.day.expect("start"), &events).expect("February");
-        assert_eq!(feb.counts[27..], [1, 1, 0, 0]);
-        let march = Month::containing(feb.after.expect("still underway"), &events).expect("March");
+        let feb =
+            Month::containing(events[0].0.day.expect("start"), &events, None).expect("February");
+        assert_eq!(feb.counts[27..], [1, 1]);
+        let march =
+            Month::containing(feb.after.expect("still underway"), &events, None).expect("March");
         assert_eq!(march.counts[..3], [1, 1, 0]);
         assert_eq!(march.after, events[1].0.day);
         assert_eq!(march.before, Some(feb.last));
@@ -580,5 +660,43 @@ mod citation_tests {
                 .iter()
                 .any(|(e, _)| e.day == Some(store::day(base + 86400.)))
         );
+    }
+}
+
+#[cfg(pwq_knowledge_capture)]
+impl State {
+    pub(in crate::ui::library) fn capture_month(&mut self) {
+        self.story_clock(Clock::Story);
+        self.calendar.open = true;
+    }
+}
+
+#[cfg(test)]
+mod custom_tests {
+    use super::*;
+
+    #[test]
+    fn uneven_story_months_count_inclusive_spans_and_skip_empty_years() {
+        let calendar = FantasyCalendar::parse("Tide", "Wind=42, Rain=1", "A,B,C")
+            .expect("valid synthetic fixture");
+        let mut item = Material::new(Kind::Knowledge, "Flood".into(), "Water".into());
+        item.event_date = Some(fantasy::stored(Some(&calendar), "@1-1-42"));
+        item.event_end = Some(fantasy::stored(Some(&calendar), "@2-1-2"));
+        let mut later = item.clone();
+        later.event_date = Some(fantasy::stored(Some(&calendar), "@2000-1-2"));
+        later.event_end = None;
+        let events =
+            [&item, &later].map(|m| (Moment::story(m).expect("valid synthetic fixture"), m));
+        let at =
+            |d| Month::containing(d, &events, Some(&calendar)).expect("valid synthetic fixture");
+        let wind = at(events[0].0.day.expect("valid synthetic fixture"));
+        assert_eq!(wind.counts.len(), 42);
+        assert_eq!(wind.counts[41], 1);
+        let rain = at(wind.after.expect("valid synthetic fixture"));
+        assert_eq!(rain.counts, vec![1]);
+        assert_eq!(rain.before, Some(wind.last));
+        let next = at(rain.after.expect("valid synthetic fixture"));
+        assert_eq!(next.counts[..3], [1, 1, 0]);
+        assert_eq!(next.after, events[1].0.day);
     }
 }

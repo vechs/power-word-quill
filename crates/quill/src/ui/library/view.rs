@@ -963,6 +963,13 @@ impl Desktop {
         }
         if !online {
             page = page
+                .when_some(self.materials.book.fantasy(), |v, cal| {
+                    v.child(label(format!(
+                        "{} · @YYYY-MM-DD · {}",
+                        cal.name(),
+                        cal.month_spec()
+                    )))
+                })
                 .child(
                     row()
                         .child(

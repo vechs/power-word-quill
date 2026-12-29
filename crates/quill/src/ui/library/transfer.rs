@@ -725,6 +725,7 @@ impl Desktop {
                     .w_full()
                     .max_w(px(1120.))
                     .gap(px(22.))
+                    .child(self.world_templates(&query, item, cx))
                     .child(
                         row()
                             .justify_between()

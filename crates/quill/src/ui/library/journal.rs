@@ -495,7 +495,7 @@ impl Desktop {
                 progress.label()
             )));
         }
-        if let Some(date) = item.date_range() {
+        if let Some(date) = self.materials.book.story_range(item) {
             meta = meta.child(label(date));
         }
         if let Some(session) = self

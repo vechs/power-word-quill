@@ -860,10 +860,15 @@ impl Desktop {
             state.calendar.append(item, sources, &mut events);
         }
         order_events(&mut events, state.newest_first);
+        let custom = self
+            .materials
+            .book
+            .fantasy()
+            .filter(|_| state.calendar.is_story());
         let (calendar, window) =
             state
                 .calendar
-                .render(&mut events, state.period_editor.as_ref(), cx);
+                .render(&mut events, state.period_editor.as_ref(), custom, cx);
         let page = Slice::new(&events, state.pages[3], quill_design::timeline::PAGE_SIZE);
         let first = page.items.first();
         let month = first
@@ -871,7 +876,7 @@ impl Desktop {
             .and_then(|(m, _)| m.day)
             .map_or_else(
                 || tr("Timeline").to_owned(),
-                |d| i18n::date_label(d, i18n::DateLabel::Month),
+                |d| calendar::month_title(custom, d),
             );
         let title = self
             .current_campaign()
@@ -910,6 +915,7 @@ impl Desktop {
                     ),
             )
             .child(self.timeline_subjects(&links, cx))
+            .child(self.story_setup(cx).flex_none().mb_2())
             .child(calendar);
         if events.is_empty() {
             return list
@@ -933,7 +939,7 @@ impl Desktop {
             .then(|| ranges::Scale::new(page.items, window))
             .flatten();
         if let Some(axis) = &scale {
-            list = list.child(axis.heading());
+            list = list.child(axis.heading(custom));
         }
         for (index, (moment, item)) in page.items.iter().enumerate() {
             let key = item.key();
@@ -950,12 +956,15 @@ impl Desktop {
             });
             list = list.children(state.subjects.badges(&links, item));
             if let Some(axis) = &scale {
-                list = list.child(axis.row(index, item, moment, current).on_click(activate));
+                list = list.child(
+                    axis.row(index, item, moment, current, custom)
+                        .on_click(activate),
+                );
                 continue;
             }
             let day = moment.day.map_or_else(
                 || tr("Undated").to_owned(),
-                |d| i18n::date_label(d, i18n::DateLabel::DayAndYear),
+                |d| calendar::day_title(custom, d),
             );
             let tint = rgb(collection_color(item));
             let date = div()
@@ -966,11 +975,7 @@ impl Desktop {
                 .child(heading_style().text_size(ui_px(16.)).child(day))
                 .when_some(moment.end, |el, end| {
                     el.child(
-                        label(format!(
-                            "→ {}",
-                            i18n::date_label(end, i18n::DateLabel::DayAndYear)
-                        ))
-                        .text_color(tint),
+                        label(format!("→ {}", calendar::day_title(custom, end))).text_color(tint),
                     )
                 })
                 .child(label(moment.label))

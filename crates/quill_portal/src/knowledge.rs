@@ -84,7 +84,9 @@ impl App {
             class.push_str(" compact-card");
         } else {
             card.excerpt = excerpt(item);
-            card.date = timeline::day_label(s(item, "event_date"));
+            card.date = self
+                .custom_label(s(item, "event_date"))
+                .unwrap_or_else(|| timeline::day_label(s(item, "event_date")));
             card.links = Some(
                 arr(item, "related")
                     .iter()

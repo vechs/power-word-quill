@@ -2591,5 +2591,21 @@
   "Sync title and text both ways · Only Me": "双向同步标题和正文 · 仅自己",
   "Copy to server": "复制到服务器",
   "Copy to desktop": "复制到桌面端",
-  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "比较一份私人文档。确认后会替换目标文档，包括标签、链接、日期和图片。不会自动同步。"
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "比较一份私人文档。确认后会替换目标文档，包括标签、链接、日期和图片。不会自动同步。",
+  "Custom calendar": "自定义历法",
+  "Name up to 24 months of 1–60 days and 1–10 weekdays. Use unique names.": "最多 24 个月，每月 1–60 天，每周 1–10 天。名称不能重复。",
+  "Calendar name": "历法名称",
+  "Check the calendar names and lengths.": "检查历法名称和天数。",
+  "Save calendar": "保存历法",
+  "Use Gregorian": "使用公历",
+  "World templates": "世界模板",
+  "Only title, body, collection and tags. New entries are private and unverified. No access is copied.": "只复制标题、正文、集合和标签。新条目为私密、未验证状态。不复制权限。",
+  "This campaign": "此战役",
+  "Save entry to world": "将条目保存到世界",
+  "Remove from world": "从世界移除",
+  "Other campaigns": "其他战役",
+  "Use calendar": "使用此历法",
+  "Inherit entry": "继承条目",
+  "Campaign override": "战役自定义版本",
+  "Review world version": "查看世界版本"
 }

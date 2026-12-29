@@ -2591,5 +2591,21 @@
   "Sync title and text both ways · Only Me": "제목과 텍스트 양방향 동기화 · 나만",
   "Copy to server": "서버에 복사",
   "Copy to desktop": "데스크톱에 복사",
-  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "비공개 문서 하나를 비교하세요. 확인하면 태그, 링크, 날짜 및 이미지를 포함한 대상 문서가 교체됩니다. 자동 동기화되지 않습니다."
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "비공개 문서 하나를 비교하세요. 확인하면 태그, 링크, 날짜 및 이미지를 포함한 대상 문서가 교체됩니다. 자동 동기화되지 않습니다.",
+  "Custom calendar": "사용자 지정 달력",
+  "Name up to 24 months of 1–60 days and 1–10 weekdays. Use unique names.": "1~60일로 구성된 달은 최대 24개, 요일은 1~10개입니다. 서로 다른 이름을 지정하세요.",
+  "Calendar name": "달력 이름",
+  "Check the calendar names and lengths.": "달력 이름과 기간을 확인하세요.",
+  "Save calendar": "달력 저장",
+  "Use Gregorian": "그레고리력 사용",
+  "World templates": "세계 템플릿",
+  "Only title, body, collection and tags. New entries are private and unverified. No access is copied.": "제목, 본문, 모음, 태그만 복사합니다. 새 항목은 비공개이고 검증되지 않았습니다. 권한은 복사하지 않습니다.",
+  "This campaign": "이 캠페인",
+  "Save entry to world": "세계에 항목 저장",
+  "Remove from world": "세계에서 제거",
+  "Other campaigns": "다른 캠페인",
+  "Use calendar": "달력 사용",
+  "Inherit entry": "항목 상속",
+  "Campaign override": "캠페인 변경 사항",
+  "Review world version": "세계 버전 검토"
 }

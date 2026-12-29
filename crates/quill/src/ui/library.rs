@@ -8,8 +8,10 @@ mod curation;
 pub(super) use curation::KnowledgeBatch;
 pub(super) use view::choice;
 mod claims;
+mod fantasy;
 mod files;
 mod foundry_copies;
+mod worlds;
 pub(super) use foundry_copies::Copies;
 mod gallery;
 mod handouts;
@@ -99,6 +101,9 @@ pub(super) struct Materials {
     campaign: Option<Uuid>,
     book: Book,
     explore: explore::State,
+    calendar_setup: Option<fantasy::Setup>,
+    world_open: bool,
+    world_preview: Option<worlds::Preview>,
     board: board::Board,
     journal: journal::Journal,
     mentions: Option<sources::Mentions>,
@@ -216,9 +221,9 @@ impl Materials {
             })
             .collect();
         let raw = edit.date.read(cx).as_str().trim();
-        item.event_date = (!raw.is_empty()).then(|| raw.to_owned());
+        item.event_date = (!raw.is_empty()).then(|| fantasy::stored(self.book.fantasy(), raw));
         let raw = edit.end.read(cx).as_str().trim();
-        item.event_end = (!raw.is_empty()).then(|| raw.to_owned());
+        item.event_end = (!raw.is_empty()).then(|| fantasy::stored(self.book.fantasy(), raw));
         Some(item)
     }
     fn save_draft(&mut self, item: Option<Material>, slot: usize) -> StorageResult<()> {
@@ -226,7 +231,12 @@ impl Materials {
             .path
             .as_deref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        self.book.change(path, |book| book.drafts[slot] = item)
+        self.book.change(path, |book| {
+            if slot == 1 && item.is_none() {
+                book.pending_origin = None;
+            }
+            book.drafts[slot] = item;
+        })
     }
     fn clear_new_draft(&mut self, slot: usize, id: Uuid) -> StorageResult<()> {
         match &self.book.drafts[slot] {
@@ -481,8 +491,18 @@ impl Desktop {
     fn edit_material(&mut self, item: Material, cx: &mut Context<Self>) {
         let title = field(item.title.clone(), cx);
         let body = field(item.text.clone(), cx);
-        let date = field(item.event_date.clone().unwrap_or_default(), cx);
-        let end = field(item.event_end.clone().unwrap_or_default(), cx);
+        let calendar = self
+            .materials
+            .book
+            .fantasy()
+            .filter(|_| item.author.is_none());
+        let date_input = |raw: Option<&str>| {
+            let s = raw.unwrap_or_default();
+            s.parse()
+                .map_or_else(|_| s.to_owned(), |date| fantasy::editable(calendar, date))
+        };
+        let date = field(date_input(item.event_date.as_deref()), cx);
+        let end = field(date_input(item.event_end.as_deref()), cx);
         let search = field("", cx);
         let subscription = cx.subscribe(&search, |app, _, _: &TextChanged, cx| {
             if let Some(e) = &mut app.materials.edit {
@@ -780,6 +800,8 @@ impl Desktop {
                     b.tool_access.remove(&id);
                     b.discussions.remove(&id);
                     b.claims.remove(&id);
+                    b.world.forget(id);
+                    b.inherited_entries.remove(&id);
                     b.forget_graph_center(id);
                 })
                 .is_err()

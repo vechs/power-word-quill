@@ -408,6 +408,14 @@ impl Material {
 pub(super) struct Book {
     generation: u64,
     pub items: Vec<Material>,
+    #[serde(default, skip_serializing_if = "worlds::World::empty")]
+    pub world: worlds::World,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inherited_entries: BTreeMap<Uuid, worlds::Origin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_origin: Option<(Uuid, worlds::Origin)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_calendar: Option<quill_design::timeline::FantasyCalendar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graph_view: Option<(Uuid, explore::GraphView)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -517,6 +525,9 @@ impl Book {
     ) -> StorageResult<()> {
         self.change(path, |book| {
             let item = item.into_private();
+            if slot == 1 {
+                book.commit_origin(item.id);
+            }
             book.remember_claim(&item);
             book.tool_access.remove(&item.id);
             book.items.retain(|v| v.id != item.id);

@@ -667,7 +667,7 @@ impl Desktop {
         }
         let mut links = row();
         let mut any = false;
-        if let Some(date) = item.date_range()
+        if let Some(date) = self.materials.book.story_range(item)
             && !editing
         {
             links = links.child(label(date));

@@ -1,5 +1,6 @@
 //! Project only visible Knowledge entries, linked notes and cited recording times.
 use super::*;
+mod fantasy;
 use quill_design::Glyph;
 use quill_design::timeline::{Clock, ORDER, PAGE_SIZE, compare, overlaps, valid_date};
 use std::collections::BTreeMap;
@@ -14,6 +15,7 @@ pub(super) struct Timeline {
     reverse: bool,
     bars: bool,
     calendar: bool,
+    custom: fantasy::Local,
     range: bool,
     filters: bool,
     subjects: [String; 2],
@@ -142,7 +144,26 @@ fn linked<'a>(items: &'a [Value], visible: &HashSet<&str>) -> HashSet<&'a str> {
 
 impl App {
     pub(super) fn timeline_action(&mut self, action: &str, value: &str) {
+        if let Some(action) = action.strip_prefix("custom:") {
+            return self.calendar_action(action);
+        }
         let t = &mut self.knowledge.timeline;
+        if matches!(
+            action,
+            "calendar" | "range" | "clear" | "first" | "second" | "either" | "both"
+        ) {
+            t.custom.reset();
+        }
+        if matches!(action, "story" | "all" | "recording")
+            && t.custom.config.is_some()
+            && (action == "story") != (t.clock == Clock::Story)
+        {
+            t.calendar = false;
+            t.range = false;
+            t.custom.reset();
+            self.fields.remove("k:from");
+            self.fields.remove("k:through");
+        }
         match action {
             "order" => t.reverse = value == "Newest first",
             "all" => t.clock = Clock::Mixed,
@@ -318,7 +339,13 @@ impl App {
         events.sort_by(|a, b| compare(a.key(), b.key(), t.reverse));
         let mut more = vec![];
         let mut date_summary = String::new();
-        if t.calendar {
+        let custom = self.calendar_config();
+        let mut grid = None;
+        if let Some(cal) = custom
+            && t.calendar
+        {
+            grid = fantasy::grid(cal, &t.custom, &mut events);
+        } else if t.calendar {
             let mut months = std::collections::BTreeSet::new();
             for event in &events {
                 if let Some((from, through)) = event.span() {
@@ -388,12 +415,25 @@ impl App {
             }
         } else if t.range {
             let (from, through) = (self.get("k:from"), self.get("k:through"));
+            let input = |key: &str, value: &str| {
+                if custom.is_some() {
+                    field("textinput", key, value).hint("@0012-02-35")
+                } else {
+                    field("date", key, value)
+                }
+            };
             more.extend([
-                labelled("From", field("date", "k:from", from)),
-                labelled("Through", field("date", "k:through", through)),
+                labelled("From", input("k:from", from)),
+                labelled("Through", input("k:through", through)),
                 command("Apply dates", "k:time:apply"),
             ]);
-            if valid_date(from) && valid_date(through) && from <= through {
+            if let Some(cal) = custom {
+                if let Some(summary) = fantasy::range(cal, &mut events, from, through) {
+                    date_summary = summary;
+                } else if !from.is_empty() || !through.is_empty() {
+                    more.push(caption("small", "Choose a valid date range."));
+                }
+            } else if valid_date(from) && valid_date(through) && from <= through {
                 date_summary = format!("{from} – {through}");
                 events.retain(|v| v.span().is_some_and(|(a, b)| overlaps(a, b, from, through)));
             } else if !from.is_empty() || !through.is_empty() {
@@ -405,7 +445,14 @@ impl App {
         let page = &events[current * PAGE_SIZE..events.len().min((current + 1) * PAGE_SIZE)];
         let month = page.first().and_then(|m| m.day).map_or_else(
             || "Timeline".into(),
-            |day| format!("{} {}", month_label(day), &day[..4]),
+            |day| {
+                custom
+                    .and_then(|cal| cal.date(day_number(day) - 1))
+                    .map_or_else(
+                        || format!("{} {}", month_label(day), &day[..4]),
+                        |date| format!("{} {}", date.name, date.year),
+                    )
+            },
         );
         let title = format!("{} · {}", month, s(&self.selected, "campaign"));
         let mut header = vec![text("h2", title)];
@@ -426,7 +473,6 @@ impl App {
         );
         let count = subjects.len() + usize::from(!date_summary.is_empty());
         let mut filters = vec![
-            command("Filter by month", "k:time:calendar").checked(t.calendar),
             command("Date range", "k:time:range").checked(t.range),
             command("Clear filters", "k:time:clear"),
         ];
@@ -464,16 +510,29 @@ impl App {
             .map(|((clock, label), action)| command(label, action).checked(t.clock == clock))
             .collect::<Vec<_>>();
         clocks.push(command("Timeline bars", "k:time:bars").checked(t.bars));
+        if custom.is_some() {
+            clocks.push(command("Calendar", "k:time:calendar").checked(t.calendar));
+        } else {
+            filters.insert(
+                0,
+                command("Filter by month", "k:time:calendar").checked(t.calendar),
+            );
+        }
         header.push(button(format!("Filters · {count}"), "k:time:filters").checked(t.filters));
         if !date_summary.is_empty() {
             header.push(text("small", date_summary));
         }
-        let mut list = vec![group("row timeline-header", header), row(clocks)];
+        let mut list = vec![
+            group("row timeline-header", header),
+            self.calendar_controls(),
+            row(clocks),
+        ];
         if t.filters {
             filters.extend(more);
             filters.push(command("Done", "k:time:filters").class("primary"));
             list.push(group("row time-filters", filters));
         }
+        list.extend(grid);
         let selected = page
             .iter()
             .find(|event| {
@@ -502,15 +561,16 @@ impl App {
             let mut card = self.knowledge_card(item, visible, t.bars);
             card.action = format!("k:time:pick:{}:{id}", e.day.unwrap_or_default());
             card.checked = selected.is_some_and(|m| std::ptr::eq(e, m));
+            let date_label = |d: &str| {
+                self.custom_label(d)
+                    .unwrap_or_else(|| format!("{} {}", day_label(d), &d[..4]))
+            };
             let mut dates = vec![text(
                 "timestamp",
-                e.day.map_or_else(
-                    || "Undated".into(),
-                    |d| format!("{} {}", day_label(d), &d[..4]),
-                ),
+                e.day.map_or_else(|| "Undated".into(), date_label),
             )];
             if let Some(d) = e.end {
-                dates.push(text("small", format!("→ {} {}", day_label(d), &d[..4])));
+                dates.push(text("small", format!("→ {}", date_label(d))));
             }
             if e.day.is_some() || e.time.is_some() {
                 dates.push(caption("small", e.label));

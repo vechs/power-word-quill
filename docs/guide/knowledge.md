@@ -187,7 +187,7 @@ To follow a character, place, quest or private note, choose the clock beside **C
 
 Use **Compare another entry** for a second subject. **Either subject** labels events by the subject they belong to. **Both subjects** finds intersections. For example, select a character and a port to see entries linked to both. The link records an association. Check the source before concluding who was present. A missing subject must be removed with **×** before results can reappear.
 
-On desktop, enter an optional **End date** alongside the event date to cover multiple days. Both dates use the Gregorian calendar. Select **In-world dates** for just the story or **Recording dates** for the real dates of cited passages and highlights. Neither of these filters fills missing dates with the day you wrote the entry. In the recording view, each entry appears once per cited day. Select it and click a time in the inspector to return to that line.
+On desktop, enter an optional **End date** alongside the event date to cover multiple days. Both dates use the Gregorian calendar by default. Select **In-world dates** for just the story or **Recording dates** for the real dates of cited passages and highlights. Neither of these filters fills missing dates with the day you wrote the entry. In the recording view, each entry appears once per cited day. Select it and click a time in the inspector to return to that line.
 
 To focus on part of a story arc, choose **Date range**, enter the first and last dates as `YYYY-MM-DD` and select **Apply dates**. The range includes both dates and any event that spans them. Choose the same date twice to isolate one day. Switch to **Recording dates** to use the same range against cited sessions. A saved Timeline view remembers the applied dates. **Clear** removes the date limit, and **Calendar** replaces it with the monthly view.
 
@@ -200,6 +200,22 @@ In the inspector for a private entry, use **New linked event** to start a relate
 Open **Timeline** and choose **Oldest first** or **Newest first**. The event date takes precedence, followed by the cited transcript time and then the local creation date. Entries without any of these appear under **Undated**. Select a card to inspect the event and its connections, or double-click to read it.
 
 [![October timeline with linked entry and date range filters and a selected event](../images/knowledge-timeline.png)](../images/knowledge-timeline.png)
+
+### Create a fantasy calendar
+
+In the hybrid portal, use **Timeline → Custom calendar** with the same names and month lengths as on desktop. Saving opens a grid of visible story events. Pick a day to filter the month, then pick it again to see the full month. **Filters → Date range** accepts fantasy dates beginning with `@`. Browser entry edits still use Gregorian dates. The browser calendar applies only to the current campaign in this tab. Reloading clears it. The portal never uploads the settings or changes the stored dates.
+
+On desktop, choose **Timeline → Custom calendar**. Give the calendar a name, enter a month list such as `Dawn=32, Ember=40, Frost=30` and enter the weekdays in order, for example `Sun, Moon, Star, Tide, Sky`. Choose **Save calendar**. A year repeats the same 1–24 months of 1–60 days each. Weeks run continuously across month boundaries with 1–10 weekdays. Each name must be unique within its list and fit in 48 UTF-8 bytes.
+
+Use **In-world dates → Calendar** to browse. Enter `@0012-02-35` in an entry or story date range for 35 Ember in year 12. The first weekday of year zero maps to Gregorian `0000-01-01`. Unprefixed dates still use the Gregorian calendar. The stored day must fit between Gregorian years 0000 and 9999. Changing the calendar changes the display of existing dates and saved ranges. **Use Gregorian** restores the original labels. Recording dates and the combined timeline stay Gregorian.
+
+### Reuse a world in another campaign
+
+On desktop, choose a private Knowledge entry in **Transfer**. Expand **World templates** and choose **Save entry to world**. Repeat for each entry others should be able to reuse in campaigns on this device. **Save calendar** adds a separate copy of the campaign calendar. Saving the same entry again updates its snapshot. **Remove from world** withdraws a snapshot. Existing copies stay in their campaigns.
+
+Switch campaigns and open **Transfer → World templates**. Under **Other campaigns**, choose the original campaign to read its current snapshots. Choose **Use calendar** to replace this campaign’s calendar or **Inherit entry** to open a private draft. Check the text, then save. Only the title, body, collection and tags carry over. An illustration marker becomes a placeholder. Evidence, dates, linked entries, hidden blocks, attachments and permissions stay behind. The new entry starts unverified. Decide separately who should see it.
+
+After you edit a copy, **Campaign override** identifies the local changes. Reopen the original campaign under **Other campaigns** to check for updates. Choose **Review world version** to stage the template fields in the current entry, or leave the override alone. Saving resets verification. Copies with inline illustrations keep their local version. No campaign is updated automatically. These templates and calendars stay in the local Notebook. Server and mobile readers do not receive the world settings.
 
 ### Copy between destinations
 

@@ -2591,5 +2591,21 @@
   "Sync title and text both ways · Only Me": "Sincronizar título y texto en ambos sentidos · Solo yo",
   "Copy to server": "Copiar al servidor",
   "Copy to desktop": "Copiar al escritorio",
-  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Compara un documento privado. Al confirmar se reemplaza el destino, incluidas etiquetas, enlaces, fechas e imágenes. Sin sincronización automática."
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Compara un documento privado. Al confirmar se reemplaza el destino, incluidas etiquetas, enlaces, fechas e imágenes. Sin sincronización automática.",
+  "Custom calendar": "Calendario personalizado",
+  "Name up to 24 months of 1–60 days and 1–10 weekdays. Use unique names.": "Hasta 24 meses de 1–60 días y 1–10 días por semana. Usa nombres únicos.",
+  "Calendar name": "Nombre del calendario",
+  "Check the calendar names and lengths.": "Comprueba los nombres y las duraciones del calendario.",
+  "Save calendar": "Guardar calendario",
+  "Use Gregorian": "Usar gregoriano",
+  "World templates": "Plantillas de mundos",
+  "Only title, body, collection and tags. New entries are private and unverified. No access is copied.": "Solo título, texto, colección y etiquetas. Las entradas nuevas son privadas y sin verificar. No se copian permisos.",
+  "This campaign": "Esta campaña",
+  "Save entry to world": "Guardar entrada en el mundo",
+  "Remove from world": "Quitar del mundo",
+  "Other campaigns": "Otras campañas",
+  "Use calendar": "Usar calendario",
+  "Inherit entry": "Heredar entrada",
+  "Campaign override": "Cambio de campaña",
+  "Review world version": "Revisar versión del mundo"
 }

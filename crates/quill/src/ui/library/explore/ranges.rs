@@ -1,6 +1,7 @@
 //! Display a single chronological scale per page, independent of list order.
 use super::*;
 use jiff::civil::DateTime;
+use quill_design::timeline::FantasyCalendar;
 
 pub(super) struct Scale {
     first: DateTime,
@@ -25,17 +26,18 @@ impl Moment {
         };
         Some((first, last))
     }
-    fn title(&self) -> String {
+    fn title(&self, custom: Option<&FantasyCalendar>) -> String {
         let Some(day) = self.day else {
             return tr("Undated").into();
         };
+        let day = fantasy::label_date(custom, day);
         if let Some(end) = self.end {
-            return format!("{day} – {end}");
+            return format!("{day} – {}", fantasy::label_date(custom, end));
         }
         if let Some(time) = self.time {
             return format!("{day} · {}", self.times(time));
         }
-        day.to_string()
+        day
     }
 }
 
@@ -61,18 +63,20 @@ impl Scale {
         let offset = date.duration_since(self.first).as_secs();
         (offset as f32 / self.last.duration_since(self.first).as_secs() as f32).clamp(0., 1.)
     }
-    pub(super) fn heading(&self) -> Div {
-        let format = if self.first.date() == self.last.date() {
-            "%H:%M:%S"
-        } else {
-            "%Y-%m-%d"
+    pub(super) fn heading(&self, custom: Option<&FantasyCalendar>) -> Div {
+        let stamp = |value: DateTime| {
+            if self.first.date() == self.last.date() {
+                value.strftime("%H:%M:%S").to_string()
+            } else {
+                fantasy::label_date(custom, value.date())
+            }
         };
         view::row()
             .flex_none()
             .justify_between()
             .mb_2()
-            .child(label(self.first.strftime(format).to_string()))
-            .child(label(self.last.strftime(format).to_string()))
+            .child(label(stamp(self.first)))
+            .child(label(stamp(self.last)))
     }
     pub(super) fn row(
         &self,
@@ -80,9 +84,10 @@ impl Scale {
         item: &Material,
         moment: &Moment,
         selected: bool,
+        custom: Option<&FantasyCalendar>,
     ) -> Stateful<Div> {
         let tint = rgb(collection_color(item));
-        let date = moment.title();
+        let date = moment.title(custom);
         let mut row = control(("timeline-bars", index))
             .flex_none()
             .mb_1()
@@ -192,7 +197,7 @@ mod tests {
         assert_eq!(axis.position(start), 0.);
         assert_eq!(axis.position(end), 1.);
         assert_eq!(axis.last.date().to_string(), "2024-02-29");
-        assert_eq!(records[0].0.title(), "2024-02-24 – 2024-03-08");
+        assert_eq!(records[0].0.title(None), "2024-02-24 – 2024-03-08");
         let (first, last) = records[1].0.dates().expect("point");
         assert!((axis.position(first) - 5. / 6.).abs() < 0.001);
         assert_eq!(axis.position(last), 1.);

@@ -142,3 +142,19 @@ body.hybrid #pwq-reader > div .timeline-page {
         & .time-filters {position:relative; inset:auto}
     }
 }
+body.hybrid #pwq-reader > div .story {
+    & .calendar-settings label {flex:1 1 170px; min-width:0}
+    & .calendar-settings input {width:100%; min-width:0}
+    & .calendar-settings small {overflow-wrap:anywhere}
+    & .story-month {justify-content:center; margin-bottom:var(--pwq-gap)}
+    & .story-month h3 {font:700 18px Georgia,serif; overflow-wrap:anywhere}
+    & .story-grid {overflow-x:auto; display:flex; flex-direction:column; gap:var(--pwq-gap)}
+    & .story-week {display:flex; flex-wrap:nowrap; align-items:stretch}
+    & .story-week > * {
+        flex:1 0 48px; min-width:0; text-align:center; overflow-wrap:anywhere;
+        display:grid; place-items:center; min-height:var(--pwq-control);
+    }
+    & .story-week:first-child small {color:var(--pwq-text); font-weight:700}
+    & .story-week > button {color:var(--pwq-accent); background:var(--pwq-panel)}
+    & .story-week > button[aria-pressed=true] {background:var(--pwq-selected); border-color:var(--pwq-accent)}
+}

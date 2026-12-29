@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {mkdir} from 'node:fs/promises'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {serve,activate} from './portal-host.mjs'
@@ -9,7 +10,7 @@ process.env.PWQ_PORTAL_DIR ??= 'dist/hybrid'
 const count=selector=>`document.querySelectorAll(${JSON.stringify(selector)}).length`
 const labels=selector=>`[...document.querySelectorAll(${JSON.stringify(selector)})].map(el=>el.textContent)`
 
-async function check(host){
+async function check(host, browser){
     const {evaluate,wait}=host
     const select=(selector,value)=>evaluate(`(()=>{
         const el=document.querySelector(${JSON.stringify(selector)})
@@ -74,12 +75,32 @@ async function check(host){
     await activate(host,'Recording dates')
     await wait(events+'===5')
     assert.deepEqual(await evaluate(labels('.moment time')),Array(5).fill('Undated'))
+    await activate(host,'Done')
+    await activate(host,'Custom calendar')
+    await wait(count('.calendar-settings input')+'===3')
+    await evaluate(`[...document.querySelectorAll('.calendar-settings input')].forEach((input,i)=>{
+        input.value=['Lantern year','Dawn=32, Ember=40, Frost=30','Sun, Moon, Star, Tide, Sky'][i]
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+    })`)
+    await activate(host,'Save calendar')
+    await wait(count('.story-week button')+'>0')
+    assert.deepEqual(await evaluate(labels('.story-week:first-child small')),['Sun','Moon','Star','Tide','Sky'])
+    await mkdir('dist/preparation',{recursive:true})
+    await host.capture('dist/preparation/'+browser+'-calendar.png')
+    await evaluate('document.querySelector(".story-week button").click()')
+    await wait(events+'===1')
+    await activate(host,'Recording dates')
+    await wait(events+'===5')
+    assert.equal(await evaluate(count('.story-grid')),0)
+    await activate(host,'Custom calendar')
+    await activate(host,'Use Gregorian')
+    await wait(events+'===10')
     assert.equal(await evaluate(count('body > canvas')),0)
 }
 
 await serve(null,async url=>{
     for (const browser of [withBrowser,withFirefox]){
-        await browser(url+'#pwq-demo',check)
+        await browser(url+'#pwq-demo',host=>check(host,browser===withBrowser?'chrome':'firefox'))
         console.log(browser.name+' passed Knowledge Board and Timeline')
     }
 })

@@ -2591,5 +2591,21 @@
   "Sync title and text both ways · Only Me": "タイトルと本文を双方向に同期 · 自分のみ",
   "Copy to server": "サーバーにコピー",
   "Copy to desktop": "デスクトップにコピー",
-  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "非公開の文書を 1 件比較します。確定すると、タグ、リンク、日付、画像を含むコピー先の内容が置き換わります。自動同期は行いません。"
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "非公開の文書を 1 件比較します。確定すると、タグ、リンク、日付、画像を含むコピー先の内容が置き換わります。自動同期は行いません。",
+  "Custom calendar": "カスタム暦",
+  "Name up to 24 months of 1–60 days and 1–10 weekdays. Use unique names.": "各月は1〜60日で最大24か月、週は1〜10日です。異なる名前を付けてください。",
+  "Calendar name": "暦の名前",
+  "Check the calendar names and lengths.": "暦の名前と長さを確認してください。",
+  "Save calendar": "暦を保存",
+  "Use Gregorian": "グレゴリオ暦を使用",
+  "World templates": "世界のテンプレート",
+  "Only title, body, collection and tags. New entries are private and unverified. No access is copied.": "タイトル、本文、コレクション、タグのみ。新しい項目は非公開で未検証です。権限はコピーされません。",
+  "This campaign": "このキャンペーン",
+  "Save entry to world": "項目を世界に保存",
+  "Remove from world": "世界から削除",
+  "Other campaigns": "他のキャンペーン",
+  "Use calendar": "暦を使用",
+  "Inherit entry": "項目を継承",
+  "Campaign override": "キャンペーン独自の変更",
+  "Review world version": "世界の版を確認"
 }

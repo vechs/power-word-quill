@@ -2591,5 +2591,21 @@
   "Sync title and text both ways · Only Me": "Synchroniser le titre et le texte dans les deux sens · Moi uniquement",
   "Copy to server": "Copier sur le serveur",
   "Copy to desktop": "Copier sur cet ordinateur",
-  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Comparez un document privé. La confirmation remplace la destination, y compris les étiquettes, liens, dates et images. Aucune synchronisation automatique."
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Comparez un document privé. La confirmation remplace la destination, y compris les étiquettes, liens, dates et images. Aucune synchronisation automatique.",
+  "Custom calendar": "Calendrier personnalisé",
+  "Name up to 24 months of 1–60 days and 1–10 weekdays. Use unique names.": "Jusqu’à 24 mois de 1 à 60 jours et 1 à 10 jours par semaine. Utilisez des noms uniques.",
+  "Calendar name": "Nom du calendrier",
+  "Check the calendar names and lengths.": "Vérifiez les noms et les durées du calendrier.",
+  "Save calendar": "Enregistrer le calendrier",
+  "Use Gregorian": "Utiliser le calendrier grégorien",
+  "World templates": "Modèles de monde",
+  "Only title, body, collection and tags. New entries are private and unverified. No access is copied.": "Seuls le titre, le texte, la collection et les étiquettes sont copiés. Les nouvelles entrées sont privées et non vérifiées. Aucun droit n’est copié.",
+  "This campaign": "Cette campagne",
+  "Save entry to world": "Enregistrer dans le monde",
+  "Remove from world": "Retirer du monde",
+  "Other campaigns": "Autres campagnes",
+  "Use calendar": "Utiliser le calendrier",
+  "Inherit entry": "Hériter de l’entrée",
+  "Campaign override": "Personnalisation de campagne",
+  "Review world version": "Vérifier la version du monde"
 }
