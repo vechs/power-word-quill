@@ -159,6 +159,15 @@ assert "branches: [main]" in events and "tags:" not in events
 assert "cargo-audit" in checks and "audit --file" in checks
 for release in ("desktop-release", "server-checks", "server-images"):
     assert "cargo-audit" not in workflow(release) and "audit --file" not in workflow(release)
+portal, rest = workflow("server-checks").split("\n  server:\n")
+integration, rest = rest.split("\n  images:\n")
+images, publisher = rest.split("\n  publish:\n")
+assert portal.count("build-studio.sh --hybrid") == 1
+assert all("name: server-hybrid" in job for job in (portal, integration, workflow("server-images")))
+assert all("needs: portal" in job for job in (integration, images))
+assert "needs: [server, images]" in publisher and "packages: write" in publisher
+assert "packages: write" not in portal + integration + images + workflow("server-images")
+assert "github.event_name == 'push'" in images and "github.event_name == 'push'" in publisher
 manual = workflow("archive-benchmarks")
 assert hosts(manual) == hosts(workflow("desktop-release"))
 assert len(hosts(manual)) == 5
