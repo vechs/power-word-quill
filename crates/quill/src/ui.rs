@@ -176,6 +176,7 @@ enum Dialog {
     SignIn,
     SignOut(Option<Box<Dialog>>),
     Personal(Box<server::Personal>),
+    Developer(Box<server::Developer>),
     PreparingCopy(Uuid),
     EditorConsent(exports::EditorConsent),
     FileConsent(Box<exports::FileConsent>),
@@ -4826,6 +4827,7 @@ impl Desktop {
             Dialog::Settings { .. }
             | Dialog::Corrections(_)
             | Dialog::Storage(_)
+            | Dialog::Developer(_)
             | Dialog::Statistics(_)
             | Dialog::ImportRecording(_)
             | Dialog::ShareCopy(_)
@@ -4839,6 +4841,7 @@ impl Desktop {
         };
         let (heading, form, action): (String, _, _) = match dialog {
             Dialog::Personal(form) => self.personal_form(form, cx),
+            Dialog::Developer(form) => self.developer_form(form,cx),
             Dialog::SignIn => (tr("Sign in").into(), self.server_settings(cx), None),
             Dialog::SignOut(_) => (
                 tr("Sign out").into(),

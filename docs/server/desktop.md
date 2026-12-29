@@ -137,3 +137,14 @@ If the server rejects a saved login, PWQ stops automatic sync and closes shared 
 On macOS, PWQ requests a non-interactive Keychain read at startup. It temporarily suppresses prompts in its own process for that lookup, including for older login Keychain items. This leaves your Keychain lock and access permissions unchanged. If the item needs your approval, open **Settings → Connected Devices → Recheck**. Your link stays saved while access is unavailable. If you recognise the signed PWQ app and the server item, macOS can remember your choice with [Always Allow](https://support.apple.com/guide/mac-help/kychn002/mac). Keep access limited to the app. A locked keychain, a changed signing identity or a revoked token can still require attention. For local builds, [reuse the same signing identity](../development/signing.md).
 
 On Linux, PWQ checks for the existing server credential in an already unlocked desktop keyring. If the keyring is locked or unavailable, automatic sign-in pauses. Choose **Recheck** in Connected Devices to allow an unlock request. Sandboxed installations using the secret portal also need **Recheck**. Your desktop environment controls whether the keyring unlocks when you sign in to Linux. Leave keyring protection enabled.
+
+## Developer portal
+
+On a managed deployment that offers developer access, select a linked campaign and open **Settings → Connected Devices → Developer portal**. The desktop checks availability for your saved login over HTTPS. Sign in fully if the server requires it. Only the available API or hosted MCP options appear.
+
+1. Check the server, workspace and campaign. Choose the intended client and select only the read permissions it needs. No permission starts selected.
+2. Select **Review**. Anyone with this key can read the selected data while the grant remains valid. Clipboard history and device sync may keep a copy.
+3. Select **Issue and copy key** once. Paste it directly into the client’s secret storage, then clear your clipboard and any synced clipboard history. PWQ does not save the key or show it again.
+4. Under **Active keys**, check the short reference, permissions and expiry in UTC. Select **Revoke** and confirm to stop future access. Copies already made remain with the client.
+
+If you close the dialog or lose the connection while issuing a key, refresh the list before trying again. Revoke any key you did not receive. A hosted MCP grant is separate from the desktop’s local MCP settings.

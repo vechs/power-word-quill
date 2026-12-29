@@ -8,6 +8,8 @@ use crate::server::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod developer;
+pub(super) use developer::Developer;
 mod metadata;
 mod publications;
 mod recovery;
@@ -91,6 +93,7 @@ impl Default for Publication {
 pub(super) struct Panel {
     current: Publication,
     metadata: Option<metadata::Panel>,
+    developer: Option<(Arc<AtomicBool>, crate::server::developer::Features)>,
     others: Vec<Publication>,
     syncing: bool,
     address: Field,
@@ -144,6 +147,7 @@ impl Panel {
         Self {
             current: Publication::default(),
             metadata: None,
+            developer: None,
             others: Vec::new(),
             syncing: false,
             address: field("", cx),
@@ -1390,6 +1394,7 @@ impl Desktop {
             );
         }
         group = self.session_controls(group);
+        group = self.developer_button(group, cx);
         // Keep the recovery action above publication controls and distinct
         // from removing the account, including on narrow translated layouts.
         if let Some(url) = &panel.account

@@ -182,6 +182,7 @@ impl Desktop {
     pub(super) fn devices_tab(&mut self, tab: SettingsPage, cx: &mut Context<Self>) {
         if tab == SettingsPage::Devices {
             self.refresh_trust(cx);
+            self.discover_developer(cx);
         } else {
             self.connected.cancel();
         }

@@ -23,6 +23,7 @@ use uuid::Uuid;
 mod activity;
 pub(crate) use activity::Activity;
 mod audio;
+pub(crate) mod developer;
 #[cfg(target_os = "macos")]
 pub(crate) mod keychain;
 #[cfg(target_os = "linux")]
