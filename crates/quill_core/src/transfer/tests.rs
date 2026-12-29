@@ -453,3 +453,127 @@ fn packed_sessions_remain_v1_objects_and_validate_before_install() -> StorageRes
     assert!(fs::read_dir(fresh.path())?.next().is_none());
     Ok(())
 }
+
+fn indexed_fixture(path: &Path, campaign: Uuid, session: Uuid, line: Uuid) -> StorageResult<()> {
+    let feed = format!("{session}/transcript.jsonl");
+    let index = json!({
+        "version":1,"campaign":{"name":"Synthetic coast","id":campaign,"serverName":"Test"},
+        "actors":[],"cast":Cast::default(),"references":[],"reviewed":{},"recordings":{},
+        "sessions":{session.to_string():{"feed":feed,"highlights":[],"binned":[],"removed":[],
+            "events":[{"lineID":line,"publishAt":51.0,"line":{"id":line,"session":session,
+                "speaker":"A","text":"Harbour","source":"Discord","time":51.0,"sessionStart":50.0}}]}}
+    });
+    let speech = "{\"type\":\"speech\",\"seq\":1,\"speaker\":\"A\",\"text\":\"Harbour\",\"start_ms\":1000,\"end_ms\":1200}\n";
+    fixture(
+        path,
+        &[
+            (INDEX, &index.to_string()),
+            (&feed, speech),
+            ("transcript.md", "Harbour"),
+        ],
+    )
+}
+
+#[test]
+fn bulk_check_and_install_preserve_indexed_ids_without_overwriting_names() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("new");
+    let paths = ["a.zip", "b.zip", "c.zip"].map(|name| tmp.path().join(name));
+    let ids = [Uuid::new_v4(), Uuid::new_v4()];
+    let sessions = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+    let lines = [Uuid::new_v4(), Uuid::new_v4()];
+    for i in 0..2 {
+        indexed_fixture(&paths[i], ids[i], sessions[i], lines[i])?;
+    }
+    fixture(
+        &paths[2],
+        &[
+            (&format!("{}/transcript.jsonl", sessions[2]), ""),
+            (&format!("{}/recording.wav", sessions[2]), "audio"),
+        ],
+    )?;
+    let checked = migrate_zips(&root, &paths, MigrationMode::Check)?;
+    assert_eq!(
+        (checked.campaigns, checked.sessions, checked.legacy),
+        (3, 3, 1)
+    );
+    assert!(checked.expanded_bytes > 5);
+    assert!(!root.exists());
+    assert_eq!(fs::read_dir(tmp.path())?.count(), 3);
+    assert_eq!(
+        migrate_zips(&root, &paths, MigrationMode::Install)?,
+        checked
+    );
+    let installed = campaigns::load(&root)?;
+    assert_eq!(installed.len(), 3);
+    for i in 0..2 {
+        let item = installed
+            .iter()
+            .find(|c| c.id == ids[i])
+            .expect("original identity");
+        assert_eq!(item.name, ["Synthetic coast", "Synthetic coast (2)"][i]);
+        let rows = archive::load(&root.join(&item.name).join(".callnotes"))?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["session"], sessions[i].to_string());
+        assert_eq!(rows[0]["id"], lines[i].to_string());
+    }
+    let source = fs::read(&paths[0])?;
+    assert!(migrate_zips(&root, &paths, MigrationMode::Install).is_err());
+    assert_eq!(fs::read(&paths[0])?, source);
+    assert_eq!(campaigns::load(&root)?, installed);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&root)?.permissions().mode() & 0o077, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn bulk_rolls_back_on_late_collision_or_invalid_member() -> StorageResult<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("new");
+    let paths = ["first.zip", "second.zip"].map(|name| tmp.path().join(name));
+    let (campaign, session) = (Uuid::new_v4(), Uuid::new_v4());
+    indexed_fixture(&paths[0], campaign, session, Uuid::new_v4())?;
+    let rejected = || -> StorageResult<()> {
+        for mode in [MigrationMode::Check, MigrationMode::Install] {
+            let error = migrate_zips(&root, &paths, mode).expect_err("invalid second file");
+            assert!(error.to_string().starts_with("Archive 2 failed."));
+            assert!(!error.to_string().contains("Harbour"));
+            assert!(!root.exists());
+            assert_eq!(fs::read_dir(tmp.path())?.count(), 2);
+        }
+        Ok(())
+    };
+    indexed_fixture(&paths[1], campaign, Uuid::new_v4(), Uuid::new_v4())?;
+    rejected()?;
+    indexed_fixture(&paths[1], Uuid::new_v4(), session, Uuid::new_v4())?;
+    rejected()?;
+    fixture(&paths[1], &[("../escape", "Harbour")])?;
+    rejected()?;
+    assert!(migrate_zips(&root, &[], MigrationMode::Install).is_err());
+    assert!(migrate_zips(&root, &vec![paths[0].clone(); 65], MigrationMode::Install).is_err());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        fs::remove_file(&paths[1])?;
+        symlink(&paths[0], &paths[1])?;
+        rejected()?;
+        symlink("missing", &root)?;
+        assert!(migrate_zips(&root, &paths[..1], MigrationMode::Install).is_err());
+        assert!(root.is_symlink());
+    }
+    Ok(())
+}
+
+#[test]
+fn transfer_index_rejects_duplicate_uuid_spellings() {
+    let id = Uuid::from_u128(0xabc);
+    let encoded = format!(
+        r#"{{"{id}":{{}},"{}":{{}}}}"#,
+        id.to_string().to_uppercase()
+    );
+    let mut input = serde_json::Deserializer::from_str(&encoded);
+    assert!(unique_records::<_, Box<RawValue>>(&mut input).is_err());
+}

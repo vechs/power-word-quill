@@ -196,3 +196,23 @@ New ZIPs include per-session Markdown and JSONL, original recordings and a versi
 Older ZIPs can restore speech, edits and available audio from their JSONL and recording files. They lack the index. Power Word Quill uses the ZIP modification time as the session start and infers speakers and actors from the feed. Original dates, hidden-entry status, highlights, campaign settings and some merged playback mappings cannot be recovered reliably. Re-export from the original computer for a complete transfer.
 
 [How corrections appear in JSONL](../reference/feed.md) · [What a ZIP can reveal](../reference/privacy.md)
+
+### Migrate several campaign ZIPs
+
+Use the [source build](../development/build.md) for the `quill-migrate` command. Choose **one transfer ZIP per campaign**. Export **All sessions** together if a campaign spans several sessions. Start with an existing private parent directory and a new, unused folder name. The command preserves indexed campaign and session UUIDs. Keep the result separate from another live copy with the same identities.
+
+From the repository root, check the batch first. Replace the synthetic paths with your own.
+
+```sh
+cargo run --locked -p quill_core --bin quill-migrate -- --check-zips "New library" "Coast.zip" "Highlands.zip"
+```
+
+The check restores the full batch to temporary storage beside the destination, checks the ZIP members and removes the temporary copy. Allow room for the restored library and at least 64 MiB of spare space. It reports counts and expanded ZIP bytes. Inspect any legacy archive warning. Those ZIPs lack original campaign IDs and use inferred dates.
+
+To install, run the same command with `--import-zips`. It repeats validation and publishes the new folder only when every archive succeeds.
+
+```sh
+cargo run --locked -p quill_core --bin quill-migrate -- --import-zips "New library" "Coast.zip" "Highlands.zip"
+```
+
+The batch accepts up to 64 regular ZIP files, 32,768 members and 128 GiB of uncompressed data in total. A linked input file, repeated campaign or session ID, unsafe member or existing destination stops the migration. Distinct campaigns with matching names get numbered folder names. A failure identifies the archive by its position in the command. The original ZIPs and current desktop settings stay unchanged. Protect the new folder like a full transfer archive, including recordings, private highlights and published history.

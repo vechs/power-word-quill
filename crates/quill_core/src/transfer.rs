@@ -23,6 +23,9 @@ use std::{
 use uuid::Uuid;
 use zip::ZipArchive;
 
+mod bulk;
+pub use bulk::{migrate_zips, Migration, MigrationMode};
+
 const INDEX: &str = "call-notes.json";
 const VERSION: u32 = 1;
 const MAX_FILES: usize = 32768;
@@ -67,8 +70,39 @@ struct Index {
     reviewed: BTreeMap<Uuid, review::Reviewed>,
     // Preserve the v1 object layout while keeping timed words and revisions
     // compact. Only the session being processed needs a full JSON tree.
+    #[serde(deserialize_with = "unique_records")]
     sessions: BTreeMap<Uuid, Box<RawValue>>,
+    #[serde(deserialize_with = "unique_records")]
     recordings: BTreeMap<Uuid, Recording>,
+}
+
+// Serde's default map visitor silently replaces repeated keys. A transfer
+// cannot drop a session or recording, even if two UUID spellings differ.
+fn unique_records<'de, D, T>(deserializer: D) -> Result<BTreeMap<Uuid, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Records<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Records<T> {
+        type Value = BTreeMap<Uuid, T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("transfer records with unique IDs")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut seen = BTreeMap::new();
+            while let Some((id, record)) = map.next_entry()? {
+                if seen.insert(id, record).is_some() {
+                    return Err(serde::de::Error::custom("Duplicate transfer identity"));
+                }
+            }
+            Ok(seen)
+        }
+    }
+    deserializer.deserialize_map(Records(std::marker::PhantomData))
 }
 
 // Count the exact serialized bytes, including JSON escapes, before spending
@@ -954,7 +988,15 @@ fn import_with_space(
     path: &Path,
     available: impl Fn(&Path) -> io::Result<u64>,
 ) -> StorageResult<Imported> {
-    let file = File::open(path)?;
+    import_file(root, File::open(path)?, available, None)
+}
+
+fn import_file(
+    root: &Path,
+    file: File,
+    available: impl Fn(&Path) -> io::Result<u64>,
+    mut migration: Option<&mut bulk::Batch>,
+) -> StorageResult<Imported> {
     let fallback_start = file
         .metadata()?
         .modified()?
@@ -964,6 +1006,9 @@ fn import_with_space(
         - 978307200.;
     let mut zip = ZipArchive::new(file)?;
     let names = inspect(&mut zip)?;
+    if let Some(batch) = migration.as_deref_mut() {
+        batch.reserve(&mut zip)?;
+    }
     let legacy = !names.iter().any(|name| name == INDEX);
     let mut index = if legacy {
         legacy_index(&names, fallback_start)?
@@ -978,6 +1023,9 @@ fn import_with_space(
     };
     if index.sessions.is_empty() {
         return Err(invalid("No Power Word Quill sessions found in this ZIP."));
+    }
+    if let Some(batch) = migration.as_deref_mut() {
+        batch.register(&index)?;
     }
     archive::directory(root)?;
     let stage = tempfile::tempdir_in(root)?;
@@ -1158,7 +1206,17 @@ fn import_with_space(
     for mix in isolated {
         crate::recording::open_tracks(&mix)?;
     }
-    let campaign = campaigns::install_import(root, stage.path(), index.campaign)?;
+    let campaign = if migration.is_some() {
+        // Validate the CRC of unconsumed members too, including Markdown.
+        for name in names {
+            if name != INDEX && !used.contains(&name) {
+                copy(&mut zip, &name, MAX_TOTAL, io::sink())?;
+            }
+        }
+        campaigns::install_recovery(root, stage.path(), index.campaign)?
+    } else {
+        campaigns::install_import(root, stage.path(), index.campaign)?
+    };
     Ok(Imported {
         campaign,
         legacy,
