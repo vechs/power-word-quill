@@ -119,8 +119,16 @@ impl TryFrom<Value> for ServerLine {
         // Line deliberately omits UTF-16 anchors. Keep the complete original
         // array in the online snapshot so replacing one note is lossless.
         let notes = row["notes"].as_array().cloned().unwrap_or_default();
+        // Mirror pwq_search_source without retaining an arbitrary source label.
+        let microphone = match row["source"].as_str() {
+            Some("Microphone" | "microphone") if !protected => Some(true),
+            Some("Discord" | "speaker") if !protected => Some(false),
+            _ => None,
+        };
+        let mut line: Line = serde_json::from_value(row)?;
+        line.microphone = microphone;
         Ok(Self {
-            line: serde_json::from_value(row)?,
+            line,
             protected,
             notes,
         })

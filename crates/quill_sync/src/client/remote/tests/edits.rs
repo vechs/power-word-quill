@@ -31,6 +31,34 @@ fn catalog() -> Value {
 }
 
 #[test]
+fn only_recognised_server_speech_sources_are_available_in_memory() {
+    for (source, foundry, expected) in [
+        ("Microphone", false, Some(true)),
+        ("microphone", false, Some(true)),
+        ("Discord", false, Some(false)),
+        ("speaker", false, Some(false)),
+        ("Discord", true, None),
+        ("Foundry", false, None),
+        ("unknown", false, None),
+    ] {
+        let row: super::super::edits::ServerLine = serde_json::from_value(json!({
+            "id":L,"time":"12:00","speaker":"Robin","text":"The crossing","tag":"ic",
+            "source":source,"foundry":foundry,"notes":[],"microphone":true
+        }))
+        .expect("server line");
+        assert_eq!(row.line.microphone, expected);
+        let cache = serde_json::to_value(&row.line).expect("serialised line");
+        assert!(cache.get("microphone").is_none() && cache.get("source").is_none());
+        assert_eq!(
+            serde_json::from_value::<Line>(cache)
+                .expect("cached line")
+                .microphone,
+            None
+        );
+    }
+}
+
+#[test]
 fn campaign_overrides_take_priority_and_live_sessions_are_read_only() {
     let account = account("https://demo.invalid".into());
     let mut input = catalog();

@@ -54,6 +54,10 @@ pub struct Line {
     pub time: String,
     /// Speaker label.
     pub speaker: String,
+    /// Server Find source, when supplied. True for microphone, false for speaker.
+    /// Never sent over Local Sync or written to the offline transcript cache.
+    #[serde(skip)]
+    pub microphone: Option<bool>,
     /// Character, if assigned.
     pub actor: Option<String>,
     /// Published words.

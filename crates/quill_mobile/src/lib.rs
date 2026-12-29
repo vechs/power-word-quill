@@ -228,9 +228,6 @@ impl Reader {
         if switched || self.session().is_none() {
             self.review = Default::default();
         }
-        if self.page == Page::Review && self.session().is_some() {
-            self.review.refresh(lines);
-        }
         if switched {
             self.selected = None;
             self.dialog = None;
@@ -273,6 +270,9 @@ impl Reader {
             {
                 self.dialog = None;
             }
+        }
+        if self.page == Page::Review {
+            self.refresh_review();
         }
         if switched || live != old_live {
             self.transcript
@@ -354,8 +354,9 @@ impl Reader {
         if self.session().is_none() {
             self.review = Default::default();
         } else if page == Page::Review {
-            self.review.refresh(&self.state.lines);
+            self.refresh_review();
         }
+        self.review.pending = None;
         self.knowledge_navigation(page);
         self.drawer = false;
         self.opening = None;
@@ -389,6 +390,7 @@ impl Reader {
             return true;
         }
         if self.page == Page::Review && self.review.filters_open {
+            self.review.pending = None;
             self.review.filters_open = false;
             return true;
         }

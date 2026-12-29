@@ -42,6 +42,7 @@ impl Library for Example {
                     speaker: if i % 2 == 0 { "Robin" } else { "Morgan" }.into(),
                     actor: Some(if i % 2 == 0 { "Ferryman" } else { "Scout" }.into()),
                     tag: "ic".into(),
+                    microphone: None,
                     text: if i == 0 && n > 1 {
                         "The tide is turning."
                     } else {

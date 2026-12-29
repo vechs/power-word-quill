@@ -356,6 +356,7 @@ fn visible_lines(id: Uuid, data: store::Transcript) -> Vec<Line> {
                 id: line.id.to_string(),
                 time: store::clock(line.time),
                 speaker: line.speaker,
+                microphone: None,
                 actor: line.actor,
                 text: line.text,
                 tag: line.tag,

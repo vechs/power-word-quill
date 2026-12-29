@@ -15,6 +15,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 quill_design = { path = "../quill_design" }
 quill_ui = { path = "../quill_ui", features = ["kit"] }
 tungstenite = {version = "0.28", features = ["rustls-tls-webpki-roots"]}

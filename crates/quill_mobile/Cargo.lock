@@ -3444,6 +3444,7 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui-mobile",
+ "jiff 1.1.1",
  "jni 0.22.5",
  "quill_design",
  "quill_sync",

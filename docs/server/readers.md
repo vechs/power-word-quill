@@ -57,7 +57,7 @@ Tap refresh to check progress. Open a result and use the arrows to review one pr
 
 ### Correct a server transcript
 
-Use [Review session](../guide/local-sync.md#review-session-on-android) to narrow the list by classification, actor and highlights before editing. Both views respect the current editing permissions and keep Foundry events read-only.
+Use [Review session](../guide/local-sync.md#review-session-on-android) to search dialogue and narrow the list by speaker, actor, classification, highlights or available audio source before editing. The phone applies these filters locally. Both views respect the current editing permissions and keep Foundry events read-only.
 
 Open a completed session while connected. If your campaign role allows edits, tap the pencil next to a speech row. Change the speaker, actor, dialogue or classification. Clear the actor field to remove the assignment. Confirming a text field only changes the private draft in memory. **Save to server** sends the four fields for that line. The server checks your access and the session version again. Other readers see the published change after refresh. The desktop archive still requires a separate review.
 

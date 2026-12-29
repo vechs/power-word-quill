@@ -405,7 +405,10 @@ impl Reader {
         let input: Option<NativeInput> = None;
         dirty |= self.poll_intelligence();
         if let Some((token, result)) = input.as_ref()
-            && self.accept_question(*token, result.as_ref().ok().map(|(text, _)| text.as_str()))
+            && {
+                let value = result.as_ref().ok().map(|(text, _)| text.as_str());
+                self.accept_review_search(*token, value) || self.accept_question(*token, value)
+            }
         {
             dirty = true;
         } else if let Some((token, result)) = input.as_ref()

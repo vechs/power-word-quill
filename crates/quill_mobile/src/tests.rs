@@ -279,6 +279,7 @@ fn mobile_reader_benchmark() {
                     text: format!("The harbour light flickers under the stars. Line {i}."),
                     actor: Some(format!("Actor {}", i % 16)),
                     tag: "ic".into(),
+                    microphone: None,
                     time: "11:42".into(),
                     notes: if i % 20 == 0 {
                         vec![Note {

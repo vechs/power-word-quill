@@ -23,9 +23,13 @@ Open [Knowledge](knowledge.md#knowledge-on-android) to write in the selected cam
 
 ### Review session on Android
 
-With a session open, choose **Review session → Filters** from the drawer. For example, combine **In Character** and **No actor** to find passages that might need a character. Choose a specific actor or limit results to entries with or without highlights. **Show results** returns to the matching entries. Tap the dialogue to see it in context. Android Back returns to the filtered list.
+With a session open, choose **Review session → Filters** from the drawer. Choose a speaker, actor, classification or whether a line has a highlight. Combine **In Character** and **No actor** to find passages that might need a character. **Show results** lists matching entries. Tap the dialogue to see it in context. Android Back returns to the filtered list.
 
-These filters work offline on the loaded transcript. They do not use confidence scores or modify the desktop Review Queue. They reset when you switch sessions or libraries. Local Sync stays read-only. With a [server session](../server/readers.md#correct-a-server-transcript), authorised editors can also use the pencil beside a result.
+Choose **Search transcript** to narrow those results with words or [Find expressions](search.md). The phone searches dialogue without reading note bodies. For example, `speaker:"Alex Vale" (harbour OR ferry) -has:actor` finds lines that Alex spoke without an actor assignment. Use `tag:(ic narration) has:highlight` for highlighted character speech or narration. A filter such as `colour:1` uses the shared highlight colour, even if you chose another one on your phone.
+
+**Clear search** keeps the buttons you selected. **Clear filters** resets both the buttons and the typed query. Your search stays on the phone and resets when you change campaigns, sessions or libraries. Unsupported fields such as confidence scores and Review Queue flags show **Search unavailable**. Local Sync stays read-only and works offline.
+
+On a [server session](../server/readers.md#correct-a-server-transcript), **Source** appears when the loaded transcript identifies microphone or speaker audio. Try `source:microphone` or `source:speaker`. Local Sync and saved offline copies omit this information. Authorised server editors can use the pencil beside a result.
 
 In this synthetic 600-entry session the filters find 50 highlighted lines spoken as Captain Lark. Selecting the third match opens the transcript at 18:00:33.
 

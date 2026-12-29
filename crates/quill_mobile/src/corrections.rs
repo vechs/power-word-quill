@@ -6,14 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 mod compare;
 
-pub(super) const TAGS: [(&str, &str); 6] = [
-    ("ic", "In Character"),
-    ("ooc", "Out of Character"),
-    ("narration", "Narration"),
-    ("rules", "Rules"),
-    ("table", "Table Talk"),
-    ("unclassified", "Unclassified"),
-];
+pub(super) use quill_design::transcript::TAGS;
 pub(super) fn classification(tag: &str) -> &'static str {
     TAGS.iter()
         .find(|(wire, _)| *wire == tag && *wire != "unclassified")
