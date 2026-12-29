@@ -3,6 +3,7 @@
 //! discovery and desktop pairing are deliberately unavailable on this client.
 pub(crate) mod audio;
 pub(crate) mod edits;
+pub(crate) mod foreground;
 pub(crate) mod intelligence;
 pub(crate) mod materials;
 pub(crate) mod offline;
@@ -585,7 +586,7 @@ mod tests {
         }
     }
 
-    fn test_https(server: &mut Remote) -> (String, TcpListener, rustls::ServerConfig) {
+    pub(super) fn test_https(server: &mut Remote) -> (String, TcpListener, rustls::ServerConfig) {
         let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).expect("fixture");
         let trusted = ureq::tls::Certificate::from_der(cert.cert.der()).to_owned();
         server.http = ureq::Agent::config_builder()

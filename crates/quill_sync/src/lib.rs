@@ -215,6 +215,8 @@ pub use client::remote::edits::{
     Correction, CorrectionField, CorrectionOutcome, SessionAccess, TranscriptEdits,
 };
 #[cfg(feature = "server-client")]
+pub use client::remote::foreground::ForegroundReader;
+#[cfg(feature = "server-client")]
 pub use client::remote::materials::{
     Discussion, DiscussionAlert, MaterialCitation, MaterialImage, REACTIONS, SecretChange,
     SharedComment, SharedMaterial, SharedMaterials, SharedMember, SharedReaction,

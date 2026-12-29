@@ -12,6 +12,8 @@ use std::{sync::Arc, time::Duration};
 #[cfg(target_os = "android")]
 mod android;
 mod corrections;
+#[cfg(any(target_os = "ios", test))]
+mod ios;
 mod knowledge;
 mod locale;
 use locale::tr;

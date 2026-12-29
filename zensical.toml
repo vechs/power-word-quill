@@ -76,6 +76,7 @@ nav = [
   { "Development" = [
     { "Build from source" = "development/build.md" },
     { "Android ARM64 prototype" = "development/android.md" },
+    { "iOS reader and mobile stores" = "development/ios.md" },
     { "Browser editor preview" = "development/browser.md" },
     { "Shared UI experiment" = "development/shared-ui.md" },
     { "Signing on macOS" = "development/signing.md" },
