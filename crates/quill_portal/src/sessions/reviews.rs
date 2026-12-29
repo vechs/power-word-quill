@@ -92,6 +92,9 @@ impl App {
                 self.get("earlier") == "true",
             ));
         }
+        if !self.get("question").trim().is_empty() && self.get("earlier") == "true" {
+            parts.push(caption("small","Search all permitted completed sessions by character, speaker and dialogue. Include earlier names in your question. Up to 96 matching lines from 24 other sessions may be sent."));
+        }
         let expanded = self.get("filter-tags") == "true";
         parts.push(
             button(
@@ -223,7 +226,24 @@ impl App {
                     card.push(text("p", s(draft, "title")));
                     card.push(text("p", s(draft, "text")));
                 }
-                for source in arr(draft, "sources") {
+                if draft["decision"] == "pending"
+                    && run["version"] == self.transcript["version"]
+                    && self.can_edit_session()
+                    && matches!(s(draft, "category"), "Highlight" | "Correction")
+                {
+                    card.push(
+                        command(
+                            if draft["category"] == "Highlight" {
+                                "Review highlight"
+                            } else {
+                                "Review transcript edit"
+                            },
+                            format!("s:review-stage:{key}"),
+                        )
+                        .glyph("edit"),
+                    );
+                }
+                for (k, source) in arr(draft, "sources").iter().enumerate() {
                     if let Some(line) = arr(&self.transcript, "lines")
                         .iter()
                         .find(|l| &l["id"] == source)
@@ -233,13 +253,99 @@ impl App {
                             format!("{} · {} · {}", s(line, "time"), who(line), s(line, "text")),
                         ));
                     } else {
-                        card.push(caption("small", "Other session"));
+                        if let Some(session) = self.citation_session(run, source) {
+                            card.push(
+                                button(
+                                    format!("Open source · {}", s(session, "name")),
+                                    format!("s:review-source:{key}.{k}"),
+                                )
+                                .glyph("next"),
+                            );
+                        } else {
+                            card.push(caption("small", "Other session"));
+                        }
                     }
                 }
                 parts.push(group("card", card));
             }
         }
         sheet("Campaign intelligence", parts)
+    }
+
+    fn citation_session(&self, run: &Value, source: &Value) -> Option<&Value> {
+        let id = run["source_sessions"].get(source.as_str()?)?.as_str()?;
+        let key = format!("{}/{}", s(&self.selected, "campaign_id"), id);
+        self.search_scope().find(|v| {
+            v["id"] == key && v["access"]["copy"] != false && run["anchors"][id].is_number()
+        })
+    }
+
+    fn review_evidence(&mut self, cmd: &str, arg: &str) {
+        if self.modal != "s:reviews"
+            || !self.can_copy_session()
+            || self.selected["access"]["transcript"] == false
+        {
+            return;
+        }
+        let mut parts = arg
+            .split('.')
+            .map(|v| v.parse::<usize>().unwrap_or(usize::MAX));
+        let (Some(i), Some(j)) = (parts.next(), parts.next()) else {
+            return;
+        };
+        let run = &self.sessions.reviews["runs"][i];
+        if run["status"] != "completed" || run["version"] != self.transcript["version"] {
+            return;
+        }
+        let draft = &run["drafts"][j];
+        if cmd == "review-source" {
+            let Some(k) = parts.next() else { return };
+            let source = &draft["sources"][k];
+            if let Some(session) = self.citation_session(run, source).cloned() {
+                let target = source.as_str().unwrap_or_default().to_owned();
+                self.close();
+                self.select_session(session);
+                self.go("Transcript");
+                self.sessions.jump = target;
+            }
+            return;
+        }
+        if !self.can_edit_session()
+            || draft["decision"] != "pending"
+            || arr(draft, "sources").len() != 1
+        {
+            return;
+        }
+        let Some((index, line)) = arr(&self.transcript, "lines")
+            .iter()
+            .enumerate()
+            .find(|(_, l)| l["id"] == draft["sources"][0] && !foundry(l))
+        else {
+            return;
+        };
+        let draft = draft.clone();
+        match s(&draft, "category") {
+            "Highlight"
+                if !s(&draft, "text").is_empty()
+                    && s(line, "text").contains(s(&draft, "text"))
+                    && matches!(draft["colour"].as_u64(), Some(1..=10)) =>
+            {
+                self.sessions_action(&format!("s:highlight:{index}"), "");
+                self.set("text", s(&draft, "text"));
+                self.set("colour", draft["colour"].to_string());
+            }
+            "Correction" => {
+                let missing = s(line, "actor").trim().is_empty();
+                self.sessions_action(&format!("s:edit:{index}"), "");
+                if TAGS.iter().any(|(tag, _)| draft["tag"] == *tag) {
+                    self.set("tag", s(&draft, "tag"));
+                }
+                if missing && self.get("tag") == "ic" && !s(&draft, "actor").trim().is_empty() {
+                    self.set("actor", s(&draft, "actor"));
+                }
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn review_action(&mut self, cmd: &str, arg: &str) {
@@ -271,6 +377,10 @@ impl App {
             return;
         }
         if self.sessions.reviews["version"] != self.transcript["version"] {
+            return;
+        }
+        if matches!(cmd, "review-stage" | "review-source") {
+            self.review_evidence(cmd, arg);
             return;
         }
         let mut path = format!("{}/intelligence", self.session_path());
@@ -439,5 +549,36 @@ mod tests {
         app.workspace["role"] = json!("owner");
         app.review_action("review-send", "");
         assert_eq!(app.effects[0]["body"], json!({"roles":["gm","editor"]}));
+    }
+
+    #[test]
+    fn review_stages_combined_edits_without_overwriting_text_or_publishing() {
+        let mut app = App {
+            workspace: json!({"role":"editor"}),
+            selected: json!({"id":"a/b","campaign_id":"a","access":{"copy":true,"edit":true}}),
+            tab: "Transcript".into(),
+            transcript: json!({"version":3,"lines":[{"id":"line","tag":"ooc","speaker":"Sam","text":"The bell rang"}]}),
+            ..App::default()
+        };
+        app.sessions.reviews = json!({"version":3,"runs":[{"version":3,"status":"completed","drafts":[
+          {"category":"Correction","decision":"pending","sources":["line"],"tag":"ic","actor":"Raven","text":"Reason"},
+          {"category":"Highlight","decision":"pending","sources":["line"],"colour":4,"text":"bell"}
+        ]}]});
+        app.open_session("s:reviews");
+        app.review_action("review-stage", "0.0");
+        assert_eq!(app.modal, "s:edit");
+        assert_eq!(
+            (app.get("actor"), app.get("tag"), app.get("text")),
+            ("Raven", "ic", "The bell rang")
+        );
+        app.open_session("s:reviews");
+        app.review_action("review-stage", "0.1");
+        assert_eq!(app.modal, "s:highlight");
+        assert_eq!((app.get("colour"), app.get("text")), ("4", "bell"));
+        app.open_session("s:reviews");
+        app.transcript["version"] = json!(4);
+        app.review_action("review-stage", "0.0");
+        assert_eq!(app.modal, "s:reviews");
+        assert!(app.effects.is_empty());
     }
 }

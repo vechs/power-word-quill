@@ -129,6 +129,7 @@ async fn history(tx: &mut Tx, (w, c, t): Key, u: Uuid, id: Option<Uuid>) -> ApiR
     "SELECT jsonb_build_object('id',id,'version',version,'location',location,'question',question,
      'tags',tags,'status',status,'completed',completed,'total',total,'bytes',bytes,'drafts',
      CASE WHEN status='completed' THEN drafts ELSE '[]'::jsonb END,
+     'source_sessions',CASE WHEN status='completed' THEN source_sessions ELSE '{}'::jsonb END,
      'anchors',CASE WHEN status='stale' THEN '{}'::jsonb ELSE anchors END,'input_tokens',input_tokens,'output_tokens',output_tokens,'model',model)
      FROM intelligence_runs r WHERE (workspace_id,campaign_id,session_id,requester)=($1,$2,$3,$4)
      AND ($5::uuid IS NULL OR id=$5) AND (status='stale' OR pwq_run_current(r)) ORDER BY created DESC LIMIT 12")
@@ -270,31 +271,48 @@ async fn start(
         return Err(INVALID);
     }
     let mut anchors = json!({t.to_string():spec.version});
+    let mut source_sessions = json!({});
     if spec.include_previous {
-        // Only matching dialogue in the same campaign, filtered by current access.
+        // Search all eligible sessions, including older mentions of an actor.
+        // Keep the historical dialogue budget independent of the campaign size.
         let terms: Vec<String> = spec
             .question
             .split(|ch: char| !ch.is_alphanumeric())
-            .filter(|v| v.chars().count() >= 3)
-            .take(12)
+            .filter(|v| v.chars().count() >= 2 && v.len() <= 128)
+            .take(64)
             .map(str::to_lowercase)
             .collect();
         if terms.is_empty() {
             return Err(INVALID);
         }
-        let previous:Vec<(Uuid,i64,Value)>=sqlx::query_as(
-       "SELECT id,version,(SELECT COALESCE(jsonb_agg(row),'[]') FROM (
-          SELECT value AS row FROM jsonb_array_elements(s.body->'lines')
-          WHERE EXISTS(SELECT FROM unnest($5::text[]) term WHERE strpos(lower(value->>'text'),term)>0)
-          LIMIT 24) hits)
-        FROM sessions s WHERE workspace_id=$1 AND campaign_id=$2 AND id<>$3 AND NOT deleted
-        AND body->>'live'='false' AND pwq_job_access($1,$2,$4,id,NULL) ORDER BY updated DESC,id LIMIT 4 FOR SHARE")
-       .bind(w).bind(c).bind(t).bind(user.id).bind(terms).fetch_all(&mut *tx).await?;
+        let previous: Vec<(Uuid, i64, Value)> =
+            sqlx::query_as(include_str!("intelligence/evidence.sql"))
+                .bind(w)
+                .bind(c)
+                .bind(t)
+                .bind(user.id)
+                .bind(terms)
+                .bind(&spec.tags)
+                .fetch_all(&mut *tx)
+                .await?;
+        // Merged sessions may retain the same line ID as the original session.
+        // Keep the current revision first and never give the model ambiguous citations.
+        let mut seen: std::collections::HashSet<String> = rows
+            .iter()
+            .filter_map(|r| r["id"].as_str().map(str::to_owned))
+            .collect();
         for (id, v, data) in previous {
-            let related = dialogue(&data, &spec)?;
-            if !related.is_empty() {
+            let before = rows.len();
+            rows.extend(dialogue(&data, &spec)?.into_iter().filter(|r| {
+                r["id"]
+                    .as_str()
+                    .is_some_and(|id| seen.insert(id.to_owned()))
+            }));
+            if rows.len() > before {
                 anchors[id.to_string()] = json!(v);
-                rows.extend(related)
+                for row in &rows[before..] {
+                    source_sessions[row["id"].as_str().ok_or(INVALID)?] = json!(id);
+                }
             }
         }
     }
@@ -313,11 +331,11 @@ async fn start(
     }
     let id = Uuid::new_v4();
     let region = funding::reserve(&mut tx, key, user.id, id, &spec.location, bytes as i64).await?;
-    sqlx::query("INSERT INTO intelligence_runs(id,workspace_id,campaign_id,session_id,requester,version,operation_id,fingerprint,location,region,question,tags,anchors,batches,total,bytes,requested_model)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
+    sqlx::query("INSERT INTO intelligence_runs(id,workspace_id,campaign_id,session_id,requester,version,operation_id,fingerprint,location,region,question,tags,anchors,batches,total,bytes,requested_model,source_sessions)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)")
  .bind(id).bind(w).bind(c).bind(t).bind(user.id).bind(spec.version).bind(spec.operation_id).bind(fingerprint)
  .bind(spec.location).bind(region).bind(spec.question).bind(spec.tags).bind(anchors)
- .bind(sqlx::types::Json(&batches)).bind(batches.len() as i32).bind(bytes as i64).bind(spec.model).execute(&mut *tx).await?;
+ .bind(sqlx::types::Json(&batches)).bind(batches.len() as i32).bind(bytes as i64).bind(spec.model).bind(source_sessions).execute(&mut *tx).await?;
     finish(tx, key, user.id, id).await
 }
 

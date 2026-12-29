@@ -15,7 +15,7 @@ Each request sends numbered dialogue with speaker, actor and classification to t
 
 ### Questions across sessions
 
-**Include matching dialogue from other sessions** is optional. PWQ uses up to twelve question terms of at least three characters each. It looks in up to four other accessible, completed sessions in the same campaign, most recently updated first. It takes up to 24 matching rows from each, then applies your classification choices. The current session still contributes all selected dialogue. This keyword search can miss synonyms and older events.
+**Include matching dialogue from other sessions** is optional. PWQ searches all eligible completed sessions in the campaign. It ranks matches on character names, speakers and dialogue using English word stems from up to 64 question terms. Mention earlier names in your question to find aliases. Classification filters apply before ranking. The worker receives at most 96 additional lines across 24 sessions, with at most 24 lines per session. The current session still contributes all selected dialogue. The search can miss synonyms, unrecorded aliases and low-ranked matches. In the browser use **Open source** on a citation to check the original line when you still have access.
 
 A result using another session is read-only. Check the source sessions before relying on the answer. Changing an included session invalidates the review.
 
@@ -24,7 +24,7 @@ A result using another session is read-only. Check the source sessions before re
 Open a draft and inspect its citations. PWQ checks the cited line numbers against the exact request. A citation alone cannot establish whether the model interpreted a speaker correctly. Character statements, theories and contradictions remain distinct from unverified findings. The model cannot confirm a fact.
 
 - Edit the title or text, then use the check mark to save the displayed proposal to **private Knowledge**. Use the cross to reject it. Refreshing, closing the view or switching devices discards unsaved edits.
-- Suggested classifications, missing actors and highlighted passages also become private Knowledge when approved. Apply any wanted transcript changes separately. PWQ checks proposed quotations against their cited lines and skips actor suggestions on lines with assigned actors.
+- Suggested classifications, missing actors and highlighted passages also become private Knowledge when approved. In the browser, **Review transcript edit** stages the actor and classification together in the usual editor. **Review highlight** stages the proposed quotation and swatch. Check the result before saving. Saving changes the session revision and invalidates outstanding suggestions for the previous revision. PWQ checks proposed quotations against their cited lines and skips actor suggestions on lines with assigned actors.
 - Share or confirm saved material separately. Deleting a review leaves saved material in place.
 
 History shows the twelve most recent runs for your account and session. Up to three reviews can be queued or running per account. A failed step can be retried from the last checkpoint within 24 hours of the initial request, provided the source and permissions are still current. If the source changes, reload and start a new review. Cancelling stops further work. It cannot recall evidence already sent to a model.

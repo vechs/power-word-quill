@@ -92,8 +92,20 @@ def test(env, base, replica):
     assert api(base,path,admin)['remaining_bytes']==size
     other = dict(data,id=uid(),operation_id=uid(),lines=[dict(lines[0],id=uid(),text='Historical lighthouse')])
     api(base,w+'/publish',admin,other,'PUT')
-    cross=api(base,path,admin,dict(submit(),question='lighthouse',include_previous=True))
-    assert len(cross['anchors'])==2
+    # A character's earlier name, a duplicate line from a merge and five
+    # newer sessions of unrelated / excluded dialogue.
+    old=dict(other,id=uid(),operation_id=uid(),lines=[
+        dict(lines[0],id=uid(),actor='Raven',text='The hidden cove')])
+    api(base,w+'/publish',admin,old,'PUT')
+    for i in range(5):
+        recent=dict(other,id=uid(),operation_id=uid(),lines=[
+            dict(lines[0],notes=[],id=uid(),tag='ooc',text='Lighthouse'),
+            dict(lines[0],notes=[],id=uid(),text='Unrelated banquet'),
+            dict(lines[0],text='Raven')])
+        api(base,w+'/publish',admin,recent,'PUT')
+    cross=api(base,path,admin,dict(submit(),question='Raven lighthouses',include_previous=True))
+    assert set(cross['anchors'])=={sid,other['id'],old['id']}, cross['anchors']
+    assert cross['bytes']==size+len('Raven lighthousesHistorical lighthouseThe hidden cove')
     api(base,w+'/publish',admin,dict(other,revision='2',operation_id=uid(),base=1),'PUT')
     assert api(base,path,admin)['runs'][0]['status']=='stale'
     assert worker() is None
