@@ -92,6 +92,10 @@ impl<'a> Registry<'a> {
             ));
         }
         if self.only.is_none() {
+            tools.push(schema("search_campaign","Rank visible dialogue, approved materials and enabled references by title, phrase, words and related English concepts. Pass up to 16 words. Follow nextOffset. Use read_material before citing materials.",
+                json!({"query":{"type":"string","minLength":1,"maxLength":512},"offset":{"type":"integer","minimum":0}}),json!(["query"])));
+            tools.push(schema("review_materials","Find approved Knowledge excerpts for a campaign recap, unresolved leads or possible comparisons. Journal order is not story chronology. Preserve claim status. Use read_material to verify and cite each account. Follow nextOffset.",
+                json!({"view":{"type":"string","enum":["recap","unresolved","comparisons"]},"offset":{"type":"integer","minimum":0}}),json!(["view"])));
             tools.push(schema("suggest_material_change","Propose a link, a separate disputed claim, or an addition between two approved private entries. Copy exact body quotes from search_materials. For append, reason is the proposed paragraph. Requires human review. Never saves changes.",
                 json!({"target":id,"evidence":id,"targetQuote":{"type":"string","maxLength":500},"evidenceQuote":{"type":"string","maxLength":500},"reason":{"type":"string","maxLength":1500},"action":{"type":"string","enum":["link","contradiction","append"]}}),
                 json!(["target","evidence","targetQuote","evidenceQuote","reason","action"])));
@@ -121,6 +125,9 @@ impl<'a> Registry<'a> {
         }
         let mut output = match name {
             "list_sessions" => self.sessions(),
+            "review_materials" | "search_campaign" if self.only.is_none() && session.is_none() => {
+                notebook::campaign::call(self, name, args)
+            }
             "suggest_material_change" if self.only.is_none() && session.is_none() => {
                 notebook::suggest(self, args)
             }
@@ -195,6 +202,8 @@ impl<'a> Registry<'a> {
                 | "read_passage"
                 | "read_material"
                 | "search_materials"
+                | "review_materials"
+                | "search_campaign"
                 | "list_sessions"
         ) {
             if let Some(root) = self.campaign_link()? {

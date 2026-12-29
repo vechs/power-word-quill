@@ -1,4 +1,5 @@
 //! Explicit per-revision disclosure. Never serialize the private document itself.
+pub(super) mod campaign;
 use super::*;
 use serde::Deserialize;
 use std::io;

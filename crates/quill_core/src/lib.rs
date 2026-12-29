@@ -27,6 +27,8 @@ pub mod chapters;
 pub mod classification;
 pub mod foundry;
 pub mod health;
+/// Local evidence review over a caller-authorised campaign snapshot.
+pub use quill_intelligence::review as intelligence;
 pub mod models;
 pub mod obsidian;
 pub mod processing;

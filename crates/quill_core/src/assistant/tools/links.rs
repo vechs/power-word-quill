@@ -56,8 +56,13 @@ pub(super) fn attach(root: &str, name: &str, output: &mut Value) {
                 .into_iter()
                 .flatten()
             {
-                if name == "search_materials" {
+                if matches!(name, "search_materials" | "review_materials")
+                    || (name == "search_campaign" && row["kind"] != "transcript")
+                {
                     material(root, row);
+                    if let Some(second) = row.get_mut("compare") {
+                        material(root, second);
+                    }
                 } else if let (Some(session), Some(line)) = (
                     id(&row["session"]).or(session),
                     id(&row["line"]).or_else(|| id(&row["id"])),

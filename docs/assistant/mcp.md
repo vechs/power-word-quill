@@ -99,6 +99,26 @@ For an approved note, handout or Knowledge entry, call `read_material` with its 
 
 **Knowledge → Journal → Tool access** lists approved private entries and puts pending proposals first. Select an entry to compare the evidence or revoke the client’s permission. **Revoke MCP** stops future reads. Saving an edited entry revokes both permissions. Stopping a client or rotating a token does not change approved entries. Drafts, separate secret blocks, attachments, discussion, source metadata, related IDs, tags and server copies stay out of the tool. Text and links written in the ordinary body can be read, including pasted excerpts. Previously retrieved results cannot be recalled.
 
+## Search across sources
+
+Call `search_campaign` with `{"query":"travel"}`. One ranked page combines visible dialogue, approved notes, handouts and Knowledge entries, plus active reference sections. For recorded public game events use `list_foundry_events` separately. The built-in Assistant needs campaign-wide access for this search and only receives references when enabled.
+
+Enter a phrase of up to 16 words and 512 UTF-8 bytes. Exact speaker, character, title and heading matches rank first, followed by partial title matches, phrases in the text, then matches for all words in any order. A query that names one [local English concept or unambiguous cue](../guide/search.md#look-up-a-concept) also finds related wording. For instance, “travel” can return “set sail”. These results carry a `concept` field. A word shared by two groups, like “gold”, stays literal. There is no embedding service. For Boolean filters use `search_transcripts`.
+
+For each entry, check its `kind` and `excerpt`. Use `session` and `id` with `read_passage` for the surrounding dialogue, `refId` for a supplied reference excerpt or `id` with `read_material` to inspect a saved entry before citing it. Pass `nextOffset` back as `offset` with the same query to continue. Each page checks current access again. Restart after an edit or a change in permissions.
+
+## Review campaign evidence
+
+Call `review_materials` with `{"view":"recap"}` to collect up to twelve representative excerpts from approved Knowledge entries. The other two views help prepare a follow-up.
+
+| `view` | What to check |
+| --- | --- |
+| `recap` | Session accounts take priority, followed by events and quests. Read each source and preserve its status. A statement can be evidence of what someone said without proving the statement true. |
+| `unresolved` | Questions, conflicting testimony, quests and English cues for missing clues or promises. Check later evidence before treating a lead as open. |
+| `comparisons` | Compare each result with its nested `compare` entry. A `possibleRelation` flags similar accounts, opposite wording or possible progress. These suggestions never merge, confirm or publish anything. |
+
+PWQ compares recent accounts with the same title in one collection. Tool grants exclude private aliases and details. Excerpts follow saved journal order from older to newer, which can differ from story chronology. Follow `nextOffset` as for search. Check both accounts with `read_material` before [proposing a relationship](#propose-relationships-between-notes). Only share a recap with people entitled to see its sources.
+
 ## Propose relationships between notes
 
 Use `suggest_material_change` after `search_materials`. Provide `target` and `evidence` as two different approved entry UUIDs. Copy a short, exact body excerpt from each into `targetQuote` and `evidenceQuote`. Use `action` of `link`, `append` or `contradiction`. Include a short `reason`. For `append` this becomes the proposed paragraph. For `contradiction` it becomes the text of a separate disputed draft.

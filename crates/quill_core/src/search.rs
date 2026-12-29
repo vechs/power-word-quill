@@ -5,6 +5,7 @@ mod query;
 use crate::classification::TAGS;
 use query::concepts;
 pub use query::concepts::CONCEPTS;
+pub(crate) use query::concepts::{cue as concept_cue, resolve as resolve_concept};
 pub(crate) use query::COLOURS;
 use query::{Candidate, Comparison, Expression, Filter, NameList};
 pub use query::{Needs, Query, SyntaxError, KEYWORDS};

@@ -27,6 +27,8 @@ fn readonly(tool: &str) -> bool {
             | "list_markers"
             | "list_foundry_events"
             | "search_materials"
+            | "search_campaign"
+            | "review_materials"
             | "read_material"
             | "search_references"
     )
@@ -254,6 +256,9 @@ impl Supplied {
         );
     }
     fn tool(&mut self, name: &str, result: &Value) {
+        if name == "search_campaign" {
+            self.references(&result["entries"]);
+        }
         if name == "search_references" {
             self.references(result);
             return;
@@ -276,7 +281,7 @@ impl Supplied {
         }
         for entry in result["entries"].as_array().into_iter().flatten() {
             match name {
-                "read_session" | "read_passage" | "search_transcripts" => {
+                "read_session" | "read_passage" | "search_transcripts" | "search_campaign" => {
                     self.add(&entry["session"], &entry["id"])
                 }
                 "list_markers" | "list_foundry_events" => {

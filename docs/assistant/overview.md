@@ -42,6 +42,8 @@ An answer can cite the version it read with a label such as **[M1]**. Expand **S
 
 Try “Find confirmed events about travel that mention the beacon. List player theories separately.” The Assistant can [filter approved material](mcp.md#search-approved-notes) by kind, category, claim status and English concept. A word such as “ferry” is a clue to a topic. Check the cited passage and its status before relying on the answer.
 
+For a campaign recap, try “Use approved Knowledge entries to recap our last few sessions. Cite each entry, keep disputed accounts separate and list three leads to check.” The Assistant can [review excerpts and compare approved accounts](mcp.md#review-campaign-evidence) or [search across sources](mcp.md#search-across-sources) using literal phrases and related English cues. Check the sources before sharing. These tools cannot read private aliases, separate details or unpublished drafts.
+
 Try “Suggest a link between the lighthouse entry and the ferry log. If their accounts disagree, propose a contradiction.” Approve both notes for the same tool first. Open **Tool access** on the target note to compare the two quotations. **Reject** discards the proposal. **Open as draft** lets you edit it before saving. A link keeps the existing claim status. Adding a paragraph to a Knowledge entry resets its draft to unverified. A contradiction makes a separate disputed claim with links to both accounts. Nothing is shared automatically.
 
 Proposals wait in memory until you handle them or quit PWQ. If either source changes or you revoke its permission, discard the stale proposal. An existing draft must be finished first.

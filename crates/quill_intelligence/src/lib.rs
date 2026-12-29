@@ -5,6 +5,7 @@
 
 mod claims;
 mod plan;
+pub mod review;
 
 pub use claims::{deduplicate, parse, Claim};
 pub use plan::{plan, synthesis, Batch};
