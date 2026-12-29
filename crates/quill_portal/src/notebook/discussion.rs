@@ -178,6 +178,7 @@ impl App {
                 let Some(alert) = self.anchored().and_then(|m| {
                     arr(m, "alerts")
                         .iter()
+                        .chain(m.get("first_mention"))
                         .find(|v| v["seq"] == seq && v["id"].is_string())
                 }) else {
                     self.notice = "This notification changed. Reopen the discussion.".into();

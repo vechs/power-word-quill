@@ -466,6 +466,9 @@ impl App {
             ("GM preparation", "prep"),
         ] {
             let mut section = vec![text("h2", heading)];
+            if kind == "prep" && self.can_prepare_session() {
+                section.push(command("Prepare session", "home:prepare").glyph("add"));
+            }
             for item in &articles {
                 let prep = item["visibility"] == "gm"
                     || (item["visibility"] == "private"

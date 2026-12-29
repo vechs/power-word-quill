@@ -85,13 +85,21 @@ async fn list(
           (s.workspace_id,s.campaign_id,s.id)=(materials.workspace_id,materials.campaign_id,(materials.body->>'session')::uuid)
           AND NOT s.deleted),
         'unread',coalesce(inbox.total,0),'alerts',coalesce(inbox.alerts,'[]'::jsonb),
+        'mentions',coalesce(inbox.mentions,0),
+        'first_mention',(SELECT jsonb_build_object('id',m.id,'seq',m.seq,'mention',true)
+          FROM material_comments m WHERE inbox.first_mention IS NOT NULL
+          AND (m.workspace_id,m.campaign_id,m.material_id,m.seq)=(materials.workspace_id,materials.campaign_id,materials.id,inbox.first_mention)
+          AND m.mention=$3),
         'pending_edits',CASE WHEN author=$3 AND $4<>'viewer' THEN (SELECT count(*) FROM material_proposals p
           WHERE (p.workspace_id,p.campaign_id,p.material_id)=(materials.workspace_id,materials.campaign_id,materials.id)) ELSE 0 END,
         'changed_at',changed_at,'has_image',body ? 'png','id',id,'author',author,'version',version,'kind',kind,'visibility',visibility,'recipients',CASE WHEN author=$3 THEN recipients ELSE ARRAY[]::uuid[] END) FROM materials
         LEFT JOIN LATERAL (
-            SELECT max(page.total) AS total,jsonb_agg(page.alert ORDER BY page.seq) AS alerts
+            SELECT max(page.total) AS total,jsonb_agg(page.alert ORDER BY page.seq) AS alerts,
+                   max(page.mentions) AS mentions,max(page.first_mention) AS first_mention
             FROM (
                 SELECT count(*) OVER () AS total,c.seq,
+                       count(*) FILTER (WHERE c.mention=$3) OVER () AS mentions,
+                       min(c.seq) FILTER (WHERE c.mention=$3) OVER () AS first_mention,
                        jsonb_build_object('id',c.id,'seq',c.seq,'mention',c.mention IS NOT DISTINCT FROM $3) AS alert
                 FROM material_alerts a JOIN material_comments c
                   ON (a.workspace_id,a.campaign_id,a.material_id,a.comment_id)=(c.workspace_id,c.campaign_id,c.material_id,c.id)

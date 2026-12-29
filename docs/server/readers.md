@@ -20,6 +20,8 @@ The third button opens campaign settings for administrators or campaign details 
 
 In the signed-in browser, open **Home** for the current campaign. The **Inbox** appears when a workspace invitation, pending offline corrections, unread replies, mentions or proposed edits to your writing need attention. Open a thread to read it or review a proposal before accepting it. Opening Home leaves your read position unchanged.
 
+Use **Mentions** to jump to the oldest unread mention in a thread, even if dozens of replies precede it. **Discussion** counts all unread comments, including mentions, and starts at the oldest unread message. **Proposals** shows suggested changes to your own writing. Choose **All** to include invitations and pending offline corrections. Only filters with results are shown. Use **Refresh** to check for new activity.
+
 Choose **Search** to find session titles and words in visible Notebook and Knowledge entries, including tags and image descriptions. The same query searches dialogue on the server using transcript filters. Choose a result to open the document or jump to the line. **Clear** returns to recent activity. Search excludes device-only notes, secret blocks, discussion bodies and other campaigns. **Refresh** reloads the campaign and clears the search.
 
 ## Notebook and Knowledge in the browser

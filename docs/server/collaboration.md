@@ -7,7 +7,7 @@ After signing in, choose a workspace. **Home** shows the selected campaign. Choo
 - **Session recap** shows the most recently updated Session entry tagged `recap`. Without that tag it shows the latest Session entry. Open its title to read the original and check its claim status.
 - **Sessions** shows up to five recent sessions you can access. Selecting a session opens the transcript, or its available audio or notebook if the transcript is restricted.
 - **Quests**, **Handouts** and **Notes** each show up to four recent entries. Completed quests stay in Knowledge. The unread count reflects discussion posts.
-- **GM preparation** appears for a GM with visible GM-only materials or private entries tagged `prep`. The tag organises the view. Use the document audience to control who can read the entry.
+- **GM preparation** shows GMs their visible GM-only materials and private entries tagged `prep`. Choose **Prepare session** to draft an opening scene, unresolved leads, people and places, encounters and handouts. Rename the plan and link relevant entries in the editor, then save. Each plan starts as an **Only Me** server note even if the campaign shares new notes by default. The tag organises your plans. The audience controls who can read them.
 
 Use the refresh icon to check for changes. The overview reads the current server catalogue and permitted campaign materials. It excludes device-only notes and does not download transcripts, recordings, attachments or discussion bodies.
 

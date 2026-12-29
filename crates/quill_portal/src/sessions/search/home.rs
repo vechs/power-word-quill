@@ -31,8 +31,19 @@ impl App {
         }
     }
 
+    pub(crate) fn can_prepare_session(&self) -> bool {
+        self.home_current() && !self.campaign_paused() && self.role() == "gm"
+    }
+
     pub(crate) fn home_action(&mut self, action: &str) {
         if !self.home_current() || !self.modal.is_empty() {
+            return;
+        }
+        if let Some(view @ ("all" | "mentions" | "discussion" | "review")) =
+            action.strip_prefix("home:inbox:")
+        {
+            self.set("home-inbox", view);
+            self.set("home-limit", 8);
             return;
         }
         if let Some(id) = action.strip_prefix("home:material:") {
@@ -66,6 +77,16 @@ impl App {
         }
         let mut body = json!({});
         let query = match action {
+            "home:prepare" if self.can_prepare_session() => {
+                self.new_note("", "## Opening scene\n\n## Unresolved leads\n\n## People and places\n\n## Encounters\n\n## Handouts to share\n");
+                // A delayed collection default must never publish the GM's plan.
+                self.set("n:title", "Next session");
+                self.set("n:tags", "prep");
+                self.set("n:audience-chosen", true);
+                self.set("n:inherit", false);
+                self.set("n:visibility", "private");
+                return;
+            }
             "home:clear" => {
                 self.set("home-query", "");
                 self.clear_home_search();
@@ -212,18 +233,56 @@ impl App {
             .clamp(8, 100_000)
     }
 
+    fn incoming_edits(&self, item: &Value) -> u64 {
+        if self.workspace["user_id"].is_string() && self.owned_note(item) {
+            item["pending_edits"].as_u64().unwrap_or_default()
+        } else {
+            0
+        }
+    }
+
     pub(crate) fn campaign_inbox(&self, invite: bool) -> Option<Node> {
-        let mut links = vec![caption("h2", "Inbox")];
-        if invite {
+        let paused = self.campaign_paused();
+        let items = self.items.iter().filter(|m| !paused && m["local"] != true);
+        let mut counts = [0u64; 3];
+        for item in items.clone() {
+            let unread = item["unread"].as_u64().unwrap_or_default();
+            let mentions = item["mentions"].as_u64().unwrap_or_else(|| {
+                arr(item, "alerts")
+                    .iter()
+                    .filter(|a| a["mention"] == true)
+                    .count() as u64
+            });
+            counts[0] += mentions.min(unread);
+            counts[1] += unread;
+            counts[2] += self.incoming_edits(item);
+        }
+        let [mentions, discussions, edits] = counts;
+        let choices = [
+            ("mentions", "Mentions", mentions),
+            ("discussion", "Discussion", discussions),
+            ("review", "Proposals", edits),
+        ];
+        let active = choices
+            .iter()
+            .find(|(key, _, n)| *n > 0 && *key == self.get("home-inbox"))
+            .map_or("all", |(key, _, _)| *key);
+        let mut links = vec![];
+        if invite && active == "all" {
             links.push(command("Review invitation", "a:review"));
         }
-        if self.editor() {
-            for session in self.search_scope().filter(|v| {
-                v["access"]["copy"] != false
-                    && v["access"]["edit"] != false
-                    && self.pending_offline(s(v, "id"))
-            }) {
-                let action = if self.campaign_paused() {
+        let limit = self.home_limit();
+        if self.editor() && active == "all" {
+            for session in self
+                .search_scope()
+                .filter(|v| {
+                    v["access"]["copy"] != false
+                        && v["access"]["edit"] != false
+                        && self.pending_offline(s(v, "id"))
+                })
+                .take(limit + 1)
+            {
+                let action = if paused {
                     "x:status".to_owned()
                 } else {
                     format!("a:session:{}", s(session, "id"))
@@ -233,52 +292,76 @@ impl App {
                         .class("home-link")
                         .glyph(quill_design::Glyph::CloudOffline.path()),
                 );
-                if links.len() > self.home_limit() + 1 {
-                    links.truncate(self.home_limit() + 1);
-                    links.push(command("Show more", "home:more"));
-                    return Some(group("card", links));
-                }
             }
         }
-        for item in self.items.iter().filter(|m| m["local"] != true) {
+        for item in items {
+            if links.len() > limit {
+                break;
+            }
             let id = s(item, "id");
             let title = s(item, "title");
-            if self.workspace["user_id"].is_string()
-                && self.owned_note(item)
-                && let Some(n) = item["pending_edits"].as_u64().filter(|n| *n > 0)
-            {
+            let edits = self.incoming_edits(item);
+            if edits > 0 && matches!(active, "all" | "review") {
                 links.push(
                     button(
-                        format!("{title} · Proposed edits · {n}"),
+                        format!("{title} · Proposed edits · {edits}"),
                         format!("n:review:{id}"),
                     )
                     .class("home-link"),
                 );
             }
-            if let Some(n) = item["unread"].as_u64().filter(|n| *n > 0) {
+            if active != "review"
+                && let Some(n) = item["unread"].as_u64().filter(|n| *n > 0)
+            {
                 let alerts = arr(item, "alerts");
-                let mention = alerts.iter().find(|a| a["mention"] == true);
-                let label = if mention.is_some() {
+                let mention = item
+                    .get("first_mention")
+                    .filter(|v| v["id"].is_string())
+                    .or_else(|| alerts.iter().find(|a| a["mention"] == true));
+                if active == "mentions" && mention.is_none() {
+                    continue;
+                }
+                let target = if active == "discussion" {
+                    alerts.first()
+                } else {
+                    mention.or_else(|| alerts.first())
+                };
+                let label = if target.is_some_and(|a| a["mention"] == true) {
                     "Mentioned you"
                 } else {
-                    "Unread replies"
+                    "Discussion"
                 };
                 let mut action = format!("n:discussion:{id}");
-                if let Some(seq) = mention
-                    .or_else(|| alerts.first())
-                    .and_then(|a| a["seq"].as_u64())
-                {
+                if let Some(seq) = target.and_then(|a| a["seq"].as_u64()) {
                     action.push_str(&format!(":{seq}"));
                 }
-                links.push(button(format!("{title} · {label} · {n}"), action).class("home-link"));
-            }
-            if links.len() > self.home_limit() + 1 {
-                links.truncate(self.home_limit() + 1);
-                links.push(command("Show more", "home:more"));
-                break;
+                links.push(
+                    button(format!("{title} · {label} · {n} unread"), action).class("home-link"),
+                );
             }
         }
-        (links.len() > 1).then(|| group("card", links))
+        if links.is_empty() {
+            return None;
+        }
+        let mut card = vec![caption("h2", "Inbox")];
+        if discussions + edits > 0 {
+            let mut filters = vec![command("All", "home:inbox:all").checked(active == "all")];
+            for (key, label, n) in choices {
+                if n > 0 {
+                    filters.push(
+                        button(format!("{label} · {n}"), format!("home:inbox:{key}"))
+                            .checked(active == key),
+                    );
+                }
+            }
+            card.push(row(filters));
+        }
+        if links.len() > limit {
+            links.truncate(limit);
+            links.push(command("Show more", "home:more"));
+        }
+        card.extend(links);
+        Some(group("card", card))
     }
 }
 
@@ -288,6 +371,88 @@ mod tests {
     fn has(node: &Node, a: &str) -> bool {
         node.action == a || node.children.iter().any(|c| has(c, a))
     }
+    #[test]
+    fn session_preparation_is_a_private_gm_draft_even_with_shared_defaults() {
+        let mut app = App {
+            logged_in: true,
+            tab: "Home".into(),
+            workspace: json!({"id":"w","role":"owner","user_id":"me"}),
+            selected: json!({"campaign_id":"c","id":"c/s"}),
+            catalog: json!({"campaign_roles":{"c":"gm"}}),
+            profile: json!({"default_visibility":"campaign"}),
+            ..Default::default()
+        };
+        assert!(has(&app.accounts_view(), "home:prepare"));
+        app.action("home:prepare", "");
+        assert_eq!(app.modal, "n:edit");
+        assert!(app.get("n:text").contains("## Opening scene"));
+        assert!(
+            !app.effects
+                .iter()
+                .any(|e| matches!(s(e, "method"), "PUT" | "POST"))
+        );
+        let tag = app
+            .effects
+            .iter()
+            .map(|e| s(e, "tag"))
+            .find(|t| t.contains("n:defaults"))
+            .expect("collection")
+            .to_owned();
+        app.notebook_reply(&tag, json!({"visibility":"campaign","version":3}));
+        app.action("n:save", "");
+        app.action("n:yes", "");
+        let write = app
+            .effects
+            .iter()
+            .find(|e| e["method"] == "PUT")
+            .expect("publication");
+        assert_eq!(write["body"]["visibility"], "private");
+        assert_eq!(write["body"]["tags"], json!(["prep"]));
+        assert!(write["body"]["inherit_epoch"].is_null());
+        app.close();
+        app.catalog["campaign_roles"]["c"] = json!("owner");
+        assert!(!has(&app.accounts_view(), "home:prepare"));
+        app.action("home:prepare", "");
+        assert!(app.modal.is_empty());
+    }
+
+    #[test]
+    fn inbox_filters_keep_mention_targets_and_review_scope_distinct() {
+        let mut app = App {
+            logged_in: true,
+            tab: "Home".into(),
+            workspace: json!({"id":"w","role":"editor","user_id":"me"}),
+            selected: json!({"campaign_id":"c","id":"c/s"}),
+            catalog: json!({}),
+            items: vec![
+                json!({"id":"old","kind":"note","version":1,"author":"me","pending_edits":1}),
+                json!({"id":"current","kind":"note","version":3,"author":"other","pending_edits":2,
+                    "unread":25,"mentions":1,"first_mention":{"id":"m","seq":25,"mention":true},
+                    "alerts":[{"id":"a","seq":1,"mention":false}]}),
+                json!({"id":"private","local":true,"unread":1,"alerts":[{"id":"p","seq":2}]}),
+            ],
+            ..Default::default()
+        };
+        assert!(has(&app.accounts_view(), "home:inbox:mentions"));
+        app.action("home:inbox:review", "");
+        assert!(has(&app.accounts_view(), "n:review:old"));
+        assert!(!has(&app.accounts_view(), "n:review:current"));
+        assert!(!has(&app.accounts_view(), "n:discussion:current:25"));
+        app.action("home:inbox:discussion", "");
+        assert!(has(&app.accounts_view(), "n:discussion:current:1"));
+        assert!(!has(&app.accounts_view(), "n:discussion:private:2"));
+        app.action("home:inbox:mentions", "");
+        assert!(has(&app.accounts_view(), "n:discussion:current:25"));
+        assert!(!has(&app.accounts_view(), "n:review:old"));
+        app.action("n:discussion:current:25", "");
+        assert_eq!(app.modal, "n:discussion");
+        app.close();
+        app.items.remove(1);
+        assert!(!has(&app.accounts_view(), "home:inbox:mentions"));
+        app.action("n:discussion:current:25", "");
+        assert!(app.modal.is_empty());
+    }
+
     #[test]
     fn home_rechecks_grants_and_excludes_local_notes() {
         let mut app = App {

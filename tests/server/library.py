@@ -183,6 +183,8 @@ def exercise_alerts(call, materials, item, player, gm, viewer):
         call(entry, gm, message, method="PUT")
     call(entry, gm, dict(message, mention=uid()), method="PUT", status=409)
     assert not inbox(gm)["unread"]
+    assert inbox(viewer)["mentions"] == 0 and inbox(viewer)["first_mention"] is None
+    assert inbox(token)["mentions"] == 1
     assert inbox(token)["alerts"] == [dict(id=first, seq=1, mention=True)]
     assert inbox(viewer)["alerts"] == [dict(id=first, seq=1, mention=False)]
     marked = call(thread + "?base=1", token)["comments"][0]
@@ -203,12 +205,23 @@ def exercise_alerts(call, materials, item, player, gm, viewer):
     call(preferences, token, dict(base=1, through=second), method="PUT", status=409)
     assert inbox(token)["unread"] == 2
     assert call(thread + "?base=2", token)["following"]
+    # The recipient can open a mention even beyond the twelve oldest alerts.
+    call(preferences, token, dict(base=2, through=inbox(token)["alerts"][-1]["id"]), method="PUT")
+    for n in range(12):
+        call(thread + "/comments/" + uid(), gm, dict(base=2, text=f"Update {n}"), method="PUT")
+    latest = uid()
+    call(thread + "/comments/" + latest, gm, dict(message, base=2), method="PUT")
+    unseen = inbox(token)
+    assert unseen["unread"] == 13 and unseen["mentions"] == 1
+    assert len(unseen["alerts"]) == 12 and not any(a["mention"] for a in unseen["alerts"])
+    assert unseen["first_mention"] == dict(id=latest, seq=16, mention=True)
     call(path + "/unshare", gm, dict(base=2), method="PUT")
     call(preferences, token, dict(base=3, following=True), method="PUT", status=404)
     assert all(m["id"] != note for m in call(materials, token))
     call(thread + "/comments/" + uid(), gm, dict(message, base=3), method="PUT")
     call(path, gm, dict(post, base=3), method="PUT")
     assert not inbox(token)["alerts"] and not call(thread + "?base=4", token)["following"]
+    assert inbox(token)["first_mention"] is None and inbox(token)["mentions"] == 0
     call(path + "?base=4", gm, method="DELETE", status=204)
 
 
