@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from datetime import datetime
 import hashlib
+from html import escape
 import json
 from pathlib import Path
 import re
@@ -147,6 +148,88 @@ def otlp(repo, runs):
                                "scopeSpans": [{"scope": {"name": "pwq.profile-actions"}, "spans": spans}]}]}
 
 
+def duration(seconds):
+    minutes, rest = divmod(seconds, 60)
+    return f"{minutes}m {rest:02}s" if minutes else f"{rest}s"
+
+
+def chart(repo, runs, stats):
+    """Offline flame chart. Place concurrent jobs on separate tracks of one wall clock."""
+    def bar(item, kind):
+        x = 100 * (item["start"] - stats["start"]) / stats["wall_seconds"]
+        width = 100 * item["seconds"] / stats["wall_seconds"]
+        label = escape(item["name"])
+        text = re.sub(r"@[0-9a-f]{40}$", "", label) if width >= 5 else ""
+        offset = duration(item["start"] - stats["start"])
+        return (f'<span class="{kind}" style="left:{x:.4f}%;width:{width:.4f}%" '
+                f'title="{label} · +{offset} · {item["seconds"]}s">{text}</span>')
+
+    parts = ["""<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PWQ · Actions flame chart</title>
+<style>
+*{box-sizing:border-box}body{margin:20px auto;padding:0 3%;max-width:1600px;font:14px system-ui;
+color:#f6ebd9;background:#211720;font-variant-numeric:tabular-nums}
+small,p,label,.axis{color:#cebfc3}small{letter-spacing:.1em}h1{font:600 30px Georgia;margin:8px 0}
+a{color:#fdd878}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
+aside{display:flex;gap:25px}b{display:block;font-size:20px;color:#fdd878}
+label{display:inline-block;margin-bottom:12px;cursor:pointer}input{accent-color:#ffce68}
+#focus:checked~.other,#focus:checked~section details:not(.path){display:none}
+.row{display:grid;grid-template-columns:minmax(170px,24%) 75px 1fr;align-items:center;gap:8px}
+.row>strong{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:500}
+.row>time{text-align:right}.axis{margin-left:calc(max(170px,24%) + 91px);
+display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px}
+summary{padding:3px 0;cursor:pointer}summary:hover,details[open]{background:#412d38}
+summary strong:before{content:'▸ ';color:#bdaeb3}details[open] strong:before{content:'▾ '}
+article{background:#352730;padding:5px 0;font-weight:bold}.path strong,.path time{color:#ffd878}
+.track{position:relative;height:32px;background:repeating-linear-gradient(90deg,#ffffff22 0 1px,transparent 1px 20%)}
+.track span{position:absolute;display:block;top:0;min-width:1px;height:15px;line-height:15px;
+overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:2px;text-indent:2px;
+color:#1f1620;font-size:11px;background:#ada0c7}
+.path .job{background:#fdd878}.track .run{background:#c6b7b9}.track .step{top:16px;background:#74bbae;border-right:1px solid #211720}
+.track .step:nth-child(even){background:#bde3cf}.track span:hover{background:white!important}
+article .track{height:15px}.steps{padding:4px 0 8px 16px;line-height:1.7;overflow-wrap:anywhere}
+.steps div{display:grid;grid-template-columns:76px 76px 1fr}.steps time{color:#9cdaca}
+@media(max-width:650px){section,.axis{min-width:665px}aside{gap:16px}b{font-size:17px}}
+</style><header><div>"""]
+    parts.append(f'<small>{escape(repo)} · {escape(stats["sha"][:10])}</small>'
+                 '<h1>Actions flame chart</h1></div><aside>')
+    for name, value in [("Wall time", duration(stats["wall_seconds"])),
+                        ("Total job time", duration(stats["job_seconds"])),
+                        ("Peak jobs", stats["peak_jobs"])]:
+        parts.append(f'<div>{name}<b>{value}</b></div>')
+    parts.append("""</aside></header>
+<p>Gold marks the estimated finishing chain. Mint blocks show steps. Expand a job to see its timings.</p>
+<input type="checkbox" id="focus"> <label for="focus">Only jobs on the estimated chain</label>
+<div class="axis">""")
+    parts.extend(f'<span>{duration(round(stats["wall_seconds"]*n/5))}</span>' for n in range(6))
+    parts.append('</div>')
+    for run in runs:
+        link = f'https://github.com/{escape(repo)}/actions/runs/{run["id"]}/attempts/{run["attempt"]}'
+        section = "finish" if any(j["id"] in stats["estimated_chain"] for j in run["jobs"]) else "other"
+        parts.append(f'<section class="{section}"><article class="row"><strong><a href="{link}">{escape(run["name"])}</a>'
+                     f'</strong><time>{duration(run["seconds"])}</time>'
+                     f'<div class="track">{bar(run, "run")}</div></article>')
+        for job in run["jobs"]:
+            path = "path" if job["id"] in stats["estimated_chain"] else "parallel"
+            label = escape(job["name"].removeprefix("Server release / ").removeprefix("images / "))
+            parts.append(f'<details class="{path}"><summary class="row"><strong title="{label}">{label}'
+                         f'</strong><time>{duration(job["seconds"])}</time><div class="track">'
+                         f'{bar(job, "job")}')
+            parts.extend(bar(step, "step") for step in job["steps"] if step["seconds"])
+            parts.append('</div></summary><div class="steps"><div>Start<span>Length</span><span>'
+                         f'{escape(job["name"])}</span></div>')
+            for step in job["steps"]:
+                offset = duration(step["start"] - stats["start"])
+                parts.append(f'<div>+{offset}<time>{duration(step["seconds"])}</time>'
+                             f'<span>{escape(step["name"])}</span></div>')
+            parts.append('</div></details>')
+        parts.append('</section>')
+    parts.append("""<p>Reconstructed from GitHub Actions timestamps at one-second resolution.
+Overlapping jobs count separately in total job time. Gaps include runner and scheduling delays.</p></html>""")
+    return "\n".join(parts)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", nargs="+", type=int, help="GitHub Actions run IDs on the same commit")
@@ -162,6 +245,7 @@ def main():
     for name, data in [("actions", dict(repo=args.repo, runs=runs, **stats)),
                        ("traces.otlp", otlp(args.repo, runs))]:
         (args.output / (name + ".json")).write_text(json.dumps(data, indent=2)+"\n", encoding="utf-8")
+    (args.output / "index.html").write_text(chart(args.repo, runs, stats), encoding="utf-8")
     print(json.dumps(stats, indent=2))
 
 

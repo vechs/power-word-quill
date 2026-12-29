@@ -69,6 +69,16 @@ class ActionsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fetch("owner/repo", 42, 2)
 
+    def test_offline_chart_escapes_action_labels(self):
+        task = job(72, 'Check <script> "', 11, 22)
+        task["steps"] = [job(1, "<script>", 12, 13), job(2, "short", 14, 14)]
+        runs = [run([task])]
+        page = profile["chart"]("owner/repo", runs, profile["summary"](runs))
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt; &quot;", page)
+        self.assertIn('<details class="path">', page)
+        self.assertIn("<span>short</span>", page)
+
     def test_otlp_parentage_and_duplicate_step_names(self):
         task = job(81, "compile", 11, 22)
         task["steps"] = [dict(job(i, name, 12+i, 13+i), number=i)
