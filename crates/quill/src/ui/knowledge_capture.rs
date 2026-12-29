@@ -46,6 +46,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Assets", None),
                 ("Statistics", None),
                 ("Atlas", None),
+                ("Announcements", None),
                 ("Calendar", None),
                 ("Worlds", None),
                 ("Public-link", None),

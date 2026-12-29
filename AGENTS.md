@@ -40,6 +40,10 @@ Include behaviour and visual parity coverage in the same change as each shared i
 
 ## Where to work
 
+Keep plan parsing, reminders, recap excerpts and statistics in `quill_design::planning`. Test the desktop view first and compare with `node tests/studio/prepare.mjs`. Only approved, current Knowledge revisions may feed an editable private recap. Keep secret blocks out of the draft. Require a signed-in campaign GM and a separate confirmation per outbound announcement. Never send plan text to the receiver. Use only a disposable loopback sink in tests and exercise simultaneous delivery claims with `tests/server/extensions.py`.
+
+Keep bulk ZIP imports in an unused directory. Check the whole batch before publication and never merge an imported campaign into an existing library automatically. Keep developer keys out of logs and presentation values. Require explicit scope selection and a separate issue or revoke confirmation.
+
 Deny unsafe Rust by default. Put `#[allow(unsafe_code)]` directly on each audited `unsafe extern "C"` declaration or C callback. Use `#[expect(unsafe_code)]` at individual native operations, document the safety contract and keep raw pointers out of application logic. The PipeWire reader is compiled directly by rustc and needs its own lint settings. Check the native boundaries on every target. Keep private content out of new debug output.
 
 Document failure conditions in a `# Errors` section for public functions returning `Result`. Use `Arc::clone` and `Rc::clone` to make shared ownership explicit. Prefer borrowed parameters for synchronous reads and lazy fallbacks when the default performs work. Preserve `?` propagation and Rust’s `unused_must_use` checks. Ordinary collection and builder returns can be discarded without a `let _ =` binding.

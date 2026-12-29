@@ -386,6 +386,7 @@ impl App {
                 self.transcript = data;
                 self.load_offline();
             }
+            _ if tag.starts_with("k:alerts:") => self.announcement_reply(tag, &data),
             _ if tag.starts_with("c:") => self.collections_reply(tag, data),
             _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
             _ if tag.starts_with("home:result:") => self.home_reply(tag, data),

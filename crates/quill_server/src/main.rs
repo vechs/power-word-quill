@@ -5,6 +5,7 @@ mod changes;
 mod collections;
 mod demo;
 mod entitlements;
+mod extensions;
 mod library;
 mod mail;
 mod material_protocol;
@@ -254,6 +255,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (51, include_str!("../migrations/0051_guests.sql")),
     (52, include_str!("../migrations/0052_evidence.sql")),
     (53, include_str!("../migrations/0053_private_relations.sql")),
+    (58, include_str!("../migrations/0058_extensions.sql")),
     (59, include_str!("../migrations/0059_public_handouts.sql")),
 ];
 
@@ -293,6 +295,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     auth::hints::validate()?;
     relay::configure()?;
     wizard::configure()?;
+    extensions::configure()?;
     let public_handouts = materials::public::configured()?;
     schema::prepare(&pool, true).await?;
     entitlements::configure(&pool).await?;
@@ -319,6 +322,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let api = Router::new()
         .merge(auth::routes()?)
         .merge(relay::routes())
+        .merge(extensions::routes())
         .merge(wizard::routes())
         .merge(wizard_mcp::routes())
         .merge(materials::routes())
@@ -462,19 +466,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         app = app.merge(demo::routes(portal.as_ref(), &format!("{base}/demo")));
     }
     let monitor = operations::serve(state.clone()).await?;
+    let (extension_pool, draining) = (state.pool.clone(), state.draining.clone());
     let app = app
         .with_state(state)
         .layer(axum::middleware::from_fn_with_state(
             metrics,
             operations::Metrics::count,
         ));
+    let app = security::protect(app)?;
     let listener = listen().await?;
+    let deliveries = extensions::start(extension_pool, draining);
     if let Some(addr) = monitor {
         println!("Metrics listening on {addr}");
     }
     axum::serve(
         listener,
-        security::protect(app)?.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         shutdown().await;
@@ -487,6 +494,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })
     .await?;
+    if let Some(task) = deliveries {
+        // Let a claimed request record its receipt before the runtime exits.
+        let _ = timeout(Duration::from_secs(6), task).await;
+    }
     operations::replica_event("lifecycle", "stopped");
     Ok(())
 }

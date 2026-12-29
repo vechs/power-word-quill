@@ -7,6 +7,7 @@ use view::{chip, choice, row, stack};
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Panel {
     Stats,
+    Alerts,
     #[default]
     Plan,
     Recap,
@@ -21,6 +22,7 @@ pub(super) struct Desk {
     stats: Option<planning::Statistics>,
     recordings: Vec<(Uuid, String)>,
     recording_scan: Option<Uuid>,
+    alerts: alerts::State,
     asset: Option<Uuid>,
     generation: u64,
     approved: std::collections::HashSet<Uuid>,
@@ -44,6 +46,7 @@ fn card() -> Div {
         .bg(color(SIDEBAR))
 }
 
+mod alerts;
 impl Desktop {
     fn index_recordings(&mut self, cx: &Context<Self>) {
         let Some(library) = self.library() else {
@@ -218,19 +221,30 @@ impl Desktop {
             (Panel::Recap, tr("Campaign recap")),
             (Panel::Assets, tr("Assets")),
             (Panel::Stats, tr("Statistics")),
+            (Panel::Alerts, tr("Announcements")),
         ]
         .into_iter()
         .enumerate()
         {
+            if panel == Panel::Alerts
+                && !self.materials.server().is_some_and(Snapshot::gm)
+                && !cfg!(pwq_knowledge_capture)
+            {
+                continue;
+            }
             bar = bar.child(
                 choice(("desk-panel", i), title, desk.panel == panel).on_click(cx.listener(
                     move |v, _, _, cx| {
                         v.materials.explore.desk.panel = panel;
+                        v.materials.explore.desk.alerts = alerts::State::default();
                         if panel == Panel::Assets {
                             v.index_recordings(cx);
                         }
                         if panel == Panel::Stats {
                             v.refresh_statistics(cx);
+                        }
+                        if panel == Panel::Alerts {
+                            v.load_announcements(cx);
                         }
                         cx.notify()
                     },
@@ -444,6 +458,9 @@ impl Desktop {
                     }));
                 }
             }
+            Panel::Alerts => {
+                main = main.child(self.announcements(cx));
+            }
             Panel::Recap => {
                 let n = if desk.generation == generation {
                     desk.approved.len()
@@ -630,6 +647,10 @@ impl Desktop {
             "Statistics" => {
                 m.explore.desk.stats = library.and_then(|l| l.campaign_statistics().ok());
                 Panel::Stats
+            }
+            "Announcements" => {
+                m.explore.desk.alerts = alerts::State::fixture();
+                Panel::Alerts
             }
             "Atlas" => {
                 let targets: Vec<_> = m

@@ -1,10 +1,12 @@
 //! Planning only projects authorised entries. The editor owns writes and conflict handling.
 use super::*;
+mod alerts;
 use quill_design::planning;
 use quill_intelligence::review::{Evidence, review};
 
 #[derive(Default)]
 pub(crate) struct Desk {
+    alerts: alerts::State,
     panel: &'static str,
     selected: String,
     approved: Vec<(String, u64)>,
@@ -112,6 +114,11 @@ impl App {
         }
         let write =
             (self.demo || self.preparation_gm()) && self.selected["access"]["copy"] != false;
+        if let Some(action) = op.strip_prefix("alerts:") {
+            self.announcement_action(action);
+            return;
+        }
+        self.knowledge.desk.alerts = Default::default();
         match op {
             "plan" => self.knowledge.desk.panel = "plan",
             "recap" => self.knowledge.desk.panel = "recap",
@@ -182,14 +189,18 @@ impl App {
             .collect();
         let plans: Vec<_> = entries.iter().copied().filter(|m| plan(m)).collect();
         let assets: Vec<_> = entries.iter().copied().filter(|m| asset(m)).collect();
-        let panels = vec![
+        let mut panels = vec![
             caption("h2", "Prepare"),
             command("Session plan", "k:desk:plan")
-                .checked(!matches!(d.panel, "recap" | "assets" | "stats")),
+                .checked(!matches!(d.panel, "recap" | "assets" | "stats" | "alerts")),
             command("Campaign recap", "k:desk:recap").checked(d.panel == "recap"),
             command("Assets", "k:desk:assets").checked(d.panel == "assets"),
             command("Statistics", "k:desk:stats").checked(d.panel == "stats"),
         ];
+        if self.announcements_available() {
+            panels
+                .push(command("Announcements", "k:desk:alerts:load").checked(d.panel == "alerts"));
+        }
         let mut main = vec![row(panels)];
         let mut aside = vec![caption("h2", "Knowledge")];
         let tasks: Vec<_> = plans
@@ -220,7 +231,9 @@ impl App {
                     .to_string(),
             ),
         ]));
-        if d.panel == "recap" {
+        if d.panel == "alerts" && self.announcements_available() {
+            self.announcement_view(&mut main);
+        } else if d.panel == "recap" {
             main.push(caption(
                 "p",
                 "Choose evidence for a private draft. Review it before sharing.",

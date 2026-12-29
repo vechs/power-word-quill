@@ -328,6 +328,12 @@ Choose **Campaign recap** and select up to twelve Knowledge entries. Use **Creat
 
 **Statistics** shows attributed speech time and the number of lines. A dash indicates unavailable timing. Character counts show how many distinct sessions include that actor. Desktop scans the campaign on demand. The browser uses the current session.
 
+### Notify the group
+
+For a linked campaign, a fully signed-in GM can open **Announcements** to review [configured Discord or webhook destinations](../server/deploy.md#optional-campaign-announcements-and-reminders). Select a destination's start, cancellation or recap notice to send it now. A dated plan also offers a reminder one hour before the next eligible start, up to 31 days ahead. Check the destination, message and delivery time before confirming.
+
+The notice uses fixed wording. Plan text, the attendance list and recap contents stay out of it. If the date changes, cancel the queued reminder and schedule it again. Signing out does not cancel it. Check the destination before repeating a delivery marked unconfirmed.
+
 ## Curate session notes
 
 Use **Curate** in Session tools or Knowledge to turn a finished session into journal entries. **Chapters** and scenes are below the review controls and work without a vault or model.

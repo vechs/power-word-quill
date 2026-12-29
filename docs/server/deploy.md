@@ -113,6 +113,42 @@ PWQ uses the configured public origin for links. A single message goes to one ad
 
 Account verification and password reset emails include the public server address and a separate one-time code. Only a digest of the code is stored in PostgreSQL. Account email has a separate rolling hourly budget of ten attempts per account and 120 across all replicas, with two minutes between requests of the same kind. Keep mail previews, relay debug logs and request bodies out of public logs. Limit public requests on the proxy, particularly for the `/api/v1/recovery` endpoint.
 
+### Optional campaign announcements and reminders
+
+Leave `PWQ_EXTENSIONS_FILE` unset to disable outbound announcements. To opt in, mount a private, read-only JSON file outside the public web root and set this variable to its path on every replica. Restart the replicas with identical settings. The file contains webhook credentials. Keep it out of source control, diagnostics and client applications.
+
+Each destination belongs to one workspace and campaign. Use a unique, recognisable label that describes the audience. A synthetic configuration looks like this.
+
+```json
+[
+  {
+    "workspace": "00000000-0000-4000-8000-000000000001",
+    "campaign": "00000000-0000-4000-8000-000000000002",
+    "kind": "webhook",
+    "label": "Session notices for all players",
+    "url": "https://hooks.example.org/session-notices"
+  }
+]
+```
+
+- For `webhook`, supply a public HTTPS endpoint on port 443 without URL user information, a query or fragment. The receiver gets a JSON POST with `version`, `event` and `message`. It should treat the message as informational. It carries no signed authority to perform actions.
+- For `discord`, supply the exact channel webhook URL under `https://discord.com/api/webhooks/` in the private file. The fixed message disables mentions. Check who can read the channel before approving a notice.
+- The `loopback` test receiver accepts only `http://127.0.0.1` on an explicit port above 1023 with path `/pwq-extension-test`. Reserve this for the disposable fixture in `tests/server/extensions.py`.
+
+PWQ checks DNS answers before connecting to a public host and pins the addresses for the request. Restrict outbound traffic to the intended endpoints at the network boundary too. The client disables redirects, proxies and automatic retries.
+
+#### Extension API
+
+Use an authenticated request to `/api/v1/workspaces/{wid}/campaigns/{cid}/extensions` under the configured base path. Only a fully signed-in campaign GM can list, schedule or cancel deliveries. A workspace owner without that role cannot use this endpoint.
+
+1. **GET** returns the API version, destinations, exact message previews and up to 100 delivery records, with pending approvals first. A destination ID changes if its label, endpoint or message templates change.
+2. Review the destination audience and payload for `session_reminder`, `session_start`, `session_cancelled` or `recap_ready`. **POST** one approval with a new UUID in `id`, the returned destination UUID in `destination`, the selected `event` and `confirm` set to `true`. Omit `at` for immediate delivery or set it to UTC Unix seconds up to 31 days ahead. PWQ sends only the fixed preview. Clients cannot supply text, campaign names, mentions or URLs. There are no automatic announcements on recording or publication.
+3. **DELETE** at `…/extensions/{id}` cancels a queued approval. An approval survives server restarts and signing out. Removing the GM role cancels pending approvals. Use at most 32 pending approvals per campaign and 64 new approvals per day.
+
+The scheduler checks membership again and claims a delivery once across replicas. A notice more than 15 minutes late expires. A successful HTTP response marks it delivered. For an unconfirmed attempt check the receiving service before scheduling another notice. PWQ cannot recall a sent message. With extensions enabled the server removes delivery records more than 31 days past their due time.
+
+Before disabling the feature or changing destinations, cancel pending deliveries on every affected campaign. Keep outbound integrations off during backup recovery and [invalidate credentials on the isolated restore](#invalidate-credentials-on-an-isolated-restore) to cancel queued approvals before reopening it.
+
 ### Optional authenticator key
 
 Set `PWQ_MFA_KEY_FILE` on each replica to offer [second factors for password sign-in](signin.md#protect-password-sign-ins). This variable names a file containing **exactly 32 random bytes**, in binary. Generate it once in a protected folder outside the checkout. The following subshell refuses to overwrite an existing key.
