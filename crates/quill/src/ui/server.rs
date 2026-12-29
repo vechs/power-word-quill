@@ -436,6 +436,7 @@ impl Desktop {
                             .detach();
                         }
                         v.start_server(profile, &api, cx);
+                        v.refresh_workspaces(cx);
                     } else {
                         v.load_server_account(url, Login::Resume(api), cx);
                     }
@@ -672,6 +673,8 @@ impl Desktop {
 
     fn select_workspace(&mut self, campaign: Uuid, workspace: Uuid, cx: &mut Context<Self>) {
         if self.server.busy
+            || self.server.publication(campaign).is_some()
+            || self.server.draft.editing
             || self.active != Some(campaign)
             || self.server.confirm.take() != Some((campaign, workspace))
         {
@@ -697,16 +700,35 @@ impl Desktop {
             scope: Default::default(),
         };
         profile.apply_choices(&self.server.draft.policy, self.server.draft.recordings);
-        if self
-            .result(
-                config_file().and_then(|path| store::write(&path, &profile)),
-                cx,
-            )
-            .is_some()
-            && let Some(choices) = self.server.choices.take()
-        {
-            self.start_server(profile, &choices.api, cx);
+        let Some(api) = self.server.client_for(&profile.url, &self.server.stop) else {
+            return;
+        };
+        if !self.check_saved_login(&profile.url, cx) {
+            return;
         }
+        let Some(engine) = self.result(Engine::new(profile.clone(), api), cx) else {
+            return;
+        };
+        if self
+            .result(self.server.save_profiles(&profile), cx)
+            .is_none()
+        {
+            return;
+        }
+        let publication = Publication {
+            profile: Some(profile),
+            engine: Some(engine),
+            status: "Connecting…",
+            ..Default::default()
+        };
+        if self.server.current.profile.is_none() {
+            self.server.current = publication;
+        } else {
+            self.server.others.push(publication);
+            self.server.focus_publication(self.active);
+        }
+        self.server.clear_confirmation();
+        self.poll_server(cx);
         cx.notify();
     }
 
@@ -1244,6 +1266,77 @@ impl Desktop {
         )
     }
 
+    fn workspace_form(&self, group: Div, cx: &Context<Self>) -> Div {
+        let panel = &self.server;
+        let Some(choices) = &panel.choices else {
+            return group;
+        };
+        if !choices.workspaces.iter().any(|w| {
+            self.active.map_or_else(
+                || w.role == "owner" || !w.owned_campaigns.is_empty(),
+                |cid| w.owns(cid),
+            )
+        }) {
+            return group
+                .child(
+                    label(tr("Only workspace owners can publish campaigns.")).whitespace_normal(),
+                )
+                .children(choices.workspaces.iter().map(|w| label(w.name.clone())));
+        }
+        let Some(campaign) = self.current_campaign() else {
+            return group.child(label(tr("Create or choose a campaign first.")));
+        };
+        let cid = campaign.id;
+        let warning = label(tr(
+            "Recordings can include ignored voices. Confirm everyone agrees to sharing.",
+        ))
+        .whitespace_normal()
+        .text_color(color(DANGER));
+        if let Some((_, target)) = panel.confirm.filter(|(id, _)| *id == cid)
+            && let Some(destination) = choices
+                .workspaces
+                .iter()
+                .find(|w| w.id == target && w.owns(cid))
+        {
+            return group
+                    .child(heading(tr("Confirm campaign sharing")))
+                    .child(div().whitespace_normal().child(format!("{} → {}",campaign.name,destination.name)))
+                    .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
+                    .child(self.scope_summary())
+                    .child(label(if panel.draft.recordings && panel.draft.policy.has_audio(){tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
+                    .when(panel.draft.recordings && panel.draft.policy.has_audio(),|g|g.child(warning))
+                    .child(div().flex().gap_2()
+                        .child(button("cancel-publish",tr("Cancel")).on_click(cx.listener(|v,_,_,cx|{v.server.confirm=None;cx.notify();})))
+                        .child(button("commit-publish",tr("Publish campaign")).bg(color(ACCENT)).text_color(color(BACKGROUND))
+                            .on_click(cx.listener(move|v,_,_,cx|v.select_workspace(cid,target,cx)))));
+        }
+        let targets = choices
+            .workspaces
+            .iter()
+            .filter(|w| w.owns(cid))
+            .enumerate()
+            .map(|(i, w)| {
+                let id = w.id;
+                button(
+                    ("publish-workspace", i),
+                    format!("{} · {}", tr("Sync with"), w.name),
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.server.confirm = Some((cid, id));
+                    cx.notify();
+                }))
+            });
+        self.scope_form(
+            group.child(
+                div()
+                    .child(campaign.name.clone())
+                    .font_weight(gpui::FontWeight::SEMIBOLD),
+            ),
+            cx,
+        )
+        .children(targets)
+    }
+
     pub(super) fn server_settings(&self, cx: &Context<Self>) -> Div {
         let panel = &self.server;
         let mut group = setting_group(tr("PWQ Server"));
@@ -1338,10 +1431,13 @@ impl Desktop {
                     button("server-logout", tr("Sign out"))
                         .on_click(cx.listener(|v, _, _, cx| v.confirm_sign_out(cx))),
                 );
-            group = self.recovery_form(group, cx);
+            group = self.recovery_form(self.workspace_refresh(group, cx), cx);
             group = self.publication_list(group, cx);
             if self.active != Some(profile.campaign) && panel.client.is_some() && !panel.busy {
-                return self.add_campaign_form(group, profile, cx);
+                if profile.root != self.settings.root || self.active.is_none() {
+                    return group;
+                }
+                return self.workspace_form(group.child(heading(tr("Share another campaign"))), cx);
             }
             group = self.publication_settings(group, profile, cx);
             if let Some(review) = &panel.current.review {
@@ -1387,76 +1483,8 @@ impl Desktop {
                 button("sign-out-account", tr("Sign out"))
                     .on_click(cx.listener(|v, _, _, cx| v.confirm_sign_out(cx))),
             );
-            group = self.recovery_form(group, cx);
-            let Some(choices) = &panel.choices else {
-                return group;
-            };
-            if !choices.workspaces.iter().any(|w| {
-                self.active.map_or_else(
-                    || w.role == "owner" || !w.owned_campaigns.is_empty(),
-                    |cid| w.owns(cid),
-                )
-            }) {
-                return group
-                    .child(
-                        label(tr("Only workspace owners can publish campaigns."))
-                            .whitespace_normal(),
-                    )
-                    .children(choices.workspaces.iter().map(|w| label(w.name.clone())));
-            }
-            let Some(campaign) = self.current_campaign() else {
-                return group.child(label(tr("Create or choose a campaign first.")));
-            };
-            let cid = campaign.id;
-            let warning = label(tr(
-                "Recordings can include ignored voices. Confirm everyone agrees to sharing.",
-            ))
-            .whitespace_normal()
-            .text_color(color(DANGER));
-            if let Some((_, target)) = panel.confirm.filter(|(id, _)| *id == cid)
-                && let Some(destination) = choices
-                    .workspaces
-                    .iter()
-                    .find(|w| w.id == target && w.owns(cid))
-            {
-                return group
-                    .child(heading(tr("Confirm campaign sharing")))
-                    .child(div().whitespace_normal().child(format!("{} → {}",campaign.name,destination.name)))
-                    .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
-                    .child(self.scope_summary())
-                    .child(label(if panel.draft.recordings && panel.draft.policy.has_audio(){tr("Transcript and audio")}else{tr("Transcript only")}).text_color(color(ACCENT)))
-                    .when(panel.draft.recordings && panel.draft.policy.has_audio(),|g|g.child(warning))
-                    .child(div().flex().gap_2()
-                        .child(button("cancel-publish",tr("Cancel")).on_click(cx.listener(|v,_,_,cx|{v.server.confirm=None;cx.notify();})))
-                        .child(button("commit-publish",tr("Publish campaign")).bg(color(ACCENT)).text_color(color(BACKGROUND))
-                            .on_click(cx.listener(move|v,_,_,cx|v.select_workspace(cid,target,cx)))));
-            }
-            let targets = choices
-                .workspaces
-                .iter()
-                .filter(|w| w.owns(cid))
-                .enumerate()
-                .map(|(i, w)| {
-                    let id = w.id;
-                    button(
-                        ("publish-workspace", i),
-                        format!("{} · {}", tr("Sync with"), w.name),
-                    )
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.server.confirm = Some((cid, id));
-                        cx.notify();
-                    }))
-                });
-            return self
-                .scope_form(
-                    group.child(
-                        div()
-                            .child(campaign.name.clone())
-                            .font_weight(gpui::FontWeight::SEMIBOLD),
-                    ),
-                    cx,
-                )
-                .children(targets);
+            group = self.recovery_form(self.workspace_refresh(group, cx), cx);
+            return self.workspace_form(group, cx);
         }
         let destination = panel.location.map_or_else(
             || tr("Self-hosted").to_owned(),
@@ -1561,6 +1589,11 @@ impl Panel {
 
     // Reading campaign materials is independent of becoming its publisher.
     pub(super) fn material_options(&self) -> &[Workspace] {
+        // A linked campaign is pinned to a single workspace. The directory
+        // remains available for new links and recovery, never for retargeting.
+        if self.current.profile.is_some() {
+            return &[];
+        }
         self.choices
             .as_ref()
             .map_or(&[], |c| c.workspaces.as_slice())

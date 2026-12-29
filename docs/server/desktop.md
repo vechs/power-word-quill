@@ -1,6 +1,6 @@
 # Connect a desktop campaign
 
-Use the desktop as the source for one or more campaigns in a single PWQ Server workspace. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
+Connect desktop campaigns to different workspaces on one PWQ Server with a single account. Server sync is off by default. It works independently of the [Local Sync](../guide/local-sync.md) switch and phone pairing.
 
 ## Link a campaign
 
@@ -12,7 +12,7 @@ Use the desktop as the source for one or more campaigns in a single PWQ Server w
 
 [![Connected Devices with the server selector, password, browser and QR sign-in controls](../images/server-signin.png)](../images/server-signin.png)
 
-Each link checks only its own local campaign archive. A damaged or unavailable archive in another campaign won’t interrupt this link. To link another campaign, switch to it, open **Connected Devices → Share another campaign**, check the destination and confirm its sharing choices. The same signed-in account and workspace serve all links. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
+Each link checks only its own local campaign archive. A damaged or unavailable archive in another campaign won’t interrupt this link. To link another campaign, switch to it, open **Connected Devices → Share another campaign**, choose **Sync with** beside the intended workspace and confirm its sharing choices. Each campaign can link to one workspace. The list of linked campaigns shows the destination, status and last successful sync. Click a row to manage its choices. Use the refresh icon beside **Workspace** after joining a new workspace. Recovery is available independently for each workspace. Older profiles without an account ID stay limited to their original workspace. Sign out and link again to upgrade them. Browsing an unlinked campaign keeps it private. Selecting a linked campaign displays its own status, sharing choices and review. Sync rotates through linked campaigns. A pause or unresolved review affects only that campaign.
 
 By default the server receives **all existing and future sessions** in the linked campaign, including live dialogue, speaker and actor names, tags, timing, Foundry events, highlights, explicitly shared highlight notes, reference titles and article headings. Private Notebook and Knowledge materials stay local unless you [share them separately](collaboration.md#share-from-the-desktop). Reference bodies stay local unless you opt into private campaign data. Private revision history, vault paths, API keys and recording credentials stay local. Only share with a server and workspace you trust. The server can read the published data.
 

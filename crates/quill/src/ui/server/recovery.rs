@@ -71,9 +71,15 @@ impl Desktop {
             return group;
         }
         if state.plans.is_empty() {
-            let options = panel.current.profile.as_ref().map_or_else(
-                || panel.material_options(),
-                |p| std::slice::from_ref(&p.workspace),
+            let options = panel.choices.as_ref().map_or_else(
+                || {
+                    panel
+                        .current
+                        .profile
+                        .as_ref()
+                        .map_or(&[][..], |p| std::slice::from_ref(&p.workspace))
+                },
+                |c| c.workspaces.as_slice(),
             );
             for (index, workspace) in options.iter().enumerate() {
                 let wid = workspace.id;

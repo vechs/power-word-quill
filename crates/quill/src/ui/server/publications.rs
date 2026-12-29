@@ -4,6 +4,15 @@
 use super::*;
 use std::path::Path;
 
+// Legacy profiles lack stable identity, so they can only share their original workspace.
+fn compatible(first: &Workspace, other: &Workspace) -> bool {
+    match (first.user_id, other.user_id) {
+        (Some(a), Some(b)) => !a.is_nil() && a == b,
+        (None, None) => first.id == other.id,
+        _ => false,
+    }
+}
+
 fn valid_links(links: &[Profile]) -> bool {
     let Some(first) = links.first() else {
         return false;
@@ -11,8 +20,7 @@ fn valid_links(links: &[Profile]) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     links.iter().all(|p| {
         p.url == first.url
-            && p.workspace.id == first.workspace.id
-            && p.workspace.user_id == first.workspace.user_id
+            && compatible(&first.workspace, &p.workspace)
             && p.root == first.root
             && seen.insert(p.campaign)
             && p.workspace.owns(p.campaign)
@@ -164,11 +172,14 @@ impl Panel {
 
 impl Desktop {
     pub(super) fn publication_list(&self, mut group: Div, cx: &Context<Self>) -> Div {
-        for l in &self.server.others {
+        for l in self.server.links() {
             let Some(p) = &l.profile else {
                 continue;
             };
             let id = p.campaign;
+            if self.active == Some(id) {
+                continue;
+            }
             let Some(campaign) = self
                 .campaigns
                 .iter()
@@ -179,12 +190,18 @@ impl Desktop {
             };
             let message = if p.scope.paused {
                 tr("Sync paused")
+            } else if l.review.is_some() {
+                tr("Review server edits")
             } else {
-                tr(l.status)
+                l.progress.as_deref().unwrap_or_else(|| tr(l.status))
             };
-            let caption = format!("{} · {message}", campaign.name);
+            let mut caption = format!("{} → {} · {message}", campaign.name, p.workspace.name);
+            if let Some(time) = &l.last_synced {
+                caption.push_str(&format!(" · {} {time}", tr("Last synced")));
+            }
             group = group.child(
                 button(SharedString::from(format!("open-sharing-{id}")), caption)
+                    .whitespace_normal()
                     .when(self.live.is_some(), |b| b.opacity(0.6).aria_disabled(true))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         if app.live.is_none() && app.campaigns.iter().any(|c| c.id == id) {
@@ -197,89 +214,73 @@ impl Desktop {
         group
     }
 
-    pub(super) fn add_campaign_form(
-        &self,
-        group: Div,
-        profile: &Profile,
-        cx: &Context<Self>,
-    ) -> Div {
-        let Some(campaign) = self.current_campaign() else {
-            return group;
+    pub(super) fn refresh_workspaces(&mut self, cx: &mut Context<Self>) {
+        let Some(url) = self.server.account.clone() else {
+            return;
         };
-        let id = campaign.id;
-        let workspace = profile.workspace.id;
-        if self.server.publication(id).is_some()
-            || profile.root != self.settings.root
-            || !profile.workspace.owns(id)
-        {
-            return group;
+        if self.server.busy || !self.check_saved_login(&url, cx) {
+            return;
         }
-        let group = group.child(heading(tr("Share another campaign"))).child(
-            label(format!("{} → {}", campaign.name, profile.workspace.name)).whitespace_normal(),
-        );
-        if self.server.confirm == Some((id, workspace)) {
-            return group.child(self.scope_summary())
-                .child(label(tr("Workspace members can read the selected sessions, including dialogue, names, tags, Foundry events, highlights and reference titles.")).whitespace_normal())
-                .when(self.server.draft.recordings && self.server.draft.policy.has_audio(),|g|g.child(label(tr("Recordings can include ignored voices. Confirm everyone agrees to sharing.")).whitespace_normal().text_color(color(DANGER))))
-                .child(div().flex().gap_2()
-                    .child(button("cancel-add-campaign",tr("Cancel")).on_click(cx.listener(|app,_,_,cx|{
-                        app.server.confirm=None;cx.notify();
-                    })))
-                    .child(button("add-campaign",tr("Publish campaign")).text_color(color(ACCENT)).on_click(cx.listener(move|app,_,_,cx|{
-                        app.add_publication(id,workspace,cx);
-                    }))));
-        }
-        self.scope_form(group, cx).child(
-            button("review-campaign", tr("Confirm campaign sharing")).on_click(cx.listener(
-                move |app, _, _, cx| {
-                    if app.active == Some(id) {
-                        app.server.confirm = Some((id, workspace));
-                        cx.notify();
+        let Some(api) = self.server.client_for(&url, &self.server.stop) else {
+            return;
+        };
+        self.server.busy = true;
+        self.server.confirm = None;
+        let stop = Arc::clone(&self.server.stop);
+        let job = self.runtime.spawn_blocking(move || api.workspaces().ok());
+        cx.spawn(async move |this, cx| {
+            let result = job.await.ok().flatten();
+            let _ = this.update(cx, |app, cx| {
+                if stop.load(Ordering::Acquire) || !Arc::ptr_eq(&stop, &app.server.stop) {
+                    return;
+                }
+                app.server.busy = false;
+                if !app.check_saved_login(&url, cx) {
+                    return;
+                }
+                let Some(api) = app.server.client_for(&url, &stop) else {
+                    return;
+                };
+                if let Some(mut workspaces) = result {
+                    if let Some(profile) = &app.server.current.profile {
+                        workspaces.retain(|w| compatible(&profile.workspace, w));
                     }
-                },
-            )),
-        )
+                    let username = workspaces
+                        .first()
+                        .map(|w| w.username.clone())
+                        .unwrap_or_else(|| {
+                            app.server.account_name().unwrap_or_default().to_owned()
+                        });
+                    app.server.choices = Some(Choices {
+                        username,
+                        url,
+                        api,
+                        workspaces,
+                    });
+                } else if app.showing_server() {
+                    app.error = Some(tr("Could not load shared sessions.").into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
-    fn add_publication(&mut self, campaign: Uuid, workspace: Uuid, cx: &mut Context<Self>) {
-        if self.active != Some(campaign)
-            || self.server.confirm.take() != Some((campaign, workspace))
-            || self.server.publication(campaign).is_some()
-        {
-            return;
-        }
-        let Some(mut profile) = self.server.current.profile.clone() else {
-            return;
-        };
-        if profile.workspace.id != workspace
-            || !profile.workspace.owns(campaign)
-            || profile.root != self.settings.root
-        {
-            return;
-        }
-        let Some(api) = self.server.client_for(&profile.url, &self.server.stop) else {
-            return;
-        };
-        profile.campaign = campaign;
-        profile.apply_choices(&self.server.draft.policy, self.server.draft.recordings);
-        let Some(engine) = self.result(Engine::new(profile.clone(), api), cx) else {
-            return;
-        };
-        if self
-            .result(self.server.save_profiles(&profile), cx)
-            .is_none()
-        {
-            return;
-        }
-        self.server.others.push(Publication {
-            profile: Some(profile),
-            engine: Some(engine),
-            status: "Connecting…",
-            ..Default::default()
-        });
-        self.server.focus_publication(self.active);
-        self.poll_server(cx);
-        cx.notify();
+    pub(super) fn workspace_refresh(&self, group: Div, cx: &Context<Self>) -> Div {
+        group.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(heading(tr("Workspace")))
+                .when(!self.server.busy, |g| {
+                    g.child(
+                        icon_button("reload-workspaces", "refresh.svg", tr("Refresh"))
+                            .on_click(cx.listener(|app, _, _, cx| app.refresh_workspaces(cx))),
+                    )
+                }),
+        )
     }
 }
 
@@ -320,7 +321,8 @@ mod tests {
     }
 
     #[test]
-    fn one_origin_one_workspace_one_link_per_campaign() -> Result<(), serde_json::Error> {
+    fn workspace_boundaries_require_stable_account_and_distinct_campaigns()
+    -> Result<(), serde_json::Error> {
         let profile: Profile = serde_json::from_value(serde_json::json!({
             "url":"https://example.org","root":"test","campaign":Uuid::new_v4(),"recordings":false,
             "workspace":{"id":Uuid::new_v4(),"name":"One","role":"owner"}
@@ -333,6 +335,22 @@ mod tests {
         assert!(!valid_links(&links));
         links[1].url = links[0].url.clone();
         links[1].workspace.id = Uuid::new_v4();
+        assert!(!valid_links(&links));
+        let user = Uuid::new_v4();
+        links[0].workspace.user_id = Some(user);
+        assert!(!valid_links(&links));
+        links[1].workspace.user_id = Some(user);
+        assert!(valid_links(&links));
+        let saved = Saved::Campaigns {
+            campaigns: links.clone(),
+        };
+        assert!(saved.matches(&links[0].url, links.iter().rev()));
+        links[1].workspace.id = Uuid::new_v4();
+        assert!(!saved.matches(&links[0].url, links.iter()));
+        links[1].workspace.user_id = Some(Uuid::new_v4());
+        assert!(!valid_links(&links));
+        links[1].workspace.user_id = Some(user);
+        links[1].campaign = links[0].campaign;
         assert!(!valid_links(&links));
         Ok(())
     }
