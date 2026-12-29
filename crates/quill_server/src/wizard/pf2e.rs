@@ -51,7 +51,7 @@ struct Creature {
 
 // Mirror the connector's plain-text boundary, including hidden format controls,
 // token-shaped strings and enrichers such as @UUID[...] or @Check [...].
-fn plain(s: &str, description: bool) -> bool {
+pub(super) fn plain(s: &str, description: bool) -> bool {
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
     let enriches = |after: &str| {
         let suffix = after.trim_start_matches(|c: char| c.is_alphanumeric() || "_.:-".contains(c));
@@ -71,7 +71,7 @@ fn plain(s: &str, description: bool) -> bool {
             .any(|run| run.len() >= 64)
 }
 
-fn damage(s: &str) -> bool {
+pub(super) fn damage(s: &str) -> bool {
     fn decimal(raw: &str, min: u8, max: u8) -> bool {
         raw.len() <= 3
             && raw.as_bytes().iter().all(u8::is_ascii_digit)

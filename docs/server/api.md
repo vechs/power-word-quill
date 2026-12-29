@@ -228,7 +228,7 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 | Request | Behaviour |
 | --- | --- |
 | `GET` | Read the selected game system, supported systems, campaign wizard revision and draft list. New campaigns start with an empty system and revision zero. |
-| `PUT` | Choose a supported system with `{"base":0,"system":"pf2e"}`. Remove existing drafts before switching. |
+| `PUT` | Choose a supported system with `{"base":0,"system":"pf2e"}` or `{"base":0,"system":"dnd5e"}`. The latter supports manual item, monster and encounter drafts and same-system transfers only. Remove existing drafts before switching. |
 | `POST` | Send `base` and `draft`. Omit `id` for a new draft or include the existing UUID to replace one. |
 | `DELETE /{id}?base=2` | Delete one saved draft using the current revision. |
 | `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
@@ -287,6 +287,8 @@ Each list accepts null for all current and future values or an empty array for n
 The default catalogue omits sessions without transcript and copy rights. Browser account sessions may append `?view=true` to the catalogue and single-session GET to use the reader, including when copying is disabled. A configured summary’s `access` includes the revision, five switches and track list. It omits the session allowlist. Unconfigured summaries retain the role defaults. Compare the access revision as well as the session revision on refresh. The browser catalogue’s `notebooks` lists campaign names and IDs with no visible sessions. Recording playback without copy permission requires the exact track’s browser cookie issued by `/listen`. Device bearer downloads are refused. This cannot prevent a reader from retaining delivered data.
 
 ## Campaign materials
+
+Use `/workspaces/{w}/sessions/{c}/{s}/foundry-rolls` for the separate microphone-room clock. GET returns public numeric rolls ordered by opening, offset and receipt. It respects session, transcript and recording access, including individual track grants. POST requires a full login, transcript copy, editing and new-track rights, the approved browser relay revision and an actively recording room. Send `room`, `opened_ms`, `offset_ms`, `revision`, `kind`, `total`, optional `d20` and `fingerprint`. The fingerprint is the 32-byte SHA-256 digest of the room UUID, relay origin, world and message ID, UTF-8 encoded with a NUL separator between fields. Repeated identical facts retain the first offset. A different result for the same fingerprint conflicts. A session accepts up to 10,000 rolls. These writes leave the published transcript revision unchanged.
 
 A session row marked `foundry: true` with `source: "Foundry"` can carry `event_details` containing a public event `kind` and optional `total`, `d20`, `dice` and `die_style`. Publish only evaluated faces and packed 24-bit colour values. Unknown fields in this metadata are rejected. Older event markers without details remain readable. For event evidence, use a Knowledge material with the session, line and exact source version, and apply both the material audience and the user’s transcript copy grant.
 

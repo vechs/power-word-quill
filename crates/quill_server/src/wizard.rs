@@ -9,6 +9,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 mod copy;
+mod dnd5e;
 mod pf2e;
 pub(crate) mod templates;
 
@@ -18,11 +19,18 @@ struct Ruleset {
     validate: fn(&Value) -> ApiResult<Value>,
 }
 
-const SYSTEMS: &[Ruleset] = &[Ruleset {
-    id: "pf2e",
-    name: "Pathfinder Second Edition",
-    validate: pf2e::validate,
-}];
+const SYSTEMS: &[Ruleset] = &[
+    Ruleset {
+        id: "pf2e",
+        name: "Pathfinder Second Edition",
+        validate: pf2e::validate,
+    },
+    Ruleset {
+        id: "dnd5e",
+        name: "Dungeons & Dragons Fifth Edition",
+        validate: dnd5e::validate,
+    },
+];
 
 const STALE: ApiError = ApiError(
     StatusCode::CONFLICT,
@@ -299,6 +307,12 @@ async fn review(
     let (system, revision) = current(&mut tx, wid, cid).await?;
     if body.base != revision {
         return Err(STALE);
+    }
+    if system != "pf2e" {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This system supports PWQ drafts only.",
+        ));
     }
     let draft:Value=sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
         .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;

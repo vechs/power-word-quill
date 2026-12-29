@@ -7,7 +7,7 @@ import threading
 import urllib.request
 
 from accounts import api
-from media import database, server
+from media import database, server, uid, wav_header
 
 
 class Service(BaseHTTPRequestHandler):
@@ -27,6 +27,58 @@ class Service(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+def recording(west, east, ws, campaign, owner, gm, viewer, device):
+    sid = uid()
+    session = ws + "/sessions/" + campaign + "/" + sid
+    api(west, ws + "/publish", owner, dict(campaign_id=campaign, campaign="Lantern Coast",
+        id=sid, name="Tide", live=False, revision="r1", operation_id=uid(), base=0,
+        references=[], lines=[]), "PUT")
+    mic, path = session + "/microphone", session + "/foundry-rolls"
+    room = api(west, mic, owner, {})["room"]
+    info = api(east, mic, owner)
+    roll = dict(room=room, opened_ms=info["opened"], offset_ms=info["now"] - info["opened"],
+                revision=2, fingerprint=[1] * 32, kind="check", total=43, d20=13)
+    api(west, path, owner, roll, status=404)
+    take = api(west, mic + "/" + room, gm, dict(action="consent", label="Bell", consent=True))
+    for user in [viewer, device]:
+        api(east, path, user, roll, status=403)
+    for patch, code in [(dict(kind="chat"),400), (dict(text="private"),422), (dict(d20=23),400),
+                        (dict(token="private"),422), (dict(revision=1),403), (dict(room=uid()),404),
+                        (dict(opened_ms=1),404), (dict(offset_ms=86400000),400),
+                        (dict(offset_ms=54000),404), (dict(fingerprint=[1]),422)]:
+        api(west, path, owner, dict(roll, **patch), status=code)
+    with ThreadPoolExecutor(2) as pool:
+        writes = [pool.submit(api, host, path, user, dict(roll,offset_ms=roll["offset_ms"]+i))
+                  for i,(host,user) in enumerate([(west,owner),(east,gm)])]
+        assert sorted(f.result()["saved"] for f in writes) == [False,True]
+    api(west,path,owner,dict(roll,total=3),status=409)
+    for i in range(2,34):
+        assert api(east,path,gm,dict(roll,fingerprint=[i]*32))["saved"]
+    assert api(west,session,owner)["version"] == 1
+    for action in ("stop","approve"):
+        api(east,mic+"/"+room,gm,dict(action=action,id=take["id"]))
+    api(west,path,owner,dict(roll,fingerprint=[6]*32),status=404)
+    wav = wav_header(32044) + bytes(32000)
+    req = urllib.request.Request(west+"/api/v1"+session+"/audio/"+take["track"],wav,method="PUT",
+        headers={"Authorization":"Bearer "+gm,"Content-Type":"audio/wav","Upload-Id":take["id"],
+                 "Content-Range":f"bytes 0-{len(wav)-1}/{len(wav)}"})
+    with urllib.request.urlopen(req) as response:
+        assert json.load(response)["complete"]
+    api(west,mic+"/"+room,owner,method="DELETE",status=204)
+    assert api(east,mic,owner,{})["room"] != room
+    api(east,path,owner,roll,status=404)
+    rows = api(east,path,viewer)
+    assert len(rows) == 33 and len({r["id"] for r in rows}) == 33
+    for row in rows:
+        assert set(row) == {"id","room","opened_ms","offset_ms","event_details"}
+        assert row["room"] == room and row["opened_ms"] == info["opened"]
+        assert row["event_details"] == dict(kind="check",total=43,d20=13)
+    catalog = api(west,ws+"/catalog?recordings=true&recovery=true",owner)
+    assert catalog["recordings"][campaign+"/"+sid][0]["room_rolls"] == 33
+    api(west,session+"?base=1",owner,method="DELETE")
+    api(east,path,owner,status=404)
 
 
 def check(env, west, east, service):
@@ -68,6 +120,7 @@ def check(env, west, east, service):
     assert current["configured"] and current["shared"] and not current["editable"]
     assert current["world"] == "harbour" and current["revision"] == 2
     assert not service.requests
+    recording(west, east, ws, campaign, owner, gm, token, device)
     managed = dict(base=2, world="harbour", foundry_origin="https://game.example", shared=True)
     api(east, path, gm, managed, "PUT", 403)
     saved = api(east, path, owner, managed, "PUT")

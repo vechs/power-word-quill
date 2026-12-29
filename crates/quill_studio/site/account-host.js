@@ -131,6 +131,9 @@ export async function accountEffect(effect,send) {
             return copyRelaySetup(effect,send)
         case 'a:relay-start':
             return connectRelay(effect,send,1)
+        case 'a:relay-record':
+            if(setup?.epoch===effect.epoch)setup.record=effect.enabled===true
+            break
         case 'a:relay-align':
             if(setup?.epoch===effect.epoch && Number.isFinite(setup.start))
                 notifyRelay(send,effect.epoch,'align',{roundtrip_ms:Math.round(performance.now()-setup.start)})
@@ -271,6 +274,7 @@ function connectRelay({epoch,relay,world},send,protocol) {
         clearTimeout(reader.timer)
         clearTimeout(reader.refresh)
         readers.delete(protocol)
+        if(!library)key.record=false
         socket.close()
         closed()
     }
@@ -299,7 +303,8 @@ function connectRelay({epoch,relay,world},send,protocol) {
         } else if(typeof frame?.user==='string' && typeof frame.text==='string') {
             const offset_ms=Math.max(0,Math.round(performance.now()-key.start))
             notifyRelay(send,epoch,'event',{user:frame.user,text:frame.text,offset_ms,
-                event_kind:frame.kind,total:frame.total,d20:frame.d20})
+                event_kind:frame.kind,total:frame.total,d20:frame.d20,
+                event_id:key.record && typeof frame.id==='string'?frame.id:undefined})
         }
     }
 }

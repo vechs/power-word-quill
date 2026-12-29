@@ -824,3 +824,54 @@ fn sign_in_forwards_factor_once_even_if_server_key_went_missing() {
     assert_eq!(request(&app)["body"]["factor"], "123456");
     assert!(app.get("factor").is_empty());
 }
+
+#[test]
+fn only_future_public_rolls_reach_an_explicitly_enabled_room() {
+    let mut app = relay_listener();
+    let epoch = app.form_epoch;
+    app.accounts_reply(
+        "a:relay-clock",
+        json!({"room":"room1","opened":1_000,"now":61_100,"participants":[{"state":"recording"}]}),
+    );
+    app.accounts_action(
+        "a:relay-notify",
+        &json!({"epoch":epoch,"state":"align","roundtrip_ms":200}).to_string(),
+    );
+    let roll = |app: &mut App, kind: &str, id: &str| {
+        app.accounts_action("a:relay-notify",&json!({"epoch":epoch,"state":"event","event_id":id,"offset_ms":2500,
+            "event_kind":kind,"total":43,"d20":13,"user":"Private","text":"Private","token":"Private"}).to_string())
+    };
+    app.effects.clear();
+    roll(&mut app, "roll", "before");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:relay-record", "");
+    app.effects.clear();
+    roll(&mut app, "chat", "omit");
+    roll(&mut app, "check", "bad/name");
+    assert!(app.effects.is_empty());
+    roll(&mut app, "check", "secretid");
+    let post = request(&app);
+    assert_eq!(post["path"], "/workspaces/w/sessions/c/s/foundry-rolls");
+    let body = &post["body"];
+    assert_eq!(body["offset_ms"], 62500);
+    assert_eq!(body["room"], "room1");
+    assert_eq!(body["total"], 43);
+    assert_eq!(body["d20"], 13);
+    assert_eq!(arr(body, "fingerprint").len(), 32);
+    assert!(!body.to_string().contains("Private"));
+    assert!(!body.to_string().contains("secretid"));
+    app.accounts_reply("a:relay-recorded", json!({"saved":true}));
+    assert!(contains(&app.accounts_modal(), "1 saved"));
+    app.accounts_action("a:relay-record", "");
+    app.effects.clear();
+    roll(&mut app, "roll", "after");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:relay-record", "");
+    app.effects.clear();
+    app.selected["id"] = json!("c/other");
+    roll(&mut app, "roll", "stale");
+    assert!(app.effects.is_empty());
+    app.accounts_error("a:relay-recorded", 403, "untrusted");
+    assert!(app.modal.is_empty());
+    assert!(!app.notice.contains("untrusted"));
+}

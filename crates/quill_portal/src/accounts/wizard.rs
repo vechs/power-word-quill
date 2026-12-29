@@ -134,7 +134,7 @@ impl App {
         let configured = !s(&w.data, "system").is_empty();
         self.notice.clear();
         match action {
-            "a:wizard-mcp" if step == Step::List && configured => {
+            "a:wizard-mcp" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Mcp
             }
             "a:wizard-issue" if step == Step::Mcp && w.mcp.is_empty() => self.wizard_request(
@@ -168,7 +168,7 @@ impl App {
                     json!({"base":base,"system":self.get("wizard-system")}),
                 );
             }
-            "a:wizard-templates" if step == Step::List && configured => {
+            "a:wizard-templates" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Templates;
                 self.set("wizard-pack-kind", "item");
             }
@@ -272,7 +272,9 @@ impl App {
                 };
                 self.wizard_request(action, "DELETE", &format!("/{id}?base={base}"), Value::Null);
             }
-            "a:wizard-review" if step == Step::Review && self.accounts.secure => {
+            "a:wizard-review"
+                if step == Step::Review && self.accounts.secure && w.data["system"] == "pf2e" =>
+            {
                 self.wizard_request(
                     action,
                     "POST",

@@ -138,6 +138,70 @@ pub(super) fn restore(
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Roll {
+    id: Uuid,
+    room: Uuid,
+    opened_ms: i64,
+    offset_ms: u64,
+    event_details: Details,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Details {
+    kind: String,
+    total: i32,
+    d20: Option<u8>,
+}
+
+// The room gets its own read-only Foundry rows. Never move a room offset into
+// the original desktop transcript, which has a different recording clock.
+pub(super) fn restore_rolls(
+    library: &store::Library,
+    room: Uuid,
+    tracks: &[&Track],
+    rolls: &[Roll],
+) -> StorageResult<()> {
+    let first = tracks.first().ok_or_else(invalid)?;
+    let opened = first.opened_ms.ok_or_else(invalid)?;
+    let events = rolls.iter().filter(|r| r.room == room).collect::<Vec<_>>();
+    if rolls.len() > 10_000
+        || tracks.iter().any(|t| {
+            t.room != Some(room) || t.opened_ms != Some(opened) || t.room_rolls != events.len()
+        })
+    {
+        return Err(invalid().into());
+    }
+    if events.is_empty() {
+        return Ok(());
+    }
+    let start = opened as f64 / 1000. - 978_307_200.;
+    let mut seen = BTreeSet::new();
+    let mut last = 0;
+    let lines = events
+        .into_iter()
+        .map(|r| {
+            if r.opened_ms != opened
+                || r.offset_ms >= 86_400_000
+                || r.offset_ms < last
+                || !seen.insert(r.id)
+            {
+                return Err(invalid().into());
+            }
+            last = r.offset_ms;
+            let d = &r.event_details;
+            let row = json!({"id":r.id,"speaker":"Foundry","tag":"unclassified","source":"Foundry",
+            "text":format!("{} · {}",d.kind.replace('_'," "),d.total),"foundry":true,
+            "start_ms":r.offset_ms,"recording_offset_ms":r.offset_ms,
+            "event_details":{"kind":d.kind,"total":d.total,"d20":d.d20}});
+            recover_line(room, start, &row)
+        })
+        .collect::<StorageResult<Vec<_>>>()?;
+    Feed::stage_recovered(library, room, lines.into_iter().map(Ok))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +212,7 @@ mod tests {
             upload_id: Uuid::new_v4(),
             room: Some(room),
             opened_ms: Some(1_800_000_000_125),
+            room_rolls: 0,
             content_type: "audio/wav".into(),
             size: 44 + frames * 2,
         }
@@ -194,6 +259,34 @@ mod tests {
         assert!(snapshot.lines.is_empty());
         assert!(snapshot.sessions.iter().any(|s| s.id == room));
         assert!(restore(&library, source, room, &[&a], fixture).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn room_rolls_restore_as_read_only_events_on_the_reviewed_clock() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let library = store::Library {
+            folder: dir.path().to_owned(),
+        };
+        let room = Uuid::new_v4();
+        let mut a = track(room, 32_000);
+        a.room_rolls = 1;
+        restore(&library, Uuid::new_v4(), room, &[&a], fixture)?;
+        let mut rolls: Vec<Roll> = serde_json::from_value(
+            json!([{"room":room,"opened_ms":a.opened_ms,
+            "id":Uuid::new_v4(),"offset_ms":750,"event_details":{"kind":"check","total":43,"d20":13}}]),
+        )?;
+        rolls[0].opened_ms += 1;
+        assert!(restore_rolls(&library, room, &[&a], &rolls).is_err());
+        rolls[0].opened_ms -= 1;
+        assert!(restore_rolls(&library, room, &[&a], &[]).is_err());
+        restore_rolls(&library, room, &[&a], &rolls)?;
+        let snapshot = library.load(false)?;
+        assert_eq!(snapshot.lines.len(), 1);
+        let line = &snapshot.lines[0];
+        assert_eq!(line.session, room);
+        assert_eq!(line.recording_offset, Some(0.75));
+        assert_eq!(line.foundry.as_ref().and_then(|e| e.d20), Some(13));
         Ok(())
     }
 

@@ -9,6 +9,7 @@ mod feed;
 mod focused;
 mod offline;
 pub(crate) use offline::{Offline, OfflineIndex};
+mod rolls;
 mod room;
 mod search;
 mod swatches;
@@ -41,6 +42,7 @@ pub(crate) struct State {
     listen: Value,
     play: Option<(String, u64)>,
     room: room::Room,
+    rolls: rolls::Rolls,
     search: search::Search,
     tools: tools::Tools,
     review_page: usize,
@@ -194,6 +196,7 @@ impl App {
                 }
                 panel.push(row(actions));
             }
+            self.room_roll_rows(&mut panel);
             let mut options = vec![("".to_owned(), "All events".to_owned())];
             for line in arr(&self.transcript, "lines").iter().filter(|v| foundry(v)) {
                 let kind = event_kind(line);
@@ -698,6 +701,7 @@ impl App {
         match cmd {
             "draft" | "discard" | "forget" | "publish" => self.offline_action(cmd),
             _ if cmd.starts_with("query") => self.search_action(cmd, index, value),
+            _ if cmd.starts_with("room-") => self.room_roll_action(cmd, index),
             _ if cmd.starts_with("mic-") => self.mic_action(cmd, value),
             "tools" => self.tools_action(arg, j),
             "session" => self.switch_session(value),
@@ -832,6 +836,7 @@ impl App {
             "s:comparison" => self.comparison_reply(&data),
             _ if tag.starts_with("s:query-") => self.search_reply(tag, data),
             _ if tag.starts_with("s:mic-") => self.mic_reply(tag, data),
+            "s:room-rolls" => self.room_roll_reply(&data),
             "s:items" => self.items = rows(&data).to_vec(),
             "s:saved" => {
                 self.close();

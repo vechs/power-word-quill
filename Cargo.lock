@@ -4845,6 +4845,7 @@ dependencies = [
  "quill_intelligence",
  "serde",
  "serde_json",
+ "sha2",
  "unicode-properties",
  "unicode-segmentation",
  "uuid",

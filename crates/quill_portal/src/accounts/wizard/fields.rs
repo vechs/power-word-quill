@@ -5,7 +5,47 @@ pub(super) enum Field {
     Choice(&'static [&'static str]),
 }
 use Field::{Choice, Number, Text};
-pub(super) fn specs(kind: &str) -> &'static [(&'static str, &'static str, Field)] {
+pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'static str, Field)] {
+    if system == "dnd5e" && kind != "encounter" {
+        const CR: &[&str] = &[
+            "0", "1/8", "1/4", "1/2", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
+            "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25",
+            "26", "27", "28", "29", "30",
+        ];
+        return match kind {
+            "item" => &[
+                ("price_gp", "Price in gold", Number(0, 1_000_000, 1)),
+                ("weight_lb", "Weight in pounds", Number(0, 10_000, 1)),
+                (
+                    "rarity",
+                    "Rarity",
+                    Choice(&[
+                        "common",
+                        "uncommon",
+                        "rare",
+                        "very rare",
+                        "legendary",
+                        "artifact",
+                    ]),
+                ),
+                ("attunement", "Attunement", Choice(&["none", "required"])),
+            ],
+            "monster" => &[
+                ("cr", "Challenge rating", Choice(CR)),
+                ("hp", "Hit points", Number(1, 5000, 20)),
+                ("ac", "Armour class", Number(1, 50, 15)),
+                ("speed", "Speed in feet", Number(0, 500, 30)),
+                ("attack", "Attack bonus", Number(-10, 50, 3)),
+                ("damage", "Damage dice", Text("1d6+2")),
+            ],
+            "creature" => &[
+                ("name", "Creature", Text("")),
+                ("cr", "Challenge rating", Choice(CR)),
+                ("count", "Count", Number(1, 20, 1)),
+            ],
+            _ => &[],
+        };
+    }
     match kind {
         "item" => &[
             ("level", "Level", Number(0, 30, 1)),
@@ -62,7 +102,7 @@ fn key(prefix: &str, k: &str) -> String {
 }
 impl App {
     fn wizard_seed(&mut self, kind: &str, prefix: &str, draft: &Value) {
-        for (k, _, spec) in specs(kind) {
+        for (k, _, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let value = if draft[k].is_null() {
                 match spec {
                     Number(_, _, d) => d.to_string(),
@@ -96,7 +136,7 @@ impl App {
     pub(super) fn wizard_grid(&self, kind: &str, prefix: &str) -> Node {
         group(
             "wizard-grid",
-            specs(kind)
+            specs(s(&self.accounts.wizard.data, "system"), kind)
                 .iter()
                 .map(|(k, name, spec)| {
                     let key = key(prefix, k);
@@ -120,7 +160,7 @@ impl App {
     }
     fn wizard_values(&self, kind: &str, prefix: &str) -> Result<Value, String> {
         let mut row = json!({});
-        for (k, title, spec) in specs(kind) {
+        for (k, title, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let raw = self.get(&key(prefix, k)).trim();
             row[k] = match spec {
                 Number(min, max, _) => json!(
@@ -174,7 +214,7 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
     rows.push(text("p", s(d, "description")).class("foundry-body"));
     rows.push(group(
         "wizard-grid",
-        specs(s(d, "kind"))
+        specs(s(d, "system"), s(d, "kind"))
             .iter()
             .map(|(k, title, _)| {
                 group(
@@ -187,7 +227,11 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
     for c in arr(d, "creatures") {
         rows.push(text(
             "p",
-            format!("{} × {} · level {}", c["count"], s(c, "name"), c["level"]),
+            if d["system"] == "dnd5e" {
+                format!("{} × {} · CR {}", c["count"], s(c, "name"), s(c, "cr"))
+            } else {
+                format!("{} × {} · level {}", c["count"], s(c, "name"), c["level"])
+            },
         ));
     }
     let balance = &entry["balance"];

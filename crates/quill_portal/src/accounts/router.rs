@@ -270,6 +270,11 @@ impl App {
             self.wizard_error(tag, status, message);
             return;
         }
+        if tag == "a:relay-recorded" {
+            self.close();
+            self.notice="Roll recording stopped. Check saved rolls, the active room and your access before reconnecting.".into();
+            return;
+        }
         if tag == "a:relay-clock" {
             return; // The optional microphone clock can be unavailable.
         }

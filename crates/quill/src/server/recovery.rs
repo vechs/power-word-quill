@@ -94,6 +94,8 @@ struct Track {
     upload_id: Uuid,
     room: Option<Uuid>,
     opened_ms: Option<i64>,
+    #[serde(default)]
+    room_rolls: usize,
 }
 
 impl Track {
@@ -297,7 +299,7 @@ impl Plan {
                         groups.entry(room).or_default().push(track);
                     } else {
                         let filename = track.filename()?;
-                        if track.opened_ms.is_some() {
+                        if track.opened_ms.is_some() || track.room_rolls != 0 {
                             return Err(invalid().into());
                         }
                         if audio {
@@ -311,6 +313,14 @@ impl Plan {
                     }
                 }
                 if self.rooms {
+                    let rolls: Vec<rooms::Roll> = if tracks.iter().any(|t| t.room_rolls != 0) {
+                        api.get(&format!(
+                            "workspaces/{workspace}/sessions/{}/foundry-rolls",
+                            session.id
+                        ))?
+                    } else {
+                        Vec::new()
+                    };
                     for (room, sources) in groups {
                         if !seen.insert(room) {
                             return Err(invalid().into());
@@ -318,6 +328,7 @@ impl Plan {
                         rooms::restore(&library, id, room, &sources, |track, path| {
                             track.fetch(api, &route, path, progress)
                         })?;
+                        rooms::restore_rolls(&library, room, &sources, &rolls)?;
                     }
                 }
             }
@@ -643,6 +654,7 @@ mod tests {
             upload_id: Uuid::new_v4(),
             room: None,
             opened_ms: None,
+            room_rolls: 0,
         };
         assert_eq!(track.filename().ok(), Some("recording.discord.wav"));
         track.track = "../speaker".into();

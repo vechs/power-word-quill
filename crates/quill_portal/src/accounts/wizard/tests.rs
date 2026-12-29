@@ -151,3 +151,33 @@ fn copy_requires_matching_destination_and_confirmation_of_both_revisions() {
     app.accounts_action("a:wizard-transfer", "");
     assert_eq!(app.effects.len(), 1);
 }
+
+#[test]
+fn five_e_uses_its_own_draft_fields_without_a_connector_write() {
+    for kind in ["item", "monster", "encounter"] {
+        let mut app = open();
+        app.accounts.wizard.data["system"] = json!("dnd5e");
+        app.accounts_action("a:wizard-mcp", "");
+        app.accounts_action("a:wizard-templates", "");
+        app.accounts_action(&format!("a:wizard-new:{kind}"), "");
+        app.set("wizard-name", "Lantern");
+        app.set("wizard-0-name", "Moth");
+        app.set("wizard-0-cr", "1/4");
+        app.accounts_action("a:wizard-save", "");
+        let draft = last(&app)["body"]["draft"].clone();
+        assert_eq!(draft["system"], "dnd5e");
+        assert!(draft.get("level").is_none());
+        match kind {
+            "item" => assert_eq!(draft["attunement"], "none"),
+            "monster" => assert_eq!(draft["cr"], "0"),
+            _ => assert_eq!(draft["creatures"][0]["cr"], "1/4"),
+        }
+        app.accounts_reply(
+            "a:wizard-save",
+            json!({"revision":3,"system":"dnd5e","drafts":[{"id":"x","draft":draft}]}),
+        );
+        app.effects.clear();
+        app.accounts_action("a:wizard-review", "");
+        assert!(app.effects.is_empty());
+    }
+}

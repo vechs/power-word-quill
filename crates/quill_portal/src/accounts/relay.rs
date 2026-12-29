@@ -1,5 +1,6 @@
-//! A live, read-only relay viewer. Never write events or player setup to PWQ.
+//! Live viewer with separate, explicit consent to record public room rolls.
 use super::*;
+use sha2::{Digest, Sha256};
 mod library;
 
 struct LiveEvent {
@@ -47,6 +48,10 @@ pub(super) struct Relay {
     clock_session: String,
     clock_sample: Option<u64>,
     room_offset_ms: Option<u64>,
+    recording_room: Option<(String, u64)>,
+    recording: bool,
+    saved: usize,
+    pending: usize,
 }
 
 impl App {
@@ -67,6 +72,12 @@ impl App {
         }
     }
     pub(super) fn relay_reply(&mut self, tag: &str, mut data: Value) {
+        if tag == "a:relay-recorded" {
+            let relay = &mut self.accounts.relay;
+            relay.pending = relay.pending.saturating_sub(1);
+            relay.saved += usize::from(data["saved"] == true);
+            return;
+        }
         if tag == "a:relay-clock" {
             if self.modal == "a:relay"
                 && data["room"].as_str().is_some_and(|v| !v.is_empty())
@@ -75,6 +86,13 @@ impl App {
                 && let Some(elapsed) = now.checked_sub(opened).filter(|e| *e < 86_400_000)
             {
                 self.accounts.relay.clock_sample = Some(elapsed);
+                if arr(&data, "participants")
+                    .iter()
+                    .any(|p| p["state"] == "recording")
+                {
+                    self.accounts.relay.recording_room =
+                        Some((s(&data, "room").to_owned(), opened));
+                }
                 self.effect(json!({"kind":"a:relay-align","epoch":self.form_epoch}));
             }
             return;
@@ -193,6 +211,9 @@ impl App {
                 self.set("relay-stream", if copy { "copying" } else { "connecting" });
                 self.notice.clear();
             }
+            "a:relay-record" if stream && self.can_record_rolls() => {
+                self.record_rolls(!relay.recording);
+            }
             "a:relay-export" if stream && self.selected["access"]["copy"] != false => {
                 let rolls = relay
                     .events
@@ -220,6 +241,70 @@ impl App {
             a if stream && a.starts_with("a:relay-library") => self.library_action(a),
             _ => {}
         }
+    }
+    fn can_record_rolls(&self) -> bool {
+        let relay = &self.accounts.relay;
+        self.tab == "Foundry"
+            && self.get("relay-stream") == "connected"
+            && self.editor()
+            && self.selected["id"] == relay.clock_session
+            && ["edit", "transcript", "audio", "copy"]
+                .iter()
+                .all(|k| self.selected["access"][k] != false)
+            && relay.recording_room.is_some()
+            && relay.room_offset_ms.is_some()
+    }
+    fn record_rolls(&mut self, enabled: bool) {
+        self.accounts.relay.recording = enabled;
+        self.effect(json!({"kind":"a:relay-record","enabled":enabled,"epoch":self.form_epoch}));
+    }
+    fn record_roll(&mut self, msg: &Value, offset: u64, mut roll: Value) {
+        let relay = &self.accounts.relay;
+        let Some((room, opened)) = &relay.recording_room else {
+            return;
+        };
+        let Some(at) = relay
+            .room_offset_ms
+            .and_then(|n| n.checked_add(offset))
+            .filter(|n| *n < 86_400_000)
+        else {
+            return;
+        };
+        let id = s(msg, "event_id");
+        if !(1..=64).contains(&id.len())
+            || !id
+                .bytes()
+                .all(|v| v.is_ascii_alphanumeric() || matches!(v, b'-' | b'_'))
+        {
+            return;
+        }
+        if relay.pending >= 32 {
+            self.record_rolls(false);
+            self.notice =
+                "Roll recording stopped. Too many pending writes. Check saved rolls.".into();
+            return;
+        }
+        // Deduplicate the same public message across independent listeners.
+        // No raw ID or stable cross-room identifier leaves this browser.
+        let digest = Sha256::digest(format!(
+            "{}\0{}\0{}\0{}",
+            room,
+            s(&relay.preset, "relay_url"),
+            s(&relay.preset, "world"),
+            id
+        ));
+        roll["fingerprint"] = json!(digest.as_slice());
+        roll["room"] = json!(room);
+        roll["opened_ms"] = json!(opened);
+        roll["offset_ms"] = json!(at);
+        roll["revision"] = relay.preset["revision"].clone();
+        self.accounts.relay.pending += 1;
+        self.request(
+            "a:relay-recorded",
+            "POST",
+            &format!("{}/foundry-rolls", self.session_path()),
+            roll,
+        );
     }
     fn save_relay(&mut self, body: Value) {
         self.accounts.relay.busy = true;
@@ -277,6 +362,7 @@ impl App {
                 }
             }
             ("closed", "connecting" | "connected") => {
+                self.accounts.relay.recording = false;
                 self.set("relay-stream", "paired");
                 self.notice="Relay closed. Check Foundry approval and close other subscribers before reconnecting.".into();
             }
@@ -290,12 +376,19 @@ impl App {
                 let offset_ms = events
                     .front()
                     .map_or(offset_ms, |last| last.offset_ms.max(offset_ms));
+                let roll = public_roll(&msg);
                 events.push_front(LiveEvent {
                     offset_ms,
-                    roll: public_roll(&msg),
+                    roll: roll.clone(),
                     body: format!("{user} · {body}"),
                 });
                 events.truncate(30);
+                if self.accounts.relay.recording
+                    && self.can_record_rolls()
+                    && let Some(roll) = roll
+                {
+                    self.record_roll(&msg, offset_ms, roll);
+                }
             }
             _ => {}
         }
@@ -389,6 +482,23 @@ impl App {
                         command("Live events", "a:relay-library-hide")
                             .class(if relay.library.visible { "" } else { "primary" }),
                     ]));
+                    if self.can_record_rolls() && (!relay.library.visible || relay.recording) {
+                        rows.push(caption("small","Save future public roll totals and available d20 faces to this recording on PWQ Server. Anyone with access to the room audio and transcript can see them."));
+                        rows.push(row(vec![
+                            command(
+                                if relay.recording {
+                                    "Stop recording rolls"
+                                } else {
+                                    "Record public rolls"
+                                },
+                                "a:relay-record",
+                            ),
+                            text(
+                                "small",
+                                format!("{} saved · {} pending", relay.saved, relay.pending),
+                            ),
+                        ]));
+                    }
                     if relay.library.visible {
                         self.library_rows(&mut rows);
                     } else {

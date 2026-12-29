@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 mod provision;
+mod rolls;
 use provision::Control;
 static CONTROL: OnceLock<Control> = OnceLock::new();
 static ORIGINS: OnceLock<Vec<String>> = OnceLock::new();
@@ -80,10 +81,17 @@ fn allowed(origins: &[String], url: &str) -> bool {
 }
 
 pub(super) fn routes() -> Router<AppState> {
-    Router::new().route(
-        "/workspaces/{wid}/campaigns/{cid}/foundry-relay",
-        get(read).put(write),
-    )
+    Router::new()
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/foundry-relay",
+            get(read).put(write),
+        )
+        .route(
+            "/workspaces/{wid}/sessions/{cid}/{sid}/foundry-rolls",
+            get(rolls::list)
+                .post(rolls::record)
+                .layer(DefaultBodyLimit::max(2048)),
+        )
 }
 
 pub(super) async fn require_detached(

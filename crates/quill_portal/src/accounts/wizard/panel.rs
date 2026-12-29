@@ -7,6 +7,7 @@ impl App {
     pub(crate) fn wizard_modal(&self) -> Node {
         let w = &self.accounts.wizard;
         let mut rows = vec![text("small", s(&self.selected, "campaign"))];
+        let pf = w.data["system"] == "pf2e";
         if !self.wizard_active() {
             return sheet("Campaign wizard", vec![caption("p", "GM access required.")]);
         }
@@ -43,16 +44,16 @@ impl App {
                         command("Item", "a:wizard-new:item"),
                         command("Monster", "a:wizard-new:monster"),
                         command("Encounter", "a:wizard-new:encounter"),
-                        command("Browse templates", "a:wizard-templates"),
+                        command("Browse templates", "a:wizard-templates").disabled(!pf),
                     ]));
                     rows.push(row(vec![
                         caption("h3", "Drafts"),
                         command("Refresh", "a:wizard-refresh").glyph("refresh"),
-                        command("MCP access", "a:wizard-mcp"),
+                        command("MCP access", "a:wizard-mcp").disabled(!pf),
                     ]));
                     rows.push(caption(
                         "small",
-                        "Drafts stay in PWQ until you send one for a separate review in Foundry.",
+                        if pf {"Drafts stay in PWQ until you send one for a separate review in Foundry."} else {"5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."},
                     ));
                     if w.drafts().is_empty() {
                         rows.push(caption("small", "No drafts yet."));
@@ -126,7 +127,9 @@ impl App {
                 rows.push(self.wizard_grid(&w.kind, ""));
                 if w.kind == "encounter" {
                     rows.push(caption("h3", "Creatures"));
-                    rows.push(caption("small","Use creatures within four levels of the party. Save to evaluate XP and difficulty."));
+                    if pf {
+                        rows.push(caption("small","Use creatures within four levels of the party. Save to evaluate XP and difficulty."));
+                    }
                     for i in 0..w.creatures {
                         rows.push(self.wizard_grid("creature", &i.to_string()));
                     }
@@ -146,7 +149,7 @@ impl App {
                 rows.push(row(vec![
                     command("Discard edits", "a:wizard-back"),
                     primary(
-                        if w.kind == "encounter" {
+                        if pf && w.kind == "encounter" {
                             "Save and evaluate"
                         } else {
                             "Save draft"
@@ -169,7 +172,7 @@ impl App {
                     command("Copy via Transfer", "a:wizard-destinations"),
                     command("Delete", "a:wizard-delete").class("danger"),
                     command("Review for Foundry", "a:wizard-review")
-                        .disabled(!self.accounts.secure),
+                        .disabled(!pf || !self.accounts.secure),
                 ]));
             }
             Step::Destinations => {

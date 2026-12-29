@@ -141,7 +141,11 @@ async fn catalog(
             CASE WHEN $6 AND s.summary->>'live'='false' THEN COALESCE((
                 SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                    'track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id,
-                   'room',m.room,'opened_ms',m.opened_ms)) ORDER BY a.track)
+                   'room',m.room,'opened_ms',m.opened_ms,
+                   'room_rolls',CASE WHEN $8 AND m.room IS NOT NULL THEN nullif((
+                       SELECT count(*) FROM room_rolls roll
+                       WHERE (roll.workspace_id,roll.campaign_id,roll.session_id,roll.room,roll.opened_ms)=
+                             (s.workspace_id,s.campaign_id,s.id,m.room,m.opened_ms)),0) END)) ORDER BY a.track)
                 FROM audio_tracks a JOIN audio_uploads u ON a.upload_id=u.id
                 LEFT JOIN microphone_clocks m ON m.upload_id=u.id
                 WHERE (a.workspace_id,a.campaign_id,a.session_id)=(s.workspace_id,s.campaign_id,s.id)
@@ -151,7 +155,7 @@ async fn catalog(
          WHERE s.workspace_id=$1 AND NOT s.deleted AND ($2::uuid[] IS NULL OR s.campaign_id=ANY($2))
          AND NOT (s.campaign_id=ANY($3)) AND (p.sessions IS NULL OR s.id=ANY(p.sessions))
          AND ($5 OR p.user_id IS NULL OR (p.copy AND p.transcript))
-         ORDER BY s.updated DESC,s.id").bind(wid).bind(view.revisions.map(|id|vec![id]).or_else(|| m.visible_campaigns())).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).bind(view.revisions.is_some()).fetch_all(&mut *tx).await?;
+         ORDER BY s.updated DESC,s.id").bind(wid).bind(view.revisions.map(|id|vec![id]).or_else(|| m.visible_campaigns())).bind(&m.excluded).bind(user.id).bind(view.view).bind(view.recordings).bind(view.revisions.is_some()).bind(view.recovery).fetch_all(&mut *tx).await?;
     let mut sessions = vec![];
     let mut references = vec![];
     let mut recordings = serde_json::Map::new();
@@ -532,6 +536,14 @@ async fn mutate(
         WHERE workspace_id=$1 AND campaign_id=$2 AND session_id=$3 AND status IN ('running','queued')")
         .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
     if removed {
+        sqlx::query(
+            "DELETE FROM room_rolls WHERE (workspace_id,campaign_id,session_id)=($1,$2,$3)",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "DELETE FROM microphone_rooms WHERE (workspace_id,campaign_id,session_id)=($1,$2,$3)",
         )

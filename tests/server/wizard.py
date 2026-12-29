@@ -120,6 +120,17 @@ def exercise(env, west, east):
     removed = api(east, path + "/" + key + "?base=3", gm, method="DELETE")
     assert removed["revision"] == 4 and len(removed["drafts"]) == 99
     api(west, review, gm, dict(base=4, id=key), status=404)
+    five = api(west,ws+"/campaigns",owner,dict(name="Table five"))["id"]
+    invite = api(west,ws+"/invitations",owner,dict(role="gm",campaign_id=five))
+    fifth = api(east,"/register",body=dict(invite,username="fifth",password=password))["token"]
+    wizard = ws+"/campaigns/"+five+"/wizard"
+    api(west,wizard,fifth,dict(base=0,system="dnd5e"),"PUT")
+    item = dict(kind="item",system="dnd5e",name="Lantern",description="",price_gp=2,weight_lb=1,
+                rarity="common",attunement="none")
+    saved = api(east,wizard,fifth,dict(base=1,draft=item))
+    assert saved["drafts"][0]["draft"] == item
+    api(west,wizard+"/review",fifth,dict(base=2,id=saved["drafts"][0]["id"]),status=409)
+    api(west,wizard,fifth,dict(base=2,system="pf2e"),"PUT",409)
     api(west, ws + "/members/" + guide["user_id"], owner, method="DELETE", status=204)
     api(east, path, gm, status=404)
     api(west, campaign + "/leave", editor["token"], dict(action="delete", confirmation="DELETE"), status=204)
