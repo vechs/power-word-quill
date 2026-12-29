@@ -21,6 +21,19 @@ impl Review {
             && !app.importing_zip
             && app.archive_load.is_none()
             && m.server().is_some_and(|data| {
+                if self.mode != Mode::Text {
+                    return self.chosen.len() == 1
+                        && self.page().iter().any(|entry| {
+                            self.chosen.contains(&entry.id)
+                                && self.expanded == Some(entry.id)
+                                && data
+                                    .items
+                                    .iter()
+                                    .find(|m| m.id == entry.id)
+                                    .map_or(0, |m| m.version)
+                                    == entry.base
+                        });
+                }
                 self.rows
                     .iter()
                     .filter(|row| self.chosen.contains(&row.id))
@@ -86,6 +99,7 @@ impl Desktop {
                     token: Uuid::new_v4(),
                     pin,
                     rows,
+                    mode: Mode::Text,
                     chosen: BTreeSet::new(),
                     expanded: None,
                     page: 0,
@@ -113,6 +127,36 @@ impl Desktop {
         }
     }
 
+    fn switch_transfer(&mut self, token: Uuid, mode: Mode, cx: &mut Context<Self>) {
+        let Some(review) = self
+            .materials
+            .remote
+            .as_ref()
+            .and_then(|r| r.batch.as_ref())
+        else {
+            return;
+        };
+        if review.token != token || !review.pin.valid(self) || review.mode == mode {
+            return;
+        }
+        let Some(data) = self.materials.server() else {
+            return;
+        };
+        let rows = rich::rows(&self.materials.book, data, &review.pin.profile, mode);
+        self.update_upload_review(
+            token,
+            |review| {
+                review.mode = mode;
+                review.rows = rows;
+                review.page = 0;
+                review.chosen.clear();
+                review.expanded = None;
+                review.token = Uuid::new_v4();
+            },
+            cx,
+        );
+    }
+
     fn confirm_uploads(&mut self, token: Uuid, cx: &mut Context<Self>) {
         let Some(review) = self
             .materials
@@ -131,12 +175,30 @@ impl Desktop {
             return;
         }
         if let Some(review) = self.materials.remote.as_mut().and_then(|r| r.batch.take()) {
-            let selected = review
+            let mut selected: Vec<_> = review
                 .rows
                 .into_iter()
                 .filter(|e| review.chosen.contains(&e.id))
                 .collect();
+            if review.mode != Mode::Text {
+                let [entry] = &mut selected[..] else { return };
+                let Some(data) = self.materials.server() else {
+                    return;
+                };
+                if !entry.pinned(&self.materials.book, data, &review.pin.profile, review.mode) {
+                    self.error =
+                        Some(tr("Review unavailable. Refresh before trying again.").into());
+                    cx.notify();
+                    return;
+                }
+                let Ok(digest) = entry.fingerprint(&self.materials.book) else {
+                    return;
+                };
+                entry.revision = digest;
+            }
             let job = Job {
+                mode: review.mode,
+                downloaded: None,
                 pin: review.pin,
                 selected,
                 accepted: BTreeSet::new(),
@@ -188,6 +250,43 @@ impl Desktop {
                     }
                 })),
         );
+        let mut tabs = row();
+        for (mode, id, icon, title) in [
+            (
+                Mode::Text,
+                "text-link",
+                "cloud-exchange.svg",
+                tr("Sync title and text both ways · Only Me"),
+            ),
+            (
+                Mode::Upload,
+                "send-fields",
+                "cloud-upload.svg",
+                tr("Copy to server"),
+            ),
+            (
+                Mode::Download,
+                "receive-fields",
+                "cloud-download.svg",
+                tr("Copy to desktop"),
+            ),
+        ] {
+            tabs = tabs.child(
+                choice(id, title, mode == review.mode)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(glyph(
+                        icon,
+                        16.,
+                        if mode == review.mode { ACCENT } else { TEXT },
+                    ))
+                    .aria_selected(mode == review.mode)
+                    .on_click(
+                        cx.listener(move |app, _, _, cx| app.switch_transfer(token, mode, cx)),
+                    ),
+            );
+        }
         let body = stack()
             .p_5()
             .size_full()
@@ -203,15 +302,14 @@ impl Desktop {
                 ))
                 .whitespace_normal(),
             )
-            .child(div().whitespace_normal().child(tr(
-                "Create Only Me server copies. Future title and text edits sync both ways.",
-            )))
-            .child(
-                label(tr(
-                    "Only new plain notes and Knowledge entries are eligible.",
-                ))
-                .whitespace_normal(),
-            );
+            .child(tabs)
+            .child(div().whitespace_normal().child(if review.mode==Mode::Text {
+                tr("Create Only Me server copies. Future title and text edits sync both ways.")
+            } else {
+                tr("Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.")
+            }))
+            .when(review.mode==Mode::Text,|body|body.child(
+                label(tr("Only new plain notes and Knowledge entries are eligible.")).whitespace_normal()));
         if review.rows.is_empty() {
             return Some(body.child(tr("No eligible entries.")).into_any_element());
         }
@@ -241,6 +339,9 @@ impl Desktop {
                         app.update_upload_review(
                             token,
                             |review| {
+                                if review.mode != Mode::Text {
+                                    review.chosen.clear();
+                                }
                                 review.page = next;
                                 review.expanded = None;
                             },
@@ -252,41 +353,108 @@ impl Desktop {
         }
         let all = review.page().iter().all(|e| review.chosen.contains(&e.id));
         let page = review.page;
-        pages = pages.child(
-            button(
-                "toggle-page",
-                tr(if all {
-                    "Clear this page"
-                } else {
-                    "Select this page"
-                }),
-            )
-            .on_click(cx.listener(move |app, _, _, cx| {
-                app.update_upload_review(
-                    token,
-                    |review| {
-                        if page == review.page {
-                            for i in page * PAGE..(page * PAGE + PAGE).min(review.rows.len()) {
-                                let id = review.rows[i].id;
-                                if all {
-                                    review.chosen.remove(&id);
-                                } else {
-                                    review.chosen.insert(id);
+        if review.mode == Mode::Text {
+            pages = pages.child(
+                button(
+                    "toggle-page",
+                    tr(if all {
+                        "Clear this page"
+                    } else {
+                        "Select this page"
+                    }),
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.update_upload_review(
+                        token,
+                        |review| {
+                            if page == review.page {
+                                for i in page * PAGE..(page * PAGE + PAGE).min(review.rows.len()) {
+                                    let id = review.rows[i].id;
+                                    if all {
+                                        review.chosen.remove(&id);
+                                    } else {
+                                        review.chosen.insert(id);
+                                    }
                                 }
                             }
-                        }
-                    },
-                    cx,
-                )
-            })),
-        );
+                        },
+                        cx,
+                    )
+                })),
+            );
+        }
         let mut list = stack()
             .id(("batch-list", page))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll();
-        for entry in review.page() {
+        for (index, entry) in review.page().iter().enumerate() {
             let id = entry.id;
+            if review.mode != Mode::Text {
+                let data = self.materials.server()?;
+                let local = self
+                    .materials
+                    .book
+                    .items
+                    .get(entry.position)
+                    .filter(|m| m.id == id);
+                let server = data.items.iter().find(|m| m.id == id);
+                let Some(source) = (if review.mode == Mode::Upload {
+                    local
+                } else {
+                    server
+                }) else {
+                    continue;
+                };
+                let active = review.chosen.contains(&id);
+                let mut panel = card().p_3().child(
+                    row()
+                        .child(
+                            choice(
+                                ("compare-sync", index),
+                                tr(if active {
+                                    "Cancel"
+                                } else {
+                                    "Compare and update"
+                                }),
+                                active,
+                            )
+                            .aria_selected(active)
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
+                                    app.update_upload_review(
+                                        token,
+                                        |r| {
+                                            r.chosen.clear();
+                                            r.expanded = (!active).then_some(id);
+                                            if !active {
+                                                r.chosen.insert(id);
+                                            }
+                                        },
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .whitespace_normal()
+                                .child(source.title.clone()),
+                        )
+                        .child(label(source.kind.label())),
+                );
+                if active {
+                    for (label_key, item, peers) in [
+                        ("Private on this device", local, &self.materials.book.items),
+                        ("Server copy", server, &data.items),
+                    ] {
+                        panel = panel.child(comparison(tr(label_key), item, peers));
+                    }
+                }
+                list = list.child(panel);
+                continue;
+            }
             let item = self.materials.book.items.get(entry.position)?;
             let active = review.chosen.contains(&id);
             let expanded = review.expanded == Some(id);
@@ -350,4 +518,38 @@ impl Desktop {
         }
         Some(body.child(pages).child(list).into_any_element())
     }
+}
+
+fn comparison(place: &'static str, item: Option<&Material>, peers: &[Material]) -> Div {
+    let mut block = stack()
+        .gap_1()
+        .mt_2()
+        .child(label(place).text_color(color(ACCENT)));
+    let Some(item) = item else {
+        return block.child(label(tr("New entry")));
+    };
+    let mut fields = vec![item.title.clone()];
+    if item.version > 0 {
+        fields.push(format!("v{}", item.version));
+    }
+    if item.kind == Kind::Knowledge {
+        fields.push(tr(&item.category).into());
+        fields.push(item.status.label().into());
+        fields.extend(item.date_range());
+        if let Some(progress) = item.progress {
+            fields.push(progress.label().into());
+        }
+    }
+    fields.extend(item.tags.iter().map(|tag| format!("#{tag}")));
+    if item.has_image {
+        fields.push(tr("Cover").into());
+    }
+    fields.extend(item.images.iter().map(|i| i.alt.clone()));
+    for id in item.links.iter().chain(&item.related) {
+        if let Some(peer) = peers.iter().find(|m| m.id == *id) {
+            fields.push(format!("{} ↗ {}", item.relation(*id).label(), peer.title));
+        }
+    }
+    block = block.child(label(fields.join(" · ")).whitespace_normal());
+    block.child(div().whitespace_normal().child(item.text.clone()))
 }

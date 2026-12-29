@@ -41,6 +41,10 @@ pub(super) fn routes() -> Router<AppState> {
                 .delete(remove),
         )
         .route(
+            "/workspaces/{wid}/campaigns/{cid}/materials/{id}/private-sync",
+            put(notebook::sync).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
+        .route(
             // Fail explicitly on older servers that silently ignore new JSON fields.
             "/workspaces/{wid}/campaigns/{cid}/materials/{id}/illustrated",
             put(save).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
@@ -80,6 +84,10 @@ async fn list(
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     let mut rows: Vec<Value> = sqlx::query_scalar("SELECT (body - 'png' - 'image_data') || jsonb_build_object(
+        'private_relations', CASE WHEN author=$3 AND visibility='private' THEN private_relations ELSE '{}'::jsonb END,
+        'private_sync', author=$3 AND visibility='private' AND NOT (body ? 'session')
+            AND coalesce(body->'secrets','[]')='[]',
+        'private_pull',author=$3 AND visibility='private' AND allow_clone,
         'has_source', body ? 'session',
         'missing_source', body ? 'session' AND NOT EXISTS(SELECT FROM sessions s WHERE
           (s.workspace_id,s.campaign_id,s.id)=(materials.workspace_id,materials.campaign_id,(materials.body->>'session')::uuid)
@@ -111,6 +119,9 @@ async fn list(
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
     for item in &mut rows {
+        if !policy.copy {
+            item["private_pull"] = json!(false);
+        }
         let missing = item
             .as_object_mut()
             .and_then(|body| body.remove("missing_source"))
@@ -168,6 +179,8 @@ async fn unshare(
 struct Material {
     #[serde(default)]
     create_only: bool,
+    #[serde(skip)]
+    private_relations: Option<Value>,
     inherit_epoch: Option<i64>,
     base: i64,
     kind: String,
@@ -332,7 +345,7 @@ async fn write_material(
         .fetch_optional(&mut **tx)
         .await?;
         sqlx::query_scalar(
-            "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version,inherit_access,allow_clone) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1,$10,$11)
+            "INSERT INTO materials (workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version,inherit_access,allow_clone,private_relations) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9+1,$10,$11,coalesce($12::jsonb,'{}'))
              ON CONFLICT DO NOTHING RETURNING version",
         )
         .bind(wid)
@@ -343,7 +356,7 @@ async fn write_material(
         .bind(item.visibility)
         .bind(item.recipients)
         .bind(body)
-        .bind(previous.unwrap_or_default()).bind(item.inherit_epoch.is_some()).bind(cloning)
+        .bind(previous.unwrap_or_default()).bind(item.inherit_epoch.is_some()).bind(cloning).bind(item.private_relations)
         .fetch_optional(&mut **tx)
         .await?
     } else {
@@ -359,6 +372,10 @@ async fn write_material(
                 || (CASE WHEN body ? 'related' THEN jsonb_build_object('related',body->'related') ELSE '{}'::jsonb END)
                 || (CASE WHEN body ? 'secrets' THEN jsonb_build_object('secrets',body->'secrets') ELSE '{}'::jsonb END)
                 || $8::jsonb, visibility=$6, recipients=$7, version=version+1,
+             private_relations=CASE WHEN $15::jsonb IS NOT NULL THEN $15 WHEN $14 THEN
+               coalesce((SELECT jsonb_object_agg(key,value) FROM jsonb_each(private_relations)
+                         WHERE ($8::jsonb->'related') ? key),'{}')
+               ELSE private_relations END,
              inherit_access=inherit_access AND visibility=$6 AND recipients=$7,
              allow_clone=allow_clone AND visibility=$6 AND recipients=$7
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
@@ -386,6 +403,7 @@ async fn write_material(
         .bind(item.reviewed_cover)
         .bind(item.tags.is_some())
         .bind(item.related.is_some())
+        .bind(item.private_relations)
         .fetch_optional(&mut **tx)
         .await?
     };

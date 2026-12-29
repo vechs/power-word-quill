@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "すべての文書のテキスト同期を停止",
   "Document sync needs review. Both copies were kept.": "文書の同期を確認してください。両方のコピーを保持しました。",
   "Stop syncing text": "テキスト同期を停止",
-  "Sync title and text both ways · Only Me": "タイトルと本文を双方向に同期 · 自分のみ"
+  "Sync title and text both ways · Only Me": "タイトルと本文を双方向に同期 · 自分のみ",
+  "Copy to server": "サーバーにコピー",
+  "Copy to desktop": "デスクトップにコピー",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "非公開の文書を 1 件比較します。確定すると、タグ、リンク、日付、画像を含むコピー先の内容が置き換わります。自動同期は行いません。"
 }

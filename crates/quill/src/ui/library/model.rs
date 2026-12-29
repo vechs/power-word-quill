@@ -119,6 +119,12 @@ pub(super) struct Material {
     #[serde(default, skip_serializing)]
     pub has_source: Option<bool>,
     #[serde(default, skip_serializing)]
+    pub private_sync: bool,
+    #[serde(default, skip_serializing)]
+    pub private_relations: Option<BTreeMap<Uuid, Relation>>,
+    #[serde(default, skip_serializing)]
+    pub private_pull: bool,
+    #[serde(default, skip_serializing)]
     pub changed_at: Option<String>,
     #[serde(default, skip_serializing)]
     pub pending_edits: usize,
@@ -174,6 +180,9 @@ impl Material {
             local_files: Vec::new(),
             has_image: false,
             has_source: None,
+            private_sync: false,
+            private_relations: None,
+            private_pull: false,
             changed_at: None,
             pending_edits: 0,
             unread: 0,

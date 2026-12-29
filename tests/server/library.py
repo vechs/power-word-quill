@@ -7,6 +7,48 @@ import urllib.request
 from media import run, uid
 
 
+def exercise_private_sync(call, materials, item, png, gm, player):
+    a, b = uid(), uid()
+    peer, path = materials + "/" + a, materials + "/" + b
+    call(peer, gm, item, method="PUT")
+    body = dict(item, create_only=True, tags=["pier"], images=[], png=png,
+                related=[a], expected_related=[], private_relations={a: 'investigates'})
+    sync = path + "/private-sync"
+    assert call(sync, gm, body, method="PUT") == dict(version=1)
+    mine = next(m for m in call(materials, gm) if m["id"] == b)
+    assert mine["private_relations"] == {a: "investigates"}
+    assert call(path + "/image?base=1", gm) == png
+    assert not any(m["id"] == b for m in call(materials, player))
+    updated = dict(body, base=1, create_only=False, related=[], png="", private_relations={})
+    call(sync, gm, updated, method="PUT", status=409)
+    updated["expected_related"] = [a]
+    call(sync, player, updated, method="PUT", status=409)
+    call(peer, gm, dict(item, base=1, visibility="campaign"), method="PUT")
+    private = next(m for m in call(materials, gm) if m["id"] == b)
+    assert not private["private_sync"] and not private["private_pull"]
+    assert "private_relations" not in private
+    call(sync, gm, updated, method="PUT", status=409)
+    call(peer, gm, dict(item, base=2), method="PUT")
+    assert call(sync, gm, updated, method="PUT") == dict(version=2)
+    call(sync, gm, updated, method="PUT", status=409)
+    call(path + "/image?base=2", gm, status=404)
+    call(path + "?base=2", gm, method="DELETE", status=204)
+    call(peer + "?base=3", gm, method="DELETE", status=204)
+    left, right = uid(), uid()
+    quest = dict(item, kind="knowledge", category="Quest", progress="open")
+    for document in (left, right):
+        call(materials + "/" + document, gm, quest, method="PUT")
+    def depends_on(target):
+        return dict(quest, base=1, tags=[], images=[], png="", related=[target],
+                    expected_related=[], private_relations={target: "dependsOn"})
+    call(materials + "/" + left + "/private-sync", gm, depends_on(right), method="PUT")
+    call(materials + "/" + right + "/private-sync", gm, depends_on(left), method="PUT", status=400)
+    call(materials + "/" + left, gm, dict(quest, base=2, visibility="campaign", related=[right]), method="PUT")
+    assert "private_relations" not in next(m for m in call(materials, player) if m["id"] == left)
+    call(materials + "/" + left + "?base=3", gm, method="DELETE", status=204)
+    call(materials + "/" + right + "?base=1", gm, method="DELETE", status=204)
+
+
 def exercise_gallery(call, materials, share, png, gm, token, viewer):
     import base64
     import struct
@@ -465,6 +507,7 @@ def test(base, password):
     share = dict(item, kind="handout", visibility="selected", recipients=[player["user_id"]])
     png = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
            "/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+    exercise_private_sync(call, materials, item, png, gm, player["token"])
     exercise_gallery(call, materials, share, png, gm, player["token"], viewer)
     call(handout, gm, dict(share, png="not an image"), method="PUT", status=400)
     call(handout, gm, dict(share, png=png), method="PUT")

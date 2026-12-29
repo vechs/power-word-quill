@@ -5,7 +5,7 @@ use crate::server::recovery::Document;
 
 // A small compressed image can be much larger after metadata-free encoding.
 // Budget the stored representation separately from the download.
-fn sanitise(png: &str, remaining: &mut usize) -> StorageResult<String> {
+pub(super) fn sanitise(png: &str, remaining: &mut usize) -> StorageResult<String> {
     let image = decode_image(png).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
     let clean = STANDARD.encode(&image.bytes);
     *remaining = remaining

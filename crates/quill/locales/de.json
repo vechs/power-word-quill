@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "Textabgleich für alle Dokumente beenden",
   "Document sync needs review. Both copies were kept.": "Dokumentabgleich prüfen. Beide Kopien wurden beibehalten.",
   "Stop syncing text": "Textabgleich beenden",
-  "Sync title and text both ways · Only Me": "Titel und Text in beide Richtungen abgleichen · Nur ich"
+  "Sync title and text both ways · Only Me": "Titel und Text in beide Richtungen abgleichen · Nur ich",
+  "Copy to server": "Auf den Server kopieren",
+  "Copy to desktop": "Auf den Desktop kopieren",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Vergleiche ein privates Dokument. Beim Bestätigen wird das Ziel samt Tags, Links, Daten und Bildern ersetzt. Keine automatische Synchronisierung."
 }

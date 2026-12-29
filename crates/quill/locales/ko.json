@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "모든 문서 텍스트 동기화 중지",
   "Document sync needs review. Both copies were kept.": "문서 동기화를 확인하세요. 두 사본 모두 보존되었습니다.",
   "Stop syncing text": "텍스트 동기화 중지",
-  "Sync title and text both ways · Only Me": "제목과 텍스트 양방향 동기화 · 나만"
+  "Sync title and text both ways · Only Me": "제목과 텍스트 양방향 동기화 · 나만",
+  "Copy to server": "서버에 복사",
+  "Copy to desktop": "데스크톱에 복사",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "비공개 문서 하나를 비교하세요. 확인하면 태그, 링크, 날짜 및 이미지를 포함한 대상 문서가 교체됩니다. 자동 동기화되지 않습니다."
 }

@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "Stop syncing all document text",
   "Document sync needs review. Both copies were kept.": "Document sync needs review. Both copies were kept.",
   "Stop syncing text": "Stop syncing text",
-  "Sync title and text both ways · Only Me": "Sync title and text both ways · Only Me"
+  "Sync title and text both ways · Only Me": "Sync title and text both ways · Only Me",
+  "Copy to server": "Copy to server",
+  "Copy to desktop": "Copy to desktop",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync."
 }

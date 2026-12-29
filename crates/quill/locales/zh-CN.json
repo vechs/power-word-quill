@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "停止同步所有文档文本",
   "Document sync needs review. Both copies were kept.": "请检查文档同步。两个副本均已保留。",
   "Stop syncing text": "停止同步文本",
-  "Sync title and text both ways · Only Me": "双向同步标题和正文 · 仅自己"
+  "Sync title and text both ways · Only Me": "双向同步标题和正文 · 仅自己",
+  "Copy to server": "复制到服务器",
+  "Copy to desktop": "复制到桌面端",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "比较一份私人文档。确认后会替换目标文档，包括标签、链接、日期和图片。不会自动同步。"
 }

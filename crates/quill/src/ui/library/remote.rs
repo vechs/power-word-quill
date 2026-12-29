@@ -153,12 +153,33 @@ impl Snapshot {
             }
             item.links.clear();
             item.relations.clear();
+            if item.private_sync {
+                if let Some(labels) = item.private_relations.take()
+                    && item.visibility == Audience::Private
+                    && item.author == Some(access.user_id)
+                    && labels
+                        .iter()
+                        .all(|(id, label)| item.related.contains(id) && *label != Relation::Link)
+                {
+                    item.relations = labels;
+                } else {
+                    item.private_sync = false;
+                }
+            }
             item.pins.clear();
             item.profile = profile::Profile::default();
             item.sources.clear();
-            item.event_date = None;
-            item.event_end = None;
-            item.progress = None;
+            if !item.valid_range()
+                || item
+                    .event_date
+                    .as_deref()
+                    .is_some_and(|s| !quill_sync::knowledge::valid_date(s))
+            {
+                item.private_sync = false;
+                item.event_date = None;
+                item.event_end = None;
+                item.progress = None;
+            }
             item.created = None;
             item.digest = None;
         }
@@ -571,7 +592,7 @@ impl Desktop {
             m.image = None;
         }
         if let Some(job) = completed {
-            self.finish_private_uploads(&job, cx);
+            self.finish_private_uploads(*job, cx);
         } else if reconcile {
             self.reconcile_documents(cx);
         }

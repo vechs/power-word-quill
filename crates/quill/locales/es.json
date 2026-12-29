@@ -2588,5 +2588,8 @@
   "Stop syncing all document text": "Dejar de sincronizar el texto de todos los documentos",
   "Document sync needs review. Both copies were kept.": "Revisa la sincronización del documento. Se han conservado ambas copias.",
   "Stop syncing text": "Dejar de sincronizar el texto",
-  "Sync title and text both ways · Only Me": "Sincronizar título y texto en ambos sentidos · Solo yo"
+  "Sync title and text both ways · Only Me": "Sincronizar título y texto en ambos sentidos · Solo yo",
+  "Copy to server": "Copiar al servidor",
+  "Copy to desktop": "Copiar al escritorio",
+  "Compare one private document. Confirm replaces the destination, including tags, links, dates and images. No automatic sync.": "Compara un documento privado. Al confirmar se reemplaza el destino, incluidas etiquetas, enlaces, fechas e imágenes. Sin sincronización automática."
 }

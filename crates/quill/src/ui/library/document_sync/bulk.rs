@@ -4,7 +4,15 @@ use super::*;
 use crate::server::{Api, Profile};
 use quill_sync::replication::Manifest;
 
+mod rich;
 mod view;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Text,
+    Upload,
+    Download,
+}
 
 fn eligible(item: &Material) -> bool {
     !item.id.is_nil()
@@ -51,6 +59,7 @@ struct Entry {
     id: Uuid,
     position: usize,
     revision: String,
+    base: u64,
 }
 impl Entry {
     fn current<'a>(&self, book: &'a Book) -> Option<&'a Material> {
@@ -94,6 +103,7 @@ fn candidates(book: &Book, data: &Snapshot, profile: &Profile) -> Vec<Entry> {
             id: item.id,
             position,
             revision: item.tool_revision(),
+            base: 0,
         })
         .collect()
 }
@@ -134,6 +144,7 @@ pub(in crate::ui::library) struct Review {
     token: Uuid,
     pin: Pin,
     rows: Vec<Entry>,
+    mode: Mode,
     chosen: BTreeSet<Uuid>,
     expanded: Option<Uuid>,
     page: usize,
@@ -142,6 +153,8 @@ pub(in crate::ui::library) struct Review {
 pub(in crate::ui::library) struct Job {
     pin: Pin,
     selected: Vec<Entry>,
+    mode: Mode,
+    downloaded: Option<Material>,
     accepted: BTreeSet<Uuid>,
 }
 
@@ -184,6 +197,9 @@ impl Job {
         if Some(snapshot.user) != p.workspace.user_id {
             return Err(unavailable().into());
         }
+        if self.mode != Mode::Text {
+            return self.transfer(api, target, &snapshot);
+        }
         for entry in &self.selected {
             if path.is_symlink()
                 || path.parent().is_none_or(std::path::Path::is_symlink)
@@ -209,9 +225,17 @@ impl Job {
 impl Desktop {
     pub(in crate::ui::library) fn finish_private_uploads(
         &mut self,
-        job: &Job,
+        job: Job,
         cx: &mut Context<Self>,
     ) {
+        if job.mode != Mode::Text {
+            if self.finish_transfer(job) {
+                self.inform(tr("Synced"), cx);
+            } else {
+                self.error = Some(tr("Review unavailable. Refresh before trying again.").into());
+            }
+            return;
+        }
         let mut profile = job.pin.profile.clone();
         let mut linked = 0;
         if job.pin.valid(self)

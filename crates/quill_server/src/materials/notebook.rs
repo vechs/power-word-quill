@@ -8,7 +8,28 @@ pub(super) fn project(rows: &mut [Value], role: &str) {
         .iter()
         .filter_map(|v| v["id"].as_str()?.parse().ok())
         .collect();
+    let own: HashSet<Uuid> = rows
+        .iter()
+        .filter(|row| row["private_sync"] == true)
+        .filter_map(|row| row["id"].as_str()?.parse().ok())
+        .collect();
     for row in rows {
+        // Decide before redaction. A hidden target cannot disappear from a
+        // replacement simply because it was filtered out of the review.
+        if row["related"].as_array().is_some_and(|ids| {
+            ids.iter().any(|id| {
+                id.as_str()
+                    .and_then(|s| s.parse::<Uuid>().ok())
+                    .is_none_or(|id| !own.contains(&id))
+            })
+        }) {
+            row["private_sync"] = json!(false);
+        }
+        if row["private_sync"] != true
+            && let Some(body) = row.as_object_mut()
+        {
+            body.remove("private_relations");
+        }
         if role != "gm" {
             if let Some(Value::Array(secrets)) = row.get_mut("secrets") {
                 secrets.retain(|b| b["revealed"] == true);
@@ -24,6 +45,114 @@ pub(super) fn project(rows: &mut [Value], role: &str) {
             });
         }
     }
+}
+
+#[derive(Deserialize)]
+pub(super) struct Sync {
+    expected_related: Vec<Uuid>,
+    private_relations: std::collections::BTreeMap<Uuid, String>,
+    #[serde(flatten)]
+    item: Material,
+}
+
+// Use a distinct route so that older servers cannot silently ignore the
+// create-only, relationship or attachment guards on a mirror operation.
+pub(super) async fn sync(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(Sync {
+        mut item,
+        expected_related,
+        private_relations,
+    }): Json<Sync>,
+) -> ApiResult<Json<Value>> {
+    let links = item.related.as_ref().ok_or(INVALID)?;
+    if item.visibility != "private"
+        || item.create_only != (item.base == 0)
+        || item.session.is_some()
+        || item.line.is_some()
+        || item.citation_lines.is_some()
+        || item.secrets.is_some()
+        || item.inherit_epoch.is_some()
+        || item.images.is_none()
+        || item.png.is_none()
+        || item.tags.is_none()
+        || links.len() > 64
+        || expected_related.len() > 64
+        || private_relations.len() > links.len()
+        || private_relations.iter().any(|(id, kind)| {
+            !links.contains(id)
+                || !matches!(
+                    kind.as_str(),
+                    "memberOf" | "leads" | "owns" | "appearsIn" | "investigates" | "dependsOn"
+                )
+        })
+        || (item.base == 0 && !expected_related.is_empty())
+    {
+        return Err(INVALID);
+    }
+    let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
+    let conflict = ApiError(StatusCode::CONFLICT, "Material changed or unavailable");
+    let prerequisites: Vec<Uuid> = private_relations
+        .iter()
+        .filter_map(|(id, kind)| (kind == "dependsOn").then_some(*id))
+        .collect();
+    if !prerequisites.is_empty() {
+        // Serialize introductions of prerequisite edges, including concurrent
+        // edits to disjoint endpoints of an otherwise connected chain.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 53))")
+            .bind(format!("relations/{wid}/{cid}/{}", user.id))
+            .execute(&mut *tx)
+            .await?;
+    }
+    // Lock in a stable order. Check both the previous and next targets,
+    // including links removed by this edit. Never return hidden IDs.
+    let mut ids: HashSet<Uuid> = links.iter().chain(&expected_related).copied().collect();
+    if item.base > 0 {
+        ids.insert(id);
+    }
+    let rows: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3
+         AND id=ANY($4) AND visibility='private' AND NOT (body ? 'session')
+         AND coalesce(body->'secrets','[]')='[]'
+         AND (id<>$5 OR (version=$6 AND coalesce(body->'related','[]')=$7
+             AND NOT EXISTS(SELECT FROM material_proposals
+                 WHERE (workspace_id,campaign_id,material_id)=($1,$2,$5))))
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(user.id)
+    .bind(ids.iter().copied().collect::<Vec<_>>())
+    .bind(id)
+    .bind(item.base)
+    .bind(json!(expected_related))
+    .fetch_all(&mut *tx)
+    .await?;
+    if rows.len() != ids.len() {
+        return Err(conflict);
+    }
+    if !prerequisites.is_empty() {
+        let invalid:bool=sqlx::query_scalar(
+            "WITH RECURSIVE path(id) AS (
+              SELECT unnest($4::uuid[]) UNION
+              SELECT edge.key::uuid FROM path JOIN materials m ON m.id=path.id
+              CROSS JOIN LATERAL jsonb_each_text(m.private_relations) edge
+              WHERE m.workspace_id=$1 AND m.campaign_id=$2 AND m.author=$3 AND edge.value='dependsOn'
+            )
+            SELECT EXISTS(SELECT FROM path WHERE id=$5)
+              OR EXISTS(SELECT FROM materials WHERE workspace_id=$1 AND campaign_id=$2
+                    AND id=ANY($4) AND kind<>'knowledge')")
+            .bind(wid).bind(cid).bind(user.id).bind(prerequisites).bind(id).fetch_one(&mut *tx).await?;
+        if invalid {
+            return Err(INVALID);
+        }
+    }
+    item.private_relations = Some(json!(private_relations));
+    let version = write_material(&mut tx, &user, (wid, cid, id), role, item).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"version":version})))
 }
 
 pub(super) async fn prepare(
