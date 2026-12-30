@@ -12,6 +12,9 @@ pub(super) struct Library {
     pending: String,
     directory: Value,
     cursor: String,
+    pack: String,
+    requested_page: Option<u64>,
+    show_packs: bool,
     expanded: std::collections::BTreeSet<String>,
     books: quill_design::vtt::Books,
     selected: Option<usize>,
@@ -23,6 +26,9 @@ impl Library {
     fn reset(&mut self) {
         self.pending.clear();
         self.cursor.clear();
+        self.pack.clear();
+        self.requested_page = None;
+        self.show_packs = false;
         self.expanded.clear();
         self.dirty = false;
         self.directory = Value::Null;
@@ -74,15 +80,67 @@ impl App {
                 }
             }
             _ if !lib.visible || !lib.connected || !lib.pending.is_empty() => {}
+            "a:relay-library-packs" if !arr(&lib.directory, "packs").is_empty() => {
+                lib.show_packs = !lib.show_packs;
+                lib.page = 0;
+            }
+            _ if action.starts_with("a:relay-library-pack:") && lib.show_packs => {
+                let Some(entry) = action
+                    .rsplit(':')
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|i| arr(&lib.directory, "packs").get(i))
+                else {
+                    return;
+                };
+                let pack = s(entry, "id").to_owned();
+                if pack.is_empty() {
+                    return;
+                }
+                lib.reset();
+                lib.pending = "pack".into();
+                lib.pack = pack;
+                let effect = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"pack","pack":lib.pack}});
+                self.set("relay-filter", "");
+                self.effect(effect);
+            }
+            "a:relay-library-before" | "a:relay-library-after" if !lib.pack.is_empty() => {
+                let Some(page) = lib.doc["page"].as_u64() else {
+                    return;
+                };
+                let count = lib.doc["pageCount"].as_u64().unwrap_or_default();
+                let target = if action.ends_with("before") {
+                    page.saturating_sub(1)
+                } else {
+                    page.saturating_add(1)
+                };
+                if !(1..=count).contains(&target) {
+                    return;
+                }
+                lib.pending = s(&lib.doc, "uuid").to_owned();
+                lib.doc = Value::Null;
+                lib.requested_page = Some(target);
+                let effect = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"read","uuid":lib.pending,"page":target}});
+                self.effect(effect);
+            }
             "a:relay-library-more" => {
                 let cursor = s(&lib.directory, "next").to_owned();
                 if cursor.is_empty() {
                     return;
                 }
+                let pack = std::mem::take(&mut lib.pack);
                 lib.reset();
-                lib.pending = "list".into();
                 lib.cursor = cursor;
-                let effect = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"list","cursor":lib.cursor}});
+                let request = if pack.is_empty() {
+                    lib.pending = "list".into();
+                    json!({"op":"list","cursor":lib.cursor})
+                } else {
+                    lib.pending = "pack".into();
+                    lib.pack = pack;
+                    json!({"op":"pack","pack":lib.pack,"cursor":lib.cursor})
+                };
+                let effect =
+                    json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":request});
                 self.effect(effect);
             }
             "a:relay-library-books" => {
@@ -171,8 +229,11 @@ impl App {
                         }
                     }
                     _ if lib.dirty => {}
-                    "list"
-                        if lib.pending == "list"
+                    op @ ("pack" | "list")
+                        if lib.pending == op
+                            && (op == "list"
+                                || !lib.pack.is_empty() && data["pack"] == lib.pack)
+                            && arr(data, "packs").len() <= 512
                             && quill_design::vtt::directory_page(
                                 &lib.cursor,
                                 s(data, "cursor"),
@@ -193,7 +254,27 @@ impl App {
                         lib.directory = data.take();
                         lib.pending.clear();
                     }
-                    "read" if !lib.pending.is_empty() && data["doc"]["uuid"] == lib.pending => {
+                    "read"
+                        if lib.selected.is_some()
+                            && !lib.pending.is_empty()
+                            && data["doc"]["uuid"] == lib.pending
+                            && match data["doc"]["page"].as_u64() {
+                                None => {
+                                    lib.requested_page.is_none()
+                                        && data["doc"]["page"].is_null()
+                                        && data["doc"]["pageCount"].is_null()
+                                }
+                                Some(n) => {
+                                    !lib.pack.is_empty()
+                                        && n == lib.requested_page.unwrap_or(1)
+                                        && n > 0
+                                        && data["doc"]["pageCount"]
+                                            .as_u64()
+                                            .is_some_and(|count| count >= n && count <= 10000)
+                                }
+                            } =>
+                    {
+                        lib.requested_page = None;
                         lib.doc = data["doc"].take();
                         lib.pending.clear();
                     }
@@ -238,6 +319,15 @@ impl App {
                 rows.push(row(controls));
             }
             let doc = &lib.doc;
+            if let Some(n) = doc["page"].as_u64() {
+                let count = doc["pageCount"].as_u64().unwrap_or(n);
+                rows.push(row(vec![
+                    command("Previous page", "a:relay-library-before").disabled(n <= 1),
+                    text("span", format!("Page {n} of {count}")),
+                    command("Next page", "a:relay-library-after").disabled(n >= count),
+                ]));
+                rows.push(text("small", s(doc, "pageName")));
+            }
             rows.push(text("small", s(doc, "parent")));
             if !s(doc, "category").is_empty() {
                 rows.push(text("small", s(doc, "category")));
@@ -278,7 +368,25 @@ impl App {
                 }
             }
         } else {
-            rows.push(command("Refresh library", "a:relay-library-list"));
+            rows.push(command(
+                if lib.pack.is_empty() {
+                    "Refresh library"
+                } else {
+                    "Back to world"
+                },
+                "a:relay-library-list",
+            ));
+            let packs = arr(&lib.directory, "packs");
+            if !packs.is_empty() {
+                rows.push(command(
+                    if lib.show_packs {
+                        "World documents"
+                    } else {
+                        "Compendiums"
+                    },
+                    "a:relay-library-packs",
+                ));
+            }
             if lib.directory.is_null() {
                 return;
             }
@@ -288,6 +396,36 @@ impl App {
                     .hint("Find a journal, actor or item")
                     .action("a:relay-library-filter"),
             );
+            if lib.show_packs {
+                let q = filter.trim().to_lowercase();
+                let selected = packs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| s(p, "name").to_lowercase().contains(&q))
+                    .collect::<Vec<_>>();
+                let pages = selected.len().div_ceil(PAGE);
+                let page = lib.page.min(pages.saturating_sub(1));
+                if pages == 0 {
+                    rows.push(caption("small", "No matching entries."));
+                }
+                if pages > 1 {
+                    rows.push(row(vec![
+                        command("Previous", "a:relay-library-previous").disabled(page == 0),
+                        text("span", format!("{} / {pages}", page + 1)),
+                        command("Next", "a:relay-library-next").disabled(page + 1 >= pages),
+                    ]));
+                }
+                for (i, p) in selected.into_iter().skip(page * PAGE).take(PAGE) {
+                    rows.push(
+                        button(
+                            format!("{} · {}", s(p, "kind"), s(p, "name")),
+                            format!("a:relay-library-pack:{i}"),
+                        )
+                        .class("foundry-entry"),
+                    );
+                }
+                return;
+            }
             let provider = quill_design::vtt::Provider::Foundry;
             let browsing = filter.trim().is_empty();
             let mut entries = lib.entries(filter);

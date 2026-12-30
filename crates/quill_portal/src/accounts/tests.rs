@@ -1018,3 +1018,60 @@ fn tabletop_selection_never_enters_foundry_or_sends_pasted_labels() {
     app.close();
     assert!(app.get("relay-selection").is_empty());
 }
+
+#[test]
+fn compendium_pages_recheck_the_selected_book_and_drop_revoked_data() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    app.tab = "Foundry".into();
+    app.accounts_reply("a:relay",json!({"revision":1,"configured":true,"world":"coast","browser":true,"relay_url":"https://relay.example"}));
+    let epoch = app.form_epoch;
+    let notify = |app: &mut App, state: &str, data: Value| {
+        app.accounts_action(
+            "a:relay-notify",
+            &json!({"epoch":epoch,"state":state,"data":data}).to_string(),
+        )
+    };
+    app.accounts_action("a:relay-copy", "");
+    notify(&mut app, "paired", Value::Null);
+    app.accounts_action("a:relay-library", "");
+    notify(&mut app, "library-ready", Value::Null);
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"list","docs":[],"packs":[{"name":"Harbour records","id":"world.logs","kind":"journal"}]}),
+    );
+    app.accounts_action("a:relay-library-packs", "");
+    assert!(contains(&app.accounts_modal(), "Harbour records"));
+    app.accounts_action("a:relay-library-pack:0", "");
+    assert_eq!(
+        app.effects.last().expect("pack")["request"],
+        json!({"op":"pack","pack":"world.logs"})
+    );
+    let id = "Compendium.world.logs.JournalEntry.test";
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"pack","pack":"world.logs","docs":[{"uuid":id,"kind":"journal","name":"Guide"}]}),
+    );
+    app.accounts_action("a:relay-library-read:0", "");
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":id,"page":1,"pageCount":300,"pageName":"Weather"}}),
+    );
+    assert!(contains(&app.accounts_modal(), "Page 1 of 300"));
+    app.accounts_action("a:relay-library-after", "");
+    assert_eq!(
+        app.effects.last().expect("next")["request"],
+        json!({"op":"read","uuid":id,"page":2})
+    );
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":id,"page":3,"pageCount":300,"pageName":"Wrong page"}}),
+    );
+    assert!(!contains(&app.accounts_modal(), "Wrong page"));
+    assert!(!contains(&app.accounts_modal(), "Weather"));
+}
