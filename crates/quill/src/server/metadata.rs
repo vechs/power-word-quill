@@ -5,7 +5,33 @@ use quill_core::campaign_replica::{self, Ledger, State};
 use quill_sync::replication::{Manifest, merge};
 use std::collections::BTreeSet;
 
-const KINDS: [&str; 4] = ["roster", "actors", "chapters", "references"];
+mod identities;
+const KINDS: [&str; 7] = [
+    "roster",
+    "actors",
+    "chapters",
+    "references",
+    "identities",
+    "vocabulary",
+    "attribution",
+];
+
+fn snapshot(
+    p: &Profile,
+    c: &campaigns::Campaign,
+    folder: &Path,
+    ids: &BTreeSet<Uuid>,
+    kind: &str,
+) -> StorageResult<Value> {
+    if kind == "identities" {
+        let s = Settings::load()?;
+        if s.root != p.root || s.demo {
+            return Err(invalid().into());
+        }
+        return identities::snapshot(c, &s);
+    }
+    campaign_replica::snapshot(c, folder, ids, kind)
+}
 
 #[derive(Deserialize)]
 struct Reply {
@@ -49,7 +75,7 @@ fn selected(profile: &Profile, heads: &BTreeMap<Uuid, Head>, folder: &Path) -> B
 // Narrowing the shared session list must not remove the other sessions' data.
 fn keep_unselected(kind: &str, new: &mut Value, prior: &Value, ids: &BTreeSet<Uuid>) {
     let (target, old) = match kind {
-        "chapters" => (new, prior),
+        "chapters" | "attribution" => (new, prior),
         "actors" => (&mut new["stages"], &prior["stages"]),
         _ => return,
     };
@@ -116,7 +142,10 @@ impl Engine {
             manifest
         };
         let mut review = false;
-        for kind in KINDS {
+        for kind in KINDS
+            .into_iter()
+            .filter(|k| profile.scope.private_enabled(k))
+        {
             let (mut generation, mut state) = db.read(kind)?;
             let version = manifest
                 .resources
@@ -127,7 +156,7 @@ impl Engine {
             if version < state.version {
                 return Err(invalid().into());
             }
-            let mut local = campaign_replica::snapshot(folder, &storage.folder, &ids, kind)?;
+            let mut local = snapshot(profile, folder, &storage.folder, &ids, kind)?;
             if let Some(base) = &state.base {
                 keep_unselected(kind, &mut local, base, &ids);
             }
@@ -156,11 +185,33 @@ impl Engine {
                 }
                 continue;
             }
-            if state.base.as_ref() == Some(&local) {
-                if state.pending.take().is_some() {
+            if state.base.as_ref() == Some(&local)
+                || (kind == "identities" && version == 0 && local == json!({}))
+            {
+                if state.pending.take().is_some() || state.review.is_some() {
+                    state.review = None;
                     db.save(kind, generation, &state)?;
                 }
                 continue;
+            }
+            // Every identity change, even a reviewed Craig import, requires
+            // approving the exact upload separately. Never infer consent from
+            // a previous pending operation with different content.
+            if kind == "identities" && !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
+                if !state
+                    .review
+                    .as_ref()
+                    .is_some_and(|(v, prior, _)| *v == version && prior == &local)
+                {
+                    state.review = Some((version, local, state.base.clone().unwrap_or_default()));
+                    state.pending = None;
+                    db.save(kind, generation, &state)?;
+                }
+                review = true;
+                continue;
+            }
+            if self.scope_changed() {
+                return Err(invalid().into());
             }
             // A new choice of scope or local change supersedes unsent content.
             if !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
@@ -209,11 +260,12 @@ impl Profile {
     pub(crate) fn metadata_comparison(&self) -> StorageResult<Option<Comparison>> {
         let dir = self.directory()?;
         let db = Ledger::open(&dir)?;
-        for kind in KINDS {
+        for kind in KINDS.into_iter().filter(|k| self.scope.private_enabled(k)) {
             let (generation, state) = db.read(kind)?;
             if let Some((version, local, remote)) = state.review {
                 let merged = state
                     .base
+                    .filter(|_| kind != "identities")
                     .and_then(|b| merge(&b, &local, &remote))
                     .filter(|v| v != &local && v != &remote);
                 return Ok(Some(Comparison {
@@ -232,13 +284,20 @@ impl Profile {
 }
 impl Comparison {
     pub(crate) fn current(&self, p: &Profile) -> bool {
-        p.scope.metadata && !p.scope.paused && p.directory().is_ok_and(|d| d == self.dir)
+        p.scope.private_enabled(self.kind)
+            && !p.scope.paused
+            && p.directory().is_ok_and(|d| d == self.dir)
     }
     pub(crate) fn verify(&self, p: &Profile, api: &Api) -> bool {
         self.current(p)
             && remote(api, p, self.kind, self.version).is_ok_and(|value| value == self.remote)
     }
-    pub(crate) fn apply(&self, p: &Profile, choice: Choice) -> StorageResult<()> {
+    pub(crate) fn apply(
+        &self,
+        p: &Profile,
+        choice: Choice,
+        settings: &mut Settings,
+    ) -> StorageResult<()> {
         if !self.current(p) {
             return Err(invalid().into());
         }
@@ -258,11 +317,13 @@ impl Comparison {
         let folder = p.root.join(&c.name).join(".callnotes");
         let heads = store::read(&self.dir.join("heads.json"))?.unwrap_or_default();
         let ids = selected(p, &heads, &folder);
-        let mut local = campaign_replica::snapshot(&c, &folder, &ids, self.kind)?;
+        let mut local = snapshot(p, &c, &folder, &ids, self.kind)?;
         if let Some(base) = &state.base {
             keep_unselected(self.kind, &mut local, base, &ids);
         }
-        if local != self.local {
+        if local != self.local
+            || (self.kind == "identities" && identities::snapshot(&c, settings)? != local)
+        {
             return Err(invalid().into());
         }
         let mut target = match choice {
@@ -273,7 +334,22 @@ impl Comparison {
         keep_unselected(self.kind, &mut target, &self.remote, &ids);
         if !matches!(choice, Choice::Desktop) {
             db.backup(self.kind, &local)?;
-            campaign_replica::apply(&p.root, &c, &folder, &ids, self.kind, &target)?;
+            if self.kind == "identities" {
+                let mut next = settings.clone();
+                identities::install(&c, &mut next, &target)?;
+                next.save()?;
+                *settings = next;
+            } else {
+                if self.kind == "roster"
+                    && let Some(names) = settings.speaker_bindings.get(&c.id)
+                {
+                    // An old roster writer cannot silently detach private ID
+                    // mappings. Resolve affected speakers in Edit campaign first.
+                    let members: Vec<String> = serde_json::from_value(target["members"].clone())?;
+                    crate::identity::validate(&members, names)?;
+                }
+                campaign_replica::apply(&p.root, &c, &folder, &ids, self.kind, &target)?;
+            }
         }
         let mut next = State {
             base: Some(self.remote.clone()),
@@ -290,6 +366,21 @@ impl Comparison {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_data_never_implies_identity_consent() {
+        let mut scope = Scope {
+            metadata: true,
+            ..Scope::default()
+        };
+        assert!(!scope.private_enabled("identities"));
+        assert!(!scope.private_enabled("attribution"));
+        assert!(!scope.private_enabled("vocabulary"));
+        scope.metadata = false;
+        scope.identities = true;
+        assert!(scope.has_private());
+        assert!(scope.private_enabled("identities"));
+        assert!(!scope.private_enabled("roster"));
+    }
     #[test]
     fn excluding_a_session_preserves_its_server_chapters() {
         let (one, two) = (Uuid::new_v4(), Uuid::new_v4());

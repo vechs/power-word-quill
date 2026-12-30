@@ -96,6 +96,8 @@ pub struct Settings {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub speaker_bindings: BTreeMap<Uuid, crate::identity::Bindings>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub speaker_ids: BTreeMap<Uuid, BTreeMap<String, Uuid>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub session_templates: BTreeMap<Uuid, BTreeMap<String, SessionTemplate>>,
     pub light_mode: bool,
     pub language: String,
@@ -227,6 +229,7 @@ impl Default for Settings {
             demo: false,
             device_appearance: None,
             speaker_bindings: Default::default(),
+            speaker_ids: Default::default(),
             session_templates: Default::default(),
             light_mode: false,
             language: "en".into(),

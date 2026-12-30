@@ -613,12 +613,12 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     ));
     assert!(
         comparison
-            .apply(&linked, metadata::Choice::Desktop)
+            .apply(&linked, metadata::Choice::Desktop, &mut Settings::default())
             .is_err()
     );
     let comparison = linked.metadata_comparison()?.ok_or_else(invalid)?;
     assert!(comparison.verify(&linked, &engine.api));
-    comparison.apply(&linked, metadata::Choice::Desktop)?;
+    comparison.apply(&linked, metadata::Choice::Desktop, &mut Settings::default())?;
     restarted.metadata_checked = None;
     assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
     let index: Value = engine.api.get(&route)?;

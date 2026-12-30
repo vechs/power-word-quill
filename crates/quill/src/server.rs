@@ -92,6 +92,12 @@ pub(crate) struct Scope {
     pub receive_sessions: bool,
     #[serde(default)]
     pub metadata: bool,
+    #[serde(default)]
+    pub identities: bool,
+    #[serde(default)]
+    pub vocabulary: bool,
+    #[serde(default)]
+    pub attribution: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub documents: BTreeMap<Uuid, DocumentLink>,
     pub omit_microphone: bool,
@@ -100,6 +106,20 @@ pub(crate) struct Scope {
 }
 
 impl Scope {
+    pub(crate) fn has_private(&self) -> bool {
+        self.metadata || self.identities || self.vocabulary || self.attribution
+    }
+
+    fn private_enabled(&self, kind: &str) -> bool {
+        match kind {
+            "roster" | "actors" | "chapters" | "references" => self.metadata,
+            "identities" => self.identities,
+            "vocabulary" => self.vocabulary,
+            "attribution" => self.attribution,
+            _ => false,
+        }
+    }
+
     pub fn includes(&self, session: Uuid) -> bool {
         self.sessions
             .as_ref()
@@ -789,7 +809,7 @@ impl Engine {
             return Ok(update);
         }
         if live.is_none()
-            && self.profile.scope.metadata
+            && self.profile.scope.has_private()
             && self
                 .metadata_checked
                 .is_none_or(|t| t.elapsed().as_secs() >= 30)

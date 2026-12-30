@@ -10,6 +10,30 @@ pub(crate) type Bindings = BTreeMap<String, Vec<String>>;
 
 pub(crate) const MAX_BINDINGS: usize = 16;
 
+impl Settings {
+    /// Backfill legacy profiles once. An explicit edit uses the draft's original
+    /// row identity instead, so removing a name and adding it again is safe.
+    pub(crate) fn ensure_speaker_ids(&mut self, c: &Campaign) -> bool {
+        if !self.speaker_bindings.contains_key(&c.id) && !self.speaker_ids.contains_key(&c.id) {
+            return false;
+        }
+        let ids = self.speaker_ids.entry(c.id).or_default();
+        let mut changed = false;
+        ids.retain(|name, _| {
+            let keep = c.channel_members.contains(name);
+            changed |= !keep;
+            keep
+        });
+        for name in &c.channel_members {
+            if !ids.contains_key(name) {
+                ids.insert(name.clone(), uuid::Uuid::new_v4());
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 // Craig imports and existing settings may contain older snowflakes. Keep
 // validating those separately from the editor's narrower auto-detection.
 pub(crate) fn discord_id(id: &str) -> bool {
@@ -166,6 +190,7 @@ impl Reviewed {
         }
         let mut next = settings.clone();
         next.speaker_bindings.insert(self.campaign.id, self.after);
+        next.ensure_speaker_ids(&self.campaign);
         Some(next)
     }
 }

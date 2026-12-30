@@ -50,16 +50,45 @@ impl Desktop {
         let Some(p) = link
             .profile
             .clone()
-            .filter(|p| p.scope.metadata && !p.scope.paused)
+            .filter(|p| p.scope.has_private() && !p.scope.paused)
         else {
+            return;
+        };
+        let Some(api) = self.server.client_for(&p.url, &link.material_stop) else {
             return;
         };
         let generation = Arc::clone(&link.publication_stop);
         let task = self.runtime.spawn_blocking(move || {
             let item = p.metadata_comparison().map_err(|_| ())?;
+            if item
+                .as_ref()
+                .is_some_and(|i| i.kind == "identities" && !i.verify(&p, &api))
+            {
+                return Err(());
+            }
             Ok::<_, ()>(item.map(|item| {
                 let mut rows = vec![];
-                differences("", &item.local, &item.remote, &mut rows);
+                if item.kind == "identities" {
+                    for (source, body) in
+                        [(tr("Desktop"), &item.local), (tr("Server"), &item.remote)]
+                    {
+                        for speaker in body.as_object().into_iter().flat_map(|m| m.values()) {
+                            let name = speaker["name"].as_str().unwrap_or_default();
+                            for entry in speaker["bindings"].as_array().into_iter().flatten() {
+                                let kind = if entry["kind"] == "discord_id" {
+                                    tr("Discord ID")
+                                } else {
+                                    tr("Alias")
+                                };
+                                let value = entry["value"].as_str().unwrap_or_default();
+                                rows.push(format!("{source} · {name} · {kind} · {value}"));
+                            }
+                        }
+                    }
+                    rows.insert(0, format!("{} · {}", p.url, p.workspace.name));
+                } else {
+                    differences("", &item.local, &item.remote, &mut rows);
+                }
                 Panel {
                     item: Arc::new(item),
                     rows,
@@ -98,6 +127,9 @@ impl Desktop {
         };
         let title = match panel.item.kind {
             "actors" => tr("Actors"),
+            "identities" => tr("Sync speaker identities"),
+            "vocabulary" => tr("Approved spellings"),
+            "attribution" => tr("Guests and speaker tracks"),
             "references" => tr("References"),
             "chapters" => tr("Chapters"),
             _ => tr("Campaign members"),
@@ -132,7 +164,9 @@ impl Desktop {
             ("meta-remote", tr("Server copy"), Choice::Server),
             ("meta-merge", tr("Merge"), Choice::Merge),
         ] {
-            if matches!(choice, Choice::Merge) && panel.item.merged.is_none() {
+            if (matches!(choice, Choice::Merge) && panel.item.merged.is_none())
+                || (matches!(choice, Choice::Server) && panel.item.remote.is_null())
+            {
                 continue;
             }
             row = row.child(
@@ -214,7 +248,7 @@ impl Desktop {
                     || !current.profile.as_ref().is_some_and(|p| {
                         app.active == Some(p.campaign)
                             && p.root == app.settings.root
-                            && panel.item.apply(p, choice).is_ok()
+                            && panel.item.apply(p, choice, &mut app.settings).is_ok()
                     })
                 {
                     app.error = Some(
@@ -223,6 +257,12 @@ impl Desktop {
                 } else {
                     app.server.current.next = Instant::now();
                     app.load_campaigns(cx);
+                    if let Some(Dialog::Settings { draft, .. }) = &mut app.dialog {
+                        draft
+                            .speaker_bindings
+                            .clone_from(&app.settings.speaker_bindings);
+                        draft.speaker_ids.clone_from(&app.settings.speaker_ids);
+                    }
                 }
                 cx.notify();
             });

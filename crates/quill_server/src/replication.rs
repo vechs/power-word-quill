@@ -2,6 +2,7 @@
 //! visible version vector. A changed vector is compared with the caller's
 //! previous keys, so removals never expose identifiers the caller didn't send.
 use super::*;
+mod extras;
 #[path = "../../quill_core/src/speaker_replica.rs"]
 mod speaker_replica;
 use axum::extract::{Path, Query};
@@ -169,7 +170,14 @@ async fn owner(state: &AppState, user: &User, (w, c, kind): &Resource) -> ApiRes
     user.account()?;
     if !matches!(
         kind.as_str(),
-        "roster" | "actors" | "chapters" | "references" | "foundry" | "identities"
+        "roster"
+            | "actors"
+            | "chapters"
+            | "references"
+            | "foundry"
+            | "identities"
+            | "vocabulary"
+            | "attribution"
     ) {
         return Err(INVALID);
     }
@@ -264,6 +272,7 @@ fn valid(kind: &str, body: &Value) -> bool {
     }
     match kind {
         "identities" => speaker_replica::valid(body),
+        "vocabulary" | "attribution" => extras::valid(kind, body),
         "roster" => {
             keys(body, &["members", "gm", "defaults"])
                 && names(&body["members"])

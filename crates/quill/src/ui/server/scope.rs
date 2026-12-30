@@ -86,6 +86,31 @@ fn audio_summary(policy: &Scope) -> String {
     )
 }
 
+fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 3] {
+    [
+        (
+            "identities",
+            tr("Sync speaker identities"),
+            tr(
+                "Review aliases and Discord IDs before sending them. The server operator can read them.",
+            ),
+            policy.identities,
+        ),
+        (
+            "vocabulary",
+            tr("Approved spellings"),
+            tr("Sync manual spellings and pauses without edit history."),
+            policy.vocabulary,
+        ),
+        (
+            "attribution",
+            tr("Guests and speaker tracks"),
+            tr("Sync guest names and track assignments for selected sessions."),
+            policy.attribution,
+        ),
+    ]
+}
+
 fn summary(policy: &Scope) -> String {
     policy.sessions.as_ref().map_or_else(
         || tr("All current and future sessions").to_owned(),
@@ -263,14 +288,14 @@ impl Desktop {
         if profile.scope.receive_sessions && !panel.draft.editing {
             group = group.child(label(tr("Download new completed sessions")));
         }
-        if profile.scope.metadata && self.active == Some(campaign) && !panel.draft.editing {
+        if profile.scope.has_private() && self.active == Some(campaign) && !panel.draft.editing {
             group = group.child(
                 button("review-campaign-data", tr("Review campaign data")).on_click(cx.listener(
                     move |app, _, _, cx| {
                         if app.active == Some(campaign)
                             && app.server.current.profile.as_ref().is_some_and(|p| {
                                 p.campaign == campaign
-                                    && p.scope.metadata
+                                    && p.scope.has_private()
                                     && p.root == app.settings.root
                             })
                         {
@@ -406,6 +431,11 @@ impl Desktop {
         if draft.policy.metadata {
             summary = summary.child(format!(" · {}", tr("Sync private campaign data")));
         }
+        for (_, name, _, enabled) in private_sections(&draft.policy) {
+            if enabled {
+                summary = summary.child(format!(" · {name}"));
+            }
+        }
         if draft.policy.receive_sessions {
             summary = summary.child(format!(" · {}", tr("Download new completed sessions")));
         }
@@ -480,6 +510,25 @@ impl Desktop {
                    }
                })),
         ).when(draft.policy.metadata,|g| g.child(label(tr("Upload the roster, actor catalogue, groups, chapters and complete reference documents to your private server account.")).whitespace_normal()));
+        for (id, title, hint, enabled) in private_sections(&draft.policy) {
+            group = group
+                .child(option_switch(id, title, enabled).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        if app.active == campaign {
+                            let policy = &mut app.server.draft.policy;
+                            let setting = match id {
+                                "identities" => &mut policy.identities,
+                                "vocabulary" => &mut policy.vocabulary,
+                                "attribution" => &mut policy.attribution,
+                                _ => return,
+                            };
+                            *setting = !*setting;
+                            cx.notify();
+                        }
+                    },
+                )))
+                .when(enabled, |g| g.child(label(hint).whitespace_normal()));
+        }
         group = group.child(
             option_switch(
                 "send-recordings",

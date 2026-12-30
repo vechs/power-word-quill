@@ -978,6 +978,13 @@ impl Desktop {
             campaigns::load(&root)
         })();
         if let Some(campaigns) = self.result(result, cx) {
+            let mut assigned = false;
+            for c in &campaigns {
+                assigned |= self.settings.ensure_speaker_ids(c);
+            }
+            if assigned {
+                self.result(self.settings.save(), cx);
+            }
             self.campaigns = campaigns;
             let active = self
                 .active
@@ -1792,6 +1799,7 @@ impl Desktop {
         }
         let mut names = Vec::new();
         let mut bindings = crate::identity::Bindings::default();
+        let mut speaker_ids = BTreeMap::new();
         let mut default_actors = BTreeMap::new();
         let mut renamed = Vec::new();
         let mut new_gm = None;
@@ -1806,6 +1814,12 @@ impl Desktop {
             if gm.as_ref() == Some(&row.original) {
                 new_gm = Some(speaker.clone());
             }
+            let prior = existing
+                .as_ref()
+                .and_then(|id| self.settings.speaker_ids.get(id))
+                .and_then(|ids| ids.get(&row.original))
+                .filter(|_| row.existing);
+            speaker_ids.insert(speaker.clone(), prior.copied().unwrap_or_else(Uuid::new_v4));
             if row.existing && speaker != row.original {
                 renamed.push((row.original.clone(), speaker.clone()));
             }
@@ -1916,6 +1930,7 @@ impl Desktop {
             } else {
                 self.next_guests.insert(campaign.id, guests);
             }
+            self.settings.speaker_ids.insert(campaign.id, speaker_ids);
             if bindings.is_empty() {
                 self.settings.speaker_bindings.remove(&campaign.id);
             } else {
