@@ -88,6 +88,7 @@ mod tests {
             }
         }
         Block {
+            reader: None,
             source: Source::Array,
             instant: Instant::now(),
             samples: [0.; CHUNK],
