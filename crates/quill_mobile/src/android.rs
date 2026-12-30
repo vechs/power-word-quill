@@ -191,6 +191,22 @@ pub(super) fn scan_desktop() -> bool {
     .is_ok()
 }
 
+pub(super) fn wizard_browser(link: &str) -> bool {
+    bridge::with_env(|env| {
+        let activity = bridge::activity(env)?;
+        let url = env.new_string(link).map_err(|e| e.to_string())?;
+        let result = env.call_method(
+            &activity,
+            jni_str!("openSignIn"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&url)],
+        );
+        env.exception_clear();
+        result.map(|_| ()).map_err(|e| e.to_string())
+    })
+    .is_ok()
+}
+
 pub(super) fn server_login() -> bool {
     bridge::with_env(|env| {
         let activity = bridge::activity(env)?;

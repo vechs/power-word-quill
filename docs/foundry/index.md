@@ -18,7 +18,7 @@ In the hybrid server app, check **Campaign settings → Your role**. Use a full 
 
 Campaign owners who run the game can confirm **Become a GM** in the hybrid browser’s Campaign settings. Return to the linked campaign and refresh your server access.
 
-On desktop, open **Foundry → Campaign wizard**. On Android, open **Knowledge → Campaign wizard**. Verify your PWQ password and second factor if enabled. A design session lasts up to 15 minutes. Save drafts before closing. You can create, edit, evaluate or copy supported drafts without an active Foundry world. Local-only campaigns have no server wizard. Use the hybrid browser for single sign-on, reviewing cited excerpts, managing MCP access and submitting a draft for GM approval.
+On desktop, open **Foundry → Campaign wizard**. On Android, open **Knowledge → Campaign wizard**. Verify your PWQ password and second factor if enabled, or use a provider linked to the same account. On desktop choose **Sign in with browser**. On Android choose **Verify in browser**, then return to the app within a minute of sign-in and choose **Verify GM access**. A design session lasts up to 15 minutes. Save drafts before closing. You can create, edit, evaluate or copy supported drafts without an active Foundry world. Local-only campaigns have no server wizard. Use the hybrid browser for reviewing cited excerpts, managing MCP access and submitting a draft for GM approval.
 
 ## Browse the world
 

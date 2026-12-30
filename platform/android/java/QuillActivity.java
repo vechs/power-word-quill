@@ -217,6 +217,7 @@ public final class QuillActivity extends GpuiInputActivity {
 
     public void openSignIn(String url) {
         runOnUiThread(() -> {
+            if (!active || isFinishing() || isDestroyed()) return;
             try {
                 startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
             } catch (android.content.ActivityNotFoundException e) {

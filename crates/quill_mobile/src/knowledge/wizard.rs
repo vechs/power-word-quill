@@ -2,7 +2,7 @@
 use super::*;
 use quill_design::vtt::can_design;
 use quill_portal::{NativeWizard, Node};
-use quill_sync::WizardSession;
+use quill_sync::{WizardConfirmation, WizardSession};
 use serde_json::Value;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -19,6 +19,7 @@ pub(super) struct Panel {
     password: String,
     factor: String,
     input: Option<(u64, InputField)>,
+    browser: Option<WizardConfirmation>,
     opening: Option<Receiver<WizardSession>>,
     session: Option<WizardSession>,
     editor: Box<NativeWizard>,
@@ -37,6 +38,17 @@ impl Panel {
                 .is_none_or(|s| s.current(&reader.state))
     }
 
+    fn waiting_for_role(&self, reader: &Reader) -> bool {
+        reader.page == Page::Knowledge
+            && reader.remote
+            && self.scope == reader.scope()
+            && self.session.is_none()
+            && self.opening.is_none()
+            && self
+                .browser
+                .as_ref()
+                .is_some_and(|b| b.reconnecting(&reader.state))
+    }
     fn dispatch(&mut self, state: &ClientState) {
         if self.pending.is_none()
             && let Some(s) = &self.session
@@ -47,6 +59,13 @@ impl Panel {
         }
     }
     fn poll(&mut self, state: &ClientState) -> Result<bool, &'static str> {
+        if let Some(check) = &mut self.browser {
+            #[cfg(target_os = "android")]
+            let open = android::wizard_browser;
+            #[cfg(not(target_os = "android"))]
+            let open = |_: &str| false;
+            return check.poll(state, open).map_err(|_| "Browser confirmation expired or was cancelled. Reopen the wizard to try again.");
+        }
         if let Some(rx) = &self.opening {
             match rx.try_recv() {
                 Ok(session) if session.current(state) => {
@@ -80,7 +99,11 @@ impl Panel {
         Ok(true)
     }
     fn prompt(&mut self, field: InputField, name: &str, value: &str, multiline: bool) {
-        if self.input.is_some() || self.opening.is_some() || self.pending.is_some() {
+        if self.input.is_some()
+            || self.browser.is_some()
+            || self.opening.is_some()
+            || self.pending.is_some()
+        {
             return;
         }
         #[cfg(target_os = "android")]
@@ -100,6 +123,17 @@ impl Panel {
         if self.opening.is_some() {
             return label("Verifying GM access…");
         }
+        if let Some(check) = &self.browser {
+            return if check.ready() {
+                card().gap_2()
+                    .child(label("Browser confirmation received. Continue with this campaign and your current account?"))
+                    .child(action("wizard-confirm-browser","Verify GM access",true,cx,Reader::confirm_browser))
+            } else {
+                label(
+                    "Sign in through your browser, then return here within a minute to confirm GM access.",
+                )
+            };
+        }
         card().gap_2()
             .child(label("Verify your PWQ Server account to manage campaign drafts. Access lasts up to 15 minutes."))
             .child(action("wizard-user",if self.username.is_empty(){"Username"}else{&self.username},false,cx,|r|{
@@ -115,6 +149,7 @@ impl Panel {
                 if let Some(p)=r.current_wizard(){p.prompt(InputField::Factor,"Authenticator or recovery code","",false);}
             }))
             .when(!self.username.trim().is_empty()&&!self.password.is_empty(),|v|v.child(action("wizard-verify","Verify GM access",true,cx,Reader::verify_wizard)))
+            .child(action("wizard-browser", "Verify in browser", false, cx, Reader::start_browser))
     }
     fn node(&self, n: &Node, caption: &str, counter: &mut usize, cx: &Context<Reader>) -> Div {
         *counter += 1;
@@ -296,6 +331,7 @@ impl Reader {
             password: String::new(),
             factor: String::new(),
             input: None,
+            browser: None,
             opening: None,
             session: None,
             editor: Box::new(editor),
@@ -310,6 +346,48 @@ impl Reader {
         }
         self.knowledge.wizard.as_mut()
     }
+    fn start_browser(&mut self) {
+        if !self
+            .knowledge
+            .wizard
+            .as_ref()
+            .is_some_and(|p| p.current(self))
+        {
+            return;
+        }
+        if let (Some(p), Some(client)) = (&mut self.knowledge.wizard, &self.client)
+            && p.session.is_none()
+            && p.opening.is_none()
+            && p.input.is_none()
+            && p.browser.is_none()
+        {
+            p.password = String::new();
+            p.factor = String::new();
+            p.browser = client.wizard_browser(&self.state);
+            if p.browser.is_none() {
+                self.knowledge.wizard = None;
+                self.knowledge.notice = "Could not start browser confirmation. Check your connection and reopen the wizard.".into();
+            }
+        }
+    }
+    fn confirm_browser(&mut self) {
+        if !self
+            .knowledge
+            .wizard
+            .as_ref()
+            .is_some_and(|p| p.current(self))
+        {
+            return;
+        }
+        if let (Some(p), Some(client)) = (&mut self.knowledge.wizard, &self.client)
+            && p.session.is_none()
+            && p.opening.is_none()
+            && p.browser.as_ref().is_some_and(WizardConfirmation::ready)
+            && let Some(check) = p.browser.take()
+        {
+            p.opening = Some(client.confirm_wizard(&self.state, check));
+        }
+    }
     fn verify_wizard(&mut self) {
         if !self
             .knowledge
@@ -322,6 +400,7 @@ impl Reader {
         if let (Some(p), Some(client)) = (&mut self.knowledge.wizard, &self.client)
             && p.session.is_none()
             && p.opening.is_none()
+            && p.browser.is_none()
             && !p.password.is_empty()
             && !p.username.trim().is_empty()
         {
@@ -354,7 +433,12 @@ impl Reader {
         true
     }
     pub(super) fn poll_wizard(&mut self) -> bool {
-        if self.knowledge.wizard.is_none() {
+        if self
+            .knowledge
+            .wizard
+            .as_ref()
+            .is_none_or(|p| p.waiting_for_role(self))
+        {
             return false;
         }
         let outcome = if self
@@ -388,6 +472,9 @@ impl Reader {
                     r.knowledge.wizard = None
                 })),
         );
+        if p.waiting_for_role(self) {
+            return layout.child(label("Waiting for the server to verify campaign access…"));
+        }
         if !p.current(self) {
             return layout.child(label("Access ended."));
         }
@@ -453,6 +540,29 @@ mod tests {
         assert!(!reader.accept_wizard(7, Some("stale input")));
         assert!(reader.poll_wizard());
         assert!(reader.knowledge.wizard.is_none());
+    }
+
+    #[test]
+    fn pending_browser_is_exclusive_and_dropped_on_scope_change() {
+        let directory = tempfile::tempdir().expect("temporary reader");
+        let mut r = gm();
+        r.client = Some(Arc::new(
+            Client::start_server(directory.path(), [31; 32]).expect("reader"),
+        ));
+        r.show_wizard();
+        let panel = r.current_wizard().expect("wizard");
+        panel.password = "synthetic".into();
+        panel.factor = "synthetic".into();
+        r.start_browser();
+        let panel = r.current_wizard().expect("waiting for browser");
+        assert!(panel.browser.is_some());
+        assert!(panel.password.is_empty() && panel.factor.is_empty());
+        r.confirm_browser();
+        r.verify_wizard();
+        assert!(r.current_wizard().expect("pending").opening.is_none());
+        Arc::make_mut(&mut r.state).account_id = "other account".into();
+        assert!(r.poll_wizard());
+        assert!(r.knowledge.wizard.is_none());
     }
 
     #[test]
