@@ -62,7 +62,7 @@ const live=socket
 await run('library')
 assert.equal(socket.url,'wss://relay.example.org/v2/browser-library')
 socket.onopen()
-assert.deepEqual(socket.message,{world:common.world,token:value.token})
+assert.deepEqual(socket.message,{world:common.world,token:value.token,cursor:1})
 socket.frame({ready:true,protocol:2})
 assert.equal(events.pop().state,'library-ready')
 await run('request',{request:{op:'list'}})

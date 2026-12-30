@@ -283,7 +283,7 @@ function connectRelay({epoch,relay,world},send,protocol) {
     socket.onclose=socket.onerror=end
     socket.onopen=()=>{
         if(readers.get(protocol)===reader && setup===key)
-            socket.send(JSON.stringify({world,token:key.token}))
+            socket.send(JSON.stringify({world,token:key.token,...(library?{cursor:1}:{})}))
     }
     socket.onmessage=({data})=>{
         if(readers.get(protocol)!==reader || setup!==key)return

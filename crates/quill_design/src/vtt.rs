@@ -2,6 +2,33 @@
 //! a provider per campaign and owns all credentials, permissions and page reads.
 use std::collections::HashMap;
 
+/// Accept only a live continuation from the response to this exact request.
+/// Never derive cursors from document IDs or retain them across a refresh.
+#[must_use]
+pub fn directory_page(expected: &str, echo: &str, next: &str, truncated: bool) -> bool {
+    fn valid(token: &str) -> bool {
+        token.len() == 64
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    }
+    echo == expected
+        && (echo.is_empty() || valid(echo))
+        && (next.is_empty() || truncated && valid(next) && echo != next)
+}
+
+#[cfg(test)]
+#[test]
+fn directory_pages_require_fresh_continuations() {
+    let c = "b".repeat(64);
+    assert!(directory_page("", "", &c, true));
+    assert!(directory_page(&c, &c, "", false));
+    assert!(!directory_page(&c, "", "", false));
+    assert!(!directory_page(&c, &c, &c, true));
+    assert!(!directory_page("", "", "short", true));
+    assert!(!directory_page("", "", &c, false));
+}
+
 /// Protocol adapter, independent of the ruleset (e.g. PF2e).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {

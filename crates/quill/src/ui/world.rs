@@ -146,6 +146,8 @@ pub(super) struct World {
     catalog: Option<Catalog>,
     links: Option<LinkFile>,
     pending: Option<Pending>,
+    continuation: String,
+    refreshed: Option<jiff::Timestamp>,
     refresh: bool,
     stale_retries: u8,
     confirming: Option<Confirmation>,
@@ -186,6 +188,8 @@ impl World {
     fn reset_access(&mut self) {
         self.leave();
         self.catalog = None;
+        self.continuation.clear();
+        self.refreshed = None;
         self.sync_status = AutoSyncStatus::Off;
         self.coverage = None;
         self.show_coverage = false;
@@ -239,6 +243,44 @@ impl World {
         }
     }
 
+    fn more(&mut self, pack: bool, cx: &mut Context<Desktop>) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(c) = self.catalog.as_ref() else {
+            return;
+        };
+        if c.offline {
+            return;
+        }
+        let (op, next, mut request) = if pack {
+            let Some(i) = &c.index else { return };
+            (
+                Pending::Pack(i.pack.clone()),
+                i.next.clone(),
+                json!({"op":"pack","pack":i.pack}),
+            )
+        } else {
+            (Pending::List, c.next.clone(), json!({"op":"list"}))
+        };
+        if next.is_empty() {
+            return;
+        }
+        if pack {
+            self.leave();
+            if let Some(c) = &mut self.catalog {
+                c.index = None;
+            }
+        } else {
+            self.reset_access();
+        }
+        self.clear_search(cx);
+        request["cursor"] = json!(next);
+        self.continuation = next;
+        self.request(op, request);
+        cx.notify();
+    }
+
     fn refresh(&mut self) {
         self.reset_access();
         // A response already in flight belongs to the old grant. Consume
@@ -253,7 +295,11 @@ impl World {
         if delta
             && self.pending.is_none()
             && self.draft.is_none()
-            && let Some(seq) = self.catalog.as_ref().and_then(|c| c.seq)
+            && let Some(seq) = self
+                .catalog
+                .as_ref()
+                .filter(|c| c.cursor.is_empty() && c.next.is_empty())
+                .and_then(|c| c.seq)
         {
             self.request(Pending::Sync, json!({"op":"sync","since":seq}));
         } else {
@@ -645,6 +691,7 @@ impl Desktop {
             return true;
         }
         let pending = self.world.pending.take();
+        let cursor = std::mem::take(&mut self.world.continuation);
         if self.world.refresh {
             if matches!(pending, Some(Pending::Publish(_))) {
                 self.world.notice = Some(tr(
@@ -660,7 +707,12 @@ impl Desktop {
         match (pending, reply) {
             (Some(Pending::Sync), Response::Delta(delta)) => self.world.update_directory(delta),
             (Some(Pending::Pack(id)), Response::Pack(index)) => {
-                if id != index.pack
+                if !quill_design::vtt::directory_page(
+                    &cursor,
+                    &index.cursor,
+                    &index.next,
+                    index.truncated,
+                ) || id != index.pack
                     || !self
                         .world
                         .catalog
@@ -686,9 +738,17 @@ impl Desktop {
             }
             (Some(Pending::List | Pending::Sync), Response::List(mut catalog)) => {
                 self.world.reset_access();
-                if !catalog.validate() {
+                if !quill_design::vtt::directory_page(
+                    &cursor,
+                    &catalog.cursor,
+                    &catalog.next,
+                    catalog.truncated,
+                ) || catalog.offline && (!catalog.cursor.is_empty() || !catalog.next.is_empty())
+                    || !catalog.validate()
+                {
                     return false;
                 }
+                self.world.refreshed = Some(jiff::Timestamp::now());
                 let Some(library) = self.library() else {
                     return false;
                 };

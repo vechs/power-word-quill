@@ -211,6 +211,10 @@ pub(super) struct PackIndex {
     pub pack: String,
     pub docs: Vec<Document>,
     pub truncated: bool,
+    #[serde(default)]
+    pub next: String,
+    #[serde(default)]
+    pub cursor: String,
 }
 
 #[derive(Deserialize)]
@@ -222,6 +226,10 @@ pub(super) struct Catalog {
     pub players: Vec<Player>,
     pub docs: Vec<Document>,
     pub truncated: bool,
+    #[serde(default)]
+    pub next: String,
+    #[serde(default)]
+    pub cursor: String,
     #[serde(default)]
     pub seq: Option<u64>,
     #[serde(default)]

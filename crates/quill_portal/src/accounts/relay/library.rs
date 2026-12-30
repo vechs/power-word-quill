@@ -10,6 +10,8 @@ pub(super) struct Library {
     dirty: bool,
     pending: String,
     directory: Value,
+    cursor: String,
+    expanded: std::collections::BTreeSet<String>,
     books: quill_design::vtt::Books,
     selected: Option<usize>,
     doc: Value,
@@ -19,6 +21,8 @@ pub(super) struct Library {
 impl Library {
     fn reset(&mut self) {
         self.pending.clear();
+        self.cursor.clear();
+        self.expanded.clear();
         self.dirty = false;
         self.directory = Value::Null;
         self.books = Default::default();
@@ -69,6 +73,44 @@ impl App {
                 }
             }
             _ if !lib.visible || !lib.connected || !lib.pending.is_empty() => {}
+            "a:relay-library-more" => {
+                let cursor = s(&lib.directory, "next").to_owned();
+                if cursor.is_empty() {
+                    return;
+                }
+                lib.reset();
+                lib.pending = "list".into();
+                lib.cursor = cursor;
+                let effect = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"list","cursor":lib.cursor}});
+                self.effect(effect);
+            }
+            "a:relay-library-books" => {
+                if lib.expanded.is_empty() {
+                    lib.expanded = arr(&lib.directory, "docs")
+                        .iter()
+                        .filter_map(|d| {
+                            quill_design::vtt::Provider::Foundry
+                                .book(s(d, "uuid"))
+                                .map(str::to_owned)
+                        })
+                        .collect();
+                } else {
+                    lib.expanded.clear();
+                }
+                lib.page = 0;
+            }
+            _ if action.starts_with("a:relay-library-book:") => {
+                if let Some(id) = action
+                    .rsplit(':')
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|i| arr(&lib.directory, "docs").get(i))
+                    .and_then(|d| quill_design::vtt::Provider::Foundry.book(s(d, "uuid")))
+                    && !lib.expanded.remove(id)
+                {
+                    lib.expanded.insert(id.to_owned());
+                }
+            }
             "a:relay-library-list" => {
                 self.notice.clear();
                 lib.reset();
@@ -130,6 +172,12 @@ impl App {
                     _ if lib.dirty => {}
                     "list"
                         if lib.pending == "list"
+                            && quill_design::vtt::directory_page(
+                                &lib.cursor,
+                                s(data, "cursor"),
+                                s(data, "next"),
+                                data["truncated"] == true,
+                            )
                             && data["docs"].is_array()
                             && arr(data, "docs").len() <= 10_000 =>
                     {
@@ -213,7 +261,30 @@ impl App {
                     .hint("Find a journal, actor or item")
                     .action("a:relay-library-filter"),
             );
-            let entries = lib.entries(filter);
+            let provider = quill_design::vtt::Provider::Foundry;
+            let browsing = filter.trim().is_empty();
+            let mut entries = lib.entries(filter);
+            if browsing && entries.iter().any(|(i, _)| lib.books.page(*i).is_some()) {
+                rows.push(command(
+                    if lib.expanded.is_empty() {
+                        "Expand all journals"
+                    } else {
+                        "Collapse all journals"
+                    },
+                    "a:relay-library-books",
+                ));
+                entries.retain(|(i, d)| {
+                    lib.books.page(*i).is_none_or(|p| {
+                        p.number == 1
+                            || provider
+                                .book(s(d, "uuid"))
+                                .is_some_and(|k| lib.expanded.contains(k))
+                    })
+                });
+            }
+            if !s(&lib.directory, "next").is_empty() {
+                rows.push(command("Next directory batch", "a:relay-library-more"));
+            }
             let pages = entries.len().div_ceil(PAGE);
             if pages == 0 {
                 rows.push(caption("small", "No matching entries."));
@@ -230,6 +301,36 @@ impl App {
                 ]));
             }
             for (i, doc) in entries.into_iter().skip(page * PAGE).take(PAGE) {
+                if browsing
+                    && let Some(p) = lib.books.page(i)
+                    && let Some(id) = provider.book(s(doc, "uuid"))
+                {
+                    let open = lib.expanded.contains(id);
+                    if p.number == 1 {
+                        rows.push(
+                            button(
+                                format!(
+                                    "{} {} · {}",
+                                    if open { "▾" } else { "▸" },
+                                    s(doc, "parent"),
+                                    p.count
+                                ),
+                                format!("a:relay-library-book:{i}"),
+                            )
+                            .class("foundry-entry"),
+                        );
+                    }
+                    if open {
+                        rows.push(
+                            button(
+                                format!("{}  {}", p.number, s(doc, "name")),
+                                format!("a:relay-library-read:{i}"),
+                            )
+                            .class("foundry-entry journal-page"),
+                        );
+                    }
+                    continue;
+                }
                 let title = ["kind", "parent", "name"]
                     .into_iter()
                     .map(|key| s(doc, key))

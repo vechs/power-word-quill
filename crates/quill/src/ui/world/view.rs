@@ -756,10 +756,32 @@ impl Desktop {
                     })),
                 )
             })
+            .when_some(w.refreshed, |d, stamp| {
+                d.child(label(format!(
+                    "{} entries · {} · {}",
+                    index.map_or(catalog.docs.len(), |i| i.docs.len()),
+                    if catalog.offline {
+                        "Snapshot"
+                    } else if catalog.seq.is_some() {
+                        "Live sync"
+                    } else {
+                        "Live"
+                    },
+                    stamp
+                        .to_zoned_datetime(jiff::tz::TimeZone::system())
+                        .strftime("%H:%M:%S")
+                )))
+            })
             .child(list.when(docs.is_empty(), |list| {
                 list.child(label(tr("No accessible documents.")))
             }))
             .child(self.world_pagination(rows.len(), cx))
+            .when(!index.map_or(&catalog.next, |i| &i.next).is_empty(), |d| {
+                d.child(
+                    button("directory-next", "Next directory batch")
+                        .on_click(cx.listener(move |app, _, _, cx| app.world.more(pack, cx))),
+                )
+            })
             .when(index.map_or(catalog.truncated, |i| i.truncated), |d| {
                 d.child(label(tr("The world list is incomplete.")).whitespace_normal())
             })

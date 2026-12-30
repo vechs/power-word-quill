@@ -571,6 +571,13 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     assert!(!contains(&app.accounts_modal(), "Sailor 15"));
     app.accounts_action("a:relay-library-next", "");
     assert!(contains(&app.accounts_modal(), "Sailor 15"));
+    assert!(contains(&app.accounts_modal(), "Expand all journals"));
+    assert!(!contains(&app.accounts_modal(), "1  Last"));
+    app.accounts_action("a:relay-library-book:16", "");
+    assert!(contains(&app.accounts_modal(), "1  Last"));
+    assert!(!contains(&app.accounts_modal(), "1  Other"));
+    app.accounts_action("a:relay-library-books", "");
+    assert!(!contains(&app.accounts_modal(), "1  Last"));
     app.set("relay-filter", "SAILOR 14");
     app.accounts_action("a:relay-library-filter", "");
     assert!(!contains(&app.accounts_modal(), "Sailor 15"));
