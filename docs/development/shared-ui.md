@@ -394,6 +394,8 @@ Use the [coverage matrix](../foundry/coverage.md) to separate document permissio
 
 Keep ownership separate from campaign GM authority. Test explicit confirmation, the audit record and stepping down. A native design grant is short-lived and foreground-only. Reject it for account administration, evidence excerpts, publishing and credential issuance. Check campaign roles on both sides of transfer and revalidate evidence before proposal, review and transfer. Leave evidence pins and the relay target behind when copying.
 
+Keep the native operation allowlist in `quill_sync::WizardSession::permits`. Exercise provider sign-in with a disposable issuer. Test both the normal and design-only exchanges, cancellation, a mismatched account and replay. On Android, verify that a suspended callback cannot redeem itself and that an abandoned proof expires without a UI tick. Compare the encounter editor and balance preview in the native captures with the hybrid workflow. Selecting an alternative must only edit the unsaved form.
+
 Use an isolated server binary, a disposable PostgreSQL cluster and a rebuilt hybrid bundle. Run the following from the repository root. The browser library test uses a simulated relay. Pass a screenshot directory before `--firefox` for Chromium captures, or omit it when measuring memory. The full clock test creates a temporary 461 MB recording and checks public rolls against the running room and audio ranges.
 
 ```sh
@@ -402,6 +404,7 @@ node tests/studio/vtt-library.mjs --firefox
 node tests/studio/relay-host.mjs
 node tests/studio/wizard-host.mjs
 python3 tests/server/foundry_relay.py
+python3 tests/server/signin.py
 python3 tests/server/wizard.py
 python3 tests/server/wizard_mcp.py
 python3 tests/server/roll_clock.py --full-audio

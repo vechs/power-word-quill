@@ -13,7 +13,7 @@ Use the refresh icon to check for changes. The overview reads the current server
 
 ## Choose a virtual tabletop
 
-Use **Campaign settings → Virtual tabletop** in the hybrid portal. Remove the current live relay before switching to **Owlbear Rodeo · read only**. The optional extension in the connector’s `owlbear/` folder lets a GM review and copy selected visible character labels. Paste that selection in the browser preview, **Edit Campaign → Virtual tabletop** on desktop or **Knowledge → Transfer** on Android. Closing the preview clears it. The clipboard may still contain the text. This option does not write to the scene or synchronise the labels with PWQ Server.
+Use **Campaign settings → Virtual tabletop** in the hybrid portal. Remove the current live relay before switching to **Owlbear Rodeo · read only**. The optional extension in the connector’s `owlbear/` folder lets a GM review and copy selected visible character labels. Choose **Follow selection** for an automatically refreshed preview inside the extension. Review the labels and select **Copy JSON** to export them. Paste that selection in the browser preview, **Edit Campaign → Virtual tabletop** on desktop or **Knowledge → Transfer** on Android. Closing the preview clears it. The clipboard may still contain the text. This option does not write to the scene or synchronise the labels with PWQ Server.
 
 ## Set up a Foundry relay
 
@@ -78,7 +78,9 @@ Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket up
 
 Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
 
-**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. Encounters leave tokens and combat unchanged. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
+**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
+
+For a linked encounter with up to 24 creatures, an active full GM can also choose **Preview hidden tokens after saving** in Foundry. View a square-grid scene and select the starting column and row, counting from 1. Check the exact scene, level, NPCs, footprints and terrain in the second preview. **Keep journal only** is the default. **Place hidden tokens** adds unlinked tokens in a single batch. It leaves initiative and combat alone. If the batch is interrupted, inspect the map for partial placement before taking any further action.
 
 ## Link a recorded Foundry event
 

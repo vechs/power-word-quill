@@ -16,11 +16,11 @@ This review compares PWQ `0.6.8` with the integration branches based on PWQ `fef
 
 [Foundry journal permissions](https://foundryvtt.com/article/journal/) apply to the book and its pages. The connector requires observer access to both, even when Foundry can display an individual page independently. A temporary reveal is insufficient. The paired role matters, especially when comparing the desktop GM library to the browser player library.
 
-Use **Configure relay → Check journal visibility** in the paired Foundry tab for a local count. Books need at least one eligible page. Native image, PDF and video pages can appear as references. Monk’s Enhanced Journal descriptions follow a sheet allowlist and hidden-tab checks. Unknown sheets stay excluded. Live clients can negotiate directory continuation and load large compendium journals a page at a time. Older module and relay pairs can truncate the directory at 10,000 entries or the response byte budget. Offline snapshots still need a combined book to fit the size limit.
+Use **Configure relay → Check journal visibility** in the paired Foundry tab for a local count. Books need at least one eligible page. Native image, PDF and video pages can appear as references. Monk’s Enhanced Journal descriptions follow a sheet allowlist and hidden-tab checks. Encounter and shop descriptions require a live active GM and an enabled description tab. Stock, adversaries, private tabs and secret sections stay excluded. Unknown sheets stay excluded. Live clients can negotiate directory continuation and load large compendium journals a page at a time. Older module and relay pairs can truncate the directory at 10,000 entries or the response byte budget. Offline snapshots still need a combined book to fit the size limit.
 
 ### Wizard access
 
-[Campaign settings](../server/collaboration.md#prepare-a-campaign-draft) displays the effective PWQ role. A campaign owner who runs the game can explicitly confirm **Become a GM** for that campaign. This is audited. Stepping down retains ownership. A native device must be linked to that campaign and verify the same GM account for a short design session. Use full browser sign-in for single sign-on, source review, MCP credentials and sending a proposal to Foundry.
+[Campaign settings](../server/collaboration.md#prepare-a-campaign-draft) displays the effective PWQ role. A campaign owner who runs the game can explicitly confirm **Become a GM** for that campaign. This is audited. Stepping down retains ownership. A native device must be linked to that campaign and verify the same GM account for a short design session. Native editors support a password and second factor or a linked provider through the system browser. Use the hybrid portal for source review, MCP credentials and sending a proposal to Foundry.
 
 The optional `PWQ_WIZARD_REQUIRE_PLAN` check runs on the server after role authorisation. The default is off. A plan denial is distinct from a hidden button. A saved draft needs no open world. Publication requires a separate active GM library connection, a matching system, a fresh review and approval in Foundry. An ambiguous result requires checking the world before trying again.
 
@@ -56,9 +56,11 @@ A separate 10,000-item synthetic pack run measured 66 ms before and 68 ms after 
 
 An additional 300-page synthetic pack fixture measured the first response at 60,770 bytes and 1.49 ms for a combined read versus 557 bytes and 0.16 ms for one page. The 4,800 KiB source exceeded the old limit. Its first page took 0.14 ms. These are projection times, excluding network and UI work.
 
-The hybrid portal used a disposable PostgreSQL server and simulated relay. With a 300-page book, 30 page changes took a median of 32.7 ms in Chrome and 24 ms in Firefox. The 95th percentiles were 34.1 and 24 ms respectively. Both cleared revoked content, combined three invalidations into one refresh and made zero library requests in a one-second idle sample. Browser process memory includes the entire test browser. A short sample cannot establish sustained energy use.
+The hybrid portal used a disposable PostgreSQL server and simulated relay. With a 300-page book, 30 page changes took a median of 32.9 ms in Chrome and 23 ms in Firefox. The 95th percentiles were 34.1 and 24 ms respectively. Both cleared revoked content, combined three invalidations into one refresh and made zero library requests in a one-second idle sample. Browser process memory includes the entire test browser. A short sample cannot establish sustained energy use.
 
-Run from the PWQ repository with the connector checked out under `FoundryVTT`.
+The extended loopback relay test used four simulated players in each of two worlds. It delivered 120,000 events and 12,000 library invalidations, checked 720 socket closures and refused 480 stale grants in 22.3 seconds. The median batch took 1.13 ms and the 95th percentile took 4.00 ms. The test process including relay and simulated clients reached 41.2 MiB resident memory. These measurements exclude Foundry, a network hop and client rendering.
+
+Run from the PWQ repository with the connector checked out under `FoundryVTT`. Use a Python environment with the relay test dependencies.
 
 ```sh
 rustc --edition 2024 -O tests/foundry/book_navigation.rs -o /tmp/pwq-book-navigation
@@ -66,6 +68,8 @@ rustc --edition 2024 -O tests/foundry/book_navigation.rs -o /tmp/pwq-book-naviga
 node FoundryVTT/tests/bench-packs.mjs
 node FoundryVTT/tests/bench-books.mjs
 node FoundryVTT/tests/bench-session.mjs
+python3 tests/foundry/relay.py
+python3 FoundryVTT/tests/bench-relay.py --players 4 --cycles 30 --rounds 500
 ```
 
 ## Delivery phases
@@ -87,6 +91,8 @@ node FoundryVTT/tests/bench-session.mjs
 
 ## Remaining acceptance work
 
-The table lists acceptance goals. Synthetic fixtures exercise the connector, desktop, Android, browser and server separately. Before release, repeat the permission, reorder, media, encounter creation and reconnect checks in a disposable v14 world with and without Monk’s Enhanced Journal. Check an installed Owlbear extension separately. The second adapter previews reviewed labels only. It has no live relay. Measure idle power on hardware during a full session.
+The table lists acceptance goals. For licensed testing, use the separate connector checkout’s `tests/acceptance/README.md`. Its staging script creates a new test directory. After confirmation in the empty test world, expect five readable pages as the GM and four as the player. Never point the fixture at an existing world.
 
-The tabletop controls the connection. The ruleset controls drafting and encounter calculations. Switching providers leaves saved drafts in place. PF2e publication creates one reviewed private document. It does not spawn tokens or start combat. Keep raw scene images restricted to the active GM and share only separately reviewed handouts with players.
+The current test environment uses synthetic data. Synthetic fixtures exercise the connector, desktop, Android, browser and server separately. Before release, repeat the permission, reorder, media, encounter creation and reconnect checks in a disposable v14 world with and without Monk’s Enhanced Journal. Check an installed Owlbear extension separately. The second adapter previews reviewed labels only. It has no live relay. Measure idle power on hardware during a full session.
+
+The tabletop controls the connection. The ruleset controls drafting and encounter calculations. Switching providers leaves saved drafts in place. PF2e publication creates one reviewed private document. A separate GM-only [placement preview](../server/collaboration.md#prepare-a-campaign-draft) in Foundry can stage linked NPCs as hidden tokens. It never starts combat. Keep raw scene images restricted to the active GM and share only separately reviewed handouts with players.

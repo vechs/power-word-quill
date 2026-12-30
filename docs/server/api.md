@@ -233,6 +233,8 @@ The workspace list and catalogue project the effective role in `campaign_roles`,
 
 Send `POST /api/v1/native/wizard` with a registered app device bearer and the same account's `username`, `password` and optional `factor`. This uses the normal sign-in limits and requires a fresh factor if enrolled. A browser or restricted QR session is ineligible. Keep the returned `token` only in foreground memory. It replaces the previous lease on this device and expires in `expires_in` seconds, at most 900. End it with `DELETE /api/v1/native/wizard` using the lease bearer. Revoking the parent device also invalidates it.
 
+For linked provider confirmation, start the native chooser at `/api/v1/oauth/choose` with the normal platform, loopback port, state and challenge plus `wizard=true`. Verify the callback state. Send the one-use `code` and original `verifier` to `POST /api/v1/native/wizard/exchange` with the linked device bearer. The provider account must match the device owner. The ordinary device exchange rejects this proof. Android requires a fresh foreground confirmation before redeeming it. Discard the proof on cancellation, expiry or a change of scope.
+
 This lease works for wizard list, system selection, templates, draft edits, deletion, destinations and copying. Every operation rechecks campaign GM access and plan eligibility. Draft changes require edit permission. The lease cannot issue credentials, read source excerpts, manage the account, review a Foundry publication or access any other API.
 
 ## Campaign wizard
@@ -241,7 +243,7 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 
 | Request | Behaviour |
 | --- | --- |
-| `GET` | Read the selected game system, supported systems, campaign wizard revision and draft list. New campaigns start with an empty system and revision zero. |
+| `GET` | Read the selected game system, supported systems, campaign wizard revision, draft list and review provider. Offer publication only for a supported system with `review_provider` set to `foundry`. Recheck current authorisation and the configured destination during review. New campaigns start with an empty system and revision zero. |
 | `PUT` | Choose a supported system with `{"base":0,"system":"pf2e"}` or `{"base":0,"system":"dnd5e"}`. The latter supports manual item, monster and encounter drafts and same-system transfers only. Remove existing drafts before switching. |
 | `POST` | Send `base` and `draft`. Omit `id` for a new draft or include the existing UUID to replace one. |
 | `DELETE /{id}?base=2` | Delete one saved draft using the current revision. |
