@@ -23,6 +23,8 @@ use uuid::Uuid;
 mod activity;
 pub(crate) use activity::Activity;
 mod audio;
+mod fault;
+pub(crate) use fault::Fault;
 pub(crate) mod developer;
 #[cfg(target_os = "macos")]
 pub(crate) mod keychain;
@@ -632,6 +634,23 @@ impl Engine {
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
         self.api.publication_stop = publication_stop;
+    }
+
+    pub(crate) fn retry_now(&mut self) {
+        self.verified_account = false;
+        self.metadata_checked = None;
+    }
+
+    pub(crate) fn sync(
+        &mut self,
+        live: Option<(Uuid, Uuid)>,
+        allow_pull: bool,
+    ) -> Result<Update, Fault> {
+        self.cycle(live, allow_pull).map_err(|error| {
+            // Recheck account and ownership before resuming a failed write.
+            self.verified_account = false;
+            Fault::classify(error.as_ref())
+        })
     }
 
     pub fn observe(&mut self, activity: &Arc<Activity>) {

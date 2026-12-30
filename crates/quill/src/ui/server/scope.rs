@@ -531,6 +531,7 @@ impl Desktop {
         if !paused && panel.current.engine.is_some() {
             controls = controls.child(button("push-now", tr("Sync now")).on_click(cx.listener(
                 |app, _, _, cx| {
+                    app.server.current.retry_requested = true;
                     app.server.current.next = Instant::now();
                     app.poll_server(cx);
                     cx.notify();

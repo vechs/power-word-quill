@@ -57,6 +57,7 @@ struct Publication {
     last_synced: Option<String>,
     progress: Option<String>,
     next: Instant,
+    retry_requested: bool,
     engine: Option<Engine>,
     activity: Arc<crate::server::Activity>,
     direction: (bool, bool),
@@ -77,6 +78,7 @@ impl Default for Publication {
             last_synced: None,
             progress: None,
             next: Instant::now(),
+            retry_requested: false,
             engine: None,
             activity: Arc::default(),
             direction: (false, false),
@@ -905,7 +907,7 @@ impl Desktop {
         let stop = Arc::clone(&self.server.stop);
         let allow_pull = self.can_receive_sessions(campaign);
         let task = self.runtime.spawn_blocking(move || {
-            let update = engine.cycle(live, allow_pull).ok();
+            let update = engine.sync(live, allow_pull);
             (engine, update)
         });
         cx.spawn(async move |this, cx| {
@@ -931,7 +933,7 @@ impl Desktop {
                     }
                     let prior_progress = link.progress.take();
                     let (message, delay) = match update {
-                        Some(Update::Audio(track, sent, size)) => {
+                        Ok(Update::Audio(track, sent, size)) => {
                             let name = match track {
                                 "microphone" => tr("Microphone"),
                                 "speaker" => tr("Speaker audio"),
@@ -943,11 +945,11 @@ impl Desktop {
                             ));
                             ("Synchronising…", 0)
                         }
-                        Some(Update::AudioConflict) => ("Recording changed on server", 15),
-                        Some(Update::Missing) => ("Session missing on server", 5),
-                        Some(Update::MetadataReview) => ("Review campaign data", 5),
-                        Some(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
-                        Some(Update::Idle) => {
+                        Ok(Update::AudioConflict) => ("Recording changed on server", 15),
+                        Ok(Update::Missing) => ("Session missing on server", 5),
+                        Ok(Update::MetadataReview) => ("Review campaign data", 5),
+                        Ok(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
+                        Ok(Update::Idle) => {
                             if link.status != "Up to date" {
                                 link.last_synced = Some(
                                     jiff::ZonedDateTime::now()
@@ -957,8 +959,8 @@ impl Desktop {
                             }
                             ("Up to date", 3)
                         }
-                        Some(Update::Uploaded) => ("Synchronising…", 0),
-                        Some(Update::Incoming(staged)) => {
+                        Ok(Update::Uploaded) => ("Synchronising…", 0),
+                        Ok(Update::Incoming(staged)) => {
                             if !can_receive {
                                 ("Synchronising…", 5)
                             } else if let Some(folder) = v.campaigns.iter().find(|c| c.id==campaign)
@@ -970,11 +972,11 @@ impl Desktop {
                                 ("Could not download session", 15)
                             }
                         }
-                        Some(Update::Review(review)) => {
+                        Ok(Update::Review(review)) => {
                             link.review = Some(review);
                             ("Review server edits", 0)
                         }
-                        None => ("Offline · retrying", 10),
+                        Err(issue) => issue.status(),
                     };
                     if prior_progress != link.progress {
                         cx.notify();
