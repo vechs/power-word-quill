@@ -304,6 +304,8 @@ The access list returns `members` with `user_id`, `name`, effective `role` and n
 }
 ```
 
+The access preview counts only writing authored by the signed-in owner. Its selected-recipient breakdown includes only the current campaign access list. Expired guests and removed members are excluded.
+
 Each list accepts null for all current and future values or an empty array for none. Session IDs must be published here. Track names match exactly across the selected sessions. A successful PUT returns 204. Refresh after a stale role or revision (409). Restrictions narrow the effective membership. Only an editor or GM with transcript, copy and edit rights can receive delegated publication. Withdrawal stays owner-only. Changing a member’s role clears delegated publication. A new campaign owner takes full session access. Upgrade all replicas before enabling policies.
 
 The default catalogue omits sessions without transcript and copy rights. Browser account sessions may append `?view=true` to the catalogue and single-session GET to use the reader, including when copying is disabled. A configured summary’s `access` includes the revision, five switches and track list. It omits the session allowlist. Unconfigured summaries retain the role defaults. Compare the access revision as well as the session revision on refresh. The browser catalogue’s `notebooks` lists campaign names and IDs with no visible sessions. Recording playback without copy permission requires the exact track’s browser cookie issued by `/listen`. Device bearer downloads are refused. This cannot prevent a reader from retaining delivered data.

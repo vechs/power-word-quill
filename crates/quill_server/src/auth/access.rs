@@ -145,19 +145,25 @@ pub(super) async fn list(
     // Preview only material the caller authored. Do not expose another
     // writer's pages, recipient lists, titles, secret blocks or citations.
     // Aggregate once per campaign, independently of the size of the roster.
+    // Do not send IDs for expired guests or former recipients who are
+    // outside the current campaign access list.
+    let eligible: Vec<Uuid> = members
+        .iter()
+        .filter_map(|m| m["user_id"].as_str()?.parse().ok())
+        .collect();
     let writing:Value=sqlx::query_scalar(
         "WITH own AS (
              SELECT visibility,recipients FROM materials
              WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3),
           counts AS (
              SELECT recipient,count(*) AS total FROM own,unnest(recipients) recipient
-             WHERE visibility='selected' GROUP BY recipient)
+             WHERE visibility='selected' AND recipient=ANY($4::uuid[]) GROUP BY recipient)
          SELECT jsonb_build_object('total',count(*),
              'campaign',count(*) FILTER (WHERE visibility='campaign'),
              'gm',count(*) FILTER (WHERE visibility='gm'),
              'selected',coalesce((SELECT jsonb_object_agg(recipient,total) FROM counts),'{}'::jsonb))
          FROM own")
-         .bind(wid).bind(cid).bind(user.id).fetch_one(&mut *tx).await?;
+         .bind(wid).bind(cid).bind(user.id).bind(eligible).fetch_one(&mut *tx).await?;
     Ok(Json(
         json!({"members":members,"sessions":sessions,"writing":writing}),
     ))
