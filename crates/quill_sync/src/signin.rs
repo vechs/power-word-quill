@@ -302,6 +302,22 @@ impl Browser {
     /// # Errors
     /// Returns an error on expiry, cancellation, or an unsuccessful exchange.
     pub fn wait(self, cancel: &AtomicBool) -> io::Result<String> {
+        self.receive(cancel, |base, code, verifier| {
+            post(
+                base,
+                "native/exchange",
+                &json!({"method":"oauth","code":code,"verifier":verifier}),
+                None,
+            )
+            .and_then(|v| token(&v))
+        })
+    }
+
+    fn receive<T>(
+        self,
+        cancel: &AtomicBool,
+        exchange: impl FnOnce(&str, &str, &str) -> io::Result<T>,
+    ) -> io::Result<T> {
         let deadline = Instant::now() + Duration::from_secs(300);
         while !cancel.load(Ordering::Acquire) && Instant::now() < deadline {
             match self.listener.accept() {
@@ -314,13 +330,7 @@ impl Browser {
                     if cancel.load(Ordering::Acquire) {
                         break;
                     }
-                    let result = post(
-                        &self.base,
-                        "native/exchange",
-                        &json!({"method":"oauth","code":code,"verifier":self.verifier}),
-                        None,
-                    )
-                    .and_then(|v| token(&v));
+                    let result = exchange(&self.base, &code, &self.verifier);
                     reply(
                         &mut stream,
                         "200 OK",
@@ -373,6 +383,33 @@ impl Browser {
         hex(code).then(|| code.to_owned())
     }
 }
+/// A separate purpose-bound browser attempt, never a persistent device sign-in.
+#[derive(Debug)]
+pub struct WizardBrowser(Browser);
+
+impl WizardBrowser {
+    /// Start a short design confirmation in the system browser.
+    /// # Errors
+    /// Fails when the server address or local callback is unavailable.
+    pub fn new(input: &str) -> io::Result<(Self, String)> {
+        let (browser, link) = Browser::new(input)?;
+        Ok((Self(browser), format!("{link}&wizard=true")))
+    }
+
+    /// Pass the proof to the authenticated device transport once.
+    /// # Errors
+    /// Fails after cancellation, timeout, or rejection of the account.
+    pub fn wait<T>(
+        self,
+        cancel: &AtomicBool,
+        exchange: impl FnOnce(&Value) -> Option<T>,
+    ) -> io::Result<T> {
+        self.0.receive(cancel, |_, code, verifier| {
+            exchange(&json!({"code":code,"verifier":verifier})).ok_or_else(failure)
+        })
+    }
+}
+
 fn reply(stream: &mut TcpStream, status: &str, message: &str) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = write!(
@@ -522,6 +559,15 @@ mod tests {
         );
         assert!(approve("https://example.org/pwq", "synthetic", &code).is_err());
         assert!(approve("https://example.org/pwq", "synthetic", "pwq-lan-v1").is_err());
+    }
+
+    #[test]
+    fn wizard_callback_preserves_prefix_and_cancels_without_exchange() -> io::Result<()> {
+        let (pending, link) = WizardBrowser::new("https://example.org/pwq")?;
+        assert!(link.starts_with("https://example.org/pwq/api/v1/oauth/choose?"));
+        assert!(link.ends_with("&wizard=true"));
+        assert!(pending.wait(&AtomicBool::new(true), |_| Some(())).is_err());
+        Ok(())
     }
 
     #[test]

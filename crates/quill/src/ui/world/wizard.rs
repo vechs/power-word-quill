@@ -39,6 +39,7 @@ struct Scope {
 pub(super) struct Editor {
     id: Uuid,
     scope: Scope,
+    cancel: Arc<AtomicBool>,
     login: Option<Login>,
     grant: Option<Arc<Grant>>,
     deadline: Option<Instant>,
@@ -46,6 +47,11 @@ pub(super) struct Editor {
     values: BTreeMap<String, Field>,
     busy: bool,
     error: bool,
+}
+impl Drop for Editor {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
 }
 impl Editor {
     fn valid(&self, app: &Desktop) -> bool {
@@ -219,6 +225,7 @@ impl Desktop {
         };
         self.world.wizard = Some(Editor {
             id: Uuid::new_v4(),
+            cancel: Arc::default(),
             scope: Scope {
                 url: url.to_owned(),
                 workspace: w.id,
@@ -242,7 +249,7 @@ impl Desktop {
             .as_ref()
             .is_some_and(|e| e.id == id && e.valid(self))
     }
-    fn wizard_login(&mut self, cx: &mut Context<Self>) {
+    fn wizard_login(&mut self, provider: bool, cx: &mut Context<Self>) {
         let Some(e) = self
             .world
             .wizard
@@ -255,17 +262,42 @@ impl Desktop {
             return;
         };
         let Some(l) = &e.login else { return };
-        let body = json!({"username":l.user.read(cx).as_str(),"password":l.password.read(cx).as_str(),"factor":l.factor.read(cx).as_str()});
+        let cancel = Arc::clone(&e.cancel);
+        let browser = if provider {
+            let Ok((listener, link)) = quill_sync::signin::WizardBrowser::new(&e.scope.url) else {
+                self.error = Some(tr("Could not open the sign-in callback.").into());
+                cx.notify();
+                return;
+            };
+            cx.open_url(&link);
+            Some(listener)
+        } else {
+            None
+        };
+        let body = (!provider).then(||json!({"username":l.user.read(cx).as_str(),"password":l.password.read(cx).as_str(),"factor":l.factor.read(cx).as_str()}));
         let url = e.scope.url.clone();
         let id = e.id;
-        let start = Instant::now();
+
         if let Some(edit) = &mut self.world.wizard {
             edit.busy = true;
             edit.login = None;
         }
         cx.notify();
         let request = self.runtime.spawn_blocking(move || {
-            let mut result = api.post_json::<Value>("native/wizard", &body).ok()?;
+            let post = |path: &str, data: &Value| {
+                if cancel.load(Ordering::Acquire) {
+                    return None;
+                }
+                let start = Instant::now();
+                Some((start, api.post_json::<Value>(path, data).ok()?))
+            };
+            let (start, mut result) = if let Some(listener) = browser {
+                listener
+                    .wait(&cancel, |proof| post("native/wizard/exchange", proof))
+                    .ok()?
+            } else {
+                post("native/wizard", &body?)?
+            };
             let Value::String(token) = result["token"].take() else {
                 return None;
             };
@@ -414,10 +446,11 @@ impl Desktop {
             .border_color(color(BORDER))
             .child(bar);
         if let Some(l) = &e.login {
-            panel=panel.child(heading(TITLE)).child(label("Confirm your account for 15 minutes of GM editing. Use the browser for SSO or publication."))
+            panel=panel.child(heading(TITLE)).child(label("Confirm your account for 15 minutes of GM editing. Publication needs separate approval."))
             .child(input("gm-user",&l.user,"Username")).child(input("gm-pass",&l.password,"Password"))
             .child(input("gm-code",&l.factor,"Two-factor code (if enabled)"))
-            .child(button("gm-confirm","Confirm account").on_click(cx.listener(|app,_,_,cx|app.wizard_login(cx))));
+            .child(button("gm-confirm","Confirm account").on_click(cx.listener(|app,_,_,cx|app.wizard_login(false,cx))))
+            .child(button("gm-browser",tr("Sign in with browser")).on_click(cx.listener(|app,_,_,cx|app.wizard_login(true,cx))));
         } else if e.error {
             panel=panel.child(label("Unable to confirm access or save changes. Check the saved drafts before retrying.")).child(button("wizard-reopen","Reopen wizard").on_click(cx.listener(|app,_,_,cx|app.begin_wizard(cx))));
         } else if e.busy {
@@ -474,6 +507,7 @@ impl Desktop {
         }
         self.world.wizard = Some(Editor {
             id: Uuid::new_v4(),
+            cancel: Arc::default(),
             scope: Scope {
                 url: String::new(),
                 workspace,
