@@ -2,6 +2,7 @@
 //! visible version vector. A changed vector is compared with the caller's
 //! previous keys, so removals never expose identifiers the caller didn't send.
 use super::*;
+mod atlas;
 mod extras;
 #[path = "../../quill_core/src/speaker_replica.rs"]
 mod speaker_replica;
@@ -183,7 +184,7 @@ async fn manifest(
 
 type Resource = (Uuid, Uuid, String);
 fn personal(kind: &str) -> bool {
-    matches!(kind, "views" | "searches" | "vocabulary" | "pins")
+    matches!(kind, "atlas" | "views" | "searches" | "vocabulary" | "pins")
 }
 async fn authorised_resource(
     state: &AppState,
@@ -202,6 +203,7 @@ async fn authorised_resource(
             | "vocabulary"
             | "attribution"
             | "views"
+            | "atlas"
             | "pins"
             | "searches"
     ) {
@@ -235,10 +237,10 @@ async fn fetch(
     } else {"SELECT version,body FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)"})
       .bind(w).bind(c).bind(user.id).bind(&kind).fetch_optional(&mut *tx).await?;
     // The first upload requires a fresh authorisation check and confirmation
-    // that no previous identities exist. An empty store has no payload.
+    // that no previous private copy exists. An empty store has no payload.
     let (version, body) = match row {
         Some(row) => row,
-        None if kind == "identities" => (0, Value::Null),
+        None if matches!(kind.as_str(), "identities" | "atlas") => (0, Value::Null),
         None => return Err(sqlx::Error::RowNotFound.into()),
     };
     Ok(private(
@@ -261,7 +263,10 @@ async fn write(
 ) -> ApiResult<Response> {
     let mut tx = authorised_resource(&state, &user, &scope).await?;
     let (w, c, kind) = scope;
-    if req.account != user.id || req.base < 0 || req.operation.is_nil() || !valid(&kind, &req.body)
+    if req.account != user.id
+        || req.base < 0
+        || req.operation.is_nil()
+        || !valid(&kind, &req.body, c)
     {
         return Err(INVALID);
     }
@@ -326,7 +331,7 @@ async fn write(
     tx.commit().await?;
     Ok(private(json!({"version":version})))
 }
-fn valid(kind: &str, body: &Value) -> bool {
+fn valid(kind: &str, body: &Value, campaign: Uuid) -> bool {
     fn name(v: &Value) -> bool {
         v.as_str().is_some_and(|s| {
             !s.trim().is_empty() && s.len() <= 640 && !s.chars().any(char::is_control)
@@ -356,6 +361,7 @@ fn valid(kind: &str, body: &Value) -> bool {
                         })
                 })
         }
+        "atlas" => atlas::valid(body, campaign),
         "views" => views::valid(body),
         "searches" => body.as_object().is_some_and(|o| {
             o.len() <= 250

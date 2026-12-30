@@ -73,6 +73,17 @@ def check(env, a, b):
     save_pins([pref],200)
     assert api(b,sync+"/pins",player)["body"]=={"order":[pref]}
     api(b,sync+"/pins",token,status=404)
+    atlas=sync+"/atlas"
+    edge=uid()+"/"+uid()
+    pin=dict(cover="e"*64,relation="appearsIn",pin=dict(x=0,y=65535))
+    assert api(b,atlas,player)["version"]==0
+    atlas_write=dict(account=guest["user_id"],base=0,operation=uid(),body={edge:pin})
+    api(a,atlas,player,dict(atlas_write,body={edge:dict(pin,title="private")}),"PUT",400)
+    for host in (a,b):
+        assert api(host,atlas,player,atlas_write,"PUT")=={"version":1}
+    assert api(b,atlas,player)["body"]=={edge:pin}
+    assert api(b,atlas,token)["body"] is None
+    assert "atlas" not in api(b,sync,token)["resources"]
     # Personal searches work without ownership. Preserve unknown expressions
     # without offering them as weaker browser filters.
     searches=sync+"/searches"
