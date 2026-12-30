@@ -209,6 +209,7 @@ enum Dialog {
         folder: PathBuf,
         session: Uuid,
         points: Vec<quick::Point>,
+        sharing: quick::Sharing,
     },
     Health {
         id: Uuid,
@@ -4888,7 +4889,7 @@ impl Desktop {
             Dialog::Corrections(pending) => (tr("Offline corrections").into(), self.proposal_review(pending,cx),None),
             Dialog::Storage(view) => (tr("Storage Manager").into(), view.render(cx), None),
             Dialog::Statistics(report) => (tr("Session statistics").into(), report.render(cx), None),
-            Dialog::Quick { folder, session, points } => (tr("Quick markers").into(), self.quick_list(folder, *session, points, cx), None),
+            Dialog::Quick { folder, session, points, sharing } => (tr("Quick markers").into(), self.quick_list(folder, *session, points, sharing, cx), None),
             Dialog::Health { id, incidents } => (
                 tr("Recording health").into(), self.health_report(*id, incidents, cx), None,
             ),

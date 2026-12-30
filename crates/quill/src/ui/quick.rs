@@ -1,7 +1,9 @@
 //! User bookmarks are on the compacted audio clock. They deliberately have
 //! no dependency on OCR, a particular transcript row or a completed decode.
 use super::*;
+mod sharing;
 use serde::{Deserialize, Serialize};
+pub(super) use sharing::Sharing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +35,7 @@ impl Action {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Point {
     action: Action,
@@ -158,6 +160,7 @@ impl Desktop {
         };
         if let Some(points) = self.result(Point::load(&library.folder, session), cx) {
             self.dialog = Some(Dialog::Quick {
+                sharing: self.quick_sharing(session, &points),
                 folder: library.folder,
                 session,
                 points,
@@ -171,10 +174,15 @@ impl Desktop {
         folder: &std::path::Path,
         id: Uuid,
         points: &[Point],
+        sharing: &Sharing,
         cx: &Context<Self>,
     ) -> Div {
         let live = self.live.as_ref().is_some_and(|l| l.id == id);
         let valid = self.library().is_some_and(|l| l.folder == folder);
+        if let Some(review) = self.marker_review(sharing, cx) {
+            return review;
+        }
+        let can_share = valid && !live && self.can_review_markers(id, sharing);
         div()
             .flex()
             .flex_col()
@@ -200,6 +208,18 @@ impl Desktop {
                     )
                 };
                 row.child(point.action.title())
+                    .when(can_share && sharing.has_anchor(i), |row| {
+                        row.child(
+                            tool_button(
+                                ("share-quick", i),
+                                "cloud-upload.svg",
+                                tr("Review marker for sharing"),
+                            )
+                            .on_click(
+                                cx.listener(move |app, _, _, cx| app.check_quick_marker(i, cx)),
+                            ),
+                        )
+                    })
             }))
     }
 }

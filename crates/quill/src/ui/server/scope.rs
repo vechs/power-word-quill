@@ -153,6 +153,22 @@ impl Desktop {
         .then_some(p)
     }
 
+    pub(in crate::ui) fn marker_destination(
+        &self,
+        session: Uuid,
+    ) -> Option<(&Profile, Api, Arc<AtomicBool>)> {
+        let profile = self.document_profile()?;
+        let link = &self.server.current;
+        if !profile.scope.includes(session) || link.review.is_some() || self.settings.demo {
+            return None;
+        }
+        let api = self
+            .server
+            .client_for(&profile.url, &link.material_stop)?
+            .campaign_client(&link.publication_stop)?;
+        Some((profile, api, Arc::clone(&link.publication_stop)))
+    }
+
     pub(in crate::ui) fn save_document_profile(
         &mut self,
         profile: Profile,

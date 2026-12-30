@@ -12,6 +12,36 @@ pub(crate) struct Outbox {
 }
 
 impl Profile {
+    // A marker must target the exact acknowledged publication, including
+    // references and local edits. Never substitute the newest server version.
+    pub(crate) fn marker_version(&self, id: Uuid) -> StorageResult<u64> {
+        if self.scope.paused || !self.scope.includes(id) {
+            return Err(invalid().into());
+        }
+        let mut catalog = sync_archive::scoped_library(
+            self.root.clone(),
+            Arc::new(Mutex::new(None)),
+            Some(self.campaign),
+        )
+        .catalog()?;
+        let campaign = self.campaign.to_string();
+        let target = format!("{campaign}/{id}");
+        let session = catalog
+            .sessions
+            .iter()
+            .find(|s| s.id == target && s.campaign_id == campaign && !s.live)
+            .ok_or_else(invalid)?;
+        catalog.references.retain(|r| r.campaign_id == campaign);
+        let revision = stamp(&(session, stamp(&catalog.references)?))?;
+        let heads: BTreeMap<Uuid, Head> =
+            store::read(&self.directory()?.join("heads.json"))?.ok_or_else(invalid)?;
+        Ok(heads
+            .get(&id)
+            .filter(|h| !h.deleted && h.version > 0 && h.revision == revision)
+            .ok_or_else(invalid)?
+            .version)
+    }
+
     pub fn pending_sessions(&self, live: Option<(Uuid, Uuid)>) -> StorageResult<Outbox> {
         let source = sync_archive::scoped_library(
             self.root.clone(),

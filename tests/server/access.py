@@ -144,6 +144,10 @@ def exercise(env, base, other):
     assert overview["version"] == 1 and account["user_id"] in overview["reviewers"]
     assert {m["kind"] for m in overview["annotations"]} == {"scene", "flag"}
     assert any(m["resolved"] and m["assignee"] == account["user_id"] for m in overview["annotations"])
+    # Desktop quick markers may only insert. A late click leaves the current
+    # reviewer's assignment, title, resolution and revision unchanged.
+    call(markers, editor, dict(mark, kind="flag", title="Review later · 00:00:09"), "PUT", 409)
+    assert api(other, markers, editor)["annotations"] == overview["annotations"]
     api(other, audio_receipt, editor, status=404)
     raw(worker_path, worker, status=401, **lease_header)
     assert call("/worker/claim", worker, method="POST") is None

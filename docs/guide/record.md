@@ -61,6 +61,14 @@ While recording, open the bookmark beside the timer and choose **Mark scene**, *
 
 After recording, select the original session and open **Transcript actions (…) → Quick markers**. Choose a time to hear the lead-in. These are private audio bookmarks. They leave chapters, text highlights, Review Queue decisions and exports unchanged.
 
+### Share one marker
+
+Quick markers stay on this device by default. After the finished session has synced, open its **Quick markers** list. The cloud upload icon appears beside eligible markers on a connected campaign. It requires a single speech line with an explicit recording offset and duration covering the bookmark. Overlaps, silence, merged passages and highlight bookmarks do not qualify.
+
+Choose the icon to check access and preview the destination, session revision and matching line. **Mark scene** can create a chapter or a scene. **Review later** can create a review flag. Choose **Confirm** beside the intended type to publish its label and recording time at that line. Anyone with access to the session can see it. **Back** returns without sharing.
+
+Existing markers, assignments and resolutions stay intact. If access or the transcript changes, reopen the marker list after sync. If a connection drops while sharing, check the server before trying again.
+
 ## Sharing and input changes
 
 **Mac sharing.** On macOS 15.2 or later, the picker grants access to your selection. Power Word Quill does not request system-wide screen access or offer an entire display. A covered window can still provide speaker activity. Cancelling creates no session. **Start transcript** enables Discord audio on the same stream. Stopping transcription returns to the silent preview. To end the preview, open the arrow beside **Start transcript** and choose **Stop sharing**. The next share opens the picker again.
