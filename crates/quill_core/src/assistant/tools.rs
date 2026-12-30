@@ -597,7 +597,7 @@ mod tests {
             &folder,
             &json!({"review":true,"reviewIds":[id],"prompt":"Tag and highlight weather"}),
             |_, body| {
-                assert_eq!(body["entries"][0][6], "ooc");
+                assert_eq!(body["entries"][0][4], "ooc");
                 assert_eq!(body["sessionCasts"][0], json!(["Mira"]));
                 Ok(
                     json!({"suggestions":[{"line":1,"actor":"Mira","tag":"ic"}],"highlights":[

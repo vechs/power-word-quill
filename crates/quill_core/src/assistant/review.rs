@@ -51,30 +51,33 @@ impl Index {
 }
 
 #[derive(Default)]
-struct Sessions(Vec<Uuid>);
+struct Sessions {
+    ids: Vec<Uuid>,
+    indices: std::collections::BTreeMap<&'static str, Vec<usize>>,
+}
 
 impl Sessions {
-    fn row(&mut self, row: &Row, line: Option<usize>) -> Value {
+    fn row(&mut self, group: &'static str, row: &Row, line: Option<usize>) -> Value {
         let session = self
-            .0
+            .ids
             .iter()
             .position(|&id| id == row.session)
             .unwrap_or_else(|| {
-                self.0.push(row.session);
-                self.0.len() - 1
+                self.ids.push(row.session);
+                self.ids.len() - 1
             });
-        if row.tag == "unclassified" {
-            json!([line, session, row.time, row.speaker, row.actor, row.text])
-        } else {
-            json!([
-                line,
-                session,
-                row.time,
-                row.speaker,
-                row.actor,
-                row.text,
-                row.tag
-            ])
+        self.indices.entry(group).or_default().push(session);
+        row.evidence(line)
+    }
+
+    // Keep attribution across session boundaries without exporting UUIDs.
+    // Compact local models can discard optional context at the end of a list.
+    fn annotate(mut self, body: &mut Value) {
+        if self.ids.len() > 1 {
+            for (group, slots) in &mut self.indices {
+                slots.truncate(body[*group].as_array().map_or(0, Vec::len));
+            }
+            body["sessionIndices"] = json!(self.indices);
         }
     }
 }
@@ -144,18 +147,22 @@ pub(super) fn run(
     let mut system = format!(
         r#"{GUIDE} Find likely transcription mistakes. Preserve wording and meaning.
 Queue entries may have gaps. Do not assume consecutive lines are adjacent dialogue.
-Dialogue rows are [line, zero-based index into sessions, time, speaker, actor, text, optional tag (default unclassified)].
+Dialogue rows are [line or null, UTC Unix milliseconds or null, speaker, actor, tag, text]. sessionIndices, when present, gives the zero-based session for each row in each list. Otherwise all rows belong to session 0.
 Only propose changes for entries. Copy the exact integer line. Never edit context. Combine all changes to a line in one suggestion. Omit unchanged fields.
-Tag clear unclassified speech (ic = in character, ooc = out of character, narration = GM narration, rules = rules discussion, table = table talk). Preserve existing tags unless asked. For ic only, fill a missing actor if supported by evidence, using a campaign default or that session's current cast (sessionCasts indexed like sessions). Distinguish GM narration from speaking as a character.
+Tag clear unclassified speech (ic = in character, ooc = out of character, narration = GM narration, rules = rules discussion, table = table talk). Preserve existing tags unless asked. For ic only, fill a missing actor if supported by evidence, using a campaign default or that session's current cast (sessionCasts indexed by session). Distinguish GM narration from speaking as a character.
 Return only JSON: {{"suggestions":[{{"line":1,"after":"complete replacement text","tag":"ic","actor":"actor name","reason":"brief evidence"}}],"highlights":[]}}.
 Only when requested, propose highlights as {{"line":1,"quote":"exact substring","colour":"theme","reason":"brief evidence"}} using the requested topic mapping (theme or 1 to 10: yellow, orange, red, pink, purple, indigo, blue, turquoise, green, lime). Include one-based occurrence for a repeated quote and note only if requested.
 Use empty arrays when uncertain."#
     );
     if selected.iter().any(|r| !r.nearby.is_empty()) {
-        system.push_str(" Public Foundry events are context only. Each row is [session index,time,kind,user,character,description]. Use these to check names and game terms. Never assume the player spoke a roll total.");
+        system.push_str(" Public Foundry events are context only. Each row is [session index,UTC Unix milliseconds or null,kind,user,character,description]. Use these to check names and game terms. Never assume the player spoke a roll total.");
     }
     let eligible: Vec<_> = related.iter().filter(|row| pending(row)).collect();
-    let mut context = campaign.clone();
+    let roster = json!({
+        "speakers":campaign["party"]["channelMembers"], "gm":campaign["party"]["gm"],
+        "defaults":campaign["party"]["defaultActors"], "current":campaign["cast"]["current"]
+    });
+    let mut context = roster.clone();
     let casts = if input["session"].is_null() {
         let mut stages = crate::actors::state(folder, None, None, "", "", "")?.stages;
         let selected_sessions: HashSet<_> = selected.iter().map(|row| row.session).collect();
@@ -252,7 +259,7 @@ Use empty arrays when uncertain."#
         let entries: Vec<_> = chunk
             .iter()
             .enumerate()
-            .map(|(i, r)| sessions.row(r, Some(reviewed + i + 1)))
+            .map(|(i, r)| sessions.row("entries", r, Some(reviewed + i + 1)))
             .collect();
         let end = reviewed + chunk.len();
         let first = positions[&chunk[0].id];
@@ -260,12 +267,12 @@ Use empty arrays when uncertain."#
         let preceding: Vec<_> = queue[first.saturating_sub(NEIGHBOURS)..first]
             .iter()
             .filter(|row| unchanged(row))
-            .map(|row| sessions.row(row, None))
+            .map(|row| sessions.row("preceding", row, None))
             .collect();
         let following: Vec<_> = queue[last..(last + NEIGHBOURS).min(queue.len())]
             .iter()
             .filter(|row| unchanged(row))
-            .map(|row| sessions.row(row, None))
+            .map(|row| sessions.row("following", row, None))
             .collect();
         let context = if history.0.is_empty() && parts.is_empty() {
             String::new()
@@ -284,7 +291,7 @@ Use empty arrays when uncertain."#
         ranked.sort_unstable_by_key(|&(id, _)| id);
         let other: Vec<_> = ranked
             .iter()
-            .map(|&(id, _)| sessions.row(&related[id], None))
+            .map(|&(id, _)| sessions.row("otherSessionExcerpts", &related[id], None))
             .collect();
 
         // Explicit citations (including spoken numbers) outrank keyword matches.
@@ -309,12 +316,12 @@ Use empty arrays when uncertain."#
             .map(|(_, part)| part)
             .collect();
 
-        let mut body = json!({"request":prompt,"campaign":campaign,"sessions":sessions.0,
+        let mut body = json!({"request":prompt,"campaign":roster,
             "entries":entries,"otherSessionExcerpts":other,"preceding":preceding,
             "following":following,"references":references});
         if !casts.is_empty() {
             body["sessionCasts"] = json!(sessions
-                .0
+                .ids
                 .iter()
                 .map(|id| casts.get(id))
                 .collect::<Vec<_>>());
@@ -325,7 +332,10 @@ Use empty arrays when uncertain."#
                 let Some(mut event) = item.as_array().cloned() else {
                     continue;
                 };
-                event.insert(0, json!(sessions.0.iter().position(|s| *s == row.session)));
+                event.insert(
+                    0,
+                    json!(sessions.ids.iter().position(|s| *s == row.session)),
+                );
                 let event = Value::Array(event);
                 if evidence.len() < (if local { 4 } else { 24 }) && !evidence.contains(&event) {
                     evidence.push(event);
@@ -338,6 +348,7 @@ Use empty arrays when uncertain."#
         if local {
             super::ollama::compact(&mut body);
         }
+        sessions.annotate(&mut body);
         count += complete(&system, body)
             .and_then(|answer| proposals(folder, chunk, reviewed + 1, &answer))
             .map_err(|error| {
@@ -398,7 +409,7 @@ mod tests {
         run(
             tmp.path(),
             &json!({}),
-            &json!({}),
+            &json!({"name":"PRIVATE","party":{"id":sessions[0],"serverName":"PRIVATE"},"cast":{"actors":["PRIVATE"]}}),
             rows.clone(),
             &[],
             &Default::default(),
@@ -409,15 +420,27 @@ mod tests {
                 let before = body["preceding"].as_array().expect("JSON array");
                 let after = body["following"].as_array().expect("JSON array");
                 neighbours += before.len() + after.len();
+                let raw = body.to_string();
+                assert!(!raw.contains("PRIVATE"));
+                assert!(sessions.iter().all(|id| !raw.contains(&id.to_string())));
+                if seen < 500 && seen + entries.len() > 500 {
+                    assert_eq!(body["sessionIndices"]["entries"][499 - seen], 0);
+                    assert_eq!(body["sessionIndices"]["entries"][500 - seen], 1);
+                }
                 for (offset, compact) in before.iter().chain(entries).chain(after).enumerate() {
                     let i = seen + offset - before.len();
                     let row = &rows[i];
-                    let session = compact[1].as_u64().expect("unsigned integer") as usize;
-                    assert_eq!(body["sessions"][session], json!(row.session));
                     let line = (seen..seen + entries.len()).contains(&i).then_some(i + 1);
                     assert_eq!(
                         compact,
-                        &json!([line, session, row.time, row.speaker, row.actor, row.text])
+                        &json!([
+                            line,
+                            super::super::archive_utc_ms(row.time),
+                            row.speaker,
+                            row.actor,
+                            row.tag,
+                            row.text
+                        ])
                     );
                 }
                 seen += entries.len();
@@ -459,7 +482,8 @@ mod tests {
             calls += 1;
             for key in ["entries", "preceding", "following"] {
                 for row in body[key].as_array().expect("JSON array") {
-                    let time = row[2].as_f64().expect("numeric timestamp") as usize;
+                    let time = ((row[1].as_i64().expect("numeric timestamp") - 978_307_200_000)
+                        / 1000) as usize;
                     assert_eq!(time % 2, 1);
                     if key == "entries" {
                         sent.push(time);
@@ -641,7 +665,11 @@ mod tests {
                     .as_str()
                     .expect("JSON string"),
             )?;
-            assert_eq!(body["sessions"], json!([session, previous]));
+            assert_eq!(body["sessionIndices"]["otherSessionExcerpts"], json!([1]));
+            assert_eq!(body["sessionIndices"]["entries"][0], 0);
+            for id in [session, previous] {
+                assert!(!body.to_string().contains(&id.to_string()));
+            }
             let (time, word, reference) = if calls == 0 {
                 (1.125, "Cobalt", "Gem")
             } else {
@@ -649,7 +677,14 @@ mod tests {
             };
             assert_eq!(
                 body["otherSessionExcerpts"],
-                json!([[null, 1, time, "June", "Orson", word]])
+                json!([[
+                    null,
+                    super::super::archive_utc_ms(time),
+                    "June",
+                    "Orson",
+                    "unclassified",
+                    word
+                ]])
             );
             assert_eq!(body["references"].as_array().expect("JSON array").len(), 1);
             assert_eq!(body["references"][0]["heading"], reference);

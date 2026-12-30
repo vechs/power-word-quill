@@ -49,7 +49,7 @@ impl<'a> Timeline<'a> {
             .iter()
             .map(|(time, event)| {
                 json!([
-                    time,
+                    super::archive_utc_ms(*time),
                     event.kind,
                     event.user,
                     event.token,

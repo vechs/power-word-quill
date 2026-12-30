@@ -154,6 +154,19 @@ fn multiple_speakers<'de, D: serde::Deserializer<'de>>(de: D) -> Result<bool, D:
     Ok(map.is_some_and(|m| m.len() > 1))
 }
 
+impl Row {
+    fn evidence(&self, number: Option<usize>) -> Value {
+        quill_intelligence::evidence(
+            number,
+            archive_utc_ms(self.time),
+            &self.speaker,
+            self.actor.as_deref(),
+            &self.tag,
+            &self.text,
+        )
+    }
+}
+
 fn rows(folder: &Path, session: Option<Uuid>) -> StorageResult<Vec<Row>> {
     matching_rows(folder, session, None)
 }
@@ -236,7 +249,12 @@ fn campaign(folder: &Path, session: Option<Uuid>) -> StorageResult<Value> {
         .and_then(|name| name.to_str())
         .unwrap_or_default();
     let cast = actors::state(folder, session, None, "", "", "")?;
-    Ok(json!({"name":name,"party":campaign,"cast":cast,"timeUnit":"seconds since 2001-01-01 UTC"}))
+    // Never serialize the campaign record into MCP or provider context. The
+    // Discord server and future identity settings do not belong in a roster.
+    let party = campaign.map(
+        |c| json!({"channelMembers":c.channel_members,"gm":c.gm,"defaultActors":c.default_actors}),
+    );
+    Ok(json!({"name":name,"party":party,"cast":cast,"timeUnit":"seconds since 2001-01-01 UTC"}))
 }
 
 fn keywords(query: &str) -> HashSet<String> {
@@ -593,9 +611,16 @@ mod tests {
             let first = n * 80;
             assert_eq!(
                 body["entries"][0],
-                json!([first + 1, 0, first as f64, "J", null, "Mira"])
+                json!([
+                    first + 1,
+                    978_307_200_000_i64 + first as i64 * 1000,
+                    "J",
+                    null,
+                    "unclassified",
+                    "Mira"
+                ])
             );
-            assert_eq!(body["sessions"], json!([id]));
+            assert!(!body.to_string().contains(&id.to_string()));
             assert_eq!(
                 body["preceding"].as_array().expect("JSON array").len(),
                 first.min(4)
