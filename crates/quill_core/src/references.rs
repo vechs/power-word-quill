@@ -1,4 +1,5 @@
 mod editions;
+mod preferences;
 use crate::{archive, invalid, StorageResult};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
