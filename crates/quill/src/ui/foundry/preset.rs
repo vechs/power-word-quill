@@ -3,8 +3,9 @@
 use super::*;
 use std::sync::atomic::AtomicBool;
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Default)]
 struct Relay {
+    provider: String,
     configured: bool,
     world: String,
     relay_url: String,
@@ -12,8 +13,17 @@ struct Relay {
 }
 
 impl Relay {
+    fn owlbear(&self) -> bool {
+        self.provider == "owlbear"
+            && self.revision > 0
+            && !self.configured
+            && self.world.is_empty()
+            && self.relay_url.is_empty()
+    }
+
     fn valid(&self) -> bool {
-        self.configured
+        self.provider == "foundry"
+            && self.configured
             && self.revision > 0
             && (1..=64).contains(&self.world.len())
             && self
@@ -41,7 +51,19 @@ impl Relay {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Action {
+    Refresh,
+    Copy,
+    Paste,
+}
+
+#[derive(Clone)]
 struct Target {
+    user: Option<Uuid>,
+    server: String,
+    gm: bool,
+    owner: bool,
     workspace: Uuid,
     campaign: Uuid,
     stop: Arc<AtomicBool>,
@@ -69,6 +91,14 @@ impl Target {
         let api = app.server.client_for(server, &stop)?;
         Some((
             Self {
+                user: workspace.user_id,
+                server: server.to_owned(),
+                gm: workspace
+                    .campaign_roles
+                    .get(campaign)
+                    .unwrap_or(&workspace.role)
+                    == "gm",
+                owner: workspace.owns(*campaign),
                 workspace: workspace.id,
                 campaign: *campaign,
                 stop,
@@ -79,7 +109,11 @@ impl Target {
     }
 
     fn same(&self, other: &Self) -> bool {
-        self.field == other.field
+        self.user == other.user
+            && self.server == other.server
+            && self.gm == other.gm
+            && self.owner == other.owner
+            && self.field == other.field
             && self.workspace == other.workspace
             && self.campaign == other.campaign
             && Arc::ptr_eq(&self.stop, &other.stop)
@@ -90,6 +124,8 @@ pub(in crate::ui) struct Preset {
     target: Target,
     relay: Relay,
     pub(super) copied: bool,
+    loading: bool,
+    labels: Vec<String>,
 }
 
 impl Preset {
@@ -103,73 +139,267 @@ impl Preset {
 }
 
 impl Desktop {
-    pub(super) fn load_relay(&self, copy: bool, cx: &Context<Self>) {
+    pub(in crate::ui) fn linked_tabletop(&self, existing: Option<Uuid>) -> bool {
+        existing.is_some_and(|id| {
+            self.active == Some(id)
+                && self
+                    .server
+                    .material_link(&self.settings.root, id, self.materials.selection)
+                    .is_some()
+        })
+    }
+
+    fn live_preset(&self) -> Option<&Preset> {
+        let Some(Dialog::Foundry {
+            preset: Some(p), ..
+        }) = &self.dialog
+        else {
+            return None;
+        };
+        Target::open(self)
+            .filter(|(target, _)| target.same(&p.target))
+            .map(|_| p.as_ref())
+    }
+
+    pub(in crate::ui) fn registration_visible(&self) -> bool {
+        match &self.dialog {
+            Some(Dialog::Foundry {
+                preset: None,
+                secret,
+                ..
+            }) => !secret.is_empty(),
+            Some(Dialog::Foundry { secret, .. }) => {
+                !secret.is_empty()
+                    && self
+                        .live_preset()
+                        .is_some_and(|p| !p.loading && p.relay.valid())
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn provider_panel(&self, cx: &Context<Self>) -> Div {
+        let mut panel = div().flex().flex_col().gap_2();
+        let Some(p) = self.live_preset() else {
+            return panel.child(label(tr("Result unavailable. Close and reopen to retry.")));
+        };
+        if p.loading {
+            return panel.child(label(tr("Loading…")));
+        }
+        let mut actions = div().flex().flex_wrap().gap_2().child(
+            button("tabletop-refresh", tr("Refresh"))
+                .on_click(cx.listener(|v, _, _, cx| v.load_relay(Action::Refresh, cx))),
+        );
+        if p.target.gm || p.target.owner {
+            actions = actions.child(
+                action_button("tabletop-open", "link.svg", tr("Campaign settings")).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        if let Some(p) = v.live_preset()
+                            && (p.target.gm || p.target.owner)
+                            && crate::server::origin(&p.target.server).as_deref()
+                                == Some(&p.target.server)
+                        {
+                            cx.open_url(&format!("{}/campaign-admin", p.target.server));
+                        }
+                    }),
+                ),
+            );
+        }
+        if p.relay.valid() {
+            return panel
+                .child(label(tr("Foundry VTT")).text_color(color(ACCENT)))
+                .child(actions);
+        }
+        if p.relay.owlbear() {
+            panel = panel.child(
+                label(format!("Owlbear Rodeo · {}", tr("Read only"))).text_color(color(ACCENT)),
+            );
+            if p.target.gm {
+                panel=panel.child(label(tr("Paste a character selection for a private preview. Closing this window clears it.")).whitespace_normal());
+                actions = actions.child(
+                    button("tabletop-paste", tr("Paste"))
+                        .on_click(cx.listener(|v, _, _, cx| v.load_relay(Action::Paste, cx))),
+                );
+                if !p.labels.is_empty() {
+                    actions =
+                        actions.child(button("tabletop-clear", tr("Clear previews")).on_click(
+                            cx.listener(|v, _, _, cx| {
+                                if let Some(Dialog::Foundry {
+                                    preset: Some(p), ..
+                                }) = &mut v.dialog
+                                {
+                                    p.labels.clear();
+                                }
+                                cx.notify();
+                            }),
+                        ));
+                }
+            } else {
+                panel = panel.child(
+                    label(tr("Only a campaign GM can preview an Owlbear selection."))
+                        .whitespace_normal(),
+                );
+            }
+            return panel.child(actions).children(
+                p.labels
+                    .iter()
+                    .map(|v| label(v.clone()).whitespace_normal()),
+            );
+        }
+        let notice = if p.relay.provider == "none" {
+            tr("No tabletop shared with this campaign.")
+        } else {
+            tr("Could not verify access. Refresh before trying again.")
+        };
+        actions = actions.child(
+            button("local-registration", tr("Use local Foundry settings")).on_click(cx.listener(
+                |v, _, _, cx| {
+                    if !v
+                        .live_preset()
+                        .is_some_and(|p| !p.loading && p.relay.provider != "owlbear")
+                    {
+                        return;
+                    }
+                    if let Some(Dialog::Foundry { preset, secret, .. }) = &mut v.dialog {
+                        if secret.is_empty() {
+                            match generate() {
+                                Ok(key) => *secret = key,
+                                Err(err) => {
+                                    v.error = Some(err.to_string());
+                                    cx.notify();
+                                    return;
+                                }
+                            }
+                        }
+                        *preset = None;
+                    }
+                    cx.notify();
+                },
+            )),
+        );
+        panel
+            .child(label(notice).whitespace_normal())
+            .child(actions)
+    }
+
+    pub(super) fn load_relay(&mut self, action: Action, cx: &mut Context<Self>) {
         let Some((target, api)) = Target::open(self) else {
             return;
         };
-        let path = format!(
-            "workspaces/{}/campaigns/{}/foundry-relay",
-            target.workspace, target.campaign
-        );
-        let request = self
-            .runtime
-            .spawn_blocking(move || api.get::<Relay>(&path).ok().filter(Relay::valid));
+        let Some(Dialog::Foundry { preset, .. }) = &mut self.dialog else {
+            return;
+        };
+        let prior = preset.get_or_insert_with(|| {
+            Box::new(Preset {
+                target: target.clone(),
+                relay: Relay::default(),
+                copied: false,
+                loading: false,
+                labels: Vec::new(),
+            })
+        });
+        if prior.loading
+            || !target.same(&prior.target)
+            || action == Action::Paste && (!target.gm || !prior.relay.owlbear())
+        {
+            return;
+        }
+        prior.loading = true;
+        prior.labels.clear();
+        self.error = None;
+        let (w, c, user) = (target.workspace, target.campaign, target.user);
+        let request = self.runtime.spawn_blocking(move || {
+            let path = format!("workspaces/{w}/campaigns/{c}/vtt");
+            let relay = api.get::<Relay>(&path).ok()?;
+            if action == Action::Paste {
+                let spaces = api
+                    .get::<Vec<crate::server::Workspace>>("workspaces")
+                    .ok()?;
+                if !spaces.iter().any(|s| {
+                    s.id == w
+                        && user.is_some()
+                        && s.user_id == user
+                        && !s.departed_campaigns.contains(&c)
+                        && s.campaign_roles.get(&c).unwrap_or(&s.role) == "gm"
+                }) {
+                    return None;
+                }
+            }
+            Some(relay)
+        });
         cx.spawn(async move |this, cx| {
             let result = request.await.ok().flatten();
-            let _ = this.update(cx, |app, cx| app.accept_relay(target, result, copy, cx));
+            let _ = this.update(cx, |app, cx| app.accept_relay(target, result, action, cx));
         })
         .detach();
+        cx.notify();
     }
 
     fn accept_relay(
         &mut self,
         target: Target,
         result: Option<Relay>,
-        copy: bool,
+        action: Action,
         cx: &mut Context<Self>,
     ) {
-        if !Target::open(self).is_some_and(|(current, _)| current.same(&target)) {
+        if !self
+            .live_preset()
+            .is_some_and(|p| p.loading && p.target.same(&target))
+        {
             return;
         }
         let Some(Dialog::Foundry {
             parent,
             url,
             secret,
-            preset,
+            preset: Some(p),
             ..
         }) = &mut self.dialog
         else {
             return;
         };
-        if copy {
+        p.loading = false;
+        p.copied = false;
+        let same = result.as_ref() == Some(&p.relay);
+        p.relay = result.unwrap_or_default();
+        if action == Action::Paste && same && target.gm && p.relay.owlbear() {
+            // Read only after a fresh grant check. Never send selection data
+            // through the API, store it in an input, or write a private file.
+            if let Some(labels) = cx
+                .read_from_clipboard()
+                .and_then(|item| item.text())
+                .and_then(|s| quill_design::vtt::owlbear_selection(&s))
+            {
+                p.labels = labels;
+            } else {
+                self.error = Some(tr("Paste a valid Owlbear character selection.").into());
+            }
+        }
+        if action == Action::Copy {
             let draft = url.read(cx).as_str().trim();
-            if let Some(prior) = preset.as_mut()
-                && target.same(&prior.target)
-                && result.as_ref() == Some(&prior.relay)
-                && prior.can_copy(parent, draft, secret)
-                && let Some(bundle) = prior.relay.setup(draft, secret)
+            if same
+                && p.can_copy(parent, draft, secret)
+                && let Some(bundle) = p.relay.setup(draft, secret)
             {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(bundle));
-                prior.copied = true;
+                p.copied = true;
             } else {
-                *preset = None;
                 self.error = Some(
                     tr("Campaign relay unavailable. Check your connection and reopen the form.")
                         .into(),
                 );
             }
-        } else if let Some(relay) = result {
-            // Never overwrite a saved address or text already entered.
-            if url.read(cx).as_str().is_empty()
-                && matches!(&**parent, Dialog::Campaign {foundry,..} if !foundry.registered())
+        } else if action == Action::Refresh && p.relay.valid() {
+            if secret.is_empty()
+                && let Ok(key) = generate()
             {
-                url.update(cx, |field, cx| field.emplace(&relay.relay_url, cx));
+                *secret = key;
             }
-            *preset = Some(Box::new(Preset {
-                target,
-                relay,
-                copied: false,
-            }));
+            if url.read(cx).as_str().is_empty()
+                && matches!(&**parent,Dialog::Campaign{foundry,..} if !foundry.registered())
+            {
+                url.update(cx, |field, cx| field.emplace(&p.relay.relay_url, cx));
+            }
         }
         cx.notify();
     }
@@ -199,7 +429,7 @@ impl Desktop {
                     tr("Copy player setup")
                 },
             )
-            .on_click(cx.listener(|app, _, _, cx| app.load_relay(true, cx)))
+            .on_click(cx.listener(|app, _, _, cx| app.load_relay(Action::Copy, cx)))
         } else {
             button("choose-campaign-relay", tr("Use campaign relay")).on_click(cx.listener(
                 |app, _, _, cx| {
@@ -244,8 +474,28 @@ impl Desktop {
 mod tests {
     use super::*;
     #[test]
+    fn private_owlbear_preview_never_produces_a_player_registration() {
+        let mut relay = Relay {
+            provider: "owlbear".into(),
+            revision: 1,
+            ..Relay::default()
+        };
+        assert!(relay.owlbear());
+        assert!(relay.setup("", &"a".repeat(64)).is_none());
+        relay.revision = 0;
+        assert!(!relay.owlbear());
+        relay.revision = 2;
+        relay.relay_url = "https://relay.example.org".into();
+        relay.world = "Table-1".into();
+        relay.configured = true;
+        assert!(!relay.owlbear());
+        assert!(!relay.valid());
+        assert!(relay.setup(&relay.relay_url, &"a".repeat(64)).is_none());
+    }
+    #[test]
     fn setup_is_only_for_the_exact_visible_https_origin_and_world() {
         let mut relay = Relay {
+            provider: "foundry".into(),
             configured: true,
             world: "Table-1".into(),
             relay_url: "https://relay.example.org".into(),

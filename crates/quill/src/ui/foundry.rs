@@ -71,7 +71,7 @@ impl Registration {
         Ok(())
     }
 
-    pub(super) fn configure(&self, cx: &Context<Desktop>) -> Div {
+    pub(super) fn configure(&self, linked: bool, cx: &Context<Desktop>) -> Div {
         div()
             .flex()
             .items_center()
@@ -81,7 +81,9 @@ impl Registration {
                 action_button(
                     "foundry-settings",
                     "link.svg",
-                    if self.registered() {
+                    if linked {
+                        tr("Virtual tabletop")
+                    } else if self.registered() {
                         tr("Edit FoundryVTT")
                     } else {
                         tr("Register FoundryVTT")
@@ -137,6 +139,15 @@ fn generate() -> StorageResult<String> {
 
 impl Desktop {
     pub(super) fn foundry_heading(&self) -> &'static str {
+        if matches!(
+            &self.dialog,
+            Some(Dialog::Foundry {
+                preset: Some(_),
+                ..
+            })
+        ) {
+            return tr("Virtual tabletop");
+        }
         if let Some(Dialog::Foundry { parent, .. }) = &self.dialog
             && matches!(&**parent, Dialog::Campaign { foundry, .. } if foundry.registered())
         {
@@ -147,15 +158,26 @@ impl Desktop {
     }
 
     fn foundry_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Dialog::Campaign { foundry, .. }) = &self.dialog else {
+        let Some(Dialog::Campaign {
+            foundry, existing, ..
+        }) = &self.dialog
+        else {
             return;
         };
+        let linked = self.linked_tabletop(*existing);
         let current = foundry.current.clone();
         let config = match current {
             Some(config) => config,
             None => {
-                let Some(secret) = self.result(generate(), cx) else {
-                    return;
+                // A server campaign may be read-only. Wait for its provider
+                // before allocating any local Foundry registration.
+                let secret = if linked {
+                    String::new()
+                } else {
+                    let Some(key) = self.result(generate(), cx) else {
+                        return;
+                    };
+                    key
                 };
                 Config {
                     url: String::new(),
@@ -165,7 +187,9 @@ impl Desktop {
             }
         };
         let url = field(config.url, cx);
-        window.focus(&url.read(cx).focus_handle(cx), cx);
+        if !linked {
+            window.focus(&url.read(cx).focus_handle(cx), cx);
+        }
         let Some(parent) = self.dialog.take().map(Box::new) else {
             return;
         };
@@ -178,7 +202,7 @@ impl Desktop {
             copied: false,
         });
         self.error = None;
-        self.load_relay(false, cx);
+        self.load_relay(preset::Action::Refresh, cx);
         cx.notify();
     }
 
@@ -189,6 +213,9 @@ impl Desktop {
         excluded: &BTreeSet<String>,
         cx: &Context<Self>,
     ) -> Div {
+        if !self.registration_visible() {
+            return self.provider_panel(cx);
+        }
         let copy = button(
             "copy-foundry",
             if copied {
@@ -198,7 +225,9 @@ impl Desktop {
             },
         )
         .on_click(cx.listener(|v, _, _, cx| {
-            if let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog {
+            if v.registration_visible()
+                && let Some(Dialog::Foundry { secret, copied, .. }) = &mut v.dialog
+            {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(secret.clone()));
                 *copied = true;
             }
@@ -206,7 +235,8 @@ impl Desktop {
         }));
         let rotate = button("rotate-foundry", tr("Generate new token")).on_click(cx.listener(
             |v, _, _, cx| {
-                if let Some(next) = v.result(generate(), cx)
+                if v.registration_visible()
+                    && let Some(next) = v.result(generate(), cx)
                     && let Some(Dialog::Foundry {
                         secret,
                         copied,
@@ -227,6 +257,7 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_3()
+            .when(matches!(self.dialog,Some(Dialog::Foundry{preset:Some(_),..})),|form|form.child(self.provider_panel(cx)))
             .child(label(tr("FoundryVTT relay URL")))
             .child(input("foundry-url",url,"https://relay.example.org"))
             .children(self.relay_choice(cx))
@@ -253,6 +284,12 @@ impl Desktop {
 
     // Cancel or Escape returns to the unsaved campaign instead of losing the roster.
     pub(super) fn finish_foundry_dialog(&mut self, apply: bool, cx: &mut Context<Self>) -> bool {
+        if apply
+            && matches!(self.dialog, Some(Dialog::Foundry { .. }))
+            && !self.registration_visible()
+        {
+            return true;
+        }
         let Some(Dialog::Foundry {
             url,
             secret,

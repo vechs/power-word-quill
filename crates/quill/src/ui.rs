@@ -4932,7 +4932,7 @@ impl Desktop {
             Dialog::Foundry {url, copied, excluded, ..} => (
                 self.foundry_heading().into(),
                 self.foundry_form(url, *copied, excluded, cx),
-                Some(button("apply-foundry", tr("Use registration")).on_click(cx.listener(|v, _, _, cx| {
+                self.registration_visible().then(||button("apply-foundry", tr("Use registration")).on_click(cx.listener(|v, _, _, cx| {
                     v.finish_foundry_dialog(true, cx);
                 }))),
             ),
@@ -4968,7 +4968,7 @@ impl Desktop {
                     .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
                     .child(self.path_row(PathTarget::Vault, vault, cx))
                     .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
-                    .child(foundry.configure(cx))
+                    .child(foundry.configure(self.linked_tabletop(*existing),cx))
                     .child(div().flex().items_center().gap_2().font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(div().w(px(34.)).flex_none().text_center().child(tr("GM")))
                         .child(div().w(px(140.)).flex_none().child(tr("Speaker")))
