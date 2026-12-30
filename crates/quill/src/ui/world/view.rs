@@ -826,10 +826,16 @@ impl Desktop {
             && let Some(catalog) = &self.world.catalog
         {
             let book = catalog.book_page(&d.uuid);
-            let count = book.map_or(page.pages.len(), |b| b.count);
+            let count =
+                book.map_or_else(|| page.page_count.unwrap_or(page.pages.len()), |b| b.count);
+            if let Some(title) = &page.page_name {
+                strip = strip.child(label(title.clone()).truncate().max_w(px(220.)));
+            }
             if count > 1 {
                 let position = if let Some(book) = book {
                     book.number - 1
+                } else if let Some(n) = page.page {
+                    n.saturating_sub(1)
                 } else {
                     let top = page.reader.scroll.logical_scroll_top().item_ix;
                     page.pages
@@ -859,10 +865,13 @@ impl Desktop {
                             .and_then(|row| catalog.docs.get(row))
                             .map(|doc| doc.uuid.clone());
                         let row = page.pages.get(i).copied();
+                        let slice = page.page.map(|_| d.uuid.clone());
                         strip = strip.child(icon_button(id, icon, title).on_click(cx.listener(
                             move |v, _, _, cx| {
                                 if let Some(uuid) = &target {
                                     v.world.open(uuid, false, cx);
+                                } else if let Some(id) = &slice {
+                                    v.world.read(id, Intent::Book(i + 1));
                                 } else if let Some(row) = row
                                     && let Some(page) = &v.world.page
                                 {

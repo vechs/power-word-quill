@@ -176,6 +176,11 @@ pub(super) struct Page {
     pub private_copies: Option<library::Copies>,
     #[serde(default)]
     pub pages: Vec<usize>,
+    pub page: Option<usize>,
+    #[serde(rename = "pageCount")]
+    pub page_count: Option<usize>,
+    #[serde(rename = "pageName")]
+    pub page_name: Option<String>,
     pub map: Option<String>,
     #[serde(default)]
     pub levels: Vec<SceneLevel>,
@@ -243,6 +248,26 @@ pub(super) struct Catalog {
 
 fn opaque(id: &str) -> bool {
     !id.is_empty() && id.len() <= 512 && !id.contains(char::is_control)
+}
+
+impl Page {
+    pub(super) fn valid_slice(&self, expected: Option<usize>) -> bool {
+        match (self.page, self.page_count, self.page_name.as_deref()) {
+            (None, None, None) => expected.is_none(),
+            (Some(n), Some(count), Some(name)) => {
+                self.doc.kind == Kind::Journal
+                    && self.doc.uuid.starts_with("Compendium.")
+                    && self.pages.is_empty()
+                    && n == expected.unwrap_or(1)
+                    && (1..=10_000).contains(&count)
+                    && (1..=count).contains(&n)
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= 160
+                    && !name.chars().any(char::is_control)
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Catalog {
@@ -1815,5 +1840,24 @@ mod tests {
         world.disconnect(None);
         assert!(world.pending.is_none());
         assert!(!world.refresh);
+    }
+}
+
+#[cfg(test)]
+mod slices {
+    use super::*;
+    #[test]
+    fn pack_slices_match_the_requested_page_only() -> StorageResult<()> {
+        let mut page: Page = serde_json::from_value(
+            json!({"uuid":"Compendium.book.notes.JournalEntry.b","kind":"journal","parent":"Atlas","name":"Volume","access":"observer","managed":false,"links":[],"revision":"a".repeat(64),"text":"Port","secret":"","page":2,"pageCount":74,"pageName":"Harbour"}),
+        )?;
+        assert!(page.valid_slice(Some(2)));
+        assert!(!page.valid_slice(None) && !page.valid_slice(Some(1)));
+        page.page_count = Some(1);
+        assert!(!page.valid_slice(Some(2)));
+        page.page_count = Some(74);
+        page.doc.uuid = "JournalEntry.b.JournalEntryPage.p".into();
+        assert!(!page.valid_slice(Some(2)));
+        Ok(())
     }
 }

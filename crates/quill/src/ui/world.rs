@@ -72,6 +72,7 @@ struct SceneCopy {
 
 enum Intent {
     Open,
+    Book(usize),
     ReturnLevel(String),
     Compare,
     Link,
@@ -290,6 +291,14 @@ impl World {
             return;
         }
         let mut request = json!({"op":"read", "uuid":id});
+        if let Intent::Book(n) = &intent {
+            if !self.page.as_ref().is_some_and(|p| {
+                p.doc.uuid == id && p.page_count.is_some_and(|total| (1..=total).contains(n))
+            }) {
+                return;
+            }
+            request["page"] = json!(n);
+        }
         if let Intent::ReturnLevel(level) = &intent {
             request["level"] = json!(level);
         }
@@ -718,7 +727,15 @@ impl Desktop {
                     self.world.refresh();
                     return true;
                 }
-                if matches!(&intent, Intent::Scene { level, .. } if *level != doc.level)
+                let requested = if let Intent::Book(n) = &intent {
+                    Some(*n)
+                } else {
+                    None
+                };
+                if !doc.valid_slice(requested)
+                    || (doc.page.is_some()
+                        && (catalog.offline || !matches!(&intent, Intent::Open | Intent::Book(_))))
+                    || matches!(&intent, Intent::Scene { level, .. } if *level != doc.level)
                     || matches!(&intent, Intent::ReturnLevel(level) if Some(level) != doc.level.as_ref())
                     || !rich::validate(&mut doc, catalog)
                 {
@@ -726,7 +743,7 @@ impl Desktop {
                     return true;
                 }
                 match intent {
-                    Intent::Open | Intent::ReturnLevel(_) => {}
+                    Intent::Open | Intent::Book(_) | Intent::ReturnLevel(_) => {}
                     Intent::Compare => {
                         let Some(draft) = self.world.draft.as_mut() else {
                             return true;
