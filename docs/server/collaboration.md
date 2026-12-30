@@ -13,7 +13,7 @@ Use the refresh icon to check for changes. The overview reads the current server
 
 ## Set up a Foundry relay
 
-Choose **Campaign settings → Foundry relay** in the hybrid portal. Use a full sign-in. The demo and QR sessions do not manage relays.
+Choose **Campaign settings → Virtual tabletop** in the hybrid portal. Select **Foundry VTT** for this campaign. To disconnect an existing integration, choose **Edit relay → None**, then review and confirm **Remove relay**. This affects the campaign preset and managed hosting. It does not revoke independently paired devices or delete drafts. Use a full sign-in. The demo and QR sessions do not manage relays.
 
 1. A campaign owner or GM can save a self-hosted relay’s HTTPS origin, such as `https://relay.example.org`, and the Foundry world ID. Do not include a path, password or token. Start with private access for the owner and GMs.
 2. If your host offers **Managed**, the campaign owner can provision a relay against their eligible plan. Enter the **Foundry** HTTPS origin and world ID. Copy the private GM registration key directly to the Foundry module before closing the panel. Disconnect the managed relay before transferring or deleting the campaign.
@@ -33,7 +33,7 @@ Closing the panel disconnects both sockets and drops the tab’s key, documents 
 
 ## Prepare a campaign draft
 
-Sign in fully as a **campaign GM**. Ownership alone does not grant access. Open **Foundry → Campaign wizard** or use **Campaign settings → Campaign wizard** even before the first shared session. Choose **Pathfinder Second Edition** or **Dungeons & Dragons Fifth Edition** and set the game system. Changing systems requires an empty draft list.
+Sign in fully as a **campaign GM**. Ownership alone does not grant access. Choose **Campaign wizard** from campaign Home, Foundry or Campaign settings in the hybrid portal. Home and Campaign settings also work before the first shared session. A QR session, the demo, and the classic browser interface do not offer this editor. Choose **Pathfinder Second Edition** or **Dungeons & Dragons Fifth Edition** and set the game system. Changing systems requires an empty draft list.
 
 For **5e**, prepare items with weight, price, rarity and attunement, monsters with challenge rating and combat statistics, or encounters with groups of creatures by challenge rating. You can edit and transfer saved drafts between 5e campaigns. Templates, MCP proposals, encounter XP evaluation and sending drafts to Foundry currently require **Pathfinder Second Edition**.
 

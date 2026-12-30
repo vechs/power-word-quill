@@ -83,6 +83,10 @@ fn allowed(origins: &[String], url: &str) -> bool {
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/workspaces/{wid}/campaigns/{cid}/vtt",
+            get(read).put(select_provider),
+        )
+        .route(
             "/workspaces/{wid}/campaigns/{cid}/foundry-relay",
             get(read).put(write),
         )
@@ -132,6 +136,7 @@ impl Preset {
         let url = if visible { &self.relay_url } else { "" };
         let browser = ORIGINS.get().is_some_and(|origins| allowed(origins, url));
         json!({
+            "provider": if url.is_empty() { "none" } else { "foundry" },
             "configured": !url.is_empty(),
             "editable":editable,
             "managed_available":login && owner && CONTROL.get().is_some(),
@@ -210,6 +215,35 @@ struct Change {
     #[serde(default)]
     foundry_origin: String,
     shared: bool,
+}
+
+// One binding per campaign. Keep the original Foundry route for older
+// clients and a single revision, authorisation and provisioning transaction.
+#[derive(Deserialize)]
+#[serde(tag = "provider", rename_all = "lowercase", deny_unknown_fields)]
+enum Binding {
+    None { base: i64 },
+    Foundry(Change),
+}
+
+async fn select_provider(
+    state: State<AppState>,
+    user: User,
+    path: Path<(Uuid, Uuid)>,
+    Json(binding): Json<Binding>,
+) -> ApiResult<Json<Value>> {
+    let change = match binding {
+        Binding::Foundry(change) if !change.world.is_empty() => change,
+        Binding::Foundry(_) => return Err(INVALID),
+        Binding::None { base } => Change {
+            base,
+            world: String::new(),
+            relay_url: String::new(),
+            foundry_origin: String::new(),
+            shared: false,
+        },
+    };
+    write(state, user, path, Json(change)).await
 }
 
 async fn write(

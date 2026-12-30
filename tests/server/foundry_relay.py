@@ -92,6 +92,11 @@ def check(env, west, east, service):
     with urllib.request.urlopen(west) as response:
         csp = response.headers['Content-Security-Policy']
         assert "connect-src 'self' wss://relay.example wss://*.relay.example;" in csp
+    vtt = ws + "/campaigns/" + campaign + "/vtt"
+    api(west, vtt, status=401)
+    assert api(west, vtt, owner)["provider"] == "none"
+    api(west, vtt, owner, dict(provider="unknown", base=0), "PUT", 422)
+    api(west, vtt, owner, dict(provider="none", base=0, world="unexpected"), "PUT", 422)
     api(west, path, status=401)
     assert not api(west, path, owner)["configured"]
     def member(name, role):
@@ -108,7 +113,11 @@ def check(env, west, east, service):
     for patch in [dict(world="x/other"), dict(relay_url="https://user@relay.example"),
                   dict(relay_url="http://relay.example"), dict(relay_url="https://relay.example/path")]:
         api(west, path, owner, dict(original, **patch), "PUT", 400)
-    first = api(west, path, gm, original, "PUT")
+    api(west, vtt, token, dict(provider="foundry", **original), "PUT", 403)
+    first = api(west, vtt, gm, dict(provider="foundry", **original), "PUT")
+    assert first["provider"] == "foundry" and api(east, path, owner)["world"] == "harbour"
+    assert api(east, vtt, token)["provider"] == "none"
+    api(west, vtt, gm, dict(base=0,provider="none"), "PUT", 409)
     assert first["browser"] and first["editable"]
     assert not api(east, path, device)["configured"]
     assert api(east, path, token)["world"] == ""
@@ -130,7 +139,8 @@ def check(env, west, east, service):
         assert "gm_secret" not in api(west, path, account)
     assert api(west,path,device)["foundry_origin"] == ""
     api(west,ws+"/campaigns/"+campaign+"/leave",owner,dict(action="delete",confirmation="DELETE"),status=409)
-    removed = api(west, path, owner, dict(base=3, world="", shared=False), "PUT")
+    removed = api(west, vtt, owner, dict(base=3, provider="none"), "PUT")
+    assert removed["provider"] == "none"
     assert not removed["configured"] and not service.requests[-1]["world"]
     api(west, ws + "/members/" + player["user_id"], owner, method="DELETE", status=204)
     api(east, path, device, status=404)

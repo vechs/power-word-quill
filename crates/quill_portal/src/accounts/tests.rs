@@ -435,21 +435,22 @@ fn relay_provisioning_never_exposes_a_registration_key_in_views_or_server_writes
     let mut app = workspace();
     app.selected = app.catalog["sessions"][0].clone();
     app.accounts_action("a:relay", "");
-    assert_eq!(
-        request(&app)["path"],
-        "/workspaces/w/campaigns/c/foundry-relay"
-    );
+    assert_eq!(request(&app)["path"], "/workspaces/w/campaigns/c/vtt");
     app.accounts_reply(
         "a:relay",
         json!({"managed_available":true,"editable":true,"revision":4}),
     );
+    assert!(contains(&app.accounts_modal(), "Virtual tabletop"));
+    assert!(!contains(&app.accounts_modal(), "Save relay"));
+    app.set("relay-provider", "foundry");
+    assert!(contains(&app.accounts_modal(), "Save relay"));
     app.set("relay-mode", "managed");
     app.set("relay-origin", "https://foundry.example/");
     app.set("relay-world", "coast");
     app.accounts_action("a:relay-save", "");
     assert_eq!(
         request(&app)["body"],
-        json!({"base":4,"world":"coast","shared":false,"foundry_origin":"https://foundry.example"})
+        json!({"provider":"foundry","base":4,"world":"coast","shared":false,"foundry_origin":"https://foundry.example"})
     );
     let secret = "a".repeat(64);
     let preset = json!({"revision":5,"configured":true,"managed":true,"editable":true,"gm_secret":secret,"managed_available":true,"world":"coast","relay_url":"https://relay.example","foundry_origin":"https://foundry.example"});
@@ -463,10 +464,7 @@ fn relay_provisioning_never_exposes_a_registration_key_in_views_or_server_writes
     assert_eq!(request(&app)["body"]["base"], 4);
     app.accounts_action("a:relay-remove", "");
     app.accounts_action("a:relay-delete", "");
-    assert_eq!(
-        request(&app)["body"],
-        json!({"base":5,"world":"","shared":false})
-    );
+    assert_eq!(request(&app)["body"], json!({"base":5,"provider":"none"}));
     app.close();
     app.effects.clear();
     app.accounts_action("a:relay-key", "");
@@ -542,7 +540,33 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     notify(&mut app, "library-ready", Value::Null);
     assert_eq!(app.effects.last().expect("list")["request"]["op"], "list");
     let documents=(0..16).map(|i|json!({"uuid":format!("Actor.{i}"),"name":format!("Sailor {i}"),"kind":"actor","parent":""})).collect::<Vec<_>>();
+    let mut documents = documents;
+    for (book, name) in [("one", "Last"), ("two", "Other"), ("one", "First")] {
+        documents.push(json!({"kind":"journal","parent":"Guide","name":name,
+            "uuid":format!("JournalEntry.{book}.JournalEntryPage.{name}")}));
+    }
     notify(&mut app, "library", json!({"op":"list","docs":documents}));
+    app.accounts_action("a:relay-library-read:16", "");
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":documents[16]}),
+    );
+    assert!(contains(&app.accounts_modal(), "Page 1 of 2"));
+    assert!(contains(&app.accounts_modal(), "Next page"));
+    app.accounts_action("a:relay-library-read:18", "");
+    assert_eq!(
+        app.effects.last().expect("read")["request"]["uuid"],
+        documents[18]["uuid"]
+    );
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":documents[18]}),
+    );
+    assert!(contains(&app.accounts_modal(), "Previous page"));
+    assert!(!contains(&app.accounts_modal(), "Next page"));
+    app.accounts_action("a:relay-library-back", "");
     assert!(contains(&app.accounts_modal(), "1 / 2"));
     assert!(!contains(&app.accounts_modal(), "Sailor 15"));
     app.accounts_action("a:relay-library-next", "");

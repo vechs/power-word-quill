@@ -61,7 +61,7 @@ impl App {
     }
     fn relay_path(&self) -> String {
         format!(
-            "{}/campaigns/{}/foundry-relay",
+            "{}/campaigns/{}/vtt",
             self.root(),
             s(&self.selected, "campaign_id")
         )
@@ -104,7 +104,20 @@ impl App {
             }
             return;
         }
+        if !matches!(s(&data, "provider"), "foundry" | "none" | "") {
+            self.close();
+            self.notice = "This virtual tabletop requires a newer client.".into();
+            return;
+        }
         self.open("a:relay");
+        self.set(
+            "relay-provider",
+            if data["configured"] == true {
+                "foundry"
+            } else {
+                "none"
+            },
+        );
         self.accounts.relay.gm_key = data
             .as_object_mut()
             .and_then(|v| v.remove("gm_secret"))
@@ -160,10 +173,13 @@ impl App {
                 self.set("relay-panel", "remove")
             }
             "a:relay-delete" if edit && self.get("relay-panel") == "remove" => {
-                let body = json!({"base":d["revision"],"world":"","shared":false});
+                let body = json!({"provider":"none","base":d["revision"]});
                 self.save_relay(body);
             }
             "a:relay-save" if edit && self.get("relay-panel") == "edit" => {
+                if self.get("relay-provider") != "foundry" {
+                    return;
+                }
                 let managed = self.get("relay-mode") == "managed";
                 if managed && d["managed_available"] != true {
                     return;
@@ -191,7 +207,7 @@ impl App {
                             .into();
                     return;
                 }
-                let mut body = json!({"base":d["revision"],"world":world,"shared":self.get("relay-scope")=="members"});
+                let mut body = json!({"provider":"foundry","base":d["revision"],"world":world,"shared":self.get("relay-scope")=="members"});
                 body[if managed {
                     "foundry_origin"
                 } else {
@@ -403,6 +419,25 @@ impl App {
             rows.push(caption("p","Remove this campaign’s relay and stop managed hosting? Copies of settings already shared cannot be recalled."));
             rows.push(command("Remove relay", "a:relay-delete").class("danger"));
         } else if self.get("relay-panel") == "edit" {
+            rows.push(labelled(
+                "Virtual tabletop",
+                select(
+                    "relay-provider",
+                    self.get("relay-provider"),
+                    vec![
+                        ("none".into(), "None".into()),
+                        ("foundry".into(), "Foundry VTT".into()),
+                    ],
+                ),
+            ));
+            if self.get("relay-provider") != "foundry" {
+                if d["configured"] == true {
+                    rows.push(command("Remove relay", "a:relay-remove").class("danger"));
+                } else {
+                    rows.push(caption("small", "No relay shared with this campaign."));
+                }
+                return sheet("Virtual tabletop", rows);
+            }
             if d["managed_available"] == true && d["managed"] != true {
                 rows.push(labelled(
                     "Hosting",
