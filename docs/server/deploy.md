@@ -456,6 +456,25 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
 
+#### Prebuild the account indexes before migration 60
+
+On a new installation, run the normal migration. For a populated installation at migration 59, rehearse on a restored copy. Allow for extra disk space, WAL and replica lag. A migration takes a transaction lock and builds any missing indexes in that transaction. To reduce write blocking, you can prebuild these indexes with the migration role against the intended writer before scheduling the maintenance window. Run each command separately in autocommit mode. [PostgreSQL concurrent builds](https://www.postgresql.org/docs/17/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY) cannot run inside the migration transaction.
+
+```sql
+CREATE INDEX CONCURRENTLY memberships_by_user ON memberships (user_id, workspace_id);
+CREATE INDEX CONCURRENTLY devices_by_user ON devices (user_id, id);
+```
+
+Check for existing indexes first and run only the missing builds. Use the same query afterwards. Both rows should show ready, valid B-tree indexes with the expected tables and columns.
+
+```sql
+SELECT indisready, indisvalid, pg_get_indexdef(indexrelid)
+FROM pg_index
+WHERE indexrelid IN (to_regclass('memberships_by_user'), to_regclass('devices_by_user'));
+```
+
+The migration refuses an invalid index or a mismatched key definition. Check `pg_stat_progress_create_index` for in-progress work. Investigate any failure and have the owner repair or rebuild only the affected index before retrying. Prebuilding does not replace the normal fenced migration step.
+
 ### Run replicas without migration privileges
 
 Set `PWQ_SCHEMA_MODE=verify` in the HTTP service environment to disable automatic migration and account creation. This works with the same binary and features as the default `auto` mode. Replicas refuse to start before migrations are current and an account exists. Explicit operator commands such as `--migrate-only` remain separate.
