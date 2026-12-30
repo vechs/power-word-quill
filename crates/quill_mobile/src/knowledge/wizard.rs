@@ -263,6 +263,7 @@ impl Reader {
     pub(super) fn offers_wizard(&self) -> bool {
         self.page == Page::Knowledge
             && self.visible_campaign()
+            && !self.knowledge.world.owlbear(&self.state)
             && self.state.paired
             && !self.state.account_id.is_empty()
             && self

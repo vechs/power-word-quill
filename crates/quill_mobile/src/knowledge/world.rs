@@ -11,6 +11,7 @@ pub(super) struct World {
     pub(super) url: String,
     pub(super) token: String,
     preset: Option<quill_sync::CampaignVtt>,
+    pub(super) preview: Vec<String>,
     lookup: Option<std::sync::mpsc::Receiver<quill_sync::CampaignVtt>>,
     client: Option<Client>,
     import: Option<String>,
@@ -39,6 +40,26 @@ fn name(v: &Value) -> &str {
 }
 
 impl World {
+    pub(super) fn owlbear(&self, state: &ClientState) -> bool {
+        self.preset
+            .as_ref()
+            .is_some_and(|p| p.provider == "owlbear" && p.current(state))
+    }
+    pub(super) fn preview_labels(&mut self, input: &str, state: &ClientState) {
+        self.preview.clear();
+        if !self.owlbear(state) || state.shared.role != "gm" {
+            return;
+        }
+        if let Some(labels) = quill_design::vtt::owlbear_selection(input) {
+            self.preview = labels;
+            self.message.clear();
+        } else {
+            self.message =
+                "Paste the JSON from the PWQ Owlbear extension with up to 100 character labels."
+                    .into();
+        }
+    }
+
     fn connect(&mut self, offline: bool) {
         if self.client.is_some() {
             return;
@@ -337,6 +358,11 @@ impl Reader {
                             );
                             w.preset = Some(preset);
                         }
+                        Ok(preset)
+                            if preset.current(&self.state) && preset.provider == "owlbear" =>
+                        {
+                            w.preset = Some(preset);
+                        }
                         Ok(preset) if preset.current(&self.state) => {
                             w.message =
                                 "No Foundry relay is shared with you in this campaign.".into()
@@ -385,7 +411,7 @@ impl Reader {
             if self.visible_campaign() {
                 pane = pane.child(action(
                     "campaign-relay",
-                    "Use campaign relay",
+                    "Use campaign VTT",
                     false,
                     cx,
                     |r| {
@@ -401,6 +427,35 @@ impl Reader {
                         }
                     },
                 ));
+            }
+            if w.owlbear(&self.state) {
+                pane = pane.child(title("Owlbear Rodeo"));
+                if publish.is_some() {
+                    return pane.child(label(
+                        "Owlbear is a read-only preview. Select it as the source instead.",
+                    ));
+                }
+                if self.state.shared.role != "gm" {
+                    return pane.child(label(
+                        "Only a campaign GM can preview an Owlbear selection.",
+                    ));
+                }
+                pane=pane.child(label("Preview selected character labels on this phone. Nothing is saved or sent to your campaign."))
+                    .child(action("owlbear-preview","Paste selection",true,cx,|r|r.prompt(Input::Owlbear)));
+                if !w.preview.is_empty() {
+                    pane = pane.child(action("owlbear-clear", "Clear preview", false, cx, |r| {
+                        r.knowledge.world.preview.clear()
+                    }));
+                    for (i, name) in w.preview.iter().enumerate() {
+                        pane = pane.child(
+                            label(name.clone())
+                                .id(("owlbear-label", i))
+                                .role(Role::Label)
+                                .aria_label(name.clone()),
+                        );
+                    }
+                }
+                return pane;
             }
             return pane
                 .child(label("Credentials last only for this Knowledge visit."))

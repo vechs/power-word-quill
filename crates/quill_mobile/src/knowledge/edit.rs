@@ -20,6 +20,7 @@ pub(super) enum Input {
     Comment(String, u64, Option<String>),
     Notify(String, u64, Option<String>, String),
     Relay,
+    Owlbear,
     Token,
     SourceQuery,
     RecipientQuery,
@@ -232,6 +233,11 @@ impl Reader {
                 .is_some_and(|(name, content)| native::edit(token, name, &content, false)),
             Input::Markdown => native::import_markdown(token),
             Input::Export(name, body) => native::export_markdown(token, name, body),
+            Input::Owlbear => {
+                k.world.owlbear(&self.state)
+                    && self.state.shared.role == "gm"
+                    && native::edit(token, "Paste Owlbear selection", "", true)
+            }
             Input::Relay => native::edit(token, "HTTPS relay URL", &k.world.url, false),
             Input::Token => native::token(token, "Foundry player token"),
             Input::Notify(_, _, reply, member) => self.mention_name(member).is_some_and(|name| {
@@ -359,6 +365,7 @@ impl Reader {
                     k.world.url = clean.into()
                 }
             }
+            Input::Owlbear => k.world.preview_labels(&value, &self.state),
             Input::Token => k.world.token = clean.into(),
             Input::Notify(id, ver, reply, member) => {
                 self.notify_member(&id, ver, reply, &member, clean)

@@ -14,7 +14,7 @@ impl Place {
             Self::Journal => "PWQ",
             Self::Notebook => "Notebook",
             Self::Markdown => "Obsidian",
-            Self::Foundry => "Foundry",
+            Self::Foundry => "VTT",
         }
     }
     fn local(self) -> bool {
@@ -170,6 +170,7 @@ impl Reader {
                 false,
                 cx,
                 |r| {
+                    r.knowledge.world.preview.clear();
                     let t = &mut r.knowledge.transfer;
                     let (from, to) = (t.from, t.to);
                     *t = Transfer {

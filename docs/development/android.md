@@ -38,7 +38,9 @@ These two emulator captures use an in-memory example of a server response. They 
 
 ## Foundry on Android
 
-In **Knowledge → Transfer**, select **Foundry** as the source. **Use campaign relay** looks up the current server campaign's visible relay. Review the address and enter a separate Foundry token before connecting. You can also enter the relay address manually. Searching by journal title finds its visible pages. Open one to move between pages in Foundry order. A change in permissions clears the open page.
+In **Knowledge → Transfer**, select **VTT** as the source. **Use campaign VTT** looks up the current server campaign's visible relay. Review the address and enter a separate Foundry token before connecting. You can also enter the relay address manually. Searching by journal title finds its visible pages. Open one to move between pages in Foundry order. A change in permissions clears the open page.
+
+For an Owlbear Rodeo campaign, a GM can instead use **Paste selection** to preview up to 100 plain character labels copied from the PWQ Owlbear extension. Clear the preview or leave Transfer to discard it. This preview does not subscribe to a scene, publish labels or create documents.
 
 A signed-in campaign GM can open **Knowledge → Campaign wizard** without connecting to a relay. Verify the same PWQ account with its password and, when required, an authenticator or recovery code. The editor uses the shared desktop and browser draft controls. Choose the game system, create or edit an item, monster or encounter, then save. For Pathfinder 2e you can also browse templates and evaluate an encounter. Choose a saved draft and **Copy via Transfer** to review a compatible campaign before confirming the copy. A server must support the native wizard grant and allow the feature.
 
