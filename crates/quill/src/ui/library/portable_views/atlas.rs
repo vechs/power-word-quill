@@ -314,3 +314,101 @@ pub(crate) fn apply(
         fresh.inherited_entries.extend(origins);
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn pair() -> (Material, Material) {
+        let mut source =
+            Material::new(Kind::Knowledge, "Secret title".into(), "Private map".into());
+        let mut target = Material::new(Kind::Knowledge, "Destination".into(), "Hidden".into());
+        source.links.push(target.id);
+        target.links.push(source.id);
+        source.has_image = true;
+        source.png = Some("Private cover".into());
+        (source, target)
+    }
+
+    #[test]
+    fn map_annotations_require_the_original_private_pair_and_cover() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path();
+        let path = folder.join(BOOK);
+        let campaign = Uuid::new_v4();
+        let (source, target) = pair();
+        let id = target.id;
+        let key = format!("{}/{id}", source.id);
+        let edge = json!({"relation":"appearsIn","pin":{"x":1,"y":65535},"cover":cover(&source)});
+        let remote = json!({&key:edge});
+        Book::default().change(&path, |b| b.items = vec![source, target])?;
+        let empty = json!({});
+        assert_eq!(snapshot(folder)?, empty);
+        let stale = json!({&key:{"relation":"owns","pin":{"x":0,"y":0},"cover":"1".repeat(64)}});
+        apply(folder, campaign, folder, &stale, &empty)?;
+        assert_eq!(snapshot(folder)?, empty);
+        apply(folder, campaign, folder, &remote, &empty)?;
+        assert_eq!(snapshot(folder)?, remote);
+        let mut local = Book::read(&path)?;
+        assert_eq!(local.items[0].text, "Private map");
+        assert!(apply(folder, campaign, folder, &empty, &empty).is_err());
+        local.change(&path, |b| b.items[1].author = Some(Uuid::new_v4()))?;
+        assert_eq!(snapshot(folder)?, empty);
+        let mut preserved = empty.clone();
+        retain_unmatched(folder, &mut preserved, &remote)?;
+        assert_eq!(preserved, remote);
+        apply(folder, campaign, folder, &stale, &preserved)?;
+        assert_eq!(
+            Book::read(&path)?.items[0].relation(id),
+            Relation::AppearsIn
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn atlas_cannot_create_a_link_or_introduce_a_cycle() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path();
+        let (a, b) = pair();
+        let depends = json!({"relation":"dependsOn","pin":null,"cover":null});
+        let cycle =
+            json!({(format!("{}/{}",a.id,b.id)):depends,(format!("{}/{}",b.id,a.id)):depends});
+        let absent = json!({(format!("{}/{}",a.id,Uuid::new_v4())):depends});
+        let campaign = Uuid::new_v4();
+        Book::default().change(&folder.join(BOOK), |book| book.items = vec![a, b])?;
+        assert!(apply(folder, campaign, folder, &cycle, &json!({})).is_err());
+        apply(folder, campaign, folder, &absent, &json!({}))?;
+        assert_eq!(snapshot(folder)?, json!({}));
+        Ok(())
+    }
+
+    #[test]
+    fn origin_needs_an_approved_matching_local_template() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let world = campaigns::create(root.path(), "Parent", "")?;
+        let child = campaigns::create(root.path(), "Campaign", "")?;
+        let source = Material::new(Kind::Knowledge, "Harbour".into(), "Lighthouse".into());
+        let mut copy = source.clone();
+        copy.id = Uuid::new_v4();
+        let body = json!({(copy.id.to_string()):{"world":world.id,"entry":source.id}});
+        let folder = root.path().join(child.name).join(".callnotes");
+        Book::default().change(&folder.join(BOOK), |b| b.items.push(copy))?;
+        apply(root.path(), child.id, &folder, &body, &json!({}))?;
+        assert_eq!(snapshot(&folder)?, json!({}));
+        let approved: worlds::World = serde_json::from_value(
+            json!({"entries":{(source.id.to_string()):{
+            "title":source.title,"category":source.category,"text":source.text,"tags":[]}},"calendar":null}),
+        )?;
+        Book::default().change(
+            &root.path().join(world.name).join(".callnotes").join(BOOK),
+            |b| {
+                b.items.push(source);
+                b.world = approved;
+            },
+        )?;
+        apply(root.path(), child.id, &folder, &body, &json!({}))?;
+        assert_eq!(snapshot(&folder)?, body);
+        Ok(())
+    }
+}
