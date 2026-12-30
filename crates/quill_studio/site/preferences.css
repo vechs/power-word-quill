@@ -105,12 +105,14 @@
             display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));
             gap:var(--space);
         }
+        & .plan-offers {grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
         & .plan-metric,& .plan-offer {
             background:var(--pwq-paper); padding:var(--space);border-radius:var(--pwq-gap);
             display:flex; flex-direction:column; gap:var(--pwq-gap);
         }
         & progress {width:100%;height:.75rem; accent-color:var(--pwq-accent)}
         & .plan-periods {
+            scroll-margin-block-start:5rem;
             display:flex; padding:3px; gap:3px; background:var(--pwq-panel);
             border:var(--line); border-radius:var(--pwq-gap);
             & button {padding-inline:var(--space); background:none; border:1px solid transparent}

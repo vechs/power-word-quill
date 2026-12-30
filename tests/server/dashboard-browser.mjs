@@ -15,6 +15,7 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
     for(const width of [1360,390]){
         await call('Emulation.setDeviceMetricsOverride',{width,height:940,deviceScaleFactor:1,mobile:false})
         assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        assert.ok(await evaluate('["workspace","target"].every(id=>{const s=document.getElementById(id);return s.scrollWidth<=s.clientWidth})'))
         if(process.env.PWQ_CONSOLE_CAPTURE)await capture(process.env.PWQ_CONSOLE_CAPTURE+'-'+width+'.png')
     }
     await evaluate('document.querySelector("#lock").click()')
