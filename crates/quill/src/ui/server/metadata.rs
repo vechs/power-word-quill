@@ -107,7 +107,7 @@ impl Desktop {
                             let name = entry["id"]
                                 .as_str()
                                 .and_then(|id| names.get(id))
-                                .map_or(tr("Unavailable"), String::as_str);
+                                .map_or_else(|| tr("Unavailable"), String::as_str);
                             let status = if entry["active"].as_bool() == Some(true) {
                                 tr("ACTIVE")
                             } else {

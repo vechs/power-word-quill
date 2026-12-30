@@ -378,7 +378,7 @@ impl Desktop {
         panel
     }
 
-    fn pin_reference(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    fn pin_reference(&mut self, id: Uuid, cx: &Context<Self>) {
         if self.importing_references {
             return;
         }
