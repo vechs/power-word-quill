@@ -151,6 +151,8 @@ Call `GET /api/v1/capabilities` with an interactive account bearer on the config
 | `intelligence` | `monthly_bytes`, `used_bytes`, `monthly_usd_micros` and `used_usd_micros` for the UTC month. A null money limit means the provider does not meter spending here. Usage includes outstanding reservations. |
 | `billing` | Portal availability, subscription status, validity and grace dates, and an ordered list of plan summaries with checkout availability. The response excludes private customer and price identifiers. |
 
+Managed servers can include `billing.priority` for the current tier. Each offer in `billing.plans` uses `tier` as its checkout key. Optional fields are the associated `plan_tier`, comparable `priority`, `sandbox` marker and price display fields. The price is an integer `amount_minor` with `currency` (three uppercase letters), `currency_exponent` (0, 2 or 3) and `interval` (`month` or `year`). Without a complete price, defer to the payment provider. Zero is a valid amount. Do not infer a price or entitlement from a plan name.
+
 Use this information to present options. The server rechecks the operation, relevant payer, role and resource permissions independently. For example, an owner can sponsor a review for another account. A personal plan alone never grants access to a campaign. If discovery fails, keep billing controls hidden and allow a retry.
 
 Migration 0047 supplies the self-hosted provider by default. It requires no billing configuration or remote entitlement service. Replicas select their provider at startup using the writer database contract and refuse incompatible versions. Apply matching migrations before switching providers. Changes to account allowances take effect on subsequent requests.

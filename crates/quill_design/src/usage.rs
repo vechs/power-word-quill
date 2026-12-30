@@ -112,3 +112,86 @@ mod tests {
         assert_eq!(gauge(1, 0).warning, Some("Over limit"));
     }
 }
+
+/// The public billing interval. Legacy summaries can omit it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+pub enum Interval {
+    /// Charged each month.
+    #[default]
+    Monthly,
+    /// Charged once a year.
+    Annual,
+}
+
+impl Interval {
+    /// Match only explicitly published intervals. A custom offer name is opaque.
+    pub fn read(value: &str) -> Option<Self> {
+        match value {
+            "month" => Some(Self::Monthly),
+            "year" => Some(Self::Annual),
+            _ => None,
+        }
+    }
+
+    /// Exact catalogue amounts without assuming a currency, a period or a scale.
+    pub fn price(self, amount: u64, currency: &str, exponent: u64) -> Option<String> {
+        if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+            return None;
+        }
+        let number = match exponent {
+            0 => amount.to_string(),
+            2 => format!("{}.{:02}", amount / 100, amount % 100),
+            3 => format!("{}.{:03}", amount / 1000, amount % 1000),
+            _ => return None,
+        };
+        let period = match self {
+            Self::Monthly => "month",
+            Self::Annual => "year",
+        };
+        Some(format!("{currency} {number} / {period}"))
+    }
+}
+
+/// Only compare a pair of explicit tier priorities supplied by the same catalogue.
+pub fn offer_action(current: Option<i64>, target: Option<i64>, sandbox: bool) -> &'static str {
+    if sandbox {
+        return "Test checkout";
+    }
+    match current.zip(target) {
+        Some((a, b)) if b > a => "Upgrade",
+        Some((a, b)) if b < a => "Downgrade",
+        Some(_) => "Change plan",
+        None => "View pricing",
+    }
+}
+
+#[cfg(test)]
+mod price_tests {
+    use super::*;
+
+    #[test]
+    fn prices_use_the_catalogue_period_and_precision() {
+        let month = Interval::Monthly;
+        let year = Interval::Annual;
+        assert_eq!(
+            month.price(999, "USD", 2).as_deref(),
+            Some("USD 9.99 / month")
+        );
+        assert_eq!(year.price(111, "JPY", 0).as_deref(), Some("JPY 111 / year"));
+        assert_eq!(
+            month.price(7, "BHD", 3).as_deref(),
+            Some("BHD 0.007 / month")
+        );
+        assert_eq!(
+            month.price(0, "AUD", 2).as_deref(),
+            Some("AUD 0.00 / month")
+        );
+        assert!(month.price(5, "EUR", 100).is_none());
+        assert!(month.price(5, "U$D", 2).is_none());
+        assert!(Interval::read("monthly").is_none());
+        assert_eq!(offer_action(Some(0), Some(2), false), "Upgrade");
+        assert_eq!(offer_action(Some(5), Some(2), false), "Downgrade");
+        assert_eq!(offer_action(Some(0), Some(2), true), "Test checkout");
+        assert_eq!(offer_action(None, Some(2), false), "View pricing");
+    }
+}

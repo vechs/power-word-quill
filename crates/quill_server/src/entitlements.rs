@@ -29,7 +29,7 @@ pub(crate) fn managed() -> bool {
     matches!(PROVIDER.get(), Some(Provider::Managed))
 }
 
-// Never forward a raw database row, payment customer ID or provider price.
+// Never forward a raw database row, payment customer ID or provider price ID.
 #[derive(Serialize, Deserialize)]
 struct Plan {
     tier: String,
@@ -42,10 +42,26 @@ struct Plan {
     api: bool,
     wizard: bool,
     checkout: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interval: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    amount_minor: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    currency_exponent: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sandbox: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<i64>,
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Billing {
     portal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<i64>,
     status: Option<String>,
     valid_until: Option<String>,
     grace_until: Option<String>,
@@ -154,4 +170,29 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
     body["deployment"] = json!(deployment);
     body["capabilities"]["billing"] = json!(managed());
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capabilities_allow_only_public_price_fields() {
+        let mut raw = json!({
+            "portal":false, "priority":1, "customer_id":"private",
+            "plans":[{"tier":"Voyager-Year","plan_tier":"Voyager","interval":"year",
+                "amount_minor":9990,"currency":"USD","currency_exponent":2,"sandbox":false,
+                "priority":5,"checkout":true,"storage_gb":20,"monthly_bytes":42,
+                "monthly_usd_micros":500,"relay":true,"mcp":false,"api":false,"wizard":true,
+                "stripe_price":"private","url":"private"}]
+        });
+        let public = json!(serde_json::from_value::<Billing>(raw.clone()).expect("billing"));
+        assert_eq!(public["priority"], 1);
+        assert_eq!(public["plans"][0]["amount_minor"], 9990);
+        assert_eq!(public["plans"][0]["plan_tier"], "Voyager");
+        assert!(!public.to_string().contains("private"));
+        raw["plans"][0]["amount_minor"] = Value::Null;
+        let legacy = json!(serde_json::from_value::<Billing>(raw).expect("legacy billing"));
+        assert!(legacy["plans"][0].get("amount_minor").is_none());
+    }
 }
