@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from accounts import api
 from media import database, server, uid
+from operations import sql
 
 
 def check(env, a, b):
@@ -52,10 +53,13 @@ def check(env, a, b):
     for host in (a,b):
         assert api(host,private,token,req,"PUT")=={"version":1}
     assert api(b,private,token)["body"]==bindings
+    assert sql(env,"SELECT count(*) FROM private_speaker_bindings WHERE revision=1")== "4"
+    assert sql(env,"SELECT count(DISTINCT kind) FROM private_speaker_bindings WHERE slot=1")== "2"
     assert api(b,sync,player)==before
     api(b,private,token,dict(req,operation=uid(),body={}),"PUT",409)
     assert api(b,private,token,dict(req,operation=uid(),base=1,body={}),"PUT")=={"version":2}
     assert api(a,private,token)["body"]=={}
+    assert sql(env,"SELECT count(*) FROM private_speaker_bindings")== "0"
     prev = dict(account=guest["user_id"],version=1,workspace=wid,campaign=cid,known=before["resources"])
     api(a,sync,token,prev,status=400)
     rights = dict(role="editor",revision=None,sessions=[],tracks=[],edit=True,audio=False,

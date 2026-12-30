@@ -263,6 +263,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (62, include_str!("../migrations/0062_personal_views.sql")),
     (63, include_str!("../migrations/0063_search_delta.sql")),
     (64, include_str!("../migrations/0064_reference_order.sql")),
+    (65, include_str!("../migrations/0065_private_atlas.sql")),
+    (66, include_str!("../migrations/0066_speaker_bindings.sql")),
 ];
 
 #[tokio::main]
