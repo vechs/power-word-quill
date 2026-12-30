@@ -255,3 +255,91 @@ impl Desktop {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_saved_definitions_move_and_the_receiving_device_keeps_its_zoom() -> StorageResult<()> {
+        let a = tempfile::tempdir()?;
+        let b = tempfile::tempdir()?;
+        let note = Material::new(Kind::Note, "Private title".into(), "Private text".into());
+        let id = note.id;
+        let filter = GraphView {
+            zoom: 3,
+            layers: 2,
+            ..GraphView::default()
+        };
+        Book::default().change(&a.path().join(BOOK), |book| {
+            book.items.push(note);
+            book.graph_view = Some((id, filter));
+            book.arrangements.push(Arrangement {
+                diagram: Diagram {
+                    root: id,
+                    filter,
+                    page: 0,
+                },
+                positions: BTreeMap::from([(id, [0.25, 0.5])]),
+            });
+            book.story_calendar = FantasyCalendar::parse("Orbit", "Dawn=32", "Mist, Rain");
+        })?;
+        let mut body = snapshot(a.path())?;
+        assert!(!body.to_string().contains("Private"));
+        assert!(!body.to_string().contains("zoom"));
+        body["colours"]["names"][0] = json!("Witnesses");
+        body["saved"] = json!([{
+            "id":Uuid::new_v4(), "name":"Lead board", "query":"dawn",
+            "screen":{"Board":{"group":"Status","compact":true,"focus":null,"skip_empty":true}}
+        }]);
+        let target = b.path().join(BOOK);
+        Book::default().change(&target, |book| {
+            book.drafts[0] = Some(Material::new(Kind::Note, "Local".into(), "Draft".into()));
+            book.graph_views
+                .push((id, GraphView { zoom: -1, ..filter }, 0));
+        })?;
+        apply(b.path(), &body)?;
+        let local = Book::read(&target)?;
+        assert!(local.items.is_empty());
+        assert_eq!(
+            local.drafts[0].as_ref().map(|v| v.text.as_str()),
+            Some("Draft")
+        );
+        assert_eq!(local.graph_views[0].1.zoom, -1);
+        assert_eq!(local.arrangements[0].diagram.filter.zoom, 0);
+        assert_eq!(snapshot(b.path())?, body);
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_preferences_never_overwrite_either_file() -> StorageResult<()> {
+        let d = tempfile::tempdir()?;
+        let folder = d.path();
+        let base = snapshot(folder)?;
+        let id = Uuid::new_v4();
+        let filter = json!({"direction":"Both","expanded":false,"relation":null,"layers":1});
+        let mut with_zoom = filter.clone();
+        with_zoom["zoom"] = json!(2);
+        for (key, value) in [
+            ("graphs", json!([[id, with_zoom, 0]])),
+            ("graphs", json!([[id, filter, 0], [id, filter, 0]])),
+            (
+                "arrangements",
+                json!([{"diagram":{"root":id,"filter":filter,"page":0},"positions":{(id.to_string()):[0.0,2.0]}}]),
+            ),
+            (
+                "calendar",
+                json!({"name":"Broken","months":[],"weekdays":[]}),
+            ),
+            ("items", json!([])),
+        ] {
+            let mut bad = base.clone();
+            bad[key] = value;
+            assert!(apply(folder, &bad).is_err());
+        }
+        assert!(!folder.join(BOOK).exists());
+        assert!(!folder.join(COLOURS).exists());
+        Ok(())
+    }
+}
