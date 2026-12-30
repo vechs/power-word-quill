@@ -1,0 +1,24 @@
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:dark;--gold:#ffda70;--line:#52424c;--ink:#fff5df;--sub:#c7b7ae}
+body{margin:0;background:#251922;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header,nav,.bar,#pools,form,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px max(5%,calc(50% - 510px));background:#30212b;border-bottom:1px solid var(--line)}
+strong,h1,h2,.number{font-family:Georgia,serif} strong{font-size:21px}header span{color:var(--sub);border-left:1px solid var(--line);padding-left:14px}
+main{width:min(90%,1020px);margin:32px auto}h1{font-size:34px}h2{font-size:23px}
+h1,h2{margin:0}p,footer,small{color:var(--sub)}p{margin:8px 0 16px}
+button,input{padding:10px 14px;border-radius:8px;font:inherit;color:inherit;background:#43333b;border:1px solid transparent;min-height:44px}
+button{cursor:pointer;font-weight:550}button:hover,button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+button:disabled{opacity:.6;cursor:wait}.primary,.primary:hover{background:var(--gold);color:#37211c}.primary:hover{background:#ffe7a4}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}#refresh,#lock{margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:12px;margin-top:18px}
+section,.grid>div,#login,dialog{border:1px solid var(--line);padding:20px;background:#33242e;border-radius:13px}
+section{margin:16px 0 30px}.grid>div{padding:14px 18px;color:var(--sub)}.number{display:block;font-size:32px;font-weight:bold;color:var(--ink)}
+#pools{margin-top:16px}#pools span{background:#241822;border-radius:7px;padding:8px 14px}
+.ready{color:#79ddba}.warn,#notice{color:#ffbe92}.actions{margin-top:16px}
+label{flex:1;min-width:0;color:var(--sub)}input{display:block;width:100%;background:#241822;border-color:var(--line);margin-top:6px;color:var(--ink)}
+#lookup,.actions{align-items:end}#login,dialog{width:min(100%,410px);margin:12vh auto;display:block;padding:28px}
+#login button{margin-top:18px;width:100%}dialog:not([open]){display:none}dialog::backdrop{background:#100812bb}dialog form{justify-content:end}
+#notice{font-weight:600}footer{font-size:13px}
+@media(max-width:720px){main{margin-top:20px}header span{display:none}header{gap:8px}strong{font-size:18px}h1{font-size:25px}
+.grid{grid-template-columns:repeat(2,1fr);gap:8px}.grid>div{padding:10px}#lookup label,.actions label{min-width:100%}nav{gap:6px}button{font-size:14px;padding:8px 10px}
+section{padding:14px;margin-bottom:20px}}

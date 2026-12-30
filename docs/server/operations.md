@@ -1,6 +1,6 @@
 # Workspace operations
 
-Self-hosted and managed deployments use the same server executable and commands. Run them from a trusted operator environment with `PWQ_DATABASE_URL` pointing at the PostgreSQL writer. They do not require access to media, open a public port or send email. Run [schema checks and migrations](deploy.md#check-and-apply-schema-updates-separately) first.
+Self-hosted and managed deployments use the same server executable and commands. Run them from a trusted operator environment with `PWQ_DATABASE_URL` pointing at the PostgreSQL writer. The one-shot database commands do not open a public port. The optional dashboard runs in a separate loopback process. Run [schema checks and migrations](deploy.md#check-and-apply-schema-updates-separately) first.
 
 Run `quill_server --help` locally to list operator commands without database access.
 
@@ -114,3 +114,47 @@ quill_server --prune-expired-grants --confirm-database pwq
 Both commands return JSON. `applied` is true only after a successful commit. Counts cover at most 1,000 rows per type that expired more than 24 hours ago. The command checks invitations, sign-in and device tokens, playback grants, QR and OAuth requests, OAuth grants and pending role hints. It skips devices with dependent records to prevent cascading removal. Run another preview after each batch. A device may become eligible once its dependent grants have been removed. Activity during cleanup can change the figures.
 
 A lock timeout rolls back the entire batch. Schedule one maintenance runner for the installation, outside upgrades. Keep identity links, memberships, credentials for active sessions, audit history, recordings and worker data under their own policies. For an active lost device, [revoke it](signin.md) immediately. Pruning only affects expired records.
+
+## Operator dashboard
+
+Run a separate `quill_server --dashboard` process on the administration host.
+Use one dedicated database login and one private listener per operator. Keep
+these off the application ingress. A campaign GM or application administrator
+cannot unlock this console using an application token.
+
+1. On the migrated writer, create a NOLOGIN role named `pwq_operator`. Run
+   `psql -X -v ON_ERROR_STOP=1 -f deployment/operator.sql` as the trusted
+   schema owner. Reapply the script when upgrading the console. Grant the
+   group to an otherwise unprivileged login. Do not grant table privileges,
+   schema creation, ownership, or membership of the application roles.
+2. From an isolated terminal supply that login's writer URL in
+   `PWQ_DATABASE_URL`. Set a short lock and statement timeout on the login.
+   Generate a random 32-byte key in a password manager, encoded as 64 hex
+   characters. Set `PWQ_OPERATOR_KEY_SHA256` to the hexadecimal SHA-256 digest
+   of that exact text without a trailing newline. Keep the original key on
+   the operator's device. Do not use the bootstrap password.
+3. Optionally set `PWQ_OPERATOR_POOLS=east=https://east.example.org,west=https://west.example.org`.
+   Each named entry should serve this installation. Health probes use the
+   host's root `/ready`. Password recovery uses the **first** pool's base
+   path and the existing rate-limited verified email flow. Without a pool,
+   recovery is unavailable. A successful request does not confirm delivery.
+4. Start the command without media, object store or provider secrets. The
+   default address is `127.0.0.1:8810`. Override with `PWQ_OPERATOR_BIND` using
+   a loopback address. For remote use forward the same port through SSH
+   (`ssh -N -L 8810:127.0.0.1:8810 operator@example.org`). Open
+   `http://127.0.0.1:8810/` and enter the key. Lock the page after use.
+   Rotate the key by changing its digest and restarting this process.
+
+The console shows readiness, recent worker contact, queue age and lease
+counts. Lookups require an exact account, workspace or workspace/campaign ID.
+Use a support ticket to obtain the IDs. Operators can revoke devices, revoke
+open campaign invites, set a workspace recording ceiling and resolve up to
+50 expired jobs per confirmation. Model calls never replay. The dashboard
+does not read content or grant membership. Recovery accepts a username but
+does not return addresses or reset codes.
+
+The schema owner should restrict and periodically prune `pwq_ops.audit`
+according to local retention policy. It records the database principal,
+timestamp, action, target IDs where applicable and affected count. It contains
+no message bodies or usernames. Run `python3 tests/server/dashboard.py --browser`
+with the built server on PATH for the disposable integration test.

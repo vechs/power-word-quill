@@ -533,3 +533,7 @@ Keep the campaign selector, connection state and management controls independent
 ### Release qualification
 
 Keep workspace tests, the disposable desktop/server round trip and unsigned Android checks on main before tagging. Keep shared portal parity checks on main and relevant PRs. Never pass signing secrets to ordinary CI or infer on-device behaviour from an APK build.
+
+### Operator dashboard
+
+Keep operator actions in a separate loopback-only process and require an unprivileged, individually attributable database login. Keep the SQL permission boundary in deployment/operator.sql. Exclude content, application credentials, contact details, media and raw worker results. Require confirmation and transactional audit on changes. Exercise tests/server/dashboard.py with disposable grants and synthetic data before extending the console.

@@ -163,6 +163,7 @@ jobs:
         timeout-minutes: 2
         run: |
           PATH="$CARGO_TARGET_DIR/debug:$PATH" python3 tests/server/demo.py
+          PATH="$CARGO_TARGET_DIR/debug:$PATH" python3 tests/server/dashboard.py --browser
           node tests/server/accounts-browser.mjs
           node tests/server/invitations-browser.mjs
           node tests/server/hierarchy-browser.mjs

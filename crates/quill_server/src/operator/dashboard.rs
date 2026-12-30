@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode, header},
-    response::{Html, IntoResponse},
+    response::{Html, Response},
     routing::{get, post},
 };
 use futures_util::future::join_all;
@@ -58,7 +58,8 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
         "SELECT pg_has_role(current_user,'pwq_operator','USAGE')
         AND NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
           WHERE n.nspname IN ('public','cloud','pwq_ops') AND c.relkind IN ('r','p','v','m')
-          AND has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
+          AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+            OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER')))
         AND has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')",
     )
     .fetch_one(&pool)
@@ -100,6 +101,7 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
             .build()?,
     });
     let app = Router::new()
+        .route("/logo.svg", get(crate::app_logo))
         .route("/", get(|| async { Html(include_str!("index.html")) }))
         .route(
             "/console.css",
@@ -122,11 +124,9 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
         .route("/action", post(action))
         .with_state(state)
         .layer(DefaultBodyLimit::max(2048));
-    let app=security::protect(security::limit(app,500,20)?)?.layer(axum::middleware::map_response(|mut r: axum::response::Response|async move {
-        r.headers_mut().insert(header::REFERRER_POLICY,header::HeaderValue::from_static("same-origin"));
-        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"));
-        r.into_response()
-    }));
+    // The console never inherits application CORS origins or remote relay targets.
+    let app = security::configure(security::limit(app, 500, 40)?, "")?
+        .layer(axum::middleware::map_response(console_headers));
     println!("Operator dashboard on {addr}");
     axum::serve(
         listener,
@@ -135,6 +135,19 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
     .with_graceful_shutdown(crate::shutdown())
     .await?;
     Ok(())
+}
+
+async fn console_headers(mut response: Response) -> Response {
+    // Firefox needs same-origin referrers for its POST Origin header.
+    let headers = response.headers_mut();
+    headers.insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("same-origin"),
+    );
+    headers.insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static(
+        "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    ));
+    response
 }
 
 #[derive(Deserialize)]

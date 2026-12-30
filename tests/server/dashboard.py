@@ -51,6 +51,8 @@ def test(browser=False):
                         return json.loads(raw)
                 except HTTPError as err:
                     assert err.code==status,(err.code,op)
+            if browser:
+                subprocess.run(["node","tests/server/dashboard-browser.mjs",base,w,c],input=token,text=True,check=True)
             api("overview",403,key="x"*64)
             api("overview",403,origin="https://example.invalid")
             api("transcript",400)
@@ -75,8 +77,7 @@ def test(browser=False):
             assert api("account",target=user)["devices"]==0
             assert api("recovery",confirm="recovery",username="synthetic")=={}
             assert sql(db,"SELECT count(*) FROM pwq_ops.audit WHERE principal='pwq_operator' AND action='revoke'")=="1"
-            if browser:
-                subprocess.run(["node","tests/server/dashboard-browser.mjs",base,w,c],input=token,text=True,check=True)
+
 
 
 if __name__=="__main__":

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operations · Power Word Quill</title><link rel="stylesheet" href="console.css"><script src="console.js" defer></script></head>
+<body>
+<header><img src="logo.svg" width="39" alt=""><strong>Power Word Quill</strong><span>Operations</span><button id="lock" hidden>Lock</button></header>
+<main>
+<form id="login" autocomplete="off"><h1>Operator access</h1><p>Use your dedicated support key.</p><label>Operator key<input id="key" type="password" autocomplete="off" required minlength="32" maxlength="256"></label><button class="primary">Unlock dashboard</button></form>
+<div id="app" hidden>
+<div class="bar"><h1>Instance health</h1><button id="refresh">↻ &nbsp;Refresh</button></div>
+<div id="health" class="grid"></div>
+<section><h2>Server pools</h2><div id="pools"></div></section>
+<h2>Support tools</h2>
+<p>Look up an exact ID. Campaign titles, dialogue, audio and credentials stay private.</p>
+<nav aria-label="Support tools"><button data-view="campaign">Campaign</button><button data-view="workspace">Workspace</button><button data-view="account">Account</button><button data-view="recovery">Password reset</button></nav>
+<section><form id="lookup" autocomplete="off">
+<label>Workspace ID<input id="workspace" required placeholder="Workspace UUID"></label>
+<label><span id="targetLabel">Campaign ID</span><input id="target" required placeholder="Campaign UUID"></label>
+<label hidden>Username<input id="username" disabled required maxlength="128"></label>
+<button class="primary" id="go">Look up</button></form>
+<div id="details"></div></section>
+<footer>Metadata only &nbsp;·&nbsp; Support actions are audited &nbsp;·&nbsp; Locks after 10 minutes of inactivity</footer>
+</div>
+<p role="status" id="notice"></p>
+</main>
+<dialog><h2 id="title"></h2><p id="explain"></p><form method="dialog"><button>Cancel</button><button class="primary" value="yes">Confirm</button></form></dialog>
+</body></html>

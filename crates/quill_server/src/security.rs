@@ -195,7 +195,7 @@ pub(super) fn public_origin(origin: &str) -> Result<String, &'static str> {
     Ok(url.origin().ascii_serialization())
 }
 
-fn configure(app: Router, origin: &str) -> Result<Router, &'static str> {
+pub(super) fn configure(app: Router, origin: &str) -> Result<Router, &'static str> {
     // The deadline covers extraction and the handler, not a response stream or a
     // WebSocket after upgrade. Object storage requests have their own 90s timer.
     let mut app = bounded(app, Duration::from_secs(180));
