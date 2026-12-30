@@ -8,6 +8,10 @@ Open **Sessions → Session tools** for these panels. To write notes or share ha
 2. The transcript shows matching headings, numbered citations and quoted definitions as rounded chips. Hover to preview the source. Click a heading or a transcript citation to read the article in the References sidebar. Use the back arrow or press **Backspace** to return to the expanded list. Backspace still edits the search field while it has focus.
 3. Double-click the document name to rename it. At the right of the document, click **ACTIVE** to switch it to **INACTIVE** and exclude it from matching, review and assistant retrieval. Click again to restore it. You can still read the document while it is off.
 
+Use the pin beside an imported reference to move it ahead of other imports. Choose another pin to change which book comes first. Archived editions and vault copies keep their positions.
+
+In **Connected Devices → Sharing choices**, **Reference preferences** syncs the order and active status of current imports by edition ID. Only a matching edition already on the receiving device can change. Importing another file with the same name gives it a different ID. This choice sends no titles, document text, vault paths or historical transcript links. **Sync private campaign data** is a separate option that includes current imported reference text.
+
 ### Replace a rulebook
 
 Choose **Import a new edition** (the circular arrow) on a manually imported document. Pick a single PDF, DOCX or Markdown file. PWQ keeps the earlier document and page numbers, and adds the next edition with the same active setting. Existing links in Notebook still open their original pages. If an older edition was active, unchanged transcript passages keep numbered historical chips alongside current matches. Changing the passage text removes its historical chip until the text matches again.

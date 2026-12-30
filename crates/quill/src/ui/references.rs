@@ -263,6 +263,12 @@ impl Desktop {
         } else {
             self.find.applied.to_lowercase()
         };
+        let first = self
+            .references
+            .documents
+            .iter()
+            .find(|d| d.replaceable())
+            .map(|d| d.id);
         panel.child(
             div()
                 .id("reference-overview")
@@ -274,7 +280,7 @@ impl Desktop {
                     self.references
                         .documents
                         .iter()
-                        .filter_map(|doc| self.document_card(doc, &query, cx)),
+                        .filter_map(|doc| self.document_card(doc, &query, first, cx)),
                 ),
         )
     }
@@ -372,7 +378,51 @@ impl Desktop {
         panel
     }
 
-    fn document_card(&self, doc: &Document, query: &str, cx: &Context<Self>) -> Option<Div> {
+    fn pin_reference(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        if self.importing_references {
+            return;
+        }
+        let Some(library) = self.library() else {
+            return;
+        };
+        let campaign = self.active;
+        let folder = library.folder;
+        let target = folder.clone();
+        self.importing_references = true;
+        let task = self.runtime.spawn_blocking(move || {
+            ReferenceLibrary::pin_first(&target, id).map_err(|error| error.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task
+                .await
+                .map_err(|error| error.to_string())
+                .and_then(|inner| inner);
+            let _ = this.update(cx, |v, cx| {
+                v.importing_references = false;
+                if v.active == campaign && v.library().is_some_and(|l| l.folder == folder) {
+                    match result {
+                        Ok(references) => {
+                            v.invalidate_passages();
+                            v.references = references;
+                            v.reference_reader.overview.scroll_to_item(0);
+                            v.error = None;
+                        }
+                        Err(error) => v.error = Some(error),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn document_card(
+        &self,
+        doc: &Document,
+        query: &str,
+        first: Option<Uuid>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
         let id = doc.id;
         let expanded = self.expanded_references.contains(&id);
         let all = query.is_empty() || doc.title.to_lowercase().contains(query);
@@ -464,7 +514,24 @@ impl Desktop {
                             )
                         })
                         .when(doc.replaceable(), |bar| {
-                            bar.child(
+                            let campaign = self.active;
+                            bar.when(first != Some(id), |bar| {
+                                bar.child(
+                                    tool_button(
+                                        SharedString::from(format!("pin-reference-{id}")),
+                                        "pin.svg",
+                                        tr("Pin as first reference"),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |v, _, _, cx| {
+                                            if v.active == campaign {
+                                                v.pin_reference(id, cx);
+                                            }
+                                        },
+                                    )),
+                                )
+                            })
+                            .child(
                                 tool_button(
                                     SharedString::from(format!("edition-{id}")),
                                     "refresh.svg",

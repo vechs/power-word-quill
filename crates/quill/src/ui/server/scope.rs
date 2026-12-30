@@ -86,7 +86,7 @@ fn audio_summary(policy: &Scope) -> String {
     )
 }
 
-fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 5] {
+fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 6] {
     [
         (
             "identities",
@@ -119,6 +119,12 @@ fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static st
             tr("Saved views"),
             tr("Sync saved Knowledge views for this campaign."),
             policy.views,
+        ),
+        (
+            "pins",
+            tr("Reference preferences"),
+            tr("Sync order and active status by edition ID. No reference text is included."),
+            policy.pin_preferences,
         ),
     ]
 }
@@ -618,6 +624,7 @@ impl Desktop {
                                 "attribution" => &mut policy.attribution,
                                 "searches" => &mut policy.searches,
                                 "views" => &mut policy.views,
+                                "pins" => &mut policy.pin_preferences,
                                 _ => return,
                             };
                             *setting = !*setting;
@@ -870,14 +877,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_searches_and_views_are_independent_of_general_metadata() {
+    fn personal_choices_are_independent_of_general_metadata() {
         let mut policy = Scope {
             metadata: true,
             ..Scope::default()
         };
-        for expected in [vec![], vec!["searches"], vec!["views"]] {
+        for expected in [vec![], vec!["searches"], vec!["views"], vec!["pins"]] {
             policy.searches = expected.contains(&"searches");
             policy.views = expected.contains(&"views");
+            policy.pin_preferences = expected.contains(&"pins");
             let enabled = private_sections(&policy)
                 .into_iter()
                 .filter(|row| row.3)

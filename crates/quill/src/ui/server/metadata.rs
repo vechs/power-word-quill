@@ -58,11 +58,20 @@ impl Desktop {
             return;
         };
         let generation = Arc::clone(&link.publication_stop);
+        let names: std::collections::BTreeMap<_, _> = self
+            .references
+            .documents
+            .iter()
+            .filter(|d| {
+                p.scope.pin_preferences && d.replaceable() && self.active == Some(p.campaign)
+            })
+            .map(|d| (d.id.to_string(), d.title.clone()))
+            .collect();
         let task = self.runtime.spawn_blocking(move || {
             let item = p.metadata_comparison().map_err(|_| ())?;
             if item
                 .as_ref()
-                .is_some_and(|i| i.kind == "identities" && !i.verify(&p, &api))
+                .is_some_and(|i| matches!(i.kind, "identities" | "pins") && !i.verify(&p, &api))
             {
                 return Err(());
             }
@@ -88,6 +97,25 @@ impl Desktop {
                         rows.insert(start, format!("{source} · {}", rows.len() - start));
                     }
                     rows.insert(0, format!("{} · {}", p.url, p.workspace.name));
+                } else if item.kind == "pins" {
+                    for (source, body) in
+                        [(tr("Desktop"), &item.local), (tr("Server"), &item.remote)]
+                    {
+                        for (index, entry) in
+                            body["order"].as_array().into_iter().flatten().enumerate()
+                        {
+                            let name = entry["id"]
+                                .as_str()
+                                .and_then(|id| names.get(id))
+                                .map_or(tr("Unavailable"), String::as_str);
+                            let status = if entry["active"].as_bool() == Some(true) {
+                                tr("ACTIVE")
+                            } else {
+                                tr("INACTIVE")
+                            };
+                            rows.push(format!("{source} · {} · {name} · {status}", index + 1));
+                        }
+                    }
                 } else {
                     differences("", &item.local, &item.remote, &mut rows);
                 }
@@ -284,6 +312,7 @@ pub(super) fn title(kind: &str) -> &'static str {
         "attribution" => tr("Guests and speaker tracks"),
         "searches" => tr("Saved searches"),
         "views" => tr("Saved views"),
+        "pins" => tr("Reference preferences"),
         "references" => tr("References"),
         "chapters" => tr("Chapters"),
         _ => tr("Campaign members"),
