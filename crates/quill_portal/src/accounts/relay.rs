@@ -1,5 +1,6 @@
 //! Live viewer with separate, explicit consent to record public room rolls.
 use super::*;
+use quill_design::vtt::{Capability, Provider, supports};
 use sha2::{Digest, Sha256};
 mod library;
 
@@ -104,7 +105,11 @@ impl App {
             }
             return;
         }
-        if !matches!(s(&data, "provider"), "foundry" | "none" | "owlbear" | "") {
+        let id = s(&data, "provider");
+        if !matches!(id, "none" | "")
+            && (Provider::from_id(id).is_none()
+                || supports(id, Capability::Library) != (data["configured"] == true))
+        {
             self.close();
             self.notice = "This virtual tabletop requires a newer client.".into();
             return;
@@ -436,11 +441,9 @@ impl App {
                 select(
                     "relay-provider",
                     self.get("relay-provider"),
-                    vec![
-                        ("none".into(), "None".into()),
-                        ("foundry".into(), "Foundry VTT".into()),
-                        ("owlbear".into(), "Owlbear Rodeo · read only".into()),
-                    ],
+                    std::iter::once(("none".into(), "None".into()))
+                        .chain(Provider::ALL.map(|p| (p.id().into(), p.label().into())))
+                        .collect(),
                 ),
             ));
             if self.get("relay-provider") != "foundry" {
@@ -493,8 +496,18 @@ impl App {
                 caption("small","Only the relay address and world ID are shared. Each player must approve access in Foundry."),
                 primary("Save relay","a:relay-save")
             ]);
-        } else if d["provider"] == "owlbear" {
-            rows.push(caption("h3", "Owlbear Rodeo · read only"));
+        } else if supports(s(d, "provider"), Capability::CharacterSelection) {
+            rows.push(caption("h3", Provider::Owlbear.label()));
+            if !quill_design::vtt::can_design(&self.role()) {
+                rows.push(caption(
+                    "p",
+                    "Only a campaign GM can preview an Owlbear selection.",
+                ));
+                if d["editable"] == true {
+                    rows.push(command("Change tabletop", "a:relay-edit"));
+                }
+                return sheet("Virtual tabletop", rows);
+            }
             rows.push(caption("small","Paste a reviewed character selection from the PWQ extension. This preview is private and clears when closed."));
             let raw = self.get("relay-selection");
             rows.push(labelled(

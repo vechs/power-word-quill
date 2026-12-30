@@ -1,6 +1,8 @@
 //! Presentation of an already authorised campaign directory. The host chooses
 //! a provider per campaign and owns all credentials, permissions and page reads.
 mod books;
+mod capabilities;
+pub use capabilities::{Capability, can_design, supports};
 mod directory;
 mod volume;
 pub use books::{Books, Page, Provider};
@@ -66,7 +68,7 @@ fn foreign_tokens_have_no_document_authority() {
         Provider::Owlbear.book("JournalEntry.A.JournalEntryPage.B"),
         None
     );
-    assert!(!Provider::Owlbear.offers_wizard("gm"));
+
     let mut sample = serde_json::json!({"provider":"owlbear","version":1,"labels":["Mira","Mira"]});
     assert_eq!(
         owlbear_selection(&sample.to_string())

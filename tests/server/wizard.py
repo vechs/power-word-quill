@@ -145,11 +145,13 @@ def exercise(env, west, east):
     sql(f"UPDATE campaign_wizards SET system='other' WHERE {where}", reject=True)
     sql(f"UPDATE wizard_drafts SET draft=jsonb_set(draft,'{{system}}','null') WHERE {where}", reject=True)
     api(west, path, gm, dict(base=2, draft=draft, id=missing), status=404)
+    assert saved["review_provider"] == "none"
     review = path + "/review"
     body = dict(base=2, id=key)
     api(west, review, gm, body, status=409)
     relay = dict(base=0, world="synthetic", shared=False, relay_url="https://relay.example")
     api(west, campaign + "/foundry-relay", owner, relay, "PUT")
+    assert api(east, path, gm)["review_provider"] == "foundry"
     # The GM can use a private self-hosted preset without sharing it with players.
     assert api(east, review, gm, body)["world"] == "synthetic"
     api(east, review, player["token"], body, status=403)

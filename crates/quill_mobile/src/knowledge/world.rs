@@ -43,9 +43,12 @@ fn name(v: &Value) -> &str {
 
 impl World {
     pub(super) fn owlbear(&self, state: &ClientState) -> bool {
-        self.preset
-            .as_ref()
-            .is_some_and(|p| p.provider == "owlbear" && p.current(state))
+        self.preset.as_ref().is_some_and(|p| {
+            quill_design::vtt::supports(
+                &p.provider,
+                quill_design::vtt::Capability::CharacterSelection,
+            ) && p.current(state)
+        })
     }
     pub(super) fn preview_labels(&mut self, input: &str, state: &ClientState) {
         self.preview.clear();
@@ -443,7 +446,11 @@ impl Reader {
                             w.preset = Some(preset);
                         }
                         Ok(preset)
-                            if preset.current(&self.state) && preset.provider == "owlbear" =>
+                            if preset.current(&self.state)
+                                && quill_design::vtt::supports(
+                                    &preset.provider,
+                                    quill_design::vtt::Capability::CharacterSelection,
+                                ) =>
                         {
                             w.preset = Some(preset);
                         }

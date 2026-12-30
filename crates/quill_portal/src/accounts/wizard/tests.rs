@@ -15,7 +15,7 @@ fn open() -> App {
     app.accounts_action("a:wizard", "");
     app.accounts_reply(
         "a:wizard-load",
-        json!({"revision":2,"system":"pf2e","drafts":[]}),
+        json!({"review_provider":"foundry","revision":2,"system":"pf2e","drafts":[]}),
     );
     app.effects.clear();
     app
@@ -288,4 +288,21 @@ fn projected_encounter_adjustments_are_local_until_confirmed() {
     let draft = &last(&app)["body"]["draft"];
     assert_eq!(draft["creatures"][0]["count"], 2);
     assert!(draft.get("xp").is_none());
+}
+
+#[test]
+fn drafts_remain_editable_without_a_publication_target() {
+    for provider in ["owlbear", "none", "unknown"] {
+        let mut app = open();
+        app.accounts.wizard.data["review_provider"] = json!(provider);
+        app.accounts.wizard.data["drafts"] =
+            json!([{"id":"x","draft":{"kind":"item","name":"Lantern","system":"pf2e"}}]);
+        app.accounts_action("a:wizard-view:0", "");
+        assert!(app.wizard_available());
+        app.accounts_action("a:wizard-review", "");
+        assert!(app.effects.is_empty());
+        assert!(!format!("{:?}", app.accounts_modal()).contains("a:wizard-review"));
+        app.accounts_action("a:wizard-edit", "");
+        assert_eq!(app.get("wizard-name"), "Lantern");
+    }
 }

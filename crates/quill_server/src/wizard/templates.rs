@@ -16,7 +16,7 @@ pub(super) async fn list(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Query(filter): Query<Filter>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = design(&state.pool, &user, wid, cid).await?;
+    let (mut tx, _) = design(&state.pool, &user, wid, cid).await?;
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
     }

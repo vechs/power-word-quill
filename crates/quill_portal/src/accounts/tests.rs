@@ -1012,6 +1012,12 @@ fn tabletop_selection_never_enters_foundry_or_sends_pasted_labels() {
         "relay-selection",
         r#"{"provider":"owlbear","version":1,"labels":["Lantern Warden"]}"#,
     );
+    assert!(!contains(&app.accounts_modal(), "Lantern Warden"));
+    let campaign = app.selected["campaign_id"]
+        .as_str()
+        .expect("campaign")
+        .to_owned();
+    app.catalog["campaign_roles"][campaign] = json!("gm");
     assert!(contains(&app.accounts_modal(), "Lantern Warden"));
     app.accounts_action("a:relay-copy", "");
     assert!(app.effects.is_empty());

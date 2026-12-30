@@ -26,15 +26,6 @@ impl Provider {
             }
         }
     }
-
-    /// Campaign role only. The server rechecks membership and plan on each call.
-    #[must_use]
-    pub fn offers_wizard(self, role: &str) -> bool {
-        match self {
-            Self::Owlbear => false,
-            Self::Foundry => role == "gm",
-        }
-    }
 }
 
 /// Positions in the current directory, never saved across refreshes.
@@ -109,7 +100,5 @@ mod tests {
         assert_eq!(books.page(3).and_then(|p| p.previous), Some(0));
         assert_eq!(books.page(1), None);
         assert_eq!(books.page(2), None);
-        assert!(!Provider::Foundry.offers_wizard("owner"));
-        assert!(Provider::Foundry.offers_wizard("gm"));
     }
 }

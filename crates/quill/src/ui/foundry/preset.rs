@@ -1,6 +1,7 @@
 //! The server can suggest a relay address, never supply a player token or
 //! authorise a Foundry account. Only the player can confirm the pair in Foundry.
 use super::*;
+use quill_design::vtt::{Capability, supports};
 use std::sync::atomic::AtomicBool;
 
 #[derive(Deserialize, PartialEq, Default)]
@@ -14,7 +15,7 @@ struct Relay {
 
 impl Relay {
     fn owlbear(&self) -> bool {
-        self.provider == "owlbear"
+        supports(&self.provider, Capability::CharacterSelection)
             && self.revision > 0
             && !self.configured
             && self.world.is_empty()
@@ -22,7 +23,7 @@ impl Relay {
     }
 
     fn valid(&self) -> bool {
-        self.provider == "foundry"
+        supports(&self.provider, Capability::Library)
             && self.configured
             && self.revision > 0
             && (1..=64).contains(&self.world.len())

@@ -163,6 +163,30 @@ async fn preset(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Preset> {
     Ok(value.map(|v| v.0).unwrap_or_default())
 }
 
+/// This is a presentation hint only. Publication rechecks the destination.
+pub(super) async fn review_provider(
+    tx: &mut auth::Tx,
+    wid: Uuid,
+    cid: Uuid,
+    gm: Uuid,
+) -> ApiResult<&'static str> {
+    let destination = preset(tx, wid, cid).await?;
+    Ok(if reviewable(&destination, gm) {
+        "foundry"
+    } else {
+        "none"
+    })
+}
+
+fn reviewable(destination: &Preset, gm: Uuid) -> bool {
+    destination.read_only_provider.is_empty()
+        && destination.visible(destination.payer == Some(gm), true)
+        && !destination.world.is_empty()
+        && ORIGINS
+            .get()
+            .is_some_and(|origins| allowed(origins, &destination.relay_url))
+}
+
 /// Only the campaign preset may determine the reviewed wizard destination.
 /// The caller holds the campaign row lock across validation and this lookup.
 pub(super) async fn wizard_target(
@@ -172,13 +196,7 @@ pub(super) async fn wizard_target(
     gm: Uuid,
 ) -> ApiResult<(String, String)> {
     let destination = preset(tx, wid, cid).await?;
-    // A private managed preset is visible only to the owner who provisioned it.
-    if !destination.visible(destination.payer == Some(gm), true)
-        || destination.world.is_empty()
-        || !ORIGINS
-            .get()
-            .is_some_and(|origins| allowed(origins, &destination.relay_url))
-    {
+    if !reviewable(&destination, gm) {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "Configure an accessible browser-enabled campaign relay before reviewing a Foundry import.",

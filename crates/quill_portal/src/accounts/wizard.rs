@@ -45,6 +45,12 @@ impl Wizard {
     fn drafts(&self) -> &[Value] {
         arr(&self.data, "drafts")
     }
+    fn can_publish(&self) -> bool {
+        quill_design::vtt::supports(
+            s(&self.data, "review_provider"),
+            quill_design::vtt::Capability::Publish,
+        )
+    }
     fn sources_reviewed(&self) -> bool {
         self.selected()["citation_count"]
             .as_u64()
@@ -64,7 +70,7 @@ impl App {
             self.tab.as_str(),
             "Foundry" | "CampaignAdmin" | "Collections" | "Home"
         ) && self.administration_available()
-            && quill_design::vtt::Provider::Foundry.offers_wizard(&self.role())
+            && quill_design::vtt::can_design(&self.role())
             && !s(&self.selected, "campaign_id").is_empty()
     }
     pub(crate) fn stop_wizard(&mut self) {
@@ -328,6 +334,7 @@ impl App {
             }
             "a:wizard-review"
                 if step == Step::Review
+                    && w.can_publish()
                     && w.sources_reviewed()
                     && self.accounts.secure
                     && w.data["system"] == "pf2e" =>

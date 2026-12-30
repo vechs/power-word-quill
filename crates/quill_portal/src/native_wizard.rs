@@ -41,10 +41,7 @@ impl NativeWizard {
     pub fn open(workspace: &str, campaign: &str, name: &str, role: &str) -> Option<Self> {
         let workspace = workspace.parse::<uuid::Uuid>().ok()?;
         let campaign = campaign.parse::<uuid::Uuid>().ok()?;
-        if workspace.is_nil()
-            || campaign.is_nil()
-            || !quill_design::vtt::Provider::Foundry.offers_wizard(role)
-        {
+        if workspace.is_nil() || campaign.is_nil() || !quill_design::vtt::can_design(role) {
             return None;
         }
         let mut app = App {

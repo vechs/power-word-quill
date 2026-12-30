@@ -77,13 +77,23 @@ pub(crate) async fn authorise(
     Ok(tx)
 }
 
-async fn design(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResult<auth::Tx> {
+async fn design(
+    pool: &PgPool,
+    user: &WizardUser,
+    wid: Uuid,
+    cid: Uuid,
+) -> ApiResult<(auth::Tx, Uuid)> {
     let (mut tx, actor) = user.begin(pool).await?;
     lock_campaign(&mut tx, &actor, wid, cid).await?;
-    Ok(tx)
+    Ok((tx, actor.id))
 }
 
-async fn edit(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResult<auth::Tx> {
+async fn edit(
+    pool: &PgPool,
+    user: &WizardUser,
+    wid: Uuid,
+    cid: Uuid,
+) -> ApiResult<(auth::Tx, Uuid)> {
     let (mut tx, actor) = user.begin(pool).await?;
     lock_campaign(&mut tx, &actor, wid, cid).await?;
     if !auth::access::Policy::load(&mut tx, wid, cid, actor.id)
@@ -92,7 +102,7 @@ async fn edit(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResu
     {
         return Err(DENIED);
     }
-    Ok(tx)
+    Ok((tx, actor.id))
 }
 
 async fn lock_campaign(tx: &mut auth::Tx, user: &User, wid: Uuid, cid: Uuid) -> ApiResult<()> {
@@ -146,7 +156,8 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
     .unwrap_or_default())
 }
 
-async fn snapshot(mut tx: auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
+async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
+    let provider = relay::review_provider(&mut tx, wid, cid, gm).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     let rows:Vec<(Uuid,Value,String,i32,bool)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
@@ -168,7 +179,7 @@ async fn snapshot(mut tx: auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Json<Valu
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"review_provider":provider,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -193,7 +204,7 @@ async fn select(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Selection>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = edit(&state.pool, &user, wid, cid).await?;
+    let (mut tx, gm) = edit(&state.pool, &user, wid, cid).await?;
     ruleset(&body.system)?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     if body.base != revision {
@@ -208,7 +219,7 @@ async fn select(
     sqlx::query("INSERT INTO campaign_wizards(workspace_id,campaign_id,system,revision) VALUES($1,$2,$3,1)
         ON CONFLICT(workspace_id,campaign_id) DO UPDATE SET system=$3,revision=campaign_wizards.revision+1")
         .bind(wid).bind(cid).bind(body.system).execute(&mut *tx).await?;
-    snapshot(tx, wid, cid).await
+    snapshot((tx, gm), wid, cid).await
 }
 
 async fn count(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<i64> {
@@ -278,7 +289,7 @@ async fn save(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Edit>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = edit(&state.pool, &user, wid, cid).await?;
+    let (mut tx, gm) = edit(&state.pool, &user, wid, cid).await?;
     if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         let system = body.draft["system"].as_str().ok_or(INVALID)?;
@@ -289,7 +300,7 @@ async fn save(
     } else {
         insert_draft(&mut tx, wid, cid, body.base, &body.draft, "manual").await?;
     }
-    snapshot(tx, wid, cid).await
+    snapshot((tx, gm), wid, cid).await
 }
 
 #[derive(Deserialize)]
@@ -304,7 +315,7 @@ async fn remove(
     Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
     Query(body): Query<Version>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = edit(&state.pool, &user, wid, cid).await?;
+    let (mut tx, gm) = edit(&state.pool, &user, wid, cid).await?;
     advance(&mut tx, wid, cid, body.base, None).await?;
     sqlx::query(
         "DELETE FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id",
@@ -314,7 +325,7 @@ async fn remove(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    snapshot(tx, wid, cid).await
+    snapshot((tx, gm), wid, cid).await
 }
 
 #[derive(Deserialize)]

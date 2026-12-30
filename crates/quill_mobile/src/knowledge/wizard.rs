@@ -1,6 +1,6 @@
 //! Native GPUI host for the same authorised draft editor used on desktop and web.
 use super::*;
-use quill_design::vtt::Provider;
+use quill_design::vtt::can_design;
 use quill_portal::{NativeWizard, Node};
 use quill_sync::WizardSession;
 use serde_json::Value;
@@ -263,7 +263,6 @@ impl Reader {
     pub(super) fn offers_wizard(&self) -> bool {
         self.page == Page::Knowledge
             && self.visible_campaign()
-            && !self.knowledge.world.owlbear(&self.state)
             && self.state.paired
             && !self.state.account_id.is_empty()
             && self
@@ -271,7 +270,7 @@ impl Reader {
                 .workspace
                 .as_ref()
                 .is_some_and(|w| !w.user_id.is_empty() && w.user_id == self.state.shared.user_id)
-            && Provider::Foundry.offers_wizard(&self.state.shared.role)
+            && can_design(&self.state.shared.role)
     }
 
     pub(super) fn show_wizard(&mut self) {

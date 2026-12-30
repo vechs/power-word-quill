@@ -581,7 +581,7 @@ impl Desktop {
             .campaign_roles
             .get(&campaign)
             .unwrap_or(&workspace.role);
-        (quill_design::vtt::Provider::Foundry.offers_wizard(role)
+        (quill_design::vtt::can_design(role)
             && !workspace.departed_campaigns.contains(&campaign)
             && crate::server::origin(url).as_deref() == Some(url))
         .then(|| format!("{url}/campaign-admin"))
