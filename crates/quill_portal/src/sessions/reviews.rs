@@ -134,7 +134,7 @@ impl App {
             )
             .class("primary")
             .disabled(chosen == 0 || history["version"] != self.transcript["version"]),
-            command("Refresh", "s:review-refresh").glyph("refresh"),
+            refresh_button("Refresh", "s:review-refresh"),
         ]));
         if self.may_sponsor() {
             let mut roles = vec![caption("strong", "Sponsor reviews")];

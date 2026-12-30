@@ -60,7 +60,7 @@ impl App {
         let mut panel = vec![
             row(vec![
                 command("Submit a job", "s:job").class("primary"),
-                command("Refresh", "s:refresh").glyph("refresh"),
+                refresh_button("Refresh", "s:refresh"),
             ]),
             caption(
                 "small",

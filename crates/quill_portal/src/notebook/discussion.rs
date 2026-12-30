@@ -412,7 +412,7 @@ impl App {
                 },
                 "n:thread:follow",
             ),
-            command("Refresh", format!("n:thread:page:{}", d.after)).glyph("refresh"),
+            refresh_button("Refresh", format!("n:thread:page:{}", d.after)),
         ];
         if comments.iter().any(|v| v["unread"] == true)
             && let Some(c) = comments.last()

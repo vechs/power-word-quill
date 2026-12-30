@@ -187,6 +187,13 @@ pub(crate) fn caption(kind: &str, message: &'static str) -> Node {
 pub(crate) fn command(message: &'static str, action: impl Into<String>) -> Node {
     caption("button", message).action(action)
 }
+/// One named action for the GPUI toolbar, HTML button and text-only reader.
+pub(crate) fn refresh_button(label: &'static str, action: impl Into<String>) -> Node {
+    command(label, action)
+        .glyph("refresh")
+        .class("tool-icon refresh-action")
+        .hint(label)
+}
 pub(crate) fn labelled(title: &'static str, child: Node) -> Node {
     node("label").child(caption("span", title)).child(child)
 }

@@ -63,6 +63,8 @@ async function probe(){
         throw Error('Unexpected fetch')
     }
     await draw()
+    const reload=query('button[data-glyph="refresh"]')
+    check(reload?.title===tr('Refresh') && reload.getAttribute('aria-label')===tr('Refresh') && reload.querySelector('svg'),'Job refresh button')
     check(!reads,'Eager result body')
     const card=query('article')
     const review=card.querySelector('a')

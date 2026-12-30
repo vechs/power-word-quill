@@ -40,6 +40,11 @@ await withPreviews(async(url,_,pass)=>{
             await evaluate('document.querySelector("[data-avatar]").click()')
             await activate(host,'Plan and usage')
             await wait('document.querySelector(".plan-metrics progress") && document.querySelectorAll(".plan-offer").length===2')
+            assert.equal(await evaluate(`(()=>{
+                const button=document.querySelector('.plan-panel button.refresh-action[data-glyph]')
+                return button?.title==='Refresh' && button.getAttribute('aria-label')==='Refresh' &&
+                    getComputedStyle(button,'::before').display!=='none'
+            })()`),true)
             assert.equal(await evaluate('document.querySelector(".quota-warning").textContent'),'Nearing limit')
             assert.equal(await evaluate('document.querySelector(".plan-offer button").disabled'),false)
             assert.equal(await evaluate('document.querySelector(".plan-panel").innerText.includes("Unlimited")'),true)

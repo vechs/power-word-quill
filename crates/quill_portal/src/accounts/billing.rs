@@ -281,9 +281,7 @@ impl App {
         let mut rows = vec![row(vec![
             caption("h3", "Plan and usage"),
             node("div").class("spacer"),
-            command("Refresh", "a:plan-refresh")
-                .glyph("refresh")
-                .disabled(state.loading || state.opening),
+            refresh_button("Refresh", "a:plan-refresh").disabled(state.loading || state.opening),
         ])];
         if state.loading {
             rows.push(caption("p", "Checking your plan…"));

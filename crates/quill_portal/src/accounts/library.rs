@@ -426,7 +426,7 @@ impl App {
         }
         let mut groups = vec![row(vec![
             text("h1", s(&self.selected, "campaign")),
-            command("Refresh", "a:refresh").glyph("refresh"),
+            refresh_button("Refresh", "a:refresh"),
         ])];
         if let Some(expiry) = self.workspace["guest_until"].as_str() {
             groups.push(row(vec![

@@ -1817,6 +1817,7 @@ async function jobs(page,path,version,access,reader){
             kind.onchange()
         },'primary'))
     }
+    page.append(actionIcon('refresh',tr('Refresh'),page.refreshJobs))
     page.append(el('p',tr('Only you can see your results. Review them before editing the transcript.'),'muted'))
     page.append(list)
     await update(true)
@@ -2157,7 +2158,7 @@ function recordingUsage(view,space,data){
         const field=add('Limit in MiB',data.owner_limit===null?'':data.owner_limit/1048576)
         Object.assign(field,{type:'number',min:0,step:'any'})
         field.parentElement.after(el('p','Server limit · '+size(data.operator_limit)+'. The lower limit applies. Clear to remove the workspace limit or enter zero to stop new uploads. Existing recordings and reservations stay available.'))
-    }),button('Refresh usage',settings))
+    }),actionIcon('refresh',tr('Refresh usage'),settings))
 }
 // Match the eight-character reference shown by the desktop. It is a hint,
 // never an identifier for revocation. Keep collisions visible for comparison.
@@ -3065,7 +3066,8 @@ async function materialReview(path,item){
         }
         if(owner){
             review.pendingCount=info.proposals.length
-            const refresh=button('Suggestions changed · Refresh',()=>list())
+            const refresh=el('div')
+            refresh.append(el('span',tr('Suggestions changed')),actionIcon('refresh',tr('Refresh'),()=>list()))
             refresh.hidden=true
             refresh.dataset.refreshProposals=''
             form.append(refresh)

@@ -84,7 +84,7 @@ impl App {
         let a = &self.accounts;
         let mut view = vec![row(vec![
             caption("h1", "Security"),
-            command("Refresh", "a:settings-refresh").glyph("refresh"),
+            refresh_button("Refresh", "a:settings-refresh"),
         ])];
         if a.qr {
             view.push(caption(

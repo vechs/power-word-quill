@@ -424,14 +424,11 @@ impl App {
                 }
             }
         } else {
-            rows.push(command(
-                if lib.pack.is_empty() {
-                    "Refresh library"
-                } else {
-                    "Back to world"
-                },
-                "a:relay-library-list",
-            ));
+            rows.push(if lib.pack.is_empty() {
+                refresh_button("Refresh library", "a:relay-library-list")
+            } else {
+                command("Back to world", "a:relay-library-list")
+            });
             let packs = arr(&lib.directory, "packs");
             if !packs.is_empty() {
                 rows.push(command(
