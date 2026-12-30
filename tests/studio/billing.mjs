@@ -25,9 +25,14 @@ await withPreviews(async(url,_,pass)=>{
             await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
             await evaluate(`(()=>{
                 const fetch=window.fetch
+                window.fixturePlan=${JSON.stringify(data)}
+                window.planReads=0
                 window.fetch=(url,...args)=>{
                     const path=new URL(url,location.origin).pathname
-                    if(path==='/api/v1/capabilities')return Promise.resolve(Response.json(${JSON.stringify(data)}))
+                    if(path==='/api/v1/capabilities'){
+                        window.planReads++
+                        return Promise.resolve(Response.json(window.fixturePlan))
+                    }
                     if(path.includes('/cloud/'))throw Error('Unexpected checkout')
                     return fetch.call(window,url,...args)
                 }
@@ -72,6 +77,11 @@ await withPreviews(async(url,_,pass)=>{
                     }
                 }
             }
+            // No manual refresh or navigation. A missed socket event must not
+            // leave the previous tier on screen after returning from checkout.
+            await evaluate("window.fixturePlan.tier='Reconciled'")
+            await wait('document.querySelector(".plan-panel")?.innerText.includes("Reconciled")')
+            assert.equal(await evaluate('document.querySelector(".plan-period[aria-pressed=true]").textContent'),'Monthly')
             await activate(host,'General')
             await wait('!document.querySelector(".plan-panel")')
             await activate(host,'Plan')

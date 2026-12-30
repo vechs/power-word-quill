@@ -37,7 +37,7 @@ Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed questio
 
 ### Check your plan
 
-On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. Use **Refresh** after a subscription change. The server confirms the change with the payment provider before applying it. Self-hosted users do not need a billing account.
+On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. The page updates when the server confirms your subscription change. If you miss a notification, the open page checks again after two seconds, then less often. Choose the circular arrow (**Refresh**) for an immediate check. Self-hosted users do not need a billing account.
 
 Desktop **Preferences** and Android appearance settings also offer **Plan and usage** on a managed server. They open the server in your browser without passing app credentials. Sign in there if needed and check the account shown before changing your plan.
 

@@ -67,6 +67,20 @@ function send(action,value='') {
     if(demo && period!==slot()){ location.reload(); return }
     try { portal_event(action,value) } catch { failure() }
 }
+// One cancellable, visible-only timer. Only Rust decides what can be read.
+let refreshTimer, refreshPending = false
+function refreshTick() {
+    clearTimeout(refreshTimer)
+    if (!document.hidden && navigator.onLine && refreshPending && token()) {
+        refreshPending = false
+        send('refresh-tick')
+    }
+}
+function refreshAfter(ms) {
+    clearTimeout(refreshTimer)
+    refreshPending = !!ms
+    if (ms && !document.hidden && navigator.onLine) refreshTimer = setTimeout(refreshTick, ms)
+}
 function watch(path) {
     clearTimeout(timer)
     socket?.close()
@@ -233,6 +247,7 @@ async function effect(e,deliver){
         else{
             sessionStorage.removeItem('pwq.token'+base)
             sessionStorage.removeItem('pwq.qr'+base)
+            refreshAfter(null)
             watch(null)
             if(e.user)await draftEffect({op:'purge',scope:[e.user]},deliver)
             const {sessionEffect}=await import('./session-host.js')
@@ -276,6 +291,7 @@ async function effect(e,deliver){
         return
     }
     if(e.kind==='login')return sessionStorage.setItem('pwq.token'+base,e.token)
+    if(e.kind==='refresh-timer')return refreshAfter(e.ms)
     if(e.kind==='watch')return watch(e.path)
     if(e.kind==='request' && e.tag==='a:plan-location')
         return (await import('./account-host.js')).billingRequest(e,token,deliver)
@@ -316,11 +332,12 @@ globalThis.studio_open = async ok => {
         boot.route=routeToken(boot.returnRoute || initial)
         try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }
         if(!demo)document.addEventListener('visibilitychange',()=>{
+            refreshTick()
             if(!document.hidden && token())send('profile-refresh')
         })
         if(!demo){
             window.addEventListener('offline',()=>send('network','offline'))
-            window.addEventListener('online',()=>send('watch'))
+            window.addEventListener('online',()=>{send('watch');refreshTick()})
         }
         if(hybrid){
             const compact=matchMedia('(max-width: 700px)')

@@ -156,7 +156,7 @@ impl App {
             }
             "Jobs" | "Audio" => {
                 if self.tab == "Jobs" {
-                    self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+                    self.refresh_jobs();
                 }
                 if self.can_hear_session() {
                     self.session_get("s:tracks", "/audio");

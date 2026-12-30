@@ -1638,22 +1638,26 @@ function stopJobCheck(){
     if(jobsCheck!=null)clearTimeout(jobsCheck)
     jobsCheck=undefined
 }
-function scheduleJobCheck(history,active,update){
+function scheduleJobCheck(history,active,update,retry){
     stopJobCheck()
-    if(document.hidden)return
-    const delay=Math.min(...history.map(job=>job.check_after_ms).filter(ms=>Number.isFinite(ms)&&ms>=0))
-    if(!Number.isFinite(delay))return
-    // Check only when the server expects a transition without an event,
-    // e.g. a disconnected worker cannot announce that its lease expired.
+    if(document.hidden||!navigator.onLine)return
+    // The socket normally wins. Recover dropped notifications, check active
+    // jobs more often, and honour earlier scheduled starts and lease expiry.
+    const busy=history.some(j=>['queued','running'].includes(j.status)&&!['expired','scheduled'].includes(j.queue_state))
+    const fallback=retry||(busy?5000:60000)
+    const delay=history.reduce((ms,j)=>Number.isFinite(j.check_after_ms)&&j.check_after_ms>=0?
+        Math.min(ms,Math.max(1000,j.check_after_ms+250)):ms,fallback)
     jobsCheck=setTimeout(()=>{
         jobsCheck=undefined
-        if(active()&&!document.hidden)update().catch(report)
-    },Math.min(86_400_000,Math.max(1000,delay+250)))
+        if(active()&&!document.hidden&&navigator.onLine)update().catch(report)
+    },delay)
 }
-document.addEventListener?.('visibilitychange',()=>{
-    if(document.hidden)stopJobCheck()
+function resumeJobCheck(){
+    if(document.hidden||!navigator.onLine)stopJobCheck()
     else if(tab==='Jobs')$('view').firstElementChild?.refreshJobs?.().catch(report)
-})
+}
+window.addEventListener?.('online',resumeJobCheck)
+document.addEventListener?.('visibilitychange',resumeJobCheck)
 function jobHint(job){
     if(job.queue_state==='waiting')return tr('Waiting for a compatible worker. Check its connection and settings.')
     if(job.queue_state!=='expired')return ''
@@ -1669,13 +1673,14 @@ async function jobs(page,path,version,access,reader){
     const records=new Map()
     const list=el('div')
     const active=()=>epoch===generation && page.isConnected && tab==='Jobs'
-    let round=0, available=[]
+    let round=0, available=[], retry=0
     function remove({card}){
         if(playing && card.contains(playing))stopAudio()
         card.remove()
     }
     const update=async(initial=false)=>{
         if(!initial&&!active())return
+        stopJobCheck()
         const ticket=++round
         const current=()=>ticket===round && epoch===generation && (initial||active())
         let tracks,history
@@ -1690,10 +1695,14 @@ async function jobs(page,path,version,access,reader){
                 available=[]
                 records.forEach(remove)
                 records.clear()
+            }else if(!initial){
+                retry=Math.min(60000,retry*2||5000)
+                scheduleJobCheck([],active,update,retry)
             }
             throw error
         }
         if(!current())return
+        retry=0
         scheduleJobCheck(history,active,update)
         available=tracks
         const entries=history.map(({check_after_ms,...job})=>{

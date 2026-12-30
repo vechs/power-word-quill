@@ -1,7 +1,7 @@
 // Browser primitives only. The portable controller owns selected tracks,
 // playback grants, positions, transport commands and submission decisions.
 const mount = globalThis.document?.body?.dataset?.base || ''
-let player, transfer, jobTimer, resumeJobs, wave
+let player, transfer, wave
 
 // Observe the playing element only. No second download, microphone request,
 // or rerouting of playback through a potentially suspended audio context.
@@ -50,18 +50,6 @@ function stopPlayback() {
 export async function sessionEffect(effect, send, token) {
     if (effect.kind.startsWith("s:mic-")) return microphoneIO(effect,send,token)
     switch (effect.kind) {
-    case 's:job-timer':
-        clearTimeout(jobTimer)
-        if (resumeJobs) document.removeEventListener('visibilitychange', resumeJobs)
-        resumeJobs = () => {
-            if (!document.hidden) {
-                clearTimeout(jobTimer)
-                send('s:poll', effect.path)
-            }
-        }
-        document.addEventListener('visibilitychange', resumeJobs)
-        if (effect.ms) jobTimer = setTimeout(resumeJobs, effect.ms)
-        break
     case 's:timestamp': {
         const time = new Date(effect.local)
         const stamp = Number.isSafeInteger(time.getTime()) && time.getFullYear() === Number(effect.local.slice(0,4)) &&
@@ -72,9 +60,6 @@ export async function sessionEffect(effect, send, token) {
         break
     }
     case 's:stop':
-        clearTimeout(jobTimer)
-        if (resumeJobs) document.removeEventListener('visibilitychange', resumeJobs)
-        resumeJobs = null
         leaveRoom()
         transfer?.abort()
         transfer = null
