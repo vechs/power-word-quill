@@ -5,9 +5,7 @@ set -euo pipefail
 umask 077
 source platform/macos/distribution.sh
 [[ ${PWQ_DISTRIBUTE:-} == 1 && ${RUNNER_OS:-} == macOS && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
-[[ ${PWQ_SIGN_IDENTITY:-} =~ ^[[:xdigit:]]{40}$ && ${PWQ_MACOS_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ ]]
-: "${PWQ_MACOS_P12_BASE64:?Missing signing certificate}" "${PWQ_MACOS_P12_PASSWORD:?Missing certificate password}"
-: "${PWQ_NOTARY_KEY_BASE64:?Missing notary key}" "${PWQ_NOTARY_KEY_ID:?Missing key ID}" "${PWQ_NOTARY_ISSUER_ID:?Missing issuer}"
+pwq_check_signer_inputs
 export -n PWQ_MACOS_P12_BASE64 PWQ_MACOS_P12_PASSWORD PWQ_NOTARY_KEY_BASE64 PWQ_NOTARY_KEY_ID PWQ_NOTARY_ISSUER_ID
 stage="${RUNNER_TEMP:?}/pwq-stage"
 bundle="$stage/Power Word Quill.app"
@@ -25,14 +23,18 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
+printf '%s' "$PWQ_MACOS_P12_BASE64" | /usr/bin/base64 -D > "$private/identity.p12"
+printf '%s' "$PWQ_NOTARY_KEY_BASE64" | /usr/bin/base64 -D > "$private/notary.p8"
+unset PWQ_MACOS_P12_BASE64 PWQ_NOTARY_KEY_BASE64
+[[ -s "$private/identity.p12" ]] || { echo 'Empty PKCS#12 archive.' >&2; exit 1; }
+grep -q '^-----BEGIN PRIVATE KEY-----' "$private/notary.p8" || { echo 'Expected a team API key in PWQ_NOTARY_KEY_BASE64.' >&2; exit 1; }
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$PWQ_SIGNING_KEYCHAIN"
 security set-keychain-settings -lut 3600 "$PWQ_SIGNING_KEYCHAIN"
 security unlock-keychain -p "$password" "$PWQ_SIGNING_KEYCHAIN"
-printf '%s' "$PWQ_MACOS_P12_BASE64" | /usr/bin/base64 -D > "$private/identity.p12"
 security import "$private/identity.p12" -k "$PWQ_SIGNING_KEYCHAIN" -f pkcs12 -x \
     -T /usr/bin/codesign -P "$PWQ_MACOS_P12_PASSWORD" >/dev/null
-unset PWQ_MACOS_P12_BASE64 PWQ_MACOS_P12_PASSWORD
+unset PWQ_MACOS_P12_PASSWORD
 rm -f "$private/identity.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$PWQ_SIGNING_KEYCHAIN" >/dev/null
 unset password
@@ -41,10 +43,9 @@ pwq_check_distribution "$PWQ_SIGN_IDENTITY" "$identities"
 # Confirm both pins before submitting any code to Apple.
 pwq_sign_bundle "$bundle" "$PWQ_SIGN_IDENTITY" 1
 pwq_verify_identity "$bundle" "$private" "$PWQ_SIGN_IDENTITY" "$PWQ_MACOS_TEAM_ID"
-printf '%s' "$PWQ_NOTARY_KEY_BASE64" | /usr/bin/base64 -D > "$private/notary.p8"
 xcrun notarytool store-credentials "$PWQ_NOTARY_PROFILE" --keychain "$PWQ_SIGNING_KEYCHAIN" \
     --key "$private/notary.p8" --key-id "$PWQ_NOTARY_KEY_ID" --issuer "$PWQ_NOTARY_ISSUER_ID" --validate >/dev/null
-unset PWQ_NOTARY_KEY_BASE64 PWQ_NOTARY_KEY_ID PWQ_NOTARY_ISSUER_ID
+unset PWQ_NOTARY_KEY_ID PWQ_NOTARY_ISSUER_ID
 rm -f "$private/notary.p8"
 pwq_notarize_bundle "$bundle" "$stage"
 cleanup

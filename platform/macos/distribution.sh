@@ -1,5 +1,30 @@
 #!/bin/bash
 # Sourced by build-macos.sh. Normal development builds never submit to Apple.
+# Validate pins and credential metadata before creating a keychain. Never
+# interpolate the supplied values into errors, even for malformed input.
+pwq_check_signer_inputs() {
+    local invalid=
+    if [[ ! ${PWQ_SIGN_IDENTITY:-} =~ ^[[:xdigit:]]{40}$ ]]; then
+        invalid=PWQ_MACOS_SIGN_IDENTITY
+    elif [[ ! ${PWQ_MACOS_TEAM_ID:-} =~ ^[A-Z0-9]{10}$ ]]; then
+        invalid=PWQ_MACOS_TEAM_ID
+    elif [[ -z ${PWQ_MACOS_P12_BASE64:-} ]]; then
+        invalid=PWQ_MACOS_P12_BASE64
+    elif [[ -z ${PWQ_MACOS_P12_PASSWORD:-} ]]; then
+        invalid=PWQ_MACOS_P12_PASSWORD
+    elif [[ -z ${PWQ_NOTARY_KEY_BASE64:-} ]]; then
+        invalid=PWQ_NOTARY_KEY_BASE64
+    elif [[ ! ${PWQ_NOTARY_KEY_ID:-} =~ ^[A-Z0-9]{10}$ ]]; then
+        invalid=PWQ_NOTARY_KEY_ID
+    elif [[ ! ${PWQ_NOTARY_ISSUER_ID:-} =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]]; then
+        invalid=PWQ_NOTARY_ISSUER_ID
+    fi
+    if [[ -n "$invalid" ]]; then
+        echo "Check $invalid in the protected macos-signing environment." >&2
+        return 1
+    fi
+}
+
 pwq_check_distribution() {
     local fingerprint=$1 identities=$2
     if [[ -z ${PWQ_NOTARY_PROFILE:-} || -z ${PWQ_SIGN_IDENTITY:-} || "$fingerprint" == - ]] ||
@@ -60,14 +85,26 @@ PY
     spctl --assess --type execute "$bundle"
 }
 
-# Check the actual leaf certificate, not only the signing label or Team ID.
+# Verify the actual leaf of every executable. A valid outer seal does not
+# establish that the nested code was signed by this release identity.
 pwq_verify_identity() {
-    local app=$1 dir=$2 expected=$3 team=$4 metadata fingerprint
-    metadata=$(codesign -dv --verbose=4 "$app" 2>&1) || return 1
-    grep -Fxq 'Identifier=local.powerwordquill' <<< "$metadata" || return 1
-    grep -Fxq "TeamIdentifier=$team" <<< "$metadata" || return 1
-    grep -q '^Authority=Developer ID Application: ' <<< "$metadata" || return 1
-    codesign -d --extract-certificates "$dir/leaf-" "$app" || return 1
-    fingerprint=$(shasum -a 1 "$dir/leaf-0" | awk '{ print toupper($1) }') || return 1
-    [[ "$fingerprint" == "$(tr '[:lower:]' '[:upper:]' <<< "$expected")" ]]
+    local app=$1 dir=$2 expected=$3 team=$4 metadata fingerprint part prefix index=0
+    for part in "$app" "$app/Contents/MacOS/power-word-quill-media" \
+        "$app/Contents/MacOS/ffmpeg" "$app/Contents/MacOS/ffprobe" \
+        "$app/Contents/Frameworks/libCallWhisper.dylib"; do
+        metadata=$(codesign -dv --verbose=4 "$part" 2>&1) || return 1
+        case "$index" in
+            0) grep -Fxq 'Identifier=local.powerwordquill' <<< "$metadata" || return 1 ;;
+            1) grep -Fxq 'Identifier=local.powerwordquill.media' <<< "$metadata" || return 1 ;;
+        esac
+        grep -Fxq "TeamIdentifier=$team" <<< "$metadata" || return 1
+        grep -q '^Authority=Developer ID Application: ' <<< "$metadata" || return 1
+        grep -Eq '^CodeDirectory .*flags=[^ ]*[(,]runtime[,)]' <<< "$metadata" || return 1
+        grep -Eq '^Timestamp=.+' <<< "$metadata" || return 1
+        prefix="$dir/leaf-$index-"
+        codesign -d --extract-certificates "$prefix" "$part" || return 1
+        fingerprint=$(shasum -a 1 "${prefix}0" | awk '{ print toupper($1) }') || return 1
+        [[ "$fingerprint" == "$(tr '[:lower:]' '[:upper:]' <<< "$expected")" ]] || return 1
+        index=$((index+1))
+    done
 }
