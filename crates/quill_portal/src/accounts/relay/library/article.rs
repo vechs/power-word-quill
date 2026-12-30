@@ -77,8 +77,7 @@ impl Article<'_> {
         Some(node(kind).children(content))
     }
 }
-pub(super) fn render(directory: &Value, doc: &Value) -> Option<Node> {
-    let blocks = arr(doc, "blocks");
+pub(super) fn render(directory: &Value, blocks: &[Value]) -> Option<Node> {
     if blocks.is_empty() || blocks.len() > 512 {
         return None;
     }
@@ -107,7 +106,7 @@ mod tests {
     fn only_current_siblings_can_be_opened_and_markup_is_inert() {
         let d = json!({"docs":[{"uuid":"Actor.crew"}]});
         let doc = json!({"blocks":[{"kind":"heading","runs":[{"text":"Harbour","bold":true}]},{"kind":"paragraph","runs":[{"text":"Mira","uuid":"Actor.crew"},{"text":"<img>","uuid":"Actor.hidden","href":"file:///future"}]}]});
-        let tree = render(&d, &doc).expect("article");
+        let tree = render(&d, arr(&doc, "blocks")).expect("article");
         assert!(tree.children[0].children[0].class.contains("bold"));
         assert_eq!(
             tree.children[1].children[0].action,
@@ -115,6 +114,6 @@ mod tests {
         );
         assert!(tree.children[1].children[1].action.is_empty());
         assert_eq!(tree.children[1].children[1].kind, "span");
-        assert!(render(&d, &json!({"blocks":[{"kind":"html"}]})).is_none());
+        assert!(render(&d, &[json!({"kind":"html"})]).is_none());
     }
 }

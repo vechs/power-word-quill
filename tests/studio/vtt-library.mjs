@@ -32,6 +32,13 @@ function fixture(){
         {kind:'bullet',runs:[{text:'Find the brass key before high tide.'}]},
         {kind:'quote',runs:[{text:'“The light guides more than ships.”',italic:true}]},
     ]
+    const pack={id:'world.books',name:'Harbour archives',kind:'journal'}
+    const entries=['Logbook','Tide tables'].map((name,i)=>({
+        uuid:'Compendium.world.books.JournalEntry.'+i,kind:'journal',name,parent:pack.name
+    }))
+    const heading={kind:'heading',level:2,runs:[{text:'Same title'}]}
+    const paragraph=text=>({kind:'paragraph',runs:[{text}]})
+    bench.packReads=[]
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}})
     window.WebSocket=class extends original {
         constructor(url,...args){
@@ -45,7 +52,20 @@ function fixture(){
                     if(!q.op)return socket.frame({ready:true,protocol:2,directory:1})
                     if(q.op==='list'){
                         bench.list++
-                        return socket.frame({op:'list',docs:bench.revoked?[]:docs,truncated:false})
+                        return socket.frame({op:'list',docs:bench.revoked?[]:docs,packs:bench.revoked?[]:[pack],truncated:false})
+                    }
+                    if(q.op==='pack'&&!bench.revoked&&q.pack===pack.id){
+                        return socket.frame({op:'pack',pack:pack.id,docs:entries,truncated:false})
+                    }
+                    if(q.op==='read'&&!bench.revoked&&entries.some(e=>e.uuid===q.uuid)){
+                        bench.packReads.push(q.page??0)
+                        if(q.uuid===entries[0].uuid)return socket.frame({op:'read',doc:{
+                            ...entries[0],text:'Combined fallback',pages:[0,2],
+                            blocks:[heading,paragraph('Dawn watch'),heading,paragraph('Night watch')]
+                        }})
+                        const page=q.page??1
+                        return socket.frame({op:'read',doc:{...entries[1],page,pageCount:300,
+                            pageName:'Tide '+page,blocks:[paragraph('Weather '+page)]}})
                     }
                     if(q.op!=='read'||bench.revoked)throw Error('Unexpected document read')
                     if(q.uuid!==docs[bench.read]?.uuid)throw Error('Incorrect page identity')
@@ -159,6 +179,31 @@ await withPreviews(async(url,_,password)=>{
         const revoked=await browserMemory(pid)
         assert.equal(await evaluate('vttBench.list'),3)
         assert.equal(await evaluate('document.querySelectorAll(".foundry-entry,.journal-text").length'),0)
+        // Restore the synthetic grant, then verify both pack representations.
+        await evaluate('(()=>{vttBench.revoked=false;vttBench.invalidate()})()')
+        await click('Compendiums')
+        await click('journal · Harbour archives')
+        await click('journal · Harbour archives · Logbook')
+        await wait(has('Dawn watch'))
+        assert(!await evaluate(has('Night watch')))
+        await click('Next page')
+        await wait(has('Night watch'))
+        assert(await evaluate(has('Page 2 of 2')))
+        assert(!await evaluate(has('Dawn watch')))
+        await shots('pack')
+        await click('Previous page')
+        await wait(has('Dawn watch'))
+        assert.deepEqual(await evaluate('vttBench.packReads'),[0])
+        await click('Back to library')
+        await click('journal · Harbour archives · Tide tables')
+        await wait(has('Weather 1'))
+        await click('Next page')
+        await wait(has('Weather 2'))
+        assert(await evaluate(has('Page 2 of 300')))
+        assert.deepEqual(await evaluate('vttBench.packReads'),[0,0,2])
+        await evaluate('(()=>{vttBench.revoke()})()')
+        await wait('!document.querySelector(".journal-text")')
+        assert(!await evaluate(has('Weather 2')))
         console.log(JSON.stringify({browser,listMs,refreshMs,pagesMs:metrics(pages),framesMs:metrics(frames),idle,
             memoryMiB:{before,opened,revoked}}))
     })

@@ -13,7 +13,8 @@ pub(super) struct Library {
     directory: Value,
     cursor: String,
     pack: String,
-    requested_page: Option<u64>,
+    requested_page: Option<(u64, u64)>,
+    inline_page: usize,
     show_packs: bool,
     expanded: std::collections::BTreeSet<String>,
     books: quill_design::vtt::Books,
@@ -28,6 +29,7 @@ impl Library {
         self.cursor.clear();
         self.pack.clear();
         self.requested_page = None;
+        self.inline_page = 0;
         self.show_packs = false;
         self.expanded.clear();
         self.dirty = false;
@@ -37,6 +39,48 @@ impl Library {
         self.doc = Value::Null;
         self.page = 0;
     }
+    fn pack_position(&self) -> Option<(u64, u64)> {
+        if let Some(page) = self.doc["page"].as_u64() {
+            return Some((page, self.doc["pageCount"].as_u64()?));
+        }
+        let count = self.doc["pages"].as_array()?.len();
+        (self.inline_page < count).then_some((self.inline_page as u64 + 1, count as u64))
+    }
+
+    fn accepts(&self, doc: &Value) -> bool {
+        let Some(row) = self
+            .selected
+            .and_then(|i| arr(&self.directory, "docs").get(i))
+        else {
+            return false;
+        };
+        if self.pending.is_empty()
+            || doc["uuid"] != self.pending
+            || row["uuid"] != self.pending
+            || (!doc["kind"].is_null() && doc["kind"] != row["kind"])
+        {
+            return false;
+        }
+        let journal = !self.pack.is_empty() && row["kind"] == "journal";
+        if !doc["pages"].is_null() {
+            return journal
+                && self.requested_page.is_none()
+                && quill_design::vtt::inline_page(doc, 0).is_some();
+        }
+        if doc["page"].is_null() {
+            return self.requested_page.is_none() && doc["pageCount"].is_null();
+        }
+        let (Some(n), Some(count)) = (doc["page"].as_u64(), doc["pageCount"].as_u64()) else {
+            return false;
+        };
+        journal
+            && (1..=count).contains(&n)
+            && count <= 10_000
+            && self
+                .requested_page
+                .map_or(n == 1, |expected| expected == (n, count))
+    }
+
     fn entries(&self, query: &str) -> Vec<(usize, &Value)> {
         let query = query.trim().to_lowercase();
         arr(&self.directory, "docs")
@@ -105,10 +149,9 @@ impl App {
                 self.effect(effect);
             }
             "a:relay-library-before" | "a:relay-library-after" if !lib.pack.is_empty() => {
-                let Some(page) = lib.doc["page"].as_u64() else {
+                let Some((page, count)) = lib.pack_position() else {
                     return;
                 };
-                let count = lib.doc["pageCount"].as_u64().unwrap_or_default();
                 let target = if action.ends_with("before") {
                     page.saturating_sub(1)
                 } else {
@@ -117,9 +160,15 @@ impl App {
                 if !(1..=count).contains(&target) {
                     return;
                 }
+                if lib.doc["pages"].is_array() {
+                    if let Ok(index) = usize::try_from(target - 1) {
+                        lib.inline_page = index;
+                    }
+                    return;
+                }
                 lib.pending = s(&lib.doc, "uuid").to_owned();
                 lib.doc = Value::Null;
-                lib.requested_page = Some(target);
+                lib.requested_page = Some((target, count));
                 let effect = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"read","uuid":lib.pending,"page":target}});
                 self.effect(effect);
             }
@@ -254,27 +303,9 @@ impl App {
                         lib.directory = data.take();
                         lib.pending.clear();
                     }
-                    "read"
-                        if lib.selected.is_some()
-                            && !lib.pending.is_empty()
-                            && data["doc"]["uuid"] == lib.pending
-                            && match data["doc"]["page"].as_u64() {
-                                None => {
-                                    lib.requested_page.is_none()
-                                        && data["doc"]["page"].is_null()
-                                        && data["doc"]["pageCount"].is_null()
-                                }
-                                Some(n) => {
-                                    !lib.pack.is_empty()
-                                        && n == lib.requested_page.unwrap_or(1)
-                                        && n > 0
-                                        && data["doc"]["pageCount"]
-                                            .as_u64()
-                                            .is_some_and(|count| count >= n && count <= 10000)
-                                }
-                            } =>
-                    {
+                    "read" if lib.accepts(&data["doc"]) => {
                         lib.requested_page = None;
+                        lib.inline_page = 0;
                         lib.doc = data["doc"].take();
                         lib.pending.clear();
                     }
@@ -319,14 +350,15 @@ impl App {
                 rows.push(row(controls));
             }
             let doc = &lib.doc;
-            if let Some(n) = doc["page"].as_u64() {
-                let count = doc["pageCount"].as_u64().unwrap_or(n);
+            if let Some((n, count)) = lib.pack_position() {
                 rows.push(row(vec![
                     command("Previous page", "a:relay-library-before").disabled(n <= 1),
                     text("span", format!("Page {n} of {count}")),
                     command("Next page", "a:relay-library-after").disabled(n >= count),
                 ]));
-                rows.push(text("small", s(doc, "pageName")));
+                if !s(doc, "pageName").is_empty() {
+                    rows.push(text("small", s(doc, "pageName")));
+                }
             }
             rows.push(text("small", s(doc, "parent")));
             if !s(doc, "category").is_empty() {
@@ -339,8 +371,20 @@ impl App {
                     text("span", s(detail, "value")),
                 ]));
             }
-            if let Some(article) = article::render(&lib.directory, doc) {
+            let blocks = if doc["pages"].is_array() {
+                quill_design::vtt::inline_page(doc, lib.inline_page).unwrap_or_default()
+            } else {
+                arr(doc, "blocks")
+            };
+            if let Some(article) = article::render(&lib.directory, blocks) {
                 rows.push(article);
+            } else if doc["pages"].is_array() {
+                // The relay's plain text includes all pages, even when only
+                // the current one exceeded the browser formatting budget.
+                rows.push(caption(
+                    "small",
+                    "This page is too complex to display. Open it in Foundry.",
+                ));
             } else if s(doc, "text").trim().is_empty() && arr(doc, "details").is_empty() {
                 rows.push(caption("small", "No details are shared for this entry."));
             } else {
@@ -518,5 +562,36 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_accept_the_requested_page_from_the_current_directory() {
+        let id = "Compendium.world.guide.JournalEntry.ship";
+        let mut lib = Library {
+            pending: id.into(),
+            directory: json!({"docs":[{"uuid":id,"kind":"journal"}]}),
+            selected: Some(0),
+            pack: "world.guide".into(),
+            requested_page: Some((2, 3)),
+            ..Library::default()
+        };
+        let mut page = json!({"uuid":id,"kind":"journal","page":2,"pageCount":3});
+        assert!(lib.accepts(&page));
+        page["pageCount"] = json!(4);
+        assert!(!lib.accepts(&page));
+        let mut book = json!({"uuid":id,"kind":"journal","pages":[0,2],"blocks":[
+            {"kind":"heading"},{"kind":"table"},{"kind":"heading"}]});
+        assert!(!lib.accepts(&book));
+        lib.requested_page = None;
+        assert!(lib.accepts(&book));
+        book["pages"] = json!([0, 1]);
+        assert!(!lib.accepts(&book));
+        lib.reset();
+        assert!(!lib.accepts(&page));
     }
 }
