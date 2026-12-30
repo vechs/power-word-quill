@@ -179,7 +179,7 @@ For a visitor who is new to the workspace, choose a single campaign and **viewer
 
 ## Choose session access
 
-**Preview as** updates while you edit. It counts existing transcripts and recording tracks that would be available under the proposed policy and shows up to five examples. The writing count covers your own saved notes, handouts and Knowledge visible to that member. It includes inherited audiences and excludes other writers’ documents. Use each document’s audience controls to change who can read it.
+**Preview as** updates while you edit. It counts existing transcripts and recording tracks that would be available under the proposed policy and shows up to five examples. The writing count covers your own saved notes, handouts and Knowledge visible to that member. The breakdown distinguishes campaign-wide sharing, direct selection and GM-only access. It includes inherited audiences and excludes other writers’ documents. The preview also explains whether the member can keep device copies and whether publishing includes new sessions. Guests always see browser-only access for permitted transcripts. Use each document’s audience controls to change who can read it.
 
 In the browser, open **Campaign settings → Session access** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
 
