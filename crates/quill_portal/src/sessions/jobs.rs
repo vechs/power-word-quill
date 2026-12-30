@@ -183,7 +183,7 @@ impl App {
                         "Waiting for a receipt. Check here before creating another job.",
                     ),
                     text("p", self.get("prompt")),
-                    command("Check jobs", "s:receipt").class("primary"),
+                    refresh_button("Check jobs", "s:receipt"),
                 ],
             ),
             "s:job" => {

@@ -423,6 +423,7 @@ async function refresh(){
         const page=$('view').firstElementChild
         page?.refreshSearch?.()
         await page?.refreshAnnotations?.()
+        await $('popup').reviewWake?.()
     }
     else if(tab==='Jobs'){
         const page=$('view').firstElementChild

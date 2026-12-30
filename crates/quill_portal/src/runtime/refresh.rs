@@ -6,6 +6,9 @@ use super::*;
 enum Panel {
     Jobs,
     Plan,
+    Review,
+    Focus,
+    Receipt,
 }
 
 #[derive(Default)]
@@ -20,12 +23,24 @@ pub(super) struct Refresh {
 impl Controller {
     fn panel(&self) -> Option<Panel> {
         let app = &self.app;
-        if app.logged_in && !app.demo && app.modal.is_empty() {
+        if !app.logged_in || app.demo {
+            return None;
+        }
+        if app.modal.is_empty() {
             if app.tab == "Jobs" && app.worker_access() && !app.campaign_paused() {
                 return Some(Panel::Jobs);
             }
             if app.watching_plan() {
                 return Some(Panel::Plan);
+            }
+        } else if !app.campaign_paused() && app.session_current() {
+            match app.modal.as_str() {
+                "s:reviews" if app.review_readable() => return Some(Panel::Review),
+                "s:focus-wait" if app.focus_waiting() => return Some(Panel::Focus),
+                "s:job" if app.worker_access() && app.get("awaiting-job") == "true" => {
+                    return Some(Panel::Receipt);
+                }
+                _ => {}
             }
         }
         None
@@ -38,12 +53,22 @@ impl Controller {
                 && match panel {
                     Panel::Jobs => tag == "s:jobs" && e["generation"] == self.app.generation,
                     Panel::Plan => self.app.plan_current(tag),
+                    _ if e["generation"] != self.app.generation
+                        || e["form_epoch"] != self.app.form_epoch =>
+                    {
+                        false
+                    }
+                    Panel::Review => matches!(tag, "s:reviews" | "s:reviewed"),
+                    Panel::Focus => tag.starts_with("s:focus-"),
+                    Panel::Receipt => matches!(tag, "s:submitted" | "s:receipt"),
                 }
         })
     }
 
     pub(super) fn refresh_result(&mut self, tag: &str, status: u16) {
-        if tag == "s:jobs" || self.app.plan_current(tag) {
+        if matches!(tag, "s:jobs" | "s:reviews" | "s:focus-status" | "s:receipt")
+            || self.app.plan_current(tag)
+        {
             self.refresh.failures = if (200..300).contains(&status) {
                 0
             } else {
@@ -65,6 +90,9 @@ impl Controller {
             match panel {
                 Panel::Jobs => self.app.refresh_jobs(),
                 Panel::Plan => self.app.check_plan(),
+                Panel::Review => self.app.sessions_action("s:review-refresh", ""),
+                Panel::Focus => self.app.sessions_action("s:focus-poll", ""),
+                Panel::Receipt => self.app.sessions_action("s:receipt", ""),
             }
         }
     }
@@ -88,9 +116,13 @@ impl Controller {
             }
             match p {
                 Panel::Jobs => self.app.job_interval(),
+                Panel::Focus => 5_000,
+                Panel::Review => self.app.review_interval(),
                 // Catch settlement after returning from checkout, including
                 // accounts without a workspace socket. Ease off on quiet tabs.
-                Panel::Plan => (2_000u32 << self.refresh.checks.min(5)).min(60_000),
+                Panel::Receipt | Panel::Plan => {
+                    (2_000u32 << self.refresh.checks.min(5)).min(60_000)
+                }
             }
         });
         if delay != self.refresh.armed || changed && delay.is_some() {

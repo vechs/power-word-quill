@@ -552,7 +552,10 @@ impl Controller {
                 if !self.app.demo {
                     // The catalogue socket may schedule another read before a
                     // previous one completes. Only the newest view may win.
-                    if matches!(s(&e, "tag"), "items" | "transcript" | "s:jobs") {
+                    if matches!(
+                        s(&e, "tag"),
+                        "items" | "transcript" | "s:jobs" | "s:reviews" | "s:receipt"
+                    ) {
                         self.pending.retain(|_, prior| prior["tag"] != e["tag"]);
                     }
                     self.sequence += 1;
@@ -604,6 +607,35 @@ mod tests {
         c.app.transcript = json!({"version":1,"live":false,"id":"s1","lines":[]});
         c.app.tab = "Transcript".into();
         c
+    }
+
+    #[test]
+    fn watching_intelligence_reads_only_the_current_review() {
+        let mut c = campaign_controller();
+        c.app.selected["revision"] = json!(1);
+        c.app.sessions_action("s:reviews", "");
+        let first = c
+            .effects()
+            .into_iter()
+            .find(|e| e["tag"] == "s:reviews")
+            .expect("history");
+        c.event("response", &json!({"id":first["id"],"status":200,"data":{"version":1,"runs":[{"status":"running"}]}}).to_string());
+        assert!(
+            c.effects()
+                .iter()
+                .any(|e| e["kind"] == "refresh-timer" && e["ms"] == 5000)
+        );
+        c.event("refresh-tick", "");
+        let effects = c.effects();
+        assert!(
+            effects
+                .iter()
+                .any(|e| e["tag"] == "s:reviews" && e["method"] == "GET")
+        );
+        assert!(!effects.iter().any(|e| e["method"] == "POST"));
+        c.app.close();
+        c.event("refresh-tick", "");
+        assert!(!c.effects().iter().any(|e| e["tag"] == "s:reviews"));
     }
 
     #[test]

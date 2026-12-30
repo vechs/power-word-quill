@@ -140,7 +140,7 @@ async function probe(){
     await submit()
     check(!$('draft').querySelector('textarea').value.includes('<b>'),'Result after revocation')
     selected.access.copy=true
-    await submit()
+    await $('popup').reviewWake()
     check(inference===1&&!approved&&!$('draft').querySelector('b')&&$('draft').querySelector('textarea').value==='<b>Draft</b> [1]','Unexpected job or auto-save')
     $('draft').querySelector('textarea').value='Reviewed [2]'
     $('draft').querySelectorAll('select')[1].value=turn[1].id
@@ -160,7 +160,7 @@ async function probe(){
             runs.push({...body,id:uid(),status:'running',completed:2,total:3,drafts:[]})
             return runs[0]
         }
-        return {version:3,runs}
+        return {version:3,runs:structuredClone(runs)}
     }
     await page.querySelector('button').onclick()
     const review=$('draft')
@@ -168,6 +168,9 @@ async function probe(){
     review.querySelector('input[value=rules]').click()
     await submit()
     check(review.querySelector('progress')?.value===2,'Progress after submission')
+    runs[0].completed=3
+    await $('popup').reviewWake()
+    check(review.querySelector('progress')?.value===3 && runs.length===1,'Automatic review progress')
     $('popup').close()
     await page.querySelector('button').onclick()
     check(review.querySelector('progress')?.max===3&&runs.length===1,'Resume across dialog close')

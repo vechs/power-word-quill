@@ -2,6 +2,25 @@
 use super::*;
 const SPONSORS: [(&str, &str); 3] = [("gm", "GM"), ("editor", "Editor"), ("owner", "Owner")];
 impl App {
+    pub(crate) fn review_readable(&self) -> bool {
+        self.can_copy_session()
+            && ((self.worker_access() && self.transcript["version"] == self.job_version())
+                || (self.role() == "player"
+                    && self.selected["access"]["edit"] != false
+                    && self.selected["live"] != true
+                    && self.selected["access"]["transcript"] != false))
+    }
+    pub(crate) fn review_interval(&self) -> u32 {
+        if arr(&self.sessions.reviews, "runs")
+            .iter()
+            .any(|run| matches!(s(run, "status"), "running" | "queued"))
+        {
+            5_000
+        } else {
+            60_000
+        }
+    }
+
     fn may_sponsor(&self) -> bool {
         self.workspace["role"] == "owner" && self.sessions.reviews["managed"] == true
     }

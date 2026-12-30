@@ -43,6 +43,7 @@ pub(super) struct Focus {
     selected: Vec<usize>,
     prompt: String,
     job: String,
+    terminal: bool,
     document: String,
 }
 
@@ -180,7 +181,7 @@ impl App {
                 return sheet(
                     "Campaign intelligence",
                     vec![
-                        command("Check jobs", "s:focus-poll").class("primary"),
+                        refresh_button("Check jobs", "s:focus-poll"),
                         caption("small", "Check for a receipt before creating another job."),
                     ],
                 );
@@ -304,6 +305,10 @@ impl App {
         }
         sheet("Review a range", fields)
     }
+    pub(crate) fn focus_waiting(&self) -> bool {
+        self.focus_current() && !self.sessions.focus.terminal
+    }
+
     fn focus_current(&self) -> bool {
         self.tab == "Transcript"
             && self.worker_access()
@@ -430,6 +435,7 @@ impl App {
             ("s:focus-wait", "s:focus-status") if valid_job => {
                 let job = s(data, "id");
                 job.clone_into(&mut self.sessions.focus.job);
+                self.sessions.focus.terminal = !matches!(s(data, "status"), "running" | "queued");
                 self.notice = format!("Job · {}", s(data, "status"));
                 if data["status"] == "completed" {
                     self.session_get("s:focus-result", &format!("/jobs/{job}?result=true"));
