@@ -79,10 +79,8 @@ pub(super) fn handshake(
         } else {
             req.headers_mut()
                 .insert("x-pwq-documents", HeaderValue::from_static("1"));
-            #[cfg(not(target_os = "android"))]
             req.headers_mut()
                 .insert("x-pwq-book-pages", HeaderValue::from_static("1"));
-            #[cfg(not(target_os = "android"))]
             req.headers_mut()
                 .insert("x-pwq-directory-cursor", HeaderValue::from_static("1"));
             #[cfg(not(target_os = "android"))]
@@ -148,8 +146,8 @@ mod tests {
         let uri = endpoint("https://relay.invalid", &token, "v2/library").expect("valid endpoint");
         let live = handshake(uri.clone(), &token, "2", false).expect("live headers");
         assert_eq!(live.headers()["x-pwq-documents"], "1");
-        #[cfg(not(target_os = "android"))]
         assert_eq!(live.headers()["x-pwq-book-pages"], "1");
+        assert_eq!(live.headers()["x-pwq-directory-cursor"], "1");
         assert_eq!(
             live.headers().contains_key("x-pwq-scene-levels"),
             !cfg!(target_os = "android")
@@ -167,6 +165,7 @@ mod tests {
         assert_eq!(req.headers()["x-pwq-offline"], "1");
         assert!(!req.headers().contains_key("x-pwq-documents"));
         assert!(!req.headers().contains_key("x-pwq-book-pages"));
+        assert!(!req.headers().contains_key("x-pwq-directory-cursor"));
         assert!(!req.headers().contains_key("x-pwq-scene-levels"));
     }
 

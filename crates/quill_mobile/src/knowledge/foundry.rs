@@ -250,6 +250,80 @@ fn check_list(reply: &Value, session: &Session) -> ResultOf<bool> {
     Ok(gm)
 }
 
+fn valid_directory(request: &Value, reply: &Value, offline: bool) -> bool {
+    let token = |v: Option<&Value>| match v {
+        None => Some(String::new()),
+        Some(value) => value.as_str().filter(|s| s.len() == 64).map(str::to_owned),
+    };
+    let (Some(expected), Some(echo), Some(next)) = (
+        token(request.get("cursor")),
+        token(reply.get("cursor")),
+        token(reply.get("next")),
+    ) else {
+        return false;
+    };
+    (!offline || (expected.is_empty() && next.is_empty()))
+        && quill_design::vtt::directory_page(&expected, &echo, &next, reply["truncated"] == true)
+}
+
+// A streamed book slice must correspond to the requested ordinal and can
+// never masquerade as a full import or a private offline document.
+fn valid_book(request: &Value, doc: &Value, offline: bool) -> bool {
+    let segmented = ["page", "pageCount", "pageName", "pages"]
+        .iter()
+        .any(|key| doc.get(*key).is_some());
+    if !segmented {
+        return request.get("page").is_none();
+    }
+    if offline
+        || doc["kind"] != "journal"
+        || !doc["uuid"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("Compendium."))
+    {
+        return false;
+    }
+    if let Some(starts) = doc.get("pages") {
+        if request.get("page").is_some()
+            || ["page", "pageCount", "pageName"]
+                .iter()
+                .any(|key| doc.get(*key).is_some())
+        {
+            return false;
+        }
+        let Some(values) = starts.as_array() else {
+            return false;
+        };
+        let Some(blocks) = doc["blocks"].as_array() else {
+            return false;
+        };
+        return (2..=2048).contains(&values.len())
+            && values[0] == 0
+            && values.iter().all(|i| {
+                i.as_u64()
+                    .and_then(|v| usize::try_from(v).ok())
+                    .and_then(|v| blocks.get(v))
+                    .is_some_and(|b| b["kind"] == "heading")
+            })
+            && values.windows(2).all(|w| w[0].as_u64() < w[1].as_u64());
+    }
+    let (Some(page), Some(count), Some(name)) = (
+        doc["page"].as_u64(),
+        doc["pageCount"].as_u64(),
+        doc["pageName"].as_str(),
+    ) else {
+        return false;
+    };
+    (1..=10_000).contains(&count)
+        && (1..=count).contains(&page)
+        && request
+            .get("page")
+            .map_or(page == 1, |p| p.as_u64() == Some(page))
+        && !name.trim().is_empty()
+        && name.chars().count() <= 160
+        && !name.contains(char::is_control)
+}
+
 fn serve(
     uri: Uri,
     secret: &str,
@@ -338,11 +412,17 @@ fn serve(
                         planner.background(&request, &reply, control, unix_seconds());
                         continue;
                     }
+                    if matches!(op, "list" | "pack")
+                        && !valid_directory(&request, &reply, session.offline)
+                    {
+                        return Err(INVALID);
+                    }
                     match op {
                         "list" => gm = check_list(&reply, session)?,
                         "read" => {
                             if !request["uuid"].is_string()
                                 || reply["doc"]["uuid"] != request["uuid"]
+                                || !valid_book(&request, &reply["doc"], session.offline)
                                 || (session.offline && !inert(&reply["doc"]))
                             {
                                 return Err(INVALID);
@@ -374,6 +454,40 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directory_continuations_are_bound_to_the_live_request() {
+        let cursor = "a".repeat(64);
+        let request = json!({"op":"pack","cursor":cursor});
+        let mut reply = json!({"cursor":cursor, "truncated":true, "next":"b".repeat(64)});
+        assert!(valid_directory(&request, &reply, false));
+        assert!(!valid_directory(&request, &reply, true));
+        assert!(!valid_directory(&json!({"op":"pack"}), &reply, false));
+        reply["next"] = json!(cursor);
+        assert!(!valid_directory(&request, &reply, false));
+        reply["next"] = json!(null);
+        assert!(!valid_directory(&request, &reply, false));
+    }
+
+    #[test]
+    fn book_slices_are_live_and_match_the_requested_page() {
+        let read = json!({"op":"read"});
+        let turn = json!({"op":"read","page":2});
+        let mut doc = json!({"kind":"journal","uuid":"Compendium.tools.guide.JournalEntry.a","page":1,"pageCount":80,"pageName":"Port"});
+        assert!(valid_book(&read, &doc, false));
+        assert!(!valid_book(&turn, &doc, false));
+        assert!(!valid_book(&read, &doc, true));
+        doc["page"] = json!(2);
+        assert!(valid_book(&turn, &doc, false));
+        assert!(!valid_book(&read, &doc, false));
+        doc["pageCount"] = json!(1);
+        assert!(!valid_book(&turn, &doc, false));
+        let mut small = json!({"kind":"journal","uuid":"Compendium.tools.guide.JournalEntry.b","pages":[0,2],"blocks":[{"kind":"heading"},{"kind":"paragraph"},{"kind":"heading"}]});
+        assert!(valid_book(&read, &small, false));
+        assert!(!valid_book(&turn, &small, false));
+        small["pages"] = json!([0, 1]);
+        assert!(!valid_book(&read, &small, false));
+    }
 
     #[test]
     fn validate_relay_before_spawning() {
