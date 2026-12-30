@@ -1,4 +1,7 @@
 """Synthetic campaign search, account boundaries, incremental updates and revocation."""
+import subprocess
+from pathlib import Path
+
 from accounts import api
 from media import database, server, uid
 
@@ -7,6 +10,8 @@ def exercise(env, base):
     def call(*args, **kwargs):
         return api(base, *args, **kwargs)
 
+    subprocess.run(["psql", "-Xq", "-v", "ON_ERROR_STOP=1", env["PWQ_DATABASE_URL"],
+                    "-f", Path(__file__).with_name("search_projection.sql")], check=True)
     password = env["PWQ_ADMIN_PASSWORD"]
     owner = call("/login", body=dict(username="admin", password=password))["token"]
     workspace = "/workspaces/" + call("/workspaces", owner)[0]["id"]
