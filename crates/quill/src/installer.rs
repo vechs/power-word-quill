@@ -322,8 +322,36 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
             return Err(invalid());
         }
     }
-    // A team can issue different kinds of certificates. Keep the designated
-    // requirement used by macOS to recognise this app across updates as well.
+    verify_mac_signature(installed, candidate, MacIdentity::App)?;
+    let media = "Contents/MacOS/power-word-quill-media";
+    verify_mac_signature(
+        &installed.join(media),
+        &candidate.join(media),
+        MacIdentity::Media,
+    )
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+enum MacIdentity {
+    App,
+    Media,
+}
+
+#[cfg(target_os = "macos")]
+impl MacIdentity {
+    fn identifier(self) -> &'static str {
+        match self {
+            Self::App => "local.powerwordquill",
+            Self::Media => "local.powerwordquill.media",
+        }
+    }
+}
+
+// The AVFoundation helper has a separate identity. Verifying the outer
+// signature alone does not compare it to the helper on the user's machine.
+#[cfg(target_os = "macos")]
+fn verify_mac_signature(installed: &Path, candidate: &Path, part: MacIdentity) -> io::Result<()> {
     let identity = Command::new("/usr/bin/codesign")
         .args(["-dv", "-r-"])
         .arg(installed)
@@ -341,9 +369,8 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
         String::from_utf8_lossy(&identity.stderr),
         String::from_utf8_lossy(&identity.stdout)
     );
-    if let Some(requirement) = mac_update_requirement(&details)? {
-        verify.arg(format!("-R={requirement}"));
-    }
+    let requirement = mac_update_requirement(&details, part)?;
+    verify.arg(format!("-R={requirement}"));
     if !verify.arg(candidate).status()?.success() {
         return Err(invalid());
     }
@@ -351,7 +378,7 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
 }
 
 #[cfg(target_os = "macos")]
-fn mac_update_requirement(identity: &str) -> io::Result<Option<String>> {
+fn mac_update_requirement(identity: &str, part: MacIdentity) -> io::Result<String> {
     let field = |prefix: &str| {
         identity
             .lines()
@@ -359,22 +386,26 @@ fn mac_update_requirement(identity: &str) -> io::Result<Option<String>> {
             .filter(|value| !value.is_empty())
             .ok_or_else(invalid)
     };
+    let identifier = part.identifier();
+    if field("Identifier=")? != identifier {
+        return Err(invalid());
+    }
     let team = field("TeamIdentifier=")?;
     if team == "not set" && identity.lines().any(|line| line == "Signature=adhoc") {
         // An ad hoc requirement pins one executable hash. Permit the initial
         // transition to a signed release after the archive and signature checks.
-        return Ok(None);
+        return Ok(format!(r#"identifier "{identifier}""#));
     }
     let designated = field("designated => ")?;
     if team == "not set" {
-        return Ok(Some(designated.to_owned()));
+        return Ok(format!(r#"({designated}) and identifier "{identifier}""#));
     }
     if !team.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(invalid());
     }
-    Ok(Some(format!(
-        r#"({designated}) and anchor apple generic and identifier "local.powerwordquill" and certificate leaf[subject.OU] = "{team}""#
-    )))
+    Ok(format!(
+        r#"({designated}) and anchor apple generic and identifier "{identifier}" and certificate leaf[subject.OU] = "{team}""#
+    ))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -535,25 +566,32 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn mac_updates_preserve_signing_requirements_except_for_ad_hoc_hashes() -> io::Result<()> {
-        let adhoc = "Signature=adhoc\nTeamIdentifier=not set\n# designated => cdhash H\"00\"";
-        assert_eq!(mac_update_requirement(adhoc)?, None);
-        let signed = "TeamIdentifier=TESTTEAM42\ndesignated => identifier \"local.powerwordquill\" and anchor apple generic";
-        let rule = mac_update_requirement(signed)?.ok_or_else(invalid)?;
-        assert!(rule.starts_with("(identifier \"local.powerwordquill\" and anchor apple generic)"));
-        assert!(rule.contains("certificate leaf[subject.OU] = \"TESTTEAM42\""));
-        let local = "TeamIdentifier=not set\ndesignated => certificate leaf = H\"00\"";
-        assert_eq!(
-            mac_update_requirement(local)?.as_deref(),
-            Some("certificate leaf = H\"00\"")
-        );
-        for invalid in [
-            "",
-            "Signature=adhoc",
-            "TeamIdentifier=not set",
-            "TeamIdentifier=TEAM",
-            "TeamIdentifier=TEAM or true\ndesignated => true",
-        ] {
-            assert!(mac_update_requirement(invalid).is_err());
+        for part in [MacIdentity::App, MacIdentity::Media] {
+            let id = part.identifier();
+            let rule =
+                |fields: &str| mac_update_requirement(&format!("Identifier={id}\n{fields}"), part);
+            let adhoc = "Signature=adhoc\nTeamIdentifier=not set\n# designated => cdhash H\"00\"";
+            assert_eq!(rule(adhoc)?, format!("identifier \"{id}\""));
+            let signed = "TeamIdentifier=TESTTEAM42\ndesignated => anchor apple generic";
+            let signed_rule = rule(signed)?;
+            assert!(signed_rule.starts_with("(anchor apple generic) and anchor apple generic"));
+            assert!(signed_rule.contains(&format!("identifier \"{id}\"")));
+            assert!(signed_rule.contains("certificate leaf[subject.OU] = \"TESTTEAM42\""));
+            let local = "TeamIdentifier=not set\ndesignated => certificate leaf = H\"00\"";
+            assert_eq!(
+                rule(local)?,
+                format!("(certificate leaf = H\"00\") and identifier \"{id}\"")
+            );
+            for invalid in [
+                "",
+                "Signature=adhoc",
+                "TeamIdentifier=not set",
+                "TeamIdentifier=TEAM",
+                "TeamIdentifier=TEAM or true\ndesignated => true",
+            ] {
+                assert!(rule(invalid).is_err());
+            }
+            assert!(mac_update_requirement(&format!("Identifier=other\n{adhoc}"), part).is_err());
         }
         Ok(())
     }
