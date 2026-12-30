@@ -17,6 +17,13 @@ fn available(node: &Node, action: &str) -> bool {
 }
 
 fn native(node: &mut Node) {
+    if node.action == "a:wizard-review" {
+        *node = caption(
+            "small",
+            "To send this saved draft, open Campaign settings → Campaign wizard in the browser. Choose this campaign and draft, then Review for Foundry.",
+        );
+        return;
+    }
     if node.action == "a:wizard-sources" {
         *node = caption(
             "small",
@@ -24,12 +31,8 @@ fn native(node: &mut Node) {
         );
         return;
     }
-    node.children.retain(|n| {
-        !matches!(
-            n.action.as_str(),
-            "a:wizard-mcp" | "a:wizard-review" | "close"
-        )
-    });
+    node.children
+        .retain(|n| !matches!(n.action.as_str(), "a:wizard-mcp" | "close"));
     for child in &mut node.children {
         native(child);
     }
@@ -116,6 +119,31 @@ impl NativeWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_drafts_explain_the_handoff_without_enabling_native_publication() {
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        for provider in ["foundry", "owlbear", "none"] {
+            let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+            w.request().expect("load");
+            w.reply(
+                "a:wizard-load",
+                json!({
+                    "revision":3, "system":"pf2e", "review_provider":provider,
+                    "drafts":[{"id":id, "draft":{"name":"Key","kind":"item","system":"pf2e"}}]
+                }),
+            );
+            w.activate("a:wizard-view:0");
+            let view = w.view();
+            assert_eq!(
+                format!("{view:?}").contains("Review for Foundry"),
+                provider == "foundry"
+            );
+            assert!(!available(&view, "a:wizard-review"));
+            w.activate("a:wizard-review");
+            assert!(w.request().is_none());
+        }
+    }
+
     #[test]
     fn shared_forms_keep_scope_and_reject_browser_only_actions() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";

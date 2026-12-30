@@ -97,6 +97,12 @@ impl Editor {
                     "a:wizard-refresh" => Some("refresh.svg"),
                     "a:wizard-edit" => Some("edit.svg"),
                     "a:wizard-add" => Some("group-add.svg"),
+                    "a:wizard-resume" => Some(quill_design::Glyph::Back.path()),
+                    "a:wizard-balance" => Some(quill_design::Glyph::Die.path()),
+                    "a:wizard-destinations" => Some(quill_design::Glyph::Transfer.path()),
+                    key if key.starts_with("a:wizard-adjust:") => {
+                        Some(quill_design::Glyph::Next.path())
+                    }
                     _ => None,
                 };
                 let mut b = button(SharedString::from(a.clone()), n.text);
@@ -110,7 +116,7 @@ impl Editor {
                         .border_1()
                         .border_color(color(BORDER));
                 }
-                if a.starts_with("a:wizard-view:") {
+                if a.starts_with("a:wizard-view:") || a.starts_with("a:wizard-adjust:") {
                     b = b
                         .w_full()
                         .justify_start()
