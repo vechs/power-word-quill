@@ -6,8 +6,8 @@
 <main>
 <form id="login" autocomplete="off"><h1>Operator access</h1><p>Use your dedicated support key.</p><label>Operator key<input id="key" type="password" autocomplete="off" required minlength="32" maxlength="256"></label><button class="primary">Unlock dashboard</button></form>
 <div id="app" hidden>
-<div class="bar"><h1>Instance health</h1><button id="refresh">↻ &nbsp;Refresh</button></div>
-<div id="health" class="grid"></div>
+<div class="bar"><h1>Instance health</h1><button id="refresh" aria-label="Refresh health" title="Refresh health">↻</button></div>
+<small id="stale" hidden role="status">Health update delayed</small><div id="health" class="grid"></div>
 <section><h2>Server pools</h2><div id="pools"></div></section>
 <div id="tools" hidden><h2>Support tools</h2>
 <p>Look up an exact ID. Campaign titles, dialogue, audio and credentials stay private.</p>

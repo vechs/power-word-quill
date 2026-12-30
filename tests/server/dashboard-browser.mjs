@@ -18,6 +18,12 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
         assert.ok(await evaluate('["workspace","target"].every(id=>{const s=document.getElementById(id);return s.scrollWidth<=s.clientWidth})'))
         if(process.env.PWQ_CONSOLE_CAPTURE)await capture(process.env.PWQ_CONSOLE_CAPTURE+'-'+width+'.png')
     }
+    await evaluate(`document.querySelector('#notice').textContent='Keep this decision'
+        document.querySelector('#health').replaceChildren()
+        document.dispatchEvent(new Event('visibilitychange'))`)
+    await wait('document.querySelector("#health .number")')
+    assert.equal(await evaluate('document.querySelector("#notice").textContent'),'Keep this decision')
+    assert.ok(await evaluate('document.querySelector("#details .number")!==null'))
     await evaluate('document.querySelector("#lock").click()')
     assert.equal(await evaluate('document.querySelector("#details").textContent'), '')
     assert.equal(await evaluate('document.querySelector("#target").value'), '')

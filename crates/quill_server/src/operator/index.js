@@ -17,22 +17,23 @@ function activity(){
 for(const name of ['pointerdown','keydown'])addEventListener(name,activity)
 addEventListener('pagehide',lock)
 el('lock').onclick=lock
-async function send(payload){
+async function send(payload,background=false){
     const ticket=generation
-    el('notice').textContent=''
+    if(!background)el('notice').textContent=''
     try{
         const r=await fetch('/action',{method:'POST',credentials:'omit',redirect:'error',
             headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(payload)})
         if(ticket!==generation)return
         if(r.status===403){lock();el('notice').textContent='Check your key and loopback address.';return}
         if(!r.ok){
+            if(background)return
             el('notice').textContent=({404:'No matching record.',409:'The limit changed. Look up the workspace again.',
                 429:'Please wait before trying again.'})[r.status] || 'Request unsuccessful. Refresh before retrying.'
             return
         }
         const body=await r.json()
         if(ticket===generation)return body
-    }catch{if(ticket===generation)el('notice').textContent='Connection interrupted. Check current state before retrying.'}
+    }catch{if(!background&&ticket===generation)el('notice').textContent='Connection interrupted. Check current state before retrying.'}
 }
 function node(tag,text,style=''){
     const n=document.createElement(tag);n.textContent=text;n.className=style;return n
@@ -45,10 +46,15 @@ function cards(container,fields){
         container.append(card)
     }
 }
-async function refresh(){
+async function refresh(background=false){
+    if(background&&(!key||el('app').hidden||document.hidden||dialog.open))return
+    if(el('refresh').disabled)return
+    const current=generation
     el('refresh').disabled=true
-    const data=await send({op:'overview'})
+    const data=await send({op:'overview'},background)
     el('refresh').disabled=false
+    if(current!==generation)return
+    el('stale').hidden=!!data
     if(!data)return
     el('tools').hidden=data.support!==true
     el('login').hidden=true
@@ -59,7 +65,9 @@ async function refresh(){
     if(!data.pools.length)el('pools').textContent='No readiness probes configured.'
     el('go').disabled=view==='recovery'&&!data.pools.length
 }
-el('refresh').onclick=refresh
+el('refresh').onclick=()=>refresh()
+setInterval(()=>refresh(true),30000)
+document.addEventListener('visibilitychange',()=>refresh(true))
 el('login').onsubmit=async e=>{
     e.preventDefault();key=el('key').value;el('key').value='';generation++;activity()
     await refresh()

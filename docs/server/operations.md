@@ -117,6 +117,8 @@ A lock timeout rolls back the entire batch. Schedule one maintenance runner for 
 
 ## Operator dashboard
 
+The visible console rechecks aggregate health every 30 seconds and when it returns to the foreground. The refresh icon checks immediately. Background reads never submit a support action or keep an idle login alive. Look up records again for updated details.
+
 Run a separate `quill_server --dashboard` process on the administration host.
 Use one dedicated database login and one private listener per operator. Keep
 these off the application ingress. A campaign GM or application administrator
