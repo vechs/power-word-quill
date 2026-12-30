@@ -332,6 +332,11 @@ impl Link {
         let Some((start, anchor)) = self.clock else {
             return;
         };
+        // Repeated state notifications must be idempotent like Timer::pause.
+        // A duplicate open break otherwise suppresses every subsequent roll.
+        if paused == self.breaks.last().is_some_and(|(_, end)| end.is_none()) {
+            return;
+        }
         let time = start + at.saturating_duration_since(anchor).as_secs_f64();
         if paused {
             self.breaks.push((time, None));
@@ -804,6 +809,50 @@ mod tests {
         saved.save(&folder)?;
         assert!(!Registration::load(&folder)?.registered());
         Ok(())
+    }
+
+    #[test]
+    fn four_hour_rolls_match_the_timer_through_repeated_breaks_and_replays() {
+        let session = Uuid::new_v4();
+        let anchor = Instant::now();
+        let start = 1_751_390_000.;
+        let mut timer = shell::Timer::default();
+        let mut link = Link::default();
+        timer.start(anchor, false);
+        link.started(start, anchor, false);
+        let mut accepted = 0;
+        // Four hours, one synthetic receipt each ten seconds and two breaks.
+        for n in 0..1440 {
+            let second = n * 10;
+            let elapsed = Duration::from_secs(second);
+            let now = anchor + elapsed;
+            let on_break = (3600..4200).contains(&second) || (10800..11100).contains(&second);
+            if matches!(second, 3600 | 4200 | 10800 | 11100) {
+                for at in [now, now + Duration::from_millis(100)] {
+                    timer.pause(on_break, at);
+                    link.pause(on_break, at);
+                }
+            }
+            let id = format!("roll-{n}");
+            let event = link.line(session, receipt(&id, start + elapsed.as_secs_f64()));
+            if on_break {
+                assert!(event.is_none());
+            } else {
+                let offset = event.expect("live roll").recording_offset;
+                assert_eq!(offset, Some(timer.elapsed(now).as_secs_f64()));
+                accepted += 1;
+            }
+            // A re-delivery can arrive after a reconnect, even across a break.
+            assert!(
+                link.line(session, receipt(&id, start + elapsed.as_secs_f64() + 11.))
+                    .is_none()
+            );
+        }
+        assert_eq!(accepted, 1350);
+        assert_eq!(
+            timer.elapsed(anchor + Duration::from_secs(14400)).as_secs(),
+            13500
+        );
     }
 
     #[test]
