@@ -625,6 +625,7 @@ impl Desktop {
             .filter(|d| {
                 d.tab() == w.tab
                     && (query.is_empty()
+                        || d.category.to_lowercase().contains(query)
                         || d.name.to_lowercase().contains(query)
                         || d.parent.to_lowercase().contains(query)
                         || d.subtype
@@ -702,7 +703,19 @@ impl Desktop {
                         14.,
                         if active { ACCENT } else { FOUNDRY },
                     ))
-                    .child(div().min_w_0().flex_1().truncate().child(d.name.clone()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .when(!d.category.is_empty(), |box_| {
+                                box_.child(
+                                    label(d.category.clone())
+                                        .text_color(color(MUTED))
+                                        .truncate(),
+                                )
+                            })
+                            .child(div().truncate().child(d.name.clone())),
+                    )
                     .when(d.tab() == Kind::Item && d.item_owner().is_none(), |row| {
                         row.child(label(tr("World item")).text_size(ui_px(11.)).truncate())
                     })
@@ -944,7 +957,7 @@ impl Desktop {
                 }
             }
         }
-        if page.image.is_some() && self.can_import_foundry() {
+        if d.kind == Kind::Scene && page.image.is_some() && self.can_import_foundry() {
             for (key, name, destination) in [
                 (
                     "copy-scene",
@@ -1071,16 +1084,20 @@ impl Desktop {
 
     fn world_title(&self, catalog: &Catalog, page: &Page, cx: &Context<Self>) -> Div {
         let d = &page.doc;
-        let mut article = div().child(
-            heading_style()
-                .id("document-title")
-                .role(Role::Heading)
-                .aria_level(1)
-                .text_size(ui_px(25.))
-                .line_height(ui_px(32.))
-                .whitespace_normal()
-                .child(d.name.clone()),
-        );
+        let mut article = div()
+            .when(!d.category.is_empty(), |dview| {
+                dview.child(label(d.category.clone()).text_color(color(FOUNDRY)).mb_2())
+            })
+            .child(
+                heading_style()
+                    .id("document-title")
+                    .role(Role::Heading)
+                    .aria_level(1)
+                    .text_size(ui_px(25.))
+                    .line_height(ui_px(32.))
+                    .whitespace_normal()
+                    .child(d.name.clone()),
+            );
         if self.can_import_foundry()
             && let Some(file) = &self.world.links
             && file.links.copied.values().any(|uuid| *uuid == d.uuid)

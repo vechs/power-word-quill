@@ -119,6 +119,8 @@ pub(super) struct Document {
     pub uuid: String,
     pub kind: Kind,
     pub subtype: Option<JournalType>,
+    #[serde(default)]
+    pub category: String,
     pub name: String,
     pub parent: String,
     pub access: Access,
@@ -285,6 +287,14 @@ impl Catalog {
     }
 
     fn valid_world_row(&self, d: &Document) -> bool {
+        if !d.category.is_empty()
+            && (d.tab() != Kind::Journal
+                || self.offline
+                || d.category.chars().count() > 160
+                || d.category.contains(char::is_control))
+        {
+            return false;
+        }
         if let Some(path) = d.uuid.strip_prefix("Compendium.") {
             // A saved pack entry is a single inert document, never an
             // authorisation to open the live index or follow its links.
@@ -469,6 +479,7 @@ impl Catalog {
                 !doc.uuid.starts_with(&prefix)
                     || !ids.insert(&doc.uuid)
                     || doc.kind != pack.kind
+                    || !doc.category.is_empty()
                     || doc.managed
                     || !doc.links.is_empty()
                     || !doc.audience.is_empty()

@@ -1350,3 +1350,37 @@ impl Desktop {
         true
     }
 }
+
+#[cfg(pwq_knowledge_capture)]
+impl Desktop {
+    pub(in crate::ui) fn capture_journal_book(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        self.workspace = Workspace::Foundry;
+        let docs:Vec<_>=[("coast","Coastal gazetteer","Glass Harbour","Harbour districts"),("coast","Coastal gazetteer","Beacon Hill","Harbour districts"),("coast","Coastal gazetteer","The Lantern Guild","Factions"),("coast","Coastal gazetteer","East pier","Harbour districts"),("records","Harbour records","Ferry departures","Records"),("records","Harbour records","The keeper’s ledger","Records")].iter().enumerate().map(|(i,(book,parent,name,category))|json!({"uuid":format!("JournalEntry.{book}.JournalEntryPage.p{i}"),"name":name,"parent":parent,"category":category,"access":"observer","managed":false,"kind":"journal","links":[],"revision":"a".repeat(64)})).collect();
+        let mut c:Catalog=serde_json::from_value(json!({"world":"lantern-coast","user":"player","name":"Robin","gm":false,"players":[],"docs":docs,"seq":1,"truncated":false})).expect("directory fixture");
+        assert!(c.validate());
+        let mut body = docs[1].clone();
+        body["text"] = json!("The beacon on the hill");
+        body["secret"] = json!("");
+        body["blocks"] = json!([
+            {"kind":"paragraph","runs":[{"text":"A steep path rises above the quay. "},{"text":"The lighthouse has gone dark.","bold":true}]},
+            {"kind":"heading","level":2,"runs":[{"text":"Signals at dusk"}]},
+            {"kind":"paragraph","runs":[{"text":"The keepers marked three signals on the wall above the old lamp."}]},
+            {"kind":"table","rows":[[{"header":true,"runs":[{"text":"Signal"}]},{"header":true,"runs":[{"text":"Meaning"}]}],[{"runs":[{"text":"One bell"}]},{"runs":[{"text":"Ferry approaching"}]}],[{"runs":[{"text":"Two bells"}]},{"runs":[{"text":"Return to the quay"}]}]]},
+            {"kind":"heading","level":2,"runs":[{"text":"What the crew noticed"}]},
+            {"kind":"bullet","runs":[{"text":"A fresh wax seal on the keeper’s ledger."}]},
+            {"kind":"bullet","runs":[{"text":"Wet footprints leading towards the eastern steps."}]}]);
+        let mut page: Page = serde_json::from_value(body).expect("synthetic page");
+        assert!(rich::validate(&mut page, &c));
+        self.world = World::default();
+        self.world
+            .expanded_books
+            .insert("JournalEntry.coast".to_owned());
+        self.world
+            .selected
+            .insert(Kind::Journal, page.doc.uuid.clone());
+        self.world.catalog = Some(c);
+        self.world.page = Some(page);
+        cx.notify();
+    }
+}

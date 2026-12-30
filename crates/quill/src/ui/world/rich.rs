@@ -207,7 +207,11 @@ pub(super) fn validate(page: &mut Page, catalog: &Catalog) -> bool {
         }
     }
     if let Some(png) = page.map.take() {
-        if !catalog.gm || catalog.offline || page.doc.kind != Kind::Scene {
+        let journal = page.doc.tab() == Kind::Journal
+            && quill_design::vtt::Provider::Foundry
+                .book(&page.doc.uuid)
+                .is_some();
+        if !catalog.gm || catalog.offline || !(page.doc.kind == Kind::Scene || journal) {
             return false;
         }
         // Reuse the Notebook decoder. It rejects animation, limits the
@@ -588,6 +592,17 @@ mod tests {
         page.map = Some(png.to_owned());
         assert!(validate(&mut page, &catalog));
         assert!(page.image.is_some() && page.map.is_none());
+        page.doc.uuid = "JournalEntry.port.JournalEntryPage.map".into();
+        page.doc.kind = Kind::Journal;
+        page.map = Some(png.into());
+        assert!(validate(&mut page, &catalog));
+        page.map = Some(png.into());
+        catalog.gm = false;
+        assert!(!validate(&mut page, &catalog));
+        page.map = Some(png.into());
+        catalog.gm = true;
+        catalog.offline = true;
+        assert!(!validate(&mut page, &catalog));
         Ok(())
     }
 

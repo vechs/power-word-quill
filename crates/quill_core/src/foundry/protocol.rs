@@ -85,6 +85,9 @@ pub(super) fn handshake(
             #[cfg(not(target_os = "android"))]
             req.headers_mut()
                 .insert("x-pwq-directory-cursor", HeaderValue::from_static("1"));
+            #[cfg(not(target_os = "android"))]
+            req.headers_mut()
+                .insert("x-pwq-journal-preview", HeaderValue::from_static("1"));
             // The Android importer shares the protocol but has no scene selector.
             #[cfg(not(target_os = "android"))]
             req.headers_mut()
