@@ -4,17 +4,52 @@ use super::*;
 use crate::signin::WizardBrowser;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// Keep the verifier on the callback thread. The phone can remain suspended
+// indefinitely after launching the browser, with no UI tick to clear a queue.
+pub(super) struct Proof {
+    expires: Instant,
+    request: mpsc::Sender<mpsc::Sender<Value>>,
+}
+
+impl Proof {
+    // Called by the exchange thread, never the UI or the reader.
+    pub(super) fn redeem(self) -> Option<Value> {
+        let (reply, proof) = mpsc::channel();
+        self.request.send(reply).ok()?;
+        let value = proof.recv_timeout(Duration::from_secs(2)).ok()?;
+        (Instant::now() < self.expires).then_some(value)
+    }
+}
+
+fn offer(
+    proof: &Value,
+    reply: &mpsc::Sender<Proof>,
+    expires: Instant,
+) -> Option<impl FnOnce() + use<>> {
+    let (request, approval) = mpsc::channel();
+    reply.send(Proof { expires, request }).ok()?;
+    let body = proof.clone();
+    Some(move || {
+        let remaining = expires.saturating_duration_since(Instant::now());
+        if let Ok(destination) = approval.recv_timeout(remaining)
+            && Instant::now() < expires
+        {
+            let _ = destination.send(body);
+        }
+    })
+}
+
 enum Stage {
     Launch(Weak<()>, mpsc::Receiver<String>),
-    Listening(mpsc::Receiver<(Instant, Value)>),
-    Ready(Instant, Value),
+    Listening(mpsc::Receiver<Proof>),
+    Ready(Proof),
 }
 
 /// A one-use GM confirmation. Close the panel to cancel its loopback listener.
 pub struct WizardConfirmation {
     scope: Scope,
     stage: Stage,
-    cancel: Arc<AtomicBool>,
+    cancel: Cancel,
 }
 
 impl std::fmt::Debug for WizardConfirmation {
@@ -23,9 +58,12 @@ impl std::fmt::Debug for WizardConfirmation {
     }
 }
 
-impl Drop for WizardConfirmation {
+#[derive(Default)]
+struct Cancel(Arc<AtomicBool>);
+
+impl Drop for Cancel {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
+        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -44,7 +82,7 @@ impl Client {
         Some(WizardConfirmation {
             scope,
             stage: Stage::Launch(foreground, rx),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Cancel::default(),
         })
     }
 
@@ -53,21 +91,17 @@ impl Client {
     pub fn confirm_wizard(
         &self,
         state: &ClientState,
-        mut confirmation: WizardConfirmation,
+        confirmation: WizardConfirmation,
     ) -> mpsc::Receiver<WizardSession> {
         let (reply, rx) = mpsc::channel();
         if let Some(foreground) = self.wizard_foreground()
             && Scope::current(state).as_ref() == Some(&confirmation.scope)
-            && let Stage::Ready(expires, proof) = &mut confirmation.stage
-            && *expires > Instant::now()
+            && let Stage::Ready(proof) = confirmation.stage
+            && proof.expires > Instant::now()
         {
             let _ = self.actions.send(Action::Vtt(Box::new(Request {
-                scope: confirmation.scope.clone(),
-                operation: Operation::Authenticate(
-                    Credentials::Browser(proof.take()),
-                    foreground,
-                    reply,
-                ),
+                scope: confirmation.scope,
+                operation: Operation::Authenticate(Credentials::Browser(proof), foreground, reply),
             })));
         }
         rx
@@ -96,7 +130,7 @@ impl WizardConfirmation {
 
     /// Show a separate foreground approval action when the callback has arrived.
     pub fn ready(&self) -> bool {
-        matches!(self.stage, Stage::Ready(until, _) if until > Instant::now())
+        matches!(&self.stage, Stage::Ready(proof) if proof.expires > Instant::now())
     }
 
     /// Advance the pending confirmation, returning whether its display changed.
@@ -124,27 +158,28 @@ impl WizardConfirmation {
                 if !open(&link) {
                     return Err(invalid());
                 }
-                let stop = Arc::clone(&self.cancel);
+                let stop = Arc::clone(&self.cancel.0);
                 let (reply, rx) = mpsc::channel();
                 thread::Builder::new()
                     .name("pwq-wizard-confirm".into())
                     .spawn(move || {
-                        let _ = browser.wait(&stop, |proof| {
-                            let expires = Instant::now() + Duration::from_secs(60);
-                            reply.send((expires, proof.clone())).ok()
-                        });
+                        if let Ok(serve) = browser.wait(&stop, |proof| {
+                            offer(proof, &reply, Instant::now() + Duration::from_secs(60))
+                        }) {
+                            serve();
+                        }
                     })?;
                 self.stage = Stage::Listening(rx);
                 Ok(false)
             }
             Stage::Listening(rx) => {
-                let Some((until, proof)) = pending(rx)? else {
+                let Some(proof) = pending(rx)? else {
                     return Ok(false);
                 };
-                if until <= Instant::now() {
+                if proof.expires <= Instant::now() {
                     return Err(invalid());
                 }
-                self.stage = Stage::Ready(until, proof);
+                self.stage = Stage::Ready(proof);
                 Ok(true)
             }
             Stage::Ready(..) if self.ready() => Ok(false),
@@ -245,11 +280,23 @@ mod tests {
         let Ok(Action::Vtt(request)) = rx.try_recv() else {
             panic!("confirmation")
         };
-        assert!(matches!(
-            request.operation,
-            Operation::Authenticate(Credentials::Browser(_), _, _)
-        ));
+        let Operation::Authenticate(Credentials::Browser(proof), _, _) = request.operation else {
+            panic!("wizard exchange")
+        };
+        assert_eq!(
+            proof.redeem().expect("one-time proof")["code"],
+            "d".repeat(64)
+        );
         Ok(())
+    }
+
+    #[test]
+    fn unclaimed_proofs_expire_without_a_ui_tick() {
+        let (reply, pending) = mpsc::channel();
+        let serve = offer(&json!({}), &reply, Instant::now()).expect("delivery");
+        serve();
+        let expired = pending.try_recv().expect("handle");
+        assert!(expired.request.send(mpsc::channel().0).is_err());
     }
 
     #[test]
@@ -259,12 +306,15 @@ mod tests {
         let client = Client::new(tx, Arc::new(Mutex::new(Arc::new(state.clone()))));
         let attempt = |expires| WizardConfirmation {
             scope: Scope::current(&state).expect("gm"),
-            stage: Stage::Ready(expires, json!({})),
-            cancel: Arc::new(AtomicBool::new(false)),
+            stage: Stage::Ready(Proof {
+                expires,
+                request: mpsc::channel().0,
+            }),
+            cancel: Cancel::default(),
         };
         let until = Instant::now() + Duration::from_secs(60);
         let pending = attempt(until);
-        let cancel = Arc::clone(&pending.cancel);
+        let cancel = Arc::clone(&pending.cancel.0);
         drop(pending);
         assert!(cancel.load(Ordering::Acquire));
         let mut other = state.clone();

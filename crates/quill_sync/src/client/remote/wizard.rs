@@ -59,7 +59,7 @@ pub use browser::WizardConfirmation;
 
 enum Credentials {
     Password(Value),
-    Browser(Value),
+    Browser(browser::Proof),
 }
 
 enum Operation {
@@ -188,7 +188,15 @@ impl Remote {
                     let endpoint = format!("{origin}/api/v1/native/wizard");
                     let (path, credentials) = match credentials {
                         Credentials::Password(body) => (endpoint.clone(), body),
-                        Credentials::Browser(proof) => (format!("{endpoint}/exchange"), proof),
+                        Credentials::Browser(proof) => {
+                            let Some(body) = proof.redeem() else {
+                                return;
+                            };
+                            if foreground.strong_count() == 0 || live.strong_count() == 0 {
+                                return;
+                            }
+                            (format!("{endpoint}/exchange"), body)
+                        }
                     };
                     let start = Instant::now();
                     let response = http
