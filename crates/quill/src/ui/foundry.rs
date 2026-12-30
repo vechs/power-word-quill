@@ -604,31 +604,47 @@ impl Desktop {
                     .when(!marker || event.kind == "turn", |row| {
                         row.child(label(who).whitespace_normal())
                     })
-                    .child(div().flex_1())
                     .when(!self.selection.active(), |row| {
+                        // Keep Inspect, Play and Bin together when a long speaker
+                        // name pushes the actions onto their own line.
                         row.child(
-                            icon_button(
-                                SharedString::from(format!("open-foundry-{id}")),
-                                "history.svg",
-                                tr("Inspect Foundry event"),
-                            )
-                            .on_click(cx.listener(move |v, _, _, cx| v.show_world_event(id, cx))),
-                        )
-                        .child(
-                            button(SharedString::from(format!("play-foundry-{id}")), "▶")
-                                .aria_label(tr("Play recording at this event"))
-                                .on_click(cx.listener(move |v, _, window, cx| {
-                                    window.focus(&v.focus, cx);
-                                    v.play_line(id, cx);
-                                })),
-                        )
-                        .child(
-                            icon_button(
-                                SharedString::from(format!("bin-foundry-{id}")),
-                                "bin.svg",
-                                tr("Bin Foundry event"),
-                            )
-                            .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, cx))),
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap_1()
+                                .ml_auto()
+                                .child(
+                                    tool_button(
+                                        SharedString::from(format!("open-foundry-{id}")),
+                                        "history.svg",
+                                        tr("Inspect Foundry event"),
+                                    )
+                                    .on_click(
+                                        cx.listener(move |v, _, _, cx| v.show_world_event(id, cx)),
+                                    ),
+                                )
+                                .child(
+                                    tool_button(
+                                        SharedString::from(format!("play-foundry-{id}")),
+                                        "play.svg",
+                                        tr("Play recording at this event"),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |v, _, window, cx| {
+                                            window.focus(&v.focus, cx);
+                                            v.play_line(id, cx);
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    tool_button(
+                                        SharedString::from(format!("bin-foundry-{id}")),
+                                        "bin.svg",
+                                        tr("Bin Foundry event"),
+                                    )
+                                    .on_click(cx.listener(move |v, _, _, cx| v.bin_entry(id, cx))),
+                                ),
                         )
                     }),
             )

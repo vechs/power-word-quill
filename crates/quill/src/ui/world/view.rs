@@ -535,7 +535,7 @@ impl Desktop {
                     .py_1()
                     .child(label(notice).flex_1().whitespace_normal())
                     .child(
-                        icon_button("world-close-notice", "close.svg", tr("Dismiss")).on_click(
+                        tool_button("world-close-notice", "close.svg", tr("Dismiss")).on_click(
                             cx.listener(|v, _, _, cx| {
                                 v.world.notice = None;
                                 cx.notify();
@@ -605,7 +605,7 @@ impl Desktop {
             footer = footer
                 .when(start > 0, |f| {
                     f.child(
-                        icon_button("world-prev", "previous.svg", tr("Previous")).on_click(
+                        tool_button("world-prev", "previous.svg", tr("Previous")).on_click(
                             cx.listener(|v, _, _, cx| {
                                 v.world.offset = v.world.offset.saturating_sub(PAGE);
                                 if v.world.tab == Kind::Events {
@@ -622,7 +622,7 @@ impl Desktop {
                     (start + PAGE).min(count)
                 )))
                 .when(start + PAGE < count, |f| {
-                    f.child(icon_button("world-next", "next.svg", tr("Next")).on_click(
+                    f.child(tool_button("world-next", "next.svg", tr("Next")).on_click(
                         cx.listener(|v, _, _, cx| {
                             v.world.offset += PAGE;
                             if v.world.tab == Kind::Events {
@@ -856,7 +856,7 @@ impl Desktop {
             .border_color(color(BORDER))
             .flex_none();
         if !self.world.back.is_empty() {
-            strip = strip.child(icon_button("world-back", "back.svg", tr("Back")).on_click(
+            strip = strip.child(tool_button("world-back", "back.svg", tr("Back")).on_click(
                 cx.listener(|v, _, _, cx| {
                     if v.world.go_back(cx) {
                         cx.notify();
@@ -938,7 +938,7 @@ impl Desktop {
                             .map(|doc| doc.uuid.clone());
                         let row = page.pages.get(i).copied();
                         let slice = page.page.map(|_| d.uuid.clone());
-                        strip = strip.child(icon_button(id, icon, title).on_click(cx.listener(
+                        strip = strip.child(tool_button(id, icon, title).on_click(cx.listener(
                             move |v, _, _, cx| {
                                 if let Some(uuid) = &target {
                                     v.world.open(uuid, false, cx);
@@ -989,7 +989,7 @@ impl Desktop {
                 if let Some(level) = index.and_then(|i| page.levels.get(i)) {
                     let uuid = d.uuid.clone();
                     let target = level.id.clone();
-                    strip = strip.child(icon_button(key, icon, title).on_click(cx.listener(
+                    strip = strip.child(tool_button(key, icon, title).on_click(cx.listener(
                         move |v, _, _, cx| {
                             v.world.read(
                                 &uuid,
@@ -1419,7 +1419,7 @@ impl Desktop {
                 if show {
                     let uuid = d.uuid.clone();
                     heading = heading.child(
-                        icon_button(("world-backlinks", offset), icon, title).on_click(
+                        tool_button(("world-backlinks", offset), icon, title).on_click(
                             cx.listener(move |v, _, _, cx| {
                                 if let Some(page) = &mut v.world.page
                                     && page.doc.uuid == uuid

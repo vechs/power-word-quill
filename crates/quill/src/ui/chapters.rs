@@ -381,7 +381,7 @@ impl Desktop {
             )
             .when(editable, |row| {
                 row.child(
-                    icon_button(
+                    tool_button(
                         SharedString::from(format!("edit-marker-{id}")),
                         "edit.svg",
                         tr("Edit marker"),
@@ -391,7 +391,7 @@ impl Desktop {
                     })),
                 )
                 .child(
-                    icon_button(
+                    tool_button(
                         SharedString::from(format!("remove-marker-{id}")),
                         "bin.svg",
                         tr("Remove marker"),
