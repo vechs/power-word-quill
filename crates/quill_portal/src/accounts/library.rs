@@ -419,6 +419,11 @@ impl App {
                 local_time(expiry),
             ]));
         }
+        if self.wizard_available() {
+            groups.push(
+                command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::Settings.path()),
+            );
+        }
         groups.push(self.home_search());
         if self.home_searching() {
             return group("campaign-home", groups);

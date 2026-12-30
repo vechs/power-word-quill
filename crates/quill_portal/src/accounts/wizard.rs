@@ -53,9 +53,9 @@ impl App {
     pub(crate) fn wizard_available(&self) -> bool {
         matches!(
             self.tab.as_str(),
-            "Foundry" | "CampaignAdmin" | "Collections"
+            "Foundry" | "CampaignAdmin" | "Collections" | "Home"
         ) && self.administration_available()
-            && self.role() == "gm"
+            && quill_design::vtt::Provider::Foundry.offers_wizard(&self.role())
             && !s(&self.selected, "campaign_id").is_empty()
     }
     pub(crate) fn stop_wizard(&mut self) {

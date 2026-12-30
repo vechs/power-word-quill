@@ -505,6 +505,23 @@ impl World {
 }
 
 impl Desktop {
+    // Offer a browser handoff only for a linked GM. The browser selects
+    // its own campaign and the server authorises every operation afresh.
+    pub(super) fn wizard_browser(&self) -> Option<String> {
+        let campaign = self.active?;
+        let (url, workspace, _) =
+            self.server
+                .material_link(&self.settings.root, campaign, self.materials.selection)?;
+        let role = workspace
+            .campaign_roles
+            .get(&campaign)
+            .unwrap_or(&workspace.role);
+        (quill_design::vtt::Provider::Foundry.offers_wizard(role)
+            && !workspace.departed_campaigns.contains(&campaign)
+            && crate::server::origin(url).as_deref() == Some(url))
+        .then(|| format!("{url}/campaign-admin"))
+    }
+
     pub(super) fn world_available(&self) -> bool {
         self.world.registered || self.world.client.is_some() || self.world.history
     }

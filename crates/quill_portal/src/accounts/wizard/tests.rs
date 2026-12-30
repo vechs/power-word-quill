@@ -181,3 +181,17 @@ fn five_e_uses_its_own_draft_fields_without_a_connector_write() {
         assert!(app.effects.is_empty());
     }
 }
+
+#[test]
+fn home_offers_the_wizard_without_transcript_access_and_rechecks_campaign_role() {
+    let mut app = gm_app();
+    app.tab = "Home".into();
+    app.catalog = json!({"sessions":[]});
+    app.selected["access"] = json!({"transcript":false});
+    assert!(app.wizard_available());
+    app.catalog["campaign_roles"] = json!({"c":"player"});
+    assert!(!app.wizard_available());
+    app.catalog["campaign_roles"] = json!({"c":"gm"});
+    app.accounts.qr = true;
+    assert!(!app.wizard_available());
+}

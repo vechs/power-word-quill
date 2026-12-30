@@ -10,6 +10,8 @@ pub(super) struct Library {
     dirty: bool,
     pending: String,
     directory: Value,
+    books: quill_design::vtt::Books,
+    selected: Option<usize>,
     doc: Value,
     page: usize,
 }
@@ -19,6 +21,8 @@ impl Library {
         self.pending.clear();
         self.dirty = false;
         self.directory = Value::Null;
+        self.books = Default::default();
+        self.selected = None;
         self.doc = Value::Null;
         self.page = 0;
     }
@@ -76,13 +80,16 @@ impl App {
             "a:relay-library-filter" => lib.page = 0,
             "a:relay-library-back" => lib.doc = Value::Null,
             _ => {
-                let Some(doc) = action
+                let Some(index) = action
                     .strip_prefix("a:relay-library-read:")
                     .and_then(|v| v.parse::<usize>().ok())
-                    .and_then(|i| arr(&lib.directory, "docs").get(i))
                 else {
                     return;
                 };
+                let Some(doc) = arr(&lib.directory, "docs").get(index) else {
+                    return;
+                };
+                lib.selected = Some(index);
                 lib.pending = s(doc, "uuid").into();
                 let e = json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"read","uuid":lib.pending}});
                 self.effect(e);
@@ -126,6 +133,14 @@ impl App {
                             && data["docs"].is_array()
                             && arr(data, "docs").len() <= 10_000 =>
                     {
+                        lib.books = quill_design::vtt::Books::index(
+                            quill_design::vtt::Provider::Foundry,
+                            arr(data, "docs")
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, d)| s(d, "kind") == "journal")
+                                .map(|(i, d)| (i, s(d, "uuid"))),
+                        );
                         lib.directory = data.take();
                         lib.pending.clear();
                     }
@@ -156,6 +171,23 @@ impl App {
             rows.push(command("Reconnect library", "a:relay-library"));
         } else if lib.doc.is_object() {
             rows.push(command("Back to library", "a:relay-library-back"));
+            if let Some(page) = lib.selected.and_then(|index| lib.books.page(index)) {
+                let mut controls = Vec::new();
+                if let Some(prev) = page.previous {
+                    controls.push(command(
+                        "Previous page",
+                        format!("a:relay-library-read:{prev}"),
+                    ));
+                }
+                controls.push(text(
+                    "span",
+                    format!("Page {} of {}", page.number, page.count),
+                ));
+                if let Some(next) = page.next {
+                    controls.push(command("Next page", format!("a:relay-library-read:{next}")));
+                }
+                rows.push(row(controls));
+            }
             let doc = &lib.doc;
             rows.push(text("small", s(doc, "parent")));
             rows.push(text("h3", s(doc, "name")));

@@ -211,6 +211,22 @@ impl Desktop {
                 )
             })
             .child(div().flex_1());
+        if w.draft.is_none()
+            && let Some(url) = self.wizard_browser()
+        {
+            bar = bar.child(
+                action_button(
+                    "world-wizard",
+                    "export.svg",
+                    tr("Campaign wizard in browser"),
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if app.wizard_browser().as_ref() == Some(&url) {
+                        cx.open_url(&url);
+                    }
+                })),
+            );
+        }
         if self.can_publish_foundry() && w.draft.is_none() {
             bar = bar.child(
                 action_button("world-publish", "export.svg", tr("Publish from Notebook"))
@@ -809,22 +825,11 @@ impl Desktop {
         if d.kind == Kind::Journal
             && let Some(catalog) = &self.world.catalog
         {
-            let siblings: Vec<_> = catalog
-                .docs
-                .iter()
-                .filter(|candidate| {
-                    local
-                        && candidate.tab() == Kind::Journal
-                        && candidate.group_key() == d.group_key()
-                })
-                .collect();
-            let count = siblings.len().max(page.pages.len());
+            let book = catalog.book_page(&d.uuid);
+            let count = book.map_or(page.pages.len(), |b| b.count);
             if count > 1 {
-                let position = if local {
-                    siblings
-                        .iter()
-                        .position(|item| item.uuid == d.uuid)
-                        .unwrap_or(0)
+                let position = if let Some(book) = book {
+                    book.number - 1
                 } else {
                     let top = page.reader.scroll.logical_scroll_top().item_ix;
                     page.pages
@@ -849,7 +854,10 @@ impl Desktop {
                         strip = strip.child(label(format!("{} / {count}", position + 1)));
                     }
                     if let Some(i) = index {
-                        let target = siblings.get(i).map(|doc| doc.uuid.clone());
+                        let target = book
+                            .and_then(|b| if i < position { b.previous } else { b.next })
+                            .and_then(|row| catalog.docs.get(row))
+                            .map(|doc| doc.uuid.clone());
                         let row = page.pages.get(i).copied();
                         strip = strip.child(icon_button(id, icon, title).on_click(cx.listener(
                             move |v, _, _, cx| {
@@ -1661,6 +1669,26 @@ mod tests {
             "docs":[page("A","Z"),page("B","X"),page("A","A")],"truncated":false
         }))?;
         assert!(catalog.validate());
+        let first = catalog
+            .book_page("JournalEntry.A.JournalEntryPage.Z")
+            .expect("first");
+        assert_eq!(first.count, 2);
+        assert_eq!(catalog.docs[first.next.expect("sibling")].name, "A");
+        assert!(
+            catalog
+                .book_page("JournalEntry.B.JournalEntryPage.X")
+                .is_none()
+        );
+        catalog.seq = Some(1);
+        let mut rename = page("A", "Z");
+        rename["name"] = json!("Renamed");
+        let delta =
+            serde_json::from_value(json!({"base":1,"seq":2,"remove":[],"upsert":[rename]}))?;
+        catalog.apply(delta).expect("rename");
+        assert_eq!(
+            catalog.book_page("JournalEntry.A.JournalEntryPage.Z"),
+            Some(first)
+        );
         let mut world = World {
             catalog: Some(catalog),
             ..World::default()
@@ -1686,9 +1714,9 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(visible(&world, false), ["2", "1"]);
-        assert_eq!(visible(&world, true), ["2", "Z", "A", "1", "X"]);
+        assert_eq!(visible(&world, true), ["2", "Renamed", "A", "1", "X"]);
         world.toggle_books(false, false);
-        assert_eq!(visible(&world, false), ["2", "Z", "A", "1", "X"]);
+        assert_eq!(visible(&world, false), ["2", "Renamed", "A", "1", "X"]);
         world.toggle_books(false, true);
         assert_eq!(visible(&world, false), ["2", "1"]);
         world.document_unavailable(false);

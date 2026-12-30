@@ -141,7 +141,9 @@ impl Desktop {
         // Collapse to recognisable icons before translated tab names crowd
         // the live timer. Keep a named tab and tooltip in both layouts.
         let compact = window.viewport_size().width < ui_px(1160.);
-        let foundry = self.workspace == Workspace::Foundry || self.world_available();
+        let foundry = self.workspace == Workspace::Foundry
+            || self.world_available()
+            || self.wizard_browser().is_some();
         div()
             .flex_1()
             .relative()

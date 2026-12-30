@@ -140,7 +140,7 @@ impl Document {
 
     pub(super) fn group_key(&self) -> &str {
         if self.tab() == Kind::Journal
-            && let Some((id, _)) = self.uuid.split_once(".JournalEntryPage.")
+            && let Some(id) = quill_design::vtt::Provider::Foundry.book(&self.uuid)
         {
             return id;
         }
@@ -230,6 +230,8 @@ pub(super) struct Catalog {
     #[serde(default)]
     pub offline: bool,
     pub expires: Option<i64>,
+    #[serde(skip)]
+    books: quill_design::vtt::Books,
     // Exact live document positions only. Never join by display name or
     // retain a second copy of permission-sensitive labels and identifiers.
     #[serde(skip)]
@@ -336,8 +338,20 @@ impl Catalog {
             self.by_uuid.clear();
             return false;
         }
+        self.books = quill_design::vtt::Books::index(
+            quill_design::vtt::Provider::Foundry,
+            self.docs
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d.tab() == Kind::Journal)
+                .map(|(i, d)| (i, d.uuid.as_str())),
+        );
         self.index_backlinks();
         true
+    }
+
+    pub(super) fn book_page(&self, id: &str) -> Option<quill_design::vtt::Page> {
+        self.books.page(self.world_position(id)?)
     }
 
     fn world_position(&self, id: &str) -> Option<usize> {
@@ -451,8 +465,11 @@ impl Catalog {
         let mut changed = BTreeSet::new();
         let mut in_place = delta.remove.is_empty();
         let mut positions = Vec::new();
-        for id in delta.remove {
-            if id.starts_with("Compendium.") || self.get(&id).is_none() || !changed.insert(id) {
+        for id in &delta.remove {
+            if id.starts_with("Compendium.")
+                || self.get(id).is_none()
+                || !changed.insert(id.clone())
+            {
                 return None;
             }
         }
@@ -487,8 +504,19 @@ impl Catalog {
                 self.index_backlinks();
             }
         } else {
-            self.docs.retain(|doc| !changed.contains(&doc.uuid));
-            self.docs.extend(delta.upsert);
+            // A rename or unrelated deletion must not move the edited page
+            // to the end of its book. Resolve positions before removing rows.
+            let mut additions = Vec::new();
+            for row in delta.upsert {
+                if let Some(i) = self.world_position(&row.uuid) {
+                    self.docs[i] = row;
+                } else {
+                    additions.push(row);
+                }
+            }
+            let removed = delta.remove.into_iter().collect::<BTreeSet<_>>();
+            self.docs.retain(|doc| !removed.contains(&doc.uuid));
+            self.docs.extend(additions);
             if !self.validate() {
                 return None;
             }

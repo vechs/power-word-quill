@@ -805,7 +805,11 @@ impl Desktop {
             return false;
         };
         if let Some(tab) = binding.command.tab() {
-            if tab == Workspace::Foundry && self.workspace != tab && !self.world_available() {
+            if tab == Workspace::Foundry
+                && self.workspace != tab
+                && !self.world_available()
+                && self.wizard_browser().is_none()
+            {
                 return false;
             }
             if !event.is_held {

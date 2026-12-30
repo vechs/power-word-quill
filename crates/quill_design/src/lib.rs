@@ -15,6 +15,7 @@ pub mod preferences;
 pub mod timeline;
 pub mod transcript;
 pub mod usage;
+pub mod vtt;
 
 pub use glyphs::{Glyph, icons};
 pub use palette::*;
