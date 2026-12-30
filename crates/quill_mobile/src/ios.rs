@@ -247,12 +247,23 @@ impl Render for View {
                             generation,
                             Route::Sessions(workspace.clone()),
                         ))
-                        .child(link(
-                            1,
-                            "Refresh".into(),
-                            generation,
-                            Route::Transcript(workspace.clone(), session.clone()),
-                        )),
+                        .child(
+                            // The UIKit host has no GPUI SVG asset source.
+                            card()
+                                .id("ios-refresh")
+                                .role(Role::Button)
+                                .aria_label(tr("Refresh"))
+                                .min_h(px(metrics::TOUCH))
+                                .min_w(px(metrics::TOUCH))
+                                .items_center()
+                                .justify_center()
+                                .child("↻")
+                                .on_click({
+                                    let route =
+                                        Route::Transcript(workspace.clone(), session.clone());
+                                    move |_, _, _| navigate(generation, route.clone())
+                                }),
+                        ),
                 )
                 .child(title(session.name.clone()))
                 .child(label(format!("{} · {}", workspace.name, session.campaign)))

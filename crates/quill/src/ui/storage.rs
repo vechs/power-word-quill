@@ -229,7 +229,7 @@ impl View {
         }
         body.child(
             actions.child(
-                button("refresh-usage", tr("Refresh"))
+                refresh_button("refresh-usage")
                     .on_click(cx.listener(|app, _, _, cx| app.open_storage(cx))),
             ),
         )

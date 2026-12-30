@@ -26,10 +26,12 @@ pub(super) struct Panel {
     _changes: gpui::Subscription,
     review: Review,
     waiting: Option<Uuid>,
+    progress: Option<Uuid>,
 }
 #[derive(Clone, Copy)]
 enum Intent {
     Refresh,
+    Poll,
     Start,
     Decide(Uuid, Decision),
 }
@@ -66,6 +68,28 @@ impl Desktop {
         ))
     }
 
+    pub(in crate::ui) fn poll_intelligence(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = &self.chapters.intelligence else {
+            return;
+        };
+        if panel.waiting.is_some()
+            || panel.progress.is_some()
+            || panel.edit.is_some()
+            || self.dialog.is_some()
+            || self.searching_campaign()
+            || !(self.knowledge_tool(Page::Curate)
+                || self.workspace == Workspace::Sessions
+                    && self.review_queue.is_none()
+                    && self.nav.tools
+                    && !self.assistant.open
+                    && self.inspector == Page::Curate)
+            || !panel.review.progress_due(Instant::now())
+        {
+            return;
+        }
+        self.request_intelligence(Intent::Poll, cx);
+    }
+
     fn request_intelligence(&mut self, intent: Intent, cx: &mut Context<Self>) {
         let Some((target, api, _)) = self.intelligence_target() else {
             return;
@@ -88,6 +112,7 @@ impl Desktop {
                 _changes: changes,
                 review: Review::default(),
                 waiting: None,
+                progress: None,
             });
         }
         let Some(panel) = &mut self.chapters.intelligence else {
@@ -115,7 +140,7 @@ impl Desktop {
             return;
         }
         let command = match intent {
-            Intent::Refresh => Some(Command::refresh()),
+            Intent::Refresh | Intent::Poll => Some(Command::refresh()),
             Intent::Start => {
                 panel.review.select(None);
                 panel.review.history.as_ref().and_then(|history| {
@@ -130,9 +155,16 @@ impl Desktop {
         };
         let Some(command) = command else { return };
         let request = Uuid::new_v4();
-        panel.edit = None;
-        panel.waiting = Some(request);
-        cx.notify();
+        let passive = matches!(intent, Intent::Poll);
+        // Keep the visible review interactive. A manual action supersedes this read.
+        if passive {
+            panel.progress = Some(request);
+        } else {
+            panel.progress = None;
+            panel.edit = None;
+            panel.waiting = Some(request);
+            cx.notify();
+        }
         let task = self.runtime.spawn_blocking(move || {
             api.intelligence(target.workspace, target.campaign, target.session, &command)
         });
@@ -146,7 +178,7 @@ impl Desktop {
                     .chapters
                     .intelligence
                     .as_mut()
-                    .filter(|p| p.waiting == Some(request))
+                    .filter(|p| p.waiting == Some(request) || p.progress == Some(request))
                 else {
                     return;
                 };
@@ -155,8 +187,18 @@ impl Desktop {
                     return;
                 }
                 panel.waiting = None;
+                panel.progress = None;
+                if passive && result.is_some() && panel.edit.is_some() {
+                    return;
+                }
                 if let Some(history) = result {
-                    panel.review.received(history)
+                    if passive {
+                        if !panel.review.progress_changed(history) {
+                            return;
+                        }
+                    } else {
+                        panel.review.received(history);
+                    }
                 } else {
                     panel.review.history = None;
                 }
@@ -191,11 +233,9 @@ impl Desktop {
                         .flex_1()
                         .whitespace_normal(),
                 )
-                .child(
-                    tool_button("refresh-intelligence", "refresh.svg", tr("Refresh")).on_click(
-                        cx.listener(|app, _, _, cx| app.request_intelligence(Intent::Refresh, cx)),
-                    ),
-                )
+                .child(refresh_button("refresh-intelligence").on_click(
+                    cx.listener(|app, _, _, cx| app.request_intelligence(Intent::Refresh, cx)),
+                ))
                 .child(
                     tool_button("close-intelligence", "close.svg", tr("Close")).on_click(
                         cx.listener(|app, _, _, cx| {

@@ -608,6 +608,10 @@ fn tool_button(
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
 }
 
+fn refresh_button(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    tool_button(id, quill_design::Glyph::Refresh.path(), tr("Refresh"))
+}
+
 fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     controls().menu_item(id, label)
 }
@@ -825,6 +829,7 @@ impl Desktop {
                             if !view.settings.demo {
                                 view.poll_pairing(cx);
                                 view.poll_server(cx);
+                                view.poll_intelligence(cx);
                             }
                         })
                         .is_err()
@@ -2665,14 +2670,9 @@ impl Desktop {
                                     [],
                                     queue.findings.len()
                                 )))
-                                .child(
-                                    tool_button("refresh-review", "refresh.svg", tr("Refresh"))
-                                        .on_click(
-                                            cx.listener(|view, _, _, cx| {
-                                                view.open_review_queue(cx)
-                                            }),
-                                        ),
-                                )
+                                .child(refresh_button("refresh-review").on_click(
+                                    cx.listener(|view, _, _, cx| view.open_review_queue(cx)),
+                                ))
                                 .child(self.queue_review_button(queue, cx))
                                 .child(
                                     button("close-review", tr("Close")).on_click(

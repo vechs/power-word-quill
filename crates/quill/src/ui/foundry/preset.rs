@@ -188,7 +188,7 @@ impl Desktop {
             return panel.child(label(tr("Loading…")));
         }
         let mut actions = div().flex().flex_wrap().gap_2().child(
-            button("tabletop-refresh", tr("Refresh"))
+            refresh_button("tabletop-refresh")
                 .on_click(cx.listener(|v, _, _, cx| v.load_relay(Action::Refresh, cx))),
         );
         if p.target.gm || p.target.owner {

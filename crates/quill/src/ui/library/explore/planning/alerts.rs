@@ -81,7 +81,7 @@ impl Desktop {
                 .child(heading(tr("Announcements")))
                 .child(div().flex_1())
                 .child(
-                    button("reload-events", tr("Refresh"))
+                    refresh_button("reload-events")
                         .on_click(cx.listener(|v, _, _, cx| v.load_announcements(cx))),
                 ),
         );

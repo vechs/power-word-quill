@@ -94,7 +94,6 @@ impl Editor {
                     "a:wizard-new:monster" => Some("group-add.svg"),
                     "a:wizard-new:encounter" => Some("pin.svg"),
                     "a:wizard-templates" => Some("book.svg"),
-                    "a:wizard-refresh" => Some("refresh.svg"),
                     "a:wizard-edit" => Some("edit.svg"),
                     "a:wizard-add" => Some("group-add.svg"),
                     "a:wizard-resume" => Some(quill_design::Glyph::Back.path()),
@@ -105,7 +104,12 @@ impl Editor {
                     }
                     _ => None,
                 };
-                let mut b = button(SharedString::from(a.clone()), n.text);
+                let id = SharedString::from(a.clone());
+                let mut b = if a == "a:wizard-refresh" {
+                    refresh_button(id)
+                } else {
+                    button(id, n.text)
+                };
                 if let Some(asset) = icon {
                     b = b
                         .flex()
