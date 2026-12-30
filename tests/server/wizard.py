@@ -1,5 +1,6 @@
 """Exercise GM-only authoring against disposable PostgreSQL and loopback replicas."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import hashlib
 import subprocess
 from uuid import uuid4
@@ -72,6 +73,25 @@ def exercise(env, west, east):
     # A native design lease is tied to a full reauthentication of this device's
     # own account, never a substitute for login or a library credential.
     native = "/native/wizard"
+    # A linked provider may authorise only a short-lived design lease.
+    proof = dict(code=uuid4().hex + uuid4().hex, verifier="a"*43)
+    code = hashlib.sha256(proof["code"].encode()).hexdigest()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(proof["verifier"].encode()).digest()).decode().rstrip("=")
+    sql(f"""INSERT INTO oauth_identities VALUES ('oidc','guide','{guide["user_id"]}');
+            INSERT INTO oauth_grants(code,challenge,platform,provider,subject,user_id)
+            VALUES (decode('{code}','hex'),'{challenge}','Wizard','oidc','guide','{guide["user_id"]}')""")
+    exchange = native + "/exchange"
+    api(west, "/native/exchange", body=dict(method="oauth", **proof), status=401)
+    api(west, exchange, gm, proof, status=403)
+    wrong = api(east, "/devices", owner, dict(label="Other"))["token"]
+    api(west, exchange, wrong, proof, status=401)
+    api(west, exchange, device, dict(proof, verifier="b"*43), status=401)
+    short = api(east, exchange, device, proof)
+    api(west, exchange, device, proof, status=401)
+    assert 0 < short["expires_in"] <= 900
+    api(west, path, short["token"])
+    api(east, "/workspaces", short["token"], status=401)
+    api(west, native, short["token"], method="DELETE", status=204)
     login = dict(username="sample-gm", password=password)
     api(west, native, gm, login, status=403)
     api(west, native, device, dict(login, username="admin"), status=401)

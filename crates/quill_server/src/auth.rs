@@ -39,6 +39,7 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
             "/native/wizard",
             post(native_wizard::issue).delete(native_wizard::close),
         )
+        .route("/native/wizard/exchange", post(native_wizard::exchange))
         .route("/register", post(register))
         .route("/recovery", post(recovery::request))
         .route("/recovery/reset", post(recovery::reset))

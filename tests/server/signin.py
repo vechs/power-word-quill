@@ -187,6 +187,8 @@ def check(base, password, issuer, roles):
     menu = request('/oauth/choose?'+urlencode(params))
     for label in ('Discord', 'Google', 'Facebook', 'Single sign-on'):
         assert 'Continue with '+label in menu
+    wizard_menu=request('/oauth/choose?'+urlencode(dict(params,wizard='true')))
+    assert 'wizard=true' in wizard_menu and 'wizard=true' not in menu
     assert 'GitHub' not in menu
     assert f"href='{prefix}/api/v1/oauth/start/discord?" in menu
     request('/oauth/choose?'+urlencode(dict(params,port=80)),expect=400)
@@ -199,9 +201,11 @@ def check(base, password, issuer, roles):
         assert 'client_secret' not in fields
         assert fields['state'][0] != params['state']
         assert 'HttpOnly' in cookie
-    def start(link=False):
+    def start(link=False, wizard=False):
         params = dict(state=secrets.token_urlsafe(32), challenge=challenge(verifier),
                       port=51307, platform='desktop')
+        if wizard:
+            params['wizard'] = 'true'
         if link:
             url, cookie = request('/oauth/link/oidc', {}, token=web)
         else:
@@ -255,6 +259,14 @@ def check(base, password, issuer, roles):
     signed = request('/native/exchange', redeem)
     request('/native/exchange', redeem, expect=401)
     assert signed['user_id'] == phone['user_id']
+    callback, cookie, _ = start(wizard=True)
+    url, _ = request(callback+'test', cookie=cookie, expect=303)
+    proof = dict(code=parse_qs(urlparse(url).query)['code'][0], verifier=verifier)
+    request('/native/exchange', dict(proof,method='oauth'), expect=401)
+    lease = request('/native/wizard/exchange', proof, token=signed['token'])
+    request('/native/wizard/exchange', proof, token=signed['token'], expect=401)
+    request('/account', token=lease['token'], expect=401)
+    request('/native/wizard', token=lease['token'], method='DELETE', expect=204)
     proposal, = request(suggestions, token=owner)
     assert proposal['role'] == 'editor' and proposal['user_id'] == subject
     assert set(proposal) == {'id','role','user_id'}

@@ -22,7 +22,47 @@ pub(super) async fn issue(
     .fetch_optional(&state.pool)
     .await?
     .ok_or(UNAUTH)?;
-    let (uid, mut tx) = verify_login(&state, body, Some(device.id)).await?;
+    let (_, tx) = verify_login(&state, body, Some(device.id)).await?;
+    lease(tx, &device, "App password sign-in").await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Proof {
+    code: String,
+    verifier: String,
+}
+
+/// A wizard callback must never issue a persistent device, even if redeemed
+/// on the normal native exchange. Match the linked account inside the delete.
+pub(super) async fn exchange(
+    State(state): State<AppState>,
+    device: User,
+    Json(proof): Json<Proof>,
+) -> ApiResult<Json<Value>> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    if device.login {
+        return Err(DENIED);
+    }
+    if proof.code.len() != 64 || proof.verifier.len() != 43 {
+        return Err(INVALID);
+    }
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND user_id=$3
+        AND platform='Wizard' AND expires>clock_timestamp() RETURNING user_id",
+    )
+    .bind(digest(&proof.code))
+    .bind(URL_SAFE_NO_PAD.encode(digest(&proof.verifier)))
+    .bind(device.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(UNAUTH)?;
+    lease(tx, &device, "Provider sign-in").await
+}
+
+async fn lease(mut tx: Tx, device: &User, event: &'static str) -> ApiResult<Json<Value>> {
+    let uid = device.id;
     let token = secret();
     // Recheck and lock the parent after the password and second factor.
     let expires_in: i32 = sqlx::query_scalar(
@@ -39,7 +79,7 @@ pub(super) async fn issue(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(UNAUTH)?;
-    activity::record(&mut tx, uid, "App password sign-in").await?;
+    activity::record(&mut tx, uid, event).await?;
     tx.commit().await?;
     Ok(Json(json!({"token":token,"expires_in":expires_in})))
 }

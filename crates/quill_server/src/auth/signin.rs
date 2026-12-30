@@ -167,7 +167,7 @@ async fn redeem(s: &AppState, req: Exchange, browser: bool) -> ApiResult<Json<Va
             issued
         }
         Exchange::Oauth { code, verifier } => {
-            let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND (platform='Browser')=$3 AND expires>clock_timestamp() RETURNING user_id,platform")
+            let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND platform <> 'Wizard' AND (platform='Browser')=$3 AND expires>clock_timestamp() RETURNING user_id,platform")
                 .bind(digest(&code)).bind(B64.encode(digest(&verifier))).bind(browser).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
             let issued = make_device(&mut tx, uid, &label, browser).await?;
             activity::record(&mut tx, uid, "Provider sign-in").await?;
@@ -244,6 +244,8 @@ struct Native {
     state: String,
     challenge: String,
     platform: Platform,
+    #[serde(default)]
+    wizard: bool,
 }
 impl Native {
     fn validate(&self) -> ApiResult<()> {
@@ -260,6 +262,14 @@ async fn choose(Query(native): Query<Native>) -> ApiResult<Html<String>> {
     let mut html = format!(
         "<!doctype html><meta name=viewport content='width=device-width, initial-scale=1'><title>Sign in to Power Word Quill</title><link rel=stylesheet href={base}/style.css><main id=gate><section class=card><h1>Sign in to Power Word Quill</h1>",
     );
+    let purpose = if native.wizard {
+        html.push_str(
+            "<p>Confirm your account for 15 minutes of campaign drafting on this device.</p>",
+        );
+        "&amp;wizard=true"
+    } else {
+        ""
+    };
     let mut enabled = false;
     for provider in PROVIDERS
         .into_iter()
@@ -272,7 +282,7 @@ async fn choose(Query(native): Query<Native>) -> ApiResult<Html<String>> {
             Platform::Android => "android",
         };
         // Both fields are restricted to unpadded base64url by validate().
-        html.push_str(&format!("<p class=actions><a href='{base}/api/v1/oauth/start/{provider}?port={}&amp;state={}&amp;challenge={}&amp;platform={platform}'>Continue with {label}</a></p>",native.port,native.state,native.challenge));
+        html.push_str(&format!("<p class=actions><a href='{base}/api/v1/oauth/start/{provider}?port={}&amp;state={}&amp;challenge={}&amp;platform={platform}{purpose}'>Continue with {label}</a></p>",native.port,native.state,native.challenge));
     }
     html.push_str(if enabled {"Use an account previously linked in server Settings."} else {"This server has no OAuth providers configured. Return to the app to sign in with your password."});
     Ok(Html(html))
@@ -438,7 +448,11 @@ async fn finish(
         native.validate()?;
         (
             native.challenge.clone(),
-            native.platform.label(),
+            if native.wizard {
+                "Wizard"
+            } else {
+                native.platform.label()
+            },
             Some(native),
         )
     };
