@@ -355,7 +355,7 @@ Use synthetic evidence. Keep source IDs in the local or server mapping and inclu
 | External desktop MCP | `read_dialogue` sends visible speech and one page revision. `resolve_dialogue` emits only requested line IDs and available private links. | Use the same offset. Reject changed pages, hidden entries and duplicate or absent positions. External clients can still explicitly request richer reads. |
 | Wizard MCP | GM-approved context only. Speech uses numbered excerpts with one version per page. Draft proposals can cite positions. | Use the same speech filter and order on read and resolution. Recheck access and version in the draft transaction. Preserve canonical UUIDs for later review. |
 | Managed and workspace reviews, including synced clients | Server builds numbered batches and synthesises findings from original source numbers. Worker forwards only the model prompt and inference settings. | Reject invented or stale sources. Keep exact quotations for highlights. Check saved proposal links across batches and replicas. |
-| Classic browser range review and manual Jobs | Range review projects six fields from selected speech. A manual text job sends the user-supplied prompt verbatim. | Recheck current session and selection before submission. Never append records automatically to a manual prompt. Audio transcription is a separate, explicit workflow. |
+| Hybrid and classic browser range review and manual Jobs | Range review projects six fields from selected speech. A manual text job sends the user-supplied prompt verbatim. | Recheck current session and selection before submission. Never append records automatically to a manual prompt. Audio transcription is a separate, explicit workflow. |
 
 ### Synthetic measurement
 
@@ -375,7 +375,7 @@ for line in sys.stdin:
 Run the complete Rust tests and the local provider captures. The Python fixtures need local PostgreSQL tools and freshly built `quill_server` and `quill_worker` on PATH.
 
 ```sh
-cargo test --locked -p quill_core -p quill_intelligence
+cargo test --locked -p quill_core -p quill_intelligence -p quill_portal
 cargo test --locked -p quill_core --lib assistant -- --ignored --test-threads=1
 node --test tests/server/intelligence.test.mjs
 python3 tests/server/wizard_mcp.py

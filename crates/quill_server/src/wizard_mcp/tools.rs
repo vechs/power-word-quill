@@ -232,14 +232,7 @@ impl Scope {
                         .iter()
                         .enumerate()
                         .map(|(i, row)| {
-                            quill_intelligence::evidence(
-                                Some(offset as usize + i + 1),
-                                row["utc_ms"].as_i64(),
-                                row["speaker"].as_str().unwrap_or_default(),
-                                row["actor"].as_str(),
-                                row["tag"].as_str().unwrap_or("unclassified"),
-                                row["text"].as_str().unwrap_or_default(),
-                            )
+                            quill_intelligence::server_evidence(offset as usize + i + 1, row)
                         })
                         .collect();
                     return Ok(

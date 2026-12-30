@@ -1,5 +1,5 @@
 //! Always number evidence within a single model request.
-use super::{evidence, Claim};
+use super::Claim;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -202,7 +202,6 @@ pub fn plan(
     while offset < rows.len() {
         let mut turn = None;
         for (i, row) in rows[offset..].iter().enumerate() {
-            let speaker = row["speaker"].as_str().unwrap_or_default();
             if i > 0 && row["speaker"] != rows[offset + i - 1]["speaker"] {
                 turn = Some((i, planner.prompt.len()));
             }
@@ -210,20 +209,11 @@ pub fn plan(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .ok_or("Missing source")?;
-            let text = row["text"]
+            row["text"]
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or("Missing dialogue")?;
-            if !planner.try_push(&[id.to_owned()], |n| {
-                evidence(
-                    Some(n[0]),
-                    row["utc_ms"].as_i64(),
-                    speaker,
-                    row["actor"].as_str(),
-                    row["tag"].as_str().unwrap_or("unclassified"),
-                    text,
-                )
-            })? {
+            if !planner.try_push(&[id.to_owned()], |n| super::server_evidence(n[0], row))? {
                 break;
             }
         }
