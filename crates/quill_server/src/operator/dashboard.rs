@@ -1,0 +1,248 @@
+//! Isolated loopback process. No application sessions, library routes or media client.
+use crate::{ApiError, ApiResult, DENIED, INVALID, MISSING, security};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse},
+    routing::{get, post},
+};
+use futures_util::future::join_all;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use uuid::Uuid;
+
+struct Console {
+    pool: PgPool,
+    digest: [u8; 32],
+    origin: String,
+    pools: Vec<(String, url::Url)>,
+    client: reqwest::Client,
+}
+
+fn endpoint(raw: &str) -> Result<url::Url, &'static str> {
+    let mut url = url::Url::parse(raw).map_err(|_| "Invalid operator pool")?;
+    if url.host().is_none()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !(url.scheme() == "https"
+            || url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "[::1]")))
+    {
+        return Err("Use HTTPS or a loopback pool URL");
+    }
+    if !url.path().ends_with('/') {
+        url.path_segments_mut()
+            .map_err(|_| "Invalid pool path")?
+            .push("");
+    }
+    Ok(url)
+}
+
+pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>> {
+    let addr: SocketAddr = env::var("PWQ_OPERATOR_BIND")
+        .unwrap_or_else(|_| "127.0.0.1:8810".into())
+        .parse()?;
+    let digest = env::var("PWQ_OPERATOR_KEY_SHA256")?;
+    if !addr.ip().is_loopback()
+        || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("Set a loopback listener and operator key digest".into());
+    }
+    let restricted: bool = sqlx::query_scalar(
+        "SELECT pg_has_role(current_user,'pwq_operator','USAGE')
+        AND NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
+          WHERE n.nspname IN ('public','cloud','pwq_ops') AND c.relkind IN ('r','p','v','m')
+          AND has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES'))
+        AND has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')",
+    )
+    .fetch_one(&pool)
+    .await?;
+    if !restricted {
+        return Err("Use a dedicated operator database login without table grants".into());
+    }
+    let mut pools = Vec::new();
+    for entry in env::var("PWQ_OPERATOR_POOLS")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+    {
+        let (name, url) = entry.split_once('=').ok_or("Expected pool=URL")?;
+        if pools.len() >= 12
+            || name.is_empty()
+            || name.len() > 32
+            || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err("Invalid operator pool name or count".into());
+        }
+        pools.push((name.to_owned(), endpoint(url)?));
+    }
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let addr = listener.local_addr()?;
+    let mut bytes = [0u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&digest[i * 2..i * 2 + 2], 16)?;
+    }
+    let state = Arc::new(Console {
+        pool,
+        digest: bytes,
+        origin: format!("http://{addr}"),
+        pools,
+        client: reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()?,
+    });
+    let app = Router::new()
+        .route("/", get(|| async { Html(include_str!("index.html")) }))
+        .route(
+            "/console.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("index.css"),
+                )
+            }),
+        )
+        .route(
+            "/console.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("index.js"),
+                )
+            }),
+        )
+        .route("/action", post(action))
+        .with_state(state)
+        .layer(DefaultBodyLimit::max(2048));
+    let app=security::protect(security::limit(app,500,20)?)?.layer(axum::middleware::map_response(|mut r: axum::response::Response|async move {
+        r.headers_mut().insert(header::REFERRER_POLICY,header::HeaderValue::from_static("same-origin"));
+        r.headers_mut().insert(header::CONTENT_SECURITY_POLICY,header::HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"));
+        r.into_response()
+    }));
+    println!("Operator dashboard on {addr}");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(crate::shutdown())
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Action {
+    op: String,
+    workspace: Option<Uuid>,
+    target: Option<Uuid>,
+    prior: Option<i64>,
+    cap: Option<i64>,
+    username: Option<String>,
+    confirm: Option<String>,
+}
+
+async fn action(
+    State(console): State<Arc<Console>>,
+    headers: HeaderMap,
+    Json(a): Json<Action>,
+) -> ApiResult<Json<Value>> {
+    let key = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .ok_or(DENIED)?;
+    if key.len() < 32
+        || key.len() > 256
+        || <[u8; 32]>::from(Sha256::digest(key.as_bytes())) != console.digest
+        || headers.get(header::ORIGIN).and_then(|h| h.to_str().ok())
+            != Some(console.origin.as_str())
+    {
+        return Err(DENIED);
+    }
+    let op = a.op.as_str();
+    let valid = match op {
+        "overview" | "recovery" => a.workspace.is_none() && a.target.is_none(),
+        "account" | "revoke" => a.workspace.is_none() && a.target.is_some(),
+        "workspace" | "limit" => a.workspace.is_some() && a.target.is_none(),
+        "campaign" | "invites" | "sweep" => a.workspace.is_some() && a.target.is_some(),
+        _ => false,
+    };
+    if !valid
+        || matches!(op, "limit" | "revoke" | "invites" | "sweep" | "recovery")
+            && a.confirm.as_deref() != Some(op)
+        || op == "limit"
+            && !a
+                .cap
+                .is_some_and(|cap| (0..=9_007_199_254_740_991).contains(&cap))
+    {
+        return Err(INVALID);
+    }
+    let mut data: Value =
+        sqlx::query_scalar::<_, Option<Value>>("SELECT pwq_ops.support($1,$2,$3,$4,$5)")
+            .bind(op)
+            .bind(a.workspace)
+            .bind(a.target)
+            .bind(a.prior)
+            .bind(a.cap)
+            .fetch_one(&console.pool)
+            .await?
+            .ok_or(MISSING)?;
+    if data.get("conflict").is_some() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Refresh the workspace before changing its limit",
+        ));
+    }
+    if op == "overview" {
+        let client = &console.client;
+        data["pools"] = Value::Array(
+            join_all(console.pools.iter().map(|(name, url)| async move {
+                let ready = match url.join("/ready") {
+                    Ok(endpoint) => client
+                        .get(endpoint)
+                        .send()
+                        .await
+                        .is_ok_and(|r| r.status() == StatusCode::NO_CONTENT),
+                    Err(_) => false,
+                };
+                json!({"name":name,"ready":ready})
+            }))
+            .await,
+        );
+    }
+    if op == "recovery" {
+        let user = a
+            .username
+            .filter(|u| !u.is_empty() && u.len() <= 128)
+            .ok_or(INVALID)?;
+        let url = console
+            .pools
+            .first()
+            .ok_or(INVALID)?
+            .1
+            .join("api/v1/recovery")
+            .map_err(|_| INVALID)?;
+        let result = console
+            .client
+            .post(url)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(json!({"username":user}).to_string())
+            .send()
+            .await;
+        if !result.is_ok_and(|r| r.status() == StatusCode::NO_CONTENT) {
+            return Err(ApiError(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Recovery unavailable",
+            ));
+        }
+    }
+    Ok(Json(data))
+}

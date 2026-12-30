@@ -300,6 +300,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database = env::var("PWQ_DATABASE_URL")
         .map_err(|_| "Set PWQ_DATABASE_URL to a PostgreSQL connection string")?;
     let pool = operations::pool(&database).await?;
+    if matches!(args.as_slice(), ["--dashboard"]) {
+        return operator::dashboard::serve(pool).await;
+    }
     if !args.is_empty() {
         return operator::run(&pool, &args).await;
     }

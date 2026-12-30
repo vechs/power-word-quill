@@ -1,6 +1,7 @@
 //! One-shot commands never start network listeners. Passwords and provisioning
 //! requests use private stdin. Unknown flags and values are never echoed.
 mod intelligence;
+pub(super) mod dashboard;
 use crate::{auth, media, restore, schema};
 use sqlx::PgPool;
 
@@ -9,6 +10,7 @@ Usage
   quill_server                             Start the HTTP service
   quill_server --demo-only                 Serve /demo without a database or accounts
   quill_server --help                      Show this help without a database
+  --dashboard                              Run the separate loopback operator dashboard
 
 Read-only checks
   --check-schema                           Print current and pending versions
