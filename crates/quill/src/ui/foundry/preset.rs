@@ -329,7 +329,7 @@ impl Desktop {
         });
         cx.spawn(async move |this, cx| {
             let result = request.await.ok().flatten();
-            let _ = this.update(cx, |app, cx| app.accept_relay(target, result, action, cx));
+            let _ = this.update(cx, |app, cx| app.accept_relay(&target, result, action, cx));
         })
         .detach();
         cx.notify();
@@ -337,14 +337,14 @@ impl Desktop {
 
     fn accept_relay(
         &mut self,
-        target: Target,
+        target: &Target,
         result: Option<Relay>,
         action: Action,
         cx: &mut Context<Self>,
     ) {
         if !self
             .live_preset()
-            .is_some_and(|p| p.loading && p.target.same(&target))
+            .is_some_and(|p| p.loading && p.target.same(target))
         {
             return;
         }
