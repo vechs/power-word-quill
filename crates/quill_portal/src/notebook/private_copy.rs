@@ -24,8 +24,8 @@ pub(super) struct Review {
     phase: Phase,
 }
 
-fn digest(note: &Value, field: &str) -> String {
-    format!("{:x}", Sha256::digest(s(note, field).as_bytes()))
+fn digest(note: &Value, field: &str) -> Value {
+    json!(Sha256::digest(s(note, field).as_bytes()).as_slice())
 }
 
 fn valid_id(id: &str) -> bool {
@@ -41,6 +41,7 @@ fn plain(note: &Value) -> bool {
         && s(note, "title").len() <= 240
         && !s(note, "text").trim().is_empty()
         && s(note, "text").len() <= 1_048_576
+        && !s(note, "text").contains("![[image:")
 }
 
 fn status(local: &Value, server: &Value, key: &str) -> &'static str {
@@ -394,7 +395,7 @@ impl App {
             if choice == Some(false) {
                 item[key] = r.server[key].clone();
             }
-            binding[key] = json!(digest(&item, key));
+            binding[key] = digest(&item, key);
         }
         item["only_me"] = binding;
         item["version"] = json!(version(local) + 1);

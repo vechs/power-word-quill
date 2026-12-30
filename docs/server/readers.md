@@ -28,6 +28,18 @@ Choose **Search** to find session titles and words in visible Notebook and Knowl
 
 On a phone, select a Notebook title to read it and choose **All notes** to return. The second line shows where the note lives and who can read it. In the editor, choose **Override** to change an inherited audience. **Preview as** lets you check a campaign member's view. New or edited secret blocks stay hidden until saved and explicitly revealed. Use **Details, images and links** for sources, categories and attachments.
 
+### Link a saved browser note to Only Me
+
+In **Notebook**, open a private note saved in this browser. Choose **Link private copy**, then **New Only Me note** or a plain Only Me note you already own in this campaign. Check the server document ID and revision, particularly when two notes have the same title. Choose **Use browser** or **Use server** for each difference, then **Confirm both copies**. Only the title and body move. Tags, links, sources, attachments, secret blocks and discussions stay with their originals. Any information typed directly into the body goes with it.
+
+Use a full sign-in with write and copy access. Only plain server notes without sources, images, tags, relationships, secrets or pending proposals qualify. Notes with inline image markers cannot be linked. **Use server** requires the server document to permit copying. If that option is disabled, close the review to keep the server wording unchanged.
+
+Choose **Review private copy** after editing. PWQ compares each field with the last confirmed version and shows which side changed. Nothing publishes automatically. **Unlink private copy** keeps both documents. The browser remembers the link alongside the saved note. Clearing site data can remove both the link and the browser copy.
+
+If the save is interrupted, refresh Notebook and check both copies. The server can receive a change before the browser records its new revision. If a new server note already exists, select that ID on the next review to avoid creating a duplicate.
+
+### Drafts and reading views
+
 When editing your own existing **Only Me** note or Knowledge entry with copy access, choose **Save text offline** to keep the title and body in encrypted browser storage. The original remains on the server. After reconnecting, reopen the document and confirm **Restore text** to stage it in the editor. If someone changed the revision, compare and copy the wanted changes manually. Save to the server separately. **Discard browser draft** removes the local text. Signing out clears drafts. Images, secret blocks and metadata are excluded.
 
 Closing the editor keeps one unfinished Notebook or campaign Knowledge draft in memory in this tab. Choose **Resume draft** in the same campaign and session. Closing a different draft replaces it. A changed role or document version prevents resuming. Reloading, changing campaigns or signing out can discard it. Choose **Discard draft** to close without keeping the current work.
