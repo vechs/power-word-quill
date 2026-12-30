@@ -8,6 +8,7 @@ pub(crate) mod intelligence;
 pub(crate) mod materials;
 pub(crate) mod offline;
 pub(crate) mod preferences;
+pub(crate) mod wizard;
 use super::*;
 use std::net::ToSocketAddrs;
 use tungstenite::Message;
@@ -188,6 +189,7 @@ impl Client {
 struct Remote {
     reader: Worker,
     playback: Option<Arc<()>>,
+    wizard: Option<wizard::Lease>,
     review: Option<Box<materials::peer::Lease>>,
     http: ureq::Agent,
     account: Option<Account>,
@@ -242,6 +244,7 @@ impl Remote {
         Ok(Self {
             reader: worker,
             playback: None,
+            wizard: None,
             review: None,
             http: agent(),
             account,
@@ -297,6 +300,7 @@ impl Remote {
                     }
                 }
             }
+            self.check_wizard();
             self.reader.publish();
         }
     }
@@ -319,6 +323,7 @@ impl Remote {
             Action::Preferences(_)
             | Action::JoinReview(_)
             | Action::VerifyCopy(_)
+            | Action::Vtt(_)
             | Action::Intelligence(_)
             | Action::Audio(_)
             | Action::Correct(_)
@@ -329,6 +334,7 @@ impl Remote {
             Action::JoinReview(lease) => self.join_review(lease)?,
             Action::LeaveReview(id) => self.stop_review(Some(id)),
             Action::Correct(request) => self.submit_correction(&request)?,
+            Action::Vtt(request) => self.vtt(*request),
             Action::Intelligence(request) => self.intelligence(&request),
             Action::Audio(request) => self.authorise_playback(&request),
             Action::Materials(request) => self.material_request(*request)?,

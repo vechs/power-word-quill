@@ -224,6 +224,8 @@ pub use client::remote::materials::{
 };
 #[cfg(feature = "server-client")]
 pub use client::remote::preferences::AccountPreferences;
+#[cfg(feature = "server-client")]
+pub use client::remote::wizard::{CampaignVtt, WizardSession};
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]

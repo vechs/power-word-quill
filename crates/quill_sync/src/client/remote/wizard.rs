@@ -1,0 +1,406 @@
+//! A campaign-specific relay preset and separate foreground GM authority.
+//! Device credentials never enter the form. All requests are single-shot.
+use super::*;
+use serde_json::{Value, json};
+
+#[derive(Clone, PartialEq)]
+struct Scope {
+    account: String,
+    workspace: String,
+    campaign: String,
+    role: String,
+}
+
+impl Scope {
+    fn current(state: &ClientState) -> Option<Self> {
+        let workspace = state.workspace.as_ref()?;
+        (state.status == Status::Connected
+            && !state.account_id.is_empty()
+            && uuid(&workspace.id)
+            && uuid(&workspace.user_id)
+            && workspace.user_id == state.shared.user_id
+            && uuid(&state.shared.campaign))
+        .then(|| Self {
+            account: state.account_id.clone(),
+            workspace: workspace.id.clone(),
+            campaign: state.shared.campaign.clone(),
+            role: state.shared.role.clone(),
+        })
+    }
+
+    fn root(&self) -> String {
+        format!(
+            "/workspaces/{}/campaigns/{}/wizard",
+            self.workspace, self.campaign
+        )
+    }
+}
+
+/// A visible, non-secret preset. The user must still explicitly approve a relay.
+pub struct CampaignVtt {
+    scope: Scope,
+    /// Active provider, including "none" for an unconfigured campaign.
+    pub provider: String,
+    /// World name when visible.
+    pub world: String,
+    /// The visible relay endpoint. Never supply a credential automatically.
+    pub relay_url: String,
+}
+impl CampaignVtt {
+    /// Reject stale account, campaign and role projections.
+    pub fn current(&self, state: &ClientState) -> bool {
+        Scope::current(state).as_ref() == Some(&self.scope)
+    }
+}
+
+enum Operation {
+    Read(mpsc::Sender<CampaignVtt>),
+    Authenticate(Value, mpsc::Sender<WizardSession>),
+}
+pub(crate) struct Request {
+    scope: Scope,
+    operation: Operation,
+}
+
+impl Client {
+    /// Look up this campaign's authorised provider without connecting to it.
+    pub fn campaign_vtt(&self, state: &ClientState) -> mpsc::Receiver<CampaignVtt> {
+        let (reply, rx) = mpsc::channel();
+        if let Some(scope) = Scope::current(state) {
+            let _ = self.actions.send(Action::Vtt(Box::new(Request {
+                scope,
+                operation: Operation::Read(reply),
+            })));
+        }
+        rx
+    }
+    /// Reauthenticate only the current GM using a separate, short-lived grant.
+    /// Dropping the receiver abandons the request and revokes any returned grant.
+    pub fn open_wizard(
+        &self,
+        state: &ClientState,
+        username: String,
+        password: String,
+        factor: String,
+    ) -> mpsc::Receiver<WizardSession> {
+        let (reply, rx) = mpsc::channel();
+        if let Some(scope) = Scope::current(state).filter(|s| s.role == "gm") {
+            let mut credentials = json!({});
+            credentials["username"] = Value::String(username);
+            credentials["password"] = Value::String(password);
+            if !factor.is_empty() {
+                credentials["factor"] = Value::String(factor);
+            }
+            let _ = self.actions.send(Action::Vtt(Box::new(Request {
+                scope,
+                operation: Operation::Authenticate(credentials, reply),
+            })));
+        }
+        rx
+    }
+}
+
+pub(super) struct Lease {
+    scope: Scope,
+    active: Arc<()>,
+}
+
+impl Remote {
+    pub(super) fn check_wizard(&mut self) {
+        if let Some(lease) = &self.wizard
+            && (!self.reader.network.active
+                || self.paused()
+                || Arc::weak_count(&lease.active) == 0
+                || Scope::current(&self.reader.ui).as_ref() != Some(&lease.scope))
+        {
+            self.wizard = None;
+        }
+    }
+    pub(super) fn vtt(&mut self, request: Request) {
+        let Some(account) = &self.account else { return };
+        let scope = request.scope;
+        if !self.reader.network.active
+            || account.scope() != scope.account
+            || Scope::current(&self.reader.ui).as_ref() != Some(&scope)
+        {
+            return;
+        }
+        let Ok(preset) =
+            account.read::<Value>(&self.http, &format!("campaigns/{}/vtt", scope.campaign))
+        else {
+            return;
+        };
+        let Some(provider) = preset["provider"].as_str() else {
+            return;
+        };
+        match request.operation {
+            Operation::Read(reply) => {
+                let _ = reply.send(CampaignVtt {
+                    scope,
+                    provider: provider.to_owned(),
+                    world: preset["world"].as_str().unwrap_or_default().to_owned(),
+                    relay_url: preset["relay_url"].as_str().unwrap_or_default().to_owned(),
+                });
+            }
+            Operation::Authenticate(credentials, reply)
+                if scope.role == "gm" && matches!(provider, "none" | "foundry") =>
+            {
+                let Ok(header) = crate::signin::device_authorization(&account.token) else {
+                    return;
+                };
+                let active = Arc::new(());
+                let live = Arc::downgrade(&active);
+                self.wizard = Some(Lease {
+                    scope: scope.clone(),
+                    active,
+                });
+                let http = self.http.clone();
+                let origin = account.origin.clone();
+                std::thread::spawn(move || {
+                    let endpoint = format!("{origin}/api/v1/native/wizard");
+                    let start = Instant::now();
+                    let response = http
+                        .post(&endpoint)
+                        .header("Authorization", header)
+                        .header("Content-Type", "application/json")
+                        .send(credentials.to_string().as_bytes());
+                    drop(credentials);
+                    let Ok(mut response) = response else { return };
+                    if !response.status().is_success() {
+                        return;
+                    }
+                    let Ok(bytes) = response.body_mut().with_config().limit(4096).read_to_vec()
+                    else {
+                        return;
+                    };
+                    let Ok(mut grant) = serde_json::from_slice::<Value>(&bytes) else {
+                        return;
+                    };
+                    drop(bytes);
+                    let Value::String(token) = grant["token"].take() else {
+                        return;
+                    };
+                    let Ok(header) = crate::signin::device_authorization(&token) else {
+                        return;
+                    };
+                    drop(token);
+                    if let Some(seconds) =
+                        grant["expires_in"].as_u64().filter(|s| *s > 0 && *s <= 900)
+                    {
+                        let expires = start + Duration::from_secs(seconds);
+                        let (send, receive) = mpsc::sync_channel(1);
+                        let session = WizardSession {
+                            scope: scope.clone(),
+                            live: std::sync::Weak::clone(&live),
+                            expires,
+                            send,
+                        };
+                        if live.strong_count() != 0
+                            && expires > Instant::now()
+                            && reply.send(session).is_ok()
+                        {
+                            // Suspension must revoke even while GPUI is no longer ticking.
+                            loop {
+                                let next = receive.recv_timeout(Duration::from_secs(1));
+                                if live.strong_count() == 0 || Instant::now() >= expires {
+                                    break;
+                                }
+                                let (op, result) = match next {
+                                    Ok(command) => command,
+                                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                                };
+                                let Some(value) = exchange(&http, &origin, &header, &scope, &op)
+                                else {
+                                    break;
+                                };
+                                if result.send(value).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    // This also covers cancellation during login or a pending read.
+                    let _ = http
+                        .delete(&endpoint)
+                        .header("Authorization", header)
+                        .call();
+                });
+            }
+            Operation::Authenticate(..) => {}
+        }
+    }
+}
+
+/// A volatile private channel to one foreground wizard. Dropping it requests revocation.
+pub struct WizardSession {
+    scope: Scope,
+    live: std::sync::Weak<()>,
+    expires: Instant,
+    send: mpsc::SyncSender<(Value, mpsc::Sender<Value>)>,
+}
+impl WizardSession {
+    /// Check again before displaying data or accepting a keyboard callback.
+    pub fn current(&self, state: &ClientState) -> bool {
+        self.live.strong_count() != 0
+            && Instant::now() < self.expires
+            && Scope::current(state).as_ref() == Some(&self.scope)
+    }
+    /// Execute one authenticated, campaign-relative operation. A closed reply
+    /// channel requires reopening the wizard, never a blind retry.
+    pub fn request(&self, state: &ClientState, op: Value) -> mpsc::Receiver<Value> {
+        let (reply, rx) = mpsc::channel();
+        if self.current(state) {
+            let _ = self.send.try_send((op, reply));
+        }
+        rx
+    }
+}
+
+fn permitted(method: &str, suffix: &str) -> bool {
+    match (method, suffix) {
+        ("GET" | "POST" | "PUT", "") | ("GET", "/destinations") | ("POST", "/copy") => true,
+        ("GET", s) => s
+            .strip_prefix("/templates?kind=")
+            .and_then(|s| s.split_once("&q="))
+            .is_some_and(|(kind, q)| {
+                matches!(kind, "item" | "monster" | "encounter" | "reference")
+                    && q.len() <= 450
+                    && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+            }),
+        ("DELETE", s) => s
+            .strip_prefix('/')
+            .and_then(|s| s.split_once("?base="))
+            .is_some_and(|(id, base)| uuid(id) && base.parse::<u64>().is_ok()),
+        _ => false,
+    }
+}
+
+fn exchange(
+    http: &ureq::Agent,
+    origin: &str,
+    header: &ureq::http::HeaderValue,
+    scope: &Scope,
+    op: &Value,
+) -> Option<Value> {
+    let path = op["path"].as_str()?;
+    let method = op["method"].as_str()?;
+    if !permitted(method, path.strip_prefix(&scope.root())?) {
+        return None;
+    }
+    let url = format!("{origin}/api/v1{path}");
+    let mut response = match method {
+        "GET" => http.get(url).header("Authorization", header.clone()).call(),
+        "DELETE" => http
+            .delete(url)
+            .header("Authorization", header.clone())
+            .call(),
+        "POST" | "PUT" => {
+            let req = if method == "POST" {
+                http.post(url)
+            } else {
+                http.put(url)
+            };
+            req.header("Authorization", header.clone())
+                .header("Content-Type", "application/json")
+                .send(op["body"].to_string().as_bytes())
+        }
+        _ => return None,
+    }
+    .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(4 << 20)
+        .read_to_vec()
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+impl std::fmt::Debug for WizardSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WizardSession").finish_non_exhaustive()
+    }
+}
+impl std::fmt::Debug for CampaignVtt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CampaignVtt").finish_non_exhaustive()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_draft_operations_reach_the_native_grant() {
+        assert!(permitted("POST", "/copy"));
+        assert!(permitted("GET", "/templates?kind=item&q=Glass%20Harbour"));
+        assert!(permitted(
+            "DELETE",
+            "/00112233-4455-6677-8899-aabbccddeeff?base=4"
+        ));
+        for suffix in [
+            "/mcp",
+            "/review",
+            "/../wizard",
+            "/templates?kind=item&q=ok&secret=1",
+            "/copy#x",
+            "//other",
+        ] {
+            for method in ["GET", "POST", "PUT", "DELETE"] {
+                assert!(!permitted(method, suffix));
+            }
+        }
+    }
+    #[test]
+    fn wizard_disappears_on_role_account_campaign_or_connectivity_changes() {
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        let mut state = ClientState {
+            account_id: "active".into(),
+            status: Status::Connected,
+            workspace: Some(Workspace {
+                id: id.into(),
+                user_id: id.into(),
+                name: "Test".into(),
+                display_name: None,
+                username: "Test".into(),
+                role: "owner".into(),
+            }),
+            shared: Arc::new(SharedMaterials {
+                campaign: id.into(),
+                user_id: id.into(),
+                role: "gm".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let active = Arc::new(());
+        let session = WizardSession {
+            live: Arc::downgrade(&active),
+            scope: Scope::current(&state).expect("current"),
+            expires: Instant::now() + Duration::from_secs(5),
+            send: mpsc::sync_channel(1).0,
+        };
+        assert!(session.current(&state));
+        Arc::make_mut(&mut state.shared).role = "owner".into();
+        assert!(!session.current(&state));
+        Arc::make_mut(&mut state.shared).role = "gm".into();
+        state.account_id = "different".into();
+        assert!(!session.current(&state));
+        state.account_id = "active".into();
+        state.status = Status::Offline;
+        assert!(!session.current(&state));
+        state.status = Status::Connected;
+        assert!(session.current(&state));
+        Arc::make_mut(&mut state.shared)
+            .campaign
+            .replace_range(0..1, "1");
+        assert!(!session.current(&state));
+        id.clone_into(&mut Arc::make_mut(&mut state.shared).campaign);
+        assert!(session.current(&state));
+        drop(active);
+        assert!(!session.current(&state));
+    }
+}

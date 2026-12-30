@@ -27,6 +27,8 @@ enum Action {
     #[cfg(feature = "server-client")]
     Intelligence(Box<remote::intelligence::Request>),
     #[cfg(feature = "server-client")]
+    Vtt(Box<remote::wizard::Request>),
+    #[cfg(feature = "server-client")]
     Audio(remote::audio::Request),
     #[cfg(feature = "server-client")]
     Correct(Box<remote::edits::Request>),
@@ -280,6 +282,7 @@ impl Worker {
             | Action::VerifyCopy(_)
             | Action::JoinReview(_)
             | Action::LeaveReview(_)
+            | Action::Vtt(_)
             | Action::Intelligence(_)
             | Action::Audio(_)
             | Action::Correct(_)
