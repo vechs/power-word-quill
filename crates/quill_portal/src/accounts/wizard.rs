@@ -10,6 +10,7 @@ enum Step {
     List,
     Templates,
     Edit,
+    Balance,
     Review,
     Destinations,
     ConfirmCopy,
@@ -244,6 +245,32 @@ impl App {
                     self.accounts.wizard.actions = n + 1;
                 } else if action == "a:wizard-remove-action" && n > 0 {
                     self.accounts.wizard.actions = n - 1;
+                }
+            }
+            "a:wizard-balance"
+                if step == Step::Edit && w.kind == "encounter" && w.data["system"] == "pf2e" =>
+            {
+                if self.wizard_estimate().is_some() {
+                    self.accounts.wizard.step = Step::Balance;
+                } else {
+                    self.notice = "Check the party and group counts. Use creature levels within four levels of the party.".into();
+                }
+            }
+            "a:wizard-resume" if step == Step::Balance => {
+                self.accounts.wizard.step = Step::Edit;
+            }
+            a if step == Step::Balance && a.starts_with("a:wizard-adjust:") => {
+                if let Some(report) = self.wizard_estimate()
+                    && let Some(change) = report
+                        .alternatives
+                        .iter()
+                        .find(|change| a == format!("a:wizard-adjust:{}", change.difficulty))
+                {
+                    self.set(
+                        &format!("wizard-{}-count", change.group),
+                        change.count.to_string(),
+                    );
+                    self.accounts.wizard.step = Step::Edit;
                 }
             }
             "a:wizard-save" if step == Step::Edit => {

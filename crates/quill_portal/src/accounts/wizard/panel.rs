@@ -138,7 +138,7 @@ impl App {
                 if w.kind == "encounter" {
                     rows.push(caption("h3", "Creatures"));
                     if pf {
-                        rows.push(caption("small","Use creatures within four levels of the party. Save to evaluate XP and difficulty."));
+                        rows.push(caption("small","Use creatures within four levels of the party. Check XP before saving."));
                     }
                     for i in 0..w.creatures {
                         rows.push(self.wizard_grid("creature", &i.to_string()));
@@ -147,6 +147,9 @@ impl App {
                         command("Add creature", "a:wizard-add").disabled(w.creatures == 12),
                         command("Remove last", "a:wizard-remove").disabled(w.creatures == 1),
                     ]));
+                    if pf {
+                        rows.push(command("Check balance", "a:wizard-balance"));
+                    }
                 }
                 rows.push(labelled(
                     "Description",
@@ -167,6 +170,58 @@ impl App {
                         "a:wizard-save",
                     ),
                 ]));
+            }
+            Step::Balance => {
+                rows.push(command("Return to draft", "a:wizard-resume"));
+                if let Some(report) = self.wizard_estimate() {
+                    rows.push(text(
+                        "h3",
+                        format!("{} XP · {}", report.xp, report.difficulty),
+                    ));
+                    rows.push(caption(
+                        "small",
+                        "Encounter budget only. Terrain and tactics can change the threat.",
+                    ));
+                    for (i, xp) in report.per_creature.iter().enumerate() {
+                        rows.push(text(
+                            "p",
+                            format!(
+                                "Group {} · {} · {} × {} XP",
+                                i + 1,
+                                self.get(&format!("wizard-{i}-name")),
+                                self.get(&format!("wizard-{i}-count")),
+                                xp
+                            ),
+                        ));
+                    }
+                    rows.push(text(
+                        "small",
+                        report
+                            .budgets
+                            .iter()
+                            .map(|(name, xp)| format!("{name} {xp}"))
+                            .collect::<Vec<_>>()
+                            .join(" · "),
+                    ));
+                    if report.alternatives.is_empty() {
+                        rows.push(caption("p","No other threat tier fits a single count change. Try a different level or group."));
+                    } else {
+                        rows.push(caption("h3", "Try a different threat"));
+                        rows.push(caption("small","Change one count in this unsaved draft. Creature levels stay the same."));
+                        for change in report.alternatives {
+                            rows.push(button(
+                                format!(
+                                    "{} · {} XP · Group {} × {}",
+                                    change.difficulty,
+                                    change.xp,
+                                    change.group + 1,
+                                    change.count
+                                ),
+                                format!("a:wizard-adjust:{}", change.difficulty),
+                            ));
+                        }
+                    }
+                }
             }
             Step::Review => {
                 rows.push(back());

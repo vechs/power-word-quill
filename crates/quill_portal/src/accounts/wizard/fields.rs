@@ -198,6 +198,22 @@ impl App {
         }
         Ok(row)
     }
+    pub(super) fn wizard_estimate(&self) -> Option<quill_design::pf2e::Estimate> {
+        let groups = (0..self.accounts.wizard.creatures)
+            .map(|i| {
+                Some((
+                    self.get(&format!("wizard-{i}-level")).trim().parse().ok()?,
+                    self.get(&format!("wizard-{i}-count")).trim().parse().ok()?,
+                ))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        quill_design::pf2e::estimate(
+            self.get("wizard--party_level").trim().parse().ok()?,
+            self.get("wizard--party_size").trim().parse().ok()?,
+            &groups,
+        )
+    }
+
     pub(super) fn wizard_draft(&self) -> Result<Value, String> {
         let w = &self.accounts.wizard;
         let name = self.get("wizard-name").trim();
@@ -213,6 +229,9 @@ impl App {
         draft["name"] = json!(name);
         draft["description"] = json!(description);
         if w.kind == "encounter" {
+            if w.data["system"] == "pf2e" && self.wizard_estimate().is_none() {
+                return Err("Use creature levels within four levels of the party.".into());
+            }
             draft["creatures"] = Value::Array(
                 (0..w.creatures)
                     .map(|i| self.wizard_values("creature", &i.to_string()))

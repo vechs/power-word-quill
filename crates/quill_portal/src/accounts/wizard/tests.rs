@@ -263,3 +263,29 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
             .is_none()
     );
 }
+
+#[test]
+fn projected_encounter_adjustments_are_local_until_confirmed() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:encounter", "");
+    app.set("wizard-name", "At the gate");
+    app.set("wizard-0-name", "Sentry");
+    app.set("wizard-0-level", "21");
+    app.accounts_action("a:wizard-balance", "");
+    assert_eq!(
+        app.notice,
+        "Check the party and group counts. Use creature levels within four levels of the party."
+    );
+    app.set("wizard-0-level", "1");
+    app.accounts_action("a:wizard-balance", "");
+    assert!(format!("{:?}", app.accounts_modal()).contains("40 XP · Trivial"));
+    app.accounts_action("a:wizard-adjust:Unknown", "");
+    assert_eq!(app.get("wizard-0-count"), "1");
+    app.accounts_action("a:wizard-adjust:Moderate", "");
+    assert_eq!(app.get("wizard-0-count"), "2");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:wizard-save", "");
+    let draft = &last(&app)["body"]["draft"];
+    assert_eq!(draft["creatures"][0]["count"], 2);
+    assert!(draft.get("xp").is_none());
+}
