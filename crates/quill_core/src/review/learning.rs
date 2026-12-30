@@ -93,6 +93,44 @@ impl Memory {
             && self.pronunciations.insert((heard, written.to_owned()))
     }
 
+    // Include only deliberate pronunciations. Neither the local learning
+    // switch nor observed examples are portable evidence.
+    pub(crate) fn approved(&self) -> StorageResult<serde_json::Value> {
+        let mut pairs = serde_json::Map::new();
+        for pair in &self.pronunciations {
+            let key = serde_json::to_string(pair)?;
+            pairs.insert(key, serde_json::Value::Bool(self.paused.contains(pair)));
+        }
+        Ok(serde_json::Value::Object(pairs))
+    }
+
+    pub(crate) fn replace_approved(
+        mut self,
+        folder: &Path,
+        body: &serde_json::Value,
+    ) -> StorageResult<()> {
+        let invalid = || crate::invalid("Invalid spelling list");
+        let mut checked = Self {
+            enabled: true,
+            ..Self::default()
+        };
+        for (key, pause) in body.as_object().ok_or_else(invalid)? {
+            let (heard, written): (String, String) = serde_json::from_str(key)?;
+            if !checked.add_pronunciation(&heard, &written) {
+                return Err(invalid());
+            }
+            checked.set_paused(&heard, &written, pause.as_bool().ok_or_else(invalid)?);
+        }
+        if checked.approved()? != *body {
+            return Err(invalid());
+        }
+        self.paused
+            .retain(|pair| !self.pronunciations.contains(pair));
+        self.pronunciations = checked.pronunciations;
+        self.paused.extend(checked.paused);
+        self.save(folder)
+    }
+
     fn contains(&self, pair: &(String, String)) -> bool {
         self.pronunciations.contains(pair)
             || self

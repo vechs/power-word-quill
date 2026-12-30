@@ -1,5 +1,7 @@
 //! Private replication state and deliberately narrow projections. The sync
 //! database is independent of the disposable transcript search index.
+mod attribution;
+use crate::review::learning::Memory;
 use crate::{actors, archive, campaigns, chapters, invalid, references, StorageResult};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -105,6 +107,8 @@ pub fn snapshot(
     kind: &str,
 ) -> StorageResult<Value> {
     match kind {
+        "vocabulary" => Memory::load(folder)?.approved(),
+        "attribution" => attribution::snapshot(folder, selected),
         "roster" => Ok(json!({"members":c.channel_members,"defaults":c.default_actors,"gm":c.gm})),
         "actors" => {
             let mut s = actors::state(folder, None, None, "", "", "")?;
@@ -149,6 +153,8 @@ pub fn apply(
         .as_object()
         .ok_or_else(|| invalid("Invalid campaign data"))?;
     match kind {
+        "vocabulary" => Memory::load(folder)?.replace_approved(folder, body)?,
+        "attribution" => attribution::apply(folder, selected, body)?,
         "roster" => {
             let members = serde_json::from_value(body["members"].clone())?;
             let defaults = serde_json::from_value(body["defaults"].clone())?;
