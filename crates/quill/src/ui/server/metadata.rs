@@ -72,6 +72,7 @@ impl Desktop {
                     for (source, body) in
                         [(tr("Desktop"), &item.local), (tr("Server"), &item.remote)]
                     {
+                        let start = rows.len();
                         for speaker in body.as_object().into_iter().flat_map(|m| m.values()) {
                             let name = speaker["name"].as_str().unwrap_or_default();
                             for entry in speaker["bindings"].as_array().into_iter().flatten() {
@@ -84,6 +85,7 @@ impl Desktop {
                                 rows.push(format!("{source} · {name} · {kind} · {value}"));
                             }
                         }
+                        rows.insert(start, format!("{source} · {}", rows.len() - start));
                     }
                     rows.insert(0, format!("{} · {}", p.url, p.workspace.name));
                 } else {
@@ -160,7 +162,15 @@ impl Desktop {
             )));
         }
         for (id, name, choice) in [
-            ("meta-local", tr("Keep desktop version"), Choice::Desktop),
+            (
+                "meta-local",
+                if panel.item.kind == "identities" {
+                    tr("Send desktop copy")
+                } else {
+                    tr("Keep desktop version")
+                },
+                Choice::Desktop,
+            ),
             ("meta-remote", tr("Server copy"), Choice::Server),
             ("meta-merge", tr("Merge"), Choice::Merge),
         ] {

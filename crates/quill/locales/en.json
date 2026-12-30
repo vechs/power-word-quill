@@ -1899,7 +1899,6 @@
   "Discord ID · use as alias": "Discord ID · use as alias",
   "Alias · use as Discord ID": "Alias · use as Discord ID",
   "Enter the ID without the discord: prefix.": "Enter the ID without the discord: prefix.",
-  "Local to this device": "Local to this device",
   "Use up to 16 aliases or Discord IDs per speaker.": "Use up to 16 aliases or Discord IDs per speaker.",
   "Use unique aliases and a numeric Discord user ID.": "Use unique aliases and a numeric Discord user ID.",
   "Import recording…": "Import recording…",
@@ -2667,5 +2666,13 @@
   "Search by project or license": "Search by project or license",
   "No matching licenses.": "No matching licenses.",
   "This package did not include a license file.": "This package did not include a license file.",
-  "Could not load licenses. Reopen to try again.": "Could not load licenses. Reopen to try again."
+  "Could not load licenses. Reopen to try again.": "Could not load licenses. Reopen to try again.",
+  "Sync speaker identities": "Sync speaker identities",
+  "Review aliases and Discord IDs before sending them. The server operator can read them.": "Review aliases and Discord IDs before sending them. The server operator can read them.",
+  "Approved spellings": "Approved spellings",
+  "Sync manual spellings and pauses without edit history.": "Sync manual spellings and pauses without edit history.",
+  "Guests and speaker tracks": "Guests and speaker tracks",
+  "Sync guest names and track assignments for selected sessions.": "Sync guest names and track assignments for selected sessions.",
+  "Private until you approve sync": "Private until you approve sync",
+  "Send desktop copy": "Send desktop copy"
 }

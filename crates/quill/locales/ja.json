@@ -1899,7 +1899,6 @@
   "Discord ID · use as alias": "Discord ID · 別名として使う",
   "Alias · use as Discord ID": "別名 · Discord ID として使う",
   "Enter the ID without the discord: prefix.": "先頭の「discord:」を除いて ID を入力してください。",
-  "Local to this device": "このデバイスのみ",
   "Use up to 16 aliases or Discord IDs per speaker.": "話者ごとに別名と Discord ID を合計 16 件まで登録できます。",
   "Use unique aliases and a numeric Discord user ID.": "別名は重複を避け、Discord ユーザー ID は数字で入力してください。",
   "Import recording…": "録音を読み込む…",
@@ -2667,5 +2666,13 @@
   "Search by project or license": "プロジェクト名またはライセンスで検索",
   "No matching licenses.": "一致するライセンスはありません。",
   "This package did not include a license file.": "このパッケージにはライセンスファイルが含まれていません。",
-  "Could not load licenses. Reopen to try again.": "ライセンスを読み込めませんでした。もう一度開いてください。"
+  "Could not load licenses. Reopen to try again.": "ライセンスを読み込めませんでした。もう一度開いてください。",
+  "Sync speaker identities": "話者の識別情報を同期",
+  "Review aliases and Discord IDs before sending them. The server operator can read them.": "送信前に別名と Discord ID を確認してください。サーバー管理者も閲覧できます。",
+  "Approved spellings": "承認済みの表記",
+  "Sync manual spellings and pauses without edit history.": "手動登録した表記と一時停止状態を編集履歴なしで同期します。",
+  "Guests and speaker tracks": "ゲストと話者トラック",
+  "Sync guest names and track assignments for selected sessions.": "選択したセッションのゲスト名とトラックの割り当てを同期します。",
+  "Private until you approve sync": "同期を承認するまで非公開",
+  "Send desktop copy": "デスクトップのコピーを送信"
 }

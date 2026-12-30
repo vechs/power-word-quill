@@ -1899,7 +1899,6 @@
   "Discord ID · use as alias": "Discord ID · 用作别名",
   "Alias · use as Discord ID": "别名 · 用作 Discord ID",
   "Enter the ID without the discord: prefix.": "输入 ID 时请省略 discord: 前缀。",
-  "Local to this device": "仅限此设备",
   "Use up to 16 aliases or Discord IDs per speaker.": "每位发言人最多可添加 16 个别名或 Discord ID。",
   "Use unique aliases and a numeric Discord user ID.": "请使用唯一别名和数字 Discord 用户 ID。",
   "Import recording…": "导入录音…",
@@ -2667,5 +2666,13 @@
   "Search by project or license": "按项目或许可证搜索",
   "No matching licenses.": "没有匹配的许可证。",
   "This package did not include a license file.": "此软件包不包含许可证文件。",
-  "Could not load licenses. Reopen to try again.": "无法加载许可证。请重新打开此页面以重试。"
+  "Could not load licenses. Reopen to try again.": "无法加载许可证。请重新打开此页面以重试。",
+  "Sync speaker identities": "同步发言者身份",
+  "Review aliases and Discord IDs before sending them. The server operator can read them.": "发送前请查看别名和 Discord ID。服务器管理员也可以查看这些信息。",
+  "Approved spellings": "已批准的拼写",
+  "Sync manual spellings and pauses without edit history.": "同步手动拼写和暂停状态，不含编辑历史。",
+  "Guests and speaker tracks": "访客和发言者音轨",
+  "Sync guest names and track assignments for selected sessions.": "同步所选场次的访客姓名和音轨分配。",
+  "Private until you approve sync": "批准同步前仅自己可见",
+  "Send desktop copy": "发送桌面副本"
 }

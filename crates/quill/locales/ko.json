@@ -1899,7 +1899,6 @@
   "Discord ID · use as alias": "Discord ID · 별칭으로 사용",
   "Alias · use as Discord ID": "별칭 · Discord ID로 사용",
   "Enter the ID without the discord: prefix.": "discord: 접두사 없이 ID를 입력하세요.",
-  "Local to this device": "이 기기에만 저장",
   "Use up to 16 aliases or Discord IDs per speaker.": "화자당 별칭과 Discord ID를 합쳐 최대 16개까지 사용할 수 있습니다.",
   "Use unique aliases and a numeric Discord user ID.": "고유한 별칭과 숫자로 된 Discord 사용자 ID를 사용하세요.",
   "Import recording…": "녹음 가져오기…",
@@ -2667,5 +2666,13 @@
   "Search by project or license": "프로젝트 또는 라이선스로 검색",
   "No matching licenses.": "일치하는 라이선스가 없습니다.",
   "This package did not include a license file.": "이 패키지에는 라이선스 파일이 포함되어 있지 않습니다.",
-  "Could not load licenses. Reopen to try again.": "라이선스를 불러오지 못했습니다. 이 화면을 다시 열어 보세요."
+  "Could not load licenses. Reopen to try again.": "라이선스를 불러오지 못했습니다. 이 화면을 다시 열어 보세요.",
+  "Sync speaker identities": "화자 식별 정보 동기화",
+  "Review aliases and Discord IDs before sending them. The server operator can read them.": "전송 전에 별칭과 Discord ID를 확인하세요. 서버 관리자가 볼 수 있습니다.",
+  "Approved spellings": "승인한 표기",
+  "Sync manual spellings and pauses without edit history.": "수동 표기와 일시 정지 상태를 편집 기록 없이 동기화합니다.",
+  "Guests and speaker tracks": "게스트 및 화자 트랙",
+  "Sync guest names and track assignments for selected sessions.": "선택한 세션의 게스트 이름 및 트랙 할당을 동기화합니다.",
+  "Private until you approve sync": "동기화를 승인할 때까지 비공개",
+  "Send desktop copy": "데스크톱 사본 보내기"
 }

@@ -1,4 +1,4 @@
-//! Edit a single speaker's device-local aliases without changing a saved campaign.
+//! Edit a single speaker's private aliases without changing a saved campaign.
 use super::*;
 use crate::identity::{self, MAX_BINDINGS};
 use quill_design::Glyph;
@@ -147,7 +147,7 @@ impl Editor {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(label(tr("Local to this device")))
+                    .child(label(tr("Private until you approve sync")))
                     .when(count < MAX_BINDINGS, |row| {
                         row.child(tool_button("identity-add", "add.svg", tr("Add")).on_click(
                             cx.listener(|app, _, window, cx| {

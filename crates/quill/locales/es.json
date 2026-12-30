@@ -1899,7 +1899,6 @@
   "Discord ID · use as alias": "ID de Discord · usar como alias",
   "Alias · use as Discord ID": "Alias · usar como ID de Discord",
   "Enter the ID without the discord: prefix.": "Introduce el ID sin el prefijo discord:.",
-  "Local to this device": "Solo en este dispositivo",
   "Use up to 16 aliases or Discord IDs per speaker.": "Usa como máximo 16 alias o ID de Discord por hablante.",
   "Use unique aliases and a numeric Discord user ID.": "Usa alias únicos y un ID numérico de Discord.",
   "Import recording…": "Importar grabación…",
@@ -2667,5 +2666,13 @@
   "Search by project or license": "Buscar por proyecto o licencia",
   "No matching licenses.": "No hay licencias que coincidan.",
   "This package did not include a license file.": "Este paquete no incluye un archivo de licencia.",
-  "Could not load licenses. Reopen to try again.": "No se pudieron cargar las licencias. Vuelve a abrir esta vista para intentarlo de nuevo."
+  "Could not load licenses. Reopen to try again.": "No se pudieron cargar las licencias. Vuelve a abrir esta vista para intentarlo de nuevo.",
+  "Sync speaker identities": "Sincronizar identidades de hablantes",
+  "Review aliases and Discord IDs before sending them. The server operator can read them.": "Revisa los alias e ID de Discord antes de enviarlos. El administrador del servidor puede leerlos.",
+  "Approved spellings": "Ortografías aprobadas",
+  "Sync manual spellings and pauses without edit history.": "Sincroniza las grafías manuales y las pausas sin el historial de edición.",
+  "Guests and speaker tracks": "Invitados y pistas de hablantes",
+  "Sync guest names and track assignments for selected sessions.": "Sincroniza los nombres de invitados y la asignación de pistas de las sesiones seleccionadas.",
+  "Private until you approve sync": "Privado hasta aprobar la sincronización",
+  "Send desktop copy": "Enviar copia de escritorio"
 }
