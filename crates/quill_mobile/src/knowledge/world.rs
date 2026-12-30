@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 pub(super) struct World {
     pub(super) url: String,
     pub(super) token: String,
+    preset: Option<quill_sync::CampaignVtt>,
+    lookup: Option<std::sync::mpsc::Receiver<quill_sync::CampaignVtt>>,
     client: Option<Client>,
     import: Option<String>,
     revoked: Option<String>,
@@ -60,7 +62,11 @@ impl World {
     fn disconnect(&mut self, message: &str) {
         self.revoke();
         *self = Self {
-            url: std::mem::take(&mut self.url),
+            url: if self.preset.is_none() {
+                std::mem::take(&mut self.url)
+            } else {
+                String::new()
+            },
             revoked: self.revoked.take(),
             message: message.into(),
             ..Self::default()
@@ -306,6 +312,42 @@ impl Reader {
         let k = &mut self.knowledge;
         let w = &mut k.world;
         let mut changed = false;
+        if w.preset.as_ref().is_some_and(|v| !v.current(&self.state)) {
+            w.disconnect("Campaign access changed. Choose the relay again.");
+            w.url.clear();
+            changed = true;
+        }
+        if let Some(rx) = &w.lookup {
+            use std::sync::mpsc::TryRecvError;
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => {}
+                result => {
+                    w.lookup = None;
+                    changed = true;
+                    match result {
+                        Ok(preset)
+                            if preset.current(&self.state)
+                                && preset.provider == "foundry"
+                                && !preset.relay_url.is_empty() =>
+                        {
+                            w.url = preset.relay_url.clone();
+                            w.message = format!(
+                                "{} · Check the relay address before entering your Foundry token.",
+                                preset.world
+                            );
+                            w.preset = Some(preset);
+                        }
+                        Ok(preset) if preset.current(&self.state) => {
+                            w.message =
+                                "No Foundry relay is shared with you in this campaign.".into()
+                        }
+                        _ => {
+                            w.message = "Campaign unavailable. Check your server connection.".into()
+                        }
+                    }
+                }
+            }
+        }
         while let Some(c) = &w.client {
             let status = c.auto_sync_status();
             if status != w.status {
@@ -337,6 +379,29 @@ impl Reader {
             v.child(label(w.message.clone()).text_color(rgb(colours().accent)))
         });
         if w.client.is_none() {
+            if w.lookup.is_some() {
+                return pane.child(label("Checking campaign relay…"));
+            }
+            if self.visible_campaign() {
+                pane = pane.child(action(
+                    "campaign-relay",
+                    "Use campaign relay",
+                    false,
+                    cx,
+                    |r| {
+                        if r.visible_campaign()
+                            && let Some(c) = &r.client
+                            && r.knowledge.world.client.is_none()
+                        {
+                            r.knowledge.input = None;
+                            r.knowledge.world = World {
+                                lookup: Some(c.campaign_vtt(&r.state)),
+                                ..World::default()
+                            };
+                        }
+                    },
+                ));
+            }
             return pane
                 .child(label("Credentials last only for this Knowledge visit."))
                 .child(action(
@@ -364,10 +429,12 @@ impl Reader {
                 .child(
                     row()
                         .child(action("relay-live", "Connect live", true, cx, |r| {
+                            r.poll_world();
                             r.knowledge.world.connect(false)
                         }))
                         .when(publish.is_none(), |v| {
                             v.child(action("relay-offline", "Offline copies", false, cx, |r| {
+                                r.poll_world();
                                 r.knowledge.world.connect(true)
                             }))
                         }),

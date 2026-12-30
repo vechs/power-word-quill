@@ -15,6 +15,7 @@ mod peer;
 mod private_copy;
 mod secrets;
 mod transfer;
+mod wizard;
 mod world;
 use edit::Input;
 use pages::Pages;
@@ -172,6 +173,7 @@ pub(super) struct Knowledge {
     input: Option<(u64, Input)>,
     transfer: Transfer,
     world: world::World,
+    wizard: Option<wizard::Panel>,
     covers: std::cell::RefCell<std::collections::HashMap<String, Arc<gpui::Image>>>,
     pending_line: Option<(String, String)>,
 }
@@ -263,6 +265,7 @@ impl Reader {
             self.knowledge.secret_confirmation = None;
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
+            self.knowledge.wizard = None;
             self.knowledge.mentions = None;
             self.knowledge.alert = None;
             self.knowledge.mention = None;
@@ -320,6 +323,7 @@ impl Reader {
             }
             return;
         }
+        self.poll_wizard();
         self.validate_peer();
         if let Some(review) = &self.knowledge.private_review
             && !self.current_private_review(review)
@@ -418,7 +422,9 @@ impl Reader {
         if let Some((token, result)) = input.as_ref()
             && {
                 let value = result.as_ref().ok().map(|(text, _)| text.as_str());
-                self.accept_review_search(*token, value) || self.accept_question(*token, value)
+                self.accept_wizard(*token, value)
+                    || self.accept_review_search(*token, value)
+                    || self.accept_question(*token, value)
             }
         {
             dirty = true;
@@ -442,6 +448,7 @@ impl Reader {
             dirty = true;
         }
         if self.page == Page::Knowledge {
+            dirty |= self.poll_wizard();
             dirty |= self.poll_world();
             dirty |= self.poll_mentions();
             dirty |= self.poll_peer();
@@ -451,6 +458,9 @@ impl Reader {
         dirty
     }
     pub(super) fn knowledge_back(&mut self) -> bool {
+        if self.knowledge.wizard.take().is_some() {
+            return true;
+        }
         if self.knowledge.review.is_some() {
             self.leave_peer();
             return true;
@@ -620,6 +630,9 @@ impl Reader {
         if k.failed {
             return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
         }
+        if let Some(wizard) = &k.wizard {
+            return self.wizard_panel(wizard, cx);
+        }
         let editing = k.draft.is_some();
         let browsing =
             !editing && k.update.is_none() && k.review.is_none() && k.private_review.is_none();
@@ -665,13 +678,23 @@ impl Reader {
             })
             .when(browsing, |v| {
                 v.child(
-                    row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
-                        action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
-                            r.set_tab(tab)
+                    row()
+                        .when(self.offers_wizard(), |buttons| {
+                            buttons.child(action(
+                                "wizard-open",
+                                "Campaign wizard",
+                                false,
+                                cx,
+                                Reader::show_wizard,
+                            ))
                         })
-                        .aria_selected(k.tab == tab)
-                        .into_any_element()
-                    })),
+                        .children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
+                            action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
+                                r.set_tab(tab)
+                            })
+                            .aria_selected(k.tab == tab)
+                            .into_any_element()
+                        })),
                 )
                 .when(!k.query.is_empty(), |v| {
                     v.child(

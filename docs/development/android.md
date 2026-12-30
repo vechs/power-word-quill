@@ -36,6 +36,14 @@ Select **Review & history** on a server copy you wrote. Compare the wording and 
 
 These two emulator captures use an in-memory example of a server response. They show the [Android review controls](../server/readers.md#suggest-changes-and-review-history-on-android) without a real account or campaign.
 
+## Foundry on Android
+
+In **Knowledge → Transfer**, select **Foundry** as the source. **Use campaign relay** looks up the current server campaign's visible relay. Review the address and enter a separate Foundry token before connecting. You can also enter the relay address manually. Searching by journal title finds its visible pages. Open one to move between pages in Foundry order. A change in permissions clears the open page.
+
+A signed-in campaign GM can open **Knowledge → Campaign wizard** without connecting to a relay. Verify the same PWQ account with its password and, when required, an authenticator or recovery code. The editor uses the shared desktop and browser draft controls. Choose the game system, create or edit an item, monster or encounter, then save. For Pathfinder 2e you can also browse templates and evaluate an encounter. Choose a saved draft and **Copy via Transfer** to review a compatible campaign before confirming the copy. A server must support the native wizard grant and allow the feature.
+
+The phone never stores the wizard grant or draft offline. Close the wizard, leave Knowledge or put the phone in the background to end elevated access. It expires after at most 15 minutes. If a connection fails during a change, reopen the wizard and check the saved drafts before repeating the change. Use the browser for MCP credentials and reviewed creation in a live Foundry world.
+
 ## Reading and accessibility
 
 Use **Settings** to adjust reading size, live following and sticky note colours. Text zoom applies to the transcript, annotations and journal body. The colour vision options include numbered swatches. Open a sticky note by tapping it in the transcript or holding it in **Highlights**. A short tap in **Highlights** jumps to the source passage. A colour selected on the first sheet stays on the phone. For a writable highlight, open **Edit entry · Server copy** and confirm the separate change to share it.
