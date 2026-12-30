@@ -1,12 +1,13 @@
 //! Account-wide plan projection. The server owns policy and allowance values.
 //! No checkout URL, price identifier or credential enters the view model.
 use super::*;
-use quill_design::usage::{Gauge, Unit};
+use quill_design::usage::{Gauge, Interval, Unit, offer_action};
 
 #[derive(Default)]
 pub(super) struct Billing {
     data: Value,
     ticket: u64,
+    period: Interval,
     loading: bool,
     failed: bool,
     opening: bool,
@@ -25,6 +26,28 @@ fn plans(data: &Value) -> impl Iterator<Item = &Value> {
     arr(&data["billing"], "plans")
         .iter()
         .filter(|p| tier_id(s(p, "tier")) && p["tier"] != data["tier"])
+}
+
+fn period(plan: &Value) -> Option<Interval> {
+    Interval::read(s(plan, "interval"))
+}
+
+fn price(plan: &Value) -> Option<String> {
+    period(plan)?.price(
+        plan["amount_minor"].as_u64()?,
+        s(plan, "currency"),
+        plan["currency_exponent"].as_u64()?,
+    )
+}
+
+impl Billing {
+    fn offers(&self, interval: Interval) -> bool {
+        plans(&self.data).any(|plan| period(plan) == Some(interval))
+    }
+
+    fn visible(&self, plan: &Value) -> bool {
+        period(plan).is_none_or(|interval| interval == self.period)
+    }
 }
 
 impl App {
@@ -85,6 +108,15 @@ impl App {
             self.discover_plan();
             return;
         }
+        if let Some(interval) = action
+            .strip_prefix("a:plan-period:")
+            .and_then(Interval::read)
+        {
+            if !state.failed && state.offers(interval) {
+                self.accounts.billing.period = interval;
+            }
+            return;
+        }
         if state.failed || !self.accounts.secure || self.preferences_changed() {
             return;
         }
@@ -92,8 +124,11 @@ impl App {
             "/portal".to_owned()
         } else if let Some(index) = action
             .strip_prefix("a:plan-checkout:")
-            .and_then(|i| i.parse::<usize>().ok())
+            .and_then(|key| key.split_once(':'))
+            .filter(|(seq, _)| seq.parse::<u64>().ok() == Some(state.ticket))
+            .and_then(|(_, i)| i.parse::<usize>().ok())
             && let Some(plan) = plans(&state.data).nth(index)
+            && state.visible(plan)
             && plan["checkout"] == true
         {
             format!("/checkout/{}", s(plan, "tier"))
@@ -109,8 +144,16 @@ impl App {
 
     pub(super) fn plan_reply(&mut self, tag: &str, data: Value) {
         if self.plan_current(tag) {
-            self.accounts.billing.data = data;
-            self.accounts.billing.loading = false;
+            let state = &mut self.accounts.billing;
+            state.data = data;
+            state.loading = false;
+            if !state.offers(state.period) {
+                state.period = if state.offers(Interval::Annual) {
+                    Interval::Annual
+                } else {
+                    Interval::Monthly
+                };
+            }
             if self.accounts.billing.returning && self.tab == "Preferences" {
                 self.accounts.billing.returning = false;
                 if self.has_plan() {
@@ -149,13 +192,17 @@ fn metric(title: &'static str, unit: Unit, used: &Value, limit: &Value) -> Node 
     group("plan-metric", values)
 }
 
-fn offer(plan: &Value, index: usize, disabled: bool) -> Node {
+fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
+    let billing = &state.data["billing"];
+    let current = billing["priority"].as_i64();
+    let target = plan["priority"].as_i64();
+    let sandbox = plan["sandbox"] == true;
     let name = s(plan, "tier");
     let campaigns = plan["campaigns"]
         .as_u64()
         .map_or_else(|| "Unlimited".into(), |v| v.to_string());
     let mut features = vec![
-        format!("{} GB", plan["storage_gb"]),
+        format!("{} GB storage", plan["storage_gb"]),
         format!("{campaigns} owned campaigns"),
     ];
     if let Some(bytes) = plan["monthly_bytes"].as_u64().filter(|n| *n > 0) {
@@ -177,11 +224,44 @@ fn offer(plan: &Value, index: usize, disabled: bool) -> Node {
             features.push(label.into());
         }
     }
-    let mut children = vec![text("strong", name), text("small", features.join(" · "))];
+    let canonical = s(plan, "plan_tier");
+    let title = if sandbox || !tier_id(canonical) {
+        name
+    } else {
+        canonical
+    };
+    let mut children = vec![text("strong", title)];
+    if sandbox {
+        children.push(caption("small", "Sandbox · Test payments only").class("plan-sandbox"));
+        if tier_id(canonical) && canonical != name {
+            children.push(text("small", format!("{canonical} access")));
+        }
+    }
+    if let Some(label) = price(plan) {
+        children.push(text("span", label).class("plan-price"));
+    } else if plan["checkout"] == true {
+        let label = match period(plan) {
+            Some(Interval::Annual) => "Annual · Price on Stripe",
+            Some(Interval::Monthly) => "Monthly · Price on Stripe",
+            None => "Price on Stripe",
+        };
+        children.push(caption("small", label));
+    }
+    children.push(node("ul").children(features.into_iter().map(|f| text("li", f)).collect()));
+    let label = offer_action(current, target, sandbox);
     if plan["checkout"] == true {
         children.push(
-            command("View pricing", format!("a:plan-checkout:{index}"))
-                .hint(format!("View pricing for {name}"))
+            command(label, format!("a:plan-checkout:{}:{index}", state.ticket))
+                .hint(format!("{label} · {title}"))
+                .disabled(disabled),
+        );
+    } else if billing["portal"] == true
+        && current.zip(target).is_some_and(|(a, b)| a > b)
+        && !sandbox
+    {
+        children.push(
+            command(label, "a:plan-portal")
+                .hint(format!("Review {title} in Stripe"))
                 .disabled(disabled),
         );
     }
@@ -210,12 +290,14 @@ impl App {
                 "grace" => ("Payment overdue. Grace period ends", "grace_until"),
                 "past_due" => ("Payment overdue. Check your billing details.", ""),
                 "canceling" => ("Subscription ends", "valid_until"),
+                "active" if billing["valid_until"].is_string() => ("Active through", "valid_until"),
                 "active" => ("Active", ""),
                 "trialing" => ("Trial ends", "valid_until"),
                 "expired" => ("Subscription expired", ""),
                 _ => ("Current plan", ""),
             };
-            line.push(caption("span", status));
+            let overdue = matches!(s(billing, "status"), "grace" | "past_due");
+            line.push(caption("span", status).class(if overdue { "payment-alert" } else { "" }));
             if let Some(stamp) = billing[date].as_str().filter(|_| !date.is_empty()) {
                 line.push(local_time(stamp));
             }
@@ -264,15 +346,37 @@ impl App {
             };
             let disabled = !self.accounts.secure || self.preferences_changed() || state.opening;
             if billing["portal"] == true {
-                rows.push(primary("Manage subscription", "a:plan-portal").disabled(disabled));
+                let label = if overdue {
+                    "Update payment method"
+                } else {
+                    "Manage subscription"
+                };
+                rows.push(primary(label, "a:plan-portal").disabled(disabled));
             }
             rows.push(caption("small", explanation));
             let offers: Vec<_> = plans(data)
                 .enumerate()
-                .map(|(i, p)| offer(p, i, disabled))
+                .filter(|(_, p)| state.visible(p))
+                .map(|(i, p)| offer(state, p, i, disabled))
                 .collect();
             if !offers.is_empty() {
-                rows.push(caption("h3", "Other plans"));
+                let mut header = vec![caption("h3", "Other plans"), node("div").class("spacer")];
+                if state.offers(Interval::Monthly) && state.offers(Interval::Annual) {
+                    header.push(group(
+                        "plan-periods",
+                        vec![
+                            command("Monthly", "a:plan-period:month")
+                                .class("plan-period")
+                                .checked(state.period == Interval::Monthly)
+                                .disabled(state.opening),
+                            command("Annual", "a:plan-period:year")
+                                .class("plan-period")
+                                .checked(state.period == Interval::Annual)
+                                .disabled(state.opening),
+                        ],
+                    ));
+                }
+                rows.push(row(header));
                 rows.push(group("plan-offers", offers));
             }
         }
@@ -321,7 +425,7 @@ mod tests {
                 _ => app.accounts.billing.data["capabilities"]["billing"] = json!(false),
             }
             assert!(!app.has_plan());
-            app.accounts_action("a:plan-checkout:0", "");
+            app.accounts_action("a:plan-checkout:1:0", "");
             assert!(app.effects.is_empty());
             assert!(!format!("{:?}", app.preferences_view()).contains("Plan and usage"));
         }
@@ -341,11 +445,11 @@ mod tests {
             assert!(view.contains(phrase), "{phrase}");
         }
         assert!(!view.contains("../invalid"));
-        app.accounts_action("a:plan-checkout:1", "");
-        app.accounts_action("a:plan-checkout:2", "");
+        app.accounts_action("a:plan-checkout:1:1", "");
+        app.accounts_action("a:plan-checkout:1:2", "");
         assert!(app.effects.is_empty());
-        app.accounts_action("a:plan-checkout:0", "");
-        app.accounts_action("a:plan-checkout:0", "");
+        app.accounts_action("a:plan-checkout:1:0", "");
+        app.accounts_action("a:plan-checkout:1:0", "");
         assert_eq!(app.effects.len(), 1);
         assert_eq!(app.effects[0]["path"], "/checkout/Story_2");
         assert_eq!(app.effects[0]["method"], "POST");
@@ -380,11 +484,66 @@ mod tests {
         app.accounts_action("a:plan-refresh", "");
         app.effects.clear();
         app.accounts_reply("a:capabilities:1", managed());
-        app.accounts_action("a:plan-checkout:0", "");
+        app.accounts_action("a:plan-checkout:1:0", "");
         assert!(app.effects.is_empty());
         app.accounts_error("a:capabilities:2", 503, "private details");
         assert!(!format!("{:?}", app.preferences_view()).contains("private details"));
-        app.accounts_action("a:plan-checkout:0", "");
+        app.accounts_action("a:plan-checkout:1:0", "");
         assert!(app.effects.is_empty());
+    }
+
+    #[test]
+    fn purchased_offer_must_match_the_period_and_latest_snapshot() {
+        let mut app = app();
+        app.accounts.billing.data["billing"] = json!({
+            "status":"free","priority":0,"plans":[
+                {"tier":"Voyager-Year","plan_tier":"Voyager","interval":"year","amount_minor":9990,"currency":"USD","currency_exponent":2,"checkout":true,"priority":1},
+                {"tier":"Voyager-Month","plan_tier":"Voyager","interval":"month","amount_minor":999,"currency":"USD","currency_exponent":2,"checkout":true,"priority":1},
+                {"tier":"Test","plan_tier":"Voyager","interval":"month","sandbox":true,"amount_minor":0,"currency":"USD","currency_exponent":2,"checkout":true,"priority":1}
+            ]
+        });
+        let monthly = format!("{:?}", app.plan_panel());
+        assert!(monthly.contains("USD 9.99 / month") && monthly.contains("USD 0.00 / month"));
+        assert!(monthly.contains("Sandbox") && monthly.contains("Upgrade"));
+        assert!(!monthly.contains("99.90"));
+        app.accounts_action("a:plan-checkout:1:0", "");
+        app.accounts_action("a:plan-period:year", "");
+        let annual = format!("{:?}", app.plan_panel());
+        assert!(annual.contains("USD 99.90 / year") && !annual.contains("9.99 / month"));
+        app.accounts_action("a:plan-checkout:1:1", "");
+        assert!(app.effects.is_empty());
+        let data = app.accounts.billing.data.clone();
+        app.accounts_action("a:plan-refresh", "");
+        app.accounts_reply("a:capabilities:2", data);
+        app.effects.clear();
+        app.accounts_action("a:plan-checkout:1:0", "");
+        assert!(app.effects.is_empty());
+        app.accounts_action("a:plan-checkout:2:0", "");
+        assert_eq!(app.effects[0]["path"], "/checkout/Voyager-Year");
+    }
+
+    #[test]
+    fn annual_only_catalogue_and_downgrade_to_unpriced_tier() {
+        let mut app = app();
+        let mut data = managed();
+        data["billing"] = json!({
+            "portal":true,"priority":2,"status":"past_due","plans":[
+                {"tier":"Reader-Plus","interval":"year","checkout":true,"priority":3},
+                {"tier":"Starter","checkout":false,"priority":0}
+            ]
+        });
+        app.accounts_action("a:plan-refresh", "");
+        app.accounts_reply("a:capabilities:2", data);
+        let view = format!("{:?}", app.plan_panel());
+        for phrase in [
+            "Downgrade",
+            "Update payment method",
+            "Annual · Price on Stripe",
+        ] {
+            assert!(view.contains(phrase), "{phrase}");
+        }
+        assert!(!view.contains("a:plan-period:month"));
+        app.accounts_action("a:plan-portal", "");
+        assert_eq!(app.effects.last().expect("open portal")["path"], "/portal");
     }
 }

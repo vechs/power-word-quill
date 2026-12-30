@@ -39,6 +39,8 @@ Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed questio
 
 On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. Use **Refresh** after a subscription change. The server confirms the change with the payment provider before applying it. Self-hosted users do not need a billing account.
 
+Compare **Monthly** and **Annual** when both options are available. Prices are for the displayed period. A sandbox offer is for testing only. Use **Upgrade** or **Downgrade** and confirm the final price and selection on Stripe. When the server omits pricing, use **View pricing** or open the offer to check the price before purchase. Existing subscribers can change or cancel their plan through **Manage subscription**. If payment is overdue, choose **Update payment method**. Save or cancel any outstanding preference edits before opening Stripe.
+
 When a provider also meters cost, each managed worker call reserves a maximum cost before receiving a prompt. Reported input and output token counts settle the reservation at the rates in effect when the call started. Retries and synthesis can incur additional costs. A missing usage report can leave a reservation outstanding even if the review failed and its input bytes were released. The displayed amount is budget usage, not a provider invoice.
 
 ## Configure workers
