@@ -49,6 +49,25 @@ def exercise(env, west, east):
         api(east, path + "/review", denied, dict(base=0, id=missing), status=403)
         api(east, path + "/" + missing + "?base=0", denied, method="DELETE", status=403)
     api(east, other_path, gm, status=404)
+    grant = campaign + "/owner-gm"
+    enable = dict(enabled=True, expected=False, confirmation="GM")
+    disable = dict(enabled=False, expected=True, confirmation="GM")
+    for actor in [gm, device, editor["token"], player["token"],
+                  api(west, "/devices", owner, dict(label="Personal"))["token"]]:
+        api(west, grant, actor, enable, "PUT", 403)
+    api(east, grant, owner, dict(enable, confirmation=""), "PUT", 400)
+    with ThreadPoolExecutor(2) as pool:
+        choices = [pool.submit(api, host, grant, owner, enable, "PUT", None)
+                   for host in (west, east)]
+        assert sorted(c.result() for c in choices) == [204, 409]
+    for data in [api(east, "/workspaces", owner)[0], api(west, ws + "/catalog", owner)]:
+        assert data["role"] == "owner" and cid in data["owned_campaigns"]
+        assert data["campaign_roles"] == {cid: "gm"} and data["owner_gm_campaigns"] == [cid]
+    api(east, path, owner)
+    api(west, other_path, owner, status=403)
+    api(west, grant, owner, disable, "PUT", 204)
+    api(east, path, owner, status=403)
+    assert sql(f"SELECT count(*) FROM workspace_audit WHERE campaign_id='{cid}'") == "2"
     initial = api(west, path, gm)
     assert initial["system"] == "" and initial["revision"] == 0 and not initial["drafts"]
     assert any(r["id"] == "pf2e" for r in initial["systems"])
@@ -105,10 +124,19 @@ def exercise(env, west, east):
         sql(f"UPDATE intelligence_plans SET valid_until=now() WHERE account='{signed['user_id']}'")
         api(gated, path + "/" + key + "?base=3", gm, method="DELETE", status=403)
         # Transfer the campaign, then prove only the successor's plan counts.
+        api(west, grant, owner, enable, "PUT", 204)
+        api(gated, path, owner, status=403)
+        api(west, path + "/mcp", owner, dict(context=False))
         api(west, campaign + "/leave", owner, dict(action="transfer", successor=editor["user_id"]), status=204)
         api(gated, path, gm, status=403)
         sql(f"INSERT INTO intelligence_plans VALUES ('{editor['user_id']}',100,now()+interval '1 hour','west')")
         assert api(gated, path, gm)["revision"] == 3
+        api(gated, path, editor["token"], status=403)
+        assert not sql(f"SELECT 1 FROM campaign_gm_grants WHERE {where}")
+        assert not sql(f"SELECT 1 FROM wizard_keys WHERE {where}")
+        api(east, grant, editor["token"], enable, "PUT", 204)
+        api(gated, path, editor["token"])
+        api(west, grant, editor["token"], disable, "PUT", 204)
         api(gated, path, editor["token"], status=403)
 
     fill = f"""INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin)

@@ -262,7 +262,8 @@ async fn comment(
                AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
                AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
                AND (m.user_id=t.author OR t.visibility='campaign'
-                    OR (t.visibility='gm' AND COALESCE(d.rejoined_as,m.role)='gm')
+                    OR (t.visibility='gm' AND (COALESCE(d.rejoined_as,m.role)='gm' OR EXISTS(
+                         SELECT FROM campaign_owner_gms g WHERE (g.workspace_id,g.campaign_id,g.user_id)=($1,$2,m.user_id))))
                     OR (t.visibility='selected' AND m.user_id=ANY(t.recipients)))
              ORDER BY m.user_id FOR SHARE OF m SKIP LOCKED",
         ).bind(wid).bind(cid).bind(id).bind(comment).bind(user.id).bind(body.mention)

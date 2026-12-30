@@ -32,7 +32,8 @@ pub(super) async fn destinations(
          WHERE m.user_id=$1 AND (w.id,c.id)<>($2,$3) AND z.system=$4
            AND (m.campaign_id IS NULL OR m.campaign_id=c.id OR d.rejoined_as IS NOT NULL)
            AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
-           AND coalesce(d.rejoined_as,m.role)='gm'
+           AND (coalesce(d.rejoined_as,m.role)='gm' OR EXISTS(SELECT FROM campaign_owner_gms g
+             WHERE (g.workspace_id,g.campaign_id,g.user_id)=(w.id,c.id,m.user_id)))
            AND NOT EXISTS(SELECT FROM deleted_campaigns WHERE workspace_id=w.id AND campaign_id=c.id)
            AND (a.user_id IS NULL OR (a.copy AND a.edit))
            AND public.pwq_wizard_allowed(coalesce(

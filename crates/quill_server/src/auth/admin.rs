@@ -39,7 +39,7 @@ pub(super) async fn history(
     let mut tx = user.owner(&state.pool, wid).await?;
     let events = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',a.seq::text,'at',a.at,'actor',coalesce(u.username,'Server operator'),'action',a.action,
-            'subject',m.username,'previous',a.previous_role,'next',a.next_role)
+            'subject',m.username,'previous',a.previous_role,'next',a.next_role,'campaign_id',a.campaign_id)
          FROM workspace_audit a LEFT JOIN users u ON a.actor=u.id LEFT JOIN users m ON a.subject=m.id
          WHERE a.workspace_id=$1 AND ($2::bigint IS NULL OR a.seq<$2)
          ORDER BY a.seq DESC LIMIT 50",

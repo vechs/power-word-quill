@@ -175,7 +175,7 @@ async fn catalog(
         .bind(wid)
         .fetch_one(&mut *tx)
         .await?;
-    let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles});
+    let mut catalog = json!({"id":wid,"name":name,"role":m.role,"sessions":sessions,"references":references,"owned_campaigns":m.owned,"campaign_roles":m.roles,"owner_gm_campaigns":m.owner_gm});
     if view.recordings {
         catalog["recordings"] = Value::Object(recordings);
     }

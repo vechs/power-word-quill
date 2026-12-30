@@ -7,6 +7,7 @@ mod factor;
 pub(super) use factor::factor_key;
 pub(crate) mod hints;
 mod invitations;
+mod owner_gm;
 mod password;
 mod players;
 mod provision;
@@ -89,6 +90,10 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
         .route("/join", post(join))
         .route("/join/preview", post(invitations::preview))
         .route("/join/decline", post(invitations::decline))
+        .route(
+            "/workspaces/{wid}/campaigns/{cid}/owner-gm",
+            axum::routing::put(owner_gm::change),
+        )
         .route(
             "/workspaces/{wid}/campaigns/{cid}/leave",
             post(departures::leave),
@@ -252,6 +257,7 @@ pub(super) struct Membership {
     pub(super) role: String,
     pub campaign: Option<Uuid>,
     pub owned: Vec<Uuid>,
+    pub owner_gm: Vec<Uuid>,
     pub roles: std::collections::HashMap<Uuid, String>,
     pub excluded: Vec<Uuid>,
 }
@@ -264,13 +270,23 @@ impl Membership {
             .bind(wid)
             .fetch_one(&mut **tx)
             .await?;
-        let (role, campaign, owned, sqlx::types::Json(roles), excluded) = sqlx::query_as(
+        type Grants = (
+            String,
+            Option<Uuid>,
+            Vec<Uuid>,
+            sqlx::types::Json<std::collections::HashMap<Uuid, String>>,
+            Vec<Uuid>,
+            Vec<Uuid>,
+        );
+        let (role, campaign, mut owned, sqlx::types::Json(mut roles), excluded, owner_gm) =
+           sqlx::query_as::<_, Grants>(
             "SELECT role,campaign_id,
                 ARRAY(SELECT campaign_id FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2),
                 COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures
                           WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NOT NULL),'{}'::jsonb),
                 ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
-                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1)
+                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1),
+                ARRAY(SELECT campaign_id FROM campaign_owner_gms WHERE workspace_id=$1 AND user_id=$2)
              FROM memberships
             WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) FOR SHARE",
         )
@@ -279,7 +295,17 @@ impl Membership {
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(MISSING)?;
+        // Materialise both grants without losing implicit workspace ownership.
+        for &cid in &owner_gm {
+            roles.insert(cid, "gm".to_owned());
+        }
+        if !owner_gm.is_empty() {
+            owned.extend_from_slice(&owner_gm);
+            owned.sort_unstable();
+            owned.dedup();
+        }
         Ok(Membership {
+            owner_gm,
             role,
             campaign,
             owned,
@@ -855,11 +881,15 @@ async fn workspaces(State(state): State<AppState>, user: User) -> ApiResult<Json
     let mut tx = user.begin(&state.pool).await?;
     Ok(Json(sqlx::query_scalar("SELECT jsonb_build_object('id',w.id,'name',w.name,'smtp_enabled',$2::boolean,'role',m.role,'campaign_id',m.campaign_id,'guest_until',m.guest_until,'library_access',m.library_access,'user_id',m.user_id,
         'username',u.username,'preferences',coalesce(s.preferences,'{}'::jsonb),'display_name',s.display_name,'default_visibility',coalesce(s.default_visibility,'private'),'owned_campaigns',ARRAY(SELECT campaign_id FROM campaign_owners o
-          WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id),
+          WHERE o.workspace_id=m.workspace_id AND o.user_id=m.user_id
+          UNION SELECT campaign_id FROM campaign_owner_gms g WHERE g.workspace_id=m.workspace_id AND g.user_id=m.user_id),
+        'owner_gm_campaigns',ARRAY(SELECT campaign_id FROM campaign_owner_gms g WHERE g.workspace_id=m.workspace_id AND g.user_id=m.user_id),
         'departed_campaigns',ARRAY(SELECT campaign_id FROM campaign_departures d
           WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NULL),
         'campaign_roles',COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures d
-          WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb))
+          WHERE d.workspace_id=m.workspace_id AND d.user_id=m.user_id AND rejoined_as IS NOT NULL),'{}'::jsonb)
+           || COALESCE((SELECT jsonb_object_agg(campaign_id,'gm'::text) FROM campaign_owner_gms g
+             WHERE g.workspace_id=m.workspace_id AND g.user_id=m.user_id),'{}'::jsonb))
         FROM memberships m JOIN workspaces w ON w.id=m.workspace_id JOIN users u ON u.id=m.user_id LEFT JOIN account_settings s ON s.user_id=u.id WHERE m.user_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) ORDER BY w.name,w.id").bind(user.id).bind(state.mail.is_some()).fetch_all(&mut *tx).await?))
 }
 async fn create_workspace(
@@ -918,7 +948,7 @@ async fn members(
     }
     let rows = sqlx::query_scalar(
         "SELECT jsonb_build_object('user_id',m.user_id,'name',coalesce(nullif(s.display_name,'') || ' (@' || u.username || ')',u.username),
-            'role',CASE WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
+            'role',CASE WHEN g.user_id IS NOT NULL THEN 'gm' WHEN o.user_id IS NOT NULL AND COALESCE(d.rejoined_as,m.role) <> 'gm'
               THEN 'owner' ELSE COALESCE(d.rejoined_as,m.role) END,
             'campaign_owner',o.user_id IS NOT NULL OR COALESCE(d.rejoined_as,m.role)='owner','campaign_id',CASE WHEN m.campaign_id IS NULL THEN NULL ELSE coalesce($2,m.campaign_id) END,
             'guest_until',CASE WHEN $3 THEN m.guest_until END,
@@ -927,6 +957,7 @@ async fn members(
          FROM memberships m JOIN users u ON u.id=m.user_id
          LEFT JOIN account_settings s ON s.user_id=m.user_id
          LEFT JOIN campaign_owners o ON (o.workspace_id,o.user_id,o.campaign_id)=($1,m.user_id,$2)
+         LEFT JOIN campaign_owner_gms g ON (g.workspace_id,g.user_id,g.campaign_id)=($1,m.user_id,$2)
          LEFT JOIN campaign_departures d ON (d.workspace_id,d.user_id,d.campaign_id)=($1,m.user_id,$2)
          WHERE m.workspace_id=$1 AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp()) AND ($2::uuid IS NULL OR m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
          AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
