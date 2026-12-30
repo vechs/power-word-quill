@@ -25,6 +25,7 @@ pub(super) struct World {
     refresh: bool,
     offset: usize,
     detail_offset: usize,
+    inline_page: usize,
     confirm: Option<&'static str>,
     audience: BTreeSet<String>,
     packs: BTreeSet<String>,
@@ -131,6 +132,90 @@ impl World {
         } else {
             rows(&self.pack["docs"])
         }
+    }
+    fn directory(&self) -> &Value {
+        if self.pack.is_null() {
+            &self.list
+        } else {
+            &self.pack
+        }
+    }
+    fn paginated(&self) -> bool {
+        [&self.pack, &self.list]
+            .iter()
+            .any(|d| d["cursor"].is_string() || d["next"].is_string())
+    }
+    fn directory_request(&self, advance: bool) -> Option<Value> {
+        if self.busy || self.offline || !self.doc.is_null() {
+            return None;
+        }
+        let mut request = if self.pack.is_null() {
+            json!({"op":"list"})
+        } else {
+            json!({"op":"pack","pack":self.pack["pack"].as_str()?})
+        };
+        if advance {
+            request["cursor"] = json!(self.directory()["next"].as_str()?);
+        }
+        Some(request)
+    }
+    fn switch_directory(&mut self, request: Value) {
+        if self
+            .directory_request(request.get("cursor").is_some())
+            .as_ref()
+            != Some(&request)
+        {
+            return;
+        }
+        self.revoke();
+        if self.pack.is_null() {
+            self.reset();
+        } else {
+            self.pack = Value::Null;
+            self.offset = 0;
+        }
+        self.request(request);
+    }
+    fn pack_position(&self) -> Option<(usize, usize)> {
+        if self.offline || self.pack.is_null() || self.doc["kind"] != "journal" {
+            return None;
+        }
+        if let Some(page) = self.doc["page"].as_u64() {
+            Some((page as usize, self.doc["pageCount"].as_u64()? as usize))
+        } else {
+            let count = rows(&self.doc["pages"]).len();
+            (count > 1 && self.inline_page < count).then_some((self.inline_page + 1, count))
+        }
+    }
+    fn turn(&mut self, target: usize) {
+        let Some((page, count)) = self.pack_position() else {
+            return;
+        };
+        if self.busy || !(1..=count).contains(&target) || target.abs_diff(page) != 1 {
+            return;
+        }
+        if self.doc["page"].is_u64() {
+            self.request(json!({"op":"read","uuid":self.doc["uuid"],"page":target}));
+        } else {
+            self.inline_page = target - 1;
+            self.detail_offset = 0;
+        }
+    }
+    fn page_blocks(&self) -> &[Value] {
+        let blocks = rows(&self.doc["blocks"]);
+        let starts = rows(&self.doc["pages"]);
+        if self.pack_position().is_none() || starts.is_empty() {
+            return blocks;
+        }
+        let offset = |i: usize| {
+            starts
+                .get(i)
+                .and_then(Value::as_u64)
+                .map_or(blocks.len(), |n| n as usize)
+        };
+        blocks
+            .get(offset(self.inline_page)..offset(self.inline_page + 1))
+            .unwrap_or_default()
     }
     fn index_books(&mut self) {
         self.books = Books::index(
@@ -253,7 +338,7 @@ impl World {
             // before issuing a fresh list on the same ordered connection.
             self.doc = Value::Null;
             self.confirm = None;
-            if v["delta"] == true && !self.busy && self.list["seq"].is_u64() {
+            if v["delta"] == true && !self.busy && !self.paginated() && self.list["seq"].is_u64() {
                 self.request(json!({"op":"sync","since":self.list["seq"]}));
             } else {
                 self.reload();
@@ -291,7 +376,10 @@ impl World {
             }
             "read" => {
                 let doc = &v["doc"];
-                if self.matches(doc) {
+                if self.matches(doc)
+                    && (self.doc["page"].is_null() || self.doc["pageCount"] == doc["pageCount"])
+                {
+                    self.inline_page = 0;
                     self.doc = v["doc"].take();
                     self.detail_offset = 0;
                 } else {
@@ -556,8 +644,40 @@ impl Reader {
                 }
                 pane = pane.child(nav);
             }
-            pane = pane.child(title(name(doc).to_owned())).child(w.details(cx));
-            if w.list["gm"] == true && doc["kind"] == "journal" && !w.offline {
+            pane = pane.child(title(name(doc).to_owned()));
+            if let Some((page, count)) = w.pack_position() {
+                let mut nav = row().child(label(format!("Page {page} of {count}")));
+                for (id, text, target) in [
+                    ("book-prev", "Previous page", page.saturating_sub(1)),
+                    ("book-next", "Next page", page + 1),
+                ] {
+                    if !(1..=count).contains(&target) {
+                        continue;
+                    }
+                    let uuid = doc["uuid"].clone();
+                    let revision = doc["revision"].clone();
+                    nav = nav.child(action(id, text, false, cx, move |r| {
+                        r.poll_world();
+                        let world = &mut r.knowledge.world;
+                        if world.doc["uuid"] == uuid
+                            && world.doc["revision"] == revision
+                            && world.pack_position() == Some((page, count))
+                        {
+                            world.turn(target);
+                        }
+                    }));
+                }
+                pane = pane.child(nav);
+                if let Some(title) = doc["pageName"].as_str() {
+                    pane = pane.child(label(title.to_owned()));
+                }
+            }
+            pane = pane.child(w.details(cx));
+            if w.list["gm"] == true
+                && doc["kind"] == "journal"
+                && doc.get("page").is_none()
+                && !w.offline
+            {
                 let uuid = doc["uuid"].clone();
                 let revision = doc["revision"].clone();
                 pane = pane.child(action(
@@ -575,6 +695,7 @@ impl Reader {
                             || w.doc["uuid"] != uuid
                             || w.doc["revision"] != revision
                             || w.doc["kind"] != "journal"
+                            || w.doc.get("page").is_some()
                         {
                             return;
                         }
@@ -600,6 +721,28 @@ impl Reader {
                 r.knowledge.world.pack = Value::Null;
                 r.knowledge.world.offset = 0;
             }));
+        }
+        if w.paginated() && !w.offline {
+            let mut pager = row();
+            for (id, text, advance) in [
+                ("directory-first", "Start over", false),
+                ("directory-next", "Next directory page", true),
+            ] {
+                if !advance && !w.directory()["cursor"].is_string() {
+                    continue;
+                }
+                if let Some(op) = w.directory_request(advance) {
+                    pager = pager.child(action(id, text, false, cx, move |r| {
+                        r.poll_world();
+                        r.knowledge.world.switch_directory(op.clone());
+                    }));
+                }
+            }
+            if w.directory()["next"].is_string() || w.directory()["cursor"].is_string() {
+                pane = pane
+                    .child(label("Search covers the current directory page."))
+                    .child(pager);
+            }
         }
         let mut items = packs
             .iter()
@@ -871,7 +1014,7 @@ impl World {
                     .child(value.to_owned()),
             );
         }
-        let blocks = rows(&self.doc["blocks"]);
+        let blocks = self.page_blocks();
         if blocks.is_empty() {
             return body.child(self.doc["text"].as_str().unwrap_or_default().to_owned());
         }
@@ -951,6 +1094,52 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn directory_actions_are_live_scoped_and_replaced_on_invalidation() {
+        let cursor = "a".repeat(64);
+        let mut w = World {
+            list: json!({"seq":4,"next":cursor,"truncated":true,"docs":[]}),
+            ..Default::default()
+        };
+        assert_eq!(
+            w.directory_request(true),
+            Some(json!({"op":"list","cursor":cursor}))
+        );
+        w.pack = json!({"pack":"pf.guide","next":cursor,"truncated":true,"docs":[]});
+        assert_eq!(
+            w.directory_request(true),
+            Some(json!({"op":"pack","pack":"pf.guide","cursor":cursor}))
+        );
+        assert_eq!(
+            w.directory_request(false),
+            Some(json!({"op":"pack","pack":"pf.guide"}))
+        );
+        w.offline = true;
+        assert_eq!(w.directory_request(true), None);
+        w.offline = false;
+        w.receive(json!({"op":"invalidate","delta":true}));
+        assert!(w.pack.is_null() && w.list.is_null());
+    }
+
+    #[test]
+    fn inline_pack_journals_show_only_the_selected_blocks() {
+        let mut w = World {
+            doc: json!({"uuid":"Compendium.p.docs.JournalEntry.a","kind":"journal","pages":[0,2],"blocks":[{"kind":"heading"},{"kind":"paragraph"},{"kind":"heading"}]}),
+            pack: json!({"pack":"p.docs"}),
+            detail_offset: 18,
+            ..Default::default()
+        };
+        assert_eq!(w.pack_position(), Some((1, 2)));
+        assert_eq!(w.page_blocks().len(), 2);
+        w.turn(2);
+        assert_eq!(w.detail_offset, 0);
+        assert_eq!(w.page_blocks().len(), 1);
+        w.turn(3);
+        assert_eq!(w.pack_position(), Some((2, 2)));
+        w.turn(1);
+        assert_eq!(w.page_blocks().len(), 2);
+    }
+
     #[test]
     fn journal_order_survives_renames_but_loses_revoked_siblings() {
         let mut w = World::default();
