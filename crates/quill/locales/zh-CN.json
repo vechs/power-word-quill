@@ -2662,6 +2662,8 @@
   "Link status unknown. Check your full sign-in and refresh before trying again.": "链接状态未知。请确认已完整登录并刷新后再试。",
   "Stop access for everyone with this link? Readers may have kept copies.": "停止所有持有此链接的人的访问？读者可能已保留副本。",
   "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "任何持有链接的人均可在一小时内免登录阅读和复制标题及正文。图片、秘密区块与讨论保持私密。编辑讲义会终止访问。",
+  "Sync saved queries. The server operator can read their contents.": "同步已保存的查询。服务器运营者可以读取查询内容。",
+  "Sync saved Knowledge views for this campaign.": "同步此战役中保存的知识视图。",
   "Audio tracks": "音轨",
   "Room tracks": "房间音轨",
   "Images": "图片",

@@ -2662,6 +2662,8 @@
   "Link status unknown. Check your full sign-in and refresh before trying again.": "Estado desconocido. Comprueba tu sesión y actualiza antes de reintentar.",
   "Stop access for everyone with this link? Readers may have kept copies.": "¿Retirar el acceso a quienes tengan el enlace? Pueden haber guardado copias.",
   "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Cualquiera con el enlace puede leer y copiar el título y el texto sin iniciar sesión durante una hora. Imágenes, secretos y comentarios quedan privados. Editar el documento finaliza el acceso.",
+  "Sync saved queries. The server operator can read their contents.": "Sincroniza las consultas guardadas. El operador del servidor puede leer su contenido.",
+  "Sync saved Knowledge views for this campaign.": "Sincroniza las vistas de Conocimiento guardadas para esta campaña.",
   "Audio tracks": "Pistas de audio",
   "Room tracks": "Pistas de sala",
   "Images": "Imágenes",

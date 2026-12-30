@@ -279,6 +279,8 @@ pub(super) fn title(kind: &str) -> &'static str {
         "identities" => tr("Sync speaker identities"),
         "vocabulary" => tr("Approved spellings"),
         "attribution" => tr("Guests and speaker tracks"),
+        "searches" => tr("Saved searches"),
+        "views" => tr("Saved views"),
         "references" => tr("References"),
         "chapters" => tr("Chapters"),
         _ => tr("Campaign members"),

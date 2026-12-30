@@ -86,7 +86,7 @@ fn audio_summary(policy: &Scope) -> String {
     )
 }
 
-fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 3] {
+fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 5] {
     [
         (
             "identities",
@@ -107,6 +107,18 @@ fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static st
             tr("Guests and speaker tracks"),
             tr("Sync guest names and track assignments for selected sessions."),
             policy.attribution,
+        ),
+        (
+            "searches",
+            tr("Saved searches"),
+            tr("Sync saved queries. The server operator can read their contents."),
+            policy.searches,
+        ),
+        (
+            "views",
+            tr("Saved views"),
+            tr("Sync saved Knowledge views for this campaign."),
+            policy.views,
         ),
     ]
 }
@@ -604,6 +616,8 @@ impl Desktop {
                                 "identities" => &mut policy.identities,
                                 "vocabulary" => &mut policy.vocabulary,
                                 "attribution" => &mut policy.attribution,
+                                "searches" => &mut policy.searches,
+                                "views" => &mut policy.views,
                                 _ => return,
                             };
                             *setting = !*setting;
