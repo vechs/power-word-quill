@@ -202,20 +202,10 @@ impl World {
         }
     }
     fn page_blocks(&self) -> &[Value] {
-        let blocks = rows(&self.doc["blocks"]);
-        let starts = rows(&self.doc["pages"]);
-        if self.pack_position().is_none() || starts.is_empty() {
-            return blocks;
+        if self.doc["pages"].is_null() {
+            return rows(&self.doc["blocks"]);
         }
-        let offset = |i: usize| {
-            starts
-                .get(i)
-                .and_then(Value::as_u64)
-                .map_or(blocks.len(), |n| n as usize)
-        };
-        blocks
-            .get(offset(self.inline_page)..offset(self.inline_page + 1))
-            .unwrap_or_default()
+        quill_design::vtt::inline_page(&self.doc, self.inline_page).unwrap_or_default()
     }
     fn index_books(&mut self) {
         self.books = Books::index(
@@ -298,7 +288,11 @@ impl World {
         true
     }
     fn matches(&self, doc: &Value) -> bool {
-        if !doc["uuid"].as_str().is_some_and(|id| !id.is_empty())
+        if (!doc["pages"].is_null()
+            && (self.offline
+                || self.pack.is_null()
+                || quill_design::vtt::inline_page(doc, 0).is_none()))
+            || !doc["uuid"].as_str().is_some_and(|id| !id.is_empty())
             || !doc["revision"].is_string()
             || !doc["text"].is_string()
             || !matches!(doc["access"].as_str(), Some("owner" | "observer"))

@@ -1,7 +1,9 @@
 //! Presentation of an already authorised campaign directory. The host chooses
 //! a provider per campaign and owns all credentials, permissions and page reads.
 mod books;
+mod volume;
 pub use books::{Books, Page, Provider};
+pub use volume::{inline_page, valid_page_starts};
 
 /// Accept only a live continuation from the response to this exact request.
 /// Never derive cursors from document IDs or retain them across a refresh.

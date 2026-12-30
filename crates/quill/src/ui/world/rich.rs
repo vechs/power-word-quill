@@ -227,12 +227,8 @@ pub(super) fn validate(page: &mut Page, catalog: &Catalog) -> bool {
         && (catalog.offline
             || page.doc.tab() != Kind::Packs
             || page.doc.kind != Kind::Journal
-            || page.pages[0] != 0
-            || page.pages.len() > page.blocks.len()
-            || page.pages.windows(2).any(|pair| pair[0] >= pair[1])
-            || page.pages.iter().any(|&i| {
-                !page
-                    .blocks
+            || !quill_design::vtt::valid_page_starts(&page.pages, page.blocks.len(), |i| {
+                page.blocks
                     .get(i)
                     .is_some_and(|b| matches!(b.kind, BlockKind::Heading))
             }))
