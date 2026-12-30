@@ -4,6 +4,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 mod attachment;
 mod citation;
+mod private_copy;
 pub use citation::MaterialCitation;
 pub mod peer;
 pub use attachment::MaterialImage;
@@ -19,6 +20,9 @@ use material_protocol::{COMMENT_PAGE, valid_comment};
 pub struct SharedMaterial {
     /// Material UUID, unique within its campaign.
     pub id: String,
+    /// Server confirms that no hidden links, secrets or citations prevent private sync.
+    #[serde(default)]
+    pub private_sync: bool,
     /// Unread discussion alerts for the authenticated account.
     #[serde(default)]
     pub unread: u64,
@@ -252,6 +256,7 @@ enum Operation {
     React(String, u64, String, bool),
     Share(Box<SharedMaterial>, Option<MaterialCitation>),
     Update(Box<SharedMaterial>),
+    PrivateCopy(Box<private_copy::Write>),
     Visibility(SecretChange),
     Preference(String, u64, Preference),
     Review(Box<peer::Job>),
@@ -944,6 +949,18 @@ impl Account {
                     change.version.checked_add(1).ok_or_else(invalid)?,
                 )?;
                 shared.discussion = None;
+            }
+            Operation::PrivateCopy(copy) => {
+                if copy.account != self.scope() || copy.author != self.workspace.user_id {
+                    return Err(invalid());
+                }
+                self.put_material(
+                    http,
+                    &format!("{path}/{}/private-sync", copy.id),
+                    &copy.payload(shared)?,
+                    copy.base.checked_add(1).ok_or_else(invalid)?,
+                )?;
+                shared.message = Some("Only Me copy saved on PWQ Server.".into());
             }
             Operation::Update(item) => {
                 let body = shared.revision(&item)?;
