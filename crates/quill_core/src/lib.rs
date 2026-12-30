@@ -21,13 +21,13 @@ pub mod archive;
 pub mod assistant;
 mod bin_cleanup;
 pub mod campaign_replica;
-pub mod speaker_replica;
 /// Campaign registry and storage migration.
 pub mod campaigns;
 pub mod chapters;
 pub mod classification;
 pub mod foundry;
 pub mod health;
+pub mod speaker_replica;
 /// Local evidence review over a caller-authorised campaign snapshot.
 pub use quill_intelligence::review as intelligence;
 pub mod models;

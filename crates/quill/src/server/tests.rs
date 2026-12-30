@@ -578,15 +578,47 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     // conditional fetch, a competing writer and a stale review.
     let mut linked = profile.clone();
     linked.scope.metadata = true;
+    linked.scope.views = true;
+    linked.scope.searches = true;
+    quill_core::search::set_saved(&f.library.folder, "actor:(Leaf Ash)", true)?;
     let mut publisher = Engine::new(linked.clone(), connect()?)?;
     assert!(matches!(publisher.cycle(None, true)?, Update::Idle));
     let route = format!("{}/campaigns/{}/sync", engine.workspace, f.campaign);
     let index: Value = engine.api.get(&route)?;
-    for key in ["actors", "roster", "chapters", "references"] {
+    for key in [
+        "actors",
+        "roster",
+        "chapters",
+        "references",
+        "views",
+        "searches",
+    ] {
         assert_eq!(index["resources"][key], "1");
     }
     let mut restarted = Engine::new(linked.clone(), connect()?)?;
     assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
+    // A second device adds a search while this device is offline. Review
+    // the union before saving. Opaque desktop expressions remain intact.
+    let search_route = format!("{route}/searches");
+    let changed = json!({"account":linked.workspace.user_id,"operation":Uuid::new_v4(),"base":1,
+        "body":{"actor:(Leaf Ash)":true,"tag:ic":true}});
+    assert_eq!(engine.api.put(&search_route, &changed)?, 2);
+    quill_core::search::set_saved(&f.library.folder, "source:speaker", true)?;
+    restarted.metadata_checked = None;
+    assert!(matches!(
+        restarted.cycle(None, true)?,
+        Update::MetadataReview
+    ));
+    let item = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    assert_eq!(item.kind, "searches");
+    item.apply(&linked, metadata::Choice::Merge, &mut Settings::default())?;
+    restarted.metadata_checked = None;
+    assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
+    let saved: Value = engine.api.get(&search_route)?;
+    assert_eq!(
+        saved["body"],
+        json!({"actor:(Leaf Ash)":true,"tag:ic":true,"source:speaker":true})
+    );
     let send = |base, name| {
         engine.api.put(
             &format!("{route}/roster"),

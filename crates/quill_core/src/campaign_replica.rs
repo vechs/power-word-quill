@@ -107,6 +107,17 @@ pub fn snapshot(
     kind: &str,
 ) -> StorageResult<Value> {
     match kind {
+        "searches" => {
+            let queries = crate::search::saved(folder)?;
+            let value = Value::Object(
+                queries
+                    .into_iter()
+                    .map(|q| (q, Value::Bool(true)))
+                    .collect(),
+            );
+            validate_searches(&value)?;
+            Ok(value)
+        }
         "vocabulary" => Memory::load(folder)?.approved(),
         "attribution" => attribution::snapshot(folder, selected),
         "roster" => Ok(json!({"members":c.channel_members,"defaults":c.default_actors,"gm":c.gm})),
@@ -137,6 +148,39 @@ pub fn snapshot(
         _ => Err(invalid("Unknown campaign data")),
     }
 }
+fn validate_searches(value: &Value) -> StorageResult<()> {
+    if value.as_object().is_some_and(|queries| {
+        queries.len() <= 250
+            && queries.iter().all(|(q, v)| {
+                v == true
+                    && !q.is_empty()
+                    && q.trim() == q
+                    && q.len() <= 512
+                    && !q.chars().any(char::is_control)
+                    && crate::search::Query::parse(q).is_some()
+            })
+    }) {
+        Ok(())
+    } else {
+        Err(invalid("Check saved search syntax or limits"))
+    }
+}
+
+fn install_searches(folder: &Path, value: &Value) -> StorageResult<()> {
+    validate_searches(value)?;
+    let mut queries = crate::search::saved(folder)?;
+    queries.retain(|q| value.get(q).is_some());
+    for q in value
+        .as_object()
+        .ok_or_else(|| invalid("Invalid saved searches"))?
+        .keys()
+    {
+        if !queries.contains(q) {
+            queries.push(q.clone());
+        }
+    }
+    archive::write_json(&folder.join("saved-searches.json"), &json!(queries))
+}
 /// Apply a reviewed snapshot. Keep device-local fields and unselected casts.
 ///
 /// # Errors
@@ -153,6 +197,7 @@ pub fn apply(
         .as_object()
         .ok_or_else(|| invalid("Invalid campaign data"))?;
     match kind {
+        "searches" => install_searches(folder, body)?,
         "vocabulary" => Memory::load(folder)?.replace_approved(folder, body)?,
         "attribution" => attribution::apply(folder, selected, body)?,
         "roster" => {

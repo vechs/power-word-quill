@@ -259,6 +259,9 @@ impl Desktop {
                 } else {
                     app.server.current.next = Instant::now();
                     app.load_campaigns(cx);
+                    if panel.item.kind == "views" {
+                        app.refresh_portable_views(cx);
+                    }
                     if let Some(Dialog::Settings { draft, .. }) = &mut app.dialog {
                         draft
                             .speaker_bindings

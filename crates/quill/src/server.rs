@@ -98,6 +98,10 @@ pub(crate) struct Scope {
     pub vocabulary: bool,
     #[serde(default)]
     pub attribution: bool,
+    #[serde(default)]
+    pub searches: bool,
+    #[serde(default)]
+    pub views: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub documents: BTreeMap<Uuid, DocumentLink>,
     pub omit_microphone: bool,
@@ -107,7 +111,12 @@ pub(crate) struct Scope {
 
 impl Scope {
     pub(crate) fn has_private(&self) -> bool {
-        self.metadata || self.identities || self.vocabulary || self.attribution
+        self.metadata
+            || self.identities
+            || self.vocabulary
+            || self.attribution
+            || self.searches
+            || self.views
     }
 
     fn private_enabled(&self, kind: &str) -> bool {
@@ -116,6 +125,8 @@ impl Scope {
             "identities" => self.identities,
             "vocabulary" => self.vocabulary,
             "attribution" => self.attribution,
+            "searches" => self.searches,
+            "views" => self.views,
             _ => false,
         }
     }

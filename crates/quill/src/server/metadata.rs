@@ -1,4 +1,4 @@
-//! Owner-only opt-in. A private link's outbox can survive a restart or a
+//! Opt-in owner data and private member preferences. A private link's outbox can survive a restart or a
 //! dropped response. A remote value never replaces local data on the worker.
 use super::*;
 use quill_core::campaign_replica::{self, Ledger, State};
@@ -6,7 +6,7 @@ use quill_sync::replication::{Manifest, merge};
 use std::collections::BTreeSet;
 
 mod identities;
-const KINDS: [&str; 7] = [
+const KINDS: [&str; 9] = [
     "roster",
     "actors",
     "chapters",
@@ -14,6 +14,8 @@ const KINDS: [&str; 7] = [
     "identities",
     "vocabulary",
     "attribution",
+    "searches",
+    "views",
 ];
 
 fn snapshot(
@@ -23,6 +25,9 @@ fn snapshot(
     ids: &BTreeSet<Uuid>,
     kind: &str,
 ) -> StorageResult<Value> {
+    if kind == "views" {
+        return crate::ui::portable_views::snapshot(folder);
+    }
     if kind == "identities" {
         let s = Settings::load()?;
         if s.root != p.root || s.demo {
@@ -186,7 +191,11 @@ impl Engine {
                 continue;
             }
             if state.base.as_ref() == Some(&local)
-                || (kind == "identities" && version == 0 && local == json!({}))
+                || (matches!(
+                    kind,
+                    "identities" | "searches" | "vocabulary" | "attribution"
+                ) && version == 0
+                    && local == json!({}))
             {
                 if state.pending.take().is_some() || state.review.is_some() {
                     state.review = None;
@@ -300,6 +309,7 @@ impl Profile {
             if let Some((version, local, remote)) = state.review {
                 let merged = state
                     .base
+                    .or_else(|| matches!(kind, "searches" | "vocabulary").then(|| json!({})))
                     .filter(|_| kind != "identities")
                     .and_then(|b| merge(&b, &local, &remote))
                     .filter(|v| v != &local && v != &remote);
@@ -374,6 +384,8 @@ impl Comparison {
                 identities::install(&c, &mut next, &target)?;
                 next.save()?;
                 *settings = next;
+            } else if self.kind == "views" {
+                crate::ui::portable_views::apply(&folder, &target)?;
             } else {
                 if self.kind == "roster"
                     && let Some(names) = settings.speaker_bindings.get(&c.id)
@@ -410,6 +422,8 @@ mod tests {
         assert!(!scope.private_enabled("identities"));
         assert!(!scope.private_enabled("attribution"));
         assert!(!scope.private_enabled("vocabulary"));
+        assert!(!scope.private_enabled("searches"));
+        assert!(!scope.private_enabled("views"));
         scope.metadata = false;
         scope.identities = true;
         assert!(scope.has_private());
