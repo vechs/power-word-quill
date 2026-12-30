@@ -157,6 +157,17 @@ def split_roles(env):
     run(env, "--set-default-recording-limit", "128", "--if-current", "unlimited", *confirm)
     with server(runtime) as host:
         login = api(host, "/login", body=dict(username="crew", password=password))
+        # Exercise owner appointments, native leases and draft provenance as
+        # the restricted runtime after the operator migrated the database.
+        cid = api(host, "/workspaces/"+workspace+"/campaigns", login["token"], dict(name="Tide"))["id"]
+        campaign = "/workspaces/"+workspace+"/campaigns/"+cid
+        api(host, campaign+"/owner-gm", login["token"], dict(enabled=True,expected=False,confirmation="GM"), "PUT",204)
+        device = api(host,"/devices",login["token"],dict(label="Foreground"))["token"]
+        lease = api(host,"/native/wizard",device,dict(username="crew",password=password))["token"]
+        assert api(host,campaign+"/wizard",lease)["drafts"] == []
+        api(host,"/native/wizard",lease,method="DELETE",status=204)
+        api(host,campaign+"/owner-gm",login["token"],dict(enabled=False,expected=True,confirmation="GM"),"PUT",204)
+        api(host,campaign+"/wizard",login["token"],status=403)
         new = api(host, "/workspaces", login["token"], dict(name="Second workspace"))
         assert new["operator_limit"] == 128
         usage = "/workspaces/" + workspace + "/usage"

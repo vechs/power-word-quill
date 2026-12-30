@@ -267,6 +267,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (66, include_str!("../migrations/0066_speaker_bindings.sql")),
     (67, include_str!("../migrations/0067_owner_gm.sql")),
     (68, include_str!("../migrations/0068_native_wizard.sql")),
+    (69, include_str!("../migrations/0069_wizard_citations.sql")),
 ];
 
 #[tokio::main]

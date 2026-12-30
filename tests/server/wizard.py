@@ -240,14 +240,20 @@ def transfers(env, west, east):
         api(gated, x + "/destinations", gm, status=403)
         api(gated, x + "/copy", gm, copy, status=403)
 
-    def access(campaign, allowed):
+    def access(campaign, allowed, edit=True):
         url = campaign + "/access"
         member = api(west, url, owner)["members"][0]
         policy = member["policy"] or {}
         grant = dict(role="gm", revision=policy.get("revision"), sessions=None, tracks=None,
-                     transcript=True, audio=True, copy=allowed, edit=True, publish=False)
+                     transcript=True, audio=True, copy=allowed, edit=edit, publish=False)
         api(west, url + "/" + guide["user_id"], owner, grant, "PUT", 204)
 
+    access(a, True, edit=False)
+    api(east, x, token)
+    api(east, x, token, dict(base=2, draft=draft), status=403)
+    api(west, x, gm, dict(base=2, system="pf2e"), "PUT", 403)
+    api(west, x+"/"+key+"?base=2", gm, method="DELETE", status=403)
+    access(a, True)
     access(b, False)
     assert not api(east, x + "/destinations", gm)
     api(east, x + "/copy", gm, copy, status=403)
@@ -263,7 +269,7 @@ def transfers(env, west, east):
     api(east, x, token, status=401)
     assert result["id"] != key and result["revision"] == 2
     assert api(west, x, gm)["revision"] == 2
-    assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None)]
+    assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None, detached_copy=True)]
     api(west, x + "/copy", gm, copy, status=409)
     # Simultaneously swap campaigns. Whichever commits first invalidates
     # the other request's source version and neither can deadlock.

@@ -9,6 +9,7 @@ use axum::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+pub(crate) mod citations;
 mod copy;
 mod dnd5e;
 mod pf2e;
@@ -58,6 +59,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(&format!("{ROOT}/copy"), post(copy::transfer))
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
         .route(&format!("{ROOT}/review"), post(review))
+        .route(&format!("{ROOT}/sources"), post(citations::read))
         .route(&format!("{ROOT}/templates"), get(templates::list))
 }
 
@@ -78,6 +80,18 @@ pub(crate) async fn authorise(
 async fn design(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResult<auth::Tx> {
     let (mut tx, actor) = user.begin(pool).await?;
     lock_campaign(&mut tx, &actor, wid, cid).await?;
+    Ok(tx)
+}
+
+async fn edit(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResult<auth::Tx> {
+    let (mut tx, actor) = user.begin(pool).await?;
+    lock_campaign(&mut tx, &actor, wid, cid).await?;
+    if !auth::access::Policy::load(&mut tx, wid, cid, actor.id)
+        .await?
+        .edit
+    {
+        return Err(DENIED);
+    }
     Ok(tx)
 }
 
@@ -134,12 +148,19 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
 
 async fn snapshot(mut tx: auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
     let (system, revision) = current(&mut tx, wid, cid).await?;
-    let rows:Vec<(Uuid,Value,String)>=sqlx::query_as("SELECT id,draft,origin FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
+    let rows:Vec<(Uuid,Value,String,i32,bool)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
     let mut drafts = Vec::with_capacity(rows.len());
-    for (id, draft, origin) in rows {
+    for (id, draft, origin, count, copied) in rows {
         let balance = validate_draft(&draft)?;
-        drafts.push(json!({"id":id,"draft":draft,"origin":origin,"balance":balance}));
+        let mut entry = json!({"id":id,"draft":draft,"origin":origin,"balance":balance});
+        if count > 0 {
+            entry["citation_count"] = json!(count);
+        }
+        if copied {
+            entry["detached_copy"] = json!(true);
+        }
+        drafts.push(entry);
     }
     let systems = SYSTEMS
         .iter()
@@ -172,7 +193,7 @@ async fn select(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Selection>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = design(&state.pool, &user, wid, cid).await?;
+    let mut tx = edit(&state.pool, &user, wid, cid).await?;
     ruleset(&body.system)?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     if body.base != revision {
@@ -257,7 +278,7 @@ async fn save(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Edit>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = design(&state.pool, &user, wid, cid).await?;
+    let mut tx = edit(&state.pool, &user, wid, cid).await?;
     if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         let system = body.draft["system"].as_str().ok_or(INVALID)?;
@@ -283,7 +304,7 @@ async fn remove(
     Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
     Query(body): Query<Version>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = design(&state.pool, &user, wid, cid).await?;
+    let mut tx = edit(&state.pool, &user, wid, cid).await?;
     advance(&mut tx, wid, cid, body.base, None).await?;
     sqlx::query(
         "DELETE FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id",
@@ -324,6 +345,7 @@ async fn review(
     let draft:Value=sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
         .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;
     let balance = validate_draft(&draft)?;
+    citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid, user.id).await?;
     tx.commit().await?;
     Ok(Json(

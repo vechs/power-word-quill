@@ -35,6 +35,7 @@ def exercise(env, west, east):
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
     assert call('balance_encounter',**encounter)['xp']==80
     proposal=dict(base=1,name='Roadblock',description='At the ferry.',**encounter)
+    assert call('suggest_encounter',**proposal,citations=[]) is None
     assert call('suggest_encounter',**proposal)['status']=='awaiting_gm_review'
     assert call('suggest_encounter',**proposal) is None
     assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
@@ -46,14 +47,37 @@ def exercise(env, west, east):
     old=key
     key=api(west,path+'/mcp',gm,dict(context=True))['token']
     rpc(old,status=401)
-    sid=uid()
+    sid,line=uid(),uid()
     def sql(text):
         subprocess.run(['psql','-Xq','-v','ON_ERROR_STOP=1',env['PWQ_DATABASE_URL'],'-c',text],check=True)
     sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body,summary)
-    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"text":"The pier","notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
+    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{line}","text":"The pier","notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
     assert call('campaign_context',offset=0)['sessions'][0]['name']=='Harbour'
     lines=call('session_context',session=sid,offset=0)['lines']
     assert lines[0]['text']=='The pier' and 'notes' not in lines[0]
+    doc=uid()
+    issuer=api(west,"/workspaces",gm)[0]["user_id"]
+    sql(f"""INSERT INTO materials(workspace_id,campaign_id,id,author,kind,visibility,recipients,body,version,allow_clone)
+        VALUES ('{wid}','{cid}','{doc}','{issuer}','note','gm','{{}}',
+        '{{"title":"Tide","text":"Ebb and flow","secrets":["hidden"]}}',3,true)""")
+    assert call('campaign_context',offset=0)['documents'][0]['version']==3
+    evidence=[dict(kind="dialogue",id=sid,line=line,version=1),dict(kind="document",id=doc,version=3)]
+    for invalid in [dict(evidence[0],line="missing"),dict(evidence[0],version=2),
+                    dict(evidence[1],private=True),dict(evidence[1],id=uid())]:
+        assert call('suggest_encounter',**dict(proposal,base=4),citations=[invalid]) is None
+    result=call('suggest_encounter',**dict(proposal,base=4),citations=evidence)
+    body=dict(id=result["draft_id"],base=5)
+    snapshot=api(west,path,gm)
+    assert not any(v in json.dumps(snapshot) for v in [sid,doc,"Ebb and flow"])
+    assert sum(d.get("citation_count",0) for d in snapshot["drafts"])==2
+    sources=api(west,path+"/sources",gm,body)
+    assert [v["excerpt"] for v in sources["sources"]]==["The pier","Ebb and flow"]
+    assert "hidden" not in json.dumps(sources)
+    api(east,path+"/sources",owner,body,status=403)
+    sql(f"UPDATE materials SET allow_clone=false WHERE id='{doc}'")
+    api(east,path+"/sources",gm,body,status=409)
+    sql(f"UPDATE materials SET allow_clone=true WHERE id='{doc}'; UPDATE sessions SET version=2 WHERE id='{sid}'")
+    api(west,path+"/sources",gm,body,status=409)
     api(west,path+'/mcp',gm,method='DELETE')
     rpc(key,status=401)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']

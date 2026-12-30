@@ -95,6 +95,7 @@ pub(super) async fn transfer(
     .bind(system)
     .fetch_one(&mut *tx)
     .await?;
+    citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     // insert_draft checks the target ruleset, revision and capacity, generates
     // a fresh local identifier and accepts no out-of-band document metadata.
     let id = insert_draft(
@@ -106,6 +107,8 @@ pub(super) async fn transfer(
         &origin,
     )
     .await?;
+    sqlx::query("UPDATE wizard_drafts SET detached_copy=true WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3")
+        .bind(target.0).bind(target.1).bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"id":id,"revision":body.target_base+1})))
 }
