@@ -54,6 +54,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("JournalBook", None),
                 ("Wizard", None),
                 ("Encounter", None),
+                ("Balance", None),
                 ("Campaign", None),
                 ("Spellings", None),
                 ("Identities", None),
@@ -69,7 +70,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if name == "JournalBook" {
                 weak.update(cx, |v, cx| v.capture_journal_book(cx))
                     .expect("show authorised book");
-            } else if matches!(name, "Wizard" | "Encounter") {
+            } else if matches!(name, "Wizard" | "Encounter" | "Balance") {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");
             } else if name == "Developer" {

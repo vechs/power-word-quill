@@ -488,7 +488,7 @@ impl Desktop {
         {"id":Uuid::new_v4(),"draft":{"name":"The Tide Key","kind":"item","description":"Opens the old sea gate."}},
         {"id":Uuid::new_v4(),"origin":"mcp","draft":{"name":"Lantern Warden","kind":"monster"}},
         {"id":Uuid::new_v4(),"draft":{"name":"Glass Harbour at dusk","kind":"encounter"}}]}));
-        if name == "Encounter" {
+        if matches!(name, "Encounter" | "Balance") {
             model.activate("a:wizard-new:encounter");
             model.activate("a:wizard-add");
             for (k, v) in [
@@ -503,6 +503,9 @@ impl Desktop {
                 ),
             ] {
                 model.edit(k, v);
+            }
+            if name == "Balance" {
+                model.activate("a:wizard-balance");
             }
         }
         self.world.wizard = Some(Editor {
