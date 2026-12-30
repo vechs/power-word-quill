@@ -699,7 +699,7 @@ mod conversations {
                     assert!(!body.contains(forbidden));
                 }
                 if provider=="ollama" && round==3 { assert!(payload["tools"].is_null()); }
-                else {assert_eq!(payload["tools"].as_array().expect("JSON array").len(),11);}
+                else {assert_eq!(payload["tools"].as_array().expect("JSON array").len(),12);}
                 if round==1 {
                     let first=&payload["tools"][0];
                     let schema=match provider {

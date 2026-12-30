@@ -130,6 +130,7 @@ impl Snapshot {
             let start = ((line.time - line.session_start) * 1000.).round() as u64;
             let mut row = json!({
                 "id":line.id,"time":store::clock(line.time),"speaker":line.speaker,
+                "utc_ms":quill_core::assistant::archive_utc_ms(line.time),
                 "actor":line.actor,"text":line.text,"tag":line.tag,"notes":highlights,
                 "foundry":line.foundry.is_some(),"source":line.source,"start_ms":start,
             });

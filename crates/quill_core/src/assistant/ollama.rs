@@ -108,12 +108,14 @@ fn checked_chat(
 // Bound optional context only. Never shorten a review target or the user's
 // actual instructions, and never mark an oversized request as reviewed.
 pub(super) fn compact(body: &mut Value) {
-    let campaign = &body["campaign"];
-    body["campaign"] = json!({
-        "name":campaign["name"], "speakers":campaign["party"]["channelMembers"], "gm":campaign["party"]["gm"],
-        "defaults":campaign["party"]["defaultActors"], "current":campaign["cast"]["current"],
-        "timeUnit":campaign["timeUnit"]
-    });
+    if !body["entries"].is_array() {
+        let campaign = &body["campaign"];
+        body["campaign"] = json!({
+            "name":campaign["name"], "speakers":campaign["party"]["channelMembers"], "gm":campaign["party"]["gm"],
+            "defaults":campaign["party"]["defaultActors"], "current":campaign["cast"]["current"],
+            "timeUnit":campaign["timeUnit"]
+        });
+    }
     limit_references(&mut body["references"]);
     if let Some(other) = body["otherSessionExcerpts"].as_array_mut() {
         other.truncate(4);

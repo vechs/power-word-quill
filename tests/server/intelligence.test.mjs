@@ -32,5 +32,7 @@ test('Only spoken evidence and permitted fields reach the worker',()=>{
     assert.equal(evidence.length,1)
     for(const query of ['  FINCH ','robin','BAY'])assert.equal(filterDialogue(evidence,query).length,1)
     assert.equal(filterDialogue(evidence,'private').length,0)
-    assert.deepEqual(Object.keys(workerLine(evidence[0],1)),['n','speaker','actor','tag','text'])
+    assert.deepEqual(Array.from(workerLine(evidence[0],1)),[1,null,'Robin','Finch','ic','Across the bay'])
+    const dated=intelligenceEvidence([{...row,utc_ms:1700000000123}],new Set(['a']))
+    assert.deepEqual(Array.from(workerLine(dated[0],1)),[1,1700000000123,'Robin','Finch','ic','Across the bay'])
 })

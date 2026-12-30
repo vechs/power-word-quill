@@ -172,6 +172,7 @@ fn remote_patches_use_stable_ids_and_identify_simultaneous_field_edits() -> Stor
     let mut lines = snap.lines;
     assert_eq!(lines[0]["recording_offset_ms"], 1250);
     assert_eq!(lines[0]["start_ms"], 2500);
+    assert_eq!(lines[0]["utc_ms"], 978_307_302_500_i64);
     assert_eq!(lines[0]["notes"][0]["start"], 2);
     assert_eq!(lines[0]["notes"][0]["end"], 7);
     assert!(

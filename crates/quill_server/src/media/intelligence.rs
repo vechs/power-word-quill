@@ -203,7 +203,7 @@ fn dialogue(lines: &Value, spec: &Spec) -> ApiResult<Vec<Value>> {
         {
             continue;
         }
-        rows.push(json!({"id":line["id"],"speaker":line["speaker"],"actor":line["actor"],"text":text,"tag":tag}));
+        rows.push(json!({"id":line["id"],"utc_ms":line["utc_ms"].as_i64(),"speaker":line["speaker"],"actor":line["actor"],"text":text,"tag":tag}));
     }
     Ok(rows)
 }

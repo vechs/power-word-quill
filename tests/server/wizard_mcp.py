@@ -30,6 +30,7 @@ def exercise(env, west, east):
     assert call('wizard_status')['revision']==1
     assert 'session_context' not in {tool['name'] for tool in rpc(key)['tools']}
     assert call('session_context',session=uid(),offset=0) is None
+    assert call('read_dialogue',session=uid(),offset=0) is None
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
@@ -65,8 +66,9 @@ def exercise(env, west, east):
     def sql(text):
         subprocess.run(['psql','-Xq','-v','ON_ERROR_STOP=1',env['PWQ_DATABASE_URL'],'-c',text],check=True)
     sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body,summary)
-    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{line}","text":"The pier","notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
+    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{line}","text":"The pier","speaker":"Robin","utc_ms":1700000000123,"notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
     assert call('campaign_context',offset=0)['sessions'][0]['name']=='Harbour'
+    assert call('read_dialogue',session=sid,offset=0)['entries']==[[1,1700000000123,'Robin',None,'unclassified','The pier']]
     lines=call('session_context',session=sid,offset=0)['lines']
     assert lines[0]['text']=='The pier' and 'notes' not in lines[0]
     doc=uid()
