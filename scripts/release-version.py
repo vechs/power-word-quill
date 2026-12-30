@@ -57,7 +57,7 @@ for name in (
     field("Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 
 # Android locks the shared path dependencies at the workspace version.
-for name in ("quill_design", "quill_sync", "quill_ui"):
+for name in ("quill_design", "quill_portal", "quill_sync", "quill_ui"):
     field("crates/quill_mobile/Cargo.lock", rf'^name = "{name}"\nversion = "([^"]+)"$', current, version)
 plist = "platform/macos/Info.plist"
 field(plist, r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", current, version)

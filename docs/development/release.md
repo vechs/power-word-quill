@@ -38,6 +38,8 @@ To sign public Mac releases with a stable identity, configure the [protected Mac
 
 The macOS test job and archive builder run independently on the same verified commit. Both use the editor built in that release run. The test runner restores or builds the Whisper adapter and checks the model digest. It skips the FFmpeg build. Checksum verification requires this job, even if all six packages are ready earlier. This trades a second Mac runner and some duplicate setup for less elapsed time.
 
+**Android companion checks** stamps a synthetic release version (`1.23.456`) in its disposable checkout. The unsigned build checks that Cargo accepts the stamped lockfile and that Android reports the expected version. Include new workspace-version dependencies of the mobile app in both `scripts/release-version.py` and `tests/build/ci.sh`.
+
 ## Compiler probes
 
 Run **Actions → Compiler probes → Run workflow** to compare the pinned toolchain, nightly defaults and nightly with four frontend threads. By default six independent Linux AMD64 runners compile the server or desktop executable using the release profile. Use the scope selector to measure only one binary. They skip distribution packaging. Each job records its exact compiler revision, Cargo timings and elapsed time after dependency downloads. Compare matching nightly commits only and repeat runs to account for runner variation.

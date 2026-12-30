@@ -34,7 +34,8 @@ jobs:
           cache-bin: false
       - name: Build and inspect the unsigned ARM64 reader
         run: |
-          version=$(python3 scripts/release-version.py)
+          # Exercise the tagged build's locked path dependencies before release.
+          version=$(python3 scripts/release-version.py --stamp 1.23.456)
           PWQ_ANDROID_RELEASE_VERSION="$version" ./scripts/build.sh android-arm64
           "$ANDROID_BUILD_TOOLS/aapt2" dump badging dist/android-arm64/unsigned.apk > "$RUNNER_TEMP/badging"
           code=$(python3 scripts/android-version.py "$version")
