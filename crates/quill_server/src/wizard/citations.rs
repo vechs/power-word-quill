@@ -5,14 +5,64 @@ use super::*;
 #[derive(Deserialize, serde::Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Citation {
-    Document { id: Uuid, version: i64 },
-    Dialogue { id: Uuid, version: i64, line: Uuid },
+    Document {
+        id: Uuid,
+        version: i64,
+    },
+    Dialogue {
+        id: Uuid,
+        version: i64,
+        line: Uuid,
+    },
+    // Accepted only at intake. Stored pins always use the original UUID.
+    DialoguePosition {
+        id: Uuid,
+        version: i64,
+        position: i64,
+    },
 }
 
 const CHANGED: ApiError = ApiError(
     StatusCode::CONFLICT,
     "A cited source changed or is no longer available. Review the original and prepare a fresh draft.",
 );
+
+// Both the compact read and its reverse lookup use precisely the same
+// visible sequence. Lock the revision until the proposal transaction commits.
+pub(crate) async fn dialogue(
+    tx: &mut auth::Tx,
+    w: Uuid,
+    c: Uuid,
+    issuer: Uuid,
+    sid: Uuid,
+    offset: i64,
+    limit: i64,
+) -> ApiResult<Vec<Value>> {
+    if !auth::access::Policy::load(tx, w, c, issuer)
+        .await?
+        .can_cite(sid)
+    {
+        return Err(DENIED);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object(
+         'utc_ms',l->'utc_ms','id',l->>'id','version',s.version,'time',l->>'time',
+         'speaker',left(l->>'speaker',120),'actor',left(l->>'actor',120),
+         'tag',l->>'tag','text',left(l->>'text',1000))
+       FROM sessions s CROSS JOIN LATERAL jsonb_array_elements(s.body->'lines')
+            WITH ORDINALITY AS t(l,i)
+       WHERE s.workspace_id=$1 AND s.campaign_id=$2 AND s.id=$3 AND NOT s.deleted
+         AND coalesce(l->>'source','')<>'Foundry' AND coalesce(l->>'foundry','false')='false'
+       ORDER BY i LIMIT $5 OFFSET $4 FOR SHARE OF s",
+    )
+    .bind(w)
+    .bind(c)
+    .bind(sid)
+    .bind(offset)
+    .bind(limit)
+    .fetch_all(&mut **tx)
+    .await?)
+}
 
 async fn resolve(
     tx: &mut auth::Tx,
@@ -73,7 +123,30 @@ pub(crate) async fn attach(
     draft: Uuid,
     pins: Value,
 ) -> ApiResult<()> {
-    let pins: Vec<Citation> = serde_json::from_value(pins).map_err(|_| INVALID)?;
+    let mut pins: Vec<Citation> = serde_json::from_value(pins).map_err(|_| INVALID)?;
+    if pins.len() > 8 {
+        return Err(INVALID);
+    }
+    for pin in &mut pins {
+        if let Citation::DialoguePosition {
+            id,
+            version,
+            position,
+        } = *pin
+        {
+            if !(1..=100040).contains(&position) || version < 1 {
+                return Err(INVALID);
+            }
+            let rows = dialogue(tx, w, c, issuer, id, position - 1, 1).await?;
+            let line = rows
+                .first()
+                .filter(|row| row["version"] == version)
+                .and_then(|row| row["id"].as_str())
+                .and_then(|v| Uuid::parse_str(v).ok())
+                .ok_or(CHANGED)?;
+            *pin = Citation::Dialogue { id, version, line };
+        }
+    }
     resolve(tx, w, c, issuer, &pins).await?;
     sqlx::query(
         "UPDATE wizard_drafts SET citations=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3",

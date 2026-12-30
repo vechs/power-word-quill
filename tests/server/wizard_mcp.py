@@ -66,9 +66,11 @@ def exercise(env, west, east):
     def sql(text):
         subprocess.run(['psql','-Xq','-v','ON_ERROR_STOP=1',env['PWQ_DATABASE_URL'],'-c',text],check=True)
     sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body,summary)
-    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{line}","text":"The pier","speaker":"Robin","utc_ms":1700000000123,"notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
+    VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{uid()}","source":"Foundry","text":"Roll"}} ,{{"id":"{line}","text":"The pier","speaker":"Robin","utc_ms":1700000000123,"notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
     assert call('campaign_context',offset=0)['sessions'][0]['name']=='Harbour'
-    assert call('read_dialogue',session=sid,offset=0)['entries']==[[1,1700000000123,'Robin',None,'unclassified','The pier']]
+    page=call('read_dialogue',session=sid,offset=0)
+    assert page['version']==1 and line not in json.dumps(page)
+    assert page['entries']==[[1,1700000000123,'Robin',None,'unclassified','The pier']]
     lines=call('session_context',session=sid,offset=0)['lines']
     assert lines[0]['text']=='The pier' and 'notes' not in lines[0]
     doc=uid()
@@ -81,7 +83,14 @@ def exercise(env, west, east):
     for invalid in [dict(evidence[0],line="missing"),dict(evidence[0],version=2),
                     dict(evidence[1],private=True),dict(evidence[1],id=uid())]:
         assert call('suggest_encounter',**dict(proposal,base=4),citations=[invalid]) is None
-    result=call('suggest_encounter',**dict(proposal,base=4),citations=evidence)
+    numbered=dict(kind="dialogue_position",id=sid,position=page["entries"][0][0],version=page["version"])
+    for invalid in [[dict(numbered,position=0)],[dict(numbered,position=2)],[dict(numbered,version=2)],
+                    [numbered,evidence[0]]]:
+        assert call('suggest_encounter',**dict(proposal,base=4),citations=invalid) is None
+    result=call('suggest_encounter',**dict(proposal,base=4),citations=[numbered,evidence[1]])
+    saved=subprocess.check_output(["psql","-At",env["PWQ_DATABASE_URL"],"-c",
+         f"""SELECT citations->0->>'line' FROM wizard_drafts WHERE id='{result["draft_id"]}'"""],text=True)
+    assert saved.strip()==line
     body=dict(id=result["draft_id"],base=5)
     snapshot=api(west,path,gm)
     assert not any(v in json.dumps(snapshot) for v in [sid,doc,"Ebb and flow"])
