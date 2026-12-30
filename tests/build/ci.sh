@@ -225,7 +225,20 @@ assert "--example pwq_cache_warm" in warm and "MACOSX_DEPLOYMENT_TARGET=15.0" in
 assert re.search(r"printf .*'//! [^']+' 'fn main\(\) \{\}' > \"\$example\"", warm)
 assert tests.index("name: web-editor") < tests.index("microphone/check.sh") < tests.index("cargo test")
 assert "streamable_http_auth_scope_and_lifecycle -- --ignored" in tests
-assert "needs: [build, mac-tests, sign-android, web]" in release
+signer = release.split("\n  sign-macos:\n")[1].split("\n  verify:\n")[0]
+assert "needs: [preflight, build, mac-tests, sign-android, web, sign-macos]" in release
+assert "needs.preflight.outputs.mac_sign == 'true' && needs.sign-macos.result == 'success'" in release
+assert "needs.preflight.outputs.mac_sign == 'false' && needs.sign-macos.result == 'skipped'" in release
+assert "&& 'macos-staging' || format('pwq-{0}'" in build
+assert "name: macos-staging" in signer and "name: pwq-macos-arm64" in signer
+assert "needs.verify.result == 'success'" in release and "needs.server.result == 'success'" in release
+assert "environment: macos-signing" in signer and "runs-on: macos-26" in signer
+assert "sparse-checkout-cone-mode: false" in signer and "persist-credentials: false" in signer
+assert "ref: ${{ needs.preflight.outputs.commit }}" in signer and "if: always()" in signer
+assert "secrets.PWQ_MACOS" not in release.replace(signer, "") and "secrets.PWQ_NOTARY" not in release.replace(signer, "")
+assert signer.index("stage-release.py incoming") < signer.index("secrets.PWQ_MACOS") < signer.index("actions/upload-artifact")
+for forbidden in ("cargo ", "actions/cache", "rust-cache", ": write", "build.sh", "check.sh"):
+    assert forbidden not in signer
 PY
 
 # Exercise a cold install, exact hit, version change and bad install without

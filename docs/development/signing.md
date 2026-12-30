@@ -99,7 +99,7 @@ PWQ_DISTRIBUTE=1 PWQ_SIGN_IDENTITY=DEVELOPER_ID_APPLICATION_FINGERPRINT \
 bash tests/build/check.sh dist/notarized macos-arm64
 ```
 
-Replace the fingerprint placeholder with the 40-character fingerprint of your distribution identity. Use these variables for that invocation only. This command sends a freshly staged, signed app to Apple. The build applies the hardened runtime and secure timestamps to nested code and the host. Only the app and microphone helper receive the [audio input entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input). After acceptance, stapling, ticket validation and a Gatekeeper check, the build creates a new ZIP and SHA-256 under `dist/notarized`. A failure leaves any previous output in place. Check the command exit status before distributing. The ordinary local app remains untouched. The default GitHub release workflow has no Apple signing credentials and does not perform this step.
+Replace the fingerprint placeholder with the 40-character fingerprint of your distribution identity. Use these variables for that invocation only. This command sends a freshly staged, signed app to Apple. The build applies the hardened runtime and secure timestamps to nested code and the host. Only the app and microphone helper receive the [audio input entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input). After acceptance, stapling, ticket validation and a Gatekeeper check, the build creates a new ZIP and SHA-256 under `dist/notarized`. A failure leaves any previous output in place. Check the command exit status before distributing. The ordinary local app remains untouched. GitHub releases require separate configuration.
 
 ### Upgrade check
 
@@ -118,3 +118,27 @@ This checks both signatures, bundle ID, usage descriptions and continued satisfa
 - **Want to stop using the local identity?** Remove the export from your profile and run `unset PWQ_SIGN_IDENTITY`. To deliberately replace a signed build with an ad hoc one, run `PWQ_SIGN_IDENTITY=- ./scripts/build.sh macos-arm64`. You can revert the certificate’s Code Signing trust in Keychain Access if you retire it.
 
 For an isolated library, run `CALL_NOTES_PREVIEW_HOME="$PWD/.build/preview" "dist/macos-arm64/Power Word Quill.app/Contents/MacOS/PowerWordQuill"`. Preview launches check permission passively, so use a normal launch for the first approval. FFmpeg source and notices are under `Contents/Resources/FFmpeg`.
+
+## Sign GitHub releases
+
+The repository variable `PWQ_MACOS_DISTRIBUTE` controls public tag builds. Leave it unset for ad hoc builds until your distribution identity is ready. After enabling signing, keep it enabled across updates and renew the certificate under the same Apple team. Changing from an ad hoc build can prompt for permission once. Signing cannot unlock a locked login Keychain.
+
+1. Enrol in the Apple Developer Program. Create a **Developer ID Application** certificate for distribution outside the App Store. Export that identity and its private key as a password-protected PKCS#12 file. Use a dedicated [App Store Connect team API key](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) authorised for notarisation. Keep both originals backed up securely.
+2. In GitHub **Settings → Environments**, create `macos-signing` before enabling the workflow. Restrict deployments to release tags (for example `*.*.*` as a **tag** rule), require independent approval and prevent self-review and administrator bypass. Protect release tag creation and updates and require review of changes to workflows and the Mac signing scripts. Review the tag, commit, signing policy and source of the build before releasing credentials. If the required environment protections are unavailable, keep hosted signing off and use the local distribution procedure.
+3. Add the following values **only to that environment**. Use the 40-character fingerprint shown by `security find-identity -v -p codesigning`. For the encoded files, use `base64 -i path/to/file | pbcopy` on a trusted Mac, paste directly into the corresponding secret and clear the clipboard. Never paste these credentials into chat, logs, repository files or workflow inputs.
+
+    | Environment setting | Kind | Value |
+    | --- | --- | --- |
+    | `PWQ_MACOS_SIGN_IDENTITY` | Variable | Developer ID Application certificate fingerprint |
+    | `PWQ_MACOS_TEAM_ID` | Variable | Ten-character Apple Developer Team ID |
+    | `PWQ_MACOS_P12_BASE64` | Secret | Base64 of the exported PKCS#12 file |
+    | `PWQ_MACOS_P12_PASSWORD` | Secret | Export password |
+    | `PWQ_NOTARY_KEY_BASE64` | Secret | Base64 of the team API key's `.p8` file |
+    | `PWQ_NOTARY_KEY_ID` | Secret | App Store Connect key ID |
+    | `PWQ_NOTARY_ISSUER_ID` | Secret | App Store Connect issuer UUID |
+
+4. In **Settings → Secrets and variables → Actions → Variables**, set the **repository** variable `PWQ_MACOS_DISTRIBUTE=true`. The preflight job needs this policy before the environment is unlocked. A missing credential, unexpected identity, rejected submission or skipped signing job then blocks the desktop release. Never disable the policy to work around a signing failure.
+
+The release tests run without Apple credentials. The protected job rechecks the tag, checks out only signing policy files from the verified commit, validates the tested archive and stages it in an empty directory. The isolated GitHub-hosted Mac never launches the app. It creates a temporary Keychain with a non-exportable signing key and a named notary profile. It signs nested code first, checks the fingerprint and Team ID, submits the fresh build to Apple, staples the ticket and destroys the signing material. The job unpacks the final archive and verifies its identity, ticket and Gatekeeper assessment before producing its checksum. The publisher can only select the final package.
+
+See [GitHub’s certificate installation guide](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications) and [deployment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments). Rehearse the policy without credentials with `bash tests/build/distribution.sh`. For a real signed release, compare the app and helper designated requirements across two successive builds as above.

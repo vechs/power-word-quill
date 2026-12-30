@@ -42,4 +42,20 @@ pwq_notarize_bundle "$app" "$stage"
 [[ $(grep -c '^xcrun stapler staple' "$events") == 1 ]]
 grep -Fqx "xcrun stapler validate $app" "$events"
 grep -Fqx "spctl --assess --type execute $app" "$events"
+PWQ_SIGNING_KEYCHAIN="$stage/test.keychain-db"
+pwq_sign_bundle "$app" "$PWQ_SIGN_IDENTITY" 1
+pwq_notarize_bundle "$app" "$stage"
+[[ $(grep -c -- "--keychain $PWQ_SIGNING_KEYCHAIN" "$events") == 6 ]]
+codesign() {
+    if [[ $1 == -dv ]]; then
+        printf '%s\n' 'Identifier=local.powerwordquill' 'TeamIdentifier=ABCDEFGHIJ' 'Authority=Developer ID Application: Test'
+    else
+        printf 'synthetic leaf' > "${3}0"
+    fi
+}
+pin=$(printf 'synthetic leaf' | shasum -a 1 | awk '{ print $1 }')
+pwq_verify_identity "$app" "$stage" "$pin" ABCDEFGHIJ
+if pwq_verify_identity "$app" "$stage" "$pin" MISMATCHED; then exit 1; fi
+if pwq_verify_identity "$app" "$stage" "$PWQ_SIGN_IDENTITY" ABCDEFGHIJ; then exit 1; fi
+python3 -I tests/build/test_mac_staging.py
 echo 'Development and distribution signing policy passed.'

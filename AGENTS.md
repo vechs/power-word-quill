@@ -77,6 +77,7 @@ For feed changes check `crates/quill/src/store.rs` and the Rust archive reader. 
 
 ## Capture and attribution
 
+- Keep Developer ID and notarisation credentials in the protected `macos-signing` environment. Stage and verify the tag archive before secret use. Never run the staged binary on the signer. Require signing success when enabled and preserve the installed app’s designated requirement on updates from signed builds. Keep passive Keychain reads non-interactive.
 - Restrict Apple notarisation to explicit `PWQ_DISTRIBUTE=1` builds with a Developer ID Application fingerprint and named Keychain profile. Never upload an existing app directory. Use fresh staging, sign nested binaries first, and staple and assess before archiving. Test the policy offline with `bash tests/build/distribution.sh` and check two builds with `tests/build/mac-upgrade.sh`. Do not reset grants.
 
 - **Capture** is a split control. The primary action starts capture or opens the picker. The adjacent arrow exposes additional sources, in-person capture and microphone-only testing. Omit the duplicate primary source. A solo test uses the normal transcription pipeline and saves history. Keep permission failures actionable. Remind users to inform participants before recording.

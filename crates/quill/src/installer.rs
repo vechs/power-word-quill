@@ -322,10 +322,10 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
             return Err(invalid());
         }
     }
-    // GitHub currently publishes ad-hoc builds. Never silently remove an
-    // existing Developer ID signature or change its signing team.
+    // A team can issue different kinds of certificates. Keep the designated
+    // requirement used by macOS to recognise this app across updates as well.
     let identity = Command::new("/usr/bin/codesign")
-        .args(["-dv"])
+        .args(["-dv", "-r-"])
         .arg(installed)
         .output()?;
     if !identity.status.success() {
@@ -335,20 +335,46 @@ fn validate(installed: &Path, candidate: &Path, version: &str) -> io::Result<()>
     verify
         .stdout(Stdio::null())
         .args(["--verify", "--deep", "--strict"]);
-    if let Some(team) = String::from_utf8_lossy(&identity.stderr)
-        .lines()
-        .find_map(|s| s.strip_prefix("TeamIdentifier="))
-        .filter(|s| *s != "not set")
-    {
-        if team.is_empty() || !team.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(invalid());
-        }
-        verify.arg(format!(r#"-R=anchor apple generic and identifier "local.powerwordquill" and certificate leaf[subject.OU] = "{team}""#));
+    // codesign writes the requirement to stdout and signature metadata to stderr.
+    let details = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&identity.stderr),
+        String::from_utf8_lossy(&identity.stdout)
+    );
+    if let Some(requirement) = mac_update_requirement(&details)? {
+        verify.arg(format!("-R={requirement}"));
     }
     if !verify.arg(candidate).status()?.success() {
         return Err(invalid());
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn mac_update_requirement(identity: &str) -> io::Result<Option<String>> {
+    let field = |prefix: &str| {
+        identity
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .filter(|value| !value.is_empty())
+            .ok_or_else(invalid)
+    };
+    let team = field("TeamIdentifier=")?;
+    if team == "not set" && identity.lines().any(|line| line == "Signature=adhoc") {
+        // An ad hoc requirement pins one executable hash. Permit the initial
+        // transition to a signed release after the archive and signature checks.
+        return Ok(None);
+    }
+    let designated = field("designated => ")?;
+    if team == "not set" {
+        return Ok(Some(designated.to_owned()));
+    }
+    if !team.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(invalid());
+    }
+    Ok(Some(format!(
+        r#"({designated}) and anchor apple generic and identifier "local.powerwordquill" and certificate leaf[subject.OU] = "{team}""#
+    )))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -505,6 +531,32 @@ pub(crate) fn run() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_updates_preserve_signing_requirements_except_for_ad_hoc_hashes() -> io::Result<()> {
+        let adhoc = "Signature=adhoc\nTeamIdentifier=not set\n# designated => cdhash H\"00\"";
+        assert_eq!(mac_update_requirement(adhoc)?, None);
+        let signed = "TeamIdentifier=TESTTEAM42\ndesignated => identifier \"local.powerwordquill\" and anchor apple generic";
+        let rule = mac_update_requirement(signed)?.ok_or_else(invalid)?;
+        assert!(rule.starts_with("(identifier \"local.powerwordquill\" and anchor apple generic)"));
+        assert!(rule.contains("certificate leaf[subject.OU] = \"TESTTEAM42\""));
+        let local = "TeamIdentifier=not set\ndesignated => certificate leaf = H\"00\"";
+        assert_eq!(
+            mac_update_requirement(local)?.as_deref(),
+            Some("certificate leaf = H\"00\"")
+        );
+        for invalid in [
+            "",
+            "Signature=adhoc",
+            "TeamIdentifier=not set",
+            "TeamIdentifier=TEAM",
+            "TeamIdentifier=TEAM or true\ndesignated => true",
+        ] {
+            assert!(mac_update_requirement(invalid).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn archive_progress_cannot_approve_an_unvalidated_package() -> io::Result<()> {

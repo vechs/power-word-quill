@@ -34,6 +34,8 @@ gh api 'repos/vechs/power-word-quill/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?p
 
 After the server images publish and all six checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with five archives, one signed APK and six SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
 
+To sign public Mac releases with a stable identity, configure the [protected Mac signing environment](signing.md#sign-github-releases) and set the repository variable `PWQ_MACOS_DISTRIBUTE=true` before tagging. When enabled, verification and publication require the notarised archive. Otherwise the Mac archive uses ad hoc signing.
+
 The macOS test job and archive builder run independently on the same verified commit. Both use the editor built in that release run. The test runner restores or builds the Whisper adapter and checks the model digest. It skips the FFmpeg build. Checksum verification requires this job, even if all six packages are ready earlier. This trades a second Mac runner and some duplicate setup for less elapsed time.
 
 ## Compiler probes

@@ -75,7 +75,7 @@ else
     echo "Built $app"
 fi
 name=power-word-quill-macos-arm64.zip
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$name"
+/usr/bin/ditto -c -k --norsrc --keepParent "$app" "$stage/$name"
 (cd "$stage" && shasum -a 256 "$name" > "$name.sha256")
 mkdir -p "$destination"
 mv "$stage/$name" "$stage/$name.sha256" "$destination/"

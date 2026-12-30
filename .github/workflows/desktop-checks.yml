@@ -50,7 +50,7 @@ jobs:
       - name: Validate packaging metadata, runner routing and release gates
         run: |
           python3 scripts/release-version.py
-          shellcheck -x .github/scripts/*.sh tests/build/{ci,hosts,distribution,mac-upgrade}.sh platform/macos/distribution.sh scripts/build-{android,macos}.sh tests/server/image.sh
+          shellcheck -x .github/scripts/*.sh tests/build/{ci,hosts,distribution,mac-upgrade}.sh platform/macos/{distribution,sign-release}.sh scripts/build-{android,macos}.sh tests/server/image.sh
           bash tests/build/hosts.sh
           bash tests/build/ci.sh
           bash tests/build/distribution.sh

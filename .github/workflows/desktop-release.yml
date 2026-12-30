@@ -27,6 +27,7 @@ jobs:
       version: ${{ steps.scope.outputs.version }}
       commit: ${{ steps.scope.outputs.commit }}
       tag_object: ${{ steps.scope.outputs.tag_object }}
+      mac_sign: ${{ steps.signing.outputs.enabled }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -37,6 +38,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/build-scope.sh >> "$GITHUB_OUTPUT"
+      - name: Select the Mac release policy
+        id: signing
+        env:
+          ENABLED: ${{ vars.PWQ_MACOS_DISTRIBUTE }}
+        run: |
+          case "$ENABLED" in
+            true) echo "enabled=true" >> "$GITHUB_OUTPUT" ;;
+            false|'') echo "enabled=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::PWQ_MACOS_DISTRIBUTE must be true or false."; exit 1 ;;
+          esac
       - name: Validate release version stamping
         if: steps.scope.outputs.version != ''
         env:
@@ -275,7 +286,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pwq-${{ matrix.target }}
+          # An intermediate archive must never match the publisher's pwq-* pattern.
+          name: ${{ matrix.target == 'macos-arm64' && needs.preflight.outputs.mac_sign == 'true' && 'macos-staging' || format('pwq-{0}', matrix.target) }}
           path: dist/power-word-quill-${{ matrix.target }}.*
           if-no-files-found: error
           compression-level: 0
@@ -320,9 +332,79 @@ jobs:
           cargo test --locked --workspace --target-dir .build/gpui-desktop
           cargo test --locked -p quill_core --target-dir .build/gpui-desktop streamable_http_auth_scope_and_lifecycle -- --ignored
 
+  sign-macos:
+    name: Sign and notarise macOS ARM64
+    needs: [preflight, build, mac-tests]
+    if: github.ref_type == 'tag' && needs.preflight.outputs.mac_sign == 'true'
+    environment: macos-signing
+    runs-on: macos-26
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    steps:
+      # Only the reviewed signing policy is checked out. No build, cache or app launch.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.preflight.outputs.commit }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /platform/macos/distribution.sh
+            /platform/macos/AudioInput.entitlements
+            /platform/macos/stage-release.py
+            /platform/macos/sign-release.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-staging
+          path: incoming
+      - name: Recheck refs and stage the tested Mac archive without secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_OBJECT: ${{ needs.preflight.outputs.tag_object }}
+          COMMIT: ${{ needs.preflight.outputs.commit }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/compare/$COMMIT...main?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+          test "$(gh api "$repo/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)" = "$TAG_OBJECT"
+          unset GH_TOKEN
+          python3 -I platform/macos/stage-release.py incoming "$RUNNER_TEMP/pwq-stage" "$GITHUB_REF_NAME"
+          codesign --verify --deep --strict "$RUNNER_TEMP/pwq-stage/Power Word Quill.app"
+      - name: Apply Developer ID and require Apple acceptance
+        env:
+          PWQ_DISTRIBUTE: '1'
+          PWQ_SIGN_IDENTITY: ${{ vars.PWQ_MACOS_SIGN_IDENTITY }}
+          PWQ_MACOS_TEAM_ID: ${{ vars.PWQ_MACOS_TEAM_ID }}
+          PWQ_MACOS_P12_BASE64: ${{ secrets.PWQ_MACOS_P12_BASE64 }}
+          PWQ_MACOS_P12_PASSWORD: ${{ secrets.PWQ_MACOS_P12_PASSWORD }}
+          PWQ_NOTARY_KEY_BASE64: ${{ secrets.PWQ_NOTARY_KEY_BASE64 }}
+          PWQ_NOTARY_KEY_ID: ${{ secrets.PWQ_NOTARY_KEY_ID }}
+          PWQ_NOTARY_ISSUER_ID: ${{ secrets.PWQ_NOTARY_ISSUER_ID }}
+        run: bash platform/macos/sign-release.sh
+      - name: Remove signing material after cancellation or failure
+        if: always()
+        run: |
+          private="$RUNNER_TEMP/pwq-signing"
+          if [[ -d "$private" ]]; then
+            security delete-keychain "$private/release.keychain-db" || true
+            rm -rf "$private"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pwq-macos-arm64
+          path: signed/power-word-quill-macos-arm64.zip*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   verify:
     name: Verify all six uploaded checksums
-    needs: [build, mac-tests, sign-android, web]
+    needs: [preflight, build, mac-tests, sign-android, web, sign-macos]
+    if: >-
+      always() && !cancelled() && needs.preflight.result == 'success' &&
+      needs.build.result == 'success' && needs.mac-tests.result == 'success' &&
+      needs.sign-android.result == 'success' && needs.web.result == 'success' &&
+      ((needs.preflight.outputs.mac_sign == 'true' && needs.sign-macos.result == 'success') ||
+       (needs.preflight.outputs.mac_sign == 'false' && needs.sign-macos.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -342,7 +424,10 @@ jobs:
   publish:
     name: Publish verified tag
     needs: [preflight, verify, server]
-    if: github.ref_type == 'tag' && needs.preflight.outputs.version != ''
+    if: >-
+      always() && !cancelled() && github.ref_type == 'tag' &&
+      needs.preflight.outputs.version != '' && needs.verify.result == 'success' &&
+      needs.server.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -10,7 +10,7 @@
 
 Use the ZIP or tarball for your operating system and CPU. The five packages share the GPUI interface. Windows support remains experimental. Each archive includes the English Whisper model and a matching `.sha256` file is provided separately. On macOS or Linux, keep the two downloads together and run `shasum -a 256 -c <archive>.sha256`. In Windows PowerShell use `Get-FileHash <archive>.zip -Algorithm SHA256` and compare the result with the checksum file. Extract the entire archive.
 
-- **macOS arm64** includes FFmpeg and FFprobe. Automated builds are ad hoc signed and have no Apple notarization. See [Mac signing](development/signing.md) for local development builds and permissions.
+- **macOS arm64** includes FFmpeg and FFprobe. Automated builds can be ad hoc signed or [Developer ID signed and notarised](development/signing.md#sign-github-releases). Check the extracted app with `spctl --assess --type execute --verbose "Power Word Quill.app"`. See [Mac signing](development/signing.md) for local development builds and permissions.
 - **Linux amd64 and arm64** require a Wayland desktop and the [Linux runtime dependencies](platforms/linux.md).
 - **Windows amd64 and arm64** require the [Windows runtime tools](#windows-preview).
 

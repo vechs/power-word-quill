@@ -20,6 +20,9 @@ pwq_sign_bundle() {
     input=()
     if [[ "$distribution" == 1 ]]; then
         sign+=(--timestamp --options runtime)
+        if [[ -n ${PWQ_SIGNING_KEYCHAIN:-} ]]; then
+            sign+=(--keychain "$PWQ_SIGNING_KEYCHAIN")
+        fi
         input=(--entitlements platform/macos/AudioInput.entitlements)
     fi
     # Both the parent app and its AVFoundation helper require microphone access.
@@ -34,10 +37,15 @@ pwq_sign_bundle() {
 
 pwq_notarize_bundle() {
     local bundle=$1 stage=$2
+    local -a profile
+    profile=(--keychain-profile "$PWQ_NOTARY_PROFILE")
+    if [[ -n ${PWQ_SIGNING_KEYCHAIN:-} ]]; then
+        profile+=(--keychain "$PWQ_SIGNING_KEYCHAIN")
+    fi
     # Only a new staging bundle may be sent. Never submit a local installation.
     [[ "$bundle" == "$stage/Power Word Quill.app" && -n "$stage" && -d "$bundle" && ! -L "$bundle" ]] || return 1
     ditto -c -k --sequesterRsrc --keepParent "$bundle" "$stage/submit.zip" || return 1
-    xcrun notarytool submit "$stage/submit.zip" --keychain-profile "$PWQ_NOTARY_PROFILE" \
+    xcrun notarytool submit "$stage/submit.zip" "${profile[@]}" \
         --wait --timeout 45m --output-format json > "$stage/response.json" || return 1
     python3 - "$stage/response.json" <<'PY' || return 1
 import json, sys
@@ -50,4 +58,16 @@ PY
     xcrun stapler validate "$bundle" || return 1
     codesign --verify --deep --strict "$bundle" || return 1
     spctl --assess --type execute "$bundle"
+}
+
+# Check the actual leaf certificate, not only the signing label or Team ID.
+pwq_verify_identity() {
+    local app=$1 dir=$2 expected=$3 team=$4 metadata fingerprint
+    metadata=$(codesign -dv --verbose=4 "$app" 2>&1) || return 1
+    grep -Fxq 'Identifier=local.powerwordquill' <<< "$metadata" || return 1
+    grep -Fxq "TeamIdentifier=$team" <<< "$metadata" || return 1
+    grep -q '^Authority=Developer ID Application: ' <<< "$metadata" || return 1
+    codesign -d --extract-certificates "$dir/leaf-" "$app" || return 1
+    fingerprint=$(shasum -a 1 "$dir/leaf-0" | awk '{ print toupper($1) }') || return 1
+    [[ "$fingerprint" == "$(tr '[:lower:]' '[:upper:]' <<< "$expected")" ]]
 }
