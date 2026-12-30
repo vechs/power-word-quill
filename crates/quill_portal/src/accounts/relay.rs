@@ -104,7 +104,7 @@ impl App {
             }
             return;
         }
-        if !matches!(s(&data, "provider"), "foundry" | "none" | "") {
+        if !matches!(s(&data, "provider"), "foundry" | "none" | "owlbear" | "") {
             self.close();
             self.notice = "This virtual tabletop requires a newer client.".into();
             return;
@@ -112,7 +112,9 @@ impl App {
         self.open("a:relay");
         self.set(
             "relay-provider",
-            if data["configured"] == true {
+            if data["provider"] == "owlbear" {
+                "owlbear"
+            } else if data["configured"] == true {
                 "foundry"
             } else {
                 "none"
@@ -142,7 +144,7 @@ impl App {
                 "private"
             },
         );
-        if data["configured"] != true && data["editable"] == true {
+        if data["configured"] != true && data["provider"] != "owlbear" && data["editable"] == true {
             self.set("relay-panel", "edit");
         }
         self.accounts.relay.preset = data;
@@ -169,7 +171,7 @@ impl App {
                 self.effect(json!({"kind":"a:copy","value":relay.gm_key}))
             }
             "a:relay-edit" if edit => self.set("relay-panel", "edit"),
-            "a:relay-remove" if edit && d["configured"] == true => {
+            "a:relay-remove" if edit && (d["configured"] == true || d["provider"] == "owlbear") => {
                 self.set("relay-panel", "remove")
             }
             "a:relay-delete" if edit && self.get("relay-panel") == "remove" => {
@@ -177,6 +179,11 @@ impl App {
                 self.save_relay(body);
             }
             "a:relay-save" if edit && self.get("relay-panel") == "edit" => {
+                if self.get("relay-provider") == "owlbear" && d["configured"] != true {
+                    let body = json!({"provider":"owlbear","base":d["revision"]});
+                    self.save_relay(body);
+                    return;
+                }
                 if self.get("relay-provider") != "foundry" {
                     return;
                 }
@@ -416,8 +423,13 @@ impl App {
         if relay.busy {
             rows.push(caption("p", "Saving relay settings…"));
         } else if self.get("relay-panel") == "remove" {
-            rows.push(caption("p","Remove this campaign’s relay and stop managed hosting? Copies of settings already shared cannot be recalled."));
-            rows.push(command("Remove relay", "a:relay-delete").class("danger"));
+            if d["provider"] == "owlbear" {
+                rows.push(caption("p", "Remove Owlbear Rodeo from this campaign?"));
+                rows.push(command("Remove tabletop", "a:relay-delete").class("danger"));
+            } else {
+                rows.push(caption("p","Remove this campaign’s relay and stop managed hosting? Copies of settings already shared cannot be recalled."));
+                rows.push(command("Remove relay", "a:relay-delete").class("danger"));
+            }
         } else if self.get("relay-panel") == "edit" {
             rows.push(labelled(
                 "Virtual tabletop",
@@ -427,11 +439,18 @@ impl App {
                     vec![
                         ("none".into(), "None".into()),
                         ("foundry".into(), "Foundry VTT".into()),
+                        ("owlbear".into(), "Owlbear Rodeo · read only".into()),
                     ],
                 ),
             ));
             if self.get("relay-provider") != "foundry" {
-                if d["configured"] == true {
+                if self.get("relay-provider") == "owlbear" && d["configured"] != true {
+                    rows.push(caption(
+                        "small",
+                        "Preview selected character labels locally. No live relay or publishing.",
+                    ));
+                    rows.push(primary("Use Owlbear Rodeo", "a:relay-save"));
+                } else if d["configured"] == true || d["provider"] == "owlbear" {
                     rows.push(command("Remove relay", "a:relay-remove").class("danger"));
                 } else {
                     rows.push(caption("small", "No relay shared with this campaign."));
@@ -474,6 +493,30 @@ impl App {
                 caption("small","Only the relay address and world ID are shared. Each player must approve access in Foundry."),
                 primary("Save relay","a:relay-save")
             ]);
+        } else if d["provider"] == "owlbear" {
+            rows.push(caption("h3", "Owlbear Rodeo · read only"));
+            rows.push(caption("small","Paste a reviewed character selection from the PWQ extension. This preview is private and clears when closed."));
+            let raw = self.get("relay-selection");
+            rows.push(labelled(
+                "Character selection",
+                field("textarea", "relay-selection", raw),
+            ));
+            if !raw.is_empty() {
+                if let Some(labels) = quill_design::vtt::owlbear_selection(raw) {
+                    for name in labels {
+                        rows.push(text("p", name).class("foundry-entry"));
+                    }
+                } else {
+                    rows.push(caption(
+                        "small",
+                        "Use a selection with 1 to 100 character labels.",
+                    ));
+                }
+            }
+            if d["editable"] == true {
+                rows.push(command("Change tabletop", "a:relay-edit"));
+            }
+            return sheet("Virtual tabletop", rows);
         } else if d["configured"] != true {
             rows.push(caption("p", "No relay shared with this campaign."));
         } else {

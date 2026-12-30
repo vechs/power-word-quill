@@ -117,6 +117,7 @@ pub(super) async fn require_detached(
 
 #[derive(Default, Deserialize)]
 struct Preset {
+    read_only_provider: String,
     revision: i64,
     world: String,
     relay_url: String,
@@ -136,7 +137,7 @@ impl Preset {
         let url = if visible { &self.relay_url } else { "" };
         let browser = ORIGINS.get().is_some_and(|origins| allowed(origins, url));
         json!({
-            "provider": if url.is_empty() { "none" } else { "foundry" },
+            "provider": if visible && !self.read_only_provider.is_empty() {self.read_only_provider.as_str()} else if url.is_empty() { "none" } else { "foundry" },
             "configured": !url.is_empty(),
             "editable":editable,
             "managed_available":login && owner && CONTROL.get().is_some(),
@@ -224,6 +225,7 @@ struct Change {
 enum Binding {
     None { base: i64 },
     Foundry(Change),
+    Owlbear { base: i64 },
 }
 
 async fn select_provider(
@@ -232,10 +234,15 @@ async fn select_provider(
     path: Path<(Uuid, Uuid)>,
     Json(binding): Json<Binding>,
 ) -> ApiResult<Json<Value>> {
+    let adapter = if matches!(binding, Binding::Owlbear { .. }) {
+        "owlbear"
+    } else {
+        ""
+    };
     let change = match binding {
         Binding::Foundry(change) if !change.world.is_empty() => change,
         Binding::Foundry(_) => return Err(INVALID),
-        Binding::None { base } => Change {
+        Binding::None { base } | Binding::Owlbear { base } => Change {
             base,
             world: String::new(),
             relay_url: String::new(),
@@ -243,14 +250,24 @@ async fn select_provider(
             shared: false,
         },
     };
-    write(state, user, path, Json(change)).await
+    save(state, user, path, Json(change), adapter).await
 }
 
 async fn write(
+    state: State<AppState>,
+    user: User,
+    path: Path<(Uuid, Uuid)>,
+    body: Json<Change>,
+) -> ApiResult<Json<Value>> {
+    save(state, user, path, body, "").await
+}
+
+async fn save(
     State(state): State<AppState>,
     user: User,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Change>,
+    adapter: &str,
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
@@ -265,6 +282,13 @@ async fn write(
         .fetch_one(&mut *tx)
         .await?;
     let previous = preset(&mut tx, wid, cid).await?;
+    // Replacing a live connection always takes a separate reviewed disconnect.
+    if !adapter.is_empty() && !previous.relay_url.is_empty() {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Remove the Foundry relay before switching tabletop.",
+        ));
+    }
     let managed = !body.foundry_origin.is_empty();
     if (previous.payer.is_some() || managed) && !owner
         || previous.payer.is_some_and(|id| id != user.id)
@@ -300,6 +324,7 @@ async fn write(
         ));
     }
     let mut result = Preset {
+        read_only_provider: adapter.to_owned(),
         revision: body.base + 1,
         world: body.world,
         relay_url: body.relay_url,
@@ -315,16 +340,20 @@ async fn write(
         ))?;
         secret = service.apply(wid, cid, user.id, &mut result).await?;
     }
-    sqlx::query("INSERT INTO campaign_relays(workspace_id,campaign_id,revision,relay_url,world,shared,foundry_origin,payer)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-        ON CONFLICT(workspace_id,campaign_id) DO UPDATE SET revision=$3,relay_url=$4,world=$5,shared=$6,foundry_origin=$7,payer=$8")
+    sqlx::query("INSERT INTO campaign_relays(workspace_id,campaign_id,revision,relay_url,world,shared,foundry_origin,payer,read_only_provider)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT(workspace_id,campaign_id) DO UPDATE SET revision=$3,relay_url=$4,world=$5,shared=$6,foundry_origin=$7,payer=$8,read_only_provider=$9")
         .bind(wid).bind(cid).bind(result.revision).bind(&result.relay_url).bind(&result.world).bind(result.shared)
-        .bind(&result.foundry_origin).bind(result.payer).execute(&mut *tx).await?;
+        .bind(&result.foundry_origin).bind(result.payer).bind(adapter).execute(&mut *tx).await?;
     auth::admin::audit(
         &mut tx,
         wid,
         user.id,
-        "Changed Foundry relay",
+        if adapter.is_empty() && previous.read_only_provider.is_empty() {
+            "Changed Foundry relay"
+        } else {
+            "Changed campaign tabletop"
+        },
         None,
         None,
         None,

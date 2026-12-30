@@ -987,3 +987,34 @@ fn personal_gm_role_requires_confirmation_and_a_fresh_grant() {
     app.accounts.qr = true;
     assert!(app.personal_gm().is_none());
 }
+
+#[test]
+fn tabletop_selection_never_enters_foundry_or_sends_pasted_labels() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:relay", "");
+    app.accounts_reply(
+        "a:relay",
+        json!({"editable":true,"revision":4,"provider":"none"}),
+    );
+    app.set("relay-provider", "owlbear");
+    app.accounts_action("a:relay-save", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"provider":"owlbear","base":4})
+    );
+    app.accounts_reply(
+        "a:relay-saved",
+        json!({"editable":true,"revision":5,"provider":"owlbear","configured":false}),
+    );
+    app.effects.clear();
+    app.set(
+        "relay-selection",
+        r#"{"provider":"owlbear","version":1,"labels":["Lantern Warden"]}"#,
+    );
+    assert!(contains(&app.accounts_modal(), "Lantern Warden"));
+    app.accounts_action("a:relay-copy", "");
+    assert!(app.effects.is_empty());
+    app.close();
+    assert!(app.get("relay-selection").is_empty());
+}

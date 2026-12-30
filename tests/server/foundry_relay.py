@@ -139,9 +139,18 @@ def check(env, west, east, service):
         assert "gm_secret" not in api(west, path, account)
     assert api(west,path,device)["foundry_origin"] == ""
     api(west,ws+"/campaigns/"+campaign+"/leave",owner,dict(action="delete",confirmation="DELETE"),status=409)
+    api(west, vtt, owner, dict(base=3, provider="owlbear"), "PUT", 409)
     removed = api(west, vtt, owner, dict(base=3, provider="none"), "PUT")
     assert removed["provider"] == "none"
     assert not removed["configured"] and not service.requests[-1]["world"]
+    api(east,vtt,token,dict(base=4,provider="owlbear"),"PUT",403)
+    api(east,vtt,owner,dict(base=4,provider="owlbear",world="harbour"),"PUT",422)
+    selection=api(west,vtt,gm,dict(base=4,provider="owlbear"),"PUT")
+    assert selection["provider"]=="owlbear" and not selection["configured"] and not selection["browser"]
+    assert api(east,vtt,owner)["provider"]=="owlbear"
+    assert api(east,vtt,token)["provider"]=="none"
+    api(east,vtt,owner,dict(base=4,provider="none"),"PUT",409)
+    assert api(east,vtt,owner,dict(base=5,provider="none"),"PUT")["revision"]==6
     api(west, ws + "/members/" + player["user_id"], owner, method="DELETE", status=204)
     api(east, path, device, status=404)
 

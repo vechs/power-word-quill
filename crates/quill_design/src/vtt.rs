@@ -34,6 +34,8 @@ fn directory_pages_require_fresh_continuations() {
 pub enum Provider {
     /// Foundry world documents. Compendium entries have their own inline pages.
     Foundry,
+    /// A private, read-only preview of selected character labels.
+    Owlbear,
 }
 
 impl Provider {
@@ -41,6 +43,7 @@ impl Provider {
     #[must_use]
     pub fn book(self, id: &str) -> Option<&str> {
         match self {
+            Self::Owlbear => None,
             Self::Foundry => {
                 let (book, page) = id.split_once(".JournalEntryPage.")?;
                 let entry = book.strip_prefix("JournalEntry.")?;
@@ -57,6 +60,7 @@ impl Provider {
     #[must_use]
     pub fn offers_wizard(self, role: &str) -> bool {
         match self {
+            Self::Owlbear => false,
             Self::Foundry => role == "gm",
         }
     }
@@ -137,4 +141,49 @@ mod tests {
         assert!(!Provider::Foundry.offers_wizard("owner"));
         assert!(Provider::Foundry.offers_wizard("gm"));
     }
+}
+
+/// Read a small, explicitly pasted selection. Do not interpret raw scene data,
+/// URLs, IDs or arbitrary metadata as a document. The preview is never synced.
+#[must_use]
+pub fn owlbear_selection(input: &str) -> Option<Vec<String>> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Selection {
+        provider: String,
+        version: u8,
+        labels: Vec<String>,
+    }
+    if input.len() > 65536 {
+        return None;
+    }
+    let data: Selection = serde_json::from_str(input).ok()?;
+    (data.provider == "owlbear"
+        && data.version == 1
+        && (1..=100).contains(&data.labels.len())
+        && data.labels.iter().all(|label| {
+            !label.trim().is_empty()
+                && label.chars().count() <= 100
+                && !label.contains(char::is_control)
+        }))
+    .then_some(data.labels)
+}
+
+#[test]
+fn foreign_tokens_have_no_document_authority() {
+    assert_eq!(
+        Provider::Owlbear.book("JournalEntry.A.JournalEntryPage.B"),
+        None
+    );
+    assert!(!Provider::Owlbear.offers_wizard("gm"));
+    let mut sample = serde_json::json!({"provider":"owlbear","version":1,"labels":["Mira","Mira"]});
+    assert_eq!(
+        owlbear_selection(&sample.to_string())
+            .expect("labels")
+            .len(),
+        2
+    );
+    sample["secret"] = serde_json::json!("hidden");
+    assert!(owlbear_selection(&sample.to_string()).is_none());
+    assert!(owlbear_selection(&" ".repeat(65537)).is_none());
 }
