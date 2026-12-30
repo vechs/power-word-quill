@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,25 @@ CONNECTOR = Path(os.environ.get("PWQ_CONNECTOR_DIR", ROOT / "FoundryVTT"))
 sys.path.insert(0, str(CONNECTOR / "relay"))
 import test_server
 from snapshots import SnapshotConfig
+
+
+def setUpModule():
+    # A cold build or another Cargo job can outlive the relay handshake deadline.
+    # Resolve the actual libtest binary before obtaining any short-lived tickets.
+    global desktop_tests
+    output = subprocess.check_output([
+        "cargo", "test", "--locked", "-p", "quill_core", "--lib", "--no-run",
+        "--message-format=json-render-diagnostics",
+        "--target-dir", os.environ.get("CARGO_TARGET_DIR", ".build/gpui-desktop"),
+    ], cwd=ROOT)
+    desktop_tests, = (row["executable"] for row in map(json.loads, output.splitlines())
+                      if row["reason"] == "compiler-artifact"
+                      and row["target"]["name"] == "quill_core" and row.get("executable"))
+    tests = subprocess.check_output([desktop_tests, "--list", "--ignored"], text=True)
+    for name in ("foundry::library::tests::automatic_tls", "foundry::library::tests::library_tls",
+                 "foundry::tests::relay_tls"):
+        if f"{name}: test" not in tests.splitlines():
+            raise RuntimeError(f"Missing relay integration test {name}")
 
 
 class AutomaticLibrary(test_server.RelayFixture):
@@ -36,9 +56,7 @@ class AutomaticLibrary(test_server.RelayFixture):
             "node", str(CONNECTOR / "tests/library-bridge.mjs"),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
         desktop = await asyncio.create_subprocess_exec(
-            "cargo", "test", "--locked", "-p", "quill_core", "--lib",
-            "--target-dir", os.environ.get("CARGO_TARGET_DIR", ".build/gpui-desktop"),
-            "foundry::library::tests::automatic_tls", "--", "--ignored",
+            desktop_tests, "--exact", "foundry::library::tests::automatic_tls", "--ignored",
             cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
                               CN_TEST_CERT=str(self.cert)))
         try:
@@ -80,9 +98,7 @@ class Desktop(test_server.Session):
         self.assertEqual((await publisher.receive_json(timeout=2))["library"], 2)
         await publisher.send_json({"library": 2, "enable": True})
         process = await asyncio.create_subprocess_exec(
-            "cargo", "test", "--locked", "-p", "quill_core",
-            "--target-dir", os.environ.get("CARGO_TARGET_DIR", ".build/gpui-desktop"),
-            "foundry::library::tests::library_tls", "--", "--ignored",
+            desktop_tests, "--exact", "foundry::library::tests::library_tls", "--ignored",
             cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
                               CN_TEST_CERT=str(self.cert)))
         try:
@@ -140,8 +156,7 @@ class Desktop(test_server.Session):
         publisher = await self.connect(await self.ticket("player", "a", test_server.ONE))
         self.assertTrue((await publisher.receive_json(timeout=2))["ready"])
         process = await asyncio.create_subprocess_exec(
-            "cargo", "test", "--locked", "-p", "quill_core",
-            "--target-dir", os.environ.get("CARGO_TARGET_DIR", ".build/gpui-desktop"), "foundry::tests::relay_tls", "--", "--ignored",
+            desktop_tests, "--exact", "foundry::tests::relay_tls", "--ignored",
             cwd=ROOT, env=dict(os.environ, CN_TEST_PORT=str(self.client.server.port),
                               CN_TEST_CERT=str(self.cert)))
         try:
