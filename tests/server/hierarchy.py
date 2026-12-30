@@ -138,6 +138,7 @@ def check(env, west, east):
     assert "document/"+note not in api(west,sync,player)["resources"]
     illustrated = recovery + "?attachments=true"
     assert api(west, illustrated, player) == []  # clone permission still off
+    assert not api(west, inventory, player)["recovery"]["campaigns"][0]["image_count"]
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="gm", clone=True, status=409)
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="selected", clone=True)
     briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
@@ -159,7 +160,8 @@ def check(env, west, east):
     assert copied["id"] == note and copied["version"] == 2 and copied["text"] == body
     assert copied["attachments"] == dict(cover=png, images=images)
     assert not {"secrets", "recipients", "image_data", "author"} & copied.keys()
-    assert api(east, inventory, player)["recovery"]["campaigns"][0]["documents"] == {note: 2}
+    available = api(east, inventory, player)["recovery"]["campaigns"][0]
+    assert available["documents"] == {note: 2} and available["image_count"] == 2
     change(campaign, "defaults", 5, access="private", inherited=False, clone=False)
     assert [item["id"] for item in api(west, materials, player)] == [note]
     another = uid()

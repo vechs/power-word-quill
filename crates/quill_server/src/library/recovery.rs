@@ -27,17 +27,22 @@ pub(super) async fn manifest(
     // identities in one query and apply the effective GM role per campaign.
     let campaigns: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'name', c.name, 'grant', p.revision,
-            'documents', COALESCE((
-                SELECT jsonb_object_agg(d.id, d.version)
+            'documents', COALESCE(allowed.documents, '{}'::jsonb),
+            'image_count', CASE WHEN COALESCE(p.copy,true) THEN COALESCE(allowed.images,0) END)
+         FROM campaigns c LEFT JOIN campaign_access p
+            ON (p.workspace_id, p.campaign_id, p.user_id)=(c.workspace_id,c.id,$2)
+         CROSS JOIN LATERAL (
+                SELECT jsonb_object_agg(d.id, d.version) AS documents,
+                    sum(CASE WHEN jsonb_typeof(d.body->'png')='string' THEN 1 ELSE 0 END +
+                        CASE WHEN jsonb_typeof(d.body->'images')='array'
+                            THEN jsonb_array_length(d.body->'images') ELSE 0 END) AS images
                 FROM materials d
                 WHERE (d.workspace_id,d.campaign_id)=(c.workspace_id,c.id)
                 AND COALESCE(p.copy, true) AND d.allow_clone
                 AND (d.author=$2 OR d.visibility='campaign'
                     OR (d.visibility='gm' AND COALESCE($5::jsonb->>(c.id::text),$6)='gm')
                     OR (d.visibility='selected' AND $2=ANY(d.recipients)))
-            ), '{}'::jsonb))
-         FROM campaigns c LEFT JOIN campaign_access p
-            ON (p.workspace_id, p.campaign_id, p.user_id)=(c.workspace_id,c.id,$2)
+            ) allowed
          WHERE c.workspace_id=$1 AND ($3::uuid[] IS NULL OR c.id=ANY($3))
             AND NOT (c.id=ANY($4)) ORDER BY c.id",
     )
