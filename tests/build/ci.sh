@@ -221,6 +221,8 @@ for step in native.split("\n    - "):
 assert "if [[ $MICROPHONE_ONLY != true ]]" in native
 assert "matrix.target == 'macos-arm64' && steps.plan.outputs.dependencies-hit != 'true'" in warm
 assert "--example pwq_cache_warm" in warm and "MACOSX_DEPLOYMENT_TARGET=15.0" in warm
+# The generated crate inherits the desktop workspace's deny(missing_docs).
+assert re.search(r"printf .*'//! [^']+' 'fn main\(\) \{\}' > \"\$example\"", warm)
 assert tests.index("name: web-editor") < tests.index("microphone/check.sh") < tests.index("cargo test")
 assert "streamable_http_auth_scope_and_lifecycle -- --ignored" in tests
 assert "needs: [build, mac-tests, sign-android, web]" in release

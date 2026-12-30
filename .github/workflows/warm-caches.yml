@@ -93,7 +93,7 @@ jobs:
         run: |
           example=crates/quill/examples/pwq_cache_warm.rs
           mkdir -p "$(dirname "$example")"
-          (set -C; printf 'fn main() {}\n' > "$example")
+          (set -C; printf '%s\n' '//! Compile desktop dependencies for the release cache.' 'fn main() {}' > "$example")
           trap 'rm -f "$example"' EXIT
           unset PWQ_REQUIRE_WEB
           CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/whisper-adapter" MACOSX_DEPLOYMENT_TARGET=15.0 \
