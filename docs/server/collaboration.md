@@ -29,18 +29,23 @@ Open **Foundry → Library and live events** or use the campaign relay settings.
 - Use **Foundry → Recorded room rolls** to review results, even after the invitation closes. A playable time requires an uploaded take covering that moment in the same room. Recording rolls is independent of uploading audio. Rolls remain with the session until it is deleted. Desktop recovery includes the rolls with the corresponding microphone room recording.
 - When copying is allowed, **Download public rolls (JSON)** saves an optional local file from the visible event history. It contains the clock type, millisecond offsets, roll categories, totals and verified d20 results when supplied. Names, document contents, identifiers and chat are excluded.
 
+Desktop recording excludes pauses from audio offsets. Browser room offsets start when the room opens and continue through silent gaps. PWQ accepts new rolls only while a consented take is active and its heartbeat is recent. Uploading an independent recording does not attach its timeline to room events.
+
 Closing the panel disconnects both sockets and drops the tab’s key, documents and events. The server keeps only the public rolls explicitly recorded. Starting a new viewer requires fresh approval.
 
 ## Prepare a campaign draft
 
-Sign in fully as a **campaign GM**. Ownership alone does not grant access. Choose **Campaign wizard** from campaign Home, Foundry or Campaign settings in the hybrid portal. Home and Campaign settings also work before the first shared session. A QR session, the demo, and the classic browser interface do not offer this editor. Choose **Pathfinder Second Edition** or **Dungeons & Dragons Fifth Edition** and set the game system. Changing systems requires an empty draft list.
+Sign in fully as a **campaign GM**. If you own the campaign and run the game, open **Campaign settings → Become a GM** in the hybrid browser and confirm. This gives you access to GM-only documents and hidden secret blocks in that campaign. Your other campaigns and workspace role stay unchanged. **Step down as GM** keeps ownership and revokes your wizard keys, public handout links and queued extension approvals for that campaign. Workspace activity records both changes.
+
+Choose **Campaign wizard** from campaign Home, Foundry or Campaign settings in the hybrid portal. Home and Campaign settings also work before the first shared session. A QR session, the demo, and the classic browser interface do not offer this editor. Choose **Pathfinder Second Edition** or **Dungeons & Dragons Fifth Edition** and set the game system. Changing systems requires an empty draft list.
 
 For **5e**, prepare items with weight, price, rarity and attunement, monsters with challenge rating and combat statistics, or encounters with groups of creatures by challenge rating. You can edit and transfer saved drafts between 5e campaigns. Templates, MCP proposals, encounter XP evaluation and sending drafts to Foundry currently require **Pathfinder Second Edition**.
 
 - Choose **Item**, **Monster** or **Encounter** to begin. **Browse templates** searches the server’s optional packs. Choose **reference** there to look up a rule without changing your draft. Manual drafts work without packs.
 - For an encounter, enter the party level and size, then the names, levels and counts of the creatures. **Save and evaluate** displays the server’s XP and difficulty estimate. Edit and save again to compare different combinations.
 - **MCP access** issues a key for the displayed endpoint for 24 hours. Copy it once into a trusted client and clear the clipboard. Reissuing replaces the previous key. Leave the context checkbox off unless you want to share permitted session dialogue and cloneable documents with that client. **Refresh** the draft list and check each MCP suggestion before using it. Choose **Revoke key** to stop access early.
-- To reuse work, open **Knowledge → Transfer**, select the campaign and choose **Campaign wizard drafts**. Open the saved draft and choose **Copy via Transfer**. Review the destination workspace and campaign, then **Confirm copy**. Both campaigns require GM access and the same game system. The destination GMs can edit their own independent copy. No Foundry action occurs.
+- For a suggestion with citations, choose **Review cited sources**. Check the excerpts against the proposal before copying it or sending it for review in Foundry. If a source has changed or you can no longer access it, prepare a new draft from current material. Editing an existing proposal preserves its source revisions.
+- To reuse work, open **Knowledge → Transfer**, select the campaign and choose **Campaign wizard drafts**. Open the saved draft and choose **Copy via Transfer**. Review the destination workspace and campaign, then **Confirm copy**. Both campaigns require GM access and the same game system. The destination GMs can edit their own independent copy. It keeps the manual or MCP attribution but leaves source links in the original campaign. Review the actual draft text for spoilers before copying. No Foundry action occurs.
 
 ### Optional PF2e pack cache
 

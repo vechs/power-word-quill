@@ -90,7 +90,8 @@ def exercise(env, west, east):
     api(west, "/workspaces", foreground, status=401)
     api(west, native, foreground, login, status=401)
     api(west, path + "/mcp", foreground, dict(context=True), status=401)
-    api(west, path + "/review", foreground, dict(id=missing, base=0), status=401)
+    for restricted in ("/review", "/sources"):
+        api(west, path + restricted, foreground, dict(id=missing, base=0), status=401)
     another = api(east, native, device, login)["token"]
     api(west, path, foreground, status=401)
     api(east, native, another, method="DELETE", status=204)
