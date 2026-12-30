@@ -701,6 +701,13 @@ impl Channel {
                 }
             }
             Some(next) if (next - expected).abs() < 0.5 => next,
+            Some(next) if expected > next => {
+                // A short capture stall can recover before the four-second
+                // watchdog fires. Never concatenate speech across that hole.
+                completed =
+                    std::mem::take(&mut self.gate).finish(matches!(source, Source::Microphone));
+                expected
+            }
             _ => expected,
         };
         self.next_frame = Some(position + CHUNK as f64 / RATE);
@@ -744,10 +751,22 @@ impl Channel {
 }
 
 struct Block {
+    reader: Option<Arc<()>>,
     raw: Option<Box<Frame>>,
     source: Source,
     instant: Instant,
     samples: [f32; CHUNK],
+}
+
+impl Block {
+    fn current_for(&self, microphone: Option<&AudioInput>) -> bool {
+        !self.source.mic()
+            || self
+                .reader
+                .as_ref()
+                .zip(microphone)
+                .is_some_and(|(id, input)| Arc::ptr_eq(id, &input.id))
+    }
 }
 
 fn sample_from_pcm(bytes: &[u8; 4]) -> f32 {
@@ -773,6 +792,7 @@ fn discord_blocks(sender: mpsc::Sender<Block>) -> impl FnMut(&[u8]) + Send {
                 cursor = 0;
                 if sender
                     .send(Block {
+                        reader: None,
                         raw: None,
                         source: Source::Discord,
                         instant: Instant::now(),
@@ -808,6 +828,7 @@ fn open_discord(
 }
 
 struct AudioInput {
+    id: Arc<()>,
     child: Child,
     reader: Option<JoinHandle<()>>,
 }
@@ -912,6 +933,8 @@ impl AudioInput {
             ))
         })?;
         let mut output = child.stdout.take().expect("Audio stdout was piped");
+        let id = Arc::new(());
+        let reader_id = Arc::clone(&id);
         let reader = thread::spawn(move || {
             let array = matches!(source, Source::Array);
             let mut pcm = vec![0; CHUNK * 4 * if array { 6 } else { 1 }];
@@ -931,6 +954,7 @@ impl AudioInput {
                 };
                 if sender
                     .send(Block {
+                        reader: Some(Arc::clone(&reader_id)),
                         raw,
                         source: source.clone(),
                         instant: Instant::now(),
@@ -943,6 +967,7 @@ impl AudioInput {
             }
         });
         Ok(Self {
+            id,
             child,
             reader: Some(reader),
         })
@@ -1553,6 +1578,8 @@ fn record(
                     room_activity = Activity::default();
                 }
                 mic_seen = Instant::now();
+                mic_buffers_until = mic_seen;
+                mic_voice_until = mic_seen;
                 last_mic_voice = None;
                 match AudioInput::open(mic_source.clone(), mic_target.as_deref(), pcm.clone(), None)
                 {
@@ -1672,6 +1699,12 @@ fn record(
         let Ok(mut block) = blocks.recv_timeout(Duration::from_millis(50)) else {
             continue;
         };
+        // Pending PCM from a disconnected or replaced microphone cannot
+        // count as the first buffer from the new input or clear its warning.
+        // Keep independently captured Discord audio on its own timeline.
+        if !block.current_for(mic.as_ref()) {
+            continue;
+        }
         let source = block.source;
         let echo_reference = channels.get(&Source::Discord).and_then(|c| c.next_frame);
         let channel = channels
@@ -2237,6 +2270,68 @@ mod tests {
         assert_eq!(first.samples, [0.; CHUNK]);
         assert!(blocks.try_recv().is_err());
         Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn queued_microphone_blocks_cannot_restore_a_replaced_reader() -> io::Result<()> {
+        let (pcm, blocks) = mpsc::channel();
+        let open = || {
+            let mut mic = Command::new("/bin/sh");
+            mic.args([
+                "-c",
+                "dd if=/dev/zero bs=1280 count=1 2>/dev/null; exec /bin/sleep 10",
+            ]);
+            AudioInput::spawn(mic, Source::Microphone, pcm.clone(), None)
+        };
+        let first = open()?;
+        let mut stale = blocks
+            .recv_timeout(Duration::from_secs(3))
+            .expect("first helper");
+        assert!(stale.current_for(Some(&first)));
+        drop(first);
+        assert!(!stale.current_for(None));
+        let next = open()?;
+        assert!(!stale.current_for(Some(&next)));
+        let silent = blocks
+            .recv_timeout(Duration::from_secs(3))
+            .expect("replacement helper");
+        assert!(silent.current_for(Some(&next)));
+        assert_eq!(silent.samples, [0.; CHUNK]);
+        stale.source = Source::Discord;
+        assert!(stale.current_for(None));
+        Ok(())
+    }
+
+    #[test]
+    fn resumed_native_audio_does_not_merge_speech_across_stalls() {
+        let settings = Settings::default();
+        let activity = Activity::default();
+        for source in [Source::Microphone, Source::Discord] {
+            let mut channel = Channel::new(&source);
+            for episode in 0..144 {
+                let start = episode as f64 * 300.;
+                for i in 0..20 {
+                    let (at, previous) = channel
+                        .advance(start + f64::from(i) * 0.02, &source)
+                        .expect("fresh block");
+                    if i == 0 && episode > 0 {
+                        let utterance = previous.expect("flush before a new phrase");
+                        assert_eq!(utterance.metadata.time, start - 300.);
+                        assert_eq!(utterance.samples.len(), 20 * CHUNK);
+                    } else {
+                        assert!(previous.is_none());
+                    }
+                    assert!(
+                        channel
+                            .ingest(&source, &[0.15; CHUNK], at, 0.15, &activity, &settings)
+                            .is_none()
+                    );
+                }
+            }
+            let final_packet = channel.finish(&source).expect("last phrase");
+            assert_eq!(final_packet.metadata.time, 143. * 300.);
+        }
     }
 
     #[cfg(target_os = "macos")]

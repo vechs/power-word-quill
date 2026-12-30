@@ -360,6 +360,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         for i in 0..151 {
             tx.send(Block {
+                reader: None,
                 source: Source::Microphone,
                 samples: [if i < 150 { -0.5 } else { 1. }; CHUNK],
                 instant: Instant::now(),

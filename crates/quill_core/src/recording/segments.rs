@@ -507,10 +507,28 @@ pub fn recover(package: &Path) -> io::Result<bool> {
             .file_stem()
             .and_then(|name| name.to_str())
             .and_then(|name| name.parse::<u64>().ok());
-        if index.is_none_or(|i| i > state.sealed || part(&dir, i) != path) || path.is_symlink() {
-            return Err(io::Error::other(
-                "Unexpected files in audio recovery directory",
-            ));
+        let index = index
+            .filter(|&i| i <= state.sealed && part(&dir, i) == path)
+            .ok_or_else(|| io::Error::other("Unexpected files in audio recovery directory"))?;
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() {
+            return Err(io::Error::other("Expected an ordinary recording segment"));
+        }
+        // A crash may leave only a subset of already published parts.
+        // Verify every surviving one before restarting cleanup. In particular
+        // a stale zero-frame checkpoint must never discard a non-empty take.
+        if let Some(published) = state.published_frames {
+            let start = index * FRAMES;
+            let valid = if index == state.sealed {
+                start + state.tail_frames(meta.len())? == published
+            } else {
+                meta.len() == state.bytes(start, start + FRAMES)
+            };
+            if !valid {
+                return Err(io::Error::other(
+                    "Published length conflicts with retained audio",
+                ));
+            }
         }
     }
     Segments {
@@ -591,6 +609,33 @@ mod tests {
         assert!(recover(root.path())?);
         assert_eq!(open_tracks(&mic)?.expect("pair").1, 246);
         assert!(!pending(root.path()));
+        Ok(())
+    }
+
+    #[test]
+    fn recovery_preserves_pcm_when_cleanup_checkpoint_is_stale() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("recording.wav");
+        let mut recorder = Recorder::start(path.clone(), 0., true)?;
+        recorder.ingest(&[0.5; 1600], true, 0.);
+        recorder.flush(3.)?;
+        drop(recorder);
+        let dir = root.path().join(DIRECTORY);
+        let checkpoint = dir.join(MANIFEST);
+        let pcm = part(&dir, 0);
+        let before = fs::read(&pcm)?;
+        assert_eq!(before.len(), 3200);
+        let mut state: Manifest = serde_json::from_reader(File::open(&checkpoint)?)?;
+        state.published_frames = Some(0);
+        fs::write(&checkpoint, serde_json::to_vec(&state)?)?;
+        assert!(recover(root.path()).is_err());
+        assert_eq!(fs::read(&pcm)?, before);
+        // A repaired checkpoint can still publish the original samples.
+        state.published_frames = None;
+        fs::write(&checkpoint, serde_json::to_vec(&state)?)?;
+        assert!(recover(root.path())?);
+        assert_eq!(solo_bytes(&path)?, Some(3200));
+        assert_eq!(&fs::read(&track_paths(&path)[0])?[44..], before);
         Ok(())
     }
 

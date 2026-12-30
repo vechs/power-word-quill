@@ -32,12 +32,16 @@ Use at least 6 GB of free temporary space. These tests use generated samples and
 
 ```sh
 cargo test --locked -p quill_core -- recording::segments::tests --include-ignored --nocapture --test-threads=1
-cargo test --locked -p power-word-quill -- media::backlog media::space media::tests::paused ui::shell::tests::elapsed media::deferred
+cargo test --locked -p power-word-quill -- media::backlog media::space media::tests::paused media::tests::queued_microphone media::tests::resumed_native ui::shell::tests::elapsed media::deferred
 ```
 
 The accelerated dual-input recording covers 12 hours and one second of audio. Each five-minute interval includes a two-second interruption on both inputs, late buffers from the gap and a one-second remote outage before the checkpoint. At each boundary the fixture drains settled audio on the compacted clock, validates the on-disk manifest and sealed segment length, and verifies that recovery leaves the active writer alone. It checks the joined sources, exact silent ranges, the last sample, a standalone WAV rendered by the ZIP mix routine and on-demand seeks across all 144 boundaries. Only the original two tracks should remain in the session folder. The printed durations measure test execution on this machine.
 
+The cleanup recovery test injects a stale zero-frame publication checkpoint into a synthetic solo take. Recovery must leave the original PCM untouched and successfully republish it after the checkpoint is repaired.
+
 The shorter tests simulate a full destination during a mix and retry from unchanged sources, exercise restart after partial publication, and check pause times and space reservations. A second simulated 12-hour timeline repeatedly fills the 16-phrase decoder channel. Each burst contains 32 alternating local and remote packets, with a seven-second pause halfway through. Check all 4,608 packets for speech order, speaker evidence, capture time, compacted offsets, backlog markers and removal of temporary spill files.
+
+The native input tests inject 144 separate bursts on each capture clock and verify one timed phrase per burst. A separate Unix helper test keeps a silent block from the previous microphone in flight across replacement and verifies that only the new helper restores the input.
 
 Real-device overnight verification remains separate. With a disposable campaign and consent, test 12 hours or longer on each target and device combination. Check actual reconnects, sleep and wake, repeated pause and resume, backend overload, free-space warnings on a capacity-limited test volume, final consolidation and cleanup. Compare the original tracks with a ZIP exported into a separate folder. Verify playback on both sides of each five-minute boundary and open a legacy mixed recording. Keep personal recordings and identifiers out of reports.
 
