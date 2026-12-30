@@ -28,6 +28,16 @@ pub const TITLE_SIZE: f32 = 36.;
 /// Vertical space for each collection row.
 pub const ROW_HEIGHT: f32 = 37.;
 
+/// Virtual collection outside the category counts. A map is still one entry.
+pub const ATLAS: usize = COLLECTIONS.len();
+/// Supported magnifications for an uncropped map.
+pub const MAP_ZOOM: [u8; 3] = [1, 2, 3];
+/// Location covers qualify as maps even before the first pin is placed.
+/// Earlier scene imports used the plural display label as their category.
+pub fn location(category: &str) -> bool {
+    matches!(category, "Location" | "Locations")
+}
+
 /// Localisable section labels in classification order.
 pub const NAMES: [&str; COLLECTIONS.len()] = [
     "Sessions",
@@ -47,7 +57,11 @@ pub fn collection_index(knowledge: bool, category: &str) -> usize {
     if !knowledge {
         return CATEGORIES.len();
     }
-    match rules::collection_index(category) {
+    match rules::collection_index(if location(category) {
+        "Location"
+    } else {
+        category
+    }) {
         i if i < CATEGORIES.len() => i,
         _ => 3, // A legacy claim can never enter the Notebook filter.
     }
@@ -126,6 +140,10 @@ mod tests {
                 collection_glyph(category)
             );
         }
+        assert_eq!(
+            collection_index(true, "Locations"),
+            collection_index(true, "Location")
+        );
         counts[collection_index(false, "Lore")] += 1;
         counts[collection_index(true, "Notebook")] += 1;
         assert_eq!(CollectionRow::new(None, &counts).count, 11);

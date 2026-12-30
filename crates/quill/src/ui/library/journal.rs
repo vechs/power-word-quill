@@ -68,7 +68,7 @@ impl Desktop {
     pub(super) fn knowledge_journal_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let query = self.campaign_query(cx);
         let m = &self.materials;
-        let atlas = CATEGORIES.len() + 1;
+        let atlas = layout::ATLAS;
         let tools = atlas + 1;
         let pending = m
             .path

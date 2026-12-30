@@ -31,7 +31,7 @@ impl SceneDraft {
         item.has_image = true;
         item.png = Some(png);
         if let Self::Location(points) = self {
-            item.category = "Locations".into();
+            item.category = "Location".into();
             let notes: BTreeSet<_> = book
                 .items
                 .iter()
@@ -99,10 +99,11 @@ fn aspect(bytes: &[u8]) -> Option<f32> {
 impl Material {
     pub(super) fn is_map(&self) -> bool {
         self.author.is_none()
-            && self.kind == Kind::Knowledge
             && self.has_image
             && self.png.is_some()
-            && !self.pins.is_empty()
+            && (self.kind == Kind::Handout
+                || (self.kind == Kind::Knowledge
+                    && (!self.pins.is_empty() || quill_design::journal::location(&self.category))))
     }
 
     // Check only the 24-byte header when listing candidates. The selected
@@ -261,10 +262,9 @@ impl Desktop {
         editor: Option<&Editor>,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        if item.author.is_some()
-            || item.kind != Kind::Knowledge
-            || (!item.has_image)
-            || (editor.is_none() && item.pins.is_empty())
+        if editor.is_none() && !item.is_map()
+            || editor.is_some()
+                && (item.author.is_some() || item.kind != Kind::Knowledge || !item.has_image)
         {
             return None;
         }
@@ -377,7 +377,7 @@ impl Desktop {
                 })
             };
             let active = selected == Some(target);
-            if let Some(pin) = position {
+            if let Some(pin) = position.filter(|_| !view.pins_hidden) {
                 let (x, y) = pin.fraction();
                 let tip = title.clone();
                 map = map.child(
@@ -436,9 +436,6 @@ impl Desktop {
                     .truncate()
                     .on_click(choose()),
             );
-        }
-        if count == 0 && !editing {
-            return None;
         }
         let mut pane = stack().gap_1();
         if !editing {
@@ -523,7 +520,7 @@ mod tests {
         book.items = vec![target, linked_location, shared, plain];
         let location = SceneDraft::Location(points).material("Coast".into(), "PNG".into(), &book);
         assert!(location.kind == Kind::Knowledge && location.visibility == Audience::Private);
-        assert_eq!(location.category, "Locations");
+        assert_eq!(location.category, "Location");
         assert_eq!(location.links, [id, town]);
         assert!(location.maps(id));
         assert_eq!(location.pins.len(), 2);
@@ -533,6 +530,13 @@ mod tests {
         let handout = SceneDraft::Handout.material("Coast".into(), "PNG".into(), &book);
         assert!(handout.kind == Kind::Handout && handout.visibility == Audience::Private);
         assert!(handout.links.is_empty() && handout.pins.is_empty());
+        assert!(handout.is_map());
+        let mut coast = SceneDraft::Location(vec![]).material("Coast".into(), "PNG".into(), &book);
+        assert!(coast.is_map());
+        coast.category = "Locations".into();
+        assert!(coast.is_map());
+        coast.author = Some(Uuid::new_v4());
+        assert!(!coast.is_map());
     }
 
     #[test]

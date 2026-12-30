@@ -12,6 +12,7 @@ pub(in crate::ui::library) struct Views(BTreeMap<Uuid, View>);
 pub(super) struct View {
     open: bool,
     pub(super) labels: bool,
+    pub(super) pins_hidden: bool,
     muted: BTreeSet<usize>,
     tag: Option<String>,
     page: usize,
@@ -100,27 +101,52 @@ impl<'a> Legend<'a> {
         cx: &Context<Desktop>,
     ) -> Div {
         let filter = format!("{}  {}/{}", tr("Layers"), self.visible, self.total);
-        let mut bar = row()
-            .child(
-                choice("atlas-layers", filter, view.open || view.filtered())
-                    .aria_expanded(view.open)
+        let mut bar = row();
+        if self.total > 0 || view.filtered() {
+            bar = bar
+                .child(
+                    choice("atlas-layers", filter, view.open || view.filtered())
+                        .aria_expanded(view.open)
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let state = app.materials.journal.maps.edit(id);
+                            state.open = !state.open;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    visibility_button("atlas-pins", !view.pins_hidden)
+                        .aria_label(format!(
+                            "{} · {}",
+                            if view.pins_hidden {
+                                tr("Reveal")
+                            } else {
+                                tr("Hide")
+                            },
+                            tr("Pin")
+                        ))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            let state = app.materials.journal.maps.edit(id);
+                            state.pins_hidden = !state.pins_hidden;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    choice(
+                        "atlas-labels",
+                        tr("Pin labels"),
+                        view.labels && !view.pins_hidden,
+                    )
+                    .aria_selected(view.labels && !view.pins_hidden)
                     .on_click(cx.listener(move |app, _, _, cx| {
                         let state = app.materials.journal.maps.edit(id);
-                        state.open = !state.open;
+                        state.labels = state.pins_hidden || !state.labels;
+                        state.pins_hidden = false;
                         cx.notify();
                     })),
-            )
-            .child(
-                choice("atlas-labels", tr("Pin labels"), view.labels)
-                    .aria_selected(view.labels)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        let state = app.materials.journal.maps.edit(id);
-                        state.labels = !state.labels;
-                        cx.notify();
-                    })),
-            )
-            .child(div().flex_1());
-        for level in 1u8..=3 {
+                );
+        }
+        bar = bar.child(div().flex_1());
+        for level in quill_design::journal::MAP_ZOOM {
             let selected = view.zoom.max(1) == level;
             bar = bar.child(
                 choice(
@@ -151,6 +177,7 @@ impl<'a> Legend<'a> {
                             state.tag = None;
                             state.page = 0;
                             state.muted.clear();
+                            state.pins_hidden = false;
                             cx.notify();
                         })),
                 ),
