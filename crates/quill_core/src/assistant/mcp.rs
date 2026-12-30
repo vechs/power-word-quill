@@ -255,13 +255,10 @@ fn streamable_http_auth_scope_and_lifecycle() -> StorageResult<()> {
         &origin,
         json!({"jsonrpc":"2.0","method":"tools/list","id":2}),
     )?;
-    assert_eq!(
-        serde_json::from_str::<Value>(&body)?["result"]["tools"]
-            .as_array()
-            .expect("JSON array")
-            .len(),
-        16
-    );
+    let listing = serde_json::from_str::<Value>(&body)?;
+    let tools = listing["result"]["tools"].as_array().expect("JSON array");
+    assert_eq!(tools, &Registry::campaign(d.path()).definitions());
+    assert!(tools.iter().any(|tool| tool["name"] == "read_dialogue"));
     let (_, body) = send(
         key,
         &origin,

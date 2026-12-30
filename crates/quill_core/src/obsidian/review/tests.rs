@@ -349,6 +349,7 @@ fn configured_review(knowledge: bool) -> StorageResult<()> {
             data["entries"][0],
             json!([
                 1,
+                978_307_276_000_i64,
                 "Sam",
                 "Marigold",
                 "unclassified",
