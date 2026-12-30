@@ -295,14 +295,12 @@ impl Desktop {
             bottom = bottom
                 .child(label(format!("{} · {status}", remote.target.name)))
                 .child(row().when(!remote.busy, |d| {
-                    d.child(
-                        button("materials-refresh", tr("Refresh")).on_click(cx.listener(
-                            |app, _, _, cx| {
-                                app.request_materials(Action::Load, cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
+                    d.child(refresh_button("materials-refresh").on_click(cx.listener(
+                        |app, _, _, cx| {
+                            app.request_materials(Action::Load, cx);
+                            cx.notify();
+                        },
+                    )))
                 }));
         }
         if m.remote.is_none() && !self.server.material_options().is_empty()

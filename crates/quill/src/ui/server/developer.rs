@@ -297,7 +297,7 @@ impl Desktop {
             return (
                 title,
                 form.child(
-                    button("grant-retry", tr("Refresh")).on_click(
+                    refresh_button("grant-retry").on_click(
                         cx.listener(|v, _, _, cx| v.developer_action(Operation::List, cx)),
                     ),
                 ),
@@ -432,7 +432,7 @@ impl Desktop {
             );
         }
         let mut nav = div().flex().gap_2().child(
-            button("grant-refresh", tr("Refresh"))
+            refresh_button("grant-refresh")
                 .on_click(cx.listener(|v, _, _, cx| v.developer_action(Operation::List, cx))),
         );
         for (id, name, page) in [

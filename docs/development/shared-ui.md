@@ -347,6 +347,8 @@ node tests/studio/hybrid-graph.mjs
 node tests/studio/workspace-report.mjs --graph
 ```
 
+The hidden Mac host also checks the four session tools, Review Queue, keyboard shortcuts, Licenses, the seven Settings tabs, Notebook and Transfer. The Settings preview uses temporary demo preferences and skips host device discovery. These captures show synthetic data, including empty states.
+
 Open `dist/portal-parity/workspaces.html` locally. The additional `--graph` report opens at Graph and includes GPUI versus SVG and Chrome versus Firefox comparisons in `dist/portal-parity/graph.html`. The report embeds the synthetic PNGs. Click an image to enlarge it or use the arrow keys to change views. To include earlier browser captures, set `PWQ_PREVIOUS_CAPTURES` to a separate directory with matching hybrid PNG filenames.
 
 The checked-in `tests/studio/desktop-reference.json` contains colour and ink counts for a 10 × 10 grid over the first 1360 × 684 logical pixels below the app navigation. CI uses this small reference without a Mac GPU. Setting `PWQ_DESKTOP_CAPTURES` also checks the freshly rendered desktop against it. Review the actual images for missing content, clipping and unexpected layout changes. Only after accepting a new desktop design, run `node tests/studio/portal-parity.mjs --record` with that variable set, inspect the updated reference and rerun without the flag. Keep screenshots under `dist/`.

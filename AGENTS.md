@@ -46,6 +46,8 @@ Include behaviour and visual parity coverage in the same change as each shared i
 
 ## Where to work
 
+Use the shared refresh glyph and accessible name for native refresh actions. Keep the non-blocking Campaign Intelligence progress check tied to the selected, open, active run. Preserve pending edits and cancel stale reads on manual action, dismissal or scope change. Never retry a write automatically. Exercise native captures with synthetic data and no host device discovery.
+
 Keep plan parsing, reminders, recap excerpts and statistics in `quill_design::planning`. Test the desktop view first and compare with `node tests/studio/prepare.mjs`. Only approved, current Knowledge revisions may feed an editable private recap. Keep secret blocks out of the draft. Require a signed-in campaign GM and a separate confirmation per outbound announcement. Never send plan text to the receiver. Use only a disposable loopback sink in tests and exercise simultaneous delivery claims with `tests/server/extensions.py`.
 
 Keep bulk ZIP imports in an unused directory. Check the whole batch before publication and never merge an imported campaign into an existing library automatically. Keep developer keys out of logs and presentation values. Require explicit scope selection and a separate issue or revoke confirmation.

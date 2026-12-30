@@ -279,7 +279,7 @@ impl Desktop {
                 .child(heading(tr("Workspace")))
                 .when(!self.server.busy, |g| {
                     g.child(
-                        icon_button("reload-workspaces", "refresh.svg", tr("Refresh"))
+                        refresh_button("reload-workspaces")
                             .on_click(cx.listener(|app, _, _, cx| app.refresh_workspaces(cx))),
                     )
                 }),

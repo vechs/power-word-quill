@@ -109,6 +109,9 @@ public final class ReaderCheck extends Instrumentation {
             expect("Discard", true);
             expect("Use as template", false);
             expect("New entry", true);
+            // Wait for the editor. "Quest" also occurs on the outgoing journal card.
+            expect("Enter title", false);
+            expect("Save entry", false);
             expect("Quest", true);
             // Await the new collection's accessibility tree. The old button
             // may still be visible briefly and belongs to a different outline.

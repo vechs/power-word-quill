@@ -224,14 +224,12 @@ impl Desktop {
             );
         }
         if !busy && w.catalog.is_some() && w.draft.is_none() {
-            bar = bar.child(
-                icon_button("world-refresh", "refresh.svg", tr("Refresh")).on_click(cx.listener(
-                    |v, _, _, cx| {
-                        v.world.refresh();
-                        cx.notify();
-                    },
-                )),
-            );
+            bar = bar.child(refresh_button("world-refresh").on_click(cx.listener(
+                |v, _, _, cx| {
+                    v.world.refresh();
+                    cx.notify();
+                },
+            )));
         }
         if w.client.is_some() {
             bar = bar.child(
@@ -592,12 +590,10 @@ impl Desktop {
             })
             .when(self.world.tab == Kind::Events, |body| {
                 body.child(row().child(label(tr("Recorded events")).flex_1()).child(
-                    icon_button("update-events", "refresh.svg", tr("Refresh")).on_click(
-                        cx.listener(|v, _, _, cx| {
-                            v.world.events.invalidate();
-                            cx.notify();
-                        }),
-                    ),
+                    refresh_button("update-events").on_click(cx.listener(|v, _, _, cx| {
+                        v.world.events.invalidate();
+                        cx.notify();
+                    })),
                 ))
             })
     }

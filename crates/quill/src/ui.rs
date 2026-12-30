@@ -608,6 +608,10 @@ fn tool_button(
         .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
 }
 
+fn refresh_button(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    tool_button(id, quill_design::Glyph::Refresh.path(), tr("Refresh"))
+}
+
 fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     controls().menu_item(id, label)
 }
@@ -825,6 +829,7 @@ impl Desktop {
                             if !view.settings.demo {
                                 view.poll_pairing(cx);
                                 view.poll_server(cx);
+                                view.poll_intelligence(cx);
                             }
                         })
                         .is_err()
@@ -1958,6 +1963,11 @@ impl Desktop {
             return;
         }
 
+        self.open_settings_form(page, cx);
+        self.devices_tab(page, cx);
+    }
+
+    fn open_settings_form(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
         self.server.clear_confirmation();
         self.menu = None;
         self.assistant.key_status = None;
@@ -1998,7 +2008,6 @@ impl Desktop {
             custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
             draft: Box::new(self.settings.clone()),
         });
-        self.devices_tab(page, cx);
         cx.notify();
     }
 
@@ -2661,14 +2670,9 @@ impl Desktop {
                                     [],
                                     queue.findings.len()
                                 )))
-                                .child(
-                                    tool_button("refresh-review", "refresh.svg", tr("Refresh"))
-                                        .on_click(
-                                            cx.listener(|view, _, _, cx| {
-                                                view.open_review_queue(cx)
-                                            }),
-                                        ),
-                                )
+                                .child(refresh_button("refresh-review").on_click(
+                                    cx.listener(|view, _, _, cx| view.open_review_queue(cx)),
+                                ))
                                 .child(self.queue_review_button(queue, cx))
                                 .child(
                                     button("close-review", tr("Close")).on_click(
@@ -5626,7 +5630,17 @@ impl Render for Desktop {
                             .children(self.web_banner(cx))
                             .children(permission_notice)
                             .when_some(
-                                warning.filter(|_| self.dismissed_device.is_none()),
+                                warning.filter(|_| {
+                                    self.dismissed_device.is_none()
+                                        && !matches!(
+                                            self.dialog,
+                                            Some(Dialog::Settings {
+                                                page: SettingsPage::Audio,
+                                                template: None,
+                                                ..
+                                            })
+                                        )
+                                }),
                                 |view, warning| {
                                     view.child(
                                         Banner::render("dismiss-device", &warning, true, cx, |v| {

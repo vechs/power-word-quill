@@ -210,10 +210,8 @@ impl Reader {
                     .child(label(tr(
                         "Settings unavailable. Refresh before trying again.",
                     )))
-                    .child(Self::button(
+                    .child(Self::refresh_button(
                         "refresh-profile",
-                        tr("Refresh"),
-                        false,
                         cx,
                         Self::refresh_appearance,
                     ));

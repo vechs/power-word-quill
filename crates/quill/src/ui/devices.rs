@@ -15,6 +15,10 @@ impl Desktop {
         cx.spawn(async |this, cx| {
             loop {
                 let Ok(active) = this.read_with(cx, |v, _| {
+                    // Demo screenshots and tours must never enumerate the host's inputs.
+                    if v.settings.demo {
+                        return false;
+                    }
                     v.live.is_some()
                         || v.audio_settings().input_device.is_some()
                         || v.audio_settings().output_device.is_some()

@@ -131,7 +131,7 @@ impl Desktop {
         let data = match &self.bin {
             State::Ready(data) => data,
             State::Failed => {
-                return div().child(button("reload-bin", tr("Refresh")).on_click(cx.listener(
+                return div().child(refresh_button("reload-bin").on_click(cx.listener(
                     |v, _, _, cx| {
                         v.bin = State::Idle;
                         cx.notify();

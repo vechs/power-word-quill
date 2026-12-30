@@ -13,6 +13,7 @@ pub(super) struct Panel {
     editing: Option<(uuid::Uuid, usize, bool)>,
     invalid: bool,
     waiting: Option<Receiver<History>>,
+    progress: Option<Receiver<History>>,
 }
 
 impl Reader {
@@ -32,6 +33,7 @@ impl Reader {
             return;
         };
         if panel.waiting.is_none() && self.remote && self.page == Page::Review {
+            panel.progress = None;
             panel.input = None;
             panel.editing = None;
             panel.invalid = false;
@@ -119,18 +121,55 @@ impl Reader {
         let Some(panel) = &mut self.intelligence else {
             return false;
         };
-        let Some(wait) = &panel.waiting else {
+        // A manual action drops the background receiver. Never repaint a
+        // loading screen or replace edits while a progress check is running.
+        if panel.waiting.is_none() {
+            if panel.input.is_some()
+                || panel.editing.is_some()
+                || !self.remote
+                || self.page != Page::Review
+                || !panel.review.progress_due(std::time::Instant::now())
+            {
+                panel.progress = None;
+                return false;
+            }
+            if panel.progress.is_none() {
+                if let (Some(session), Some(version), Some(client)) = (
+                    self.state.session.as_ref(),
+                    self.state.intelligence_version(),
+                    &self.client,
+                ) {
+                    panel.progress = Some(client.intelligence(
+                        self.state.account_id.clone(),
+                        session.clone(),
+                        version,
+                        Command::refresh(),
+                    ));
+                }
+                return false;
+            }
+        }
+        let Some(wait) = panel.waiting.as_ref().or(panel.progress.as_ref()) else {
             return false;
         };
-        match wait.try_recv() {
+        let changed = match wait.try_recv() {
             Ok(history) if Some(history.version) == self.state.intelligence_version() => {
-                panel.review.received(history)
+                if panel.progress.is_some() {
+                    panel.review.progress_changed(history)
+                } else {
+                    panel.review.received(history);
+                    true
+                }
             }
             Err(TryRecvError::Empty) => return false,
-            _ => panel.review.history = None,
-        }
+            _ => {
+                panel.review.history = None;
+                true
+            }
+        };
         panel.waiting = None;
-        true
+        panel.progress = None;
+        changed
     }
     fn configure_review(&mut self, change: impl FnOnce(&mut Review)) {
         if let Some(p) = &mut self.intelligence
@@ -147,12 +186,9 @@ impl Reader {
                 .px_3()
                 .py_1()
                 .child(label(tr("Campaign intelligence")).flex_1())
-                .child(
-                    action("reload-runs", "↻", false, cx, |r| {
-                        r.request_intelligence(Command::refresh())
-                    })
-                    .aria_label(tr("Refresh")),
-                )
+                .child(Self::refresh_button("reload-runs", cx, |r| {
+                    r.request_intelligence(Command::refresh())
+                }))
                 .child(
                     action("close-runs", "×", false, cx, |r| r.intelligence = None)
                         .aria_label(tr("Close")),

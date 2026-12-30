@@ -2,7 +2,10 @@
 //! never local dialogue, attachments, highlights or microphone recordings.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::io;
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 /// Classification wire names and translation keys, in transcript order.
@@ -59,7 +62,7 @@ impl Default for Options {
 }
 
 /// One private proposal. No generated text is logged.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 pub struct Draft {
     /// Title of the suggested entry.
     pub title: String,
@@ -85,7 +88,7 @@ pub struct Draft {
 }
 
 /// A run can be resumed from any client with the same account.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 pub struct Run {
     /// Stable server run.
     pub id: Uuid,
@@ -121,7 +124,7 @@ impl Run {
 }
 
 /// Authoritative server state. Keep only while viewing this session online.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 pub struct History {
     /// Current transcript version.
     pub version: u64,
@@ -333,6 +336,7 @@ pub struct Review {
     pub selected: Option<Uuid>,
     /// Zero-based index in the selected run.
     pub index: usize,
+    received_at: Option<Instant>,
 }
 
 impl Review {
@@ -347,7 +351,35 @@ impl Review {
         if !history.runs.iter().any(|r| Some(r.id) == self.selected) {
             self.select(history.runs.first().map(|r| r.id));
         }
+        self.received_at = Some(Instant::now());
         self.history = Some(history);
+    }
+
+    /// A silent progress read only needs a repaint when authorised data changed.
+    pub fn progress_changed(&mut self, history: History) -> bool {
+        if self.history.as_ref() == Some(&history) {
+            self.received_at = Some(Instant::now());
+            return false;
+        }
+        self.received(history);
+        true
+    }
+
+    /// A foreground client may read progress for the selected active job.
+    /// Never replace locally edited proposals, even on another run.
+    pub fn progress_due(&self, now: Instant) -> bool {
+        self.received_at
+            .is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(5))
+            && self
+                .run()
+                .is_some_and(|r| matches!(r.status.as_str(), "queued" | "running"))
+            && self.history.as_ref().is_some_and(|history| {
+                !history
+                    .runs
+                    .iter()
+                    .flat_map(|r| &r.drafts)
+                    .any(|d| d.edited)
+            })
     }
     /// Select a run from the history.
     pub fn select(&mut self, id: Option<Uuid>) {
@@ -430,6 +462,40 @@ redacted!(History, Run, Draft, Command);
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn progress_only_polls_active_work_and_never_replaces_edits() {
+        let id = Uuid::new_v4();
+        let mut review = Review::default();
+        let response = json!({"managed":false,"sponsored":true,"version":7,"runs":[
+            {"id":id,"version":7,"location":"workspace","status":"queued","completed":0,"total":1,"question":"","drafts":[]},
+            {"id":Uuid::new_v4(),"version":7,"location":"workspace","status":"completed","completed":1,"total":1,"question":"","drafts":[{"category":"Quest","text":"A clue","title":"Clue","sources":[Uuid::new_v4()],"decision":"pending"}]}
+        ]});
+        let snapshot = || serde_json::from_value(response.clone()).expect("history");
+        assert!(review.progress_changed(snapshot()));
+        assert!(!review.progress_changed(snapshot()));
+        let now = review.received_at.expect("received");
+        let due = now + Duration::from_secs(5);
+        assert!(!review.progress_due(now));
+        assert!(review.progress_due(due));
+        for (state, expected) in [
+            ("running", true),
+            ("completed", false),
+            ("failed", false),
+            ("cancelled", false),
+            ("stale", false),
+            ("unknown", false),
+        ] {
+            review.history.as_mut().expect("history").runs[0].status = state.into();
+            assert_eq!(review.progress_due(due), expected);
+        }
+        let h = review.history.as_mut().expect("history");
+        h.runs[0].status = "running".into();
+        assert!(h.edit(h.runs[1].id, 0, None, Some("Local changes")));
+        assert!(!review.progress_due(due));
+        review.history = None;
+        assert!(!review.progress_due(due));
+    }
+
     #[test]
     fn selection_is_explicit_and_never_includes_local_data() {
         let id = Uuid::new_v4();

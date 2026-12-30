@@ -10,7 +10,7 @@ Choose **Open Knowledge on this phone** to write without pairing. The five [Know
 
 ## Explore Knowledge on a phone
 
-Choose **Open Knowledge on this phone** to try a private journal. Use **+ New entry** to record an event, give it a date and link it to people or places. Tap a title in **Graph** to follow a connection. **Transfer** lets you review a copy before saving it.
+Choose **Open Knowledge on this phone** to try a private journal. Use **+ New entry** to record an event, give it a date and link it to people or places. Choose **Save entry** at the end of the form, or **Discard** beside the private draft label. Tap a title in **Graph** to follow a connection. **Transfer** lets you review a copy before saving it.
 
 On narrow and landscape screens, scroll down to move the tabs out of the reading area. Scroll back to the top to switch views. The header identifies the visible library as **On this phone**, **Paired desktop** or **PWQ Server**. You can keep the desktop paired while writing in the private phone journal. Server campaigns also show the workspace name. In Knowledge, **Private on this device** identifies local entries even in a server campaign. **Server copy** identifies entries published to that server.
 

@@ -444,6 +444,24 @@ impl Reader {
         }
     }
 
+    fn refresh_button(
+        id: &'static str,
+        cx: &Context<Self>,
+        action: impl Fn(&mut Self) + 'static,
+    ) -> gpui::Stateful<Div> {
+        Controls::new(colours(), 1.)
+            .icon_button(id, tr("Refresh"), Glyph::Refresh.path())
+            .flex()
+            .min_h(px(metrics::TOUCH))
+            .min_w(px(metrics::TOUCH))
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(move |reader, _, _, cx| {
+                action(reader);
+                cx.notify();
+            }))
+    }
+
     fn button(
         id: &'static str,
         title: impl Into<gpui::SharedString>,

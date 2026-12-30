@@ -34,10 +34,26 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             }
         }
         for (name, page) in std::iter::once(("Sessions", None))
+            .chain([
+                ("References", None),
+                ("Highlights", None),
+                ("Actors", None),
+                ("Curate", None),
+                ("Review", None),
+                ("Shortcuts", None),
+                ("Licenses", None),
+                ("Settings-General", None),
+                ("Settings-Theme", None),
+                ("Settings-Hotkeys", None),
+                ("Settings-Audio", None),
+                ("Settings-Discord", None),
+                ("Settings-Assistant", None),
+                ("Settings-Devices", None),
+                ("Notebook", None),
+            ])
             .chain(
                 KnowledgePage::ALL
                     .into_iter()
-                    .filter(|p| *p != KnowledgePage::Transfer)
                     .map(|p| (p.as_str(), Some(p))),
             )
             .chain([
@@ -64,6 +80,62 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             if let Some(tab) = page {
                 weak.update(cx, |v, cx| v.capture_tab(tab, cx))
                     .expect("select Knowledge page");
+            } else if let Some(section) = name.strip_prefix("Settings-") {
+                weak.update(cx, |v, cx| {
+                    let page = match section {
+                        "General" => SettingsPage::General,
+                        "Theme" => SettingsPage::Theme,
+                        "Hotkeys" => SettingsPage::Hotkeys,
+                        "Audio" => SettingsPage::Audio,
+                        "Discord" => SettingsPage::Discord,
+                        "Assistant" => SettingsPage::Assistant,
+                        "Devices" => SettingsPage::Devices,
+                        _ => unreachable!(),
+                    };
+                    // Only the fixture-backed form, never device or account discovery.
+                    v.open_settings_form(page, cx);
+                })
+                .expect("settings");
+            } else if matches!(name, "References" | "Highlights" | "Actors" | "Curate") {
+                weak.update(cx, |v, cx| {
+                    if name == "References" {
+                        let id = v
+                            .transcript
+                            .as_ref()
+                            .and_then(|data| data.sessions.first())
+                            .expect("demo session")
+                            .id;
+                        v.pick_session(Some(id), cx);
+                    }
+                    v.nav.tools = true;
+                    v.inspector = match name {
+                        "References" => Page::Reference,
+                        "Highlights" => Page::Highlights,
+                        "Actors" => Page::Actors,
+                        _ => Page::Curate,
+                    };
+                    if name == "Curate" {
+                        v.load_chapters(cx);
+                    }
+                    cx.notify();
+                })
+                .expect("session inspector");
+            } else if matches!(name, "Review" | "Shortcuts" | "Licenses" | "Notebook") {
+                weak.update_in(cx, |v, window, cx| {
+                    if name == "Shortcuts" {
+                        v.pick_session(None, cx);
+                    }
+                    v.nav.tools = false;
+                    v.dialog = None;
+                    v.review_queue = None;
+                    match name {
+                        "Review" => v.open_review_queue(cx),
+                        "Shortcuts" => v.show_shortcuts(window, cx),
+                        "Licenses" => v.show_about(window, cx),
+                        _ => v.open_notebook(cx),
+                    }
+                })
+                .expect("session review, help and notebook");
             } else if matches!(name, "Calendar" | "Worlds") {
                 weak.update(cx, |v, cx| v.capture_world(name, cx))
                     .expect("worlds");

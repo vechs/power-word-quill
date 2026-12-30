@@ -463,6 +463,20 @@ impl Book {
             .truncate(false)
             .open(path.with_extension("lock"))?;
         lock.try_lock()?;
+        let result = self.change_locked(path, apply);
+        // A child process started concurrently can briefly hold a duplicate
+        // descriptor. Release even after a stale revision or failed write.
+        let unlocked = lock.unlock();
+        result?;
+        unlocked?;
+        Ok(())
+    }
+
+    fn change_locked(
+        &mut self,
+        path: &std::path::Path,
+        apply: impl FnOnce(&mut Self),
+    ) -> StorageResult<()> {
         let mut book = Self::read(path)?;
         if self.generation != book.generation {
             return Err(io::Error::other("Notebook changed").into());
@@ -474,9 +488,6 @@ impl Book {
             .ok_or_else(|| io::Error::other("Invalid notebook generation"))?;
         store::write(path, &book)?;
         *self = book;
-        // A child process started concurrently can briefly hold a duplicate
-        // descriptor. End this write lock before the next edit starts.
-        lock.unlock()?;
         Ok(())
     }
     pub(super) fn answer_source(&self, id: Uuid, revision: &str) -> Option<&Material> {

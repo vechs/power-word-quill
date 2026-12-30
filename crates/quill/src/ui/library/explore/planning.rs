@@ -426,7 +426,7 @@ impl Desktop {
                         .child(heading(tr("Statistics")))
                         .child(div().flex_1())
                         .child(
-                            button("refresh-stats", tr("Refresh"))
+                            refresh_button("refresh-stats")
                                 .on_click(cx.listener(|v, _, _, cx| v.refresh_statistics(cx))),
                         ),
                 );
