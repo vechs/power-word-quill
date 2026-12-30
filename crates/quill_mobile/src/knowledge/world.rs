@@ -2,6 +2,7 @@
 //! registration or use the transcript GM label to decide access.
 use super::*;
 use foundry::{AutoSyncStatus, Client};
+use quill_design::vtt::{Books, Provider};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -14,6 +15,7 @@ pub(super) struct World {
     revoked: Option<String>,
     offline: bool,
     list: Value,
+    books: Books,
     pack: Value,
     doc: Value,
     busy: bool,
@@ -78,6 +80,7 @@ impl World {
     fn reset(&mut self) {
         self.revoke();
         self.list = Value::Null;
+        self.books = Books::default();
         self.doc = Value::Null;
         self.pack = Value::Null;
         self.audience.clear();
@@ -101,6 +104,26 @@ impl World {
         } else {
             rows(&self.pack["docs"])
         }
+    }
+    fn index_books(&mut self) {
+        self.books = Books::index(
+            Provider::Foundry,
+            rows(&self.list["docs"])
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| d["kind"] == "journal")
+                .filter_map(|(i, d)| Some((i, d["uuid"].as_str()?))),
+        );
+    }
+    fn page(&self) -> Option<quill_design::vtt::Page> {
+        if !self.pack.is_null() || self.doc["kind"] != "journal" {
+            return None;
+        }
+        self.books.page(
+            self.docs()
+                .iter()
+                .position(|d| d["uuid"] == self.doc["uuid"])?,
+        )
     }
     fn apply_delta(&mut self, v: &Value) -> bool {
         if !v["base"].is_u64()
@@ -134,11 +157,30 @@ impl World {
                 return false;
             }
         }
-        docs.retain(|doc| !changed.contains(doc["uuid"].as_str().unwrap_or_default()));
-        docs.extend_from_slice(rows(&v["upsert"]));
-        if docs.len() > 10000 {
+        // Keep unchanged page positions when an edit renames a sibling.
+        let positions = docs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| Some((d["uuid"].as_str()?.to_string(), i)))
+            .collect::<std::collections::HashMap<_, _>>();
+        let removals = rows(&v["remove"]);
+        let additions = rows(&v["upsert"])
+            .iter()
+            .filter(|row| !positions.contains_key(row["uuid"].as_str().unwrap_or_default()))
+            .count();
+        if docs.len() - removals.len() + additions > 10_000 {
             return false;
         }
+        for row in rows(&v["upsert"]) {
+            if let Some(&i) = positions.get(row["uuid"].as_str().unwrap_or_default()) {
+                docs[i] = row.clone();
+            } else {
+                docs.push(row.clone());
+            }
+        }
+        let removed: BTreeSet<_> = removals.iter().filter_map(Value::as_str).collect();
+        docs.retain(|doc| !removed.contains(doc["uuid"].as_str().unwrap_or_default()));
+        self.index_books();
         self.list["seq"] = v["seq"].clone();
         self.offset = 0;
         true
@@ -209,6 +251,7 @@ impl World {
             "list" => {
                 self.reset();
                 self.list = v;
+                self.index_books();
             }
             "delta" => {
                 if !self.apply_delta(&v) {
@@ -361,13 +404,37 @@ impl Reader {
         }
         if !w.doc.is_null() {
             let doc = &w.doc;
-            pane = pane
-                .child(action("world-up", "Back to documents", false, cx, |r| {
-                    r.knowledge.world.doc = Value::Null;
-                    r.knowledge.world.confirm = None;
-                }))
-                .child(title(name(doc).to_owned()))
-                .child(w.details(cx));
+            pane = pane.child(action("world-up", "Back to documents", false, cx, |r| {
+                r.knowledge.world.doc = Value::Null;
+                r.knowledge.world.confirm = None;
+            }));
+            if let Some(parent) = doc["parent"].as_str().filter(|s| !s.is_empty()) {
+                pane = pane.child(label(parent.to_owned()));
+            }
+            if let Some(page) = w.page() {
+                let mut nav = row().child(label(format!("Page {} of {}", page.number, page.count)));
+                for (id, text, index) in [
+                    ("world-page-prev", "Previous page", page.previous),
+                    ("world-page-next", "Next page", page.next),
+                ] {
+                    let Some(i) = index else { continue };
+                    let source = doc["uuid"].clone();
+                    let target = w.docs()[i]["uuid"].clone();
+                    nav = nav.child(action(id, text, false, cx, move |r| {
+                        r.poll_world();
+                        let world = &mut r.knowledge.world;
+                        if !world.busy
+                            && world.doc["uuid"] == source
+                            && world.page() == Some(page)
+                            && world.docs().get(i).is_some_and(|d| d["uuid"] == target)
+                        {
+                            world.request(json!({"op":"read","uuid":target}));
+                        }
+                    }));
+                }
+                pane = pane.child(nav);
+            }
+            pane = pane.child(title(name(doc).to_owned())).child(w.details(cx));
             if w.list["gm"] == true && doc["kind"] == "journal" && !w.offline {
                 let uuid = doc["uuid"].clone();
                 let revision = doc["revision"].clone();
@@ -416,7 +483,12 @@ impl Reader {
             .iter()
             .map(|d| (true, d))
             .chain(w.docs().iter().map(|d| (false, d)))
-            .filter(|(_, d)| name(d).to_lowercase().contains(&query))
+            .filter(|(_, d)| {
+                name(d).to_lowercase().contains(&query)
+                    || d["parent"]
+                        .as_str()
+                        .is_some_and(|s| s.to_lowercase().contains(&query))
+            })
             .skip(w.offset);
         for (i, (pack, d)) in items.by_ref().take(12).enumerate() {
             let id = d[if pack { "id" } else { "uuid" }].clone();
@@ -427,7 +499,10 @@ impl Reader {
             };
             pane = pane.child(action(
                 ("world-doc", i),
-                format!("{} · {kind}", name(d)),
+                d["parent"].as_str().filter(|s| !s.is_empty()).map_or_else(
+                    || format!("{} · {kind}", name(d)),
+                    |parent| format!("{parent} › {}", name(d)),
+                ),
                 false,
                 cx,
                 move |r| {
@@ -754,6 +829,26 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn journal_order_survives_renames_but_loses_revoked_siblings() {
+        let mut w = World::default();
+        let page = |book: &str, id: &str| json!({"uuid":format!("JournalEntry.{book}.JournalEntryPage.{id}"),"kind":"journal","parent":"Same","name":id});
+        w.receive(json!({"op":"list","seq":1,"docs":[page("a","z"),page("b","x"),page("a","a")]}));
+        w.doc = page("a", "z");
+        assert_eq!(w.page().and_then(|p| p.next), Some(2));
+        let mut renamed = w.doc.clone();
+        renamed["name"] = json!("Edited");
+        w.receive(json!({"op":"delta","base":1,"seq":2,"remove":[],"upsert":[renamed]}));
+        assert_eq!(name(&w.docs()[0]), "Edited");
+        assert_eq!(w.page().and_then(|p| p.next), Some(2));
+        w.receive(
+            json!({"op":"delta","base":2,"seq":3,"remove":[page("a","a")["uuid"]],"upsert":[]}),
+        );
+        assert!(w.page().is_none());
+        w.reset();
+        assert!(w.books.page(0).is_none());
+    }
+
     #[test]
     fn delta_only_updates_current_world_rows() {
         let mut world = World {
