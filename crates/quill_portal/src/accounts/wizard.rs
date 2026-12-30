@@ -28,6 +28,7 @@ pub(super) struct Wizard {
     selected: Option<usize>,
     kind: String,
     creatures: usize,
+    actions: usize,
     templates: Value,
     sources: Vec<Value>,
     destinations: Vec<Value>,
@@ -234,6 +235,16 @@ impl App {
             }
             "a:wizard-remove" if step == Step::Edit && w.creatures > 1 => {
                 self.accounts.wizard.creatures -= 1
+            }
+            "a:wizard-add-action" | "a:wizard-remove-action"
+                if step == Step::Edit && w.data["system"] == "pf2e" && w.kind == "monster" =>
+            {
+                let n = w.actions;
+                if action == "a:wizard-add-action" && n < 3 {
+                    self.accounts.wizard.actions = n + 1;
+                } else if action == "a:wizard-remove-action" && n > 0 {
+                    self.accounts.wizard.actions = n - 1;
+                }
             }
             "a:wizard-save" if step == Step::Edit => {
                 let draft = match self.wizard_draft() {

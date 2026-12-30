@@ -125,6 +125,16 @@ impl App {
                     field("textinput", "wizard-name", self.get("wizard-name")),
                 ));
                 rows.push(self.wizard_grid(&w.kind, ""));
+                if pf && w.kind == "monster" {
+                    rows.push(caption("h3", "Creature actions"));
+                    for i in 0..w.actions {
+                        rows.push(self.wizard_grid("action", &format!("action-{i}")));
+                    }
+                    rows.push(row(vec![
+                        command("Add action", "a:wizard-add-action").disabled(w.actions >= 3),
+                        command("Remove last", "a:wizard-remove-action").disabled(w.actions == 0),
+                    ]));
+                }
                 if w.kind == "encounter" {
                     rows.push(caption("h3", "Creatures"));
                     if pf {

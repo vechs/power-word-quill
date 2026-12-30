@@ -2,9 +2,10 @@ use super::*;
 pub(super) enum Field {
     Number(i32, i32, i32),
     Text(&'static str),
+    Description,
     Choice(&'static [&'static str]),
 }
-use Field::{Choice, Number, Text};
+use Field::{Choice, Description, Number, Text};
 pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'static str, Field)] {
     if system == "dnd5e" && kind != "encounter" {
         const CR: &[&str] = &[
@@ -48,6 +49,7 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
     }
     match kind {
         "item" => &[
+            ("item_type", "Item type", Choice(&["equipment", "treasure"])),
             ("level", "Level", Number(0, 30, 1)),
             ("price_gp", "Price in gold", Number(0, 1_000_000, 1)),
             (
@@ -82,6 +84,11 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
                 ]),
             ),
         ],
+        "action" => &[
+            ("name", "Action name", Text("")),
+            ("cost", "Action cost", Number(1, 3, 1)),
+            ("description", "Action description", Description),
+        ],
         "encounter" => &[
             ("party_level", "Party level", Number(1, 20, 1)),
             ("party_size", "Party size", Number(1, 12, 4)),
@@ -107,6 +114,7 @@ impl App {
                 match spec {
                     Number(_, _, d) => d.to_string(),
                     Text(d) => (*d).into(),
+                    Description => String::new(),
                     Choice(c) => c[0].into(),
                 }
             } else {
@@ -128,10 +136,16 @@ impl App {
                 self.wizard_seed("creature", &i.to_string(), &draft["creatures"][i]);
             }
         }
+        if kind == "monster" && self.accounts.wizard.data["system"] == "pf2e" {
+            for i in 0..3 {
+                self.wizard_seed("action", &format!("action-{i}"), &draft["actions"][i]);
+            }
+        }
         let w = &mut self.accounts.wizard;
         w.step = Step::Edit;
         kind.clone_into(&mut w.kind);
         w.creatures = arr(draft, "creatures").len().clamp(1, 12);
+        w.actions = arr(draft, "actions").len().min(3);
     }
     pub(super) fn wizard_grid(&self, kind: &str, prefix: &str) -> Node {
         group(
@@ -152,6 +166,7 @@ impl App {
                             },
                             Choice(c) => select(&key, value, options(c)),
                             Text(_) => field("textinput", &key, value),
+                            Description => field("textarea", &key, value),
                         },
                     )
                 })
@@ -171,6 +186,9 @@ impl App {
                 ),
                 Text(_) if raw.is_empty() || raw.chars().count() > 80 => {
                     return Err(format!("Use 1–80 characters for {title}."));
+                }
+                Description if raw.is_empty() || raw.chars().count() > 500 => {
+                    return Err("Use 1–500 characters for each action description.".into());
                 }
                 Choice(c) if !c.contains(&raw) => {
                     return Err(format!("Choose a value for {title}."));
@@ -201,6 +219,21 @@ impl App {
                     .collect::<Result<_, _>>()?,
             );
         }
+        if w.data["system"] == "pf2e" {
+            if w.kind == "monster" && w.actions > 0 {
+                draft["actions"] = Value::Array(
+                    (0..w.actions)
+                        .map(|i| self.wizard_values("action", &format!("action-{i}")))
+                        .collect::<Result<_, _>>()?,
+                );
+            } else if w.kind == "item" && draft["item_type"] == "equipment" {
+                // Older relays already accept the implicit default.
+                draft
+                    .as_object_mut()
+                    .expect("wizard fields")
+                    .remove("item_type");
+            }
+        }
         Ok(draft)
     }
 }
@@ -219,11 +252,28 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
             .map(|(k, title, _)| {
                 group(
                     "wizard-stat",
-                    vec![caption("small", title), text("strong", val(&d[k]))],
+                    vec![
+                        caption("small", title),
+                        text(
+                            "strong",
+                            if *k == "item_type" && d[k].is_null() {
+                                "equipment".into()
+                            } else {
+                                val(&d[k])
+                            },
+                        ),
+                    ],
                 )
             })
             .collect(),
     ));
+    for action in arr(d, "actions") {
+        rows.push(text(
+            "strong",
+            format!("{} · Cost {}", s(action, "name"), action["cost"]),
+        ));
+        rows.push(text("p", s(action, "description")).class("foundry-body"));
+    }
     for c in arr(d, "creatures") {
         rows.push(text(
             "p",

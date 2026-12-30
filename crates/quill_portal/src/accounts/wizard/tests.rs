@@ -216,3 +216,50 @@ fn cited_proposals_show_the_reviewed_revision_before_copy_or_send() {
     app.wizard_error("a:wizard-review", 409, "Changed source");
     assert!(!format!("{:?}", app.accounts_modal()).contains("The warning light"));
 }
+
+#[test]
+fn treasure_and_creature_actions_round_trip_in_shared_forms() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:item", "");
+    app.set("wizard-name", "Whistle");
+    assert!(
+        app.wizard_draft()
+            .expect("equipment")
+            .get("item_type")
+            .is_none()
+    );
+    app.set("wizard--item_type", "treasure");
+    assert_eq!(
+        app.wizard_draft().expect("treasure")["item_type"],
+        "treasure"
+    );
+
+    app.accounts_action("a:wizard-back", "");
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Heron");
+    for _ in 0..4 {
+        app.accounts_action("a:wizard-add-action", "");
+    }
+    assert_eq!(app.accounts.wizard.actions, 3);
+    assert!(app.wizard_draft().is_err());
+    for _ in 0..2 {
+        app.accounts_action("a:wizard-remove-action", "");
+    }
+    app.set("wizard-action-0-name", "Flare");
+    app.set("wizard-action-0-cost", "2");
+    app.set("wizard-action-0-description", "A burst of light.");
+    let monster = app.wizard_draft().expect("monster");
+    assert_eq!(
+        monster["actions"],
+        json!([{"name":"Flare","cost":2,"description":"A burst of light."}])
+    );
+    app.wizard_edit("monster", &monster);
+    assert_eq!(app.wizard_draft().expect("copy"), monster);
+    app.accounts_action("a:wizard-remove-action", "");
+    assert!(
+        app.wizard_draft()
+            .expect("monster")
+            .get("actions")
+            .is_none()
+    );
+}
