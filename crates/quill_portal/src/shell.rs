@@ -187,7 +187,7 @@ impl App {
             sections.push(row(vec![
                 caption("strong", "Working offline"),
                 command("Campaign connection", "x:status")
-                    .glyph(quill_design::Glyph::CloudConnected.path()),
+                    .glyph(quill_design::Glyph::CloudOffline.path()),
             ]));
             if tab != "Transcript" || self.transcript.is_null() {
                 if tab == "Home" {

@@ -2,6 +2,24 @@
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
 
+/// Campaign cloud status and its translatable name. A deliberate pause or
+/// transport loss takes precedence over stale in-flight work. Hosts supply
+/// (receiving, sending) only for the visible campaign.
+pub fn cloud_status(online: bool, paused: bool, direction: (bool, bool)) -> (Glyph, &'static str) {
+    if paused {
+        return (Glyph::CloudOffline, "Sync paused");
+    }
+    if !online {
+        return (Glyph::CloudOffline, "Offline");
+    }
+    match direction {
+        (true, true) => (Glyph::CloudExchange, "Uploading and downloading"),
+        (false, true) => (Glyph::CloudUpload, "Uploading"),
+        (true, false) => (Glyph::CloudDownload, "Downloading"),
+        _ => (Glyph::CloudConnected, "Connected"),
+    }
+}
+
 /// Profile sections offered by browser hosts, in keyboard traversal order.
 pub const PREFERENCE_TABS: [(&str, Glyph); 4] = [
     ("General", Glyph::Settings),
@@ -261,6 +279,32 @@ impl KnowledgeHeader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_and_disconnected_states_override_activity_and_remain_distinct() {
+        for (direction, glyph, text) in [
+            ((false, false), Glyph::CloudConnected, "Connected"),
+            ((true, false), Glyph::CloudDownload, "Downloading"),
+            ((false, true), Glyph::CloudUpload, "Uploading"),
+            (
+                (true, true),
+                Glyph::CloudExchange,
+                "Uploading and downloading",
+            ),
+        ] {
+            assert_eq!(cloud_status(true, false, direction), (glyph, text));
+            assert_eq!(
+                cloud_status(false, false, direction),
+                (Glyph::CloudOffline, "Offline")
+            );
+            for online in [true, false] {
+                assert_eq!(
+                    cloud_status(online, true, direction),
+                    (Glyph::CloudOffline, "Sync paused")
+                );
+            }
+        }
+    }
 
     #[test]
     fn account_marks_distinguish_sign_in_and_never_include_email_domains() {

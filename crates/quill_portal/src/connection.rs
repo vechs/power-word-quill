@@ -43,16 +43,12 @@ impl Connection {
             }
         }
     }
-    fn state(&self) -> (Glyph, &'static str) {
-        if self.online == Some(false) {
-            return (Glyph::CloudOffline, "Offline");
-        }
-        match (self.receiving > 0, self.sending > 0) {
-            (true, true) => (Glyph::CloudExchange, "Uploading and downloading"),
-            (false, true) => (Glyph::CloudUpload, "Uploading"),
-            (true, false) => (Glyph::CloudDownload, "Downloading"),
-            _ => (Glyph::CloudConnected, "Connected"),
-        }
+    fn state(&self, paused: bool) -> (Glyph, &'static str) {
+        quill_design::navigation::cloud_status(
+            self.online != Some(false),
+            paused,
+            (self.receiving > 0, self.sending > 0),
+        )
     }
 }
 impl App {
@@ -150,11 +146,7 @@ impl App {
         self.effect(json!({"kind":"pause-list","list":self.connection.paused}));
     }
     fn status(&self) -> (Glyph, &'static str) {
-        if self.campaign_paused() {
-            (Glyph::CloudOffline, "Work offline")
-        } else {
-            self.connection.state()
-        }
+        self.connection.state(self.campaign_paused())
     }
 
     pub(super) fn campaign_picker(&self) -> Node {
@@ -176,6 +168,7 @@ impl App {
                         s(&self.workspace, "name")
                     )),
                 command(status, "x:status")
+                    .hint("Campaign connection")
                     .class(if glyph == Glyph::CloudOffline {
                         "tool-icon offline"
                     } else {
@@ -254,15 +247,15 @@ mod tests {
             (vec![&reads, &writes], Glyph::CloudExchange),
         ] {
             c.measure(requests.into_iter(), &workspace, &selected);
-            assert_eq!(c.state().0, icon);
+            assert_eq!(c.state(false).0, icon);
         }
         c.measure(
             [&reads].into_iter(),
             &workspace,
             &json!({"campaign_id":"other"}),
         );
-        assert_eq!(c.state().0, Glyph::CloudConnected);
+        assert_eq!(c.state(false).0, Glyph::CloudConnected);
         c.online = Some(false);
-        assert_eq!(c.state().0, Glyph::CloudOffline);
+        assert_eq!(c.state(false).0, Glyph::CloudOffline);
     }
 }
