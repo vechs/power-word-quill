@@ -32,6 +32,7 @@ pub(super) use map::SceneDraft;
 mod model;
 mod notebook;
 use quill_sync::material_protocol::SecretBlock;
+pub(crate) mod portable_views;
 mod preview;
 mod profile;
 mod public_link;

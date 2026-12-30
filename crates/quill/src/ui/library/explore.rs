@@ -1,7 +1,7 @@
 //! Campaign-wide navigation and shared session tools.
 use super::*;
 mod arrange;
-pub(super) use arrange::Arrangement;
+pub(super) use arrange::{Arrangement, Diagram};
 mod calendar;
 mod saved;
 mod subjects;

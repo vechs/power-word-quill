@@ -6,16 +6,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
-pub(super) struct Diagram {
-    root: Uuid,
-    filter: GraphView,
-    page: usize,
+pub(in crate::ui::library) struct Diagram {
+    pub(in crate::ui::library) root: Uuid,
+    pub(in crate::ui::library) filter: GraphView,
+    pub(in crate::ui::library) page: usize,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(in crate::ui::library) struct Arrangement {
-    diagram: Diagram,
-    positions: BTreeMap<Uuid, [f32; 2]>,
+    pub(in crate::ui::library) diagram: Diagram,
+    pub(in crate::ui::library) positions: BTreeMap<Uuid, [f32; 2]>,
 }
 
 impl Arrangement {

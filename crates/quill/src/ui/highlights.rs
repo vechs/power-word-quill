@@ -1,7 +1,7 @@
 //! Keep transcript text selectable with the same read-only GPUI editor.
 //! Paint passages at the editor's actual bounds, including soft wraps.
 use super::*;
-mod categories;
+pub(super) mod categories;
 use std::ops::Range;
 
 pub(super) use quill_design::transcript::SWATCHES;

@@ -16,7 +16,7 @@ pub(super) struct Editor {
 }
 
 impl Categories {
-    fn valid(&self) -> bool {
+    pub(in crate::ui) fn valid(&self) -> bool {
         let mut used = BTreeSet::new();
         self.names.iter().filter(|n| !n.is_empty()).all(|name| {
             let name = name.to_lowercase();

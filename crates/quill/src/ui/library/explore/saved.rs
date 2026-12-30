@@ -24,6 +24,26 @@ pub(in crate::ui::library) struct SavedView {
 }
 
 impl SavedView {
+    pub(in crate::ui::library) fn valid_unique(
+        &self,
+        ids: &mut BTreeSet<Uuid>,
+        names: &mut BTreeSet<String>,
+    ) -> bool {
+        !self.id.is_nil()
+            && ids.insert(self.id)
+            && !self.name.is_empty()
+            && self.name == self.name.trim()
+            && self.name.chars().count() <= 64
+            && !self.name.contains(char::is_control)
+            && names.insert(self.name.to_lowercase())
+            && self.query.chars().count() <= 1024
+            && !self.query.contains(char::is_control)
+            && match self.screen {
+                Screen::Board(view) => view.checked() == view,
+                Screen::Timeline { subjects, .. } => subjects.valid(),
+            }
+    }
+
     fn capture(name: &str, query: &str, materials: &Materials) -> Result<Self, &'static str> {
         let name = name.trim();
         if name.is_empty()

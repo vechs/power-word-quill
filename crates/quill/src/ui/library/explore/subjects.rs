@@ -13,6 +13,13 @@ pub(super) struct Subjects {
 }
 
 impl Subjects {
+    pub(super) fn valid(self) -> bool {
+        self.first.is_none_or(|id| !id.is_nil())
+            && self
+                .second
+                .is_none_or(|id| !id.is_nil() && self.first.is_some_and(|other| other != id))
+    }
+
     pub(super) fn active(self) -> bool {
         self.first.is_some()
     }

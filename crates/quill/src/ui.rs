@@ -25,7 +25,7 @@ mod learning;
 mod magic;
 pub(crate) use magic::init_motion;
 mod library;
-pub(crate) use library::recover_documents;
+pub(crate) use library::{portable_views, recover_documents};
 mod models;
 mod navigation;
 mod palette;
