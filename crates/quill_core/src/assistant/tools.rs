@@ -75,7 +75,7 @@ impl<'a> Registry<'a> {
         }
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
-            schema("read_dialogue",if self.external {"Prefer for transcript review without metadata. Visible speech only as [one-based visible position, UTC Unix milliseconds or null, speaker, actor, classification, text]. Follow nextOffset even for empty pages. Before citing or proposing edits, re-read via read_session at position minus one and verify the row. Positions are never IDs."}else{"Read visible speech as compact rows. Use the first field for citations and proposals. Follow nextOffset even for empty pages."},json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
+            schema("read_dialogue",if self.external {"Prefer for transcript review without metadata. Visible speech only as [one-based visible position, UTC Unix milliseconds or null, speaker, actor, classification, text]. Follow nextOffset even for empty pages. Use resolve_dialogue for selected backlinks. Positions are never IDs."}else{"Read visible speech as compact rows. Use the first field for citations and proposals. Follow nextOffset even for empty pages."},json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("read_passage","Read a visible transcript line by its session and entry id, with zero to five neighbours on each side. Default one. Omit all highlight metadata. External callers also get private session and line links when available.",json!({"session":id,"line":line,"context":{"type":"integer","minimum":0,"maximum":5}}),json!(["session","line"])),
             schema("session_statistics","Count visible speaker and actor entries, approximate word counts, attributed durations, overlaps, estimated speaker turns, tags and recorded Foundry event types and kept d20 faces by Foundry user in face order (1 through 20). Excludes binned rows. Durations can overlap.",json!({"session":id}),json!(["session"])),
@@ -121,6 +121,12 @@ impl<'a> Registry<'a> {
                     "offset":{"type":"integer","minimum":0}
                 }),json!(["query"])));
         }
+        if self.external {
+            tools.push(schema("resolve_dialogue","Resolve up to 40 positions from one read_dialogue page to line IDs and available local links. Supply the same session and offset (default 0) and the page revision. Read again on change.",
+                json!({"session":id,"offset":{"type":"integer","minimum":0},"revision":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+                    "positions":{"type":"array","items":{"type":"integer","minimum":1},"minItems":1,"maxItems":40,"uniqueItems":true}}),
+                json!(["session","revision","positions"])));
+        }
         tools
     }
 
@@ -144,14 +150,17 @@ impl<'a> Registry<'a> {
                 notebook::search(self, args)
             }
             "read_passage" => session::passage(self, args),
-            "read_dialogue" => transcript::dialogue(
-                self.folder,
-                session.ok_or_else(|| invalid("Select a session ID."))?,
-                serde_json::from_value::<Option<usize>>(args["offset"].clone())?
-                    .unwrap_or_default(),
-                if self.local { 4 } else { 128 },
-                self.external,
-            ),
+            "read_dialogue" | "resolve_dialogue" if name == "read_dialogue" || self.external => {
+                transcript::dialogue(
+                    self.folder,
+                    session.ok_or_else(|| invalid("Select a session ID."))?,
+                    serde_json::from_value::<Option<usize>>(args["offset"].clone())?
+                        .unwrap_or_default(),
+                    if self.local { 4 } else { 128 },
+                    self.external,
+                    (name == "resolve_dialogue").then_some(args),
+                )
+            }
             "session_statistics" | "list_markers" | "list_foundry_events" => {
                 session::call(self, name, session, args)
             }
@@ -210,6 +219,7 @@ impl<'a> Registry<'a> {
         if matches!(
             name,
             "read_session"
+                | "resolve_dialogue"
                 | "search_transcripts"
                 | "list_markers"
                 | "list_foundry_events"
@@ -334,7 +344,14 @@ mod tests {
             &json!({"session":first,"history":true,"references":true}),
         )?;
         let native = all.definitions();
-        let external = Registry::campaign(&folder).definitions();
+        let mut external = Registry::campaign(&folder).definitions();
+        assert_eq!(
+            external.pop().expect("external resolver")["name"],
+            "resolve_dialogue"
+        );
+        assert!(all
+            .call("resolve_dialogue", &json!({"session":first}))
+            .is_err());
         assert_eq!(native.len(), external.len());
         for (a, b) in native.iter().zip(external.iter()) {
             assert_eq!(a["name"], b["name"]);
@@ -496,11 +513,31 @@ mod tests {
         assert!(!body.to_string().contains(&session.to_string()));
         assert!(!body.to_string().contains("Line 1"));
         assert!(!body.to_string().contains("pwq:"));
-        let partial = transcript::dialogue(&folder, session, 2, 2, true)?;
+        let resolve = |positions: Value, offset: usize| {
+            Registry::campaign(&folder).call(
+                "resolve_dialogue",
+                &json!({"session":session,
+                "revision":body["revision"],"offset":offset,"positions":positions}),
+            )
+        };
+        let selected = resolve(json!([2, 1]), 0)?;
+        assert_eq!(
+            selected["entries"],
+            json!([{"position":2,"id":ids[2]},{"position":1,"id":ids[0]}])
+        );
+        assert!(!selected.to_string().contains("Line 2"));
+        for bad in [json!([1, 1]), json!([]), json!([0]), json!([1, 7])] {
+            assert!(resolve(bad, 0).is_err());
+        }
+        assert!(resolve(json!([2]), 1).is_err());
+        archive::write_json(&package.join("binned-entries.json"), &json!([ids[0]]))?;
+        assert!(resolve(json!([1]), 0).is_err());
+        archive::write_json(&package.join("binned-entries.json"), &json!([ids[1]]))?;
+        let partial = transcript::dialogue(&folder, session, 2, 2, true, None)?;
         assert_eq!(partial["nextOffset"], 4);
         assert_eq!(partial["entries"][0][0], 3);
         assert_eq!(partial["entries"][0][5], "Line 3");
-        assert!(transcript::dialogue(&folder, session, usize::MAX, 2, true).is_err());
+        assert!(transcript::dialogue(&folder, session, usize::MAX, 2, true, None).is_err());
         let page = |offset| transcript::page(&folder, Some(session), None, offset, 4, true);
         let first = page(0)?;
         assert_eq!(first["nextOffset"], 4);

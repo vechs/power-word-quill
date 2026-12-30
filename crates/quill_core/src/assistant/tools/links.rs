@@ -148,6 +148,18 @@ mod tests {
             mcp.call("search_transcripts", &json!({"query":"Ferry"}))?["entries"][0]["entryLink"],
             format!("{root}/session/{session}/entry/{line}")
         );
+        let page = mcp.call("read_dialogue", &json!({"session":session}))?;
+        let citation = mcp.call(
+            "resolve_dialogue",
+            &json!({
+                "session":session,"positions":[1],"revision":page["revision"]
+            }),
+        )?;
+        assert_eq!(
+            citation["entries"][0]["entryLink"],
+            format!("{root}/session/{session}/entry/{line}")
+        );
+        assert!(!citation.to_string().contains("Ferry"));
         for (name, request) in [
             ("read_material", &args),
             ("search_materials", &search),

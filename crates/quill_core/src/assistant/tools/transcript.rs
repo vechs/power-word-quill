@@ -60,6 +60,7 @@ pub(super) fn dialogue(
     offset: usize,
     limit: usize,
     external: bool,
+    selection: Option<&Value>,
 ) -> StorageResult<Value> {
     let end = offset
         .checked_add(limit)
@@ -72,24 +73,46 @@ pub(super) fn dialogue(
             .take(limit + 1)
             .collect(),
     };
-    let entries: Vec<_> = rows
-        .iter()
-        .take(limit)
-        .enumerate()
-        .filter(|(_, row)| {
-            row.foundry.is_none() && row.source != "Foundry" && !row.text.trim().is_empty()
-        })
-        .map(|(i, row)| {
-            if external {
-                row.evidence(Some(offset + i + 1))
-            } else {
-                // Native Assistant fingerprints the original row, then assigns
-                // its question-local number before sending any tool response.
-                json!(row)
-            }
-        })
-        .collect();
-    Ok(json!({"entries":entries,"nextOffset":(rows.len()>limit).then_some(end)}))
+    let next = (rows.len() > limit).then_some(end);
+    let speech = rows.iter().take(limit).enumerate().filter(|(_, row)| {
+        row.foundry.is_none() && row.source != "Foundry" && !row.text.trim().is_empty()
+    });
+    if !external {
+        // Native Assistant fingerprints original rows before assigning
+        // question-local numbers. No page receipt leaves the process.
+        let entries: Vec<_> = speech.map(|(_, row)| row).collect();
+        return Ok(json!({"entries":entries,"nextOffset":next}));
+    }
+    // This is a page change detector, not an access grant. Always re-read
+    // visible rows. Include private IDs so identical adjacent quotes cannot
+    // silently redirect a citation after an edit, bin or merge.
+    let (ids, entries): (Vec<_>, Vec<_>) = speech
+        .map(|(i, row)| (row.id, row.evidence(Some(offset + i + 1))))
+        .unzip();
+    let bytes = serde_json::to_vec(&(session, offset, &ids, &entries))?;
+    let revision = crate::assistant::revision(&bytes);
+    let Some(args) = selection else {
+        return Ok(json!({"entries":entries,"nextOffset":next,"revision":revision}));
+    };
+    let positions = args["positions"]
+        .as_array()
+        .filter(|v| (1..=40).contains(&v.len()) && args["revision"] == revision)
+        .ok_or_else(|| {
+            invalid("Check the requested positions and read the latest dialogue page.")
+        })?;
+    let mut seen = HashSet::new();
+    let mut selected = Vec::with_capacity(positions.len());
+    for position in positions {
+        let Some(index) = entries.iter().position(|row| row[0] == *position) else {
+            return Err(invalid("Position outside the dialogue page."));
+        };
+        let id = ids[index];
+        if id.is_nil() || !seen.insert(id) {
+            return Err(invalid("Ambiguous dialogue position."));
+        }
+        selected.push(json!({"position":position,"id":id}));
+    }
+    Ok(json!({"session":session,"entries":selected}))
 }
 
 pub(super) fn page(

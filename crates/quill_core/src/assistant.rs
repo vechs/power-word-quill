@@ -28,10 +28,14 @@ pub fn material_revision(
     category: &str,
     status: &str,
 ) -> String {
-    use std::fmt::Write;
     let bytes = serde_json::json!([id, kind, title, body, category, status]).to_string();
+    revision(bytes.as_bytes())
+}
+
+fn revision(bytes: &[u8]) -> String {
+    use std::fmt::Write;
     let mut out = String::with_capacity(64);
-    for byte in ring::digest::digest(&ring::digest::SHA256, bytes.as_bytes()).as_ref() {
+    for byte in ring::digest::digest(&ring::digest::SHA256, bytes).as_ref() {
         write!(&mut out, "{byte:02x}").expect("writing to a string");
     }
     out
