@@ -22,13 +22,11 @@ case "${1:-}" in
 esac
 mkdir -p "$out"
 cargo build --locked ${features[@]+"${features[@]}"} --profile "$profile" -p quill_studio --lib --target "$target"
-wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-    --out-dir "$out" "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm"
+optimise=()
 if [[ "$profile" == studio-small && "$out" != dist/studio-small ]]; then
-    wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
-        --enable-nontrapping-float-to-int --enable-reference-types --enable-multivalue \
-        "$out/quill_studio_bg.wasm" -o "$out/quill_studio_bg.wasm"
+    optimise=(--optimise)
 fi
+python3 scripts/wasm_products.py "$CARGO_TARGET_DIR/$target/$profile/quill_studio.wasm" "$out" ${optimise[@]+"${optimise[@]}"}
 if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
     cp crates/quill_studio/site/{portal.js,drawable.js,account-host.js,notebook-host.js,session-host.js} "$out/"
     cargo run --locked --quiet -p quill_design --example portal_css > "$out/portal.css"

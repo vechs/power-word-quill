@@ -46,8 +46,10 @@ class CompilerProfile(unittest.TestCase):
 
     def test_packaging_switches_match_hybrid_build(self):
         build = " ".join((scripts / "build-studio.sh").read_text().replace("\\\n", " ").split())
+        self.assertIn("python3 scripts/wasm_products.py", build)
+        packager = runpy.run_path(str(scripts / "wasm_products.py"))
         for command in ("BINDGEN", "OPT"):
-            self.assertIn(" ".join(profile[command]), build)
+            self.assertEqual(profile[command], packager[command])
         self.assertIn('profile=studio-small; out=dist/hybrid; features=(--no-default-features --features hybrid)', build)
 
 

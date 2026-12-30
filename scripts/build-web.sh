@@ -15,8 +15,7 @@ out=$(mktemp -d dist/.editor.XXXXXX)
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/locales"
 # Keep Rust function names in the Cargo artifact for debugging, outside the served module.
-wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-    --out-dir "$out" "$CARGO_TARGET_DIR/$target/release/quill_web.wasm"
+python3 scripts/wasm_products.py "$CARGO_TARGET_DIR/$target/release/quill_web.wasm" "$out"
 cp crates/quill_web/site/* crates/quill/assets/power-word-quill.svg LICENSE.md "$out/"
 # Bundle the same in-page controls as the server without extra startup requests.
 shared=crates/quill_server/web
