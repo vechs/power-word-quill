@@ -309,6 +309,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
             || n.has("active")
             || n.has("tag-tab")
             || n.has("plan-period")
+            || n.action.starts_with("collection:")
             || n.action.starts_with("tab:")
         {
             attr(

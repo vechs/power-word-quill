@@ -2,6 +2,8 @@
 
 The server image defaults to the [hybrid portal](#run-the-hybrid-portal). The full GPUI portal remains an opt-in build. The shipping desktop is the visual reference. The existing browser editor and the server's web client remain independent launch paths. Studio and the disposable tour work without an account. The [integrated portal](#try-the-integrated-gpui-portal) also supports the authenticated server.
 
+Run `node tests/studio/layout-review.mjs` with the rebuilt server and hybrid portal to capture wide and phone-sized views under `dist/review/layout/`. The fixture uses a temporary database, a silent recording and a single synthetic queue entry. A second API client creates the job while the page is open. Verify it appears before the idle fallback fires, with no manual action. The sweep covers the authenticated routes, demo and classic fallback and checks mobile Knowledge toolbar alignment. Inspect the captures as well as `checks.json`, which covers horizontal viewport overflow and missing button names.
+
 The keyboard **Skip to content** button moves past repeated campaign navigation in the browser and GPUI reading view. It stays hidden during sign-in and modal dialogs. Check it with `node tests/studio/session-actions.mjs` after the hybrid build. Check reduced motion with the browser preference enabled.
 
 ## 1. Audit the existing surfaces

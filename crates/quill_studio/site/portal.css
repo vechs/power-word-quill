@@ -110,11 +110,20 @@ body.hybrid #pwq-reader > div button.refresh-action[data-glyph] {
     & input:focus-visible {outline:2px solid var(--pwq-quill)}
 }
 @media(max-width:620px) {
-    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav] {
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions {
         padding:6px 8px;
+        /* Keep the six destinations together and put Create beside Find. */
+        & button[data-glyph] {min-width:40px; min-height:40px; padding:4px}
         & button[data-glyph]::before {margin:0}
-        & .search-field {flex:1 1 100%; width:100%; min-width:0}
+        & button[aria-pressed=true][data-glyph]::before {margin-inline-end:5px}
+        & :is(.search-field,input[type=search]) {flex:1 1 calc(100% - 52px); width:auto; min-width:0}
         & .search-field input[type=search] {width:100%; min-width:0; box-sizing:border-box}
+    }
+}
+@media(max-width:360px) {
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions {
+        & button[aria-pressed=true][data-glyph] {font-size:0}
+        & button[aria-pressed=true][data-glyph]::before {margin:0}
     }
 }
 

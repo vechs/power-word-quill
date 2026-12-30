@@ -39,6 +39,22 @@ impl App {
             .filter_map(|(key, _)| (self.get(key) == "true").then_some(*key))
             .collect()
     }
+    pub(super) fn classification_choices(&self, action: &str) -> Node {
+        group(
+            "row classification-options",
+            TAGS.iter()
+                .map(|(key, title)| {
+                    label(
+                        title,
+                        field("checkbox", key, "")
+                            .checked(self.get(key) == "true")
+                            .action(action),
+                    )
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn review_modal(&self) -> Node {
         if self.modal == "s:review-confirm" {
             return sheet(
@@ -128,10 +144,7 @@ impl App {
             .checked(expanded),
         );
         if expanded {
-            parts.push(row(TAGS
-                .iter()
-                .map(|(key, title)| indicator(key, title, tags.contains(key)))
-                .collect()));
+            parts.push(self.classification_choices(""));
         }
         let chosen = arr(&self.transcript, "lines")
             .iter()
@@ -141,7 +154,8 @@ impl App {
                     && tags.contains(&line["tag"].as_str().unwrap_or("unclassified"))
             })
             .count();
-        parts.push(text("small", format!("{chosen} selected dialogue entries")));
+        let unit = if chosen == 1 { "entry" } else { "entries" };
+        parts.push(text("small", format!("{chosen} selected dialogue {unit}")));
         parts.push(row(vec![
             button(
                 if self.get("question").trim().is_empty() {

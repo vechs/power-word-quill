@@ -29,7 +29,11 @@ for (const browser of process.argv.includes('--firefox')?[withFirefox]:[withBrow
             const roles={}
             for(const {role,ignored} of nodes)if(!ignored)roles[role.value]=(roles[role.value]||0)+1
             console.log(roles)
-            assert(roles.button>10 && roles.heading>=2 && roles.article===12 && roles.searchbox===1)
+            assert(roles.button>10 && roles.heading>=2 && roles.article===12)
+            // Find now includes keyboard-operated suggestions. Distinguish
+            // the editable combobox from the session chooser in the AX tree.
+            assert.equal(nodes.filter(n=>!n.ignored && n.role.value==='combobox' &&
+                n.name?.value==='Find dialogue, speakers or actors').length,1)
         }
 
         await evaluate('document.getElementById("pwq-switch").focus()')

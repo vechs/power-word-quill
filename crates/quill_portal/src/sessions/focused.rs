@@ -246,17 +246,7 @@ impl App {
                 "Find dialogue, speakers or actors",
                 field("search", "filter", self.get("filter")).action("s:focus-filter"),
             ),
-            row(TAGS
-                .iter()
-                .map(|(key, title)| {
-                    label(
-                        title,
-                        field("checkbox", key, "")
-                            .checked(self.get(key) == "true")
-                            .action("s:focus-filter"),
-                    )
-                })
-                .collect()),
+            self.classification_choices("s:focus-filter"),
             row(vec![
                 command("All", "s:focus-all"),
                 command("None", "s:focus-none"),
@@ -294,7 +284,12 @@ impl App {
             );
             fields.push(text(
                 "small",
-                format!("{} lines · {} bytes", chosen.len(), prompt.len()),
+                format!(
+                    "{} {} · {} bytes",
+                    chosen.len(),
+                    if chosen.len() == 1 { "line" } else { "lines" },
+                    prompt.len()
+                ),
             ));
             if prompt.len() > MAX_PROMPT {
                 fields.push(caption("p", "This line exceeds the worker prompt limit."));
