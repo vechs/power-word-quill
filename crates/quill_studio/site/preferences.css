@@ -110,7 +110,20 @@
             display:flex; flex-direction:column; gap:var(--pwq-gap);
         }
         & progress {width:100%;height:.75rem; accent-color:var(--pwq-accent)}
-        & .quota-warning {color:var(--pwq-danger);font-weight:650}
+        & .plan-periods {
+            display:flex; padding:3px; gap:3px; background:var(--pwq-panel);
+            border:var(--line); border-radius:var(--pwq-gap);
+            & button {padding-inline:var(--space); background:none; border:1px solid transparent}
+            & button[aria-pressed=true] {
+                color:var(--pwq-accent); background:var(--pwq-selected);
+                border-color:currentColor; font-weight:650;
+            }
+        }
+        & .plan-price {font-size:1.18em; font-weight:650; font-variant-numeric:tabular-nums}
+        & .plan-sandbox {color:var(--pwq-accent);font-weight:650}
+        & .plan-offer ul {margin:0 0 var(--space);padding-inline-start:1.2em;line-height:1.6}
+        & .plan-offer li::marker {color:var(--pwq-accent)}
+        & .payment-alert,& .quota-warning {color:var(--pwq-danger);font-weight:650}
         & .plan-offer button {margin-block-start:auto}
         & .plan-offer strong {color:var(--pwq-accent)}
         & button {min-height:44px;white-space:normal}

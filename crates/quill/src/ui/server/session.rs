@@ -11,6 +11,8 @@ fn browser_url(origin_url: &str) -> Option<String> {
 #[derive(serde::Deserialize)]
 struct Preferences {
     username: String,
+    #[serde(default)]
+    managed_billing: bool,
     display_name: String,
     default_visibility: Audience,
     version: u64,
@@ -157,6 +159,15 @@ impl Desktop {
                 ))
                 .whitespace_normal(),
             );
+            if form.profile.managed_billing
+                && self.server.can_manage()
+                && let Some(link) = self.server.account.as_deref().and_then(signin::plan_url)
+            {
+                view = view.child(
+                    button("account-plan", tr("Plan and usage"))
+                        .on_click(move |_, _, cx| cx.open_url(&link)),
+                );
+            }
             tr("Preferences")
         } else {
             view = view.child(label(tr("Display name"))).child(input(

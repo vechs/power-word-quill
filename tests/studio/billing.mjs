@@ -12,9 +12,10 @@ const data={
     campaigns:{limit:null,owned:11},
     intelligence:{monthly_bytes:0,used_bytes:0,monthly_usd_micros:0,used_usd_micros:0},
     capabilities:{billing:true},
-    billing:{portal:true,status:'grace',grace_until:'2027-04-08T00:00:00Z',plans:[
-        {tier:'Explorer',storage_gb:29,campaigns:45,monthly_bytes:1500000,monthly_usd_micros:3500000,relay:true,wizard:true,checkout:true},
-        {tier:'Navigator',storage_gb:83,campaigns:null,monthly_bytes:4500000,monthly_usd_micros:6500000,relay:true,wizard:true,api:true,mcp:true,checkout:true}
+    billing:{portal:true,priority:1,status:'grace',grace_until:'2027-04-08T00:00:00Z',plans:[
+        {tier:'Explorer-Monthly',plan_tier:'Explorer',interval:'month',currency:'USD',currency_exponent:2,amount_minor:999,priority:2,storage_gb:29,campaigns:45,monthly_bytes:1500000,monthly_usd_micros:3500000,relay:true,wizard:true,checkout:true},
+        {tier:'Explorer-Annual',plan_tier:'Explorer',interval:'year',currency:'USD',currency_exponent:2,amount_minor:9990,priority:2,storage_gb:29,campaigns:45,monthly_bytes:1500000,monthly_usd_micros:3500000,relay:true,wizard:true,checkout:true},
+        {tier:'Developer',plan_tier:'Navigator',sandbox:true,interval:'month',currency:'USD',currency_exponent:2,amount_minor:0,priority:3,storage_gb:83,campaigns:null,monthly_bytes:4500000,monthly_usd_micros:6500000,relay:true,wizard:true,api:true,mcp:true,checkout:true}
     ]}
 }
 await withPreviews(async(url,_,pass)=>{
@@ -43,6 +44,14 @@ await withPreviews(async(url,_,pass)=>{
             assert.equal(await evaluate('document.querySelector(".plan-offer button").disabled'),false)
             assert.equal(await evaluate('document.querySelector(".plan-panel").innerText.includes("Unlimited")'),true)
             assert.equal(await evaluate('location.pathname'),'/preferences')
+            assert.equal(await evaluate('document.querySelector(".plan-price").textContent'),'USD 9.99 / month')
+            assert.equal(await evaluate('document.querySelector(".plan-sandbox").textContent.includes("Sandbox")'),true)
+            await activate(host,'Annual')
+            await wait('document.querySelector(".plan-price")?.textContent==="USD 99.90 / year"')
+            assert.equal(await evaluate('document.querySelectorAll(".plan-offer").length'),1)
+            assert.equal(await evaluate('document.querySelector(".plan-period[aria-pressed=true]").textContent'),'Annual')
+            await activate(host,'Monthly')
+            await wait('document.querySelectorAll(".plan-offer").length===2')
             if(browser===withBrowser){
                 for(const width of [1440,390]){
                     await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
@@ -52,6 +61,9 @@ await withPreviews(async(url,_,pass)=>{
                     if(process.argv.includes('--capture')){
                         await mkdir('dist/review',{recursive:true})
                         await capture('dist/review/plan-'+width+'.png')
+                        await evaluate('document.querySelector(".plan-periods").scrollIntoView({block:"start"})')
+                        await capture('dist/review/offers-'+width+'.png')
+                        await evaluate('document.querySelector(".plan-panel").scrollIntoView({block:"start"})')
                     }
                 }
             }

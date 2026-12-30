@@ -219,6 +219,28 @@ impl Reader {
                     ));
             }
         }
+        #[cfg(target_os = "android")]
+        if a.base
+            .as_ref()
+            .and_then(|base| base.plan_url(&a.scope))
+            .is_some()
+        {
+            panel = panel.child(Self::button(
+                "account-plan",
+                tr("Plan and usage"),
+                false,
+                cx,
+                |reader| {
+                    if let Some(state) = reader.account_client().map(|client| client.state())
+                        && state.status == Status::Connected
+                        && let Some(base) = &reader.appearance.base
+                        && let Some(link) = base.plan_url(&state.account_id)
+                    {
+                        android::open_browser(link);
+                    }
+                },
+            ));
+        }
         let controls = Controls::new(colours(), 1.25);
         let select_theme = cx.listener(|reader, &index, _, cx| {
             reader.change_appearance(Edit::Theme(index));

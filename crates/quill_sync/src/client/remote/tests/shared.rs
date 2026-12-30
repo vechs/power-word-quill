@@ -791,7 +791,7 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
         for (method, response) in [
             (
                 "GET",
-                json!({"display_name":"Lark","default_visibility":"gm","preferences":{},"version":12}),
+                json!({"display_name":"Lark","default_visibility":"gm","preferences":{},"version":12,"managed_billing":true,"plan_url":"https://untrusted.invalid"}),
             ),
             ("PUT", json!({"version":13})),
             ("PUT", json!({"version":99})),
@@ -831,6 +831,7 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
             .expect("reply");
         }
     });
+    let expected = format!("{base}/preferences#plan");
     let account = Account {
         origin: base,
         token: "demo-token".into(),
@@ -853,6 +854,8 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
     };
     let snapshot = request(&scope, None).expect("settings");
     assert_eq!(snapshot.values(), &json!({}));
+    assert_eq!(snapshot.plan_url(&scope), Some(expected.as_str()));
+    assert_eq!(snapshot.plan_url("foreign"), None);
     assert!(request("another account", Some(&snapshot)).is_err());
     assert_eq!(
         request(&scope, Some(&snapshot)).expect("updated").values(),

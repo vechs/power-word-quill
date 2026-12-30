@@ -5,10 +5,15 @@ mod browser;
 
 pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult<Json<Value>> {
     let mut tx = user.begin(&state.pool).await?;
-    let row=sqlx::query_scalar("SELECT jsonb_build_object('username',u.username,
+    let mut row: Value = sqlx::query_scalar("SELECT jsonb_build_object('username',u.username,
         'display_name',coalesce(s.display_name,''),'default_visibility',coalesce(s.default_visibility,'private'),
         'preferences',coalesce(s.preferences,'{}'::jsonb),'version',coalesce(s.version,0)) FROM users u LEFT JOIN account_settings s ON s.user_id=u.id WHERE u.id=$1")
         .bind(user.id).fetch_one(&mut *tx).await?;
+    // Native device tokens can discover the UI but cannot read account
+    // allowances or purchase anything. The browser signs in separately.
+    if crate::entitlements::managed() {
+        row["managed_billing"] = json!(true);
+    }
     Ok(Json(row))
 }
 

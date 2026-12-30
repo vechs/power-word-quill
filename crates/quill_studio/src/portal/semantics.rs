@@ -137,6 +137,10 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     attr("data-control", &n.id.to_string())?;
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
     hybrid::decorate(&el, n)?;
+    #[cfg(not(all(feature = "hybrid", not(feature = "portal"))))]
+    if preferences && !n.class.is_empty() {
+        attr("class", &n.class)?;
+    }
     for name in [
         "row",
         "actions",
@@ -304,6 +308,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
             || (n.checked && !n.has("pref-tab"))
             || n.has("active")
             || n.has("tag-tab")
+            || n.has("plan-period")
             || n.action.starts_with("tab:")
         {
             attr(

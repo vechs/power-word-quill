@@ -78,6 +78,14 @@ pub fn origin(input: &str) -> Option<String> {
     Some(base)
 }
 
+/// Open the ordinary web preferences route without credentials, account IDs or
+/// a provider-supplied redirect. The browser must authenticate independently.
+pub fn plan_url(base: &str) -> Option<String> {
+    let base = origin(base)?;
+    base.starts_with("https://")
+        .then(|| format!("{base}/preferences#plan"))
+}
+
 /// Match only configured demo destinations, including canonical self-hosted input.
 pub fn demo_location(input: &str) -> Option<&'static Location> {
     let base = clean_base(input)?;
@@ -627,5 +635,21 @@ mod tests {
         assert!(browser.wait(&AtomicBool::new(true)).is_err());
         assert!(TcpStream::connect(addr).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn plan_handoff_preserves_only_the_configured_https_base() {
+        assert_eq!(
+            plan_url("https://example.org/pwq/").as_deref(),
+            Some("https://example.org/pwq/preferences#plan")
+        );
+        for invalid in [
+            "https://account@example.org",
+            "http://example.org",
+            "https://example.org/#other",
+            "https://example.org/?token=fixture",
+        ] {
+            assert!(plan_url(invalid).is_none());
+        }
     }
 }
