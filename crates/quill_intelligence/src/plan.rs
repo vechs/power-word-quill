@@ -42,13 +42,19 @@ impl Batch {
             let Some(row) = rows.get(index).filter(|r| r[0] == index + 1) else {
                 return false;
             };
+            // In-flight jobs may still contain a saved five-field pre-UTC row.
+            let Some([_, .., actor, tag, text]) = row
+                .as_array()
+                .filter(|r| matches!(r.len(), 5 | 6))
+                .map(Vec::as_slice)
+            else {
+                return false;
+            };
             if claim.category == "Highlight" {
-                return row[4]
-                    .as_str()
-                    .is_some_and(|text| text.contains(&claim.text));
+                return text.as_str().is_some_and(|text| text.contains(&claim.text));
             }
-            row[2].as_str().is_none_or(|actor| actor.trim().is_empty())
-                && claim.tag.as_deref().or(row[3].as_str()) == Some("ic")
+            actor.as_str().is_none_or(|actor| actor.trim().is_empty())
+                && claim.tag.as_deref().or(tag.as_str()) == Some("ic")
         });
         Ok(claims)
     }
@@ -58,7 +64,7 @@ const CONTRACT: &str = r#"Return only JSON {"claims":[{"category":"Session","tit
 const REVIEW: &str = r#"Propose a narrative Session recap and new or changed Character, Monster, Lore, Location, Faction, Item, Quest and Event (timeline) entries as supported. Use these exact singular categories. Include relationships, ownership, objectives and developments. Omit rules, table talk and out-of-character chatter from the narrative. For a single line with good evidence you can also suggest category Correction with tag (ic, ooc, narration, rules, table or unclassified) and/or missing actor for ic, text explaining why. For an important single line suggest category Highlight with colour (1 to 10) and text quoting it exactly. Never supply actor, tag or colour on other categories. "#;
 const RECAP: &str = "Reconcile these findings in chronological order into a concise overall Session recap. Preserve uncertainty and conflicting accounts. Only category Session is allowed. ";
 const QUESTION: &str = "Answer the supplied question using only relevant evidence. Only category Session is allowed. Preserve conflicting accounts. ";
-const ROWS: &str = "Rows are [line number, speaker, actor, classification, dialogue]. ";
+const ROWS: &str = "Rows are [line number, UTC Unix milliseconds or null, speaker, actor, classification, dialogue]. ";
 const FINDINGS: &str = "Rows are [original source numbers, category, title, status, finding]. ";
 
 fn header(question: &str, synthesis: bool) -> Result<String, &'static str> {
@@ -169,7 +175,7 @@ impl Planner {
 
 /// Pack authorised, filtered rows in their supplied order, numbering each
 /// group independently. Prefer speaker boundaries near the end of a full
-/// group. Project only text and attribution, excluding other metadata.
+/// group. Project only UTC time, text and attribution, excluding other metadata.
 ///
 /// # Errors
 /// Rejects absent or duplicate row IDs, empty text and single rows exceeding
@@ -210,7 +216,8 @@ pub fn plan(
                 .ok_or("Missing dialogue")?;
             if !planner.try_push(&[id.to_owned()], |n| {
                 evidence(
-                    n[0],
+                    Some(n[0]),
+                    row["utc_ms"].as_i64(),
                     speaker,
                     row["actor"].as_str(),
                     row["tag"].as_str().unwrap_or("unclassified"),

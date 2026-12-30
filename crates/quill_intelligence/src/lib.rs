@@ -14,8 +14,17 @@ use serde_json::{json, Value};
 
 /// Omit IDs and annotations from model input. The local one-based number
 /// only has meaning together with the caller's exact batch manifest.
-pub fn evidence(number: usize, speaker: &str, actor: Option<&str>, tag: &str, text: &str) -> Value {
-    json!([number, speaker, actor, tag, text])
+/// A null number denotes read-only context. Never substitute a local display
+/// clock or elapsed recording offset when UTC Unix milliseconds are absent.
+pub fn evidence(
+    number: Option<usize>,
+    utc_ms: Option<i64>,
+    speaker: &str,
+    actor: Option<&str>,
+    tag: &str,
+    text: &str,
+) -> Value {
+    json!([number, utc_ms, speaker, actor, tag, text])
 }
 
 /// Return the original IDs for all and only the numbered sources in a

@@ -38,7 +38,7 @@ class Model(BaseHTTPRequestHandler):
         if index < 2:
             # Check the final one-row group restarts source numbering.
             start = index * 128
-            assert evidence == [[i + 1, "Keeper", None, "ic", f"The ferry arrived {start + i}"]
+            assert evidence == [[i + 1, 1700000000000 + start + i, "Keeper", None, "ic", f"The ferry arrived {start + i}"]
                                 for i in range(128 if index == 0 else 1)]
             title = f"Part {index + 1}"
             sources = [len(evidence)]
@@ -66,7 +66,7 @@ def test(env, base, model):
     workspace = "/workspaces/" + api(base, "/workspaces", user)[0]["id"]
     worker = api(base, workspace + "/workers", user, dict(name="Local", capabilities=["llm"]))["token"]
     campaign, session = uid(), uid()
-    lines = [dict(id=uid(), time="10:00", speaker="Keeper", actor=None, tag="ic",
+    lines = [dict(id=uid(), time="10:00", utc_ms=1700000000000 + i, speaker="Keeper", actor=None, tag="ic",
                   text=f"The ferry arrived {i}", notes=[dict(id=uid(), text="PRIVATE", colour=1)])
              for i in range(129)]
     lines.insert(1, dict(lines[0], id=uid(), text="PRIVATE", tag="rules", notes=[]))

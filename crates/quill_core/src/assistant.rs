@@ -37,6 +37,15 @@ pub fn material_revision(
     out
 }
 
+/// Convert archive seconds since 2001-01-01 UTC to Unix milliseconds.
+/// Keep this independent of playback offsets, pauses and host time zones.
+pub fn archive_utc_ms(seconds: f64) -> Option<i64> {
+    let ms = (seconds * 1000.).round() + 978_307_200_000.;
+    (-62_135_596_800_000.0..253_402_300_800_000.0)
+        .contains(&ms)
+        .then_some(ms as i64)
+}
+
 /// Default number of tool calls per assistant question.
 pub const DEFAULT_TOOL_LIMIT: usize = 8;
 /// Upper bound on the number of tool calls per assistant question.

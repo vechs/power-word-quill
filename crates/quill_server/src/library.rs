@@ -272,6 +272,13 @@ fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
         for k in ["speaker", "time", "text"] {
             string(&line[k])?;
         }
+        if !line["utc_ms"].is_null()
+            && !line["utc_ms"]
+                .as_i64()
+                .is_some_and(|ms| (-62_135_596_800_000..253_402_300_800_000).contains(&ms))
+        {
+            return Err(INVALID);
+        }
         for k in ["start_ms", "duration_ms", "recording_offset_ms"] {
             if !line[k].is_null() && !line[k].is_u64() {
                 return Err(INVALID);

@@ -51,6 +51,32 @@ fn review_preserves_all_entries_including_four_line_tail() {
 }
 
 #[test]
+fn corrected_speech_only_with_known_or_unknown_utc() {
+    let mut rows = fixture(2);
+    rows[0]["utc_ms"] = json!(1700000000123_i64);
+    rows[1]["time"] = json!("19:00");
+    rows[1]["recording_offset_ms"] = json!(1234);
+    let plan = plan(&rows, "", 8192).expect("plan");
+    let payload: Value =
+        serde_json::from_str(plan[0].prompt.split_once('\n').expect("payload").1).expect("json");
+    assert_eq!(
+        payload["evidence"],
+        json!([
+            [
+                1,
+                1700000000123_i64,
+                "A",
+                "Archivist",
+                "ic",
+                rows[0]["text"]
+            ],
+            [2, null, "A", "Archivist", "ic", rows[1]["text"]]
+        ])
+    );
+    assert_eq!(plan[0].sources, ["private-0", "private-1"]);
+}
+
+#[test]
 fn regrouping_counts_json_and_utf8_bytes() {
     let rows = fixture(2);
     let min = plan(&rows[..1], "Question", 131072).expect("single")[0]
