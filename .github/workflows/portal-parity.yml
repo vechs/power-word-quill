@@ -17,8 +17,9 @@ on:
       - 'crates/quill_server/web/**'
       - 'tests/studio/**'
       - 'scripts/build-studio.sh'
+      - 'scripts/wasm_products.py'
       - 'scripts/compress-portal.mjs'
-      - '.github/actions/web-tools/install-binaryen.sh'
+      - '.github/actions/web-tools/**'
       - '.github/workflows/portal-parity.yml'
       - 'Cargo.*'
   push:
@@ -55,6 +56,7 @@ jobs:
       - uses: ./.github/actions/web-tools
         with:
           clean: ${{ vars.PWQ_CLEAN_BUILD }}
+          products: parity
       - name: Check test browsers
         run: |
           geckodriver --version

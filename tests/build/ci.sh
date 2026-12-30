@@ -176,6 +176,9 @@ assert "contents: read" in manual and ": write" not in manual and "secrets." not
 
 warm = workflow("warm-caches")
 release = workflow("desktop-release")
+assert "--fast-dev" not in release + warm
+assert "products: hybrid" in workflow("server-checks")
+assert "products: parity" in workflow("portal-parity")
 assert hosts(warm) == hosts(release)
 assert warm.split("\nenv:\n")[1].split("\n\n")[0] == release.split("\nenv:\n")[1].split("\n\n")[0]
 assert "branches: [main]" in warm and "pull_request" not in warm

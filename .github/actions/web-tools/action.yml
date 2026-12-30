@@ -4,6 +4,9 @@ inputs:
   clean:
     description: Bypass both caches
     required: true
+  products:
+    description: Studio product set to reuse (hybrid or parity)
+    default: ''
 outputs:
   dependencies-hit:
     description: Exact hit for the unstamped web workspace
@@ -11,6 +14,10 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Bypass local Wasm caches for clean builds
+      if: inputs.clean == 'true'
+      shell: bash
+      run: echo "PWQ_CLEAN_BUILD=true" >> "$GITHUB_ENV"
     - name: Read locked CLI version
       id: cli
       shell: bash
@@ -37,3 +44,11 @@ runs:
       with:
         shared-key: pwq-web-v2
         cache-bin: false
+    # This key only selects a candidate. The postprocessor independently
+    # verifies the actual Cargo module, tools, switches and both outputs.
+    - name: Reuse studio postprocessing
+      if: inputs.clean != 'true' && inputs.products != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .build/wasm-products/*.zip
+        key: pwq-wasm-products-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.products }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/wasm_products.py', '.github/actions/web-tools/**', 'crates/quill_studio/src/**', 'crates/quill_design/src/**', 'crates/quill_views/src/**', 'crates/quill_ui/src/**', 'crates/quill_portal/src/**', 'crates/quill_intelligence/src/**', 'crates/quill/assets/*.svg') }}

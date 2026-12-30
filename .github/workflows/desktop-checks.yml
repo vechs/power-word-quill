@@ -57,6 +57,8 @@ jobs:
           python3 tests/build/test_release_times.py
           python3 tests/build/test_profile_actions.py
           python3 tests/build/test_compiler_profile.py
+          python3 tests/build/test_wasm_products.py
+          python3 tests/build/test_web_archive.py
           python3 tests/build/test_flamegraph.py
           python3 tests/microphone/sample_stacks.py
           python3 tests/build/test_translations.py

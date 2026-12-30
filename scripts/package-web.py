@@ -1,4 +1,5 @@
 """Pack a fresh, session-free editor for embedding in the desktop binaries."""
+from filecmp import cmp
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo
 import sys
@@ -24,4 +25,10 @@ with ZipFile(root / "editor.zip", "w") as archive:
     for path in sorted(root.iterdir()) + sorted((root / "locales").glob("*.json")):
         if path.is_file() and path.name != "editor.zip":
             add(archive, path)
-(root / "editor.zip").replace(out)
+# The desktop build script watches the archive, including its modification
+# time. Preserve that timestamp only when every byte is unchanged.
+editor = root / "editor.zip"
+if not out.is_symlink() and out.is_file() and cmp(editor, out, shallow=False):
+    editor.unlink()
+else:
+    editor.replace(out)

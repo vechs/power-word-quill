@@ -21,6 +21,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'scripts/build-studio.sh'
+      - 'scripts/wasm_products.py'
       - 'scripts/compress-portal.mjs'
       - 'scripts/pf2e-cache.py'
       - '.github/actions/web-tools/**'
@@ -46,6 +47,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'scripts/build-studio.sh'
+      - 'scripts/wasm_products.py'
       - 'scripts/compress-portal.mjs'
       - 'scripts/pf2e-cache.py'
       - '.github/actions/web-tools/**'
@@ -84,6 +86,7 @@ jobs:
         uses: ./.github/actions/web-tools
         with:
           clean: ${{ vars.PWQ_CLEAN_BUILD }}
+          products: hybrid
       - name: Install the pinned WebAssembly optimiser
         run: bash .github/actions/web-tools/install-binaryen.sh
       - name: Build the hybrid server interface
@@ -245,7 +248,7 @@ jobs:
                   test("^crates/quill_(server|worker|intelligence|design|portal|studio)/") or
                   test("^crates/quill(_sync/src/knowledge/|_core/src/search/|/assets/.*[.]svg$)") or
                   test("^(Cargo[.](lock|toml)|rust-toolchain[.]toml|tests/(server|studio)/|deployment/)") or
-                  test("^scripts/(build-studio[.]sh|compress-portal[.]mjs)") or
+                  test("^scripts/(build-studio[.]sh|wasm_products[.]py|compress-portal[.]mjs)") or
                   test("^[.]github/(workflows/server-|actions/web-tools/|scripts/wasm-cli[.]sh)");
                 (.status == "identical") or
                 (.status == "ahead" and (.files | length < 300) and
