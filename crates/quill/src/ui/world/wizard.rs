@@ -372,16 +372,15 @@ impl Desktop {
         e.busy = true;
         let request = self.runtime.spawn_blocking(move || {
             let path = req["path"].as_str()?;
-            if !path.starts_with(&prefix) || stop.load(Ordering::Acquire) {
+            let method = req["method"].as_str()?;
+            if stop.load(Ordering::Acquire)
+                || !quill_sync::WizardSession::permits(method, path.strip_prefix(&prefix)?)
+            {
                 return None;
             }
             grant
                 .0
-                .wizard(
-                    path.strip_prefix('/')?,
-                    req["method"].as_str()?,
-                    &req["body"],
-                )
+                .wizard(path.strip_prefix('/')?, method, &req["body"])
                 .ok()
         });
         cx.spawn(async move |this, cx| {

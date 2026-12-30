@@ -296,22 +296,27 @@ impl WizardSession {
     }
 }
 
-fn permitted(method: &str, suffix: &str) -> bool {
-    match (method, suffix) {
-        ("GET" | "POST" | "PUT", "") | ("GET", "/destinations") | ("POST", "/copy") => true,
-        ("GET", s) => s
-            .strip_prefix("/templates?kind=")
-            .and_then(|s| s.split_once("&q="))
-            .is_some_and(|(kind, q)| {
-                matches!(kind, "item" | "monster" | "encounter" | "reference")
-                    && q.len() <= 450
-                    && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
-            }),
-        ("DELETE", s) => s
-            .strip_prefix('/')
-            .and_then(|s| s.split_once("?base="))
-            .is_some_and(|(id, base)| uuid(id) && base.parse::<u64>().is_ok()),
-        _ => false,
+impl WizardSession {
+    /// Validate the method and suffix after stripping the exact campaign wizard root.
+    /// A native design lease cannot review sources, publish or issue credentials.
+    #[must_use]
+    pub fn permits(method: &str, suffix: &str) -> bool {
+        match (method, suffix) {
+            ("GET" | "POST" | "PUT", "") | ("GET", "/destinations") | ("POST", "/copy") => true,
+            ("GET", s) => s
+                .strip_prefix("/templates?kind=")
+                .and_then(|s| s.split_once("&q="))
+                .is_some_and(|(kind, q)| {
+                    matches!(kind, "item" | "monster" | "encounter" | "reference")
+                        && q.len() <= 450
+                        && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+                }),
+            ("DELETE", s) => s
+                .strip_prefix('/')
+                .and_then(|s| s.split_once("?base="))
+                .is_some_and(|(id, base)| uuid(id) && base.parse::<u64>().is_ok()),
+            _ => false,
+        }
     }
 }
 
@@ -324,7 +329,7 @@ fn exchange(
 ) -> Option<Value> {
     let path = op["path"].as_str()?;
     let method = op["method"].as_str()?;
-    if !permitted(method, path.strip_prefix(&scope.root())?) {
+    if !WizardSession::permits(method, path.strip_prefix(&scope.root())?) {
         return None;
     }
     let url = format!("{origin}/api/v1{path}");
@@ -374,13 +379,17 @@ mod tests {
     use super::*;
     #[test]
     fn only_draft_operations_reach_the_native_grant() {
-        assert!(permitted("POST", "/copy"));
-        assert!(permitted("GET", "/templates?kind=item&q=Glass%20Harbour"));
-        assert!(permitted(
+        assert!(WizardSession::permits("POST", "/copy"));
+        assert!(WizardSession::permits(
+            "GET",
+            "/templates?kind=item&q=Glass%20Harbour"
+        ));
+        assert!(WizardSession::permits(
             "DELETE",
             "/00112233-4455-6677-8899-aabbccddeeff?base=4"
         ));
         for suffix in [
+            "/sources",
             "/mcp",
             "/review",
             "/../wizard",
@@ -389,7 +398,7 @@ mod tests {
             "//other",
         ] {
             for method in ["GET", "POST", "PUT", "DELETE"] {
-                assert!(!permitted(method, suffix));
+                assert!(!WizardSession::permits(method, suffix));
             }
         }
     }
