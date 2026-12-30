@@ -90,12 +90,15 @@ impl Editor {
                     "a:wizard-templates" => Some("book.svg"),
                     "a:wizard-refresh" => Some("refresh.svg"),
                     "a:wizard-edit" => Some("edit.svg"),
-                    "a:wizard-add" => Some("plus.svg"),
+                    "a:wizard-add" => Some("group-add.svg"),
                     _ => None,
                 };
                 let mut b = button(SharedString::from(a.clone()), n.text);
                 if let Some(asset) = icon {
                     b = b
+                        .flex()
+                        .flex_row()
+                        .items_center()
                         .gap_2()
                         .child(glyph(asset, 15., ACCENT))
                         .border_1()

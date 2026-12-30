@@ -17,6 +17,13 @@ fn available(node: &Node, action: &str) -> bool {
 }
 
 fn native(node: &mut Node) {
+    if node.action == "a:wizard-sources" {
+        *node = caption(
+            "small",
+            "Open Campaign settings in the browser to review cited sources before copying this draft.",
+        );
+        return;
+    }
     node.children.retain(|n| {
         !matches!(
             n.action.as_str(),
