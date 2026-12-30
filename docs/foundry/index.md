@@ -38,7 +38,9 @@ Search by document or parent name within each tab. A document needs at least obs
 
 Check **Access** in the desktop library, then **Configure relay → Check journal visibility** in Foundry as the paired user. This counts eligible pages locally without listing hidden titles. A readable book can contain privately owned pages. PWQ checks the parent and each page independently, orders visible pages by v14 category and page order, and puts uncategorised pages last. A book with no supported, permitted pages has no directory row. Check **Compendiums** separately for pack entries. A partial directory or an oversized book can also limit what appears. See [integration coverage and limits](coverage.md).
 
-In the hybrid browser, use **Foundry → Library and live events** and the approved player library. Expand a book in the world directory or select an authorised compendium and its book, open a page and use **Previous page** or **Next page**. The counter includes only readable pages in the current directory. The browser library does not use the wizard's GM credential.
+In the hybrid browser, use **Foundry → Library and live events** and the approved player library. Expand a book in the world directory or select an authorised compendium and its book, open a page and use **Previous page** or **Next page**. The counter includes only readable pages in the current directory. When the relay includes the complete book, page turns are local. Longer books request one page at a time. The browser library does not use the wizard's GM credential.
+
+In the hybrid browser and Android library, combine search words across visible names, parents, categories and document types. For example, search for `Mira compass` to find a compass carried by Mira. Open **Inventory** on the actor or **Carried by** on an embedded item to follow the link. These controls only appear for entries in the same authorised world directory.
 
 ## Reading without Foundry
 
