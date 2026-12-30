@@ -387,3 +387,23 @@ The separate retention run used three fresh profiles per browser for the hybrid 
 | Chrome | Hybrid SVG | 540 | 555 | 15 | 470 | 429 | -109 | 462 |
 
 Memory covers the physical footprint of the entire isolated browser process tree, including browser services. These are local measurements of the synthetic campaign in headless browsers. They do not isolate GPU allocations or establish a leak. Results can vary with the graphics backend and device. Raw samples are in `dist/hybrid-perf/` and `dist/hybrid-perf/idle/`.
+
+## Campaign tabletop checks
+
+Use the [coverage matrix](../foundry/coverage.md) to separate document permissions, tabletop capabilities and supported rulesets. Keep access counts local to the paired Foundry user. Treat library cursors as single-use handles on the active connection. On revocation or invalidation, discard the selection, body and cursor together. Never interpret a single paged read as a complete book. The optional Owlbear preview accepts only reviewed labels and has no authority to publish or reach a relay.
+
+Keep ownership separate from campaign GM authority. Test explicit confirmation, the audit record and stepping down. A native design grant is short-lived and foreground-only. Reject it for account administration, evidence excerpts, publishing and credential issuance. Check campaign roles on both sides of transfer and revalidate evidence before proposal, review and transfer. Leave evidence pins and the relay target behind when copying.
+
+Use an isolated server binary, a disposable PostgreSQL cluster and a rebuilt hybrid bundle. Run the following from the repository root. The browser library test uses a simulated relay. Pass a screenshot directory before `--firefox` for Chromium captures, or omit it when measuring memory. The full clock test creates a temporary 461 MB recording and checks public rolls against the running room and audio ranges.
+
+```sh
+node tests/studio/vtt-workflow.mjs
+node tests/studio/vtt-library.mjs --firefox
+node tests/studio/relay-host.mjs
+node tests/studio/wizard-host.mjs
+python3 tests/server/foundry_relay.py
+python3 tests/server/wizard.py
+python3 tests/server/wizard_mcp.py
+python3 tests/server/roll_clock.py --full-audio
+python3 tests/server/upgrade.py
+```
