@@ -6,7 +6,8 @@ use quill_sync::replication::{Manifest, merge};
 use std::collections::BTreeSet;
 
 mod identities;
-const KINDS: [&str; 10] = [
+use crate::ui::portable_views::atlas;
+const KINDS: [&str; 11] = [
     "roster",
     "actors",
     "chapters",
@@ -16,6 +17,7 @@ const KINDS: [&str; 10] = [
     "attribution",
     "searches",
     "views",
+    "atlas",
     "pins",
 ];
 
@@ -26,6 +28,9 @@ fn snapshot(
     ids: &BTreeSet<Uuid>,
     kind: &str,
 ) -> StorageResult<Value> {
+    if kind == "atlas" {
+        return atlas::snapshot(folder);
+    }
     if kind == "views" {
         return crate::ui::portable_views::snapshot(folder);
     }
@@ -169,6 +174,9 @@ impl Engine {
             let mut local = snapshot(profile, folder, &storage.folder, &ids, kind)?;
             if let Some(base) = &state.base {
                 keep_unselected(kind, &mut local, base, &ids);
+                if kind == "atlas" {
+                    atlas::retain_unmatched(&storage.folder, &mut local, base)?;
+                }
             }
             if version != state.version {
                 let remote = if let Some((v, prior, _)) = &state.review
@@ -199,7 +207,7 @@ impl Engine {
                 || (kind == "pins" && version == 0 && local == json!({"order":[]}))
                 || (matches!(
                     kind,
-                    "identities" | "searches" | "vocabulary" | "attribution"
+                    "identities" | "atlas" | "searches" | "vocabulary" | "attribution"
                 ) && version == 0
                     && local == json!({}))
             {
@@ -209,10 +217,12 @@ impl Engine {
                 }
                 continue;
             }
-            // Every identity change, even a reviewed Craig import, requires
+            // Every identity or atlas change requires
             // approving the exact upload separately. Never infer consent from
             // a previous pending operation with different content.
-            if kind == "identities" && !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
+            if matches!(kind, "identities" | "atlas")
+                && !state.pending.as_ref().is_some_and(|(_, v)| v == &local)
+            {
                 if !state
                     .review
                     .as_ref()
@@ -316,7 +326,7 @@ impl Profile {
                 let merged = state
                     .base
                     .or_else(|| matches!(kind, "searches" | "vocabulary").then(|| json!({})))
-                    .filter(|_| kind != "identities")
+                    .filter(|_| !matches!(kind, "identities" | "atlas"))
                     .and_then(|b| merge(&b, &local, &remote))
                     .filter(|v| v != &local && v != &remote);
                 return Ok(Some(Comparison {
@@ -371,6 +381,9 @@ impl Comparison {
         let mut local = snapshot(p, &c, &folder, &ids, self.kind)?;
         if let Some(base) = &state.base {
             keep_unselected(self.kind, &mut local, base, &ids);
+            if self.kind == "atlas" {
+                atlas::retain_unmatched(&folder, &mut local, base)?;
+            }
         }
         if local != self.local
             || (self.kind == "identities" && identities::snapshot(&c, settings)? != local)
@@ -383,6 +396,9 @@ impl Comparison {
             Choice::Merge => self.merged.clone().ok_or_else(invalid)?,
         };
         keep_unselected(self.kind, &mut target, &self.remote, &ids);
+        if self.kind == "atlas" && matches!(choice, Choice::Desktop) {
+            atlas::retain_unmatched(&folder, &mut target, &self.remote)?;
+        }
         if !matches!(choice, Choice::Desktop) {
             db.backup(self.kind, &local)?;
             if self.kind == "identities" {
@@ -390,6 +406,8 @@ impl Comparison {
                 identities::install(&c, &mut next, &target)?;
                 next.save()?;
                 *settings = next;
+            } else if self.kind == "atlas" {
+                atlas::apply(&p.root, c.id, &folder, &target, &local)?;
             } else if self.kind == "views" {
                 crate::ui::portable_views::apply(&folder, &target)?;
             } else {
@@ -430,6 +448,7 @@ mod tests {
         assert!(!scope.private_enabled("vocabulary"));
         assert!(!scope.private_enabled("searches"));
         assert!(!scope.private_enabled("views"));
+        assert!(!scope.private_enabled("atlas"));
         scope.metadata = false;
         scope.identities = true;
         assert!(scope.has_private());

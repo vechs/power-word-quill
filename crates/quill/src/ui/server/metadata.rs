@@ -69,10 +69,9 @@ impl Desktop {
             .collect();
         let task = self.runtime.spawn_blocking(move || {
             let item = p.metadata_comparison().map_err(|_| ())?;
-            if item
-                .as_ref()
-                .is_some_and(|i| matches!(i.kind, "identities" | "pins") && !i.verify(&p, &api))
-            {
+            if item.as_ref().is_some_and(|i| {
+                matches!(i.kind, "identities" | "atlas" | "pins") && !i.verify(&p, &api)
+            }) {
                 return Err(());
             }
             Ok::<_, ()>(item.map(|item| {
@@ -116,6 +115,8 @@ impl Desktop {
                             rows.push(format!("{source} · {} · {name} · {status}", index + 1));
                         }
                     }
+                } else if item.kind == "atlas" && item.remote.is_null() {
+                    differences("", &item.local, &serde_json::json!({}), &mut rows);
                 } else {
                     differences("", &item.local, &item.remote, &mut rows);
                 }
@@ -184,7 +185,7 @@ impl Desktop {
         for (id, name, choice) in [
             (
                 "meta-local",
-                if panel.item.kind == "identities" {
+                if matches!(panel.item.kind, "identities" | "atlas") {
                     tr("Send desktop copy")
                 } else {
                     tr("Keep desktop version")
@@ -287,7 +288,7 @@ impl Desktop {
                 } else {
                     app.server.current.next = Instant::now();
                     app.load_campaigns(cx);
-                    if panel.item.kind == "views" {
+                    if matches!(panel.item.kind, "views" | "atlas") {
                         app.refresh_portable_views(cx);
                     }
                     if let Some(Dialog::Settings { draft, .. }) = &mut app.dialog {
@@ -312,6 +313,7 @@ pub(super) fn title(kind: &str) -> &'static str {
         "attribution" => tr("Guests and speaker tracks"),
         "searches" => tr("Saved searches"),
         "views" => tr("Saved views"),
+        "atlas" => tr("Private atlas"),
         "pins" => tr("Reference preferences"),
         "references" => tr("References"),
         "chapters" => tr("Chapters"),

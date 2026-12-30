@@ -1,6 +1,7 @@
 //! Personal view definitions only. Keep the Notebook, live selections and zoom
 //! on device. Targets are resolved against the authorised catalogue at display.
 use super::*;
+pub(crate) mod atlas;
 use crate::ui::highlights::categories::Categories;
 use explore::{Arrangement, Diagram, GraphView, SavedView};
 use quill_design::{knowledge::Direction, timeline::FantasyCalendar};

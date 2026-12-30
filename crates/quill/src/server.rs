@@ -103,6 +103,8 @@ pub(crate) struct Scope {
     #[serde(default)]
     pub views: bool,
     #[serde(default)]
+    pub atlas: bool,
+    #[serde(default)]
     pub pin_preferences: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub documents: BTreeMap<Uuid, DocumentLink>,
@@ -119,6 +121,7 @@ impl Scope {
             || self.attribution
             || self.searches
             || self.views
+            || self.atlas
             || self.pin_preferences
     }
 
@@ -130,6 +133,7 @@ impl Scope {
             "attribution" => self.attribution,
             "searches" => self.searches,
             "views" => self.views,
+            "atlas" => self.atlas,
             "pins" => self.pin_preferences,
             _ => false,
         }

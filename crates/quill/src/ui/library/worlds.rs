@@ -21,8 +21,8 @@ struct Entry {
 
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Origin {
-    world: Uuid,
-    entry: Uuid,
+    pub(super) world: Uuid,
+    pub(super) entry: Uuid,
     baseline: String,
 }
 
@@ -33,6 +33,23 @@ pub(super) struct Preview {
 }
 
 impl World {
+    // Restore only a link to an independently available, explicitly saved
+    // template. Never trust the server to supply a replacement baseline.
+    pub(super) fn match_origin(
+        source: &Book,
+        world: Uuid,
+        entry: Uuid,
+        child: &Material,
+    ) -> Option<Origin> {
+        private(source, entry)?;
+        let approved = source.world.entries.get(&entry)?;
+        (child.kind == Kind::Knowledge && approved == &Entry::capture(child)).then(|| Origin {
+            world,
+            entry,
+            baseline: approved.fingerprint(),
+        })
+    }
+
     pub(super) fn empty(&self) -> bool {
         self.entries.is_empty() && self.calendar.is_none()
     }

@@ -86,7 +86,7 @@ fn audio_summary(policy: &Scope) -> String {
     )
 }
 
-fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 6] {
+fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static str, bool); 7] {
     [
         (
             "identities",
@@ -119,6 +119,14 @@ fn private_sections(policy: &Scope) -> [(&'static str, &'static str, &'static st
             tr("Saved views"),
             tr("Sync saved Knowledge views for this campaign."),
             policy.views,
+        ),
+        (
+            "atlas",
+            tr("Private atlas"),
+            tr(
+                "Sync map pins, relation labels and world origins between matching private entries.",
+            ),
+            policy.atlas,
         ),
         (
             "pins",
@@ -640,6 +648,7 @@ impl Desktop {
                                 "attribution" => &mut policy.attribution,
                                 "searches" => &mut policy.searches,
                                 "views" => &mut policy.views,
+                                "atlas" => &mut policy.atlas,
                                 "pins" => &mut policy.pin_preferences,
                                 _ => return,
                             };
@@ -898,9 +907,16 @@ mod tests {
             metadata: true,
             ..Scope::default()
         };
-        for expected in [vec![], vec!["searches"], vec!["views"], vec!["pins"]] {
+        for expected in [
+            vec![],
+            vec!["searches"],
+            vec!["views"],
+            vec!["atlas"],
+            vec!["pins"],
+        ] {
             policy.searches = expected.contains(&"searches");
             policy.views = expected.contains(&"views");
+            policy.atlas = expected.contains(&"atlas");
             policy.pin_preferences = expected.contains(&"pins");
             let enabled = private_sections(&policy)
                 .into_iter()
