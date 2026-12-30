@@ -136,7 +136,8 @@ pub(super) fn step(
                     store::write(&manifest, &uploads)?;
                     return Ok(Update::Uploaded);
                 }
-                _ => return Err(invalid().into()),
+                Err(e) => return Err(e),
+                Ok(_) => return Err(invalid().into()),
             };
             let mut file = std::fs::File::open(&path)?;
             if path.is_symlink() || package.is_symlink() || file.metadata()?.modified()? != modified

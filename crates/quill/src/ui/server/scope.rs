@@ -378,6 +378,7 @@ impl Desktop {
         self.server.current.progress = None;
         self.server.current.scanning = false;
         self.server.current.outbox = None;
+        self.server.current.blocked.clear();
         self.server.current.next = Instant::now();
         self.poll_server(cx);
         cx.notify();
@@ -396,6 +397,19 @@ impl Desktop {
             panel.current.progress.as_ref().filter(|_| !paused),
             |g, progress| g.child(label(progress.clone())),
         );
+        if !paused {
+            for &(kind, issue) in &panel.current.blocked {
+                group = group.child(
+                    label(format!(
+                        "{} · {}",
+                        metadata::title(kind),
+                        tr(issue.status().0)
+                    ))
+                    .text_color(color(DANGER))
+                    .whitespace_normal(),
+                );
+            }
+        }
         if !profile.scope.documents.is_empty() && !panel.draft.editing {
             group = group.child(label(format!(
                 "{} · {}",
@@ -528,9 +542,35 @@ impl Desktop {
                 )),
             );
         }
-        if !paused && panel.current.engine.is_some() {
+        if !paused && !panel.syncing && panel.current.review.is_none() {
             controls = controls.child(button("push-now", tr("Sync now")).on_click(cx.listener(
-                |app, _, _, cx| {
+                move |app, _, _, cx| {
+                    if app.server.syncing
+                        || app.server.login_changed
+                        || app.server.current.review.is_some()
+                    {
+                        return;
+                    }
+                    let Some(profile) = app.server.current.profile.as_ref().filter(|p| {
+                        p.campaign == campaign && !p.scope.paused && p.root == app.settings.root
+                    }) else {
+                        return;
+                    };
+                    // A failed worker or an unavailable checkpoint during
+                    // startup may have left this link without an engine.
+                    if app.server.current.engine.is_none() {
+                        let Some(api) = app.server.client_for(&profile.url, &app.server.stop)
+                        else {
+                            return;
+                        };
+                        let Ok(engine) = Engine::new(profile.clone(), api) else {
+                            app.server.current.status = "Check campaign data and local storage.";
+                            cx.notify();
+                            return;
+                        };
+                        app.server.current.engine = Some(engine);
+                    }
+                    app.server.current.retry_requested = true;
                     app.server.current.next = Instant::now();
                     app.poll_server(cx);
                     cx.notify();

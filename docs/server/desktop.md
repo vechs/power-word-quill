@@ -28,6 +28,8 @@ In **Connected Devices → Sharing choices**, choose separately whether to recei
 
 ### Private sync choices
 
+**Partial sync** means one or more optional resources could not sync. Open **Connected Devices** to see which ones and why. Other eligible resources continue independently. Fix the problem or deselect that category, then use **Sync now**. The desktop retains unacknowledged operations for retry. A pending review remains visible between checks.
+
 Each option starts off, including on older links with private campaign data already enabled. Check the destination under **Connected Devices → Sharing choices**. The server operator can read uploaded data. Switching a category off pauses future transfers and leaves previously saved copies in place.
 
 | Choice | What follows the signed-in account |
@@ -76,7 +78,7 @@ Open **Connected Devices → Sharing choices** in the linked campaign to revise 
 
 **Work offline** persists for this linked campaign on this desktop across restarts. Finish any shared drafts, discussion replies or reviews first. It stops uploads, document reads, attachment requests and campaign intelligence without signing out. Existing in-flight requests may finish. Local work and other campaign links continue. While offline, **Check local changes** compares the current session selection against this device’s last acknowledgements without contacting the server. It counts new or restored sessions, changed sessions to compare and explicit Bin withdrawals. A changed session can include private edits that will be skipped when the shared fields are compared. The count excludes recordings.
 
-**Resume sync** reconnects to shared documents and continues the queue. The desktop checks the signed-in account and campaign ownership before replaying changes. New links separate publication checkpoints by server, account, workspace and campaign. If a saved link has no account identifier, PWQ verifies the original username. Sign out and link again if that name is unavailable. Use **Sync now** for an immediate retry when idle. During audio upload, progress refers to the current track. A legacy mix can contain both sides of a conversation even with individual tracks disabled.
+**Resume sync** reconnects to shared documents and continues the queue. The desktop checks the signed-in account and campaign ownership before replaying changes. New links separate publication checkpoints by server, account, workspace and campaign. If a saved link has no account identifier, PWQ verifies the original username. Sign out and link again if that name is unavailable. Use **Sync now** when idle to recheck the account, ownership and optional campaign data immediately. **Offline · retrying** means the connection failed. Permission, size, data, revision and server errors have separate messages. Keep the account signed in while resolving those errors. An expired login prompts you to sign in again. During audio upload, progress refers to the current track. A legacy mix can contain both sides of a conversation even with individual tracks disabled.
 
 ## Review changes
 

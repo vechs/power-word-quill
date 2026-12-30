@@ -1287,3 +1287,102 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
     assert_eq!(tracks[0].id.to_string(), upload);
     Ok(())
 }
+
+#[test]
+fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResult<()> {
+    use quill_core::campaign_replica::Ledger;
+    use std::io::{BufRead, BufReader, Read, Write};
+    let f = Fixture::new()?;
+    let mut engine = test_engine(&f)?;
+    engine.profile.workspace.user_id = Some(Uuid::new_v4());
+    engine.profile.scope.sessions = Some(Default::default());
+    engine.profile.scope.views = true;
+    engine.profile.scope.searches = true;
+    quill_core::search::set_saved(&f.library.folder, "tag:ic", true)?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    engine.profile.url = format!("http://{}", listener.local_addr()?);
+    engine.api =
+        Api::new(&engine.profile.url, "ef".repeat(32), Arc::default()).ok_or_else(invalid)?;
+    let manifest = json!({"version":1,"account":engine.profile.workspace.user_id,
+        "workspace":engine.profile.workspace.id,"campaign":f.campaign,"cursor":"first",
+        "unchanged":false,"resources":{},"removed":[]});
+    let mut after = manifest.clone();
+    after["resources"]["views"] = json!("1");
+    after["cursor"] = json!("second");
+    let catalog = json!({"sessions":[]});
+    let campaigns = json!([{"id":f.campaign}]);
+    let workspaces = json!([engine.profile.workspace]);
+    let sequence = [
+        ("workspaces", 200, workspaces.clone()),
+        ("catalog", 200, catalog.clone()),
+        ("campaigns", 200, campaigns.clone()),
+        ("sync", 200, manifest),
+        ("searches", 403, json!({})),
+        ("views", 200, json!({"version":1})),
+        ("catalog", 200, catalog.clone()),
+        ("workspaces", 200, workspaces),
+        ("catalog", 200, catalog),
+        ("campaigns", 200, campaigns),
+        ("sync", 200, after),
+        ("searches", 200, json!({"version":1})),
+    ];
+    let fixture = std::thread::spawn(move || -> io::Result<Vec<Value>> {
+        let mut attempts = Vec::new();
+        for (endpoint, status, answer) in sequence {
+            let (mut stream, _) = listener.accept()?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let mut reader = BufReader::new(&stream);
+            let mut request = String::new();
+            reader.read_line(&mut request)?;
+            assert_eq!(
+                request
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|s| s.split('?').next())
+                    .and_then(|s| s.rsplit('/').next()),
+                Some(endpoint)
+            );
+            let mut length = 0;
+            for line in reader.by_ref().lines() {
+                let line = line?;
+                if line.is_empty() {
+                    break;
+                }
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().map_err(io::Error::other)?;
+                }
+            }
+            assert!(length < 8192);
+            let mut bytes = vec![0; length];
+            reader.read_exact(&mut bytes)?;
+            if endpoint == "searches" {
+                attempts.push(serde_json::from_slice(&bytes)?);
+            }
+            let body = answer.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+        }
+        Ok(attempts)
+    });
+    assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
+    assert_eq!(engine.blocked(), &[("searches", Fault::Access)]);
+    assert!(!engine.api.rejected());
+    let db = Ledger::open(&engine.dir)?;
+    assert_eq!(db.read("views")?.1.version, 1);
+    assert!(db.read("searches")?.1.pending.is_some());
+    // Intervening transcript polls cannot mask the blocked upload.
+    assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
+    engine.retry_now();
+    assert!(matches!(engine.sync(None, false), Ok(Update::Idle)));
+    assert!(engine.blocked().is_empty());
+    let searches = db.read("searches")?.1;
+    assert_eq!(searches.version, 1);
+    assert!(searches.pending.is_none());
+    let attempts = fixture.join().map_err(|_| invalid())??;
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], attempts[1]);
+    Ok(())
+}

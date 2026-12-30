@@ -284,6 +284,7 @@ impl Desktop {
                         tr("Review failed. Check access and compare the latest version.").into(),
                     );
                 } else {
+                    app.server.current.retry_requested = true;
                     app.server.current.next = Instant::now();
                     app.load_campaigns(cx);
                     if matches!(panel.item.kind, "views" | "atlas") {
