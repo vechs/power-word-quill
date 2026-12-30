@@ -26,6 +26,22 @@ In **Connected Devices → Sharing choices**, choose separately whether to recei
 - **Sync private campaign data** sends your roster, default actors, actor catalogue, groups, selected casts, chapters, scenes and current imported reference text. This requires campaign ownership and a matching server campaign. Other campaign members cannot read this data. The server operator can read it. Leave it off for sensitive documents. PWQ excludes vault mappings, vault copies, archived reference editions and local capture settings.
 - **Review campaign data** shows a comparison when the server has a different version. Stop recording, check the differences, then choose **Keep desktop version**, **Server copy** or **Merge** when independent changes can be combined. **Apply choices** checks both versions again. The choice applies to the entire section, including changes beyond the preview. PWQ keeps the previous local value in the link database before replacing it.
 
+### Private sync choices
+
+Each option starts off, including on older links with private campaign data already enabled. Check the destination under **Connected Devices → Sharing choices**. The server operator can read uploaded data. Switching a category off pauses future transfers and leaves previously saved copies in place.
+
+| Choice | What follows the signed-in account |
+| --- | --- |
+| Sync speaker identities | Campaign owners can review speaker names, aliases and Discord IDs before each changed upload. The recipient needs the same roster. A numeric display name stays an alias when marked as one. To clear the server copy, remove the bindings on desktop and approve the empty replacement. |
+| Guests and speaker tracks | Owners can restore guest names and track labels for selected sessions. A label does not recreate missing audio or add a guest to the campaign roster. |
+| Approved spellings | Manual word pairs and pauses. The learning switch, examples, scores and Review Queue history stay local. |
+| Saved searches | Up to 250 expressions of 512 bytes each. Compatible single filters such as `tag:ic` and `source:speaker` also appear in the browser's list of up to 50. Desktop-only expressions remain private to desktop search. Results are recomputed under current access. |
+| Saved views | Named Board and Timeline views, story calendar, Graph bookmarks and arrangements, and highlight category names. Window size, selection and zoom stay local. |
+| Private atlas | Review pin coordinates, relationship labels and world origins for matching private entries. The entries, links and matching map must already exist. No map images travel with the pins. Origins require an approved local world template with matching content. The limit is 1,024 annotations and origins combined. |
+| Reference preferences | Order and active status match by imported edition ID. No text, source paths or archived citations travel with these preferences. |
+
+Use **Review campaign data** to compare differences. Independent changes can be merged where offered. For competing edits to one layout, inspect both versions before choosing the section to keep. A recovery count includes only permitted content. Unavailable content or an excluded category is not an instruction to delete anything. Keep a separate [archive backup](privacy.md) for full history, unshared originals and local-only state.
+
 ### Private document links
 
 For a linked campaign, choose the upload icon labelled **Sync notes and Knowledge** in Notebook or Knowledge. Check the account and destination, select individual entries or a page, then choose **Confirm**. The selection starts empty. PWQ creates **Only Me** copies and links matching titles and bodies. A batch can finish partially. Refresh and review before retrying. The uploader will not overwrite a server entry or restore a deleted ID.

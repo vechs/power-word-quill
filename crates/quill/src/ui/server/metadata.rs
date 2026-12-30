@@ -69,9 +69,7 @@ impl Desktop {
             .collect();
         let task = self.runtime.spawn_blocking(move || {
             let item = p.metadata_comparison().map_err(|_| ())?;
-            if item.as_ref().is_some_and(|i| {
-                matches!(i.kind, "identities" | "atlas" | "pins") && !i.verify(&p, &api)
-            }) {
+            if item.as_ref().is_some_and(|i| !i.verify(&p, &api)) {
                 return Err(());
             }
             Ok::<_, ()>(item.map(|item| {

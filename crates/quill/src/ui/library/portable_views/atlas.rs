@@ -125,7 +125,7 @@ fn snapshot_of(book: &Book) -> StorageResult<Value> {
                 Record::Edge {
                     relation,
                     pin,
-                    cover: pin.and(image.clone()),
+                    cover: pin.and_then(|_| image.clone()),
                 },
             );
         }

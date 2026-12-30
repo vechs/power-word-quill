@@ -2668,6 +2668,8 @@
   "Stop access for everyone with this link? Readers may have kept copies.": "リンクからのアクセスをすべて停止しますか？閲覧者がコピーを保存している場合があります。",
   "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "リンクを知る人は1時間、ログインせずにタイトルと本文を閲覧、コピーできます。画像、秘密ブロック、議論は非公開です。編集するとアクセスが終了します。",
   "Pin as first reference": "参照資料の先頭に固定",
+  "Private atlas": "非公開の地図帳",
+  "Sync map pins, relation labels and world origins between matching private entries.": "対応する非公開の項目間で地図のピン、関係のラベル、元のワールドを同期します。",
   "Reference preferences": "参照資料の設定",
   "Sync order and active status by edition ID. No reference text is included.": "版の ID ごとに順序と有効状態を同期します。資料の本文は含まれません。",
   "Sync saved queries. The server operator can read their contents.": "保存した検索条件を同期します。サーバー運用者は内容を確認できます。",

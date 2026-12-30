@@ -20,6 +20,10 @@ pub fn valid(body: &Value) -> bool {
             && names.insert(key)
     };
     speakers.len() <= 10_000
+        && (speakers.is_empty()
+            || speakers
+                .values()
+                .any(|s| s["bindings"].as_array().is_some_and(|v| !v.is_empty())))
         && speakers.iter().all(|(id, row)| {
             let (Some(fields), Some(name), Some(bindings)) = (
                 row.as_object(),
@@ -71,7 +75,7 @@ mod tests {
             other.clone(): {"name":"Sam","bindings":[{"kind":"alias","value":"123456789012345678"}]}
         });
         assert!(valid(&body));
-        body[&other]["bindings"][0] = id;
+        body[&other]["bindings"][0] = id.clone();
         assert!(!valid(&body));
         body[&other]["bindings"][0] = json!({"kind":"alias","value":"roBIN"});
         assert!(!valid(&body));
@@ -83,6 +87,9 @@ mod tests {
         assert!(!valid(&body));
         body[&other]["bindings"] = json!([]);
         assert!(valid(&body));
+        body[&first]["bindings"] = json!([]);
+        assert!(!valid(&body));
+        body[&first]["bindings"] = json!([id]);
         body[&first]["secret"] = json!(true);
         assert!(!valid(&body));
     }

@@ -2668,6 +2668,8 @@
   "Stop access for everyone with this link? Readers may have kept copies.": "이 링크를 통한 접근을 중지할까요? 사본은 남아 있을 수 있습니다.",
   "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "링크가 있는 누구나 한 시간 동안 로그인 없이 제목과 본문을 읽고 복사할 수 있습니다. 이미지와 비밀 블록, 토론은 비공개입니다. 편집하면 접근이 종료됩니다.",
   "Pin as first reference": "첫 번째 참고 자료로 고정",
+  "Private atlas": "비공개 지도",
+  "Sync map pins, relation labels and world origins between matching private entries.": "일치하는 비공개 항목 간에 지도 핀, 관계 이름과 원본 세계를 동기화합니다.",
   "Reference preferences": "참고 자료 환경설정",
   "Sync order and active status by edition ID. No reference text is included.": "판본 ID별로 순서와 활성 상태를 동기화합니다. 참고 자료 본문은 제외됩니다.",
   "Sync saved queries. The server operator can read their contents.": "저장한 검색어를 동기화합니다. 서버 운영자가 내용을 읽을 수 있습니다.",

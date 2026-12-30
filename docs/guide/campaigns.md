@@ -18,7 +18,7 @@ In **Edit campaign**, choose the user-tag icon between a speaker’s **Default A
 
 A fingerprint marks a Discord account ID when you enter 17–19 digits. Click the fingerprint to treat a numeric display name as an alias instead. The text icon restores ID detection for that number. Choose **Done** to return to the campaign draft, then **Save campaign**. Remove an entry with the minus button. You can also save a verified ID during [Craig import](library.md#import-a-craig-recording).
 
-Aliases and IDs stay in local preferences for that campaign. The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
+Aliases and IDs stay on this device by default. Campaign owners can separately [review and sync speaker identities](../server/desktop.md#private-sync-choices). The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
 
 For someone visiting once, enter their display name under **Guests for the next Discord recording only** and save. Separate guests with commas. This list stays in memory until the next Discord recording starts or the app quits. Guests count as temporary roster members, so add the regular players first. A cancelled start or a microphone-only test leaves the list intact. Use [ignore settings](settings.md) to omit someone from attribution.
 
