@@ -59,6 +59,7 @@ pub(super) fn dialogue(
     session: Uuid,
     offset: usize,
     limit: usize,
+    external: bool,
 ) -> StorageResult<Value> {
     let end = offset
         .checked_add(limit)
@@ -78,7 +79,15 @@ pub(super) fn dialogue(
         .filter(|(_, row)| {
             row.foundry.is_none() && row.source != "Foundry" && !row.text.trim().is_empty()
         })
-        .map(|(i, row)| row.evidence(Some(offset + i + 1)))
+        .map(|(i, row)| {
+            if external {
+                row.evidence(Some(offset + i + 1))
+            } else {
+                // Native Assistant fingerprints the original row, then assigns
+                // its question-local number before sending any tool response.
+                json!(row)
+            }
+        })
         .collect();
     Ok(json!({"entries":entries,"nextOffset":(rows.len()>limit).then_some(end)}))
 }
