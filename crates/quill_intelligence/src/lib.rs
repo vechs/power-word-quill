@@ -27,6 +27,20 @@ pub fn evidence(
     json!([number, utc_ms, speaker, actor, tag, text])
 }
 
+/// Project an authorised server speech row for a browser, worker or wizard.
+/// Callers own source validation, visibility and version pinning. Never
+/// include the source JSON itself in a prompt.
+pub fn server_evidence(number: usize, line: &Value) -> Value {
+    evidence(
+        Some(number),
+        line["utc_ms"].as_i64(),
+        line["speaker"].as_str().unwrap_or_default(),
+        line["actor"].as_str(),
+        line["tag"].as_str().unwrap_or("unclassified"),
+        line["text"].as_str().unwrap_or_default(),
+    )
+}
+
 /// Return the original IDs for all and only the numbered sources in a
 /// passage. Desktop numbers are session-relative, server numbers batch-relative.
 ///

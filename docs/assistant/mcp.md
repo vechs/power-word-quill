@@ -1,6 +1,6 @@
 # Connect an MCP client
 
-The HTTP server is for external gateways and clients. It exposes the same Rust tools as the built-in Assistant. Its bearer token stays separate from provider API keys and is never included in the built-in Assistant’s requests. An external client has campaign-wide access regardless of the Assistant’s session and reference preferences.
+The HTTP server is for external gateways and clients. It shares the built-in Assistant’s Rust tools and adds a stateless dialogue citation lookup. Its bearer token stays separate from provider API keys and is never included in the built-in Assistant’s requests. An external client has campaign-wide access regardless of the Assistant’s session and reference preferences.
 
 ## Start and authenticate
 
@@ -12,7 +12,7 @@ Keep this token private. An authenticated client can read the entire active camp
 
 ## Read a session and propose changes
 
-For transcript review, call `read_dialogue` with a session UUID. Each entry is `[visible position, UTC Unix milliseconds, speaker, actor, classification, text]`. It omits links, IDs, marks, game events and chapter data. Keep following `nextOffset` until null, even if a page contains only game events and returns no speech. Positions start at one and can change with edits. Before citing a row or suggesting a correction, call `read_session` at that position minus one, verify its content and use its UUID. Ordinary navigation tools still return identifiers.
+For transcript review, call `read_dialogue` with a session UUID. Each entry is `[visible position, UTC Unix milliseconds, speaker, actor, classification, text]`. It omits links, IDs, marks, game events and chapter data. Keep following `nextOffset` until null, even if a page contains only game events and returns no speech. Positions start at one and can change with edits. To cite specific entries or prepare a proposal, call `resolve_dialogue` with the same `session`, page `offset` (default zero), returned `revision` and an array of up to 40 distinct `positions` from that page. PWQ rereads the visible page and returns the selected line IDs in request order, with local links when available. It omits the dialogue. If a row is edited, removed or replaced, read the page again and review the evidence before retrying. Ordinary navigation tools still return identifiers.
 
 The server accepts stateless JSON-RPC POST requests with `Content-Type: application/json` and `Accept: application/json, text/event-stream`. It replies with JSON or acknowledges notifications with HTTP 202. There is no standalone GET stream. For a whole session, ask the client to use `list_sessions`, `campaign_context` and `read_session` with a session UUID. Pass each `nextOffset` back as `offset` until null. Use `search_references` for relevant context. Use `search_transcripts` with a `query`, optional `session` and optional `offset` to [filter entries](../guide/search.md). Dates in this tool use UTC. For example, search for `tag:ic -actor:*` to find in-character dialogue missing an actor. Read results include classifications, chapter context and marked passages with their colours.
 

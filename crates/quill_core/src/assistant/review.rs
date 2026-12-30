@@ -51,13 +51,13 @@ impl Index {
 }
 
 #[derive(Default)]
-struct Sessions {
-    ids: Vec<Uuid>,
+pub(super) struct Sessions {
+    pub(super) ids: Vec<Uuid>,
     indices: std::collections::BTreeMap<&'static str, Vec<usize>>,
 }
 
 impl Sessions {
-    fn row(&mut self, group: &'static str, row: &Row, line: Option<usize>) -> Value {
+    pub(super) fn row(&mut self, group: &'static str, row: &Row, line: Option<usize>) -> Value {
         let session = self
             .ids
             .iter()
@@ -72,7 +72,7 @@ impl Sessions {
 
     // Keep attribution across session boundaries without exporting UUIDs.
     // Compact local models can discard optional context at the end of a list.
-    fn annotate(mut self, body: &mut Value) {
+    pub(super) fn annotate(mut self, body: &mut Value) {
         if self.ids.len() > 1 {
             for (group, slots) in &mut self.indices {
                 slots.truncate(body[*group].as_array().map_or(0, Vec::len));
