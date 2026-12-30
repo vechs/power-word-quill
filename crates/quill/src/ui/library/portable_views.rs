@@ -202,9 +202,20 @@ pub(crate) fn apply(folder: &Path, body: &Value) -> StorageResult<()> {
             .iter()
             .filter(|a| Layout::from(a.diagram) == diagram)
             .peekable();
+        // Canvas keys include zoom locally. Bind an incoming arrangement
+        // to the local bookmark so that restoring it actually uses the layout.
+        let zoom = graphs
+            .iter()
+            .find_map(|&(id, filter, page)| {
+                (id == diagram.root
+                    && page == diagram.page
+                    && GraphFilter::from(filter) == diagram.filter)
+                    .then_some(filter.zoom)
+            })
+            .unwrap_or_default();
         let mut target = Diagram {
             root: diagram.root,
-            filter: diagram.filter.local(0),
+            filter: diagram.filter.local(zoom),
             page: diagram.page,
         };
         while let Some(existing) = matches.next() {
@@ -307,7 +318,7 @@ mod tests {
             Some("Draft")
         );
         assert_eq!(local.graph_views[0].1.zoom, -1);
-        assert_eq!(local.arrangements[0].diagram.filter.zoom, 0);
+        assert_eq!(local.arrangements[0].diagram.filter.zoom, -1);
         assert_eq!(snapshot(b.path())?, body);
         Ok(())
     }
