@@ -1,6 +1,8 @@
 //! Review only saved text. A link is private journal metadata, never a server
 //! document body, a permission to subscribe, or a reason to write in background.
 use super::*;
+mod compare;
+use compare::{Comparison, hashes};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Binding {
@@ -10,6 +12,10 @@ pub(super) struct Binding {
     base: u64,
     baseline: Option<String>,
     sent: String,
+    #[serde(default)]
+    fields: Option<[String; 2]>,
+    #[serde(default)]
+    baseline_fields: Option<[String; 2]>,
 }
 
 pub(super) struct Review {
@@ -17,14 +23,24 @@ pub(super) struct Review {
     link: Binding,
     author: String,
     role: String,
+    comparison: Option<Comparison>,
 }
 
 fn fingerprint(title: &str, text: &str) -> String {
     quill_sync::digest(format!("{}:{title}{text}", title.len()).as_bytes())
 }
 
+fn embedded_link(title: &str, body: &str) -> bool {
+    [title, body].iter().any(|s| {
+        let s = s.to_ascii_lowercase();
+        ["[[", "pwq://", "content://", "file://"]
+            .iter()
+            .any(|marker| s.contains(marker))
+    })
+}
+
 impl Reader {
-    fn private_link(&self, id: &str, target: &str) -> Result<Binding, &'static str> {
+    fn private_entry(&self, id: &str) -> Result<&Entry, &'static str> {
         let shared = &self.state.shared;
         let changed = "This private copy changed or is unavailable. Check the server entry.";
         let entry = self
@@ -61,14 +77,16 @@ impl Reader {
         if entry.title.len() > 240 {
             return Err("Shorten the title to 240 bytes before linking.");
         }
-        if [&entry.title, &entry.text].iter().any(|s| {
-            let s = s.to_ascii_lowercase();
-            ["[[", "pwq://", "content://", "file://"]
-                .iter()
-                .any(|marker| s.contains(marker))
-        }) {
+        if embedded_link(&entry.title, &entry.text) {
             return Err("Remove embedded links or images from the text before linking.");
         }
+        Ok(entry)
+    }
+
+    fn private_link(&self, id: &str, target: &str) -> Result<Binding, &'static str> {
+        let entry = self.private_entry(id)?;
+        let shared = &self.state.shared;
+        let changed = "This private copy changed or is unavailable. Check the server entry.";
         let target_item = shared.items.iter().find(|m| m.id == target);
         let baseline = target_item.map(|item| fingerprint(&item.title, &item.text));
         let mut base = 0;
@@ -105,6 +123,8 @@ impl Reader {
             base,
             baseline,
             sent,
+            fields: Some(hashes(&entry.title, &entry.text)),
+            baseline_fields: target_item.map(|m| hashes(&m.title, &m.text)),
         })
     }
 
@@ -113,9 +133,14 @@ impl Reader {
             .selected_entry()
             .and_then(|e| e.binding.as_ref())
             .map_or_else(|| Uuid::new_v4().to_string(), |link| link.server.clone());
-        match self.private_link(id, &target) {
+        let proposal = match self.compare_private(id) {
+            Ok(Some((link, comparison))) => Ok((link, Some(comparison))),
+            Ok(None) => self.private_link(id, &target).map(|link| (link, None)),
+            Err(message) => Err(message),
+        };
+        match proposal {
             Err(message) => self.knowledge.notice = message.into(),
-            Ok(link) => {
+            Ok((link, comparison)) => {
                 let k = &mut self.knowledge;
                 k.notice.clear();
                 k.deleting = false;
@@ -124,6 +149,7 @@ impl Reader {
                 k.private_review = Some(Review {
                     token: Uuid::new_v4(),
                     link,
+                    comparison,
                     author: self.state.shared.user_id.clone(),
                     role: self.state.shared.role.clone(),
                 });
@@ -134,17 +160,27 @@ impl Reader {
     pub(super) fn current_private_review(&self, review: &Review) -> bool {
         review.author == self.state.shared.user_id
             && review.role == self.state.shared.role
-            && self
-                .private_link(&review.link.local, &review.link.server)
-                .as_ref()
-                == Ok(&review.link)
+            && if let Some(previous) = &review.comparison {
+                self.compare_private(&review.link.local).is_ok_and(|next| {
+                    next.is_some_and(|(link, compare)| {
+                        link == review.link && compare.phone == previous.phone
+                    })
+                })
+            } else {
+                self.private_link(&review.link.local, &review.link.server)
+                    .as_ref()
+                    == Ok(&review.link)
+            }
     }
 
     fn confirm_private_copy(&mut self, token: Uuid) {
         let Some(review) = self.knowledge.private_review.take() else {
             return;
         };
-        if review.token != token || !self.current_private_review(&review) {
+        if review.token != token
+            || review.comparison.is_some()
+            || !self.current_private_review(&review)
+        {
             self.knowledge.notice = "This review expired. Check the current copy.".into();
             return;
         }
@@ -175,6 +211,9 @@ impl Reader {
     }
 
     pub(super) fn private_panel(&self, review: &Review, cx: &Context<Self>) -> Div {
+        if let Some(comparison) = &review.comparison {
+            return self.comparison_panel(review, comparison, cx);
+        }
         let cancel = action("cancel-private", "Cancel", false, cx, |r| {
             r.knowledge.private_review = None
         });
@@ -225,7 +264,7 @@ mod tests {
     use super::*;
     use quill_sync::{SharedMaterial, SharedMaterials, Workspace};
 
-    fn reader() -> (Reader, String) {
+    pub(super) fn reader() -> (Reader, String) {
         let mut r = Reader::new(Preferences::default());
         let campaign = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4().to_string();

@@ -445,6 +445,7 @@ impl Reader {
             dirty |= self.poll_world();
             dirty |= self.poll_mentions();
             dirty |= self.poll_peer();
+            dirty |= self.poll_private_copy();
         }
         dirty |= self.poll_correction();
         dirty
