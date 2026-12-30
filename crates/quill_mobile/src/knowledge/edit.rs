@@ -410,10 +410,9 @@ impl Reader {
             return self.link_editor(e, cx);
         }
         let mut v = stack()
-            .child(label(tr("Private draft")))
             .child(
                 row()
-                    .child(action("save", tr("Save"), true, cx, Self::save_draft))
+                    .child(label(tr("Private draft")).flex_1())
                     .child(action("discard", tr("Discard"), false, cx, |r| {
                         r.knowledge.draft = None;
                         r.knowledge.notice.clear();
@@ -480,7 +479,7 @@ impl Reader {
         .when_some(self.cover(e, 110.), |p, img| p.child(img))
         .child(
             row()
-                .child(action("edit-body", tr("Edit body"), true, cx, |r| {
+                .child(action("edit-body", tr("Edit body"), false, cx, |r| {
                     r.prompt(Input::Body)
                 }))
                 .when(
