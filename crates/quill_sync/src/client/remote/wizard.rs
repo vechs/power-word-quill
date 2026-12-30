@@ -54,9 +54,18 @@ impl CampaignVtt {
     }
 }
 
+mod browser;
+pub use browser::WizardConfirmation;
+
+enum Credentials {
+    Password(Value),
+    Browser(Value),
+}
+
 enum Operation {
+    Browser(mpsc::Sender<String>),
     Read(mpsc::Sender<CampaignVtt>),
-    Authenticate(Value, Weak<()>, mpsc::Sender<WizardSession>),
+    Authenticate(Credentials, Weak<()>, mpsc::Sender<WizardSession>),
 }
 pub(crate) struct Request {
     scope: Scope,
@@ -100,7 +109,11 @@ impl Client {
             }
             let _ = self.actions.send(Action::Vtt(Box::new(Request {
                 scope,
-                operation: Operation::Authenticate(credentials, foreground, reply),
+                operation: Operation::Authenticate(
+                    Credentials::Password(credentials),
+                    foreground,
+                    reply,
+                ),
             })));
         }
         rx
@@ -141,6 +154,11 @@ impl Remote {
             return;
         };
         match request.operation {
+            Operation::Browser(reply) => {
+                if scope.role == "gm" {
+                    let _ = reply.send(account.origin.clone());
+                }
+            }
             Operation::Read(reply) => {
                 let _ = reply.send(CampaignVtt {
                     scope,
@@ -168,9 +186,13 @@ impl Remote {
                         return;
                     }
                     let endpoint = format!("{origin}/api/v1/native/wizard");
+                    let (path, credentials) = match credentials {
+                        Credentials::Password(body) => (endpoint.clone(), body),
+                        Credentials::Browser(proof) => (format!("{endpoint}/exchange"), proof),
+                    };
                     let start = Instant::now();
                     let response = http
-                        .post(&endpoint)
+                        .post(&path)
                         .header("Authorization", header)
                         .header("Content-Type", "application/json")
                         .send(credentials.to_string().as_bytes());

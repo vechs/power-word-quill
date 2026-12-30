@@ -335,7 +335,7 @@ impl Browser {
                         &mut stream,
                         "200 OK",
                         if result.is_ok() {
-                            "Signed in. Return to Power Word Quill."
+                            "Return to Power Word Quill to continue."
                         } else {
                             "Sign-in failed. Please try again."
                         },
