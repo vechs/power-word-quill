@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 struct Console {
     pool: PgPool,
+    support: bool,
     digest: [u8; 32],
     origin: String,
     pools: Vec<(String, url::Url)>,
@@ -55,18 +56,24 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
         return Err("Set a loopback listener and operator key digest".into());
     }
     let restricted: bool = sqlx::query_scalar(
-        "SELECT pg_has_role(current_user,'pwq_operator','USAGE')
+        "SELECT (pg_has_role(current_user,'pwq_operator','USAGE') OR pg_has_role(current_user,'pwq_observer','USAGE'))
         AND NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid
           WHERE n.nspname IN ('public','cloud','pwq_ops') AND c.relkind IN ('r','p','v','m')
           AND (has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
             OR has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE,TRIGGER')))
-        AND has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')",
+        AND has_function_privilege('pwq_ops.overview()','EXECUTE')",
     )
     .fetch_one(&pool)
     .await?;
     if !restricted {
         return Err("Use a dedicated operator database login without table grants".into());
     }
+    let support: bool = sqlx::query_scalar(
+        "SELECT pg_has_role(session_user,'pwq_operator','USAGE')
+        AND has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')",
+    )
+    .fetch_one(&pool)
+    .await?;
     let mut pools = Vec::new();
     for entry in env::var("PWQ_OPERATOR_POOLS")
         .unwrap_or_default()
@@ -91,6 +98,7 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
     }
     let state = Arc::new(Console {
         pool,
+        support,
         digest: bytes,
         origin: format!("http://{addr}"),
         pools,
@@ -181,6 +189,9 @@ async fn action(
         return Err(DENIED);
     }
     let op = a.op.as_str();
+    if op != "overview" && !console.support {
+        return Err(DENIED);
+    }
     let valid = match op {
         "overview" | "recovery" => a.workspace.is_none() && a.target.is_none(),
         "account" | "revoke" => a.workspace.is_none() && a.target.is_some(),
@@ -198,7 +209,11 @@ async fn action(
     {
         return Err(INVALID);
     }
-    let mut data: Value =
+    let mut data: Value = if op == "overview" {
+        sqlx::query_scalar("SELECT pwq_ops.overview()")
+            .fetch_one(&console.pool)
+            .await?
+    } else {
         sqlx::query_scalar::<_, Option<Value>>("SELECT pwq_ops.support($1,$2,$3,$4,$5)")
             .bind(op)
             .bind(a.workspace)
@@ -207,7 +222,8 @@ async fn action(
             .bind(a.cap)
             .fetch_one(&console.pool)
             .await?
-            .ok_or(MISSING)?;
+            .ok_or(MISSING)?
+    };
     if data.get("conflict").is_some() {
         return Err(ApiError(
             StatusCode::CONFLICT,
@@ -215,6 +231,7 @@ async fn action(
         ));
     }
     if op == "overview" {
+        data["support"] = json!(console.support);
         let client = &console.client;
         data["pools"] = Value::Array(
             join_all(console.pools.iter().map(|(name, url)| async move {

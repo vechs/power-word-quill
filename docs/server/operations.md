@@ -122,10 +122,10 @@ Use one dedicated database login and one private listener per operator. Keep
 these off the application ingress. A campaign GM or application administrator
 cannot unlock this console using an application token.
 
-1. On the migrated writer, create a NOLOGIN role named `pwq_operator`. Run
+1. On the migrated writer, create NOLOGIN roles `pwq_observer` and `pwq_operator`. Run
    `psql -X -v ON_ERROR_STOP=1 -f deployment/operator.sql` as the trusted
-   schema owner. Reapply the script when upgrading the console. Grant the
-   group to an otherwise unprivileged login. Do not grant table privileges,
+   schema owner. Reapply the script when upgrading the console. Grant only `pwq_observer` for health monitoring or
+   `pwq_operator` for support to an otherwise unprivileged login. Do not grant table privileges,
    schema creation, ownership, or membership of the application roles.
 2. From an isolated terminal supply that login's writer URL in
    `PWQ_DATABASE_URL`. Set a short lock and statement timeout on the login.

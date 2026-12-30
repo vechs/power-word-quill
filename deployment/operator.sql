@@ -25,6 +25,8 @@ BEGIN
      'oldest_seconds',coalesce(extract(epoch FROM now()-min(created_at) FILTER(WHERE status='queued'))::bigint,0)
    ) INTO result FROM public.inference_jobs WHERE status IN ('queued','running');
    RETURN result;
+ ELSIF NOT pg_has_role(session_user,'pwq_operator','USAGE') THEN
+   RAISE insufficient_privilege;
  ELSIF op='account' THEN
    SELECT jsonb_build_object('verified',email_verified,
       'devices',(SELECT count(*) FROM public.devices WHERE user_id=target_id AND expires>now()),
@@ -92,6 +94,13 @@ BEGIN
  RETURN result;
 END $$;
 REVOKE ALL ON FUNCTION pwq_ops.support(text,uuid,uuid,bigint,bigint) FROM PUBLIC;
-GRANT USAGE ON SCHEMA pwq_ops TO pwq_operator;
+GRANT USAGE ON SCHEMA pwq_ops TO pwq_operator,pwq_observer;
 GRANT EXECUTE ON FUNCTION pwq_ops.support(text,uuid,uuid,bigint,bigint) TO pwq_operator;
+-- Monitoring logins cannot call the parameterised function at all.
+CREATE OR REPLACE FUNCTION pwq_ops.overview() RETURNS jsonb LANGUAGE sql
+ SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT pwq_ops.support('overview',NULL,NULL,NULL,NULL)
+$$;
+REVOKE ALL ON FUNCTION pwq_ops.overview() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pwq_ops.overview() TO pwq_operator,pwq_observer;
 COMMIT;

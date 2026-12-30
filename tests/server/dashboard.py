@@ -17,6 +17,7 @@ def test(browser=False):
         user = sql(db, "SELECT id FROM users LIMIT 1")
         sql(db, f"""
             CREATE ROLE pwq_operator LOGIN;
+            CREATE ROLE pwq_observer LOGIN;
             INSERT INTO workspaces VALUES ('{w}','Private guild');
             INSERT INTO campaigns VALUES ('{w}','{c}','Private campaign'),('{w}','{other}','Other');
             INSERT INTO invitations(digest,workspace_id,campaign_id,role)
@@ -39,6 +40,17 @@ def test(browser=False):
         env["PWQ_DATABASE_URL"]=db["PWQ_DATABASE_URL"].replace("test@", "pwq_operator@")
         for table in ("sessions","audio_chunks","inference_jobs","users","devices","pwq_ops.audit"):
             assert sql(env, f"SELECT has_table_privilege('{table}','SELECT')")=="f"
+        observer=dict(env,PWQ_DATABASE_URL=db["PWQ_DATABASE_URL"].replace("test@", "pwq_observer@"))
+        assert sql(observer,"SELECT has_function_privilege('pwq_ops.support(text,uuid,uuid,bigint,bigint)','EXECUTE')")=="f"
+        with server(observer,"--dashboard") as monitor:
+            for op,expected in (("overview",200),("account",403),("sweep",403),("recovery",403)):
+                req=Request(monitor+"/action",json.dumps({"op":op}).encode(),headers={
+                    "Content-Type":"application/json","Origin":monitor,"Authorization":"Bearer "+token})
+                try:
+                    with urlopen(req,timeout=8) as reply:
+                        assert reply.status==expected and not json.load(reply)["support"]
+                except HTTPError as err:
+                    assert err.code==expected
         with server(env,"--dashboard") as base:
             def api(op, status=200, key=token, origin=base, **args):
                 req=Request(base+"/action", json.dumps(dict(op=op,**args)).encode(),headers={

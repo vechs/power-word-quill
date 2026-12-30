@@ -9,7 +9,7 @@
 <div class="bar"><h1>Instance health</h1><button id="refresh">↻ &nbsp;Refresh</button></div>
 <div id="health" class="grid"></div>
 <section><h2>Server pools</h2><div id="pools"></div></section>
-<h2>Support tools</h2>
+<div id="tools" hidden><h2>Support tools</h2>
 <p>Look up an exact ID. Campaign titles, dialogue, audio and credentials stay private.</p>
 <nav aria-label="Support tools"><button data-view="campaign">Campaign</button><button data-view="workspace">Workspace</button><button data-view="account">Account</button><button data-view="recovery">Password reset</button></nav>
 <section><form id="lookup" autocomplete="off">
@@ -17,7 +17,7 @@
 <label><span id="targetLabel">Campaign ID</span><input id="target" required placeholder="Campaign UUID"></label>
 <label hidden>Username<input id="username" disabled required maxlength="128"></label>
 <button class="primary" id="go">Look up</button></form>
-<div id="details"></div></section>
+<div id="details"></div></section></div>
 <footer>Metadata only &nbsp;·&nbsp; Support actions are audited &nbsp;·&nbsp; Locks after 10 minutes of inactivity</footer>
 </div>
 <p role="status" id="notice"></p>

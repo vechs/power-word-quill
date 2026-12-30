@@ -50,6 +50,7 @@ async function refresh(){
     const data=await send({op:'overview'})
     el('refresh').disabled=false
     if(!data)return
+    el('tools').hidden=data.support!==true
     el('login').hidden=true
     el('app').hidden=el('lock').hidden=false
     cards(el('health'),{'Workers · 5 min':data.workers,Queued:data.queued,Running:data.running,

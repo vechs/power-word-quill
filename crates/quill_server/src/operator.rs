@@ -1,7 +1,7 @@
 //! One-shot commands never start network listeners. Passwords and provisioning
 //! requests use private stdin. Unknown flags and values are never echoed.
-mod intelligence;
 pub(super) mod dashboard;
+mod intelligence;
 use crate::{auth, media, restore, schema};
 use sqlx::PgPool;
 
