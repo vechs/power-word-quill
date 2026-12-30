@@ -38,6 +38,9 @@ function fixture(){
     }))
     const heading={kind:'heading',level:2,runs:[{text:'Same title'}]}
     const paragraph=text=>({kind:'paragraph',runs:[{text}]})
+    const gear=[{kind:'actor',name:'Mira',uuid:'Actor.mira'},
+        ...Array.from({length:13},(_,i)=>({kind:'item',name:'Compass '+(i+1),
+            parent:'Mira',uuid:'Actor.mira.Item.i'+i}))]
     bench.packReads=[]
     Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}})
     window.WebSocket=class extends original {
@@ -52,7 +55,7 @@ function fixture(){
                     if(!q.op)return socket.frame({ready:true,protocol:2,directory:1})
                     if(q.op==='list'){
                         bench.list++
-                        return socket.frame({op:'list',docs:bench.revoked?[]:docs,packs:bench.revoked?[]:[pack],truncated:false})
+                        return socket.frame({op:'list',docs:bench.revoked?[]:bench.gear?gear:docs,packs:bench.revoked?[]:[pack],truncated:false})
                     }
                     if(q.op==='pack'&&!bench.revoked&&q.pack===pack.id){
                         return socket.frame({op:'pack',pack:pack.id,docs:entries,truncated:false})
@@ -68,6 +71,12 @@ function fixture(){
                             pageName:'Tide '+page,blocks:[paragraph('Weather '+page)]}})
                     }
                     if(q.op!=='read'||bench.revoked)throw Error('Unexpected document read')
+                    if(bench.gear){
+                        const row=gear.find(x=>x.uuid===q.uuid)
+                        if(!row)throw Error('Unknown inventory item')
+                        return socket.frame({op:'read',doc:{...row,details:[row.kind==='actor'
+                            ?{label:'Armour class',value:'18'}:{label:'Bulk',value:'L'}]}})
+                    }
                     if(q.uuid!==docs[bench.read]?.uuid)throw Error('Incorrect page identity')
                     bench.read++
                     socket.frame({op:'read',doc:{...docs.find(d=>d.uuid===q.uuid),blocks}})
@@ -204,6 +213,22 @@ await withPreviews(async(url,_,password)=>{
         await evaluate('(()=>{vttBench.revoke()})()')
         await wait('!document.querySelector(".journal-text")')
         assert(!await evaluate(has('Weather 2')))
+        await wait('vttBench.list===5')
+        await evaluate('(()=>{vttBench.revoked=false;vttBench.gear=true;vttBench.invalidate()})()')
+        await click('actor · Mira')
+        await wait(has('Inventory'))
+        assert(await evaluate(has('Armour class')))
+        assert(!await evaluate(has('Compass 13')))
+        await click('Next')
+        await click('Compass 13')
+        await wait(has('Carried by'))
+        assert(await evaluate(has('Bulk')))
+        await shots('item')
+        await click('Mira')
+        await wait(has('Inventory'))
+        await evaluate('(()=>{vttBench.revoke()})()')
+        await wait('vttBench.list===7')
+        assert(!await evaluate(has('Mira')))
         console.log(JSON.stringify({browser,listMs,refreshMs,pagesMs:metrics(pages),framesMs:metrics(frames),idle,
             memoryMiB:{before,opened,revoked}}))
     })

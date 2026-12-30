@@ -1,8 +1,10 @@
 //! Presentation of an already authorised campaign directory. The host chooses
 //! a provider per campaign and owns all credentials, permissions and page reads.
 mod books;
+mod directory;
 mod volume;
 pub use books::{Books, Page, Provider};
+pub use directory::{Inventory, inventory, matches_labels};
 pub use volume::{inline_page, valid_page_starts};
 
 /// Accept only a live continuation from the response to this exact request.

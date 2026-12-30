@@ -15,6 +15,7 @@ pub(super) struct Library {
     pack: String,
     requested_page: Option<(u64, u64)>,
     inline_page: usize,
+    inventory_page: usize,
     show_packs: bool,
     expanded: std::collections::BTreeSet<String>,
     books: quill_design::vtt::Books,
@@ -30,6 +31,7 @@ impl Library {
         self.pack.clear();
         self.requested_page = None;
         self.inline_page = 0;
+        self.inventory_page = 0;
         self.show_packs = false;
         self.expanded.clear();
         self.dirty = false;
@@ -86,12 +88,7 @@ impl Library {
         arr(&self.directory, "docs")
             .iter()
             .enumerate()
-            .filter(|(_, doc)| {
-                query.is_empty()
-                    || ["kind", "parent", "category", "name"]
-                        .iter()
-                        .any(|key| s(doc, key).to_lowercase().contains(&query))
-            })
+            .filter(|(_, doc)| quill_design::vtt::matches_labels(doc, &query))
             .collect()
     }
 }
@@ -225,6 +222,20 @@ impl App {
                 lib.pending = "list".into();
                 self.effect(json!({"kind":"a:relay-request","epoch":self.form_epoch,"request":{"op":"list"}}));
             }
+            "a:relay-library-gear-next" | "a:relay-library-gear-prev" => {
+                let Some(gear) = quill_design::vtt::inventory(
+                    arr(&lib.directory, "docs"),
+                    &lib.doc,
+                    lib.inventory_page,
+                ) else {
+                    return;
+                };
+                if action.ends_with("next") && gear.number < gear.count {
+                    lib.inventory_page += 1;
+                } else if action.ends_with("prev") {
+                    lib.inventory_page = lib.inventory_page.saturating_sub(1);
+                }
+            }
             "a:relay-library-next" => lib.page = lib.page.saturating_add(1),
             "a:relay-library-previous" => lib.page = lib.page.saturating_sub(1),
             "a:relay-library-filter" => lib.page = 0,
@@ -306,6 +317,7 @@ impl App {
                     "read" if lib.accepts(&data["doc"]) => {
                         lib.requested_page = None;
                         lib.inline_page = 0;
+                        lib.inventory_page = 0;
                         lib.doc = data["doc"].take();
                         lib.pending.clear();
                     }
@@ -390,24 +402,24 @@ impl App {
             } else {
                 rows.push(text("p", s(doc, "text")).class("foundry-body"));
             }
-            if s(doc, "kind") == "actor" && !s(doc, "uuid").is_empty() {
-                let carrier = s(doc, "uuid");
-                let inventory = arr(&lib.directory, "docs")
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, d)| {
-                        d["kind"] == "item"
-                            && s(d, "uuid")
-                                .split_once(".Item.")
-                                .is_some_and(|(owner, _)| owner == carrier)
-                    });
-                for (number, (i, d)) in inventory.take(100).enumerate() {
-                    if number == 0 {
-                        rows.push(caption("h3", "Inventory"));
-                    }
+            let directory = arr(&lib.directory, "docs");
+            if let Some(gear) = quill_design::vtt::inventory(directory, doc, lib.inventory_page) {
+                rows.push(caption("h3", gear.heading));
+                if gear.count > 1 {
+                    rows.push(row(vec![
+                        command("Previous", "a:relay-library-gear-prev").disabled(gear.number == 1),
+                        text("span", format!("{} / {}", gear.number, gear.count)),
+                        command("Next", "a:relay-library-gear-next")
+                            .disabled(gear.number == gear.count),
+                    ]));
+                }
+                for i in gear.rows {
                     rows.push(
-                        button(s(d, "name"), format!("a:relay-library-read:{i}"))
-                            .class("foundry-entry"),
+                        button(
+                            s(&directory[i], "name"),
+                            format!("a:relay-library-read:{i}"),
+                        )
+                        .class("foundry-entry"),
                     );
                 }
             }
@@ -445,7 +457,7 @@ impl App {
                 let selected = packs
                     .iter()
                     .enumerate()
-                    .filter(|(_, p)| s(p, "name").to_lowercase().contains(&q))
+                    .filter(|(_, p)| quill_design::vtt::matches_labels(p, &q))
                     .collect::<Vec<_>>();
                 let pages = selected.len().div_ceil(PAGE);
                 let page = lib.page.min(pages.saturating_sub(1));

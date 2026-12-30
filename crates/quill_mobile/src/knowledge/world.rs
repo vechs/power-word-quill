@@ -26,6 +26,7 @@ pub(super) struct World {
     offset: usize,
     detail_offset: usize,
     inline_page: usize,
+    inventory_page: usize,
     confirm: Option<&'static str>,
     audience: BTreeSet<String>,
     packs: BTreeSet<String>,
@@ -374,6 +375,7 @@ impl World {
                     && (self.doc["page"].is_null() || self.doc["pageCount"] == doc["pageCount"])
                 {
                     self.inline_page = 0;
+                    self.inventory_page = 0;
                     self.doc = v["doc"].take();
                     self.detail_offset = 0;
                 } else {
@@ -667,6 +669,69 @@ impl Reader {
                 }
             }
             pane = pane.child(w.details(cx));
+            if let Some(gear) = quill_design::vtt::inventory(w.docs(), doc, w.inventory_page) {
+                pane = pane.child(title(gear.heading.to_owned()));
+                if gear.count > 1 {
+                    let mut controls =
+                        row().child(label(format!("{} / {}", gear.number, gear.count)));
+                    for (id, label, number) in [
+                        ("gear-prev", "Previous", gear.number - 1),
+                        ("gear-next", "Next", gear.number + 1),
+                    ] {
+                        if !(1..=gear.count).contains(&number) {
+                            continue;
+                        }
+                        let source = doc["uuid"].clone();
+                        let version = doc["revision"].clone();
+                        controls = controls.child(action(id, label, false, cx, move |r| {
+                            r.poll_world();
+                            let world = &mut r.knowledge.world;
+                            if !world.busy
+                                && world.doc["uuid"] == source
+                                && world.doc["revision"] == version
+                                && quill_design::vtt::inventory(
+                                    world.docs(),
+                                    &world.doc,
+                                    number - 1,
+                                )
+                                .is_some()
+                            {
+                                world.inventory_page = number - 1;
+                            }
+                        }));
+                    }
+                    pane = pane.child(controls);
+                }
+                for index in gear.rows {
+                    let source = doc["uuid"].clone();
+                    let target = w.docs()[index]["uuid"].clone();
+                    pane = pane.child(action(
+                        ("world-gear", index),
+                        name(&w.docs()[index]),
+                        false,
+                        cx,
+                        move |r| {
+                            r.poll_world();
+                            let world = &mut r.knowledge.world;
+                            if !world.busy
+                                && world.doc["uuid"] == source
+                                && world
+                                    .docs()
+                                    .get(index)
+                                    .is_some_and(|row| row["uuid"] == target)
+                                && quill_design::vtt::inventory(
+                                    world.docs(),
+                                    &world.doc,
+                                    world.inventory_page,
+                                )
+                                .is_some_and(|gear| gear.rows.contains(&index))
+                            {
+                                world.request(json!({"op":"read","uuid":target}));
+                            }
+                        },
+                    ));
+                }
+            }
             if w.list["gm"] == true
                 && doc["kind"] == "journal"
                 && doc.get("page").is_none()
@@ -742,12 +807,7 @@ impl Reader {
             .iter()
             .map(|d| (true, d))
             .chain(w.docs().iter().map(|d| (false, d)))
-            .filter(|(_, d)| {
-                name(d).to_lowercase().contains(&query)
-                    || d["parent"]
-                        .as_str()
-                        .is_some_and(|s| s.to_lowercase().contains(&query))
-            })
+            .filter(|(_, d)| quill_design::vtt::matches_labels(d, &query))
             .skip(w.offset);
         for (i, (pack, d)) in items.by_ref().take(12).enumerate() {
             let id = d[if pack { "id" } else { "uuid" }].clone();
