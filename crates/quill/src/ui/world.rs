@@ -154,6 +154,7 @@ pub(super) struct World {
     sync_status: AutoSyncStatus,
     coverage: Option<SyncCoverage>,
     show_coverage: bool,
+    diagnostics: bool,
     saved_until: Option<i64>,
     notice: Option<&'static str>,
     tab: Kind,
@@ -174,6 +175,10 @@ pub(super) struct World {
 impl World {
     pub(super) fn leave(&mut self) {
         self.wizard = None;
+        self.close_document();
+    }
+
+    fn close_document(&mut self) {
         self.confirming = None;
         self.saved_until = None;
         self.page = None;
@@ -186,7 +191,8 @@ impl World {
     }
 
     fn reset_access(&mut self) {
-        self.leave();
+        // Refreshing a directory must never cancel an independent PWQ draft.
+        self.close_document();
         self.catalog = None;
         self.continuation.clear();
         self.refreshed = None;
@@ -204,6 +210,7 @@ impl World {
 
     fn disconnect(&mut self, reason: Option<&'static str>) {
         self.client = None;
+        self.diagnostics = false;
         self.campaign = None;
         self.reset_access();
         self.refresh = false;
@@ -1380,6 +1387,7 @@ impl Desktop {
             .selected
             .insert(Kind::Journal, page.doc.uuid.clone());
         self.world.catalog = Some(c);
+        self.world.diagnostics = true;
         self.world.page = Some(page);
         cx.notify();
     }

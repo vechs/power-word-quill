@@ -785,6 +785,11 @@ impl Links {
                     .get(&pin.uuid)
                     .copied()
                     .flatten()
+                    .filter(|id| {
+                        self.source(*id, catalog)
+                            .is_some_and(|doc| doc.tab() == Kind::Journal)
+                            && !self.source_changed(*id, catalog)
+                    })
                     .map(|id| (id, pin.x, pin.y))
             })
             .collect()
@@ -1822,6 +1827,11 @@ mod tests {
         let material = Uuid::new_v4();
         links.copied.insert(material, id.clone());
         assert_eq!(links.scene_pins(&page, &c), [(material, 0.5, 0.)]);
+        links
+            .revisions
+            .insert(material, quill_sync::digest(b"old journal"));
+        assert!(links.scene_pins(&page, &c).is_empty());
+        links.revisions.clear();
         c.offline = true;
         assert!(links.scene_pins(&page, &c).is_empty());
         c.offline = false;

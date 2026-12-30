@@ -339,7 +339,74 @@ impl Desktop {
                 ));
             }
         }
+        if w.draft.is_none() {
+            tabs = tabs.child(
+                button("world-access", "Access")
+                    .when(w.diagnostics, |b| b.text_color(color(ACCENT)))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.world.diagnostics = !app.world.diagnostics;
+                        cx.notify();
+                    })),
+            );
+        }
         let mut header = div().flex().flex_col().flex_none().child(bar).child(tabs);
+        if w.diagnostics && w.draft.is_none() {
+            let role = self
+                .active
+                .and_then(|cid| {
+                    let (_, space, _) = self.server.material_link(
+                        &self.settings.root,
+                        cid,
+                        self.materials.selection,
+                    )?;
+                    Some(
+                        space
+                            .campaign_roles
+                            .get(&cid)
+                            .unwrap_or(&space.role)
+                            .as_str(),
+                    )
+                })
+                .unwrap_or("local");
+            let mut facts = vec![format!("PWQ · {role}")];
+            if let Some(c) = &w.catalog {
+                let mode = if c.offline {
+                    "Offline copies"
+                } else if c.gm {
+                    "GM library"
+                } else {
+                    "Player library"
+                };
+                facts.push(mode.into());
+                facts.push(format!("{} visible records", c.docs.len()));
+                facts.push(format!("{} packs", c.packs.len()));
+                if c.truncated || !c.cursor.is_empty() {
+                    facts.push("Partial directory".into());
+                }
+                if c.auto_sync {
+                    facts.push("Offline sync available".into());
+                }
+                if let Some(stamp) = w.refreshed {
+                    facts.push(format!(
+                        "Refreshed {}",
+                        stamp
+                            .to_zoned_datetime(jiff::tz::TimeZone::system())
+                            .strftime("%H:%M:%S")
+                    ));
+                }
+            } else {
+                facts.push(
+                    if w.registered {
+                        "Registered · connect to check access"
+                    } else {
+                        "No local library registration"
+                    }
+                    .into(),
+                );
+            }
+            header=header.child(div().px_4().py_2().bg(color(PANEL)).child(label(facts.join("   ·   ")).whitespace_normal())
+              .child(label("Missing a book? Check journal visibility in the Foundry module for the paired user. PWQ and Foundry roles are separate.").whitespace_normal()));
+        }
         if w.show_coverage && w.sync_preference().is_some() && w.draft.is_none() {
             header = header.child(
                 row()
@@ -768,22 +835,6 @@ impl Desktop {
                         cx.notify();
                     })),
                 )
-            })
-            .when_some(w.refreshed, |d, stamp| {
-                d.child(label(format!(
-                    "{} entries · {} · {}",
-                    index.map_or(catalog.docs.len(), |i| i.docs.len()),
-                    if catalog.offline {
-                        "Snapshot"
-                    } else if catalog.seq.is_some() {
-                        "Live sync"
-                    } else {
-                        "Live"
-                    },
-                    stamp
-                        .to_zoned_datetime(jiff::tz::TimeZone::system())
-                        .strftime("%H:%M:%S")
-                )))
             })
             .child(list.when(docs.is_empty(), |list| {
                 list.child(label(tr("No accessible documents.")))
@@ -1243,6 +1294,9 @@ impl Desktop {
                         b.child(div().mt_2().whitespace_normal().child(page.secret.clone()))
                     }),
             );
+        }
+        if page.doc.kind == Kind::Scene && page.image.is_some() {
+            article=article.child(label("GM map preview · Review unexplored areas before sharing a copy. Only matching private journal pins can follow the map.").whitespace_normal().mt_3());
         }
         if page.image.is_some() || !page.pins.is_empty() {
             let mut map = card().relative().w_full().mt_2().overflow_hidden();

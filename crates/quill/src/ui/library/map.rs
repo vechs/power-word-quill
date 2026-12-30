@@ -36,7 +36,7 @@ impl SceneDraft {
                 .items
                 .iter()
                 .filter(|target| {
-                    target.kind == Kind::Note
+                    matches!(target.kind, Kind::Note | Kind::Knowledge)
                         && target.author.is_none()
                         && target.visibility == Audience::Private
                         && target
@@ -506,23 +506,27 @@ mod tests {
         let mut book = Book::default();
         let target = note();
         let id = target.id;
+        let mut linked_location = note();
+        linked_location.kind = Kind::Knowledge;
+        let town = linked_location.id;
         let mut shared = note();
         shared.author = Some(Uuid::new_v4());
         let mut plain = note();
         plain.sources.clear();
         let points = vec![
             (id, 0.25, 1.),
+            (town, 0.5, 0.25),
             (shared.id, 0.7, 0.),
             (plain.id, 0.3, 0.5),
             (Uuid::new_v4(), 0.5, 0.6),
         ];
-        book.items = vec![target, shared, plain];
+        book.items = vec![target, linked_location, shared, plain];
         let location = SceneDraft::Location(points).material("Coast".into(), "PNG".into(), &book);
         assert!(location.kind == Kind::Knowledge && location.visibility == Audience::Private);
         assert_eq!(location.category, "Locations");
-        assert_eq!(location.links, [id]);
+        assert_eq!(location.links, [id, town]);
         assert!(location.maps(id));
-        assert_eq!(location.pins.len(), 1);
+        assert_eq!(location.pins.len(), 2);
         let (x, y) = location.pins[&id].fraction();
         assert!((x - 0.25).abs() < 0.0001 && (y - 1.).abs() < f32::EPSILON);
         assert!(Pin::from_fraction(f32::NAN, 0.5).is_none());

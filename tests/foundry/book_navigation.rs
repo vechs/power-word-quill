@@ -21,6 +21,11 @@ fn old_group(id: &str) -> &str {
 }
 
 fn main() {
+    assert!(
+        Provider::Owlbear
+            .book("JournalEntry.A.JournalEntryPage.B")
+            .is_none()
+    );
     let provider = Provider::Foundry;
     assert!(provider.offers_wizard("gm"));
     for size in [100, 1_000, 10_000] {
