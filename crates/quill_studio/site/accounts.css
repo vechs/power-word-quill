@@ -38,3 +38,20 @@ body.hybrid #pwq-reader .wizard-panel {
     & [data-license-title][aria-expanded=true]::before {content:"▾ "}
     & [data-license-text] {white-space:pre-wrap; line-height:1.55}
 }
+body.hybrid #pwq-reader {
+    & .foundry-entry.journal-page {margin-inline-start:1.25rem; border-inline-start:var(--line)}
+    & .journal-article-live {
+        overflow-wrap:anywhere; min-width:0; max-width:100%; line-height:1.55;
+        & :is(h2,h3) {border-block-end:var(--line); margin-block:1em .5em}
+        & .journal-text {white-space:pre-wrap}
+        & button.journal-text {color:var(--pwq-accent); text-decoration:underline; padding:0 .25em; min-height:0; display:inline}
+        & .bold {font-weight:700}
+        & .italic {font-style:italic}
+        & .code {font-family:monospace}
+        & .strike {text-decoration:line-through}
+        & .underline {text-decoration:underline}
+        & .journal-table {overflow-x:auto; max-width:100%}
+        & table {width:100%; border-collapse:collapse}
+        & td {border:var(--line); padding:.4em .7em}
+    }
+}

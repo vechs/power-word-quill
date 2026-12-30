@@ -260,6 +260,12 @@ async function copyRelaySetup({epoch,relay,world},send) {
 function requestDocument({epoch,request},send) {
     const reader=readers.get(2)
     if(!reader?.ready || setup?.epoch!==epoch)return notifyRelay(send,epoch,'library-closed')
+    // Negotiate on the first list request only. Legacy relays require an
+    // exact {world,token} handshake and continue receiving legacy commands.
+    if(reader.directory && request.op==='list' && request.cursor===undefined){
+        request={op:'list',cursor:1}
+        reader.directory=false
+    }
     try { reader.socket.send(JSON.stringify(request)) } catch { reader.end() }
 }
 function connectRelay({epoch,relay,world},send,protocol) {
@@ -283,7 +289,7 @@ function connectRelay({epoch,relay,world},send,protocol) {
     socket.onclose=socket.onerror=end
     socket.onopen=()=>{
         if(readers.get(protocol)===reader && setup===key)
-            socket.send(JSON.stringify({world,token:key.token,...(library?{cursor:1}:{})}))
+            socket.send(JSON.stringify({world,token:key.token}))
     }
     socket.onmessage=({data})=>{
         if(readers.get(protocol)!==reader || setup!==key)return
@@ -292,6 +298,7 @@ function connectRelay({epoch,relay,world},send,protocol) {
         try { frame=JSON.parse(data) } catch { return end() }
         if(!reader.ready) {
             if(frame?.ready!==true || frame.protocol!==protocol)return end()
+            reader.directory=library && frame.directory===1
             reader.ready=true
             clearTimeout(reader.timer)
             if(!library) key.start ??= performance.now()

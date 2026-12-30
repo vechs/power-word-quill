@@ -1,6 +1,7 @@
 //! Only the currently authorised, live directory is searchable. Never copy
 //! Foundry data into the PWQ server, persistent drafts or the demo.
 use super::*;
+mod article;
 
 const PAGE: usize = 12;
 #[derive(Default)]
@@ -37,7 +38,7 @@ impl Library {
             .enumerate()
             .filter(|(_, doc)| {
                 query.is_empty()
-                    || ["kind", "parent", "name"]
+                    || ["kind", "parent", "category", "name"]
                         .iter()
                         .any(|key| s(doc, key).to_lowercase().contains(&query))
             })
@@ -238,6 +239,9 @@ impl App {
             }
             let doc = &lib.doc;
             rows.push(text("small", s(doc, "parent")));
+            if !s(doc, "category").is_empty() {
+                rows.push(text("small", s(doc, "category")));
+            }
             rows.push(text("h3", s(doc, "name")));
             for detail in arr(doc, "details").iter().take(24) {
                 rows.push(row(vec![
@@ -245,10 +249,33 @@ impl App {
                     text("span", s(detail, "value")),
                 ]));
             }
-            if s(doc, "text").trim().is_empty() && arr(doc, "details").is_empty() {
+            if let Some(article) = article::render(&lib.directory, doc) {
+                rows.push(article);
+            } else if s(doc, "text").trim().is_empty() && arr(doc, "details").is_empty() {
                 rows.push(caption("small", "No details are shared for this entry."));
             } else {
                 rows.push(text("p", s(doc, "text")).class("foundry-body"));
+            }
+            if s(doc, "kind") == "actor" && !s(doc, "uuid").is_empty() {
+                let carrier = s(doc, "uuid");
+                let inventory = arr(&lib.directory, "docs")
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| {
+                        d["kind"] == "item"
+                            && s(d, "uuid")
+                                .split_once(".Item.")
+                                .is_some_and(|(owner, _)| owner == carrier)
+                    });
+                for (number, (i, d)) in inventory.take(100).enumerate() {
+                    if number == 0 {
+                        rows.push(caption("h3", "Inventory"));
+                    }
+                    rows.push(
+                        button(s(d, "name"), format!("a:relay-library-read:{i}"))
+                            .class("foundry-entry"),
+                    );
+                }
             }
         } else {
             rows.push(command("Refresh library", "a:relay-library-list"));
@@ -323,7 +350,16 @@ impl App {
                     if open {
                         rows.push(
                             button(
-                                format!("{}  {}", p.number, s(doc, "name")),
+                                format!(
+                                    "{}  {}",
+                                    p.number,
+                                    ["category", "name"]
+                                        .into_iter()
+                                        .map(|key| s(doc, key))
+                                        .filter(|v| !v.is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join(" · ")
+                                ),
                                 format!("a:relay-library-read:{i}"),
                             )
                             .class("foundry-entry journal-page"),
