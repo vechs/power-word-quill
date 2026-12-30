@@ -195,3 +195,24 @@ fn home_offers_the_wizard_without_transcript_access_and_rechecks_campaign_role()
     app.accounts.qr = true;
     assert!(!app.wizard_available());
 }
+
+#[test]
+fn cited_proposals_show_the_reviewed_revision_before_copy_or_send() {
+    let mut app = open();
+    app.accounts.wizard.data["drafts"] = json!([{"origin":"mcp","id":"x","citation_count":1,"draft":{"name":"Beacon","kind":"item","system":"pf2e"}}]);
+    app.accounts_action("a:wizard-view:0", "");
+    app.accounts_action("a:wizard-review", "");
+    app.accounts_action("a:wizard-destinations", "");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:wizard-sources", "");
+    assert_eq!(last(&app)["body"], json!({"base":2,"id":"x"}));
+    app.accounts_reply(
+        "a:wizard-sources",
+        json!({"sources":[{"title":"Watch","version":3,"excerpt":"The warning light"}]}),
+    );
+    assert!(format!("{:?}", app.accounts_modal()).contains("The warning light"));
+    app.accounts_action("a:wizard-review", "");
+    assert_eq!(last(&app)["tag"], "a:wizard-review");
+    app.wizard_error("a:wizard-review", 409, "Changed source");
+    assert!(!format!("{:?}", app.accounts_modal()).contains("The warning light"));
+}

@@ -166,13 +166,44 @@ impl App {
                         "MCP suggestion · check every field before approving.",
                     ));
                 }
+                if w.selected()["detached_copy"] == true {
+                    rows.push(caption(
+                        "small",
+                        "Independent copy · source links remain in the original campaign.",
+                    ));
+                }
                 fields::details(&mut rows, w.selected());
+                if !w.sources_reviewed() {
+                    rows.push(
+                        command("Review cited sources", "a:wizard-sources")
+                            .glyph(quill_design::Glyph::Book.path()),
+                    );
+                }
+                for source in &w.sources {
+                    rows.push(group(
+                        "card",
+                        vec![
+                            text("strong", s(source, "title")),
+                            text(
+                                "small",
+                                format!(
+                                    "Revision {} · {} {}",
+                                    source["version"],
+                                    s(source, "speaker"),
+                                    s(source, "time")
+                                ),
+                            ),
+                            text("p", s(source, "excerpt")),
+                        ],
+                    ));
+                }
                 rows.push(row(vec![
                     command("Edit", "a:wizard-edit"),
-                    command("Copy via Transfer", "a:wizard-destinations"),
+                    command("Copy via Transfer", "a:wizard-destinations")
+                        .disabled(!w.sources_reviewed()),
                     command("Delete", "a:wizard-delete").class("danger"),
                     command("Review for Foundry", "a:wizard-review")
-                        .disabled(!pf || !self.accounts.secure),
+                        .disabled(!pf || !self.accounts.secure || !w.sources_reviewed()),
                 ]));
             }
             Step::Destinations => {

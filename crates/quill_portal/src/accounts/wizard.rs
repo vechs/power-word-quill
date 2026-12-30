@@ -29,6 +29,7 @@ pub(super) struct Wizard {
     kind: String,
     creatures: usize,
     templates: Value,
+    sources: Vec<Value>,
     destinations: Vec<Value>,
     target: Option<usize>,
     approved: Value,
@@ -41,6 +42,12 @@ impl Wizard {
     }
     fn drafts(&self) -> &[Value] {
         arr(&self.data, "drafts")
+    }
+    fn sources_reviewed(&self) -> bool {
+        self.selected()["citation_count"]
+            .as_u64()
+            .unwrap_or_default()
+            == self.sources.len() as u64
     }
     fn selected(&self) -> &Value {
         self.selected
@@ -83,6 +90,7 @@ impl App {
         w.step = Step::List;
         w.mcp.clear();
         w.templates = Value::Null;
+        w.sources.clear();
         w.destinations.clear();
         w.target = None;
         w.selected = None;
@@ -241,7 +249,15 @@ impl App {
                 }
                 self.wizard_request(action, "POST", "", body);
             }
-            "a:wizard-destinations" if step == Step::Review => {
+            "a:wizard-sources" if step == Step::Review && !w.sources_reviewed() => {
+                self.wizard_request(
+                    action,
+                    "POST",
+                    "/sources",
+                    json!({"base":base,"id":selected["id"]}),
+                );
+            }
+            "a:wizard-destinations" if step == Step::Review && w.sources_reviewed() => {
                 self.wizard_request(action, "GET", "/destinations", Value::Null);
             }
             a if step == Step::Destinations && a.starts_with("a:wizard-target:") => {
@@ -273,7 +289,10 @@ impl App {
                 self.wizard_request(action, "DELETE", &format!("/{id}?base={base}"), Value::Null);
             }
             "a:wizard-review"
-                if step == Step::Review && self.accounts.secure && w.data["system"] == "pf2e" =>
+                if step == Step::Review
+                    && w.sources_reviewed()
+                    && self.accounts.secure
+                    && w.data["system"] == "pf2e" =>
             {
                 self.wizard_request(
                     action,
@@ -309,6 +328,13 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.pending.clear();
         match tag {
+            "a:wizard-sources" => {
+                w.sources = arr(&data, "sources").to_vec();
+                if !w.sources_reviewed() {
+                    w.sources.clear();
+                    self.notice = "The cited sources changed. Refresh the wizard.".into();
+                }
+            }
             "a:wizard-review" | "a:wizard-send" => {
                 if data["draft"] != w.selected()["draft"]
                     || !s(&data, "relay_url").starts_with("https://")
@@ -388,6 +414,7 @@ impl App {
             return;
         }
         self.accounts.wizard.pending.clear();
+        self.accounts.wizard.sources.clear();
         self.fields.remove("wizard-token");
         if tag == "a:wizard-load" || tag == "a:wizard-transfer" || status == 403 {
             self.close();
