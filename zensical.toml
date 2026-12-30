@@ -46,6 +46,7 @@ nav = [
     { "Kubernetes" = "foundry/kubernetes.md" },
     { "Connection diagnostics" = "foundry/operations.md" },
     { "Protocol and packaging" = "foundry/protocol.md" },
+    { "Integration coverage" = "foundry/coverage.md" },
   ] },
   { "PWQ Server" = [
     { "Overview" = "server/index.md" },

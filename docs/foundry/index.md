@@ -12,6 +12,12 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 | Active GM | [Install and enable the module](pairing.md) and enter the world key | Sign into the world and keep the tab open |
 | Player | [Register a campaign token](pairing.md#connect-the-table) in your own browser | Start a transcript, choose **Connect Foundry**, keep your player tab open |
 
+## Find the Campaign wizard
+
+In the hybrid server app, check **Campaign settings → Your role**. Use a full sign-in with the **gm** role in that PWQ campaign. Being the workspace owner, selecting a GM speaker or logging in as a Foundry GM does not assign this role. Choose **Campaign wizard** on campaign Home or in Campaign settings. You can [prepare drafts](../server/collaboration.md#prepare-a-campaign-draft) before connecting a world.
+
+On desktop, **Foundry → Campaign wizard in browser** opens the server's Campaign settings when the selected server workspace identifies you as GM for the active campaign. Check the campaign name in the browser and choose **Campaign wizard**. The browser uses its own sign-in and selected campaign. PWQ passes no token or campaign ID. Local-only campaigns have no server wizard.
+
 ## Browse the world
 
 [Enable the desktop library](pairing.md#enable-the-desktop-library), select the registered campaign, then open **Foundry → Connect**. Browsing works without recording. The header identifies the paired world, user and role. The GM checkbox in Campaign Settings affects transcript attribution only.
@@ -25,6 +31,12 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 **Linked from** on a journal page opens scenes with a visible pin for that page. Repeated pins share one label with all their numbers. These links follow the current live directory and disappear when access ends.
 
 Search by document or parent name within each tab. A document needs at least observer access. A temporary reveal in Foundry does not create a permanent grant. The paired browser batches edits and sends changes while you browse. Unrelated edits leave the open page in place. If a change affects the page or its links, select it again. Permission changes and uncertain updates can clear the view and reload the directory. Use **Refresh** to request a complete list. Disconnecting removes live documents from view and leaves any independent event recording running.
+
+### Missing journal pages
+
+Check the book in Foundry as the paired user. A readable book can contain privately owned pages. PWQ checks the parent and each page independently, orders visible text pages by v14 category and page order, and puts uncategorised pages last. A book with no supported, permitted pages has no directory row. Check **Compendiums** separately for pack entries. A partial directory or an oversized book can also limit what appears. See [integration coverage and limits](coverage.md).
+
+In the hybrid browser, use **Foundry → Library and live events** and the approved player library. Search for the book, open a text page and use **Previous page** or **Next page**. The counter includes only readable pages in the current directory. The browser library does not use the wizard's GM credential.
 
 ## Reading without Foundry
 
