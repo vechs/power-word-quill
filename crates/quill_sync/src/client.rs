@@ -53,6 +53,9 @@ enum Action {
 }
 /// A read-only LAN companion with encrypted, device-local offline copies.
 pub struct Client {
+    // Drop synchronously on pause. The reader can still be waiting on HTTP.
+    #[cfg(feature = "server-client")]
+    foreground: Mutex<Option<Arc<()>>>,
     actions: mpsc::Sender<Action>,
     state: Arc<Mutex<Arc<ClientState>>>,
 }
@@ -62,6 +65,15 @@ impl std::fmt::Debug for Client {
     }
 }
 impl Client {
+    fn new(actions: mpsc::Sender<Action>, state: Arc<Mutex<Arc<ClientState>>>) -> Self {
+        Self {
+            actions,
+            state,
+            #[cfg(feature = "server-client")]
+            foreground: Mutex::new(Some(Arc::new(()))),
+        }
+    }
+
     /// Start with the application's private folder and a persistent, random
     /// encryption key protected by the platform keystore.
     /// # Errors
@@ -95,7 +107,7 @@ impl Client {
         thread::Builder::new()
             .name("pwq-sync".into())
             .spawn(move || worker.run(&rx))?;
-        Ok(Self { actions, state })
+        Ok(Self::new(actions, state))
     }
     /// Return a cheap stable snapshot. The pointer changes only on updates.
     pub fn state(&self) -> Arc<ClientState> {
@@ -119,6 +131,12 @@ impl Client {
     }
     /// Suspend networking on background and retry on foreground.
     pub fn set_active(&self, active: bool) {
+        #[cfg(feature = "server-client")]
+        if let Ok(mut guard) = self.foreground.lock()
+            && active != guard.is_some()
+        {
+            *guard = active.then(|| Arc::new(()));
+        }
         let _ = self.actions.send(Action::Active(active));
     }
     /// Clear the pairing, offline data and phone-only preferences for this host.

@@ -2,6 +2,7 @@
 //! Device credentials never enter the form. All requests are single-shot.
 use super::*;
 use serde_json::{Value, json};
+use std::sync::Weak;
 
 #[derive(Clone, PartialEq)]
 struct Scope {
@@ -55,7 +56,7 @@ impl CampaignVtt {
 
 enum Operation {
     Read(mpsc::Sender<CampaignVtt>),
-    Authenticate(Value, mpsc::Sender<WizardSession>),
+    Authenticate(Value, Weak<()>, mpsc::Sender<WizardSession>),
 }
 pub(crate) struct Request {
     scope: Scope,
@@ -63,6 +64,10 @@ pub(crate) struct Request {
 }
 
 impl Client {
+    fn wizard_foreground(&self) -> Option<Weak<()>> {
+        self.foreground.lock().ok()?.as_ref().map(Arc::downgrade)
+    }
+
     /// Look up this campaign's authorised provider without connecting to it.
     pub fn campaign_vtt(&self, state: &ClientState) -> mpsc::Receiver<CampaignVtt> {
         let (reply, rx) = mpsc::channel();
@@ -84,7 +89,9 @@ impl Client {
         factor: String,
     ) -> mpsc::Receiver<WizardSession> {
         let (reply, rx) = mpsc::channel();
-        if let Some(scope) = Scope::current(state).filter(|s| s.role == "gm") {
+        if let Some(scope) = Scope::current(state).filter(|s| s.role == "gm")
+            && let Some(foreground) = self.wizard_foreground()
+        {
             let mut credentials = json!({});
             credentials["username"] = Value::String(username);
             credentials["password"] = Value::String(password);
@@ -93,7 +100,7 @@ impl Client {
             }
             let _ = self.actions.send(Action::Vtt(Box::new(Request {
                 scope,
-                operation: Operation::Authenticate(credentials, reply),
+                operation: Operation::Authenticate(credentials, foreground, reply),
             })));
         }
         rx
@@ -142,7 +149,7 @@ impl Remote {
                     relay_url: preset["relay_url"].as_str().unwrap_or_default().to_owned(),
                 });
             }
-            Operation::Authenticate(credentials, reply)
+            Operation::Authenticate(credentials, foreground, reply)
                 if scope.role == "gm" && matches!(provider, "none" | "foundry") =>
             {
                 let Ok(header) = crate::signin::device_authorization(&account.token) else {
@@ -157,6 +164,9 @@ impl Remote {
                 let http = self.http.clone();
                 let origin = account.origin.clone();
                 std::thread::spawn(move || {
+                    if foreground.strong_count() == 0 || live.strong_count() == 0 {
+                        return;
+                    }
                     let endpoint = format!("{origin}/api/v1/native/wizard");
                     let start = Instant::now();
                     let response = http
@@ -191,18 +201,23 @@ impl Remote {
                         let (send, receive) = mpsc::sync_channel(1);
                         let session = WizardSession {
                             scope: scope.clone(),
-                            live: std::sync::Weak::clone(&live),
+                            live: Weak::clone(&live),
+                            foreground: Weak::clone(&foreground),
                             expires,
                             send,
                         };
-                        if live.strong_count() != 0
+                        if foreground.strong_count() != 0
+                            && live.strong_count() != 0
                             && expires > Instant::now()
                             && reply.send(session).is_ok()
                         {
                             // Suspension must revoke even while GPUI is no longer ticking.
                             loop {
                                 let next = receive.recv_timeout(Duration::from_secs(1));
-                                if live.strong_count() == 0 || Instant::now() >= expires {
+                                if foreground.strong_count() == 0
+                                    || live.strong_count() == 0
+                                    || Instant::now() >= expires
+                                {
                                     break;
                                 }
                                 let (op, result) = match next {
@@ -235,14 +250,16 @@ impl Remote {
 /// A volatile private channel to one foreground wizard. Dropping it requests revocation.
 pub struct WizardSession {
     scope: Scope,
-    live: std::sync::Weak<()>,
+    live: Weak<()>,
+    foreground: Weak<()>,
     expires: Instant,
     send: mpsc::SyncSender<(Value, mpsc::Sender<Value>)>,
 }
 impl WizardSession {
     /// Check again before displaying data or accepting a keyboard callback.
     pub fn current(&self, state: &ClientState) -> bool {
-        self.live.strong_count() != 0
+        self.foreground.strong_count() != 0
+            && self.live.strong_count() != 0
             && Instant::now() < self.expires
             && Scope::current(state).as_ref() == Some(&self.scope)
     }
@@ -377,7 +394,12 @@ mod tests {
             ..Default::default()
         };
         let active = Arc::new(());
+        let client = Client::new(
+            mpsc::channel().0,
+            Arc::new(Mutex::new(Arc::new(state.clone()))),
+        );
         let session = WizardSession {
+            foreground: client.wizard_foreground().expect("active"),
             live: Arc::downgrade(&active),
             scope: Scope::current(&state).expect("current"),
             expires: Instant::now() + Duration::from_secs(5),
@@ -400,7 +422,13 @@ mod tests {
         assert!(!session.current(&state));
         id.clone_into(&mut Arc::make_mut(&mut state.shared).campaign);
         assert!(session.current(&state));
-        drop(active);
+        // No reader worker is running here. An in-flight network operation
+        // cannot keep access alive or restore it on a fast resume.
+        client.set_active(false);
         assert!(!session.current(&state));
+        assert!(client.wizard_foreground().is_none());
+        client.set_active(true);
+        assert!(!session.current(&state));
+        assert!(client.wizard_foreground().is_some());
     }
 }

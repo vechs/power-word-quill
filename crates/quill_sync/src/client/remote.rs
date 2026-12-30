@@ -162,7 +162,7 @@ impl Client {
         thread::Builder::new()
             .name("pwq-server-reader".into())
             .spawn(move || remote.run(&rx))?;
-        Ok(Self { actions, state })
+        Ok(Self::new(actions, state))
     }
 
     /// Show the connection progress while a native login is pending.

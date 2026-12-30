@@ -211,10 +211,7 @@ fn save_result(status: &'static str, expected: CorrectionOutcome, highlight: boo
     server.account = Some(account);
     server.tick().expect("catalog and transcript");
     let (actions, rx) = mpsc::channel();
-    let client = Client {
-        actions,
-        state: Arc::clone(&server.reader.output),
-    };
+    let client = Client::new(actions, Arc::clone(&server.reader.output));
     server
         .reader
         .action(Action::Colour(W.into(), 7))
@@ -494,10 +491,7 @@ fn encrypted_drafts_require_comparison_after_restart_and_are_pruned_on_revocatio
     app.choose_campaign(&scope, C, Some(true))?;
     app.action(Action::Open(Some(session.clone())))?;
     let (actions, rx) = mpsc::channel();
-    let client = Client {
-        actions,
-        state: Arc::clone(&app.reader.output),
-    };
+    let client = Client::new(actions, Arc::clone(&app.reader.output));
     let mut draft = app.reader.ui.speech_draft(0).expect("offline draft");
     draft.text = "Synthetic unpublished correction".to_owned();
     assert!(!draft.current(&app.reader.ui));

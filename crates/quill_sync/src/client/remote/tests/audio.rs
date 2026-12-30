@@ -108,10 +108,7 @@ fn seek_checks_authentication_upload_identity_byte_range_and_foreground_scope() 
     server.account = Some(account);
     server.refresh = Instant::now() + Duration::from_secs(60);
     let (actions, rx) = mpsc::channel();
-    let client = Client {
-        actions,
-        state: Arc::clone(&server.reader.output),
-    };
+    let client = Client::new(actions, Arc::clone(&server.reader.output));
     let reader = thread::spawn(move || server.run(&rx));
     let session = format!("{C}/{S}");
     assert!(client.recordings("other".into(), session.clone()).is_err());

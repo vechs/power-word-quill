@@ -383,10 +383,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     server.account = Some(account);
     server.reader.publish();
     let (actions, rx) = mpsc::channel();
-    let client = Client {
-        state: Arc::clone(&server.reader.output),
-        actions,
-    };
+    let client = Client::new(actions, Arc::clone(&server.reader.output));
     let run = |worker: &mut Remote| {
         worker
             .action(rx.try_recv().expect("queued"))
@@ -846,10 +843,7 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
     server.account = Some(account);
     server.reader.network.active = true;
     let (actions, rx) = mpsc::channel();
-    let client = Client {
-        state: Arc::clone(&server.reader.output),
-        actions,
-    };
+    let client = Client::new(actions, Arc::clone(&server.reader.output));
     let mut request = |scope: &str, save: Option<&AccountPreferences>| {
         let answer = client.account_preferences(scope, save.map(|s| (s, json!({"light":true}))));
         server
