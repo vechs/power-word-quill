@@ -83,6 +83,7 @@ nav = [
     { "Testing" = "development/testing.md" },
     { "Inference benchmarks" = "development/inference.md" },
     { "Performance profiling" = "development/profiling.md" },
+    { "Desktop crate boundaries" = "development/desktop-boundaries.md" },
     { "Compiler measurements" = "development/compiler-profiling.md" },
     { "Whisper recording profiles" = "development/runtime-profiling.md" },
     { "CI and releases" = "development/release.md" },

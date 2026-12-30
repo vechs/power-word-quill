@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    echo "Usage: ./scripts/build.sh [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|web|android-arm64|all]"
+    echo "Usage: ./scripts/build.sh [--fast-dev] [macos-arm64|linux-amd64|linux-arm64|windows-amd64|windows-arm64|web|android-arm64|all]"
+    echo "--fast-dev builds local desktop packages under dist/fast-dev/ with incremental Rust compilation."
     echo "Without a target, build for the current shell's OS and architecture."
     echo "all builds five targets on Apple Silicon, Linux and Windows on Linux/WSL, or both Windows targets on Windows."
     echo "web builds the browser editor separately with wasm-bindgen. It does not bundle Whisper."
@@ -11,6 +12,18 @@ usage() {
     echo "Desktop builds always bundle Small. Set PWQ_WHISPER_MODELS to medium,turbo,large, a subset, or all for offline use."
 }
 
+export PWQ_DESKTOP_PROFILE=release PWQ_DESKTOP_DIST="$PWD/dist"
+if [[ ${1:-} == --fast-dev ]]; then
+    shift
+    if [[ ${PWQ_DISTRIBUTE:-0} != 0 || ${PWQ_OFFICIAL_DESKTOP:-0} != 0 ]]; then
+        echo "--fast-dev cannot build official or notarised packages." >&2
+        exit 2
+    fi
+    case "${1:-}" in
+        web|android-arm64) echo "--fast-dev is a desktop profile." >&2; exit 2 ;;
+    esac
+    export PWQ_DESKTOP_PROFILE=fast-dev PWQ_DESKTOP_DIST="$PWD/dist/fast-dev"
+fi
 if (( $# > 1 )); then usage >&2; exit 2; fi
 case "${1-}" in
     -h|--help) usage; exit 0 ;;
@@ -66,7 +79,7 @@ if [[ "$host" == windows ]]; then
     fi
     native_script=$(cygpath -w "$PWD/scripts/build-windows.ps1")
     for arch in "${architectures[@]}"; do
-        "$shell" -NoProfile -File "$native_script" -Arch "$arch"
+        "$shell" -NoProfile -File "$native_script" -Arch "$arch" -DesktopProfile "$PWQ_DESKTOP_PROFILE"
     done
     exit 0
 fi
@@ -89,7 +102,7 @@ source scripts/host-tools.sh
 PWQ_VERSION=$(python3 scripts/release-version.py)
 export PWQ_VERSION
 
-mkdir -p .build dist
+mkdir -p .build "$PWQ_DESKTOP_DIST"
 source scripts/whisper-source.sh
 
 case "$target" in

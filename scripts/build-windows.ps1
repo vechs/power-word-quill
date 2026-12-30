@@ -1,5 +1,11 @@
 # Native Windows path for Developer PowerShell and scripts/build.sh under Git Bash.
-param([ValidateSet('amd64','arm64')][string] $Arch = 'amd64')
+param(
+    [ValidateSet('amd64','arm64')][string] $Arch = 'amd64',
+    [ValidateSet('release','fast-dev')][string] $DesktopProfile = 'release'
+)
+if ($DesktopProfile -eq 'fast-dev' -and $env:PWQ_OFFICIAL_DESKTOP -eq '1') {
+    throw 'Official packages require the release profile.'
+}
 $ErrorActionPreference = 'Stop'
 if ($env:BUILD_JOBS) {
     if ($env:BUILD_JOBS -notmatch '^[1-9][0-9]*$') { throw 'BUILD_JOBS must be a positive integer.' }
@@ -23,9 +29,11 @@ $rustTarget = if ($Arch -eq 'arm64') { 'aarch64-pc-windows-msvc' } else { 'x86_6
 $cmakeArch = if ($Arch -eq 'arm64') { 'ARM64' } else { 'x64' }
 $work = Join-Path $root ".build/windows-$Arch"
 $name = "power-word-quill-windows-$Arch"
-$dest = Join-Path $root "dist/$name"
+$outputDir = Join-Path $root 'dist'
+if ($DesktopProfile -eq 'fast-dev') { $outputDir = Join-Path $outputDir 'fast-dev' }
+$dest = Join-Path $outputDir $name
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-New-Item -ItemType Directory -Force -Path $work, "$root/dist" | Out-Null
+New-Item -ItemType Directory -Force -Path $work, "$outputDir" | Out-Null
 
 function Get-CheckedFile([string] $Name, [string] $Url, [string] $Sha256) {
     $file = Join-Path $work $Name
@@ -87,7 +95,7 @@ if (!$env:GPUI_FXC_PATH -and $env:WindowsSdkVerBinPath) {
         }
     }
 }
-cargo build --locked -p power-word-quill --features live-whisper --release --target $rustTarget --target-dir "$work/rust"
+cargo build --locked -p power-word-quill --features live-whisper --profile $DesktopProfile --target $rustTarget --target-dir "$work/rust"
 if ($LASTEXITCODE) { throw 'Cannot build the desktop' }
 # Never package stale notices or files from an already extracted installation.
 $stage = Join-Path $work ([guid]::NewGuid().ToString())
@@ -95,7 +103,7 @@ $pkg = Join-Path $stage $name
 $zip = "$name.zip"
 try {
     New-Item -ItemType Directory -Force -Path "$pkg/models", "$pkg/licenses" | Out-Null
-    Copy-Item "$work/rust/$rustTarget/release/power-word-quill.exe" $pkg
+    Copy-Item "$work/rust/$rustTarget/$DesktopProfile/power-word-quill.exe" $pkg
     Copy-Item $dll $pkg
     $imports = & dumpbin.exe /nologo /dependents "$pkg/power-word-quill.exe"
     if ($LASTEXITCODE -or !($imports -match '^\s*CallWhisper\.dll\s*$')) { throw 'Missing Whisper DLL dependency' }
@@ -111,9 +119,9 @@ try {
     & $tar -a -cf "$stage/$zip" -C $stage $name
     if ($LASTEXITCODE) { throw 'Could not package the Windows build.' }
     $digest = (Get-FileHash "$stage/$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
-    Move-Item -Force "$stage/$zip" "$root/dist/$zip"
-    [IO.File]::WriteAllText("$root/dist/$zip.sha256", "$digest  $zip`n", [Text.Encoding]::ASCII)
-    Copy-Item -Recurse -Force $pkg "$root/dist"
+    Move-Item -Force "$stage/$zip" "$outputDir/$zip"
+    [IO.File]::WriteAllText("$outputDir/$zip.sha256", "$digest  $zip`n", [Text.Encoding]::ASCII)
+    Copy-Item -Recurse -Force $pkg "$outputDir"
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }

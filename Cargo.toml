@@ -74,6 +74,13 @@ lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
 
+# Local desktop iteration only. Keep release artifacts on the profile above.
+[profile.fast-dev]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
+
 # Developer experiment only. Desktop and release automation use the regular profile.
 [profile.studio-small]
 inherits = "release"

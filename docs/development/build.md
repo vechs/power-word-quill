@@ -12,6 +12,16 @@ For one specific package use `./scripts/build.sh <target>` with `macos-arm64`, `
 
 Use Rust 1.100.0 with Cargo and Python 3. Rustup reads [rust-toolchain.toml](https://github.com/vechs/power-word-quill/blob/main/rust-toolchain.toml) automatically in this checkout and installs the pinned compiler, rustfmt and Clippy. The Nix shells use the same toolchain file.
 
+## Faster local desktop builds
+
+Use `./scripts/build.sh --fast-dev` for the current host, or put a desktop target after the flag, for example `./scripts/build.sh --fast-dev macos-arm64`. The macOS app goes to `dist/fast-dev/macos-arm64/Power Word Quill.app`. Desktop archives and their checksums also go under `dist/fast-dev/`. The same signing and hardware requirements apply. On Windows, Developer PowerShell also accepts `./scripts/build-windows.ps1 -Arch amd64 -DesktopProfile fast-dev`.
+
+To build only the Rust executable, use `cargo build --locked -p power-word-quill --profile fast-dev`. Use the packaging script for the full microphone, Whisper and browser editor setup. Keep the Cargo target directory between edits to reuse incremental work.
+
+The local profile retains optimisation level 3, disables link-time optimisation and uses 16 codegen units. Binaries and build directories can be larger. Normal builds, CI packages, notarisation and performance comparisons use the regular release profile. Web and Android builds keep their own profiles. See [desktop crate boundaries](desktop-boundaries.md) for the build investigation.
+
+## Host prerequisites
+
 **macOS** requires Xcode or Command Line Tools with Swift and the macOS 15.2+ SDK for capture, media and signing. With Homebrew, run `brew install cmake pkg-config ninja shaderc`. The root [flake.nix](https://github.com/vechs/power-word-quill/blob/main/flake.nix) also provides a native Mac shell and a `cross` shell with the Linux and Windows targets.
 
 ```sh

@@ -38,8 +38,8 @@ export CARGO_TARGET_DIR="$WORK/desktop-target"
 export CALL_NOTES_WHISPER_LIB_DIR="$WORK/whisper-adapter"
 unset CC CXX AR RANLIB
 export "PKG_CONFIG_ALLOW_CROSS_$key=1" "PKG_CONFIG_LIBDIR_$key=$WORK/dynamic-libs" "PKG_CONFIG_PATH_$key="
-"$CARGO" build --release --locked -p power-word-quill --features live-whisper --target "$RUST_TARGET"
-cp "$CARGO_TARGET_DIR/$RUST_TARGET/release/power-word-quill" "$PKG/"
+"$CARGO" build --profile "$PWQ_DESKTOP_PROFILE" --locked -p power-word-quill --features live-whisper --target "$RUST_TARGET"
+cp "$CARGO_TARGET_DIR/$RUST_TARGET/$PWQ_DESKTOP_PROFILE/power-word-quill" "$PKG/"
 python3 scripts/package-rust-licenses.py "$PKG/licenses" "$RUST_TARGET"
 cp platform/linux/pipewire/pipewire-frames.{c,rs} platform/linux/pipewire/build-frames.sh "$PKG/sources/"
 cp vendor/gpui/LICENSE-APACHE "$PKG/licenses/GPUI.txt"
@@ -49,5 +49,5 @@ cp crates/quill/assets/{power-word-quill.svg,local.callnotes.discord.desktop} "$
 
 COPYFILE_DISABLE=1 tar -cf - -C "$stage" "$package_name" | gzip -3 > "$stage/$package_name.tar.gz"
 (cd "$stage" && "${sha256[@]}" "$package_name.tar.gz" > "$package_name.tar.gz.sha256")
-mv "$stage/$package_name.tar.gz" "$stage/$package_name.tar.gz.sha256" dist/
-echo "Built $PWD/dist/$package_name.tar.gz and its SHA-256 checksum"
+mv "$stage/$package_name.tar.gz" "$stage/$package_name.tar.gz.sha256" "$PWQ_DESKTOP_DIST/"
+echo "Built $PWQ_DESKTOP_DIST/$package_name.tar.gz and its SHA-256 checksum"

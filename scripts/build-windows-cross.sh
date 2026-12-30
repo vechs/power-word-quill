@@ -88,11 +88,11 @@ export POWER_WORD_QUILL_WINDOWS_RESOURCE="$work/quill.o"
 (cd platform/windows && "$triple-windres" -i windows.rc -O coff -o "$stage/quill.o")
 cmp -s "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE" || cp "$stage/quill.o" "$POWER_WORD_QUILL_WINDOWS_RESOURCE"
 export CARGO_TARGET_DIR="$work/rust"
-"$CARGO" build --release --locked -p power-word-quill --features live-whisper --target "$target"
+"$CARGO" build --profile "$PWQ_DESKTOP_PROFILE" --locked -p power-word-quill --features live-whisper --target "$target"
 
 pkg="$stage/$name"
 mkdir -p "$pkg"/{models,licenses}
-cp "$CARGO_TARGET_DIR/$target/release/power-word-quill.exe" "$pkg/"
+cp "$CARGO_TARGET_DIR/$target/$PWQ_DESKTOP_PROFILE/power-word-quill.exe" "$pkg/"
 cp "$work/whisper-adapter/libCallWhisper.dll" "$pkg/CallWhisper.dll"
 python3 scripts/whisper-models.py --stage "$PWD/.build" "$pkg/models"
 cp "$WHISPER_SOURCE/LICENSE" "$pkg/licenses/Whisper.txt"
@@ -112,5 +112,5 @@ llvm-readobj --coff-exports "$pkg/CallWhisper.dll" | awk '/Name: /{print $2}' | 
 awk 'NR>2 && NF {print $1}' adapters/whisper/CallWhisper.def | sort > "$stage/required"
 diff -u "$stage/required" "$stage/exports"
 (cd "$stage" && zip -qr "$name.zip" "$name" && unzip -tq "$name.zip" && "${sha256[@]}" "$name.zip" > "$name.zip.sha256")
-mv "$stage/$name.zip" "$stage/$name.zip.sha256" dist/
-echo "Built $PWD/dist/$name.zip and its SHA-256 checksum"
+mv "$stage/$name.zip" "$stage/$name.zip.sha256" "$PWQ_DESKTOP_DIST/"
+echo "Built $PWQ_DESKTOP_DIST/$name.zip and its SHA-256 checksum"

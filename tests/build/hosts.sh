@@ -25,27 +25,37 @@ echo 'C:\Program Files\Quill\scripts\build-windows.ps1'
 STUB
 cat >bin/powershell.exe <<'STUB'
 #!/bin/bash
-[[ $# == 5 && "$1" == -NoProfile && "$2" == -File && "$3" == 'C:\Program Files\Quill\scripts\build-windows.ps1' && "$4" == -Arch ]] || exit 1
+[[ $# == 7 && "$6" == -DesktopProfile && "$7" == "$PWQ_DESKTOP_PROFILE" && "$1" == -NoProfile && "$2" == -File && "$3" == 'C:\Program Files\Quill\scripts\build-windows.ps1' && "$4" == -Arch ]] || exit 1
+check-profile || exit 1
 echo "msvc-$5"
+STUB
+cat >bin/check-profile <<'STUB'
+#!/bin/bash
+[[ "$EXPECTED_PROFILE" == "$PWQ_DESKTOP_PROFILE" ]] || exit 1
+expected="$PWD/dist"
+if [[ $EXPECTED_PROFILE == fast-dev ]]; then expected+=/fast-dev; fi
+[[ $expected == "$PWQ_DESKTOP_DIST" ]]
 STUB
 chmod +x bin/*
 touch scripts/host-tools.sh
 echo 'print("0.5.0")' >scripts/release-version.py
 printf 'fetch(){ :; }\nunpack(){ :; }\n' >scripts/downloads.sh
-echo 'echo macos-arm64' >scripts/build-macos.sh
+echo 'check-profile && echo macos-arm64' >scripts/build-macos.sh
 echo 'echo wasm32' >scripts/build-web.sh
 echo 'echo android-arm64' >scripts/build-android.sh
 cat >scripts/build-linux.sh <<'STUB'
-echo linux-"$1"
+check-profile && echo linux-"$1"
 STUB
 cat >scripts/build-windows-cross.sh <<'STUB'
-echo cross-"$1"
+check-profile && echo cross-"$1"
 STUB
 
 check() {
     export OS_NAME="$1" CPU_NAME="$2"
-    local expected=$3 result
+    local expected=$3 result profile=release
     shift 3
+    if [[ ${1:-} == --fast-dev ]]; then profile=fast-dev; fi
+    export EXPECTED_PROFILE=$profile
     if [[ $expected == reject ]]; then
         if ./scripts/build.sh "$@" > /dev/null 2>&1; then
             echo "Unexpected success on $OS_NAME $CPU_NAME for $*" >&2
@@ -66,6 +76,15 @@ check Darwin arm64 wasm32 web
 check Linux x86_64 wasm32 web
 check MINGW64_NT-10.0 x86_64 wasm32 web
 check Darwin arm64 macos-arm64
+check Darwin arm64 macos-arm64 --fast-dev
+check Linux x86_64 linux-amd64 --fast-dev linux-amd64
+check Linux aarch64 cross-amd64 --fast-dev windows-amd64
+check MINGW64_NT-10.0 x86_64 msvc-amd64 --fast-dev
+check Darwin arm64 reject --fast-dev web
+check Darwin arm64 reject --fast-dev android-arm64
+PWQ_OFFICIAL_DESKTOP=1 check Linux x86_64 reject --fast-dev
+PWQ_DISTRIBUTE=1 check Darwin arm64 reject --fast-dev
+PWQ_DESKTOP_PROFILE=fast-dev check Darwin arm64 macos-arm64
 check Darwin arm64 "macos-arm64 $cross" all
 check Darwin x86_64 reject macos-arm64
 check Darwin arm64 reject macos-swift

@@ -16,7 +16,7 @@ stage=$(mktemp -d "$build/mac-archive.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 # Keep a stable path distinct from the preview's retired bundle identity.
-app="$PWD/dist/macos-arm64/Power Word Quill.app"
+app="$PWQ_DESKTOP_DIST/macos-arm64/Power Word Quill.app"
 
 # macOS remembers privacy grants by code identity. Ad hoc signing ties them
 # to one binary hash. Never guess between teams or use a distribution key
@@ -40,7 +40,7 @@ if [[ "$identity" != - ]]; then
         exit 1
     fi
 fi
-destination="$PWD/dist"
+destination="$PWQ_DESKTOP_DIST"
 if [[ "$distribution" == 1 ]]; then
     pwq_check_distribution "$identity" "${identities:-}"
     app="$stage/Power Word Quill.app"
@@ -52,7 +52,7 @@ fi
 
 bash scripts/build-mac-whisper.sh
 export CALL_NOTES_WHISPER_LIB_DIR="$build/whisper-adapter"
-MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --release --locked --features live-whisper \
+MACOSX_DEPLOYMENT_TARGET=15.0 "$CARGO" build --profile "$PWQ_DESKTOP_PROFILE" --locked --features live-whisper \
     -p power-word-quill --target-dir "$build/gpui-desktop"
 mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources}
 bash scripts/build-ffmpeg.sh "$app"
@@ -65,7 +65,7 @@ python3 scripts/whisper-models.py --stage "$build" "$app/Contents/Resources"
 rm -f -- "$app/Contents/Resources/Codex.pdf" "$app/Contents/MacOS/call-notes-media"
 
 cp vendor/gpui/LICENSE-APACHE "$app/Contents/Resources/Licenses/GPUI.txt"
-cp "$build/gpui-desktop/release/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
+cp "$build/gpui-desktop/$PWQ_DESKTOP_PROFILE/power-word-quill" "$app/Contents/MacOS/PowerWordQuill"
 swiftc -parse-as-library -O -whole-module-optimization -module-cache-path "$build/swift" -target arm64-apple-macosx15.0 \
     platform/macos/MacMedia.swift platform/macos/AudioNormalizer.swift platform/macos/Playback.swift -o "$app/Contents/MacOS/power-word-quill-media"
 pwq_sign_bundle "$app" "$identity" "$distribution"
