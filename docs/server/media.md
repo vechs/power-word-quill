@@ -156,6 +156,8 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 ## Submit and review jobs
 
+The **Jobs** page checks for changes while visible. A server notification updates the queue promptly. If you miss one, the browser checks active jobs every five seconds and idle queues once a minute. Use the circular arrow (**Refresh**) to check immediately. These checks read job summaries and never repeat a submission.
+
 In the browser open the session and choose **Jobs → Submit a job**. The task selector shows whether a workspace worker for the task checked in within two minutes. Busy workers may take longer to check in. A recent check-in does not guarantee a match for your model or hardware selection. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
 
 ```json

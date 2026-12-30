@@ -82,6 +82,14 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
     :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[data-glyph]::before {display:none}
 }
 
+/* Keep the text fallback when a glyph is unavailable. The accessible name
+   and tooltip come from the same translated message as the reader button. */
+body.hybrid #pwq-reader > div button.refresh-action[data-glyph] {
+    display:inline-flex; flex:none; align-items:center; justify-content:center;
+    min-width:40px; min-height:40px; font-size:0; padding:0;
+    &::before {display:inline-block; width:19px; height:19px; margin:0}
+}
+
 /* The same campaign toolbar is visible in GPUI's drawable, native HTML
    navigation and hybrid. Keep create and search together on smaller screens. */
 :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions,
@@ -102,11 +110,20 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
     & input:focus-visible {outline:2px solid var(--pwq-quill)}
 }
 @media(max-width:620px) {
-    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav] {
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions {
         padding:6px 8px;
+        /* Keep the six destinations together and put Create beside Find. */
+        & button[data-glyph] {min-width:40px; min-height:40px; padding:4px}
         & button[data-glyph]::before {margin:0}
-        & .search-field {flex:1 1 100%; width:100%; min-width:0}
+        & button[aria-pressed=true][data-glyph]::before {margin-inline-end:5px}
+        & :is(.search-field,input[type=search]) {flex:1 1 calc(100% - 52px); width:auto; min-width:0}
         & .search-field input[type=search] {width:100%; min-width:0; box-sizing:border-box}
+    }
+}
+@media(max-width:360px) {
+    :is(#pwq-navigation, body.hybrid #pwq-reader > div) [data-knowledge-nav].actions {
+        & button[aria-pressed=true][data-glyph] {font-size:0}
+        & button[aria-pressed=true][data-glyph]::before {margin:0}
     }
 }
 

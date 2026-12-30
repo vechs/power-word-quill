@@ -309,7 +309,7 @@ impl App {
                 children.push(button(label, "n:review:decide").class("primary"));
             }
         } else if r.list.is_null() {
-            children.push(command("Refresh", "n:review:list").glyph("refresh"));
+            children.push(refresh_button("Refresh", "n:review:list"));
         } else if !owner && proposals.is_empty() {
             children.extend([
                 input(self, "n:title", "Title"),
@@ -323,7 +323,7 @@ impl App {
         } else {
             children.push(row(vec![
                 caption("h3", "Pending suggestions"),
-                command("Refresh", "n:review:list").glyph("refresh"),
+                refresh_button("Refresh", "n:review:list"),
             ]));
             if proposals.is_empty() {
                 children.push(caption("small", "Nothing pending."));

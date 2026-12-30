@@ -156,7 +156,7 @@ impl App {
             }
             "Jobs" | "Audio" => {
                 if self.tab == "Jobs" {
-                    self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+                    self.refresh_jobs();
                 }
                 if self.can_hear_session() {
                     self.session_get("s:tracks", "/audio");
@@ -296,15 +296,11 @@ impl App {
                 );
             }
             if self.can_copy_session() {
-                if self.worker_access() && self.transcript["version"] == self.job_version() {
+                if self.review_readable() {
                     actions.push(icon("Campaign intelligence", "s:reviews", Glyph::Spark));
-                    actions.push(icon("Review a range", "s:focus", Glyph::Search));
-                }
-                if self.role() == "player"
-                    && self.selected["access"]["edit"] != false
-                    && self.selected["live"] != true
-                {
-                    actions.push(icon("Campaign intelligence", "s:reviews", Glyph::Spark));
+                    if self.worker_access() {
+                        actions.push(icon("Review a range", "s:focus", Glyph::Search));
+                    }
                 }
                 actions.push(icon("Export", "s:export", Glyph::Export));
             }
@@ -403,7 +399,7 @@ impl App {
         self.sessions.operation = self.uid();
     }
 
-    fn session_current(&self) -> bool {
+    pub(crate) fn session_current(&self) -> bool {
         self.sessions.path == self.session_path()
             && self.sessions.revision == self.transcript["version"]
     }

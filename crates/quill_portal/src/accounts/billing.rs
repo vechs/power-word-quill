@@ -73,8 +73,28 @@ impl App {
         self.request(&tag, "GET", "/capabilities", Value::Null);
     }
 
-    pub(super) fn plan_current(&self, tag: &str) -> bool {
+    pub(crate) fn watching_plan(&self) -> bool {
+        self.tab == "Preferences"
+            && self.get("pref-tab") == "plan"
+            && self.has_plan()
+            && !self.accounts.billing.opening
+    }
+
+    pub(crate) fn check_plan(&mut self) {
+        let tag = format!("a:capabilities:check:{}", self.accounts.billing.ticket);
+        self.request(&tag, "GET", "/capabilities", Value::Null);
+    }
+
+    pub(crate) fn plan_current(&self, tag: &str) -> bool {
         tag.strip_prefix("a:capabilities:").is_some_and(|seq| {
+            let seq = if let Some(ticket) = seq.strip_prefix("check:") {
+                if !self.watching_plan() || self.accounts.billing.loading {
+                    return false;
+                }
+                ticket
+            } else {
+                seq
+            };
             self.administration_available()
                 && seq.parse::<u64>().ok() == Some(self.accounts.billing.ticket)
         })
@@ -145,6 +165,14 @@ impl App {
     pub(super) fn plan_reply(&mut self, tag: &str, data: Value) {
         if self.plan_current(tag) {
             let state = &mut self.accounts.billing;
+            // Keep focus and checkout handles stable while usage changes. A
+            // different offer list must invalidate old per-index actions.
+            if tag.starts_with("a:capabilities:check:")
+                && (state.data["tier"] != data["tier"] || state.data["billing"] != data["billing"])
+            {
+                state.ticket += 1;
+            }
+            state.failed = false;
             state.data = data;
             state.loading = false;
             if !state.offers(state.period) {
@@ -281,9 +309,7 @@ impl App {
         let mut rows = vec![row(vec![
             caption("h3", "Plan and usage"),
             node("div").class("spacer"),
-            command("Refresh", "a:plan-refresh")
-                .glyph("refresh")
-                .disabled(state.loading || state.opening),
+            refresh_button("Refresh", "a:plan-refresh").disabled(state.loading || state.opening),
         ])];
         if state.loading {
             rows.push(caption("p", "Checking your plan…"));
@@ -416,6 +442,29 @@ mod tests {
         app.plan_reply("a:capabilities:1", managed());
         app.effects.clear();
         app
+    }
+
+    #[test]
+    fn background_checks_preserve_the_offer_unless_its_terms_changed() {
+        let mut app = app();
+        app.check_plan();
+        let check = app.effects.pop().expect("quiet check");
+        assert_eq!(check["method"], "GET");
+        assert!(!app.accounts.billing.loading);
+        let tag = s(&check, "tag");
+        app.plan_reply(tag, managed());
+        assert!(app.plan_current(tag));
+        let mut changed = managed();
+        changed["billing"]["plans"][1]["tier"] = json!("Replacement");
+        app.plan_reply(tag, changed);
+        assert!(!app.plan_current(tag));
+        app.accounts_action("a:plan-checkout:1:0", "");
+        assert!(app.effects.is_empty());
+        app.check_plan();
+        let delayed = app.effects.pop().expect("new check");
+        app.accounts_action("a:plan-checkout:2:0", "");
+        assert_eq!(app.effects[0]["path"], "/checkout/Replacement");
+        assert!(!app.plan_current(s(&delayed, "tag")));
     }
 
     #[test]

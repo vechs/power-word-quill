@@ -9,7 +9,7 @@ Open **Transcript → Campaign intelligence** in the browser, [Curate on desktop
 1. Choose **Processing**. The default **Workspace worker** uses the model configured by your operator. **My allowance** and **Workspace allowance** send selected dialogue to a managed worker when available. Check with the operator about the model endpoint and its data retention before proceeding.
 2. Open **Classification**. All six categories start enabled. For a narrative recap you might exclude Rules, Table Talk and Out of Character. Check the selected line count. Filters apply to the server copy, so sync recent edits first.
 3. Choose **Review session** for a recap and Knowledge proposals. For a specific answer, enter a question such as “What did we learn about the ferry?” and submit it.
-4. Close the panel whenever you like. Return to the same session and refresh **Review history** on any signed-in device. Progress counts finished requests. The total can grow when the worker starts combining the findings.
+4. The browser checks progress while the review panel is visible. You can close it and return to **Review history** in the same session on any signed-in device. Progress counts finished requests. The total can grow when the worker starts combining the findings.
 
 Each review sends the worker and its configured model only the selected, current dialogue with its attribution. For example, `[1,1700000000123,"Robin","Finch","ic","The ferry arrived."]` includes a request-local number and UTC Unix milliseconds. A missing absolute timestamp is `null` on older or undated rows. PWQ never guesses it from a display clock or playback offset. The server keeps line identifiers for citations. Audio, Foundry events, private annotations and local files are excluded. Dialogue itself can contain private information. For an exact prompt preview and a smaller selection in the browser, use [Review a range](readers.md#draft-knowledge-from-selected-dialogue).
 
@@ -37,7 +37,7 @@ Managed reviews reserve UTF-8 bytes of selected dialogue and the trimmed questio
 
 ### Check your plan
 
-On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. Use **Refresh** after a subscription change. The server confirms the change with the payment provider before applying it. Self-hosted users do not need a billing account.
+On a managed server, open your avatar menu and choose **Plan and usage**, or open **Preferences → Plan** in the hybrid browser. Check storage, owned campaigns and remaining AI allowances. The page updates when the server confirms your subscription change. If you miss a notification, the open page checks again after two seconds, then less often. Choose the circular arrow (**Refresh**) for an immediate check. Self-hosted users do not need a billing account.
 
 Desktop **Preferences** and Android appearance settings also offer **Plan and usage** on a managed server. They open the server in your browser without passing app credentials. Sign in there if needed and check the account shown before changing your plan.
 

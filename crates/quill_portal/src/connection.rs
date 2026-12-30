@@ -227,7 +227,7 @@ impl App {
                 "Changes require a connection. Keep unsaved text here until the server responds.",
             ));
         }
-        items.push(command("Refresh campaign", "x:retry").glyph("refresh"));
+        items.push(refresh_button("Refresh campaign", "x:retry"));
         if self.administration_available() {
             items.push(
                 command("Workspace settings", "a:workspace-admin").glyph(Glyph::Settings.path()),

@@ -43,6 +43,7 @@ pub(super) struct Focus {
     selected: Vec<usize>,
     prompt: String,
     job: String,
+    terminal: bool,
     document: String,
 }
 
@@ -180,7 +181,7 @@ impl App {
                 return sheet(
                     "Campaign intelligence",
                     vec![
-                        command("Check jobs", "s:focus-poll").class("primary"),
+                        refresh_button("Check jobs", "s:focus-poll"),
                         caption("small", "Check for a receipt before creating another job."),
                     ],
                 );
@@ -245,17 +246,7 @@ impl App {
                 "Find dialogue, speakers or actors",
                 field("search", "filter", self.get("filter")).action("s:focus-filter"),
             ),
-            row(TAGS
-                .iter()
-                .map(|(key, title)| {
-                    label(
-                        title,
-                        field("checkbox", key, "")
-                            .checked(self.get(key) == "true")
-                            .action("s:focus-filter"),
-                    )
-                })
-                .collect()),
+            self.classification_choices("s:focus-filter"),
             row(vec![
                 command("All", "s:focus-all"),
                 command("None", "s:focus-none"),
@@ -287,7 +278,12 @@ impl App {
             let prompt = compose(self.task(), self.get("category"), lines, chosen);
             fields.push(text(
                 "small",
-                format!("{} lines · {} bytes", chosen.len(), prompt.len()),
+                format!(
+                    "{} {} · {} bytes",
+                    chosen.len(),
+                    if chosen.len() == 1 { "line" } else { "lines" },
+                    prompt.len()
+                ),
             ));
             if prompt.len() > MAX_PROMPT {
                 fields.push(caption("p", "This line exceeds the worker prompt limit."));
@@ -298,6 +294,10 @@ impl App {
         }
         sheet("Review a range", fields)
     }
+    pub(crate) fn focus_waiting(&self) -> bool {
+        self.focus_current() && !self.sessions.focus.terminal
+    }
+
     fn focus_current(&self) -> bool {
         self.tab == "Transcript"
             && self.worker_access()
@@ -416,6 +416,7 @@ impl App {
             ("s:focus-wait", "s:focus-status") if valid_job => {
                 let job = s(data, "id");
                 job.clone_into(&mut self.sessions.focus.job);
+                self.sessions.focus.terminal = !matches!(s(data, "status"), "running" | "queued");
                 self.notice = format!("Job · {}", s(data, "status"));
                 if data["status"] == "completed" {
                     self.session_get("s:focus-result", &format!("/jobs/{job}?result=true"));

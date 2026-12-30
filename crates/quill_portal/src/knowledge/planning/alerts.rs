@@ -277,7 +277,7 @@ impl App {
         main.push(row(vec![
             caption("h2", "Announcements"),
             node("div").class("spacer"),
-            command("Refresh", "k:desk:alerts:load"),
+            refresh_button("Refresh", "k:desk:alerts:load"),
         ]));
         if a.scope.is_none() || a.scope != self.announcement_scope() {
             main.push(caption("p", "Unavailable"));

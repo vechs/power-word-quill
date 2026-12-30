@@ -2,6 +2,25 @@
 use super::*;
 const SPONSORS: [(&str, &str); 3] = [("gm", "GM"), ("editor", "Editor"), ("owner", "Owner")];
 impl App {
+    pub(crate) fn review_readable(&self) -> bool {
+        self.can_copy_session()
+            && ((self.worker_access() && self.transcript["version"] == self.job_version())
+                || (self.role() == "player"
+                    && self.selected["access"]["edit"] != false
+                    && self.selected["live"] != true
+                    && self.selected["access"]["transcript"] != false))
+    }
+    pub(crate) fn review_interval(&self) -> u32 {
+        if arr(&self.sessions.reviews, "runs")
+            .iter()
+            .any(|run| matches!(s(run, "status"), "running" | "queued"))
+        {
+            5_000
+        } else {
+            60_000
+        }
+    }
+
     fn may_sponsor(&self) -> bool {
         self.workspace["role"] == "owner" && self.sessions.reviews["managed"] == true
     }
@@ -20,6 +39,22 @@ impl App {
             .filter_map(|(key, _)| (self.get(key) == "true").then_some(*key))
             .collect()
     }
+    pub(super) fn classification_choices(&self, action: &str) -> Node {
+        group(
+            "row classification-options",
+            TAGS.iter()
+                .map(|(key, title)| {
+                    label(
+                        title,
+                        field("checkbox", key, "")
+                            .checked(self.get(key) == "true")
+                            .action(action),
+                    )
+                })
+                .collect(),
+        )
+    }
+
     pub(super) fn review_modal(&self) -> Node {
         if self.modal == "s:review-confirm" {
             return sheet(
@@ -109,10 +144,7 @@ impl App {
             .checked(expanded),
         );
         if expanded {
-            parts.push(row(TAGS
-                .iter()
-                .map(|(key, title)| indicator(key, title, tags.contains(key)))
-                .collect()));
+            parts.push(self.classification_choices(""));
         }
         let chosen = arr(&self.transcript, "lines")
             .iter()
@@ -122,7 +154,8 @@ impl App {
                     && tags.contains(&line["tag"].as_str().unwrap_or("unclassified"))
             })
             .count();
-        parts.push(text("small", format!("{chosen} selected dialogue entries")));
+        let unit = if chosen == 1 { "entry" } else { "entries" };
+        parts.push(text("small", format!("{chosen} selected dialogue {unit}")));
         parts.push(row(vec![
             button(
                 if self.get("question").trim().is_empty() {
@@ -134,7 +167,7 @@ impl App {
             )
             .class("primary")
             .disabled(chosen == 0 || history["version"] != self.transcript["version"]),
-            command("Refresh", "s:review-refresh").glyph("refresh"),
+            refresh_button("Refresh", "s:review-refresh"),
         ]));
         if self.may_sponsor() {
             let mut roles = vec![caption("strong", "Sponsor reviews")];

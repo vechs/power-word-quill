@@ -35,6 +35,38 @@ function intelligenceEvidence(lines,ids){
     return lines.filter(row=>ids.has(row.id)&&isDialogue(row))
         .map(({id,time,utc_ms,speaker,actor,tag,text},i)=>({n:i+1,id,time,utc_ms,speaker,actor,tag,text}))
 }
+// Classic dialogs are replaced in place. Scope each read to its own element
+// and retire it when the dialog closes or that element is replaced.
+function watchReview(element,valid,read,interval){
+    const popup=$('popup')
+    let timer,running=false
+    function cancel(){
+        if(popup.open&&element.isConnected&&valid())return
+        clearTimeout(timer)
+        document.removeEventListener('visibilitychange',wake)
+        window.removeEventListener('online',wake)
+        popup.removeEventListener('close',cancel)
+        if(popup.reviewWake===wake)delete popup.reviewWake
+    }
+    function schedule(){
+        clearTimeout(timer)
+        if(!element.isConnected||!valid())return cancel()
+        const ms=interval()
+        if(ms&&!document.hidden&&navigator.onLine)timer=setTimeout(wake,ms)
+    }
+    async function wake(){
+        if(!element.isConnected||!valid())return cancel()
+        if(document.hidden||!navigator.onLine||running||!interval())return
+        running=true
+        try{await read()}catch(error){if(valid())report(error)}
+        finally{running=false;schedule()}
+    }
+    document.addEventListener('visibilitychange',wake)
+    window.addEventListener('online',wake)
+    popup.addEventListener('close',cancel)
+    popup.reviewWake=wake
+    return schedule
+}
 function intelligenceButton(page,data,path){
     const epoch=accountNumber,space=workspace,user=workspace.user_id,role=effectiveRole()
     const eligible=()=>selected&&selected.id===data.campaign_id+'/'+data.id&&selected.campaign_id===data.campaign_id&&
@@ -78,7 +110,8 @@ function intelligenceButton(page,data,path){
                 if(!active()||message!==compose(intelligenceEvidence(data.lines,ids)))throw stale()
                 operation=uid()
                 for(const field of form.children)if(field!==submit)field.inert=true
-                submit.textContent=tr('Check jobs')
+                submit.classList.add('action-icon')
+                setActionIcon(submit,'refresh',tr('Check jobs'))
                 try{
                     receipt=await request(path+'/jobs','POST',{kind:'llm',operation_id:operation,version:data.version,prompt:message},
                         {signal:AbortSignal.timeout(30000)})
@@ -87,17 +120,26 @@ function intelligenceButton(page,data,path){
                     if([400,401,403,404,409,413,422,429].includes(error.status))throw error
                     throw Error(tr('Submission unconfirmed. Check Jobs before submitting again. Copy any prompt you want to keep.'))
                 }
-            }else{
-                const status=await request(path+'/job-receipts/'+operation)
-                if(!active())return false
-                if(!status?.id)throw Error(tr('No receipt available yet. Check again before creating another job.'))
-                if(receipt&&status.id!==receipt.id)throw stale()
-                receipt=status
-            }
+            }else return checkReceipt()
+            return showReceipt()
+        })
+        async function checkReceipt(){
+            if(!active()||!operation)return false
+            const status=await request(path+'/job-receipts/'+operation)
+            if(!active())return false
+            if(!status?.id)throw Error(tr('No receipt available yet. Check again before creating another job.'))
+            if(receipt&&status.id!==receipt.id)throw stale()
+            receipt=status
+            return showReceipt()
+        }
+        async function showReceipt(){
             if(!active())return false
             if(!receipt?.id||receipt.version!==data.version)throw stale()
             $('problem').textContent=jobLabel(receipt.status)
-            if(receipt.status!=='completed')return false
+            if(receipt.status!=='completed'){
+                schedule()
+                return false
+            }
             const result=await request(path+'/jobs/'+encodeURIComponent(receipt.id)+'?result=true')
             if(!active())return false
             if(result.id!==receipt.id||result.version!==data.version||result.track!=null||
@@ -105,8 +147,15 @@ function intelligenceButton(page,data,path){
             await verify()
             review(result.result)
             return false
-        })
+        }
         const submit=form.lastElementChild
+        // Once a receipt exists, this branch only reads that operation. Never
+        // invoke a form submit or replay the initial chargeable request.
+        const schedule=watchReview(submit,active,async()=>{
+            if(submit.disabled||!receipt?.id)return
+            submit.disabled=true
+            try{await checkReceipt()}finally{submit.disabled=false}
+        },()=>['queued','running'].includes(receipt?.status)?5000:0)
         const task=add(tr('Task'),'0','select',purposes.map(([label],i)=>[label,String(i)]))
         const category=add(tr('Category'),'Session','select',names)
         const settings=el('div',null,'evidence-settings')
@@ -307,12 +356,20 @@ async function sessionReviews(data,path,current){
     submit.before(menu,count)
     submit.after(marker)
     const lines=new Map(data.lines.map(row=>[row.id,row]))
-    let sequence=0
-    async function refresh(){
+    let sequence=0,editing=false
+    marker.addEventListener('input',()=>{editing=true})
+    const schedule=watchReview(marker,valid,()=>refresh(true),()=>
+        history?.runs.some(r=>['running','queued'].includes(r.status))?5000:60000)
+    const editingReview=()=>editing||marker.contains(document.activeElement)||marker.querySelector('details[open]')
+    async function refresh(automatic=false){
+        if(automatic===true&&editingReview())return
         const serial=++sequence,reply=await request(endpoint)
         if(!valid()||serial!==sequence)return
         if(reply.version!==data.version)throw stale()
+        if(automatic===true&&(editingReview()||JSON.stringify(reply)===JSON.stringify(history)))return
+        editing=false
         history=reply
+        schedule()
         const chosen=location.value
         location.options.length=1
         if(reply.managed)location.add(new Option(tr('My allowance')+' · '+reply.remaining_bytes+' B','managed'))

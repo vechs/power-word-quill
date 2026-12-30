@@ -48,7 +48,7 @@ impl App {
                     ]));
                     rows.push(row(vec![
                         caption("h3", "Drafts"),
-                        command("Refresh", "a:wizard-refresh").glyph("refresh"),
+                        refresh_button("Refresh", "a:wizard-refresh"),
                         command("MCP access", "a:wizard-mcp").disabled(!pf),
                     ]));
                     rows.push(caption(

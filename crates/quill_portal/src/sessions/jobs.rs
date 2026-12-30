@@ -44,7 +44,24 @@ impl App {
             .unwrap_or_default()
     }
 
-    pub(super) fn worker_access(&self) -> bool {
+    pub(crate) fn refresh_jobs(&mut self) {
+        self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+    }
+
+    pub(crate) fn job_interval(&self) -> u32 {
+        let jobs = rows(&self.sessions.jobs);
+        let active = jobs.iter().any(|job| {
+            matches!(s(job, "status"), "queued" | "running")
+                && !matches!(s(job, "queue_state"), "scheduled" | "expired")
+        });
+        // The lease or scheduled start may arrive before a fallback poll.
+        jobs.iter()
+            .filter_map(|job| job["check_after_ms"].as_u64())
+            .map(|ms| ms.saturating_add(250).clamp(1000, 60_000) as u32)
+            .fold(if active { 5_000 } else { 60_000 }, u32::min)
+    }
+
+    pub(crate) fn worker_access(&self) -> bool {
         !self.demo
             && self.can_edit_session()
             && self.can_copy_session()
@@ -60,7 +77,7 @@ impl App {
         let mut panel = vec![
             row(vec![
                 command("Submit a job", "s:job").class("primary"),
-                command("Refresh", "s:refresh").glyph("refresh"),
+                refresh_button("Refresh", "s:refresh"),
             ]),
             caption(
                 "small",
@@ -166,7 +183,7 @@ impl App {
                         "Waiting for a receipt. Check here before creating another job.",
                     ),
                     text("p", self.get("prompt")),
-                    command("Check jobs", "s:receipt").class("primary"),
+                    refresh_button("Check jobs", "s:receipt"),
                 ],
             ),
             "s:job" => {
@@ -334,10 +351,7 @@ impl App {
                     &format!("/job-receipts/{}", self.sessions.operation),
                 );
             }
-            "poll" if self.tab == "Jobs" && value == path => {
-                self.session_get("s:jobs", "/jobs?summary=true&availability=true")
-            }
-            "refresh" => self.session_get("s:jobs", "/jobs?summary=true&availability=true"),
+            "refresh" => self.refresh_jobs(),
             "job" => {
                 let track = s(&self.sessions.tracks[0], "track").to_owned();
                 self.open_session("s:job");
@@ -413,12 +427,6 @@ impl App {
                     self.sessions.recent_workers = Value::Null;
                     data
                 };
-                let ms = rows(&data)
-                    .iter()
-                    .filter_map(|job| job["check_after_ms"].as_u64())
-                    .min()
-                    .map(|delay| delay.saturating_add(250).clamp(1000, 86_400_000));
-                self.effect(json!({"kind":"s:job-timer","ms":ms,"path":self.session_path()}));
                 self.sessions.jobs = data;
             }
             "s:receipt"
@@ -435,7 +443,7 @@ impl App {
                 {
                     self.close();
                     self.notice = format!("Job received · {}", s(&data, "status"));
-                    self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+                    self.refresh_jobs();
                 } else {
                     self.notice =
                         "No matching receipt yet. Check again before creating another job.".into();
@@ -454,7 +462,7 @@ impl App {
             }
             "s:submitted" => {
                 self.close();
-                self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+                self.refresh_jobs();
             }
             "s:reviews" if data["version"] == self.transcript["version"] => {
                 self.sessions.reviews = data

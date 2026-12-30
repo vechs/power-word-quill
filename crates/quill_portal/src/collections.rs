@@ -313,7 +313,7 @@ impl App {
         } else {
             command("Settings", "tab:Settings")
         });
-        let mut toolbar = vec![command("Refresh", "c:refresh").glyph("refresh")];
+        let mut toolbar = vec![refresh_button("Refresh", "c:refresh")];
         if scope == Campaign && self.wizard_available() {
             toolbar.push(command("Campaign wizard drafts", "a:wizard"));
         }

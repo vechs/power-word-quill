@@ -1,6 +1,7 @@
 //! Rust host contract. Only effect arguments and results cross the platform
 //! boundary. Action handles are valid only for the current set of controls.
 use super::*;
+mod refresh;
 use std::collections::BTreeMap;
 #[derive(Default)]
 struct Binding {
@@ -24,6 +25,7 @@ pub struct Controller {
     search_focus: Option<u32>,
     context: (u64, u64),
     remembered: (String, String),
+    refresh: refresh::Refresh,
 }
 impl std::fmt::Debug for Controller {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -428,6 +430,11 @@ impl Controller {
     /// Complete an effect or deliver an event from the platform.
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
+            "refresh-tick" => self.refresh_tick(),
+            "watch" => {
+                self.refresh.wake = true;
+                self.app.action(action, value);
+            }
             "offline-result" => self.app.offline_result(value),
             "compact" => self.app.compact = value == "true",
             "history" => self.app.restore_route(value),
@@ -457,8 +464,13 @@ impl Controller {
                                     || request["form_epoch"] == self.app.form_epoch)
                         }
                     {
+                        self.refresh_result(tag, status);
                         if (200..300).contains(&status) {
                             self.app.reply(tag, r["data"].take());
+                        } else if tag == "s:jobs" && matches!(status, 403 | 404) {
+                            self.app.go("Home");
+                            self.app.accounts_refresh();
+                            self.app.notice = "Job access changed. Reopen the session.".into();
                         } else if tag.starts_with("n:public:") {
                             self.app.notebook_reply(tag, Value::Bool(false));
                         } else if tag == "s:draft-saved" && matches!(status, 403 | 404 | 409) {
@@ -540,7 +552,10 @@ impl Controller {
                 if !self.app.demo {
                     // The catalogue socket may schedule another read before a
                     // previous one completes. Only the newest view may win.
-                    if matches!(s(&e, "tag"), "items" | "transcript") {
+                    if matches!(
+                        s(&e, "tag"),
+                        "items" | "transcript" | "s:jobs" | "s:reviews" | "s:receipt"
+                    ) {
                         self.pending.retain(|_, prior| prior["tag"] != e["tag"]);
                     }
                     self.sequence += 1;
@@ -568,6 +583,7 @@ impl Controller {
                 }
             }
         }
+        self.schedule_refresh(&mut out);
         out
     }
 }
@@ -591,6 +607,100 @@ mod tests {
         c.app.transcript = json!({"version":1,"live":false,"id":"s1","lines":[]});
         c.app.tab = "Transcript".into();
         c
+    }
+
+    #[test]
+    fn watching_intelligence_reads_only_the_current_review() {
+        let mut c = campaign_controller();
+        c.app.selected["revision"] = json!(1);
+        c.app.sessions_action("s:reviews", "");
+        let first = c
+            .effects()
+            .into_iter()
+            .find(|e| e["tag"] == "s:reviews")
+            .expect("history");
+        c.event("response", &json!({"id":first["id"],"status":200,"data":{"version":1,"runs":[{"status":"running"}]}}).to_string());
+        assert!(
+            c.effects()
+                .iter()
+                .any(|e| e["kind"] == "refresh-timer" && e["ms"] == 5000)
+        );
+        c.event("refresh-tick", "");
+        let effects = c.effects();
+        assert!(
+            effects
+                .iter()
+                .any(|e| e["tag"] == "s:reviews" && e["method"] == "GET")
+        );
+        assert!(!effects.iter().any(|e| e["method"] == "POST"));
+        c.app.close();
+        c.event("refresh-tick", "");
+        assert!(!c.effects().iter().any(|e| e["tag"] == "s:reviews"));
+    }
+
+    #[test]
+    fn job_refresh_coalesces_hints_honours_deadlines_and_stops_on_revocation() {
+        let mut c = campaign_controller();
+        c.app.selected["revision"] = json!(1);
+        c.app.go("Jobs");
+        let jobs = |effects: Vec<Value>| {
+            effects
+                .into_iter()
+                .find(|e| e["tag"] == "s:jobs")
+                .expect("job summary")
+        };
+        let timer = |effects: Vec<Value>| {
+            effects
+                .into_iter()
+                .find(|e| e["kind"] == "refresh-timer")
+                .expect("timer")["ms"]
+                .clone()
+        };
+        let first = jobs(c.effects());
+        c.event("watch", "");
+        c.event("watch", "");
+        assert!(
+            c.effects()
+                .iter()
+                .all(|e| e["tag"] != "s:jobs" && e["kind"] != "refresh-timer")
+        );
+        c.event(
+            "response",
+            &json!({"id":first["id"], "status":200,"data":[]}).to_string(),
+        );
+        assert_eq!(timer(c.effects()), 100);
+        c.event("refresh-tick", "");
+        let next = jobs(c.effects());
+        assert_eq!(next["method"], "GET");
+        c.event(
+            "response",
+            &json!({"id":next["id"], "status":200,
+            "data":[{"status":"queued","check_after_ms":1}]})
+            .to_string(),
+        );
+        assert_eq!(timer(c.effects()), 1000);
+        for delay in [5000, 10000] {
+            c.event("refresh-tick", "");
+            let pending = jobs(c.effects());
+            c.event(
+                "response",
+                &json!({"id":pending["id"],"status":503}).to_string(),
+            );
+            assert_eq!(timer(c.effects()), delay);
+        }
+        c.event("refresh-tick", "");
+        let pending = jobs(c.effects());
+        c.event(
+            "response",
+            &json!({"id":pending["id"],"status":403}).to_string(),
+        );
+        assert_eq!(c.app.tab, "Home");
+        c.event("refresh-tick", "");
+        assert!(
+            c.effects()
+                .iter()
+                .all(|e| e["tag"] != "s:jobs" && e["kind"] != "refresh-timer")
+        );
     }
 
     #[test]

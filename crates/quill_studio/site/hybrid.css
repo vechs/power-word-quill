@@ -106,6 +106,14 @@ body.hybrid #pwq-reader > div {
     & :is(.row,.reaction-row,.note-toolbar,.emoji-grid) {
         display:flex; align-items:center; flex-wrap:wrap; gap:var(--pwq-gap);
     }
+    & [role=dialog] .row.classification-options {
+        display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr));
+        & label {width:100%; min-height:var(--pwq-control)}
+        & span {overflow-wrap:normal}
+    }
+    & [role=dialog] label:has(> select) {
+        display:flex; align-items:center; flex-wrap:wrap; gap:var(--space);
+    }
     & .row > input:not([type=checkbox],[type=radio]) {flex:1 1 180px; max-width:22rem}
     & .row:has(+ :is(.lanes,.graph-explorer)) select {
         flex:0 1 auto; max-width:min(180px,100%); font-size:calc(var(--pwq-body) - 1px);
