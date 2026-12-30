@@ -13,6 +13,8 @@ enum Draft {
         price_gp: i32,
         rarity: String,
         bulk: String,
+        #[serde(default)]
+        item_type: ItemType,
     },
     Monster {
         system: String,
@@ -30,6 +32,8 @@ enum Draft {
         attack: i32,
         damage: String,
         damage_type: String,
+        #[serde(default)]
+        actions: Vec<Action>,
     },
     Encounter {
         system: String,
@@ -39,6 +43,22 @@ enum Draft {
         party_size: i32,
         creatures: Vec<Creature>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Action {
+    name: String,
+    cost: i32,
+    description: String,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ItemType {
+    #[default]
+    Equipment,
+    Treasure,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +180,7 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             price_gp,
             rarity,
             bulk,
+            item_type: ItemType::Equipment | ItemType::Treasure,
             ..
         } if (0..=30).contains(&level)
             && (0..=1_000_000).contains(&price_gp)
@@ -181,6 +202,7 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             attack,
             damage: roll,
             damage_type,
+            actions,
             ..
         } if (-1..=25).contains(&level)
             && (1..=5000).contains(&hp)
@@ -189,6 +211,15 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             && [fortitude, reflex, will, perception, attack]
                 .into_iter()
                 .all(|x| (-10..=60).contains(&x))
+            && actions.len() <= 3
+            && (value.get("actions").is_none() || !actions.is_empty())
+            && actions.iter().all(|action| {
+                plain(&action.name, false)
+                    && (1..=3).contains(&action.cost)
+                    && !action.description.trim().is_empty()
+                    && action.description.chars().count() <= 500
+                    && plain(&action.description, true)
+            })
             && plain(&strike, false)
             && damage(&roll)
             && matches!(
@@ -216,7 +247,12 @@ mod tests {
     fn equipment_requires_exact_schema_and_plain_text() {
         let item = json!({"system":"pf2e","kind":"item","name":"Lantern","level":0,"price_gp":8,"bulk":"L","rarity":"common","description":"Soft light.\nWarm glow."});
         assert!(validate_draft(&item).expect("equipment").is_null());
+        let mut treasure = item.clone();
+        treasure["item_type"] = json!("treasure");
+        assert!(validate_draft(&treasure).is_ok());
         for (key, value) in [
+            ("item_type", json!("weapon")),
+            ("item_type", json!(null)),
             ("name", json!(" Lamp")),
             ("description", json!("@UUID[Item.secret]")),
             ("description", json!("@Check [type:will]")),
@@ -258,6 +294,21 @@ mod tests {
         }
         let mut monster = json!({"system":"pf2e","kind":"monster","name":"Moth","description":"","level":-1,"hp":8,"ac":9,"fortitude":0,"reflex":2,"will":1,"perception":1,"speed":30,"strike":"Bite","attack":2,"damage":"1d4","damage_type":"piercing"});
         assert!(validate_draft(&monster).expect("monster").is_null());
+        let action = json!({"name":"Flare","cost":2,"description":"A burst of light."});
+        monster["actions"] = json!([action, action, action]);
+        assert!(validate_draft(&monster).is_ok());
+        for invalid in [
+            json!([action, action, action, action]),
+            json!([]),
+            json!(null),
+            json!([{"name":"Flare","cost":1,"description":"@UUID[Actor.secret]"}]),
+            json!([{"name":"Flare","cost":4,"description":"Flash"}]),
+            json!([{"name":"Flare","cost":1,"description":"Flash","rules":[]}]),
+        ] {
+            monster["actions"] = invalid;
+            assert!(validate_draft(&monster).is_err());
+        }
+        monster.as_object_mut().expect("object").remove("actions");
         monster["attack"] = json!(61);
         assert!(validate_draft(&monster).is_err());
     }

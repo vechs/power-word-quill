@@ -53,6 +53,17 @@ pub(super) fn catalogue(context: bool) -> Value {
             "Add one plain-text PF2e draft for GM review. Use the latest wizard revision as base. Never imports into Foundry. Do not retry blindly.",
             fields,
         );
+        // Keep the extended fields optional for prompts targeting older relays.
+        if kind == "item" {
+            proposal["inputSchema"]["properties"]["item_type"] =
+                json!({"enum":["equipment","treasure"]});
+        } else if kind == "monster" {
+            proposal["inputSchema"]["properties"]["actions"] = json!({
+                "type":"array", "minItems":1, "maxItems":3,
+                "items":object(json!({"name":label,"cost":number(1,3),
+                    "description":{"type":"string","minLength":1,"maxLength":500}}))
+            });
+        }
         if context {
             let id = json!({"type":"string","format":"uuid"});
             let version = json!({"type":"integer","minimum":1});

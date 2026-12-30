@@ -39,11 +39,15 @@ def exercise(env, west, east):
     assert call('suggest_encounter',**proposal)['status']=='awaiting_gm_review'
     assert call('suggest_encounter',**proposal) is None
     assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
-    assert call('suggest_item',base=2,name='Key',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
+    assert call('suggest_item',base=2,name='Key',item_type='treasure',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
     monster=dict(base=3,name='Heron',description='',level=2,ac=14,hp=30,speed=20,
                  fortitude=3,reflex=4,will=5,perception=6,strike='Beak',damage='1d6+1',damage_type='piercing',attack=5)
     assert call('suggest_monster',**monster,script='no') is None
-    assert call('suggest_monster',**monster)['revision']==4
+    action=dict(name='Gust',cost=2,description='A flap of wings.')
+    assert call('suggest_monster',**monster,actions=[dict(action, rules=[])]) is None
+    assert call('suggest_monster',**monster,actions=[action])['revision']==4
+    drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
+    assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==[action]
     old=key
     key=api(west,path+'/mcp',gm,dict(context=True))['token']
     rpc(old,status=401)
