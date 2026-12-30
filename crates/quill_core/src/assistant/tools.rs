@@ -70,6 +70,7 @@ impl<'a> Registry<'a> {
         }
         let mut tools = vec![
             schema("list_sessions","List available sessions in this campaign and their UUIDs.",json!({}),json!([])),
+            schema("read_dialogue","Prefer for transcript review without metadata. Visible speech only as [one-based visible position, UTC Unix milliseconds or null, speaker, actor, classification, text]. Follow nextOffset even for empty pages. Before citing or proposing edits, re-read via read_session at position minus one and verify the row. Positions are never IDs.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("read_session","Read a page of chronological entries. Follow nextOffset until null. Times are seconds since 2001-01-01 UTC.",json!({"session":id,"offset":{"type":"integer","minimum":0}}),json!(["session"])),
             schema("read_passage","Read a visible transcript line by its session and entry UUID, with zero to five neighbours on each side. Default one. Omit all highlight metadata. External callers also get private session and line links when available.",json!({"session":id,"line":id,"context":{"type":"integer","minimum":0,"maximum":5}}),json!(["session","line"])),
             schema("session_statistics","Count visible speaker and actor entries, approximate word counts, attributed durations, overlaps, estimated speaker turns, tags and recorded Foundry event types and kept d20 faces by Foundry user in face order (1 through 20). Excludes binned rows. Durations can overlap.",json!({"session":id}),json!(["session"])),
@@ -138,6 +139,13 @@ impl<'a> Registry<'a> {
                 notebook::search(self, args)
             }
             "read_passage" => session::passage(self, args),
+            "read_dialogue" => transcript::dialogue(
+                self.folder,
+                session.ok_or_else(|| invalid("Select a session ID."))?,
+                serde_json::from_value::<Option<usize>>(args["offset"].clone())?
+                    .unwrap_or_default(),
+                if self.local { 4 } else { 128 },
+            ),
             "session_statistics" | "list_markers" | "list_foundry_events" => {
                 session::call(self, name, session, args)
             }
@@ -295,7 +303,7 @@ mod tests {
         }
         let registry = Registry::assistant(&folder, &json!({"session":first}))?;
         let defs = registry.definitions();
-        assert_eq!(defs.len(), 10);
+        assert_eq!(defs.len(), 11);
         assert!(!defs.iter().any(|d| d["name"] == "search_references"));
         assert!(registry
             .call("search_references", &json!({"query":"secret"}))
@@ -306,6 +314,7 @@ mod tests {
         );
         for name in [
             "read_session",
+            "read_dialogue",
             "suggest_corrections",
             "suggest_highlights",
             "search_transcripts",
@@ -447,6 +456,27 @@ mod tests {
             )?;
         }
         archive::write_json(&package.join("binned-entries.json"), &json!([ids[1]]))?;
+        let body =
+            Registry::campaign(&folder).call("read_dialogue", &json!({"session":session}))?;
+        assert_eq!(
+            body["entries"][1],
+            json!([
+                2,
+                978_307_202_000_i64,
+                "Alex",
+                null,
+                "unclassified",
+                "Line 2"
+            ])
+        );
+        assert!(!body.to_string().contains(&session.to_string()));
+        assert!(!body.to_string().contains("Line 1"));
+        assert!(!body.to_string().contains("pwq:"));
+        let partial = transcript::dialogue(&folder, session, 2, 2)?;
+        assert_eq!(partial["nextOffset"], 4);
+        assert_eq!(partial["entries"][0][0], 3);
+        assert_eq!(partial["entries"][0][5], "Line 3");
+        assert!(transcript::dialogue(&folder, session, usize::MAX, 2).is_err());
         let page = |offset| transcript::page(&folder, Some(session), None, offset, 4, true);
         let first = page(0)?;
         assert_eq!(first["nextOffset"], 4);

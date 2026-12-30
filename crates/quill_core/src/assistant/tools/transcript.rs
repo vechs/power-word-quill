@@ -51,6 +51,38 @@ fn read_page(folder: &Path, session: Uuid, offset: usize, limit: usize) -> Stora
     Ok(rows)
 }
 
+// Keep offsets relative to the normal visible page, including gaps left by
+// public events. An empty page can still have a nextOffset. Never fetch
+// markers, marks or reference bodies for a dialogue-only read.
+pub(super) fn dialogue(
+    folder: &Path,
+    session: Uuid,
+    offset: usize,
+    limit: usize,
+) -> StorageResult<Value> {
+    let end = offset
+        .checked_add(limit)
+        .ok_or_else(|| invalid("Invalid offset."))?;
+    let rows = match read_page(folder, session, offset, limit) {
+        Ok(rows) => rows,
+        Err(_) => matching_rows(folder, Some(session), None)?
+            .into_iter()
+            .skip(offset)
+            .take(limit + 1)
+            .collect(),
+    };
+    let entries: Vec<_> = rows
+        .iter()
+        .take(limit)
+        .enumerate()
+        .filter(|(_, row)| {
+            row.foundry.is_none() && row.source != "Foundry" && !row.text.trim().is_empty()
+        })
+        .map(|(i, row)| row.evidence(Some(offset + i + 1)))
+        .collect();
+    Ok(json!({"entries":entries,"nextOffset":(rows.len()>limit).then_some(end)}))
+}
+
 pub(super) fn page(
     folder: &Path,
     session: Option<Uuid>,

@@ -11,7 +11,7 @@ Open **Transcript → Campaign intelligence** in the browser, [Curate on desktop
 3. Choose **Review session** for a recap and Knowledge proposals. For a specific answer, enter a question such as “What did we learn about the ferry?” and submit it.
 4. Close the panel whenever you like. Return to the same session and refresh **Review history** on any signed-in device. Progress counts finished requests. The total can grow when the worker starts combining the findings.
 
-Each request sends numbered dialogue with speaker, actor and classification to the worker and its configured model. The server keeps line identifiers for citations. Audio, Foundry events, private annotations and local files are excluded. Dialogue itself can contain private information. For an exact prompt preview and a smaller selection in the browser, use [Review a range](readers.md#draft-knowledge-from-selected-dialogue).
+Each review sends the worker and its configured model only the selected, current dialogue with its attribution. For example, `[1,1700000000123,"Robin","Finch","ic","The ferry arrived."]` includes a request-local number and UTC Unix milliseconds. A missing absolute timestamp is `null` on older or undated rows. PWQ never guesses it from a display clock or playback offset. The server keeps line identifiers for citations. Audio, Foundry events, private annotations and local files are excluded. Dialogue itself can contain private information. For an exact prompt preview and a smaller selection in the browser, use [Review a range](readers.md#draft-knowledge-from-selected-dialogue).
 
 ### Questions across sessions
 
