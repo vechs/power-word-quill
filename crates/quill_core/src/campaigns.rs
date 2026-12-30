@@ -10,8 +10,19 @@ use uuid::Uuid;
 const CATALOG: &str = ".call-notes-campaigns.json";
 const ARCHIVE: &str = ".callnotes";
 const LEGACY_NAME: &str = "Imported sessions";
-// A nonempty placeholder for portable archives. It normalizes to an empty OCR key.
-const LEGACY_SERVER: &str = "—";
+
+// Older migrations and desktop recovery used an em dash to disable automatic selection.
+fn server_label(value: &str) -> &str {
+    match value.trim() {
+        "—" => "",
+        name => name,
+    }
+}
+
+fn read_server_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(server_label(value.as_deref().unwrap_or_default()).to_owned())
+}
 
 /// Persistent campaign identity and Discord attribution settings.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -21,7 +32,8 @@ pub struct Campaign {
     pub id: Uuid,
     /// Display name used for the campaign folder.
     pub name: String,
-    /// Discord server used for automatic campaign selection.
+    /// Discord server used for automatic campaign selection. Empty disables matching.
+    #[serde(default, deserialize_with = "read_server_name")]
     pub server_name: String,
     /// Canonical Discord speaker names.
     #[serde(default)]
@@ -200,16 +212,12 @@ pub(crate) fn validate_name(name: &str) -> StorageResult<()> {
 /// Register a new campaign with an empty roster.
 ///
 /// # Errors
-/// Rejects invalid names, an empty server and existing campaign or folder names. Writing
-/// the registry may also fail.
+/// Rejects invalid names and existing campaign or folder names. Writing the registry
+/// may also fail.
 pub fn create(root: &Path, name: &str, server_name: &str) -> StorageResult<Campaign> {
     archive::directory(root)?;
     let name = name.trim();
-    let server_name = server_name.trim();
     validate_name(name)?;
-    if server_name.is_empty() {
-        return Err(invalid("Enter the Discord server name."));
-    }
 
     let mut catalog = Catalog::read(root)?;
     if catalog
@@ -225,7 +233,7 @@ pub fn create(root: &Path, name: &str, server_name: &str) -> StorageResult<Campa
     let campaign = Campaign {
         id: Uuid::new_v4(),
         name: name.to_owned(),
-        server_name: server_name.to_owned(),
+        server_name: server_label(server_name).to_owned(),
         channel_members: Vec::new(),
         gm: None,
         default_actors: Default::default(),
@@ -307,11 +315,7 @@ fn save_roster(
     gm: Option<Option<&str>>,
 ) -> StorageResult<Campaign> {
     let name = name.trim();
-    let server_name = server_name.trim();
     validate_name(name)?;
-    if server_name.is_empty() {
-        return Err(invalid("Enter the Discord server name."));
-    }
     let mut catalog = Catalog::read(root)?;
     let index = catalog
         .campaigns
@@ -359,7 +363,7 @@ fn save_roster(
     let campaign = Campaign {
         id,
         name: name.to_owned(),
-        server_name: server_name.to_owned(),
+        server_name: server_label(server_name).to_owned(),
         gm: canonical_member(
             &channel_members,
             gm.unwrap_or(catalog.campaigns[index].gm.as_deref()),
@@ -497,33 +501,27 @@ pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> Stor
         .collect();
 
     if !archives.is_empty() || !feeds.is_empty() {
-        let campaign = match catalog
+        // A missing Discord server is common for new campaigns. It cannot
+        // establish that an existing folder belongs to this migration.
+        if catalog
             .campaigns
             .iter()
-            .find(|campaign| folded(&campaign.name) == folded(LEGACY_NAME))
+            .any(|campaign| folded(&campaign.name) == folded(LEGACY_NAME))
         {
-            Some(existing) if folded(&existing.server_name) == folded(LEGACY_SERVER) => {
-                existing.clone()
-            }
-            Some(_) => {
-                return Err(invalid(
-                    "An existing campaign named Imported sessions uses a different Discord server.",
-                ));
-            }
-            None => {
-                let campaign = Campaign {
-                    id: Uuid::new_v4(),
-                    name: LEGACY_NAME.into(),
-                    server_name: LEGACY_SERVER.into(),
-                    channel_members: Vec::new(),
-                    gm: None,
-                    default_actors: Default::default(),
-                };
-                catalog.campaigns.push(campaign.clone());
-                campaign
-            }
+            return Err(invalid(
+                "Rename the existing Imported sessions campaign before migrating.",
+            ));
+        }
+        let campaign = Campaign {
+            id: Uuid::new_v4(),
+            name: LEGACY_NAME.into(),
+            server_name: String::new(),
+            channel_members: Vec::new(),
+            gm: None,
+            default_actors: Default::default(),
         };
         let destination = root.join(&campaign.name);
+        catalog.campaigns.push(campaign);
         let archive = destination.join(ARCHIVE);
         for source in archives {
             let basename = source.file_name().expect("legacy archive entry has a name");
@@ -696,9 +694,7 @@ pub fn install_recovery(
     mut campaign: Campaign,
 ) -> StorageResult<Campaign> {
     validate_name(&campaign.name)?;
-    if campaign.server_name.trim().is_empty() {
-        return Err(invalid("The imported campaign has no Discord server name."));
-    }
+    campaign.server_name = server_label(&campaign.server_name).to_owned();
     let mut catalog = Catalog::read(root)?;
     campaign.gm = canonical_member(&campaign.channel_members, campaign.gm.as_deref());
     if campaign.id.is_nil() || catalog.campaigns.iter().any(|c| c.id == campaign.id) {
@@ -796,6 +792,53 @@ mod tests {
         let campaign = create(root, "Table One", "Server")?;
         assert!(create(root, "table one", "Server").is_err());
         assert_eq!(load(root)?, vec![campaign]);
+        Ok(())
+    }
+
+    #[test]
+    fn optional_server_can_be_added_and_cleared_without_losing_the_roster() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let campaign = create(root, "At the table", "   ")?;
+        assert!(campaign.server_name.is_empty());
+        assert_eq!(load(root)?, std::slice::from_ref(&campaign));
+        let with_server = update(
+            root,
+            campaign.id,
+            &campaign.name,
+            "  Guild  ",
+            vec!["Sam".into()],
+        )?;
+        assert_eq!(with_server.server_name, "Guild");
+        let without = update(
+            root,
+            campaign.id,
+            &campaign.name,
+            "",
+            with_server.channel_members,
+        )?;
+        assert!(without.server_name.is_empty());
+        assert_eq!(without.channel_members, ["Sam"]);
+        assert_eq!(serde_json::to_value(&without)?["serverName"], "");
+        assert_eq!(load(root)?, [without]);
+        Ok(())
+    }
+
+    #[test]
+    fn registry_accepts_optional_server_and_rejects_invalid_types() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(CATALOG);
+        let mut item = json!({"name": "Home", "id": Uuid::new_v4()});
+        archive::write_json(&path, &json!({"campaigns":[item]}))?;
+        assert!(load(dir.path())?[0].server_name.is_empty());
+        for value in [Value::Null, json!(" "), json!("—")] {
+            item["serverName"] = value;
+            archive::write_json(&path, &json!({"campaigns":[item]}))?;
+            assert!(load(dir.path())?[0].server_name.is_empty());
+        }
+        item["serverName"] = json!(123);
+        archive::write_json(&path, &json!({"campaigns":[item]}))?;
+        assert!(load(dir.path()).is_err());
         Ok(())
     }
 
@@ -939,6 +982,20 @@ mod tests {
     }
 
     #[test]
+    fn migration_cannot_merge_into_an_unrelated_serverless_campaign() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("Transcripts");
+        let existing = create(&root, LEGACY_NAME, "")?;
+        let old = dir.path().join("old");
+        archive::directory(&old)?;
+        fs::write(old.join("actors.json"), b"[]")?;
+        assert!(migrate_legacy(&root, &old, &dir.path().join("feeds")).is_err());
+        assert_eq!(load(&root)?, [existing]);
+        assert!(!root.join(LEGACY_NAME).exists());
+        Ok(())
+    }
+
+    #[test]
     fn migration_and_relocation_preserve_campaign_assets() -> StorageResult<()> {
         let directory = tempfile::tempdir()?;
         let root = directory.path().join("Transcripts");
@@ -959,7 +1016,7 @@ mod tests {
         let imported = load(&root)?;
         assert_eq!(imported.len(), 1);
         assert_eq!(imported[0].name, LEGACY_NAME);
-        assert!(!imported[0].server_name.chars().any(char::is_alphanumeric));
+        assert!(imported[0].server_name.is_empty());
         let migrated = root.join(LEGACY_NAME);
         let public = migrated.join(format!("{session}.jsonl"));
         assert_eq!(fs::read(public)?, b"already-published\n");

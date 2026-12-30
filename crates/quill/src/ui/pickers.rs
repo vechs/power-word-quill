@@ -1158,7 +1158,11 @@ impl Desktop {
                     let id = campaign.id;
                     choices.push(
                         Choice::new(
-                            format!("{} · {}", campaign.name, campaign.server_name),
+                            if campaign.server_name.trim().is_empty() {
+                                campaign.name.clone()
+                            } else {
+                                format!("{} · {}", campaign.name, campaign.server_name)
+                            },
                             move |v, _, cx| v.select_campaign(id, cx),
                         )
                         .current(self.active == Some(id)),

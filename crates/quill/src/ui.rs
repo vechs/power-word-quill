@@ -4424,7 +4424,7 @@ impl Desktop {
                     .gap_3()
                     .child(theme::brand_mark(76.))
                     .child(self.section_title(tr("Start a transcript")))
-                    .child(label(tr("Create a campaign for your Discord server.")))
+                    .child(label(tr("Create your first campaign.")))
                     .child(
                         control("first-campaign")
                             .child(self.magic.lettering(tr("New Campaign")))
@@ -4939,15 +4939,15 @@ impl Desktop {
                     .flex_col()
                     .gap_2()
                     .children([
-                        ("campaign-name", tr("Campaign name"), name),
-                        ("server-name", tr("Discord server name"), server),
-                    ].into_iter().map(|(id, title, field)| {
+                        ("campaign-name", tr("Campaign name"), name, tr("Campaign name")),
+                        ("server-name", tr("Discord server name"), server, tr("Discord server name (optional)")),
+                    ].into_iter().map(|(id, title, field, hint)| {
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
                             .child(div().w(px(140.)).flex_none().child(title))
-                            .child(input(id, field, title).flex_1().min_w_0())
+                            .child(input(id, field, hint).flex_1().min_w_0())
                     }))
                     .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
                     .child(self.path_row(PathTarget::Vault, vault, cx))

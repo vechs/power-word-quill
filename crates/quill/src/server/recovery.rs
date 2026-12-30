@@ -374,7 +374,7 @@ impl Plan {
             campaign: campaigns::Campaign {
                 id: self.id,
                 name: self.name.clone(),
-                server_name: "—".into(),
+                server_name: String::new(),
                 channel_members: Vec::new(),
                 gm: None,
                 default_actors: BTreeMap::new(),

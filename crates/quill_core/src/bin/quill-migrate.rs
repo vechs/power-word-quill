@@ -53,7 +53,11 @@ fn run(args: &[PathBuf]) -> StorageResult<()> {
     }
     campaigns::migrate_legacy(root, archive, feeds)?;
     for campaign in campaigns::load(root)? {
-        println!("{} ({})", campaign.name, campaign.server_name);
+        if campaign.server_name.is_empty() {
+            println!("{}", campaign.name);
+        } else {
+            println!("{} ({})", campaign.name, campaign.server_name);
+        }
     }
     Ok(())
 }

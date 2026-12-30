@@ -392,6 +392,27 @@ fn roster_name(recognized: &str, members: &[&str]) -> String {
     )
 }
 
+// Skip full-frame OCR entirely when no campaign has opted into routing.
+fn campaign_from_header(
+    campaigns: &[Campaign],
+    read: impl FnOnce() -> io::Result<String>,
+) -> io::Result<Option<Uuid>> {
+    let mut candidates = campaigns
+        .iter()
+        .filter_map(|c| {
+            let server = normalized(&c.server_name);
+            (!server.is_empty()).then_some((c.id, server))
+        })
+        .peekable();
+    if candidates.peek().is_none() {
+        return Ok(None);
+    }
+    let header = normalized(&read()?);
+    let mut matches = candidates.filter_map(|(id, server)| header.contains(&server).then_some(id));
+    let first = matches.next();
+    Ok(first.filter(|_| matches.next().is_none()))
+}
+
 struct Detector {
     configuration: Configuration,
     routed: Option<Uuid>,
@@ -402,35 +423,25 @@ struct Detector {
 impl Detector {
     fn observe(&mut self, pixels: &[u8]) -> io::Result<(Activity, Option<Uuid>)> {
         let mut new_campaign = None;
-        if !self.configuration.campaigns.is_empty() && Instant::now() >= self.next_route {
+        if Instant::now() >= self.next_route {
             self.next_route = Instant::now() + Duration::from_secs(5);
-            let header = read_region(
-                pixels,
-                Rect {
-                    x: 0,
-                    y: 0,
-                    w: WIDTH,
-                    h: HEIGHT,
-                },
-                "11",
-                1,
-                false,
-            )?;
-            let header = normalized(&header);
-            let matches: Vec<_> = self
-                .configuration
-                .campaigns
-                .iter()
-                .filter(|campaign| {
-                    let server = normalized(&campaign.server_name);
-                    !server.is_empty() && header.contains(&server)
-                })
-                .collect();
-            if let [campaign] = matches.as_slice()
-                && self.routed != Some(campaign.id)
-            {
-                self.routed = Some(campaign.id);
-                new_campaign = self.routed;
+            let candidate = campaign_from_header(&self.configuration.campaigns, || {
+                read_region(
+                    pixels,
+                    Rect {
+                        x: 0,
+                        y: 0,
+                        w: WIDTH,
+                        h: HEIGHT,
+                    },
+                    "11",
+                    1,
+                    false,
+                )
+            })?;
+            if candidate.is_some() && candidate != self.routed {
+                self.routed = candidate;
+                new_campaign = candidate;
             }
         }
         let members: Vec<&str> = self
@@ -524,6 +535,26 @@ impl Detector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unique_configured_discord_names_enable_routing() -> io::Result<()> {
+        let campaign = |server: &str| Campaign {
+            id: Uuid::new_v4(),
+            name: "In person".into(),
+            server_name: server.into(),
+            channel_members: vec![],
+            gm: None,
+            default_actors: Default::default(),
+        };
+        let mut games = vec![campaign(""), campaign(" — ")];
+        assert_eq!(campaign_from_header(&games, || unreachable!())?, None);
+        games.push(campaign("Lantern Coast"));
+        let read = || Ok("Discord · LANTERN COAST".to_string());
+        assert_eq!(campaign_from_header(&games, read)?, Some(games[2].id));
+        games.push(campaign("Lantern Coast"));
+        assert_eq!(campaign_from_header(&games, read)?, None);
+        Ok(())
+    }
 
     #[test]
     fn temporary_guest_activity_expires_and_old_frames_cannot_republish_it() {

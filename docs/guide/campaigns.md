@@ -4,7 +4,7 @@ Use one campaign per ongoing game. A **speaker** is the player at the microphone
 
 ## Create or edit a campaign
 
-Use **Campaigns → New Campaign** to enter the campaign name and Discord server name. When a selected Discord window exposes a recognized server name, Power Word Quill selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.
+Use **Campaigns → New Campaign** and enter a campaign name. Leave **Discord server name** blank for in-person games, Craig imports or manual selection. You can add or clear it later in **Edit Campaign**. When a selected Discord window exposes a recognized server name, Power Word Quill selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.
 
 Use the pencil beside the campaign or **Settings → General → Edit campaign…** to update a campaign. Use the **Speaker** column to manage Discord display names. Check **GM** beside a speaker to designate the game master. Checking another speaker moves the selection. Uncheck the current GM to leave the role empty. Power Word Quill uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
@@ -57,4 +57,4 @@ Transcript actor dropdowns combine the campaign’s **Default Actors** with **Cu
 
 In **Settings → General → Transcript folder**, use **Choose folder…** or enter an absolute path. **Save changes** moves the campaign folders. Cancel leaves them in place. The default is a `Transcripts` folder inside your system’s Documents directory, usually `~/Documents/Transcripts` on macOS. The app stores each campaign under its own folder. Public JSONL files are directly inside the campaign folder. Recordings and private archive data are in its `.callnotes` subfolder.
 
-Legacy transcripts, recordings, binned entries, highlights and actors are copied into **Imported sessions**. The dash in the server field leaves automatic matching off. Set your own server in Campaign Settings to enable it. Existing campaigns keep their names and settings. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.
+Legacy transcripts, recordings, binned entries, highlights and actors are copied into **Imported sessions**. The Discord server field starts empty. Fill it in to enable automatic matching on this device. PWQ Server, browser and mobile campaigns need no Discord server name. Existing campaigns keep their names and settings. The legacy source folders are retained as a migration backup. Discord window frames are processed in memory. The built app can transcribe offline.

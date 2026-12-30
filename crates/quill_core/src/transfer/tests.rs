@@ -86,6 +86,7 @@ fn both_legacy_layouts_recover_nested_corrections_and_recordings() -> StorageRes
     )?;
     let result = import(dir.path(), &path)?;
     assert!(result.legacy);
+    assert!(result.campaign.server_name.is_empty());
     assert_eq!(result.sessions, 2);
     let root = dir.path().join(result.campaign.name);
     let folder = root.join(".callnotes");
@@ -457,7 +458,7 @@ fn packed_sessions_remain_v1_objects_and_validate_before_install() -> StorageRes
 fn indexed_fixture(path: &Path, campaign: Uuid, session: Uuid, line: Uuid) -> StorageResult<()> {
     let feed = format!("{session}/transcript.jsonl");
     let index = json!({
-        "version":1,"campaign":{"name":"Synthetic coast","id":campaign,"serverName":"Test"},
+        "version":1,"campaign":{"name":"Synthetic coast","id":campaign},
         "actors":[],"cast":Cast::default(),"references":[],"reviewed":{},"recordings":{},
         "sessions":{session.to_string():{"feed":feed,"highlights":[],"binned":[],"removed":[],
             "events":[{"lineID":line,"publishAt":51.0,"line":{"id":line,"session":session,
@@ -511,6 +512,7 @@ fn bulk_check_and_install_preserve_indexed_ids_without_overwriting_names() -> St
             .iter()
             .find(|c| c.id == ids[i])
             .expect("original identity");
+        assert!(item.server_name.is_empty());
         assert_eq!(item.name, ["Synthetic coast", "Synthetic coast (2)"][i]);
         let rows = archive::load(&root.join(&item.name).join(".callnotes"))?;
         assert_eq!(rows.len(), 1);

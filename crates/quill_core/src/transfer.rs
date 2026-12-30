@@ -752,7 +752,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
         campaign: Campaign {
             id: Uuid::new_v4(),
             name: "Imported transcripts".into(),
-            server_name: "Imported".into(),
+            server_name: String::new(),
             channel_members: vec![],
             gm: None,
             default_actors: BTreeMap::new(),
