@@ -2,6 +2,23 @@
 use super::*;
 
 impl Reader {
+    fn campaign_paused(&self) -> bool {
+        self.remote
+            && self
+                .campaign
+                .as_ref()
+                .is_some_and(|id| self.state.campaign_paused(id))
+    }
+
+    fn campaign_status(&self) -> (Glyph, &'static str) {
+        let paused = self.campaign_paused();
+        quill_design::navigation::cloud_status(
+            self.state.status == Status::Connected,
+            paused,
+            (self.state.loading && self.campaign.is_some(), false),
+        )
+    }
+
     /// The phone journal can be open while an authenticated client is still
     /// connected. Label the displayed data, not the background transport.
     pub(super) fn library_label(&self) -> Option<String> {
@@ -17,9 +34,9 @@ impl Reader {
             tr("Paired desktop")
         };
         let status = match self.state.status {
-            Status::Connected => tr("Connected"),
+            _ if self.campaign_paused() => tr("Sync paused"),
             Status::Connecting | Status::AwaitingApproval => tr("Connecting…"),
-            _ => tr("Offline"),
+            _ => tr(self.campaign_status().1),
         };
         Some(format!("{source} · {status}"))
     }
@@ -161,7 +178,7 @@ impl Reader {
                 .size_full()
                 .text_color(rgb(color))
         };
-        let online = self.state.status == Status::Connected
+        let online = self.campaign_status().0 != Glyph::CloudOffline
             && (self.page != Page::Knowledge || self.campaign.is_some());
         div()
             .flex()
@@ -214,14 +231,8 @@ impl Reader {
                     .filter(|_| self.remote && !self.state.account_id.is_empty()),
                 |bar, id| {
                     let paused = self.state.campaign_paused(id);
-                    let connected = self.state.status == Status::Connected && !paused;
-                    let glyph = if self.state.loading && !paused {
-                        Glyph::CloudDownload
-                    } else if connected {
-                        Glyph::CloudConnected
-                    } else {
-                        Glyph::CloudOffline
-                    };
+                    let (glyph, status) = self.campaign_status();
+                    let connected = glyph != Glyph::CloudOffline;
                     let action = if paused {
                         tr("Resume sync")
                     } else {
@@ -233,7 +244,7 @@ impl Reader {
                         icons
                             .tinted_icon_button(
                                 "campaign-connection",
-                                action,
+                                format!("{} · {action}", tr(status)),
                                 glyph.path(),
                                 if connected {
                                     palette.die
@@ -247,6 +258,7 @@ impl Reader {
                                     && reader.dialog.is_none()
                                     && reader.campaign.as_ref() == Some(&id)
                                     && reader.state.account_id == scope
+                                    && reader.state.campaign_paused(&id) == paused
                                     && let Some(client) = &reader.client
                                 {
                                     client.campaign_connection(&scope, &id, Some(!paused));

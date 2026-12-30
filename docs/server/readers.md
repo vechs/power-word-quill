@@ -6,7 +6,9 @@ Your [campaign access](collaboration.md#choose-session-access) determines which 
 
 ## Change campaigns and check your connection
 
-In the signed-in browser, choose the campaign name to switch campaigns. The middle button shows a cloud while connected, arrows during campaign requests and crossed-out Wi-Fi when the connection drops. Select it to check the workspace, role and session count or refresh. An arrow describes a request in progress. Wait for confirmation before leaving an edit. The browser needs a connection to publish.
+In the signed-in browser, choose the campaign name to switch campaigns. Select the cloud to check the workspace, role and session count or refresh. The browser needs a connection to publish.
+
+The cloud shows the selected campaign's connection. **Sync paused** means you chose to stop transfers. **Offline** means there is no connection. Down and up arrows show requests in progress on desktop and in the browser. Android reports downloads while opening a session. Read the icon's accessible label or hover over it to check the current state. Wait for confirmation before leaving an edit.
 
 ### Correct dialogue while disconnected
 

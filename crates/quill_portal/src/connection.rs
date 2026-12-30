@@ -2,6 +2,24 @@
 use super::*;
 use quill_design::Glyph;
 
+// Use the same route boundaries for transfer arrows and explicit pause.
+// A session ID or document name elsewhere in a path cannot select a campaign.
+fn campaign_route(path: &str, workspace: &Value, matches_campaign: impl Fn(&str) -> bool) -> bool {
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let mut parts = path.split('/');
+    parts.next() == Some("")
+        && parts.next() == Some("workspaces")
+        && parts.next() == workspace["id"].as_str()
+        && match parts.next() {
+            Some("sessions" | "campaigns") => parts.next().is_some_and(matches_campaign),
+            Some(_) => query
+                .split('&')
+                .filter_map(|pair| pair.strip_prefix("campaign_id="))
+                .any(matches_campaign),
+            None => false,
+        }
+}
+
 #[derive(Default)]
 pub(super) struct Connection {
     pub(super) online: Option<bool>,
@@ -34,7 +52,8 @@ impl Connection {
             return;
         };
         for request in pending.filter(|r| {
-            r["workspace"] == workspace["id"] && s(r, "path").split('/').any(|part| part == cid)
+            r["workspace"] == workspace["id"]
+                && campaign_route(s(r, "path"), workspace, |id| id == cid)
         }) {
             if request["method"] == "GET" {
                 self.receiving += 1;
@@ -43,16 +62,12 @@ impl Connection {
             }
         }
     }
-    fn state(&self) -> (Glyph, &'static str) {
-        if self.online == Some(false) {
-            return (Glyph::CloudOffline, "Offline");
-        }
-        match (self.receiving > 0, self.sending > 0) {
-            (true, true) => (Glyph::CloudExchange, "Uploading and downloading"),
-            (false, true) => (Glyph::CloudUpload, "Uploading"),
-            (true, false) => (Glyph::CloudDownload, "Downloading"),
-            _ => (Glyph::CloudConnected, "Connected"),
-        }
+    fn state(&self, paused: bool) -> (Glyph, &'static str) {
+        quill_design::navigation::cloud_status(
+            self.online != Some(false),
+            paused,
+            (self.receiving > 0, self.sending > 0),
+        )
     }
 }
 impl App {
@@ -75,23 +90,10 @@ impl App {
             .is_some_and(|key| self.connection.paused.contains(&key))
     }
     pub(super) fn paused_path(&self, path: &str) -> bool {
-        let (path, query) = path.split_once('?').unwrap_or((path, ""));
-        let mut parts = path.split('/');
-        matches!(parts.next(), Some(""))
-            && parts.next() == Some("workspaces")
-            && parts.next() == self.workspace["id"].as_str()
-            && match parts.next() {
-                Some("sessions" | "campaigns") => parts
-                    .next()
-                    .and_then(|id| self.pause_key(id))
-                    .is_some_and(|key| self.connection.paused.contains(&key)),
-                Some(_) => query
-                    .split('&')
-                    .filter_map(|pair| pair.strip_prefix("campaign_id="))
-                    .filter_map(|id| self.pause_key(id))
-                    .any(|key| self.connection.paused.contains(&key)),
-                None => false,
-            }
+        campaign_route(path, &self.workspace, |id| {
+            self.pause_key(id)
+                .is_some_and(|key| self.connection.paused.contains(&key))
+        })
     }
     pub(super) fn set_campaign_paused(&mut self, paused: bool) {
         let Some(key) = self.pause_key(s(&self.selected, "campaign_id")) else {
@@ -150,11 +152,7 @@ impl App {
         self.effect(json!({"kind":"pause-list","list":self.connection.paused}));
     }
     fn status(&self) -> (Glyph, &'static str) {
-        if self.campaign_paused() {
-            (Glyph::CloudOffline, "Work offline")
-        } else {
-            self.connection.state()
-        }
+        self.connection.state(self.campaign_paused())
     }
 
     pub(super) fn campaign_picker(&self) -> Node {
@@ -176,6 +174,7 @@ impl App {
                         s(&self.workspace, "name")
                     )),
                 command(status, "x:status")
+                    .hint("Campaign connection")
                     .class(if glyph == Glyph::CloudOffline {
                         "tool-icon offline"
                     } else {
@@ -243,26 +242,35 @@ mod tests {
     #[test]
     fn measure_only_selected_campaign() {
         let mut c = Connection::default();
-        let reads = json!({"workspace":"a","method":"GET","path":"/sessions/id/first"});
-        let writes = json!({"workspace":"a","method":"PUT","path":"/campaigns/id/materials"});
+        let reads =
+            json!({"workspace":"a","method":"GET","path":"/workspaces/a/sessions/id/first"});
+        let writes =
+            json!({"workspace":"a","method":"PUT","path":"/workspaces/a/campaigns/id/materials"});
+        let scoped = json!({"workspace":"a","method":"GET","path":"/workspaces/a/members?limit=25&campaign_id=id"});
+        let other =
+            json!({"workspace":"a","method":"GET","path":"/workspaces/a/sessions/other/id"});
+        let stale =
+            json!({"workspace":"b","method":"GET","path":"/workspaces/a/sessions/id/first"});
         let workspace = json!({"id":"a"});
         let selected = json!({"campaign_id":"id"});
         for (requests, icon) in [
             (vec![], Glyph::CloudConnected),
+            (vec![&other, &stale], Glyph::CloudConnected),
+            (vec![&scoped], Glyph::CloudDownload),
             (vec![&reads], Glyph::CloudDownload),
             (vec![&writes], Glyph::CloudUpload),
             (vec![&reads, &writes], Glyph::CloudExchange),
         ] {
             c.measure(requests.into_iter(), &workspace, &selected);
-            assert_eq!(c.state().0, icon);
+            assert_eq!(c.state(false).0, icon);
         }
         c.measure(
             [&reads].into_iter(),
             &workspace,
             &json!({"campaign_id":"other"}),
         );
-        assert_eq!(c.state().0, Glyph::CloudConnected);
+        assert_eq!(c.state(false).0, Glyph::CloudConnected);
         c.online = Some(false);
-        assert_eq!(c.state().0, Glyph::CloudOffline);
+        assert_eq!(c.state(false).0, Glyph::CloudOffline);
     }
 }

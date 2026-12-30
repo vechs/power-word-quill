@@ -55,10 +55,12 @@ await withPreviews(async(origin,_,password)=>{
         })()`)
         await activate(host,'Sessions')
         await wait('document.querySelector(".line-edit")')
+        await wait('document.querySelector(".campaign-picker .tool-icon")?.getAttribute("aria-label")==="Campaign connection · Connected"')
         await cloud()
         await wait('document.body.innerText.includes("Transcript corrections are stored")')
         await activate(host,'Work offline')
         await wait('document.querySelector(".campaign-picker .offline")')
+        assert.equal(await evaluate('document.querySelector(".campaign-picker .offline").title'),'Campaign connection · Sync paused')
         await evaluate('document.querySelector(".line-edit").click()')
         await wait('document.querySelector("textarea")')
         await evaluate(`(()=>{

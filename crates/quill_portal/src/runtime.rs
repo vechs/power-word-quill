@@ -210,6 +210,9 @@ impl Controller {
         {
             label.clone_into(&mut n.hint);
         }
+        if n.action == "x:status" && !n.hint.is_empty() {
+            n.hint = format!("{} · {}", n.hint, n.text);
+        }
         if n.has("swatch") {
             n.hint = format!("{} · {}", n.text, n.value);
             n.text.clear();

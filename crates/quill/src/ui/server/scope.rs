@@ -858,7 +858,7 @@ const TRACKS: [(&str, &str); 3] = [
 
 impl Desktop {
     pub(in crate::ui) fn connection_control(&self, cx: &Context<Self>) -> impl IntoElement {
-        use quill_design::Glyph;
+        use quill_design::navigation::cloud_status;
         let active = self.active;
         let panel = &self.server;
         let link = active.and_then(|id| panel.publication(id));
@@ -883,18 +883,19 @@ impl Desktop {
         } else {
             tr("Work offline")
         };
-        let offline = !linked || paused || link.is_some_and(|l| l.status == "Offline · retrying");
-        let icon = if offline {
-            Glyph::CloudOffline
+        let retrying = linked && !paused && link.is_some_and(|l| l.status == "Offline · retrying");
+        let offline = !linked || paused || retrying;
+        let (icon, status) = cloud_status(
+            !offline,
+            linked && paused,
+            link.map_or((false, false), |l| l.direction),
+        );
+        let status = if retrying {
+            tr("Offline · retrying")
         } else {
-            match link.map_or((false, false), |l| l.direction) {
-                (true, true) => Glyph::CloudExchange,
-                (false, true) => Glyph::CloudUpload,
-                (true, false) => Glyph::CloudDownload,
-                _ => Glyph::CloudConnected,
-            }
+            tr(status)
         };
-        let hint = format!("{} · {action}", tr("PWQ Server"));
+        let hint = format!("{} · {status} · {action}", tr("PWQ Server"));
         control("campaign-connection")
             .flex_none()
             .rounded_none()

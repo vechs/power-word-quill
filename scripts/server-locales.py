@@ -22,6 +22,8 @@ def generate():
     # Fixed swatch names also serve as accessible labels in the Rust portal.
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})
+    labels.update({'Campaign connection', 'Connected', 'Offline', 'Sync paused',
+                   'Uploading', 'Downloading', 'Uploading and downloading', 'Work offline', 'Resume sync'})
     # Browser hotkey labels shared with the session toolbar.
     labels.update({'Find', 'Review', 'Campaign home'})
     # Fixed preferences and account actions in the Rust browser hosts.

@@ -161,6 +161,11 @@ fn library_context_tracks_the_visible_data_and_workspace_even_when_offline() {
     );
     assert_eq!(reader.campaign_label().as_deref(), Some("North"));
     reader.remote = true;
+    Arc::make_mut(&mut reader.state).loading = true;
+    assert_eq!(
+        reader.library_label().as_deref(),
+        Some("PWQ Server · Downloading")
+    );
     let update = Arc::make_mut(&mut reader.state);
     update.workspace = Some(quill_sync::Workspace {
         id: "id".into(),
