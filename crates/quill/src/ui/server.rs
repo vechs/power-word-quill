@@ -58,6 +58,7 @@ struct Publication {
     progress: Option<String>,
     next: Instant,
     retry_requested: bool,
+    blocked: Vec<(&'static str, crate::server::Fault)>,
     engine: Option<Engine>,
     activity: Arc<crate::server::Activity>,
     direction: (bool, bool),
@@ -79,6 +80,7 @@ impl Default for Publication {
             progress: None,
             next: Instant::now(),
             retry_requested: false,
+            blocked: Vec::new(),
             engine: None,
             activity: Arc::default(),
             direction: (false, false),
@@ -925,6 +927,10 @@ impl Desktop {
                 let mut installed = false;
                 if let Some((engine, update)) = response {
                     let scope_changed = engine.scope_changed();
+                    if !scope_changed && link.blocked != engine.blocked() {
+                        link.blocked = engine.blocked().to_vec();
+                        cx.notify();
+                    }
                     link.engine = Some(engine);
                     // Keep checkpoints for requests already sent, but do not
                     // install progress, reviews or delays from the old scope.
@@ -947,6 +953,7 @@ impl Desktop {
                         }
                         Ok(Update::AudioConflict) => ("Recording changed on server", 15),
                         Ok(Update::Missing) => ("Session missing on server", 5),
+                        Ok(Update::Partial) => ("Partial sync", 5),
                         Ok(Update::MetadataReview) => ("Review campaign data", 5),
                         Ok(Update::AccountMismatch) => ("Account or campaign ownership changed. Check the linked account before syncing.", 60),
                         Ok(Update::Idle) => {

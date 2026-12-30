@@ -104,12 +104,18 @@ fn keep_unselected(kind: &str, new: &mut Value, prior: &Value, ids: &BTreeSet<Uu
     }
 }
 
+#[derive(Default)]
+pub(super) struct Report {
+    pub review: bool,
+    pub blocked: Vec<(&'static str, Fault)>,
+}
+
 impl Engine {
     pub(super) fn replicate_metadata(
         &self,
         folder: &campaigns::Campaign,
         storage: &store::Library,
-    ) -> StorageResult<bool> {
+    ) -> StorageResult<Report> {
         let profile = &self.profile;
         let account = profile.workspace.user_id.ok_or_else(invalid)?;
         let db = Ledger::open(&self.dir)?;
@@ -118,17 +124,19 @@ impl Engine {
         let (epoch, checkpoint) = db.read("inventory")?;
         let previous = checkpoint
             .base
-            .map(serde_json::from_value::<Manifest>)
-            .transpose()?
+            // The inventory is a conditional-read hint, never a write baseline.
+            // A changed wire format only requires a fresh full manifest.
+            .and_then(|value| serde_json::from_value::<Manifest>(value).ok())
             .filter(|m| {
                 m.matches(
                     &account.to_string(),
                     &profile.workspace.id.to_string(),
                     &profile.campaign.to_string(),
-                ) && m
-                    .cursor
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                ) && !m.unchanged
+                    && m.removed.is_empty()
+                    && m.cursor
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
             });
         let request = previous
             .as_ref()
@@ -157,112 +165,138 @@ impl Engine {
             )?;
             manifest
         };
-        let mut review = false;
+        let mut report = Report::default();
         for kind in KINDS
             .into_iter()
             .filter(|k| profile.scope.private_enabled(k))
         {
-            let (mut generation, mut state) = db.read(kind)?;
-            let version = manifest
-                .resources
-                .get(kind)
-                .map(|v| v.parse::<u64>())
-                .transpose()?
-                .unwrap_or(0);
-            if version < state.version {
-                return Err(invalid().into());
-            }
-            let mut local = snapshot(profile, folder, &storage.folder, &ids, kind)?;
-            if let Some(base) = &state.base {
-                keep_unselected(kind, &mut local, base, &ids);
-                if kind == "atlas" {
-                    atlas::retain_unmatched(&storage.folder, &mut local, base)?;
+            self.api.check_active()?;
+            match self.replicate_kind(kind, folder, &storage.folder, &db, &ids, &manifest) {
+                Ok(review) => report.review |= review,
+                Err(error) => {
+                    // A rejected value must not block unrelated resources. Do
+                    // stop on cancellation, a dead connection, revoked login or
+                    // overload, rather than fanning out more failing requests.
+                    self.api.check_active()?;
+                    let issue = Fault::classify(error.as_ref());
+                    if matches!(issue, Fault::Offline | Fault::Expired | Fault::Busy) {
+                        return Err(error);
+                    }
+                    report.blocked.push((kind, issue));
                 }
             }
-            if version != state.version {
-                let remote = if let Some((v, prior, _)) = &state.review
-                    && *v == version
-                    && prior == &local
-                {
-                    review = true;
-                    continue;
-                } else {
-                    remote(&self.api, profile, kind, version)?
-                };
-                if remote == local || state.pending.as_ref().is_some_and(|(_, v)| *v == remote) {
-                    state = State {
-                        base: Some(remote),
-                        version,
-                        ..State::default()
-                    };
-                    db.save(kind, generation, &state)?;
-                } else {
-                    state.review = Some((version, local, remote));
-                    state.pending = None;
-                    db.save(kind, generation, &state)?;
-                    review = true;
-                }
-                continue;
-            }
-            if state.base.as_ref() == Some(&local)
-                || (kind == "pins" && version == 0 && local == json!({"order":[]}))
-                || (matches!(
-                    kind,
-                    "identities" | "atlas" | "searches" | "vocabulary" | "attribution"
-                ) && version == 0
-                    && local == json!({}))
-            {
-                if state.pending.take().is_some() || state.review.is_some() {
-                    state.review = None;
-                    db.save(kind, generation, &state)?;
-                }
-                continue;
-            }
-            // Every identity or atlas change requires
-            // approving the exact upload separately. Never infer consent from
-            // a previous pending operation with different content.
-            if matches!(kind, "identities" | "atlas")
-                && !state.pending.as_ref().is_some_and(|(_, v)| v == &local)
-            {
-                if !state
-                    .review
-                    .as_ref()
-                    .is_some_and(|(v, prior, _)| *v == version && prior == &local)
-                {
-                    state.review = Some((version, local, state.base.clone().unwrap_or_default()));
-                    state.pending = None;
-                    db.save(kind, generation, &state)?;
-                }
-                review = true;
-                continue;
-            }
-            if self.scope_changed() {
-                return Err(invalid().into());
-            }
-            // A new choice of scope or local change supersedes unsent content.
-            if !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
-                state.pending = Some((Uuid::new_v4(), local.clone()));
-                generation = db.save(kind, generation, &state)?;
-            }
-            let operation = state.pending.as_ref().ok_or_else(invalid)?.0;
-            let next = self.api.put(
-                &format!("{route}/{kind}"),
-                &json!({"operation":operation,"account":account,"base":version,"body":local}),
-            )?;
-            if version.checked_add(1) != Some(next) {
-                return Err(invalid().into());
-            }
-            db.save(
-                kind,
-                generation,
-                &State {
-                    version: next,
-                    base: Some(local),
-                    ..State::default()
-                },
-            )?;
         }
-        Ok(review)
+        Ok(report)
+    }
+
+    fn replicate_kind(
+        &self,
+        kind: &str,
+        folder: &campaigns::Campaign,
+        root: &Path,
+        db: &Ledger,
+        ids: &BTreeSet<Uuid>,
+        manifest: &Manifest,
+    ) -> StorageResult<bool> {
+        let profile = &self.profile;
+        let (mut generation, mut state) = db.read(kind)?;
+        let version = manifest
+            .resources
+            .get(kind)
+            .map(|v| v.parse::<u64>())
+            .transpose()?
+            .unwrap_or(0);
+        if version < state.version {
+            return Err(invalid().into());
+        }
+        let mut local = snapshot(profile, folder, root, ids, kind)?;
+        if let Some(base) = &state.base {
+            keep_unselected(kind, &mut local, base, ids);
+            if kind == "atlas" {
+                atlas::retain_unmatched(root, &mut local, base)?;
+            }
+        }
+        if version != state.version {
+            let remote = if let Some((v, prior, _)) = &state.review
+                && *v == version
+                && prior == &local
+            {
+                return Ok(true);
+            } else {
+                remote(&self.api, profile, kind, version)?
+            };
+            if remote == local || state.pending.as_ref().is_some_and(|(_, v)| *v == remote) {
+                state = State {
+                    base: Some(remote),
+                    version,
+                    ..State::default()
+                };
+                db.save(kind, generation, &state)?;
+            } else {
+                state.review = Some((version, local, remote));
+                state.pending = None;
+                db.save(kind, generation, &state)?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        if state.base.as_ref() == Some(&local)
+            || (kind == "pins" && version == 0 && local == json!({"order":[]}))
+            || (matches!(
+                kind,
+                "identities" | "atlas" | "searches" | "vocabulary" | "attribution"
+            ) && version == 0
+                && local == json!({}))
+        {
+            if state.pending.take().is_some() || state.review.is_some() {
+                state.review = None;
+                db.save(kind, generation, &state)?;
+            }
+            return Ok(false);
+        }
+        // Every identity or atlas change requires
+        // approving the exact upload separately. Never infer consent from
+        // a previous pending operation with different content.
+        if matches!(kind, "identities" | "atlas")
+            && !state.pending.as_ref().is_some_and(|(_, v)| v == &local)
+        {
+            if !state
+                .review
+                .as_ref()
+                .is_some_and(|(v, prior, _)| *v == version && prior == &local)
+            {
+                state.review = Some((version, local, state.base.clone().unwrap_or_default()));
+                state.pending = None;
+                db.save(kind, generation, &state)?;
+            }
+            return Ok(true);
+        }
+        if self.scope_changed() {
+            return Err(invalid().into());
+        }
+        // A new choice of scope or local change supersedes unsent content.
+        if !state.pending.as_ref().is_some_and(|(_, v)| v == &local) {
+            state.pending = Some((Uuid::new_v4(), local.clone()));
+            generation = db.save(kind, generation, &state)?;
+        }
+        let operation = state.pending.as_ref().ok_or_else(invalid)?.0;
+        let next = self.api.put(
+                &format!("{}/{kind}", path(profile)),
+                &json!({"operation":operation,"account":profile.workspace.user_id,"base":version,"body":local}),
+            )?;
+        if version.checked_add(1) != Some(next) {
+            return Err(invalid().into());
+        }
+        db.save(
+            kind,
+            generation,
+            &State {
+                version: next,
+                base: Some(local),
+                ..State::default()
+            },
+        )?;
+        Ok(false)
     }
 }
 

@@ -580,7 +580,7 @@ pub(crate) struct Engine {
     live: Arc<Mutex<Option<(Uuid, Uuid)>>>,
     heads: BTreeMap<Uuid, Head>,
     verified_account: bool,
-    metadata_checked: Option<std::time::Instant>,
+    metadata_checked: Option<(std::time::Instant, metadata::Report)>,
     transient: HashMap<String, String>,
     dir: PathBuf,
     workspace: String,
@@ -591,6 +591,7 @@ pub(crate) enum Update {
     Missing,
     AccountMismatch,
     MetadataReview,
+    Partial,
     AudioConflict,
     Uploaded,
     Incoming(Box<recovery::Incoming>),
@@ -651,6 +652,12 @@ impl Engine {
             self.verified_account = false;
             Fault::classify(error.as_ref())
         })
+    }
+
+    pub(crate) fn blocked(&self) -> &[(&'static str, Fault)] {
+        self.metadata_checked
+            .as_ref()
+            .map_or(&[], |(_, report)| &report.blocked)
     }
 
     pub fn observe(&mut self, activity: &Arc<Activity>) {
@@ -871,7 +878,8 @@ impl Engine {
             && self.profile.scope.has_private()
             && self
                 .metadata_checked
-                .is_none_or(|t| t.elapsed().as_secs() >= 30)
+                .as_ref()
+                .is_none_or(|(t, _)| t.elapsed().as_secs() >= 30)
         {
             // An owner can start with writing before publishing a transcript.
             // A local-only campaign has no remote resource namespace yet.
@@ -881,10 +889,21 @@ impl Engine {
                     .get::<Vec<Value>>(&format!("{}/campaigns", self.workspace))?
                     .iter()
                     .any(|row| row["id"] == cid);
-            let review = exists && self.replicate_metadata(&folder, &storage)?;
-            self.metadata_checked = Some(std::time::Instant::now());
-            if review {
+            let report = if exists {
+                self.replicate_metadata(&folder, &storage)?
+            } else {
+                metadata::Report::default()
+            };
+            self.metadata_checked = Some((std::time::Instant::now(), report));
+        }
+        // Idle transcript polls must not clear a metadata warning or mark
+        // the campaign up to date before the next actual metadata check.
+        if let Some((_, report)) = &self.metadata_checked {
+            if report.review {
                 return Ok(Update::MetadataReview);
+            }
+            if !report.blocked.is_empty() {
+                return Ok(Update::Partial);
             }
         }
         Ok(if missing {

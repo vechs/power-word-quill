@@ -28,6 +28,8 @@ In **Connected Devices → Sharing choices**, choose separately whether to recei
 
 ### Private sync choices
 
+**Partial sync** means one or more optional resources could not sync. Open **Connected Devices** to see which ones and why. Other eligible resources continue independently. Fix the problem or deselect that category, then use **Sync now**. The desktop retains unacknowledged operations for retry. A pending review remains visible between checks.
+
 Each option starts off, including on older links with private campaign data already enabled. Check the destination under **Connected Devices → Sharing choices**. The server operator can read uploaded data. Switching a category off pauses future transfers and leaves previously saved copies in place.
 
 | Choice | What follows the signed-in account |
