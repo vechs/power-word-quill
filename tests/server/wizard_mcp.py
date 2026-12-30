@@ -33,7 +33,17 @@ def exercise(env, west, east):
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
-    assert call('balance_encounter',**encounter)['xp']==80
+    balance=call('balance_encounter',**encounter)
+    assert balance['xp']==80 and balance['per_creature']==[40]
+    assert dict(group=0,count=3,xp=120,difficulty="Severe") in balance['alternatives']
+    assert call('plan_encounter',target='severe',**encounter)['matched'] is False
+    plan=call('plan_encounter',target='trivial',**encounter)
+    assert plan['creatures']==[dict(name='Scout',level=5,count=1)]
+    draft=dict(kind='encounter',name='Gate',description='',**encounter)
+    assert call('validate_draft',draft=draft)==dict(valid=True,balance=balance)
+    assert call('validate_draft',draft=dict(draft,system='dnd5e')) is None
+    assert call('validate_draft',draft=dict(draft,base=1)) is None
+    assert call('wizard_status')['revision']==1
     proposal=dict(base=1,name='Roadblock',description='At the ferry.',**encounter)
     assert call('suggest_encounter',**proposal,citations=[]) is None
     assert call('suggest_encounter',**proposal)['status']=='awaiting_gm_review'

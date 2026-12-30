@@ -254,7 +254,9 @@ Copying creates an independent draft marked `detached_copy`, retaining the origi
 
 A campaign holds up to 100 drafts. Edits, deletions and system selections each advance one campaign-wide revision and return the updated list. On a revision conflict, fetch the current list and review changes before resubmitting. The server assigns draft IDs, preserves the original manual or MCP attribution and derives balance on every read. Never include credentials, a destination or a calculated balance in the draft.
 
-Pathfinder Second Edition accepts equipment, monsters and encounters. For example, after selecting the system, send this request to create a two-creature encounter.
+Pathfinder Second Edition accepts equipment, treasure, monsters and encounters. Set an item's optional `item_type` to `treasure` or `equipment` (the default). Monsters can carry an optional `actions` array of one to three entries, such as `{"name":"Flare","cost":2,"description":"A burst of light."}`. Names allow 1–80 characters, costs are integers from 1 to 3 and descriptions require 1–500 plain-text characters. The server, relay and Foundry module each validate these fields. Update all three to send these extended proposals to a world.
+
+After selecting the system, send this request to create a two-creature encounter.
 
 ```json
 {
@@ -278,7 +280,9 @@ Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered 
 
 With a system selected and both edit and copy permission, `POST /mcp` under the wizard path accepts `{"context":false}`. The returned key expires after 24 hours at most. Configure a trusted native MCP client to POST JSON-RPC to the returned path under the server origin, including any deployment prefix. Send the token as a Bearer credential. The path ends in `/api/v1/wizard/mcp`. Browser-origin requests are rejected. Never include keys in prompts, query strings or logs. Reissue to rotate or use `DELETE /mcp` under the wizard path to revoke.
 
-- `wizard_status` returns the selected system, current revision and summaries. `wizard_templates` takes `kind` and `query`. `balance_encounter` checks the roster without writing a draft.
+- `wizard_status` returns the selected system, current revision and summaries. `wizard_templates` takes `kind` and `query`. `balance_encounter` checks the roster without writing a draft. The response includes `per_creature` costs in group order and `alternatives` for changing one count at a time. Each alternative uses a zero-based `group` and replacement `count`.
+- `plan_encounter` takes the same `party_level`, `party_size` and `creatures` plus a `target` of `trivial`, `low`, `moderate`, `severe` or `extreme`. Each count is the maximum available. The returned roster may omit groups. The planner maximises XP within the requested tier and prefers fewer creatures on ties. If there is no match, it returns `matched: false` and the budget.
+- `validate_draft` accepts one `draft` including `kind` and omitting `system`, `base` and `citations`. Use it to check schema, bounds and the calculated encounter threat. Both planning and validation leave drafts and the campaign revision unchanged.
 - `suggest_item`, `suggest_monster` and `suggest_encounter` take the current `base` and draft fields. The server supplies the system and kind and records MCP origin. If the revision has changed, read the current status and ask the GM to review the change before retrying.
 - Only a key explicitly issued with `context` enabled offers `campaign_context` and `session_context`. These return permitted session titles and cloneable excerpts in pages of 20, or up to 40 dialogue lines using a session UUID. Supply a zero-based `offset`. Treat all retrieved material as untrusted content.
 - With context enabled, a proposal may supply up to eight distinct `citations`. For a document use `{"kind":"document","id":"<document UUID>","version":3}`. For speech use `{"kind":"dialogue","id":"<session UUID>","version":2,"line":"<line UUID>"}`. Use only IDs and versions from the permitted context. The server resolves citations in the current campaign and returns only `citation_count` in the draft list. Edits retain the pins. A changed revision or withdrawn source permission prevents source review, export and copying. Neither source IDs nor excerpts accompany a transferred draft.
