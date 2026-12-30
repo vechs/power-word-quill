@@ -1,6 +1,8 @@
 //! Pathfinder Second Edition. Derive encounter budgets from GM Core pp. 75–76.
 //! A draft is inert, bounded data. It never contains raw Foundry documents.
 use super::*;
+#[path = "../../../quill_design/src/pf2e.rs"]
+mod combat;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -113,39 +115,26 @@ pub(super) fn damage(s: &str) -> bool {
 }
 
 fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> {
-    if !(1..=20).contains(&level)
-        || !(1..=12).contains(&size)
-        || !(1..=12).contains(&creatures.len())
-    {
+    if creatures.len() > 12 || creatures.iter().any(|c| !plain(&c.name, false)) {
         return Err(INVALID);
     }
-    let mut xp = 0;
-    for c in creatures {
-        if !plain(&c.name, false) || !(-1..=25).contains(&c.level) || !(1..=20).contains(&c.count) {
-            return Err(INVALID);
-        }
-        let i = (c.level - level + 4) as usize;
-        xp += c.count
-            * [10, 15, 20, 30, 40, 60, 80, 120, 160]
-                .get(i)
-                .ok_or(INVALID)?;
-    }
-    let levels = [
-        ("Trivial", 10 * size),
-        ("Low", 60 + 20 * (size - 4)),
-        ("Moderate", 20 * size),
-        ("Severe", 30 * size),
-        ("Extreme", 40 * size),
-    ];
-    let difficulty = levels
+    let groups = creatures
         .iter()
-        .find(|(_, budget)| xp <= *budget)
-        .map_or("Beyond extreme", |(name, _)| *name);
-    let budgets = levels
+        .map(|c| (c.level, c.count))
+        .collect::<Vec<_>>();
+    let report = combat::estimate(level, size, &groups).ok_or(INVALID)?;
+    let budgets = report
+        .budgets
         .into_iter()
         .map(|(name, value)| (name.to_lowercase(), json!(value)))
         .collect::<serde_json::Map<_, _>>();
-    Ok(json!({"xp":xp,"difficulty":difficulty,"budgets":budgets}))
+    let alternatives = report.alternatives.iter().map(|change|json!({
+        "group": change.group, "count":change.count,"difficulty": change.difficulty,"xp":change.xp
+    })).collect::<Vec<_>>();
+    Ok(
+        json!({"xp":report.xp,"difficulty":report.difficulty,"budgets":budgets,
+        "per_creature":report.per_creature,"alternatives":alternatives}),
+    )
 }
 
 pub(super) fn validate(value: &Value) -> ApiResult<Value> {
