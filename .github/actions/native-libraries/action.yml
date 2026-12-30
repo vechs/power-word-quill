@@ -10,16 +10,13 @@ inputs:
   compiler:
     description: Enable the optional sccache trial
     required: true
+  microphone-only:
+    description: Prepare the macOS test adapter without FFmpeg or application dependencies
+    default: 'false'
 outputs:
-  tools:
-    description: Platform toolchain fingerprint
-    value: ${{ steps.plan.outputs.tools }}
-  gpui:
-    description: GPUI tree
-    value: ${{ steps.plan.outputs.gpui }}
-  workspaces:
-    description: Cargo cache paths
-    value: ${{ steps.plan.outputs.workspaces }}
+  dependencies-hit:
+    description: Exact Mac release dependency cache hit
+    value: ${{ steps.deps.outputs.cache-hit }}
   model-hit:
     description: Whisper download cache hit
     value: ${{ steps.whisper.outputs.cache-hit }}
@@ -43,22 +40,33 @@ runs:
         digest=$(printf '%s\n' "$tools" | "${sha256[@]}")
         echo "tools=${digest%% *}" >> "$GITHUB_OUTPUT"
         echo "gpui=$(git rev-parse HEAD:vendor/gpui)" >> "$GITHUB_OUTPUT"
-    - name: Cache the pinned Whisper source and model
+    - name: Restore the pinned Whisper source and model
       id: whisper
       if: inputs.clean != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: pwq-model-v2-${{ runner.os }}-${{ hashFiles('crates/quill_core/src/models.json', 'scripts/whisper-models.py', 'scripts/whisper-source.sh', 'scripts/build-windows.ps1') }}
         path: ${{ steps.plan.outputs.model }}
-    - name: Cache native libraries and toolchain downloads
+    - name: Restore native libraries and toolchain downloads
       id: native
       if: inputs.clean != 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: pwq-native-v2-${{ inputs.image }}-${{ env.TARGET }}-${{ steps.plan.outputs.tools }}-${{ hashFiles('scripts/**', 'adapters/whisper/CallWhisper.*', 'adapters/whisper/CMakeLists.txt', 'adapters/whisper/split-shaders.py') }}
+        key: pwq-native-v3-${{ inputs.image }}-${{ env.TARGET }}-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.sources }}
         path: ${{ steps.plan.outputs.native }}
-    # Separate trial from the existing dependency, native and incremental
-    # caches. The pinned action verifies the archive checksum and includes
+    # Restore against the unmodified lockfile. Only the default branch can
+    # seed a cache that is accessible to future release tags.
+    - name: Restore Mac release dependencies
+      id: deps
+      if: inputs.clean != 'true' && inputs.microphone-only != 'true' && env.TARGET == 'macos-arm64'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ steps.plan.outputs.workspaces }}
+        shared-key: pwq-desktop-v3-${{ inputs.image }}-${{ env.TARGET }}-${{ steps.plan.outputs.tools }}-${{ steps.plan.outputs.gpui }}
+        cache-bin: false
+        save-if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    # Separate trial from native and dependency caches.
+    # The pinned action verifies the archive checksum and includes
     # cache hits, misses, errors and I/O timings in the job summary.
     - name: Install sccache for the compiler cache trial
       id: compiler
@@ -90,13 +98,34 @@ runs:
       env:
         PWQ_NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit }}
         PWQ_PREPARE_NATIVE: '1'
+        MICROPHONE_ONLY: ${{ inputs.microphone-only }}
       shell: bash
       run: |
         case "$TARGET" in
           macos-*)
             bash scripts/build-mac-whisper.sh
-            bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg-stage"
+            if [[ $MICROPHONE_ONLY != true ]]; then
+              bash scripts/build-ffmpeg.sh "$RUNNER_TEMP/ffmpeg-stage"
+            fi
             ;;
           linux-*) ./scripts/build.sh "$TARGET" ;;
           windows-*) pwsh -NoProfile -File scripts/build-windows.ps1 -Arch "${TARGET#windows-}" ;;
         esac
+    - name: Save verified Whisper downloads on main
+      if: >-
+        inputs.clean != 'true' && inputs.microphone-only != 'true' &&
+        github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+        steps.whisper.outputs.cache-hit != 'true' && steps.whisper.outputs.cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.whisper.outputs.cache-primary-key }}
+        path: ${{ steps.plan.outputs.model }}
+    - name: Save the native libraries on main
+      if: >-
+        inputs.clean != 'true' && inputs.microphone-only != 'true' &&
+        github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+        steps.native.outputs.cache-hit != 'true' && steps.native.outputs.cache-primary-key != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.native.outputs.cache-primary-key }}
+        path: ${{ steps.plan.outputs.native }}

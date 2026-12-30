@@ -188,7 +188,7 @@ for action in ("web-tools", "native-libraries"):
         assert "uses: ./.github/actions/" + action in text
     steps = Path(".github/actions", action, "action.yml").read_text()
     for step in steps.split("\n    - "):
-        if any(name in step for name in ("actions/cache@", "Swatinem/rust-cache@", "mozilla-actions/sccache-action@")):
+        if any(name in step for name in ("actions/cache@", "actions/cache/", "Swatinem/rust-cache@", "mozilla-actions/sccache-action@")):
             assert "inputs.clean != 'true'" in step
 web = release.split("\n  web:\n")[1].split("\n  build:\n")[0]
 assert web.index("actions/web-tools") < web.index("--stamp") < web.index("build.sh web")
@@ -199,7 +199,25 @@ build, tests = build.split("\n  mac-tests:\n")
 assert "cargo test" not in build and "needs: [preflight, web]" in tests
 assert build.index("name: web-editor") < build.index("Build the Unix release archive")
 assert "ref: ${{ needs.preflight.outputs.commit }}" in tests
-assert tests.index("--stamp") < tests.index("build-mac-whisper.sh") < tests.index("name: web-editor")
+assert tests.index("--stamp") < tests.index("actions/native-libraries") < tests.index("name: web-editor")
+assert "microphone-only: 'true'" in tests and "TARGET: macos-arm64" in tests
+assert build.index("actions/native-libraries") < build.index("--stamp")
+native = Path(".github/actions/native-libraries/action.yml").read_text()
+assert "hashFiles('scripts/**')" not in native
+assert "actions/cache@" not in native and "restore-keys:" not in native
+assert native.count("uses: actions/cache/restore@") == native.count("uses: actions/cache/save@") == 2
+assert native.count("uses: Swatinem/rust-cache@") == 1
+for step in native.split("\n    - "):
+    if "uses: actions/cache/save@" in step or "uses: Swatinem/rust-cache@" in step:
+        assert "github.ref == 'refs/heads/main'" in step and "github.event_name == 'workflow_dispatch'" in step
+        assert "inputs.microphone-only != 'true'" in step
+    if "uses: actions/cache/save@" in step:
+        assert "cache-primary-key" in step and "cache-hit != 'true'" in step
+    if "uses: Swatinem/rust-cache@" in step:
+        assert "save-if:" in step and "cache-bin: false" in step
+assert "if [[ $MICROPHONE_ONLY != true ]]" in native
+assert "matrix.target == 'macos-arm64' && steps.plan.outputs.dependencies-hit != 'true'" in warm
+assert "--example pwq_cache_warm" in warm and "MACOSX_DEPLOYMENT_TARGET=15.0" in warm
 assert tests.index("name: web-editor") < tests.index("microphone/check.sh") < tests.index("cargo test")
 assert "streamable_http_auth_scope_and_lifecycle -- --ignored" in tests
 assert "needs: [build, mac-tests, sign-android, web]" in release
@@ -242,10 +260,33 @@ for target in macos-arm64 linux-{amd64,arm64} windows-{amd64,arm64}; do
                    grep -Fxq ".build/$target/whisper.tar.gz" <<< "$plan"
                    grep -Fxq ".build/$target/ggml-small.en-q5_1.bin" <<< "$plan" ;;
     esac
+    grep -Eq '^sources=[0-9a-f]{64}$' <<< "$plan"
     grep -Fxq "workspaces=. -> .build/$cargo" <<< "$plan"
     grep -Fxq ".build/$library" <<< "$plan"
 done
 if bash .github/scripts/cache-plan.sh all >/dev/null 2>&1; then exit 1; fi
+
+# Rehearse changing platform-specific and shared cache inputs in isolation.
+(
+    mkdir -p "$scratch/inputs/.github/actions" "$scratch/inputs/adapters"
+    cp -R .github/actions/native-libraries "$scratch/inputs/.github/actions/"
+    cp -R scripts "$scratch/inputs/"
+    cp -R .github/scripts "$scratch/inputs/.github/"
+    cp -R adapters/whisper "$scratch/inputs/adapters/"
+    cd "$scratch/inputs"
+    mac=$(bash .github/scripts/cache-plan.sh macos-arm64)
+    linux=$(bash .github/scripts/cache-plan.sh linux-arm64)
+    win=$(bash .github/scripts/cache-plan.sh windows-arm64)
+    echo test >> scripts/profile-compiler.py
+    [[ "$mac" == "$(bash .github/scripts/cache-plan.sh macos-arm64)" ]]
+    echo test >> scripts/build-ffmpeg.sh
+    [[ "$mac" != "$(bash .github/scripts/cache-plan.sh macos-arm64)" ]]
+    [[ "$linux" == "$(bash .github/scripts/cache-plan.sh linux-arm64)" ]]
+    [[ "$win" == "$(bash .github/scripts/cache-plan.sh windows-arm64)" ]]
+    echo test >> adapters/whisper/CallWhisper.cpp
+    [[ "$linux" != "$(bash .github/scripts/cache-plan.sh linux-arm64)" ]]
+    [[ "$win" != "$(bash .github/scripts/cache-plan.sh windows-arm64)" ]]
+)
 
 # Only an exact cache hit with the expected library may bypass compilation.
 mkdir -p "$scratch/scripts" "$scratch/.build/whisper-adapter"

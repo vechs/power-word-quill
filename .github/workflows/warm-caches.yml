@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       native:
-        description: Also prepare native libraries on all five desktop runners
+        description: Prepare all native libraries and Mac release dependencies
         type: boolean
         default: false
 
@@ -80,7 +80,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/native-libraries
+        id: plan
         with:
           image: ${{ matrix.runner }}
           clean: ${{ vars.PWQ_CLEAN_BUILD }}
           compiler: ${{ vars.PWQ_SCCACHE }}
+      # A disposable example asks Cargo for the desktop dependency graph
+      # without compiling the application, embedding the editor or packaging.
+      - name: Compile Mac release dependencies on a cache miss
+        if: matrix.target == 'macos-arm64' && steps.plan.outputs.dependencies-hit != 'true'
+        shell: bash
+        run: |
+          example=crates/quill/examples/pwq_cache_warm.rs
+          mkdir -p "$(dirname "$example")"
+          (set -C; printf 'fn main() {}\n' > "$example")
+          trap 'rm -f "$example"' EXIT
+          unset PWQ_REQUIRE_WEB
+          CALL_NOTES_WHISPER_LIB_DIR="$PWD/.build/whisper-adapter" MACOSX_DEPLOYMENT_TARGET=15.0 \
+            cargo build --release --locked --features live-whisper -p power-word-quill \
+              --example pwq_cache_warm --target-dir "$PWD/.build/gpui-desktop"

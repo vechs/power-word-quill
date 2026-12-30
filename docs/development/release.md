@@ -34,7 +34,7 @@ gh api 'repos/vechs/power-word-quill/actions/runs/RUN_ID/attempts/ATTEMPT/jobs?p
 
 After the server images publish and all six checksum checks pass, the publish job verifies that the tag is unchanged and the commit is still on `main` before creating a GitHub Release with five archives, one signed APK and six SHA-256 files. Existing releases are skipped. The Foundry connector and relay have separate workflows.
 
-The macOS test job and archive builder run independently on the same verified commit. Both use the editor built in that release run. The test runner builds its own Whisper adapter and checks the model digest. Checksum verification requires this job, even if all six packages are ready earlier. This trades a second Mac runner and some duplicate setup for less elapsed time.
+The macOS test job and archive builder run independently on the same verified commit. Both use the editor built in that release run. The test runner restores or builds the Whisper adapter and checks the model digest. It skips the FFmpeg build. Checksum verification requires this job, even if all six packages are ready earlier. This trades a second Mac runner and some duplicate setup for less elapsed time.
 
 ## Compiler probes
 
@@ -48,9 +48,17 @@ The final link runs once with the toolchain defaults, then three more times with
 
 [GitHub separates caches by tag](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache). Release jobs can reuse compatible caches from `main`. **Warm release caches** runs on `main` when the workspace manifests, root lockfile, toolchain or web cache setup change. It prepares the browser dependencies and the exact `wasm-bindgen` executable separately. The executable key includes the CLI version, OS, CPU and Rust toolchain. The release still stamps and builds its own editor.
 
-Before a release, you can run **Actions → Warm release caches → Run workflow** on `main`. Select the native option to also prepare Whisper downloads, native libraries and platform inputs on all five desktop runners. This consumes additional runner time and cache storage. It neither packages nor signs applications. A cache miss simply builds the required inputs. A damaged download fails checksum validation.
+For repeat releases, run **Actions → Warm release caches → Run workflow** on `main` with **native** selected. Wait for all five native jobs to finish before tagging. You can also use the GitHub CLI.
 
-Each release target reports cache hits, native preparation and time spent waiting for the editor. The repository variable `PWQ_CLEAN_BUILD=true` bypasses cache reads and writes and disables warming. Remove it after a clean run. Incremental compilation is enabled only for tests. Local cross-build commands remain available.
+```sh
+gh workflow run warm-caches.yml --ref main -f native=true
+```
+
+Only this manual run on `main` saves desktop model downloads, native libraries and Mac Cargo dependencies. Tags restore them read-only, so a cold tag build cannot warm the next tag. Rerun after compiler, SDK, native source or dependency changes, or if GitHub evicts caches. A cache miss safely rebuilds inputs and a damaged download fails checksum validation. The helper hashes shared and platform-specific sources separately. Unrelated profiling and documentation edits leave native keys unchanged.
+
+The warmer prepares native libraries on all five desktop targets. On `macos-26` it also compiles a disposable example against the app's release dependencies with live Whisper and the macOS 15 deployment target. It skips the desktop executable, packaging and signing. The release restores dependencies before stamping the version into the lockfile, then compiles the application with that release's own browser editor. Compiled Cargo warming is limited to the Mac archive job to conserve repository cache space. Other native runners still reuse Whisper and platform downloads. This trades manual runner minutes and cache storage for faster subsequent releases.
+
+Each release target reports cache hits, native preparation and time spent waiting for the editor. The repository variable `PWQ_CLEAN_BUILD=true` bypasses cache reads and writes and disables warming. Remove it after a clean run. Release jobs keep incremental compilation disabled. Local cross-build commands remain available.
 
 Set `PWQ_SCCACHE=true` to trial compiler caching on the desktop matrix. This wraps Rust on all five targets and CMake C/C++ compilations on macOS and Linux. Windows uses Visual Studio for Whisper. The job summary reports compiler cache statistics. Leave the variable unset for the default build. Compare both a first run and a repeat, since fetching and storing objects costs time.
 
