@@ -1958,6 +1958,11 @@ impl Desktop {
             return;
         }
 
+        self.open_settings_form(page, cx);
+        self.devices_tab(page, cx);
+    }
+
+    fn open_settings_form(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
         self.server.clear_confirmation();
         self.menu = None;
         self.assistant.key_status = None;
@@ -1998,7 +2003,6 @@ impl Desktop {
             custom_fields: Box::new(theme::ColourFields::new(self.settings.custom_theme, cx)),
             draft: Box::new(self.settings.clone()),
         });
-        self.devices_tab(page, cx);
         cx.notify();
     }
 
@@ -5626,7 +5630,17 @@ impl Render for Desktop {
                             .children(self.web_banner(cx))
                             .children(permission_notice)
                             .when_some(
-                                warning.filter(|_| self.dismissed_device.is_none()),
+                                warning.filter(|_| {
+                                    self.dismissed_device.is_none()
+                                        && !matches!(
+                                            self.dialog,
+                                            Some(Dialog::Settings {
+                                                page: SettingsPage::Audio,
+                                                template: None,
+                                                ..
+                                            })
+                                        )
+                                }),
                                 |view, warning| {
                                     view.child(
                                         Banner::render("dismiss-device", &warning, true, cx, |v| {
