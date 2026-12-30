@@ -41,6 +41,7 @@ def exercise(env, base, other):
                     revision="1", operation_id=uid(), base=0, references=[reference], lines=[line])
 
     call(ws + "/publish", admin, snapshot(sid, "Voyage"), "PUT")
+    assert call(session + "?version_only=true", admin) == {"version": 1}
     other_line = dict(line, id=uid(), time="12:03", text="The beacon")
     call(ws + "/publish", admin, dict(snapshot(hidden, "Other"), lines=[line, other_line]), "PUT")
     for name in ["microphone", "speaker"]:
@@ -264,6 +265,7 @@ def exercise(env, base, other):
     call(ws + "/catalog?view=true", device, status=403)
     assert len(call(ws + "/catalog?view=true", editor)["sessions"]) == 1
     call(session, editor, status=403)
+    call(session + "?version_only=true", editor, status=403)
     call(session + "?view=true", device, status=403)
     assert call(session + "?view=true", editor)["lines"] == [line]
     call(session + "/edit", editor, dict(base=1, operation_id=uid(), changes=[]), status=403)
@@ -318,6 +320,7 @@ def exercise(env, base, other):
     guest = call("/register", body=dict(limited(), username="guest", password=password))["token"]
     assert not api(other, ws + "/catalog?view=true", guest)["sessions"]
     call(session, guest, status=404)
+    call(session + "?version_only=true", guest, status=404)
     call(camp + "/leave", guest, dict(action="leave"), status=204)
     call(camp + "/leave", editor, dict(action="leave"), status=204)
     call("/join", editor, limited())

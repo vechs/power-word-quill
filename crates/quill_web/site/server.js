@@ -310,6 +310,12 @@ function session(request, {name, lines, version}, review = [], speech) {
             if (revision !== base) throw Error("Session changed")
             return data
         },
+        async newer() {
+            const result = await request("?version_only=true")
+            if (!result.ok) throw Error("Session unavailable")
+            const stamp = await request.read(result)
+            return Number.isSafeInteger(stamp.version) && stamp.version > base
+        },
         async reload() {
             const latest = await snapshot(request)
             if (saving || latest.version < base) throw Error("Session changed")

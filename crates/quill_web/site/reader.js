@@ -306,6 +306,32 @@ async function openServer() {
 }
 
 const reviewing = () => byId("entry")?.open || byId("review").open || byId("speech")
+// Only replace an untouched, idle server view. A paused recording, pending
+// comparison, late edit or changed account must survive the network round trip.
+if (server) {
+    let checking = false
+    async function changed() {
+        const prior = remote, revision = editRequest
+        const safe = () => !document.hidden && navigator.onLine && prior && prior === remote &&
+            prior.active && revision === editRequest && !loading && !saving && !dirty &&
+            !pausedReview && !reviewing() && !player.src && !confidence.checked
+        if (checking || !safe()) return
+        checking = true
+        try {
+            if (await prior.newer() && safe()) {
+                const next = await prior.reload()
+                if (safe()) mountRemote(next)
+            }
+        } catch {
+            // A background read must never dismiss a draft or retry a save.
+        } finally {
+            checking = false
+        }
+    }
+    setInterval(changed, 30000)
+    document.addEventListener("visibilitychange", changed)
+    window.addEventListener("online", changed)
+}
 reload.onclick = async () => {
     if (!server || loading || saving || reviewing()) return
     if (!remote) return openServer()

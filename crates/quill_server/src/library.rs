@@ -41,6 +41,8 @@ struct View {
     #[serde(default)]
     view: bool,
     #[serde(default)]
+    version_only: bool,
+    #[serde(default)]
     recordings: bool,
     #[serde(default)]
     recovery: bool,
@@ -218,6 +220,18 @@ async fn session(
     }
     if view.view {
         user.account()?;
+    }
+    // Check the same copy/view grants before looking up just the revision.
+    if view.version_only {
+        let version: i64 = sqlx::query_scalar(
+            "SELECT version FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(sid)
+        .fetch_one(&mut *tx)
+        .await?;
+        return Ok(Json(json!({"version": version})));
     }
     let body=sqlx::query_scalar("SELECT body FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND NOT deleted")
         .bind(wid).bind(cid).bind(sid).fetch_one(&mut *tx).await?;

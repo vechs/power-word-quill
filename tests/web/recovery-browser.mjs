@@ -19,7 +19,7 @@ async function probe(id) {
     sessionStorage.setItem('pwq.token','synthetic')
     const path='/api/v1/workspaces/'+id+'/sessions/'+id+'/'+id
     const sent=[]
-    let version=4,connected=false,confirmations=0,replace=false
+    let reads=0,version=3,connected=false,confirmations=0,replace=false
     const respond=new MutationObserver(()=>{
         const decision=$('.pwq-confirm[open]')
         if (!decision) return
@@ -34,6 +34,7 @@ async function probe(id) {
         if (!String(url).startsWith('/api/'))return assets(url,options)
         check(options.headers.Authorization==='Bearer synthetic','Wrong identity')
         if(!connected)throw Error('Offline')
+        if(url===path+"?version_only=true"){reads++;return Response.json({version})}
         if(url===path)return Response.json({id,campaign_id:id,name:'Voyage',version,lines})
         if(url===path+'/audio')return Response.json([])
         if(url!==path+'/edit')throw Error('Unexpected endpoint')
@@ -62,7 +63,14 @@ async function probe(id) {
         await until(()=>$('#readable')&&!$('#readable').disabled,'session')
         $('#readable').click()
         await until(()=>$('#result-0'),'text view')
+        lines[0].text='Water at dusk'
+        version++
+        document.dispatchEvent(new Event('visibilitychange'))
+        await until(()=>$('#result-0')?.textContent.includes('Water at dusk'),'automatic update')
         await change('Guide')
+        const before=reads
+        document.dispatchEvent(new Event('visibilitychange'))
+        check(reads===before,'Background poll touched a draft')
         $('#publish').click()
         await until(()=>!$('#publish').disabled,'lost reply')
         check($('#dirty').textContent==='Save unconfirmed' && lines[0].actor==='Guide','Lost reply treated as saved')
