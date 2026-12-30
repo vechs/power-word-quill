@@ -12,11 +12,11 @@ pub(super) struct Filter {
 
 pub(super) async fn list(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Query(filter): Query<Filter>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let mut tx = design(&state.pool, &user, wid, cid).await?;
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
     }

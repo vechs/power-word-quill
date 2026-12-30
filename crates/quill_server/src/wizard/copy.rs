@@ -12,10 +12,11 @@ pub(super) async fn allow_export(tx: &mut auth::Tx, w: Uuid, c: Uuid, u: Uuid) -
 
 pub(super) async fn destinations(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
-    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let (mut tx, user) = user.begin(&state.pool).await?;
+    lock_campaign(&mut tx, &user, wid, cid).await?;
     allow_export(&mut tx, wid, cid, user.id).await?;
     let (system, _) = current(&mut tx, wid, cid).await?;
     // Follow Membership::check for campaign-specific rejoins. Only the target
@@ -59,17 +60,16 @@ pub(super) struct Transfer {
 
 pub(super) async fn transfer(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Transfer>,
 ) -> ApiResult<Json<Value>> {
-    user.account()?;
+    let (mut tx, user) = user.begin(&state.pool).await?;
     let source = (wid, cid);
     let target = (body.workspace_id, body.campaign_id);
     if source == target {
         return Err(INVALID);
     }
-    let mut tx = state.pool.begin().await?;
     // Identical lock order even for simultaneous transfers A -> B and B -> A.
     let mut scopes = [source, target];
     scopes.sort_unstable();

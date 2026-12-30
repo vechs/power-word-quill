@@ -1,5 +1,6 @@
 """Exercise GM-only authoring against disposable PostgreSQL and loopback replicas."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import subprocess
 from uuid import uuid4
 
@@ -68,6 +69,35 @@ def exercise(env, west, east):
     api(west, grant, owner, disable, "PUT", 204)
     api(east, path, owner, status=403)
     assert sql(f"SELECT count(*) FROM workspace_audit WHERE campaign_id='{cid}'") == "2"
+    # A native design lease is tied to a full reauthentication of this device's
+    # own account, never a substitute for login or a library credential.
+    native = "/native/wizard"
+    login = dict(username="sample-gm", password=password)
+    api(west, native, gm, login, status=403)
+    api(west, native, device, dict(login, username="admin"), status=401)
+    api(east, native, device, dict(login, password="another password"), status=401)
+    factor = uuid4().hex
+    sql(f"""INSERT INTO password_factors(user_id,sealed,recovery)
+            VALUES ('{guide['user_id']}','synthetic', ARRAY[decode('{hashlib.sha256(factor.encode()).hexdigest()}','hex')])""")
+    api(west, native, device, login, status=403)
+    lease = api(west, native, device, dict(login, factor=factor))
+    api(east, native, device, dict(login, factor=factor), status=403)
+    sql(f"DELETE FROM password_factors WHERE user_id='{guide['user_id']}'")
+    assert lease["expires_in"] == 900 and len(lease["token"]) == 64
+    foreground = lease["token"]
+    api(east, path, foreground)
+    api(east, other_path, foreground, status=404)
+    api(west, "/workspaces", foreground, status=401)
+    api(west, native, foreground, login, status=401)
+    api(west, path + "/mcp", foreground, dict(context=True), status=401)
+    api(west, path + "/review", foreground, dict(id=missing, base=0), status=401)
+    another = api(east, native, device, login)["token"]
+    api(west, path, foreground, status=401)
+    api(east, native, another, method="DELETE", status=204)
+    api(west, path, another, status=401)
+    expired = api(west, native, device, login)["token"]
+    sql("UPDATE native_wizard_sessions SET expires=now()")
+    api(east, path, expired, status=401)
     initial = api(west, path, gm)
     assert initial["system"] == "" and initial["revision"] == 0 and not initial["drafts"]
     assert any(r["id"] == "pf2e" for r in initial["systems"])
@@ -184,10 +214,13 @@ def transfers(env, west, east):
     gm = guide["token"]
     select = dict(base=0, system="pf2e")
     x, y = a + "/wizard", b + "/wizard"
-    api(west, x, gm, select, "PUT")
+    native = api(east, "/devices", gm, dict(label="Native"))
+    token = api(west, "/native/wizard", native["token"],
+                dict(username="cartographer", password=password))["token"]
+    api(west, x, token, select, "PUT")
     draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
                  rarity="common", bulk="L", price_gp=5, description="A small coin.")
-    key = api(west, x, gm, dict(draft=draft, base=1))["drafts"][0]["id"]
+    key = api(west, x, token, dict(draft=draft, base=1))["drafts"][0]["id"]
     copy = dict(target, base=2, id=key, target_base=1)
     api(west, x + "/destinations", owner, status=403)
     api(west, x + "/copy", owner, copy, status=403)
@@ -197,7 +230,7 @@ def transfers(env, west, east):
     assert not api(west, x + "/destinations", gm)
     api(east, x + "/copy", gm, dict(copy, target_base=0), status=409)
     api(west, y, gm, select, "PUT")
-    assert api(east, x + "/destinations", gm) == [
+    assert api(east, x + "/destinations", token) == [
         dict(target, campaign="Winter", workspace="Winter", system="pf2e", revision=1)]
     api(east, x + "/copy", gm, dict(copy, base=1), status=409)
     api(east, x + "/copy", gm, dict(copy, target_base=0), status=409)
@@ -225,7 +258,9 @@ def transfers(env, west, east):
     api(east, x + "/review", gm, dict(base=2, id=key), status=403)
     access(a, True)
 
-    result = api(east, x + "/copy", gm, copy)
+    result = api(east, x + "/copy", token, copy)
+    api(west, "/devices/" + native["id"], gm, method="DELETE", status=204)
+    api(east, x, token, status=401)
     assert result["id"] != key and result["revision"] == 2
     assert api(west, x, gm)["revision"] == 2
     assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None)]

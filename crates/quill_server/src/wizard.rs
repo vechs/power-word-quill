@@ -1,6 +1,7 @@
 //! GM-only campaign design. The server stores reviewed data, never Foundry
 //! connection credentials, and has no write connection to a virtual tabletop.
 use super::*;
+use auth::WizardUser;
 use axum::{
     extract::{Path, Query},
     routing::{delete, post},
@@ -71,6 +72,12 @@ pub(crate) async fn authorise(
     user.account()?;
     let mut tx = pool.begin().await?;
     lock_campaign(&mut tx, user, wid, cid).await?;
+    Ok(tx)
+}
+
+async fn design(pool: &PgPool, user: &WizardUser, wid: Uuid, cid: Uuid) -> ApiResult<auth::Tx> {
+    let (mut tx, actor) = user.begin(pool).await?;
+    lock_campaign(&mut tx, &actor, wid, cid).await?;
     Ok(tx)
 }
 
@@ -146,10 +153,10 @@ async fn snapshot(mut tx: auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<Json<Valu
 
 async fn read(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
-    snapshot(authorise(&state.pool, &user, wid, cid).await?, wid, cid).await
+    snapshot(design(&state.pool, &user, wid, cid).await?, wid, cid).await
 }
 
 #[derive(Deserialize)]
@@ -161,11 +168,11 @@ struct Selection {
 
 async fn select(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Selection>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let mut tx = design(&state.pool, &user, wid, cid).await?;
     ruleset(&body.system)?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     if body.base != revision {
@@ -246,11 +253,11 @@ fn identifier<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D:
 
 async fn save(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
     Json(body): Json<Edit>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let mut tx = design(&state.pool, &user, wid, cid).await?;
     if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         let system = body.draft["system"].as_str().ok_or(INVALID)?;
@@ -272,11 +279,11 @@ struct Version {
 
 async fn remove(
     State(state): State<AppState>,
-    user: User,
+    user: WizardUser,
     Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
     Query(body): Query<Version>,
 ) -> ApiResult<Json<Value>> {
-    let mut tx = authorise(&state.pool, &user, wid, cid).await?;
+    let mut tx = design(&state.pool, &user, wid, cid).await?;
     advance(&mut tx, wid, cid, body.base, None).await?;
     sqlx::query(
         "DELETE FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id",

@@ -7,7 +7,9 @@ mod factor;
 pub(super) use factor::factor_key;
 pub(crate) mod hints;
 mod invitations;
+mod native_wizard;
 mod owner_gm;
+pub(crate) use native_wizard::WizardUser;
 mod password;
 mod players;
 mod provision;
@@ -33,6 +35,10 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
     let passwords = Router::new()
         .route("/login", post(login))
         .route("/native/password", post(native_login))
+        .route(
+            "/native/wizard",
+            post(native_wizard::issue).delete(native_wizard::close),
+        )
         .route("/register", post(register))
         .route("/recovery", post(recovery::request))
         .route("/recovery/reset", post(recovery::reset))
@@ -524,17 +530,7 @@ async fn check_password(
     body: Credentials,
     platform: Option<signin::Platform>,
 ) -> ApiResult<Json<Value>> {
-    let name = username(&body.username)?;
-    let (uid, encoded) = verify_password(&state, &name, body.password).await?;
-    let mut tx = state.pool.begin().await?;
-    // An earlier password check must never mint a session after rotation.
-    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1 AND password_hash=$2 RETURNING id")
-        .bind(uid)
-        .bind(encoded)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(UNAUTH)?;
-    factor::check(&state, &mut tx, uid, &body.factor, false).await?;
+    let (uid, mut tx) = verify_login(&state, body, None).await?;
     let device = make_device(
         &mut tx,
         uid,
@@ -554,6 +550,28 @@ async fn check_password(
     .await?;
     tx.commit().await?;
     Ok(device)
+}
+
+async fn verify_login(
+    state: &AppState,
+    body: Credentials,
+    expected: Option<Uuid>,
+) -> ApiResult<(Uuid, Tx)> {
+    let name = username(&body.username)?;
+    let (uid, encoded) = verify_password(state, &name, body.password).await?;
+    if expected.is_some_and(|id| uid != id) {
+        return Err(UNAUTH);
+    }
+    let mut tx = state.pool.begin().await?;
+    // An earlier password check must never mint a session after rotation.
+    sqlx::query("UPDATE users SET attempts=0 WHERE id=$1 AND password_hash=$2 RETURNING id")
+        .bind(uid)
+        .bind(encoded)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(UNAUTH)?;
+    factor::check(state, &mut tx, uid, &body.factor, false).await?;
+    Ok((uid, tx))
 }
 
 async fn verify_password(
