@@ -1,5 +1,6 @@
 *
 !crates/quill_design/src/preferences.rs
+!crates/quill_core/src/speaker_replica.rs
 !crates/quill_server/Cargo.toml
 !crates/quill_server/Cargo.lock
 !crates/quill_server/src/

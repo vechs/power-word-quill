@@ -2,6 +2,8 @@
 //! visible version vector. A changed vector is compared with the caller's
 //! previous keys, so removals never expose identifiers the caller didn't send.
 use super::*;
+#[path = "../../quill_core/src/speaker_replica.rs"]
+mod speaker_replica;
 use axum::extract::{Path, Query};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -167,7 +169,7 @@ async fn owner(state: &AppState, user: &User, (w, c, kind): &Resource) -> ApiRes
     user.account()?;
     if !matches!(
         kind.as_str(),
-        "roster" | "actors" | "chapters" | "references" | "foundry"
+        "roster" | "actors" | "chapters" | "references" | "foundry" | "identities"
     ) {
         return Err(INVALID);
     }
@@ -194,8 +196,15 @@ async fn fetch(
 ) -> ApiResult<Response> {
     let mut tx = owner(&state, &user, &scope).await?;
     let (w, c, kind) = scope;
-    let (version,body):(i64,Value)=sqlx::query_as("SELECT version,body FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)")
-      .bind(w).bind(c).bind(user.id).bind(&kind).fetch_one(&mut *tx).await?;
+    let row: Option<(i64,Value)>=sqlx::query_as("SELECT version,body FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)")
+      .bind(w).bind(c).bind(user.id).bind(&kind).fetch_optional(&mut *tx).await?;
+    // The first upload requires a fresh authorisation check and confirmation
+    // that no previous identities exist. An empty store has no payload.
+    let (version, body) = match row {
+        Some(row) => row,
+        None if kind == "identities" => (0, Value::Null),
+        None => return Err(sqlx::Error::RowNotFound.into()),
+    };
     Ok(private(
         json!({"version":version,"body":body,"kind":kind,"account":user.id,"workspace":w,"campaign":c}),
     ))
@@ -254,6 +263,7 @@ fn valid(kind: &str, body: &Value) -> bool {
             .is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
     }
     match kind {
+        "identities" => speaker_replica::valid(body),
         "roster" => {
             keys(body, &["members", "gm", "defaults"])
                 && names(&body["members"])

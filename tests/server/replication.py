@@ -39,6 +39,23 @@ def check(env, a, b):
         assert sorted(pool.map(update,(a,b))) == [200,409]
     assert api(a,sync,token)["resources"]["roster"]=="2"
     api(a,route,token,upload,"PUT",409)
+    # An owner-private resource never enters a member's manifest.
+    private = sync+"/identities"
+    first,second=uid(),uid()
+    bindings={first:dict(name="Robin",bindings=[dict(kind="alias",value="123456789012345678")]),
+              second:dict(name="Casey",bindings=[dict(kind="discord_id",value="123456789012345678")])}
+    req=dict(upload,body=bindings)
+    assert api(a,private,token)["version"]==0
+    api(a,private,player,status=403)
+    api(a,private,player,req,"PUT",403)
+    api(a,private,token,dict(req,body={first:dict(name="Robin",bindings=[dict(kind="alias",value="ROBIN")])}),"PUT",400)
+    for host in (a,b):
+        assert api(host,private,token,req,"PUT")=={"version":1}
+    assert api(b,private,token)["body"]==bindings
+    assert api(b,sync,player)==before
+    api(b,private,token,dict(req,operation=uid(),body={}),"PUT",409)
+    assert api(b,private,token,dict(req,operation=uid(),base=1,body={}),"PUT")=={"version":2}
+    assert api(a,private,token)["body"]=={}
     prev = dict(account=guest["user_id"],version=1,workspace=wid,campaign=cid,known=before["resources"])
     api(a,sync,token,prev,status=400)
     rights = dict(role="editor",revision=None,sessions=[],tracks=[],edit=True,audio=False,

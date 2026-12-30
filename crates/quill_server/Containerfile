@@ -7,6 +7,7 @@ ARG CARGO_BUILD_JOBS=3
 RUN mkdir src && echo '#![doc = "Dependency cache"] fn main() {}' > src/main.rs \
     && cargo build --locked --release -j "$CARGO_BUILD_JOBS" \
     && cargo clean --release --package quill_server && rm src/main.rs
+COPY crates/quill_core/src/speaker_replica.rs /build/quill_core/src/speaker_replica.rs
 COPY crates/quill_design/src/preferences.rs /build/quill_design/src/preferences.rs
 COPY crates/quill_server/src/ ./src/
 COPY crates/quill_server/migrations/ ./migrations/
