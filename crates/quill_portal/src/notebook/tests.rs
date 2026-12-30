@@ -542,6 +542,40 @@ fn contains_text(node: &Node, label: &str) -> bool {
 }
 
 #[test]
+fn journal_atlas_limits_zoom_and_drops_images_when_grants_or_revisions_change() {
+    fn has_class(node: &Node, name: &str) -> bool {
+        node.has(name) || node.children.iter().any(|n| has_class(n, name))
+    }
+    let mut a = app();
+    a.tab = "Knowledge".into();
+    a.items[0]["has_image"] = json!(true);
+    a.items[0]["category"] = json!("Location");
+    assert!(!contains_text(&a.notebook_view(), "Atlas"));
+    a.items.push(json!({"kind":"knowledge","id":"bay","title":"Bay","category":"Location","has_image":true,"version":4}));
+    a.items
+        .push(json!({"kind":"handout","id":"pier","title":"Pier","has_image":true,"version":8}));
+    a.notebook_action(&link_action(&a, "Atlas"), "");
+    assert_eq!(a.current_journal_id(), "bay");
+    assert!(contains_text(&a.notebook_view(), "View image · Bay"));
+    assert!(!has_class(&a.notebook_view(), "atlas-window"));
+    a.notebook
+        .images
+        .insert(image_key(&a.items[1], "cover"), "synthetic".into());
+    assert!(has_class(&a.notebook_view(), "zoom-1"));
+    a.notebook_action(&link_action(&a, "3×"), "");
+    assert!(has_class(&a.notebook_view(), "zoom-3"));
+    a.notebook_action("n:journal:zoom:99", "");
+    assert!(has_class(&a.notebook_view(), "zoom-3"));
+    a.items[1]["version"] = json!(5);
+    assert!(!has_class(&a.notebook_view(), "atlas-window"));
+    a.items.remove(1);
+    assert_eq!(a.current_journal_id(), "pier");
+    a.items.pop();
+    assert!(a.current_journal_id().is_empty());
+    assert!(!contains_text(&a.notebook_view(), "Bay"));
+}
+
+#[test]
 fn journal_filters_and_links_do_not_change_notebook_selection() {
     let mut a = App {
         demo: true,

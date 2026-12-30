@@ -102,6 +102,16 @@ await serve(null,async demo=>{
             await wait('document.querySelector(".journal-inspector .journal-source")')
             await activate(host,'Discussion')
             await wait('document.querySelector(".journal-reply")')
+            await activate(host,'Atlas')
+            await wait('document.querySelector(".atlas-window img")?.naturalWidth > 0')
+            await activate(host,'3×')
+            await wait('document.querySelector(".atlas-window.zoom-3")')
+            assert(await evaluate(`(()=>{
+                const map=document.querySelector(".atlas-window")
+                return map.scrollWidth>=map.clientWidth*2.9 && document.documentElement.scrollWidth<=innerWidth+1
+            })()`))
+            await activate(host,'1×')
+            await wait('document.querySelector(".atlas-window.zoom-1")')
             await evaluate('document.querySelector(".journal-article .journal-link").click()')
             await wait('document.querySelector(".journal-title")?.textContent==="Mira Vale"')
             const search=value=>evaluate(`(()=>{

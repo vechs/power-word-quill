@@ -68,9 +68,20 @@ body.hybrid #pwq-reader > div .journal {
     & .journal-link.italic {font-style:italic}
     & .journal-link.bold {font-weight:700}
     & .journal-article h2 {font-size:24px}
-    & .journal-article > img:first-of-type {
+    & .journal-heading + img {
         width:100%; height:156px; object-fit:cover; border-radius:var(--pwq-gap);
     }
+    & .atlas-zoom {justify-content:flex-end}
+    & .atlas-zoom button[aria-pressed=true] {
+        color:var(--pwq-accent); border-color:var(--selection-line); background:var(--pwq-selected);
+    }
+    & .atlas-window {
+        display:block; width:100%; min-width:0; max-height:min(65dvh,498px);
+        overflow:auto; border-radius:var(--pwq-gap);
+    }
+    & .atlas-window img {display:block; width:100%; max-width:none; height:auto; max-height:none}
+    & .atlas-window.zoom-2 img {width:200%}
+    & .atlas-window.zoom-3 img {width:300%}
     & .journal-status {
         color:var(--pwq-accent); padding:2px var(--pwq-gap); border-radius:1em;
         border:var(--line); background:var(--pwq-panel);

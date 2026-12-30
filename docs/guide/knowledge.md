@@ -99,7 +99,7 @@ Pins follow the image when the window changes size. Replacing or removing the co
 
 ### Explore nested maps
 
-**Journal → Collections → Atlas** lists your private Knowledge covers with pins. Use campaign search to narrow the list. A pin label ending in **› Atlas** leads to another map. For example, pin a town map on a regional map, then pin the tavern keeper’s entry on the town map.
+**Journal → Collections → Atlas** lists illustrated Locations and handouts, including scenes imported from Foundry before you add any pins. On desktop it includes private Knowledge covers with pins from any category. Use campaign search to narrow the list. A pin label ending in **› Atlas** leads to another map. For example, pin a town map on a regional map, then pin the tavern keeper’s entry on the town map.
 
 Select a map title in the trail above the entry to retrace your steps. PWQ keeps up to 16 stops in memory. Choosing an earlier map again shortens the trail. If you opened an entry directly, **Pinned on** lists maps that point to it.
 
@@ -107,7 +107,11 @@ Select a map title in the trail above the entry to retrace your steps. PWQ keeps
 
 Use **Layers** above the map to hide or show collections of pins. Choose a tag to isolate matching targets within the visible collections. For instance, turn off **Characters** and select **#dock** to find tagged locations and quests. Tags come from the pinned entries. The count shows visible pins over total pins. **Reset** restores all pins. These controls also filter the numbered key under the map without renumbering it.
 
-**Pin labels** adds titles to the image. Select **2×** or **3×** and scroll the enlarged map to see details. Choose **1×** to fit the image again. PWQ remembers these view choices in memory for up to 16 maps per campaign. Editing always shows the full map with all linked targets.
+Use the eye beside **Layers** to hide the markers while keeping the numbered key available. **Pin labels** adds titles to the image. Select **2×** or **3×** and scroll the enlarged map to see details. Choose **1×** to fit the image again. PWQ remembers these view choices in memory for up to 16 maps per campaign. Editing always shows the full map with all linked targets.
+
+### Browse shared maps
+
+In the hybrid browser, open **Knowledge → Journal → Collections → Atlas** and choose a shared Location or handout. Select **View image** to load the current revision, then **1×**, **2×** or **3×** to read the uncropped cover. Scroll within the map to pan. Follow **Connections** to related entries. The browser shows authorised covers only. Private desktop pins, overlays and trails stay separate.
 
 ### Compare two versions of a map
 

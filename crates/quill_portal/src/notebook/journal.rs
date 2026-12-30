@@ -3,13 +3,14 @@
 use super::*;
 use quill_design::{
     Glyph,
-    journal::{self, CATEGORIES, COLLECTIONS, ClaimStatus, CollectionRow},
+    journal::{self, ATLAS, CATEGORIES, COLLECTIONS, ClaimStatus, CollectionRow, MAP_ZOOM},
 };
 
 #[derive(Default)]
 pub(super) struct Journal {
     current: String,
     collection: Option<usize>,
+    zoom: u8,
     expanded: bool,
     browse: bool,
     inspect: bool,
@@ -19,6 +20,20 @@ pub(super) struct Journal {
     sources: bool,
     tool: String,
     preview: Option<Preview>,
+}
+
+struct Entries<'a> {
+    entries: Vec<&'a Value>,
+    counts: [usize; COLLECTIONS.len()],
+    maps: usize,
+    unread: u64,
+    selected: Option<&'a Value>,
+}
+
+fn is_map(m: &Value) -> bool {
+    m["has_image"] == true
+        && (m["kind"] == "handout"
+            || (m["kind"] == "knowledge" && journal::location(s(m, "category"))))
 }
 
 struct Preview {
@@ -56,18 +71,18 @@ impl App {
     }
     pub(super) fn journal_category(&self) -> &'static str {
         if self.tab == "Knowledge" {
-            self.notebook
-                .journal
-                .collection
-                .and_then(|i| CATEGORIES.get(i).copied())
-                .unwrap_or("Lore")
+            match self.notebook.journal.collection {
+                Some(ATLAS) => "Location",
+                Some(i) => CATEGORIES.get(i).copied().unwrap_or("Lore"),
+                None => "Lore",
+            }
         } else {
             "Lore"
         }
     }
     pub(crate) fn current_journal_id(&self) -> String {
         self.journal_entries()
-            .3
+            .selected
             .map_or_else(String::new, |m| s(m, "id").to_owned())
     }
     pub(crate) fn open_journal(&mut self, id: &str) {
@@ -90,8 +105,18 @@ impl App {
                 j.inspect = !j.inspect || j.sources != sources;
                 j.sources = sources;
             }
+            "zoom" if j.collection == Some(ATLAS) => {
+                if let Ok(zoom) = arg.parse::<u8>()
+                    && MAP_ZOOM.contains(&zoom)
+                {
+                    j.zoom = zoom;
+                }
+            }
             "collection" => {
-                let filter = arg.parse::<usize>().ok().filter(|i| *i < COLLECTIONS.len());
+                let filter = arg.parse::<usize>().ok().filter(|i| *i <= ATLAS);
+                if j.collection != filter {
+                    j.zoom = 1;
+                }
                 j.expanded = j.collection != filter || !j.expanded;
                 j.collection = filter;
                 if filter == Some(CATEGORIES.len()) {
@@ -105,6 +130,7 @@ impl App {
                 }
                 j.browse = false;
                 j.inspect = false;
+                j.zoom = 1;
                 arg.clone_into(&mut j.current);
                 self.notebook.images.clear();
             }
@@ -133,11 +159,12 @@ impl App {
         }
     }
 
-    fn journal_entries(&self) -> (Vec<&Value>, [usize; COLLECTIONS.len()], u64, Option<&Value>) {
+    fn journal_entries(&self) -> Entries<'_> {
         let j = &self.notebook.journal;
         let query = self.get("k:query").trim().to_lowercase();
         let unread: u64 = self.items.iter().filter_map(|m| m["unread"].as_u64()).sum();
         let mut counts = [0; COLLECTIONS.len()];
+        let mut maps = 0;
         let mut entries = self
             .items
             .iter()
@@ -149,7 +176,10 @@ impl App {
             .filter(|m| {
                 let i = collection(m);
                 counts[i] += 1;
-                j.collection.is_none_or(|c| i == c)
+                let map = is_map(m);
+                maps += usize::from(map);
+                j.collection
+                    .is_none_or(|c| if c == ATLAS { map } else { i == c })
             })
             .collect::<Vec<_>>();
         // The desktop opens the illustrated beacon in the synthetic campaign too.
@@ -160,13 +190,25 @@ impl App {
             &entries,
             entries.iter().copied().find(|m| m["id"] == j.current),
         );
-        (entries, counts, unread, selected)
+        Entries {
+            entries,
+            counts,
+            unread,
+            selected,
+            maps,
+        }
     }
 
     pub(super) fn journal_view(&self) -> Node {
         let j = &self.notebook.journal;
         let query = self.get("k:query");
-        let (entries, counts, unread, selected) = self.journal_entries();
+        let Entries {
+            entries,
+            counts,
+            unread,
+            selected,
+            maps,
+        } = self.journal_entries();
         let mut index = vec![row(vec![
             caption("small", "Collections"),
             node("div").class("spacer"),
@@ -198,8 +240,19 @@ impl App {
         if unread > 0 {
             index.push(button(format!("Unread · {unread}"), "n:journal:unread").checked(j.unread));
         }
-        for filter in std::iter::once(None).chain((0..counts.len()).map(Some)) {
-            let summary = CollectionRow::new(filter, &counts);
+        for filter in std::iter::once(None).chain((0..=ATLAS).map(Some)) {
+            let summary = if filter == Some(ATLAS) {
+                if maps == 0 && j.collection != filter {
+                    continue;
+                }
+                CollectionRow {
+                    label: "Atlas",
+                    glyph: Glyph::Pin,
+                    count: maps,
+                }
+            } else {
+                CollectionRow::new(filter, &counts)
+            };
             let active = filter == j.collection;
             let key = filter.map_or_else(|| "all".into(), |i| i.to_string());
             index.push(
@@ -318,6 +371,25 @@ impl App {
         );
         let mut body = vec![heading];
         self.note_body(m, &mut body);
+        // Preserve the normal revision-bound View image action until the
+        // authorised cover is available. No private pins travel with it.
+        let journal = &self.notebook.journal;
+        if journal.collection == Some(ATLAS)
+            && is_map(m)
+            && body.get(1).is_some_and(|cover| cover.kind == "img")
+        {
+            let zoom = journal.zoom.max(1);
+            let controls = MAP_ZOOM
+                .into_iter()
+                .map(|level| {
+                    button(format!("{level}×"), format!("n:journal:zoom:{level}"))
+                        .checked(level == zoom)
+                })
+                .collect();
+            let cover = body.remove(1);
+            body.insert(1, row(controls).class("row atlas-zoom"));
+            body.insert(2, group(&format!("atlas-window zoom-{zoom}"), vec![cover]));
+        }
         let mut titles = self
             .entries()
             .filter(|v| has(m, "related", s(v, "id")))
@@ -419,7 +491,7 @@ impl App {
             self.notebook.journal.preview = None;
             return;
         }
-        let Some(m) = self.journal_entries().3 else {
+        let Some(m) = self.journal_entries().selected else {
             self.notebook.journal.preview = None;
             return;
         };
