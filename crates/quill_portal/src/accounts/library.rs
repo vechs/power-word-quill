@@ -216,8 +216,17 @@ impl App {
     pub(super) fn apply_catalog(&mut self, mut catalog: Value) {
         let role = self.role();
         let workspace_role = s(&self.workspace, "role").to_owned();
-        if let Some(value) = catalog.get("role") {
-            self.workspace["role"] = value.clone();
+        // Refresh each whole map, including empty ones. Falling back to a
+        // role from sign-in after revocation would leave GM controls visible.
+        for key in [
+            "role",
+            "campaign_roles",
+            "owner_gm_campaigns",
+            "owned_campaigns",
+        ] {
+            if let Some(value) = catalog.get(key) {
+                self.workspace[key] = value.clone();
+            }
         }
         // A notebook-only grant supplies a campaign handle, never a session.
         let notebooks = arr(&catalog,"notebooks").iter().map(|v| {
@@ -255,6 +264,10 @@ impl App {
             self.selected["id"] != selected["id"] || self.selected["access"] != selected["access"];
         let new = created.is_some();
         let revised = self.selected["revision"] != selected["revision"];
+        let keep_settings = self.tab == "CampaignAdmin"
+            && self.administration_available()
+            && selected["campaign_id"].is_string()
+            && selected["campaign_id"] == self.selected["campaign_id"];
         self.selected = selected;
         self.catalog = catalog;
         self.prune_offline(false);
@@ -332,6 +345,8 @@ impl App {
             "WorkspaceAdmin"
         } else if new {
             "Notebook"
+        } else if keep_settings {
+            "CampaignAdmin"
         } else if changed || start {
             "Home"
         } else {

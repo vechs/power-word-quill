@@ -48,6 +48,24 @@ impl App {
         }
         .into()
     }
+    /// Whether this owner can change a personal GM appointment, and its
+    /// current state. A separately invited GM keeps that independent grant.
+    pub(super) fn personal_gm(&self) -> Option<bool> {
+        let id = s(&self.selected, "campaign_id");
+        if self.tab != "CampaignAdmin"
+            || !self.administration_available()
+            || id.is_empty()
+            || !self.owned(id)
+        {
+            return None;
+        }
+        let grants = self.catalog["owner_gm_campaigns"]
+            .as_array()
+            .or_else(|| self.workspace["owner_gm_campaigns"].as_array())?;
+        let active = grants.iter().any(|v| v == id);
+        (active == (self.role() == "gm")).then_some(active)
+    }
+
     pub(super) fn campaign_admin(&self) -> Node {
         let id = s(&self.selected, "campaign_id");
         let mut rows = vec![
@@ -71,6 +89,31 @@ impl App {
             rows.push(
                 command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::Settings.path()),
             );
+        }
+        if let Some(active) = self.personal_gm() {
+            rows.push(group(
+                "card",
+                vec![
+                    caption("h3", "Game Master"),
+                    caption(
+                        "small",
+                        if active {
+                            "You own this campaign and have GM access."
+                        } else {
+                            "Become a GM to use the campaign wizard and see GM-only content."
+                        },
+                    ),
+                    command(
+                        if active {
+                            "Step down as GM"
+                        } else {
+                            "Become a GM"
+                        },
+                        "a:owner-gm",
+                    )
+                    .glyph(quill_design::Glyph::UserTag.path()),
+                ],
+            ));
         }
         if self.owned(id) {
             rows.push(group("card", vec![

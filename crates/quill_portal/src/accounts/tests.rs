@@ -940,3 +940,43 @@ fn licenses_use_only_public_build_data_and_preserve_the_underlying_draft() {
         assert_eq!(app.get("draft"), "not published");
     }
 }
+
+#[test]
+fn personal_gm_role_requires_confirmation_and_a_fresh_grant() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:campaign-admin", "");
+    // A server without the grant API must not offer this action.
+    assert!(!contains(&app.accounts_view(), "Become a GM"));
+    app.catalog["owner_gm_campaigns"] = json!([]);
+    assert!(contains(&app.accounts_view(), "Become a GM"));
+    app.accounts_action("a:owner-gm", "");
+    assert!(contains(&app.accounts_modal(), "Become a GM?"));
+    assert!(!app.wizard_available());
+    app.accounts_action("a:confirm-gm", "");
+    let outgoing = request(&app);
+    assert_eq!(outgoing["method"], "PUT");
+    assert_eq!(outgoing["path"], "/workspaces/w/campaigns/c/owner-gm");
+    assert_eq!(
+        outgoing["body"],
+        json!({"expected":false,"enabled":true,"confirmation":"GM"})
+    );
+    app.accounts_reply("a:gm-changed", Value::Null);
+    assert!(!app.wizard_available());
+    let sessions = app.catalog["sessions"].clone();
+    app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":["c"],"owner_gm_campaigns":["c"],"campaign_roles":{"c":"gm"}}));
+    assert!(app.wizard_available());
+    assert!(contains(&app.accounts_view(), "Step down as GM"));
+    assert!(contains(&app.accounts_view(), "Session access"));
+    app.accounts_action("a:owner-gm", "");
+    app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":[],"owner_gm_campaigns":[],"campaign_roles":{}}));
+    assert!(!app.wizard_available());
+    app.effects.clear();
+    app.accounts_action("a:confirm-gm", "");
+    assert!(app.effects.is_empty());
+    app.workspace["role"] = json!("gm");
+    assert!(app.personal_gm().is_none());
+    app.workspace["role"] = json!("owner");
+    app.accounts.qr = true;
+    assert!(app.personal_gm().is_none());
+}

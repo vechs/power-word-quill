@@ -207,6 +207,30 @@ impl App {
             {
                 self.go("CampaignAdmin")
             }
+            "a:owner-gm" => {
+                if let Some(active) = self.personal_gm() {
+                    self.open(action);
+                    self.set("campaign", s(&self.selected, "campaign_id").to_owned());
+                    self.set("expected", active);
+                }
+            }
+            "a:confirm-gm" if self.modal == "a:owner-gm" => {
+                let cid = s(&self.selected, "campaign_id");
+                if let Some(active) = self.personal_gm()
+                    && self.get("campaign") == cid
+                    && self.get("expected") == active.to_string()
+                {
+                    self.request(
+                        "a:gm-changed",
+                        "PUT",
+                        &format!("{}/campaigns/{cid}/owner-gm", self.root()),
+                        json!({"enabled":!active,"expected":active,"confirmation":"GM"}),
+                    );
+                } else {
+                    self.close();
+                    self.accounts_refresh();
+                }
+            }
             "a:refresh" => self.accounts_refresh(),
             "a:filter" => {
                 self.accounts.filter = value.into();
@@ -424,6 +448,10 @@ impl App {
                     self.close();
                 }
             }
+            "a:gm-changed" => {
+                self.close();
+                self.accounts_refresh();
+            }
             "a:end" => self.logout(),
             "a:save-campaign" => {
                 self.accounts.new_campaign = s(&data, "id").into();
@@ -512,6 +540,36 @@ impl App {
                     "Security settings are unavailable in the demo.",
                 )],
             ),
+            "a:owner-gm" => {
+                let active = self.get("expected") == "true";
+                sheet(
+                    if active {
+                        "Step down as GM?"
+                    } else {
+                        "Become a GM?"
+                    },
+                    vec![
+                        text("strong", s(&self.selected, "campaign")),
+                        caption(
+                            "p",
+                            if active {
+                                "Keep ownership but lose GM access. This also revokes your wizard keys and public handout links in this campaign."
+                            } else {
+                                "Grant yourself GM access to this campaign, including private GM material, secret blocks and the campaign wizard."
+                            },
+                        ),
+                        caption("small", "This change appears in workspace activity."),
+                        primary(
+                            if active {
+                                "Step down as GM"
+                            } else {
+                                "Become a GM"
+                            },
+                            "a:confirm-gm",
+                        ),
+                    ],
+                )
+            }
             "a:new-campaign" => sheet(
                 "New Campaign",
                 vec![
