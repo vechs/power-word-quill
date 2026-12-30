@@ -8,6 +8,10 @@ use std::{
 };
 pub(crate) type Bindings = BTreeMap<String, Vec<String>>;
 
+pub(crate) const MAX_BINDINGS: usize = 16;
+
+// Craig imports and existing settings may contain older snowflakes. Keep
+// validating those separately from the editor's narrower auto-detection.
 pub(crate) fn discord_id(id: &str) -> bool {
     (15..=20).contains(&id.len())
         && !id.starts_with('0')
@@ -40,22 +44,35 @@ pub(crate) fn guest(
 pub(crate) fn validate(members: &[String], bindings: &Bindings) -> io::Result<()> {
     let mut seen: BTreeSet<_> = members.iter().map(|s| key(s)).collect();
     for (speaker, aliases) in bindings {
-        if !members.contains(speaker)
-            || aliases.len() > 24
-            || aliases.iter().any(|s| {
-                s.is_empty()
-                    || s.chars().count() > 100
-                    || s.chars().any(char::is_control)
-                    || key(s)
-                        .strip_prefix("discord:")
-                        .is_some_and(|id| !discord_id(id))
-                    || !seen.insert(key(s))
-            })
-        {
+        if !members.contains(speaker) {
             return Err(io::Error::other(tr(
-                "Use unique aliases and a numeric Discord user ID.",
+                "Enter a unique name for each speaker.",
             )));
         }
+        validate_aliases(aliases, &mut seen)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_aliases(aliases: &[String], seen: &mut BTreeSet<String>) -> io::Result<()> {
+    if aliases.len() > MAX_BINDINGS {
+        return Err(io::Error::other(tr(
+            "Use up to 16 aliases or Discord IDs per speaker.",
+        )));
+    }
+    if aliases.iter().any(|s| {
+        let value = key(s);
+        value.is_empty()
+            || s.chars().count() > 100
+            || s.chars().any(char::is_control)
+            || value
+                .strip_prefix("discord:")
+                .is_some_and(|id| !discord_id(id))
+            || !seen.insert(value)
+    }) {
+        return Err(io::Error::other(tr(
+            "Use unique aliases and a numeric Discord user ID.",
+        )));
     }
     Ok(())
 }
@@ -90,7 +107,7 @@ pub(crate) fn unbound(
         .get(&campaign.id)
         .unwrap_or(&empty);
     !bindings.get(speaker).is_some_and(|names| {
-        names.len() >= 24 || names.iter().any(|name| key(name).starts_with("discord:"))
+        names.len() >= MAX_BINDINGS || names.iter().any(|name| key(name).starts_with("discord:"))
     }) && !bindings.values().flatten().any(|name| key(name) == account)
         && resolve(members, bindings, None, display).is_none_or(|owner| owner == speaker)
 }
@@ -197,6 +214,51 @@ pub(crate) fn resolve<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multiple_ids_and_numeric_aliases_keep_separate_namespaces() -> io::Result<()> {
+        let members = vec!["Robin".into(), "Fern".into()];
+        let mut bindings: Bindings = [
+            (
+                "Robin".into(),
+                vec![
+                    "discord:12345678901234567".into(),
+                    "discord:1234567890123456789".into(),
+                ],
+            ),
+            (
+                "Fern".into(),
+                vec!["12345678901234567".into(), "Fern, the Wise".into()],
+            ),
+        ]
+        .into();
+        validate(&members, &bindings)?;
+        for id in ["12345678901234567", "1234567890123456789"] {
+            assert_eq!(
+                resolve(&members, &bindings, Some(id), "Fern"),
+                Some("Robin")
+            );
+        }
+        assert_eq!(
+            resolve(&members, &bindings, None, "12345678901234567"),
+            Some("Fern")
+        );
+        assert_eq!(
+            resolve(&members, &bindings, None, "Fern, the Wise"),
+            Some("Fern")
+        );
+        bindings.insert(
+            "Robin".into(),
+            (0..MAX_BINDINGS).map(|i| format!("Alias {i}")).collect(),
+        );
+        validate(&members, &bindings)?;
+        bindings
+            .get_mut("Robin")
+            .expect("existing member")
+            .push("one too many".into());
+        assert!(validate(&members, &bindings).is_err());
+        Ok(())
+    }
+
     #[test]
     fn account_choices_are_local_additive_and_require_the_current_campaign() -> io::Result<()> {
         let campaign = Campaign {

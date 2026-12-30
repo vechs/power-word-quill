@@ -4,7 +4,7 @@ use super::*;
 
 pub(super) struct Member {
     pub original: String,
-    pub aliases: Field,
+    pub aliases: Vec<String>,
     pub speaker: Field,
     pub actor: Field,
     pub existing: bool,

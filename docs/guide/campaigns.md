@@ -14,7 +14,11 @@ With a member list, automatic detection only assigns names from that list. Add o
 
 ## Aliases and session guests
 
-In the campaign editor, add a speaker with **+** to reveal their aliases field. Enter comma-separated alternate names, for example `Finch, River Scout`. An exact alias beside a speaking ring resolves to the campaign speaker. Add `discord:123456789012345678` with the correct numeric user ID when available for matching provider data. You can also save a verified ID during [Craig import](library.md#import-a-craig-recording). Remove the `discord:` entry and save to forget it. Aliases and IDs stay in local preferences for that campaign. The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
+In **Edit campaign**, choose the user-tag icon between a speaker’s **Default Actor** field and the remove button. Use **+** to add up to 16 aliases and Discord IDs combined for that speaker. Enter each name or ID in its own field. An exact alias beside a speaking ring resolves to the campaign speaker.
+
+A fingerprint marks a Discord account ID when you enter 17–19 digits. Click the fingerprint to treat a numeric display name as an alias instead. The text icon restores ID detection for that number. Choose **Done** to return to the campaign draft, then **Save campaign**. Remove an entry with the minus button. You can also save a verified ID during [Craig import](library.md#import-a-craig-recording).
+
+Aliases and IDs stay in local preferences for that campaign. The screen reader sees only names and cannot verify an account. Renaming a roster speaker carries these bindings along and keeps [updates to history optional](editing.md).
 
 For someone visiting once, enter their display name under **Guests for the next Discord recording only** and save. Separate guests with commas. This list stays in memory until the next Discord recording starts or the app quits. Guests count as temporary roster members, so add the regular players first. A cancelled start or a microphone-only test leaves the list intact. Use [ignore settings](settings.md) to omit someone from attribution.
 

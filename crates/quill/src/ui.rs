@@ -46,6 +46,7 @@ mod selection;
 mod server;
 mod shell;
 mod sound_check;
+mod speaker_identities;
 mod speaker_tracks;
 mod world;
 use shell::Workspace;
@@ -219,6 +220,7 @@ enum Dialog {
     },
     EmptyBin(bin::Confirmation),
     SpeakerCopy(Arc<speaker_tracks::Copy>),
+    SpeakerIdentities(speaker_identities::Editor),
     BinSession {
         campaign: Uuid,
         session: Uuid,
@@ -1680,15 +1682,13 @@ impl Desktop {
                     .map(|speaker| {
                         let actor = field(campaign.default_actor(speaker).unwrap_or_default(), cx);
                         rename::Member {
-                            aliases: field(
-                                self.settings
-                                    .speaker_bindings
-                                    .get(&campaign.id)
-                                    .and_then(|map| map.get(speaker))
-                                    .map(|items| items.join(", "))
-                                    .unwrap_or_default(),
-                                cx,
-                            ),
+                            aliases: self
+                                .settings
+                                .speaker_bindings
+                                .get(&campaign.id)
+                                .and_then(|map| map.get(speaker))
+                                .cloned()
+                                .unwrap_or_default(),
                             original: speaker.clone(),
                             speaker: field(speaker, cx),
                             actor,
@@ -1813,17 +1813,8 @@ impl Desktop {
                 speaker.clone(),
                 row.actor.read(cx).as_str().trim().to_owned(),
             );
-            let aliases: Vec<String> = row
-                .aliases
-                .read(cx)
-                .as_str()
-                .split(',')
-                .map(str::trim)
-                .filter(|a| !a.is_empty())
-                .map(str::to_owned)
-                .collect();
-            if !aliases.is_empty() {
-                bindings.insert(speaker.clone(), aliases);
+            if !row.aliases.is_empty() {
+                bindings.insert(speaker.clone(), row.aliases.clone());
             }
             names.push(speaker);
         }
@@ -4818,7 +4809,7 @@ impl Desktop {
         }
         .or_else(|| self.message_banner(cx));
         let width = match dialog {
-            Dialog::Campaign { .. } => 470.,
+            Dialog::Campaign { .. } | Dialog::SpeakerIdentities(_) => 470.,
             Dialog::NewActorGroup { .. }
             | Dialog::RenameActor { .. }
             | Dialog::RenameSession { .. }
@@ -4868,6 +4859,7 @@ impl Desktop {
             Dialog::MutedCopy(preview) => preview.dialog(cx),
             Dialog::InspectRecording(_) => (tr("Import recording").into(), div().child(tr("Loading…")), None),
             Dialog::SpeakerCopy(copy) => copy.dialog(cx),
+            Dialog::SpeakerIdentities(editor) => editor.dialog(cx),
             Dialog::ImportRecording(draft) => self.recording_import_dialog(draft, cx),
             Dialog::About(about) => (tr("About").into(), about.form(cx), None),
             Dialog::Obsidian(popup) => self.obsidian_dialog(popup, cx),
@@ -4976,7 +4968,7 @@ impl Desktop {
                             .children(members.iter().enumerate().map(|(index, row)| {
                                 let member = &row.original;
                                 let actor = &row.actor;
-                                div().flex().flex_col().flex_none().gap_1().child(div()
+                                div()
                                     .flex()
                                     .flex_none()
                                     .justify_between()
@@ -5007,6 +4999,11 @@ impl Desktop {
                                         .aria_label(crate::i18n::tr_format!("Default Actor for {member}", [member])),
                                     )
                                     .child(
+                                        tool_button(("speaker-identities",index), quill_design::Glyph::UserTag.path(), tr("Discord aliases and IDs"))
+                                            .aria_label(format!("{} · {member}", tr("Discord aliases and IDs")))
+                                            .on_click(cx.listener(move |v, _, window, cx| v.edit_identities(index, window, cx))),
+                                    )
+                                    .child(
                                         tool_button(
                                             SharedString::from(format!("remove-member-{index}")),
                                             "remove.svg",
@@ -5022,7 +5019,6 @@ impl Desktop {
                                                 cx.notify();
                                             })),
                                     )
-                                ).child(input(("campaign-aliases",index), &row.aliases,tr("Aliases, discord:ID · local to this device")).aria_label(format!("{} · {member}",tr("Aliases, discord:ID · local to this device"))))
                             }))
                     ))
                     .child(
@@ -5044,7 +5040,7 @@ impl Desktop {
                                                     !row.original.eq_ignore_ascii_case(&name) && !row.speaker.read(cx).as_str().trim().eq_ignore_ascii_case(&name)
                                                 })
                                             {
-                                                members.push(rename::Member{aliases:field("",cx),speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
+                                                members.push(rename::Member{aliases:Vec::new(),speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
                                                 member
                                                     .update(cx, |field, cx| field.emplace("", cx));
                                             }
@@ -5060,7 +5056,7 @@ impl Desktop {
                         button(("promote-guest",index),format!("{} · {guest}",tr("Add guest to roster")))
                             .on_click(cx.listener(move |v,_,_,cx| {
                                 if let Some(Dialog::Campaign{members,..})=&mut v.dialog {
-                                    members.push(rename::Member{aliases:field("",cx),speaker:field(&guest,cx),original:guest.clone(),actor:field("",cx),existing:false});
+                                    members.push(rename::Member{aliases:Vec::new(),speaker:field(&guest,cx),original:guest.clone(),actor:field("",cx),existing:false});
                                     cx.notify();
                                 }
                             }))
@@ -5294,6 +5290,7 @@ impl Desktop {
                             div()
                                 .id(match dialog {
                                     Dialog::About(_) => "about-fields",
+                                    Dialog::SpeakerIdentities(_) => "speaker-identity-fields",
                                     Dialog::Settings { page, .. } => page.id(),
                                     _ => "dialog-fields",
                                 })
