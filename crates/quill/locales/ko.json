@@ -2662,5 +2662,10 @@
   "Public link revoked.": "공개 링크가 취소되었습니다.",
   "Link status unknown. Check your full sign-in and refresh before trying again.": "상태를 알 수 없습니다. 로그인 상태를 확인하고 새로 고친 후 다시 시도하세요.",
   "Stop access for everyone with this link? Readers may have kept copies.": "이 링크를 통한 접근을 중지할까요? 사본은 남아 있을 수 있습니다.",
-  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "링크가 있는 누구나 한 시간 동안 로그인 없이 제목과 본문을 읽고 복사할 수 있습니다. 이미지와 비밀 블록, 토론은 비공개입니다. 편집하면 접근이 종료됩니다."
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "링크가 있는 누구나 한 시간 동안 로그인 없이 제목과 본문을 읽고 복사할 수 있습니다. 이미지와 비밀 블록, 토론은 비공개입니다. 편집하면 접근이 종료됩니다.",
+  "Licenses": "라이선스",
+  "Search by project or license": "프로젝트 또는 라이선스로 검색",
+  "No matching licenses.": "일치하는 라이선스가 없습니다.",
+  "This package did not include a license file.": "이 패키지에는 라이선스 파일이 포함되어 있지 않습니다.",
+  "Could not load licenses. Reopen to try again.": "라이선스를 불러오지 못했습니다. 이 화면을 다시 열어 보세요."
 }

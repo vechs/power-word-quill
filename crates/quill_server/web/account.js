@@ -59,6 +59,42 @@ async function changeEmail(){
     Object.assign(password,{type:'password',required:true,autocomplete:'current-password'})
     address.focus()
 }
+async function showLicenses(){
+    const epoch=accountNumber
+    const add=modal(tr('Licenses'),tr('Close'),()=>{})
+    const search=add(tr('Search by project or license'))
+    search.type='search'
+    const list=el('section',tr('Loading…'),'licenses')
+    search.parentElement.after(list)
+    search.focus()
+    try{
+        let entries
+        if(demo)entries=pwqDemoLicenses
+        else{
+            const response=await fetch(serverBase()+'/licenses.json',{mode:'same-origin',redirect:'error',credentials:'omit'})
+            if(!response.ok)throw Error()
+            entries=await response.json()
+        }
+        if(epoch!==accountNumber || !list.isConnected || !$('popup').open)return
+        function filter(){
+            const query=search.value.trim().toLowerCase()
+            list.replaceChildren()
+            for(const {name,license,role,text} of entries){
+                if(![name,license,role].some(s=>s.toLowerCase().includes(query)))continue
+                const row=el('details')
+                row.append(el('summary',license?name+' · '+license:name))
+                if(role)row.append(el('strong',role))
+                row.append(el('p',text||tr('This package did not include a license file.'),'preserve'))
+                list.append(row)
+            }
+            if(!list.childElementCount)list.textContent=tr('No matching licenses.')
+        }
+        search.oninput=filter
+        filter()
+    }catch{
+        list.textContent=tr('Could not load licenses. Reopen to try again.')
+    }
+}
 function accountMenu(){
     const trigger=$('manage'),menu=$('account-menu'),logout=$('logout')
     trigger.setAttribute('aria-controls',menu.id)
@@ -78,6 +114,7 @@ function accountMenu(){
         modal(tr('Security'),tr('Close'),()=>{})
         $('draft').prepend(el('p',tr('Security settings are unavailable in the demo.')))
     })
+    action(tr('Licenses'),showLicenses)
     const end=logout.onclick
     logout.onclick=async()=>{
         toggle(false)

@@ -106,7 +106,6 @@ impl Asset {
                 .headers_mut()
                 .insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
         }
-        response.extensions_mut().insert(Immutable);
         response
     }
 }
@@ -169,7 +168,11 @@ impl Group {
             let asset = asset.clone();
             app = app.route(
                 &url,
-                get(move |headers: HeaderMap| async move { asset.respond(&headers) }),
+                get(move |headers: HeaderMap| async move {
+                    let mut response = asset.respond(&headers);
+                    response.extensions_mut().insert(Immutable);
+                    response
+                }),
             );
         }
         app
@@ -180,6 +183,7 @@ pub(super) struct Portal {
     scripts: Group,
     style: Group,
     binary: Group,
+    licenses: Option<Asset>,
     hybrid: bool,
 }
 
@@ -214,6 +218,11 @@ impl Portal {
         }
         Ok(Self {
             hybrid,
+            licenses: match Asset::load(directory, "licenses.json", "application/json") {
+                Ok(asset) => Some(asset),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            },
             scripts: Group::new(js),
             style: Group::new(vec![Asset::load(directory, "portal.css", "text/css")?]),
             binary: Group::new(vec![Asset::load(
@@ -254,7 +263,20 @@ pub(super) fn page<S: Clone + Send + Sync + 'static>(
     prefix: &str,
     tour: bool,
 ) -> Router<S> {
-    let mut app = Router::new();
+    // The classic client also works without PWQ_PORTAL_DIR. Only read the
+    // packaged browser inventory, never an arbitrary package or file path.
+    let licenses = portal
+        .and_then(|p| p.licenses.clone())
+        .unwrap_or_else(|| Asset {
+            name: "licenses.json",
+            content_type: "application/json",
+            bytes: Bytes::from_static(include_bytes!("../web/licenses.json")),
+            brotli: None,
+        });
+    let mut app = Router::new().route(
+        &format!("{prefix}/licenses.json"),
+        get(move |headers: HeaderMap| async move { licenses.respond(&headers) }),
+    );
     let (template, original) = if tour {
         (include_str!("../web/demo/index.html"), "/demo")
     } else {
@@ -467,6 +489,26 @@ mod tests {
                 .to_vec(),
         )
         .expect("text")
+    }
+
+    #[tokio::test]
+    async fn notices_follow_the_base_path_and_prefer_the_packaged_browser_inventory() {
+        let dir = fixture();
+        fs::write(dir.path().join("licenses.json"), "[]").expect("asset");
+        fs::write(dir.path().join("licenses.json.br"), "compressed").expect("compressed");
+        let bundle = Portal::load(dir.path()).expect("portal");
+        for (prefix, demo) in [("", false), ("/library", false), ("/demo", true)] {
+            let path = format!("{prefix}/licenses.json");
+            let classic = page(None, prefix, demo);
+            let body = text(load(&classic, &path, "").await).await;
+            assert!(body.contains("Power Word Quill") && body.contains("CJ Pais"));
+            let full = page(Some(&bundle), prefix, demo);
+            let response = load(&full, &path, "br").await;
+            assert!(response.extensions().get::<Immutable>().is_none());
+            assert_eq!(response.headers()[header::CONTENT_ENCODING], "br");
+            assert_eq!(text(response).await, "compressed");
+            assert_eq!(text(load(&full, &path, "").await).await, "[]");
+        }
     }
 
     #[tokio::test]

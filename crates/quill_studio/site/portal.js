@@ -242,6 +242,13 @@ async function effect(e,deliver){
         location.replace(base+'/')
         return
     }
+    if(e.kind==='licenses'){
+        try{
+            const response=await fetch(base+'/licenses.json',{mode:'same-origin',redirect:'error',credentials:'omit'})
+            deliver('a:license-data',response.ok?await response.text():'')
+        }catch{deliver('a:license-data','')}
+        return
+    }
     if(e.kind==='file')return pickFile(e,deliver)
     if(demo){
         if(e.kind==='save'){

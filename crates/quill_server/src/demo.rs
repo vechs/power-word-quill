@@ -67,6 +67,9 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
                     concat!(
                         "const pwqMessages = ",
                         include_str!("../web/messages.json"),
+                        // Classic tour forbids fetches. Keep its credits in this static script.
+                        ";\nconst pwqDemoLicenses = ",
+                        include_str!("../web/licenses.json"),
                         ";\nconst lanternCoast = ",
                         include_str!("../web/demo/lantern-coast.json"),
                         ";\n",

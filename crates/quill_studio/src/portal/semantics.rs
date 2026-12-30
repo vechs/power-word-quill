@@ -151,6 +151,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         "spacer",
         "signup",
         "separator",
+        "licenses",
+        "license-title",
+        "license-text",
         "preferences",
         "pref-fields",
         "pref-tabs",
@@ -295,7 +298,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         if swatch {
             attr("data-swatch", &n.value)?;
         }
-        if swatch
+        if n.has("license-title") {
+            attr("aria-expanded", if n.checked { "true" } else { "false" })?;
+        } else if swatch
             || (n.checked && !n.has("pref-tab"))
             || n.has("active")
             || n.has("tag-tab")

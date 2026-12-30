@@ -297,3 +297,7 @@ dialog:has(.classification-filter){width:min(94vw,46rem)}
 section.login-qr{display:grid;gap:.8rem;justify-items:center;text-align:center;margin:1rem 0}
 .login-qr canvas{max-width:100%;height:auto}
 .login-qr strong{font:1.4rem monospace;letter-spacing:.15em;color:var(--gold)}
+
+.licenses summary{cursor:pointer;padding:.75rem 0;border-bottom:1px solid var(--edge);color:var(--gold)}
+.licenses details[open] summary{margin-bottom:.75rem}
+.licenses .preserve{line-height:1.55;overflow-wrap:anywhere}

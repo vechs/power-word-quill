@@ -14,6 +14,26 @@ async function classicFallback(host){
     await host.wait('document.querySelector("#gate #login")')
     assert.equal(await host.evaluate('!!document.querySelector("#pwq-loading")'),false)
 }
+async function licenses(host){
+    const {wait,evaluate}=host
+    const path=await evaluate('location.pathname')
+    await evaluate('document.querySelector("header button[data-avatar]").click()')
+    await activate(host,'Licenses')
+    await wait('document.querySelectorAll("[data-license-title]").length>7')
+    await fill(host,'Search by project or license','hAnDy')
+    await wait('document.querySelectorAll("[data-license-title]").length===1')
+    await activate(host,'Handy · MIT')
+    await wait('document.querySelector("[data-license-text]")?.textContent.includes("2025 CJ Pais")')
+    assert.equal(await evaluate('document.querySelector("[data-license-title]").getAttribute("aria-expanded")'),'true')
+    assert(await evaluate('document.querySelector("#pwq-reader").scrollWidth<=innerWidth+1'))
+    await activate(host,'Handy · MIT')
+    await wait('!document.querySelector("[data-license-text]")')
+    await fill(host,'Search by project or license','wasm-bindgen-')
+    await wait('document.querySelector("[data-license-title]")?.textContent.startsWith("wasm-bindgen-")')
+    await activate(host,'Close')
+    await wait('!document.querySelector("[role=dialog]")')
+    assert.equal(await evaluate('location.pathname'),path)
+}
 async function login(host,name,password){
     await host.wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
     await host.evaluate(`(()=>{
@@ -31,6 +51,8 @@ await serve(null,async demo=>{
             await login(host,'demo','demo')
             await wait(transcript)
             assert.equal(await evaluate('location.pathname'),'/demo/sessions')
+            await licenses(host)
+            await wait(transcript)
             for(const mode of ['dark','light','contrast','dark']){
                 if(await evaluate('document.querySelector("#pwq-reader > div").dataset.theme')!==mode)
                     await evaluate('document.querySelector("[data-theme-cycle]").click()')
@@ -152,6 +174,8 @@ if(process.argv.includes('--postgres'))await withPreviews(async(root,_,password)
         const page='document.querySelector("main h1")?.textContent==="Preferences"'
         await wait(page)
         assert.equal(await evaluate('location.pathname'),prefix+'/preferences')
+        await licenses(host)
+        await wait(page)
         assert(await evaluate('!!sessionStorage.getItem("pwq.token/tools/pwq") && !sessionStorage.getItem("pwq.token")'))
         await visit(base+'/preferences')
         await wait(page)

@@ -69,6 +69,9 @@ impl App {
         self.fields.insert(key.to_owned(), value.to_string());
     }
     fn open(&mut self, modal: &str) {
+        if self.modal == "a:licenses" {
+            self.clear_licenses();
+        }
         if self.modal == "a:wizard" {
             self.stop_wizard();
         }

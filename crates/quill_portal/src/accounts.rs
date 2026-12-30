@@ -4,6 +4,7 @@ mod billing;
 mod bridge;
 mod grants;
 mod library;
+mod licenses;
 mod manage;
 mod policy;
 pub(crate) mod preferences;
@@ -16,6 +17,7 @@ use policy::*;
 #[derive(Default)]
 pub(crate) struct State {
     billing: billing::Billing,
+    licenses: Option<Vec<licenses::License>>,
     bridge: bridge::Bridge,
     relay: relay::Relay,
     wizard: wizard::Wizard,

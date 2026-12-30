@@ -2662,5 +2662,10 @@
   "Public link revoked.": "公开链接已撤销。",
   "Link status unknown. Check your full sign-in and refresh before trying again.": "链接状态未知。请确认已完整登录并刷新后再试。",
   "Stop access for everyone with this link? Readers may have kept copies.": "停止所有持有此链接的人的访问？读者可能已保留副本。",
-  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "任何持有链接的人均可在一小时内免登录阅读和复制标题及正文。图片、秘密区块与讨论保持私密。编辑讲义会终止访问。"
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "任何持有链接的人均可在一小时内免登录阅读和复制标题及正文。图片、秘密区块与讨论保持私密。编辑讲义会终止访问。",
+  "Licenses": "许可证",
+  "Search by project or license": "按项目或许可证搜索",
+  "No matching licenses.": "没有匹配的许可证。",
+  "This package did not include a license file.": "此软件包不包含许可证文件。",
+  "Could not load licenses. Reopen to try again.": "无法加载许可证。请重新打开此页面以重试。"
 }

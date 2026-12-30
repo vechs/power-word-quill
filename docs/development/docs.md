@@ -10,7 +10,7 @@ Capture the default demo from the packaged server or [run the hybrid portal](sha
 
 ## Update credits
 
-Edit `crates/quill/assets/acknowledgements.json` and translate any new role in each desktop catalogue. Check each licence against its upstream source. Only reuse the MIT or Apache template if its terms match. Run `python3 scripts/package-rust-licenses.py --docs` and commit the generated `docs/reference/acknowledgements.md`. CI checks this page against the desktop credits before publishing.
+Edit `crates/quill/assets/acknowledgements.json` and translate any new role in each desktop catalogue. Check each licence against its upstream source. Only reuse the MIT or Apache template if its terms match. Run `python3 scripts/package-rust-licenses.py --docs` and commit the generated `docs/reference/acknowledgements.md` and `crates/quill_server/web/licenses.json`. Browser builds add the selected renderer’s Cargo inventory to the built-in credits. The classic demo includes the built-in notices in its script to preserve its no-network policy. CI checks this page against the desktop credits before publishing.
 
 ## Preview locally
 

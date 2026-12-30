@@ -2662,5 +2662,10 @@
   "Public link revoked.": "Enlace público revocado.",
   "Link status unknown. Check your full sign-in and refresh before trying again.": "Estado desconocido. Comprueba tu sesión y actualiza antes de reintentar.",
   "Stop access for everyone with this link? Readers may have kept copies.": "¿Retirar el acceso a quienes tengan el enlace? Pueden haber guardado copias.",
-  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Cualquiera con el enlace puede leer y copiar el título y el texto sin iniciar sesión durante una hora. Imágenes, secretos y comentarios quedan privados. Editar el documento finaliza el acceso."
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Cualquiera con el enlace puede leer y copiar el título y el texto sin iniciar sesión durante una hora. Imágenes, secretos y comentarios quedan privados. Editar el documento finaliza el acceso.",
+  "Licenses": "Licencias",
+  "Search by project or license": "Buscar por proyecto o licencia",
+  "No matching licenses.": "No hay licencias que coincidan.",
+  "This package did not include a license file.": "Este paquete no incluye un archivo de licencia.",
+  "Could not load licenses. Reopen to try again.": "No se pudieron cargar las licencias. Vuelve a abrir esta vista para intentarlo de nuevo."
 }

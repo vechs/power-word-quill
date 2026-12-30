@@ -27,3 +27,14 @@ body.hybrid #pwq-reader .wizard-panel {
     & .wizard-stat {display:flex; flex-direction:column}
     & button {white-space:normal; min-height:44px; height:auto}
 }
+#pwq-reader > div [role=dialog][data-licenses] {
+    width:min(100%,48rem); overflow-wrap:anywhere;
+    & input {max-width:100%; width:100%}
+    & button[data-license-title] {
+        text-align:left; white-space:normal; height:auto; min-height:44px;
+        margin-top:.45rem; width:100%; overflow-wrap:anywhere
+    }
+    & [data-license-title]::before {content:"▸ "; color:var(--pwq-accent)}
+    & [data-license-title][aria-expanded=true]::before {content:"▾ "}
+    & [data-license-text] {white-space:pre-wrap; line-height:1.55}
+}

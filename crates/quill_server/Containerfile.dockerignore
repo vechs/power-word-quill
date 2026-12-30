@@ -11,6 +11,7 @@
 !crates/quill_server/web/*.html
 !crates/quill_server/web/*.css
 !crates/quill_server/web/messages.json
+!crates/quill_server/web/licenses.json
 !crates/quill_server/web/power-word-quill.svg
 !crates/quill_server/web/emoji-add.svg
 !crates/quill_server/web/home.svg
@@ -30,6 +31,8 @@
 !crates/quill_server/web/eye.svg
 !crates/quill_server/web/eye-closed.svg
 # Only the public browser assets, including their precompressed variants.
+!dist/hybrid/licenses.json
+!dist/hybrid/licenses.json.br
 !dist/hybrid/*.js
 !dist/hybrid/*.js.br
 !dist/hybrid/portal.css

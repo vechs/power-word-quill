@@ -875,3 +875,44 @@ fn only_future_public_rolls_reach_an_explicitly_enabled_room() {
     assert!(app.modal.is_empty());
     assert!(!app.notice.contains("untrusted"));
 }
+
+#[test]
+fn licenses_use_only_public_build_data_and_preserve_the_underlying_draft() {
+    for mut app in [
+        App::default(),
+        workspace(),
+        App {
+            demo: true,
+            ..workspace()
+        },
+    ] {
+        app.set("draft", "not published");
+        app.accounts_action("a:menu", "");
+        assert!(contains(&app.accounts_header()[0], "Licenses"));
+        app.accounts_action("a:licenses", "");
+        assert_eq!(app.effects, [json!({"kind":"licenses"})]);
+        assert!(contains(&app.accounts_modal(), "Loading"));
+        let data = include_str!("../../../quill_server/web/licenses.json");
+        app.accounts_action("a:license-data", data);
+        assert!(contains(&app.accounts_modal(), "Power Word Quill"));
+        app.set("license-search", "hAnDy");
+        assert!(!contains(&app.accounts_modal(), "Power Word Quill"));
+        let view = app.accounts_modal();
+        let handy = view.children[1]
+            .children
+            .iter()
+            .find(|row| row.text == "Handy · MIT")
+            .expect("Handy");
+        app.accounts_action(&handy.action, "");
+        assert!(contains(&app.accounts_modal(), "2025 CJ Pais"));
+        app.accounts_action(&handy.action, "");
+        assert!(!contains(&app.accounts_modal(), "2025 CJ Pais"));
+        app.set("license-search", "absent");
+        assert!(contains(&app.accounts_modal(), "No matching licenses"));
+        app.accounts_action("a:escape", "");
+        app.accounts_action("a:license-data", data);
+        assert!(app.modal.is_empty() && app.accounts.licenses.is_none());
+        assert!(app.get("license-search").is_empty());
+        assert_eq!(app.get("draft"), "not published");
+    }
+}

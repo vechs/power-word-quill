@@ -2662,5 +2662,10 @@
   "Public link revoked.": "Public link revoked.",
   "Link status unknown. Check your full sign-in and refresh before trying again.": "Link status unknown. Check your full sign-in and refresh before trying again.",
   "Stop access for everyone with this link? Readers may have kept copies.": "Stop access for everyone with this link? Readers may have kept copies.",
-  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access."
+  "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.": "Anyone with the link can read and copy this title and text for one hour without signing in. Images, secret blocks and discussion stay private. Editing this handout ends access.",
+  "Licenses": "Licenses",
+  "Search by project or license": "Search by project or license",
+  "No matching licenses.": "No matching licenses.",
+  "This package did not include a license file.": "This package did not include a license file.",
+  "Could not load licenses. Reopen to try again.": "Could not load licenses. Reopen to try again."
 }

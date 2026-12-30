@@ -46,7 +46,7 @@ impl App {
         }
     }
     pub(crate) fn accounts_action(&mut self, action: &str, value: &str) {
-        if !self.demo && self.bridge_action(action, value) {
+        if self.license_action(action, value) || (!self.demo && self.bridge_action(action, value)) {
             return;
         }
         if action == "a:menu" {
@@ -489,6 +489,7 @@ impl App {
                 "Sign in",
                 vec![caption("p", "Opening your identity provider…")],
             ),
+            "a:licenses" => self.licenses_sheet(),
             "a:signout" => sheet(
                 "Sign out of Power Word Quill?",
                 vec![primary("Sign out", "a:end")],

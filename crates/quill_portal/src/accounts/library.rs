@@ -91,10 +91,14 @@ impl App {
                     if self.has_plan() {
                         entries.push(command("Plan and usage", "a:plan"));
                     }
+                    entries.push(command("Licenses", "a:licenses"));
                     entries.push(command("Sign out", "a:signout"));
                     entries
                 } else {
-                    vec![command("Sign in", "a:show-login")]
+                    vec![
+                        command("Sign in", "a:show-login"),
+                        command("Licenses", "a:licenses"),
+                    ]
                 })
                 .key("account-menu"),
             );

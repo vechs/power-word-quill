@@ -658,6 +658,8 @@ SOFTWARE.</pre>
 
 Open **[Settings](../guide/settings.md) → About**. Search by project or licence, then choose an entry to read its notice. Select it again to collapse the text. The GitHub and Documentation buttons open your browser.
 
+In the server or demo browser, open your **avatar → Licenses**. Search by project or licence, then expand an entry to read the notice. The packaged interface includes its WebAssembly dependency list. The standalone classic interface and the classic tour include the built-in credits.
+
 The dependency list varies by operating system and build. Each desktop package includes a `rust-packages.txt` inventory generated from Cargo and the notices supplied by dependencies. If a package omits a licence file, About shows the declared licence and links to its project when available.
 
 | Package | Where to find the files |

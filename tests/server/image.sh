@@ -11,7 +11,7 @@ case "$1" in
         # Verify the default points at the exact portal tested before packaging.
         # A server can still start with just the embedded classic interface.
         # shellcheck disable=SC2016 # Evaluate PWQ_PORTAL_DIR inside the container.
-        (cd dist/hybrid && sha256sum ./*.js ./*.css ./*.wasm ./*.br) |
+        (cd dist/hybrid && sha256sum ./licenses.json ./*.js ./*.css ./*.wasm ./*.br) |
             "$engine" run --rm -i --network none --entrypoint sh "$image" -ec '
                 cd "${PWQ_PORTAL_DIR:?missing hybrid portal}"
                 sha256sum -c -

@@ -35,7 +35,16 @@ async function probe(){
     const menu=$('account-menu'),form=$('draft')
     const submit=()=>form.onsubmit({preventDefault(){}})
     $('manage').click()
-    check(!menu.hidden && Array.from(menu.children,b=>b.textContent).join('/')==='Profile/Preferences/Security/Sign out','Avatar menu')
+    check(!menu.hidden && Array.from(menu.children,b=>b.textContent).join('/')==='Profile/Preferences/Security/Licenses/Sign out','Avatar menu')
+    await menu.children[3].onclick()
+    const search=form.querySelector('input[type=search]')
+    search.value='hAnDy'
+    search.dispatchEvent(new Event('input'))
+    check(form.querySelectorAll('details').length===1,'License search')
+    form.querySelector('summary').click()
+    check(form.querySelector('details[open]').textContent.includes('2025 CJ Pais'),'License attribution')
+    $('close').click()
+    $('manage').click()
     await menu.children[0].onclick()
     form.querySelector('input').value='Robin Lark'
     await submit()
@@ -108,4 +117,4 @@ async function probe(){
     } finally {window.fetch=previous}
 }
 
-await checkBrowser('Profile',probe,{options:['--window-size=390,760']})
+await checkBrowser('Profile',probe,{extra:['licenses.json'],options:['--window-size=390,760']})
