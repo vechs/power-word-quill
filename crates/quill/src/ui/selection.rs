@@ -291,7 +291,7 @@ impl Desktop {
                         }),
                 )
                 .child(
-                    icon_button("batch-bin", "bin.svg", tr("Bin selected entries"))
+                    tool_button("batch-bin", "bin.svg", tr("Bin selected entries"))
                         .on_click(cx.listener(|v, _, _, cx| v.apply_selection(None, None, cx))),
                 )
                 .child(

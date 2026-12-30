@@ -579,9 +579,9 @@ fn checkbox(
 
 fn visibility_button(id: impl Into<gpui::ElementId>, visible: bool) -> Stateful<Div> {
     if visible {
-        icon_button(id, "eye.svg", tr("Hide"))
+        tool_button(id, "eye.svg", tr("Hide"))
     } else {
-        icon_button(id, "eye-closed.svg", tr("Reveal"))
+        tool_button(id, "eye-closed.svg", tr("Reveal"))
     }
 }
 
