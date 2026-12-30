@@ -225,6 +225,51 @@ async fn list(
     Ok(Json(rows))
 }
 
+pub(super) async fn lock_searches(tx: &mut auth::Tx, account: Uuid) -> ApiResult<()> {
+    // Serialize the cap without taking a stronger lock on membership rows.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,34))")
+        .bind(account.to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+// Update only the shared subset, preserving expressions this server cannot execute.
+async fn mirror(
+    tx: &mut auth::Tx,
+    w: Uuid,
+    c: Uuid,
+    account: Uuid,
+    q: &str,
+    add: bool,
+) -> ApiResult<()> {
+    sqlx::query("INSERT INTO campaign_preferences AS p(workspace_id,campaign_id,author,kind,version,operation,body)
+       SELECT $1,$2,$3,'searches',1,gen_random_uuid(),CASE WHEN $5 THEN jsonb_build_object($4::text,true) ELSE '{}'::jsonb END WHERE pwq_common_search($4)
+       ON CONFLICT (workspace_id,campaign_id,author,kind) DO UPDATE SET
+       version=p.version+1,operation=excluded.operation,body=CASE WHEN $5 THEN p.body || excluded.body ELSE p.body - $4::text END
+       WHERE (p.body ? $4::text)<>$5")
+       .bind(w).bind(c).bind(account).bind(q).bind(add).execute(&mut **tx).await?;
+    if add
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT count(*)>250 FROM campaign_preferences p
+        CROSS JOIN LATERAL jsonb_object_keys(p.body) WHERE
+        (workspace_id,campaign_id,author,kind)=($1,$2,$3,'searches')",
+        )
+        .bind(w)
+        .bind(c)
+        .bind(account)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Remove a saved search first",
+        ));
+    }
+    changes::account(tx, account).await?;
+    Ok(())
+}
+
 async fn save(
     State(state): State<AppState>,
     user: User,
@@ -233,17 +278,14 @@ async fn save(
 ) -> ApiResult<Json<Value>> {
     parse(&req.query)?;
     let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
-    // Serialize the cap without taking a stronger lock on membership rows.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,34))")
-        .bind(user.id.to_string())
-        .execute(&mut *tx)
-        .await?;
+    lock_searches(&mut tx, user.id).await?;
     let id:Uuid=sqlx::query_scalar("INSERT INTO saved_searches(workspace_id,campaign_id,user_id,query)
         SELECT $1,$2,$3,$4 WHERE (SELECT count(*) FROM saved_searches
         WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3))<50
         ON CONFLICT(workspace_id,campaign_id,user_id,query) DO UPDATE SET query=excluded.query RETURNING id")
         .bind(w).bind(c).bind(user.id).bind(req.query.trim()).fetch_optional(&mut *tx).await?
         .ok_or(ApiError(StatusCode::CONFLICT,"Remove a saved search first"))?;
+    mirror(&mut tx, w, c, user.id, req.query.trim(), true).await?;
     tx.commit().await?;
     Ok(Json(json!({"id":id})))
 }
@@ -254,8 +296,10 @@ async fn remove(
     Path((w, c, id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
-    sqlx::query("DELETE FROM saved_searches WHERE (workspace_id,campaign_id,user_id,id)=($1,$2,$3,$4) RETURNING id")
+    lock_searches(&mut tx, user.id).await?;
+    let removed:String=sqlx::query_scalar("DELETE FROM saved_searches WHERE (workspace_id,campaign_id,user_id,id)=($1,$2,$3,$4) RETURNING query")
         .bind(w).bind(c).bind(user.id).bind(id).fetch_one(&mut *tx).await?;
+    mirror(&mut tx, w, c, user.id, &removed, false).await?;
     tx.commit().await?;
     Ok(Json(json!({})))
 }

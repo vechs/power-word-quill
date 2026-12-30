@@ -65,6 +65,31 @@ def check(env, a, b):
     assert delta["removed"] == ["session/"+sid] and delta["resources"] == {}
     assert not api(b,sync+"?cursor="+before["cursor"],player)["unchanged"]
     api(a,ws+"/sessions/"+cid+"/"+sid,player,status=404)
+    # Personal searches work without ownership. Preserve unknown expressions
+    # without offering them as weaker browser filters.
+    searches=sync+"/searches"
+    mine=dict(account=guest["user_id"],base=0,operation=uid(),
+              body={"source:speaker":True,"speaker:@gm OR tag:ic":True})
+    for host in (a,b):
+        assert api(host,searches,player,mine,"PUT")=={"version":1}
+    assert "searches" not in api(b,sync,token)["resources"]
+    api(a,searches,token,status=404)
+    assert api(b,searches,player)["body"]==mine["body"]
+    assert [row["query"] for row in api(a,path+"/searches",player)]==["source:speaker"]
+    saved=api(a,path+"/searches",player,dict(query="tag:ooc"))
+    assert api(b,searches,player)["body"]["tag:ooc"]
+    api(a,searches,player,mine,"PUT",409)
+    api(b,path+"/searches/"+saved["id"],player,method="DELETE")
+    assert api(a,searches,player)["body"]==mine["body"]
+    for kind,content in [("vocabulary",{'["gate","Gait"]':True}),
+                         ("attribution",{sid:dict(guests=["Lee"],tracks={uid():"Ash"})})]:
+        if kind=="vocabulary":
+            api(a,sync+"/"+kind,player,dict(mine,body={}),"PUT")
+            assert api(b,sync+"/"+kind,player)["body"]=={}
+        else:
+            api(a,sync+"/"+kind,player,dict(mine,body=content),"PUT",403)
+        api(a,sync+"/"+kind,token,dict(upload,body=content),"PUT")
+        assert api(b,sync+"/"+kind,token)["body"]==content
     return sync,token,api(b,sync,token)
 
 

@@ -5,6 +5,7 @@ use super::*;
 mod extras;
 #[path = "../../quill_core/src/speaker_replica.rs"]
 mod speaker_replica;
+mod views;
 use axum::extract::{Path, Query};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -132,6 +133,21 @@ async fn manifest(
             activity.unwrap_or_default().to_string(),
         );
     }
+    if user.account().is_ok() {
+        let prefs: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT kind,version FROM campaign_preferences
+          WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3 AND (kind<>'searches' OR $4)",
+        )
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .bind(policy.transcript)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (kind, v) in prefs {
+            heads.insert(kind, v.to_string());
+        }
+    }
     if member.owns(c) && user.account().is_ok() {
         let extras:Vec<(String,i64)>=sqlx::query_as("SELECT kind,version FROM campaign_resources WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3")
           .bind(w).bind(c).bind(user.id).fetch_all(&mut *tx).await?;
@@ -166,7 +182,14 @@ async fn manifest(
 }
 
 type Resource = (Uuid, Uuid, String);
-async fn owner(state: &AppState, user: &User, (w, c, kind): &Resource) -> ApiResult<auth::Tx> {
+fn personal(kind: &str) -> bool {
+    matches!(kind, "views" | "searches" | "vocabulary")
+}
+async fn authorised_resource(
+    state: &AppState,
+    user: &User,
+    (w, c, kind): &Resource,
+) -> ApiResult<auth::Tx> {
     user.account()?;
     if !matches!(
         kind.as_str(),
@@ -178,15 +201,17 @@ async fn owner(state: &AppState, user: &User, (w, c, kind): &Resource) -> ApiRes
             | "identities"
             | "vocabulary"
             | "attribution"
+            | "views"
+            | "searches"
     ) {
         return Err(INVALID);
     }
     let (mut tx, m) = user.workspace(&state.pool, *w).await?;
-    m.check(*c, true)?;
-    if !m.owns(*c)
-        || !auth::access::Policy::load(&mut tx, *w, *c, user.id)
-            .await?
-            .copy
+    m.check(*c, !personal(kind))?;
+    let policy = auth::access::Policy::load(&mut tx, *w, *c, user.id).await?;
+    if !policy.copy
+        || (!personal(kind) && !m.owns(*c))
+        || (kind == "searches" && !policy.transcript)
     {
         return Err(DENIED);
     }
@@ -202,9 +227,11 @@ async fn fetch(
     user: User,
     Path(scope): Path<Resource>,
 ) -> ApiResult<Response> {
-    let mut tx = owner(&state, &user, &scope).await?;
+    let mut tx = authorised_resource(&state, &user, &scope).await?;
     let (w, c, kind) = scope;
-    let row: Option<(i64,Value)>=sqlx::query_as("SELECT version,body FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)")
+    let row: Option<(i64,Value)>=sqlx::query_as(if personal(&kind) {
+        "SELECT version,body FROM campaign_preferences WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)"
+    } else {"SELECT version,body FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4)"})
       .bind(w).bind(c).bind(user.id).bind(&kind).fetch_optional(&mut *tx).await?;
     // The first upload requires a fresh authorisation check and confirmation
     // that no previous identities exist. An empty store has no payload.
@@ -231,25 +258,70 @@ async fn write(
     Path(scope): Path<Resource>,
     Json(req): Json<Change>,
 ) -> ApiResult<Response> {
-    let mut tx = owner(&state, &user, &scope).await?;
+    let mut tx = authorised_resource(&state, &user, &scope).await?;
     let (w, c, kind) = scope;
     if req.account != user.id || req.base < 0 || req.operation.is_nil() || !valid(&kind, &req.body)
     {
         return Err(INVALID);
     }
-    let result:Option<i64>=sqlx::query_scalar("INSERT INTO campaign_resources AS d(workspace_id,campaign_id,author,kind,version,body,operation)
+    if kind == "searches" {
+        search::lock_searches(&mut tx, user.id).await?;
+    }
+    let result:Option<i64>=sqlx::query_scalar(if personal(&kind) {
+      "INSERT INTO campaign_preferences AS d(workspace_id,campaign_id,author,kind,version,body,operation)
+      SELECT $1,$2,$3,$4,1,$5,$6 WHERE $7::bigint=0 OR EXISTS(SELECT FROM campaign_preferences WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4))
+      ON CONFLICT(workspace_id,campaign_id,author,kind) DO UPDATE
+      SET version=CASE WHEN d.operation=$6 THEN d.version ELSE d.version+1 END,body=$5,operation=$6
+      WHERE (d.version=$7 AND d.operation<>$6) OR (d.operation=$6 AND d.body=$5 AND d.version-1=$7)
+      RETURNING version"
+    } else {"INSERT INTO campaign_resources AS d(workspace_id,campaign_id,author,kind,version,body,operation)
       SELECT $1,$2,$3,$4,1,$5,$6 WHERE $7::bigint=0 OR EXISTS(SELECT FROM campaign_resources WHERE (workspace_id,campaign_id,author,kind)=($1,$2,$3,$4))
       ON CONFLICT (workspace_id,campaign_id,author,kind) DO UPDATE
       SET version=CASE WHEN d.operation=$6 THEN d.version ELSE d.version+1 END,body=$5,operation=$6,changed_at=now()
       WHERE (d.version=$7 AND d.operation<>$6) OR (d.operation=$6 AND d.body=$5 AND d.version-1=$7)
-      RETURNING version")
-      .bind(w).bind(c).bind(user.id).bind(kind).bind(req.body).bind(req.operation).bind(req.base)
+      RETURNING version"})
+      .bind(w).bind(c).bind(user.id).bind(&kind).bind(&req.body).bind(req.operation).bind(req.base)
       .fetch_optional(&mut *tx).await?;
     let version = result.ok_or(ApiError(
         StatusCode::CONFLICT,
         "Campaign data changed. Review both versions.",
     ))?;
-    changes::workspace(&mut tx, w).await?;
+    if kind == "searches" {
+        // Keep browser-only syntax and row identities untouched.
+        sqlx::query(
+            "DELETE FROM saved_searches WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3)
+             AND pwq_common_search(query) AND NOT ($4::jsonb ? query)",
+        )
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .bind(&req.body)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO saved_searches(workspace_id,campaign_id,user_id,query)
+           SELECT $1,$2,$3,q FROM jsonb_object_keys($4::jsonb) q WHERE pwq_common_search(q) ON CONFLICT DO NOTHING")
+           .bind(w).bind(c).bind(user.id).bind(&req.body).execute(&mut *tx).await?;
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT count(*)>50 FROM saved_searches
+             WHERE (workspace_id,campaign_id,user_id)=($1,$2,$3)",
+        )
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await?
+        {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Remove a saved search first",
+            ));
+        }
+    }
+    if personal(&kind) {
+        changes::account(&mut tx, user.id).await?;
+    } else {
+        changes::workspace(&mut tx, w).await?;
+    }
     tx.commit().await?;
     Ok(private(json!({"version":version})))
 }
@@ -271,6 +343,17 @@ fn valid(kind: &str, body: &Value) -> bool {
             .is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
     }
     match kind {
+        "views" => views::valid(body),
+        "searches" => body.as_object().is_some_and(|o| {
+            o.len() <= 250
+                && o.iter().all(|(q, v)| {
+                    v == true
+                        && !q.is_empty()
+                        && q.trim() == q
+                        && q.len() <= 512
+                        && !q.chars().any(char::is_control)
+                })
+        }),
         "identities" => speaker_replica::valid(body),
         "vocabulary" | "attribution" => extras::valid(kind, body),
         "roster" => {
