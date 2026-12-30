@@ -65,6 +65,7 @@ impl App {
     }
     pub(crate) fn notebook_close(&mut self) {
         self.leave_review();
+        self.notebook.binding = None;
         self.notebook.review = Review::default();
         self.notebook.confirmation = None;
         self.park_draft();

@@ -945,6 +945,9 @@ impl App {
             return Ok(());
         }
         if home {
+            if let Some(binding) = old.and_then(|m| m.get("only_me")) {
+                payload["only_me"] = binding.clone();
+            }
             payload["local"] = json!(true);
             payload["author"] = self.workspace["user_id"].clone();
             payload["id"] = json!(anchor.id);

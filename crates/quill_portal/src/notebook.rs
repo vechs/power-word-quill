@@ -6,6 +6,7 @@ use std::collections::HashMap;
 mod discussion;
 mod editor;
 mod journal;
+mod private_copy;
 pub(crate) mod prose;
 #[path = "../../quill_server/src/material_protocol.rs"]
 #[expect(
@@ -33,6 +34,7 @@ pub(crate) struct State {
     discussion: discussion::Discussion,
     review: review::Review,
     anchor: Anchor,
+    binding: Option<private_copy::Review>,
     public_link: Option<public_link::Panel>,
     confirmation: Option<(String, String)>,
 }
@@ -161,6 +163,7 @@ impl App {
     }
     pub(crate) fn notebook_load(&mut self) {
         self.notebook.public_link = None;
+        self.notebook.binding = None;
         let scope = self.note_scope();
         if scope != self.notebook.scope {
             self.notebook = State {
@@ -480,6 +483,14 @@ impl App {
                 actions.push(command("Stop sharing", format!("n:unshare:{id}")));
             }
         }
+        if self.linkable_private(m) {
+            let label = if m["only_me"].is_null() {
+                "Link private copy"
+            } else {
+                "Review private copy"
+            };
+            actions.push(command(label, format!("n:bind:open:{id}")).glyph("link"));
+        }
         if self.owned_note(m) {
             actions.push(command("Edit", format!("n:edit:{id}")).glyph("edit"));
             actions.push(command("Remove", format!("n:delete:{id}")).glyph("delete"));
@@ -515,6 +526,7 @@ impl App {
                 )],
             ),
             "n:edit" | "n:reference" => self.note_editor(),
+            "n:bind" => self.binding_view(),
             "n:discussion" => self.thread_view(),
             "n:review" => self.review_view(),
             _ => sheet("Notebook", vec![caption("p", "Please reopen this entry.")]),
@@ -543,6 +555,7 @@ impl App {
             tag
         };
         match tag {
+            _ if tag.starts_with("n:binding:") => self.binding_reply(tag, &data),
             _ if tag.starts_with("n:public:") => self.public_link_reply(tag, &data),
             _ if tag.starts_with("n:preview:") => self.journal_reply(tag, data),
             "n:members" => self.notebook.members = data.as_array().cloned().unwrap_or_default(),
@@ -610,6 +623,7 @@ impl App {
             self.notebook.public_link = None;
         }
         match op {
+            "bind" => self.binding_action(id, arg, value),
             "public" => self.public_link_action(id, arg, value),
             "journal" if self.tab == "Knowledge" => self.journal_action(id, arg, value),
             "link" if self.tab == "Knowledge" => self.journal_action("link", id, value),
