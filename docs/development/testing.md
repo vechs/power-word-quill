@@ -342,6 +342,49 @@ cargo test --locked --lib -p fontdb@0.24.0
 
 When upstream validates the table in both loading paths, run the truncated-table regression against that release. Remove the two `fontdb_024` patches, the workspace exclusion, this local copy, the special licence packaging branch and the dedicated CI step together. Refresh both lockfiles and check desktop and Android licence bundles. Keep the separate `crates/compat/fontdb` adapter until cosmic-text no longer requests 0.23.
 
+## Review model payloads and citations
+
+Use synthetic evidence. Keep source IDs in the local or server mapping and include an identifier in a tool result only when the next action needs it. Review the provider request separately from the authenticated worker envelope, which carries job and lease information.
+
+| Path | What leaves the component | Checks to preserve |
+| --- | --- | --- |
+| Desktop Ask on OpenAI, Claude, Gemini, Grok, Ollama, llama.cpp and vLLM | The question, roster, cast, chronological six-field excerpts and approved optional context. Follow-up sends one previous exchange. | Keep session boundaries, match numeric citations back to exact records and validate original evidence before reopening. Exclude credentials, private paths and relay IDs. |
+| Session reads, search, markers, passages, roll events, statistics and roster | A requested page or aggregate. Metadata-aware reads preserve chapter, scene, roll and highlight evidence. Ask uses question-local line numbers. | Preserve natural faces, totals and rerolls. Skip die styling. Check session ownership of numbers before translating passages and pending edits. Keep corrections and highlights subject to approval. |
+| Desktop Review Queue, Curate and Obsidian | Numbered dialogue plus requested references, cast, adjacent context, title hints or relevant public events. | Keep read-only neighbours outside editable targets. Scope citations to exact batches. Validate and stage files locally. |
+| Notebook reads, campaign search, reference search and proposed links | Approved excerpts with navigation IDs, revision cursors or reference keys. Exact quotes support change proposals. | Require a permitted full read to cite a document. Recheck permissions, revisions and source content. Keep secrets, attachments and discussion out. |
+| External desktop MCP | `read_dialogue` sends visible speech and one page revision. `resolve_dialogue` emits only requested line IDs and available private links. | Use the same offset. Reject changed pages, hidden entries and duplicate or absent positions. External clients can still explicitly request richer reads. |
+| Wizard MCP | GM-approved context only. Speech uses numbered excerpts with one version per page. Draft proposals can cite positions. | Use the same speech filter and order on read and resolution. Recheck access and version in the draft transaction. Preserve canonical UUIDs for later review. |
+| Managed and workspace reviews, including synced clients | Server builds numbered batches and synthesises findings from original source numbers. Worker forwards only the model prompt and inference settings. | Reject invented or stale sources. Keep exact quotations for highlights. Check saved proposal links across batches and replicas. |
+| Classic browser range review and manual Jobs | Range review projects six fields from selected speech. A manual text job sends the user-supplied prompt verbatim. | Recheck current session and selection before submission. Never append records automatically to a manual prompt. Audio transcription is a separate, explicit workflow. |
+
+### Synthetic measurement
+
+The `compact_rows_keep_exact_citations_and_session_boundaries` test uses 350 short entries across two sessions. The deterministic fixture retained all six fields and recovered all 350 original pairs. The JSON evidence body fell from 71,393 to 29,447 bytes. With tiktoken 0.14.0 the counts fell from 28,308 to 8,785 tokens for `o200k_base` and from 27,966 to 8,788 for `cl100k_base`. These figures exclude instructions, tool definitions, wrappers and generated replies. Actual savings depend on line length and tokenizer.
+
+To reproduce the counts, install tiktoken in a disposable Python environment. The initial run may fetch public encoding tables. Only the synthetic test emits the two JSON bodies when the flag is set.
+
+```sh
+PWQ_MEASURE_SYNTHETIC_ASK=1 cargo test --locked -p quill_core --lib compact_rows_keep_exact -- --nocapture |
+  python3 -c 'import sys, tiktoken
+for line in sys.stdin:
+    if line.startswith("PWQ_SYNTHETIC_"):
+        label, body = line.rstrip().split(" ", 1)
+        print(label, len(body.encode()), *[len(tiktoken.get_encoding(n).encode(body)) for n in ("o200k_base", "cl100k_base")])'
+```
+
+Run the complete Rust tests and the local provider captures. The Python fixtures need local PostgreSQL tools and freshly built `quill_server` and `quill_worker` on PATH.
+
+```sh
+cargo test --locked -p quill_core -p quill_intelligence
+cargo test --locked -p quill_core --lib assistant -- --ignored --test-threads=1
+node --test tests/server/intelligence.test.mjs
+python3 tests/server/wizard_mcp.py
+python3 tests/server/intelligence.py
+python3 tests/server/intelligence_worker.py
+```
+
+These tests check evidence, transport boundaries and backlink correctness against synthetic responses. They cannot establish equal writing quality or inference accuracy on a live model. For a model change, compare the same synthetic prompts and decoding settings, then adjudicate factual coverage, unsupported claims, speaker attribution, conflicting testimony, correction precision and citation accuracy before rollout.
+
 ## Before tagging
 
 Check the Desktop, Android, Server and Portal parity workflows for the intended

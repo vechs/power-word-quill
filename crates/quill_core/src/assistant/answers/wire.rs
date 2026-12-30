@@ -2,6 +2,19 @@
 //! authoritative inputs intact for fingerprinting and bookmark revalidation.
 use super::*;
 
+// Relay deduplication IDs and rendering preferences add no game evidence.
+// Keep public dice faces and totals distinct, including discarded faces.
+fn project_event(event: &mut Value) {
+    if let Some(fields) = event.as_object_mut() {
+        fields.retain(|key, _| {
+            matches!(
+                key.as_str(),
+                "kind" | "text" | "user" | "token" | "total" | "d20" | "dice"
+            )
+        });
+    }
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Lines {
     entries: Vec<(Uuid, Uuid)>,
@@ -23,6 +36,15 @@ impl Lines {
 
     fn project(&mut self, tool: &str, mut result: Value) -> StorageResult<Value> {
         let session = result["session"].clone();
+        let shared = if matches!(tool, "read_passage" | "read_session" | "search_transcripts") {
+            result["entries"].as_array().and_then(|rows| {
+                let first = &rows.first()?["session"];
+                (!first.is_null() && rows.iter().all(|row| row["session"] == *first))
+                    .then(|| first.clone())
+            })
+        } else {
+            None
+        };
         for entry in result["entries"].as_array_mut().into_iter().flatten() {
             match tool {
                 "read_dialogue" => {
@@ -32,12 +54,23 @@ impl Lines {
                 "read_session" | "read_passage" | "search_transcripts" | "search_campaign"
                     if !entry["session"].is_null() && !entry["id"].is_null() =>
                 {
+                    if let Some(event) = entry.get_mut("foundry") {
+                        project_event(event);
+                    }
                     entry["id"] = json!(self.number(
                         serde_json::from_value(entry["session"].clone())?,
                         serde_json::from_value(entry["id"].clone())?,
                     ));
+                    if shared.is_some() {
+                        if let Some(fields) = entry.as_object_mut() {
+                            fields.remove("session");
+                        }
+                    }
                 }
                 "list_markers" | "list_foundry_events" => {
+                    if let Some(event) = entry.get_mut("event") {
+                        project_event(event);
+                    }
                     entry["line"] = json!(self.number(
                         serde_json::from_value(session.clone())?,
                         serde_json::from_value(entry["line"].clone())?,
@@ -45,6 +78,9 @@ impl Lines {
                 }
                 _ => {}
             }
+        }
+        if let Some(shared) = shared {
+            result["session"] = shared;
         }
         if tool == "read_passage" {
             result["line"] = json!(self.number(
@@ -73,7 +109,9 @@ impl Receipt {
                 let number = self.lines.number(row.session, row.id);
                 entries.push(sessions.row(group, &row, Some(number)));
                 if let Some(event) = row.foundry {
-                    events.push(json!({"line":number,"event":event}));
+                    let mut projected = json!(event);
+                    project_event(&mut projected);
+                    events.push(json!({"line":number,"event":projected}));
                 }
             }
             body[group] = Value::Array(entries);
@@ -82,7 +120,12 @@ impl Receipt {
             body["foundryEvents"] = Value::Array(events);
         }
         if tools {
-            if sessions.ids.len() > 1 || body["selectedSession"].is_null() {
+            if sessions.ids.len() > 1
+                || sessions
+                    .ids
+                    .first()
+                    .is_some_and(|id| json!(id) != body["selectedSession"])
+            {
                 body["sessionIds"] = json!(sessions.ids);
             }
         } else if let Some(object) = body.as_object_mut() {
@@ -153,10 +196,14 @@ mod tests {
 
     #[test]
     fn compact_rows_keep_exact_citations_and_session_boundaries() -> StorageResult<()> {
-        let s1 = Uuid::new_v4();
-        let s2 = Uuid::new_v4();
+        let fixture_id = |n: u32| {
+            let hash = ring::digest::digest(&ring::digest::SHA256, &n.to_be_bytes());
+            Uuid::from_slice(&hash.as_ref()[..16]).expect("16 bytes")
+        };
+        let s1 = fixture_id(351);
+        let s2 = fixture_id(352);
         let rows: Vec<_> = (0..350).rev().map(|n| {
-            json!({"session":if n<200 {s1} else {s2},"id":Uuid::new_v4(),"time": n as f64 + 0.125,
+            json!({"session":if n<200 {s1} else {s2},"id":fixture_id(n),"time": f64::from(n) + 0.125,
                 "speaker":"Robin","actor":"Nettle","tag":"ic","text":"The lantern at the pier flashed twice."})
         }).collect();
         let body = json!({"campaign":{"name":"Synthetic"},"selectedSession":null,
@@ -169,6 +216,10 @@ mod tests {
             body.to_string().len(),
             wire.to_string().len()
         );
+        if std::env::var_os("PWQ_MEASURE_SYNTHETIC_ASK").is_some() {
+            println!("PWQ_SYNTHETIC_RAW {body}");
+            println!("PWQ_SYNTHETIC_COMPACT {wire}");
+        }
         assert!(wire.to_string().len() * 2 < body.to_string().len());
         assert!(!wire.to_string().contains(&s1.to_string()));
         for (i, row) in rows.iter().rev().enumerate() {
@@ -202,6 +253,32 @@ mod tests {
     }
 
     #[test]
+    fn public_roll_evidence_excludes_relay_and_style_data() -> StorageResult<()> {
+        let session = Uuid::new_v4();
+        let line = Uuid::new_v4();
+        let event = json!({"kind":"roll","text":"Roll","user":"Alex","d20":12,"total":24,"token":"Mara",
+            "id":"relay-private","dieStyle":{"foreground":"red"}});
+        let mut numbers = Lines::default();
+        let page = numbers.project(
+            "read_session",
+            json!({"entries":[{"session":session,"id":line,"foundry":event}]}),
+        )?;
+        let events = numbers.project(
+            "list_foundry_events",
+            json!({"session":session,"entries":[{"line":line,"event":event}]}),
+        )?;
+        assert_eq!(page["session"], json!(session));
+        assert_eq!(page["entries"][0]["id"], events["entries"][0]["line"]);
+        assert!(page["entries"][0].get("session").is_none());
+        assert_eq!(page["entries"][0]["foundry"], events["entries"][0]["event"]);
+        assert_eq!(
+            events["entries"][0]["event"],
+            json!({"kind":"roll","text":"Roll","user":"Alex","d20":12,"total":24,"token":"Mara"})
+        );
+        Ok(())
+    }
+
+    #[test]
     fn dialogue_tools_pin_real_rows_and_refuse_stale_bookmarks() -> StorageResult<()> {
         let tmp = tempfile::tempdir()?;
         let folder = tmp.path().join("Game/.callnotes");
@@ -218,6 +295,13 @@ mod tests {
                 "speaker":"Alex","actor":"Mara","tag":"ic","text":"Read me"}),
             )?;
         }
+        let edit = json!({"lineID":ids[0],"record":{"type":"correction",
+            "speaker":"Robin","actor":"Nettle","tag":"ooc","text":"Revised."}});
+        archive::append(
+            &package.join("feed-journal.jsonl"),
+            format!("{edit}\n").as_bytes(),
+            true,
+        )?;
         let input =
             json!({"session":session,"provider":"ollama","prompt":"Read","bookmarkable":true});
         let result = ask_with_receipt(&folder, &input, |_, body, receipt| {
@@ -237,6 +321,10 @@ mod tests {
             let output: Value = serde_json::from_str(&compact)?;
             let n = &output["entries"][0][0];
             assert_ne!(n, 1);
+            assert_eq!(
+                output["entries"][0],
+                json!([n, 978307200000_i64, "Robin", "Nettle", "ooc", "Revised."])
+            );
             let restored =
                 receipt.arguments("read_passage", json!({"session":session,"line":n}))?;
             assert_eq!(restored["line"], json!(ids[0]));
