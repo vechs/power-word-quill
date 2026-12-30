@@ -157,54 +157,130 @@ impl Desktop {
     }
 
     fn preview_outbox(&mut self, campaign: Uuid, cx: &mut Context<Self>) {
-        let link = &mut self.server.current;
+        let link = &self.server.current;
         let Some(profile) = link
             .profile
             .as_ref()
-            .filter(|p| {
-                p.campaign == campaign
-                    && p.scope.paused
-                    && p.root == self.settings.root
-                    && !link.scanning
-            })
+            .filter(|p| p.campaign == campaign && p.root == self.settings.root && !link.scanning)
             .cloned()
         else {
             return;
         };
         let generation = Arc::clone(&link.publication_stop);
+        let client = if profile.scope.paused || self.server.rejected() {
+            None
+        } else {
+            self.server.client_for(&profile.url, &link.material_stop)
+        };
         let live = self
             .live
             .as_ref()
             .filter(|l| l.started)
             .and_then(|l| self.active.map(|id| (id, l.id)));
-        link.scanning = true;
-        link.outbox = None;
+        self.server.current.scanning = true;
+        self.server.current.outbox = None;
         cx.notify();
-        let task = self
-            .runtime
-            .spawn_blocking(move || profile.pending_sessions(live).ok());
+        let task = self.runtime.spawn_blocking(move || {
+            let changes = profile.pending_sessions(live).ok();
+            let checkpoints = profile.checkpoints().ok();
+            let plan = client.and_then(|api| {
+                let account = profile.workspace.user_id?;
+                api.recovery_options(profile.workspace.id)
+                    .ok()?
+                    .into_iter()
+                    .find(|plan| plan.id == campaign && plan.account() == Some(account))
+            });
+            (profile, changes, checkpoints, plan)
+        });
         cx.spawn(async move |this, cx| {
-            let result = task.await.ok().flatten();
+            let result = task.await.ok();
             let _ = this.update(cx, |app, cx| {
+                let rejected = app.server.rejected();
                 if let Some(link) = app.server.publication_mut(campaign)
                     && Arc::ptr_eq(&generation, &link.publication_stop)
                 {
                     link.scanning = false;
-                    link.outbox = Some(result.map_or_else(
-                        || tr("Could not check local changes.").to_owned(),
-                        |changes| {
-                            format!(
-                                "{} {} · {} {} · {} {}",
-                                tr("New sessions"),
-                                changes.new,
-                                tr("To compare"),
-                                changes.changed,
-                                tr("Withdrawals"),
-                                changes.withdrawals
-                            )
-                        },
-                    ));
                     cx.notify();
+                    let Some((profile, changes, checkpoints, plan)) = result else {
+                        link.outbox = Some(tr("Could not check local changes.").to_owned());
+                        return;
+                    };
+                    if !link.profile.as_ref().is_some_and(|p| {
+                        p.root == profile.root
+                            && p.url == profile.url
+                            && p.workspace.id == profile.workspace.id
+                            && p.workspace.user_id == profile.workspace.user_id
+                            && p.scope == profile.scope
+                            && p.recordings == profile.recordings
+                    }) {
+                        return;
+                    }
+                    let mut rows = Vec::new();
+                    if let Some(counts) = changes {
+                        rows.push(format!(
+                            "{} · {} {} · {} {}",
+                            tr("Sessions"),
+                            tr("Confirmed"),
+                            counts.confirmed,
+                            tr("Excluded"),
+                            counts.excluded
+                        ));
+                        rows.push(format!(
+                            "{} {} · {} {} · {} {}",
+                            tr("New sessions"),
+                            counts.new,
+                            tr("To compare"),
+                            counts.changed,
+                            tr("Withdrawals"),
+                            counts.withdrawals
+                        ));
+                    } else {
+                        rows.push(tr("Could not check local changes.").to_owned());
+                    }
+                    if link.review.is_some() {
+                        rows.push(format!(
+                            "{} · {}",
+                            tr("Sessions"),
+                            tr("Review server edits")
+                        ));
+                    }
+                    if let Some(checkpoints) = checkpoints {
+                        for c in checkpoints {
+                            let status = if !c.enabled {
+                                tr("Excluded")
+                            } else if rejected || !profile.workspace.owns(campaign) {
+                                tr("Unavailable")
+                            } else if c.review {
+                                tr("Review")
+                            } else if c.pending {
+                                tr("Pending")
+                            } else if c.version > 0 {
+                                tr("Confirmed")
+                            } else {
+                                tr("Unavailable")
+                            };
+                            let revision =
+                                if c.version > 0 && !rejected && profile.workspace.owns(campaign) {
+                                    format!(" · v{}", c.version)
+                                } else {
+                                    String::new()
+                                };
+                            rows.push(format!("{} · {status}{revision}", metadata::title(c.kind)));
+                        }
+                    } else {
+                        rows.push(format!(
+                            "{} · {}",
+                            tr("Review campaign data"),
+                            tr("Unavailable")
+                        ));
+                    }
+                    rows.push(format!("{} · {}", tr("History"), tr("Local only")));
+                    rows.push(tr("Recover from server").to_owned());
+                    rows.push(plan.filter(|_| !rejected).map_or_else(
+                        || tr("Unavailable").to_owned(),
+                        |plan| recovery::inventory(&plan, None),
+                    ));
+                    link.outbox = Some(rows.join("\n"));
                 }
             });
         })
@@ -312,8 +388,8 @@ impl Desktop {
                 group = mixed_warning(group, &profile.scope);
             }
         }
-        if paused && !panel.draft.editing {
-            group = group.child(
+        if !panel.draft.editing {
+            group = group.child(recovery::backup_notice()).child(
                 div()
                     .flex()
                     .gap_2()
@@ -324,8 +400,10 @@ impl Desktop {
                             "inspect-outbox",
                             if panel.current.scanning {
                                 tr("Checking…")
-                            } else {
+                            } else if paused {
                                 tr("Check local changes")
+                            } else {
+                                tr("Check sync and recovery")
                             },
                         )
                         .when(panel.current.scanning, |b| b.aria_disabled(true))
@@ -334,7 +412,13 @@ impl Desktop {
                         ),
                     )
                     .when_some(panel.current.outbox.clone(), |row, result| {
-                        row.child(label(result).whitespace_normal())
+                        row.child(
+                            div().flex().flex_col().gap_1().children(
+                                result
+                                    .lines()
+                                    .map(|line| label(line.to_owned()).whitespace_normal()),
+                            ),
+                        )
                     }),
             );
         }

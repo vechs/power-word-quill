@@ -18,6 +18,7 @@ struct Entry {
     name: String,
     grant: Option<Uuid>,
     documents: BTreeMap<Uuid, u64>,
+    image_count: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -25,6 +26,7 @@ pub(super) struct Revision {
     account: Uuid,
     grant: Option<Uuid>,
     documents: BTreeMap<Uuid, u64>,
+    image_count: Option<usize>,
 }
 
 // This is deliberately not a deserialised desktop notebook. No local paths,
@@ -111,6 +113,7 @@ impl Inventory {
                         account: manifest.account,
                         grant: entry.grant,
                         documents: entry.documents,
+                        image_count: entry.image_count,
                     }),
                 },
             );
@@ -120,6 +123,14 @@ impl Inventory {
 }
 
 impl Plan {
+    pub(crate) fn account(&self) -> Option<Uuid> {
+        self.revision.as_ref().map(|r| r.account)
+    }
+
+    pub(crate) fn image_count(&self) -> Option<usize> {
+        self.revision.as_ref().and_then(|r| r.image_count)
+    }
+
     pub(crate) fn document_count(&self) -> usize {
         self.revision.as_ref().map_or(0, |rev| rev.documents.len())
     }

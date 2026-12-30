@@ -13,6 +13,40 @@ pub(super) struct Recovery {
     selected: Option<usize>,
 }
 
+pub(super) fn inventory(plan: &Plan, audio: Option<bool>) -> String {
+    let mut lines = Vec::new();
+    for (title, count, enabled) in [
+        (tr("Sessions"), Some(plan.sessions.len()), true),
+        (
+            tr("Audio tracks"),
+            Some(plan.track_count(false)),
+            audio.unwrap_or(true),
+        ),
+        (tr("Room tracks"), Some(plan.track_count(true)), plan.rooms),
+        (tr("Documents"), Some(plan.document_count()), plan.documents),
+        (
+            tr("Images"),
+            plan.image_count(),
+            plan.documents && plan.attachments,
+        ),
+    ] {
+        let line = match count {
+            None | Some(0) => format!("{title} · {}", tr("Unavailable")),
+            Some(n) if audio.is_some() && !enabled => format!("{title} · {n} · {}", tr("Excluded")),
+            Some(n) => format!("{title} · {n} · {}", tr("Confirmed")),
+        };
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+pub(super) fn backup_notice() -> Div {
+    label(tr(
+        "For a full backup, close PWQ and copy the entire transcript folder.",
+    ))
+    .whitespace_normal()
+}
+
 impl Desktop {
     pub(super) fn recovery_form(&self, mut group: Div, cx: &Context<Self>) -> Div {
         let panel = &self.server;
@@ -110,13 +144,14 @@ impl Desktop {
             }));
             body = body
                 .child(heading(tr("Recover from server")))
-                .child(label(format!(
-                    "{} · {} {}",
-                    plan.name,
-                    tr("Sessions"),
-                    plan.sessions.len()
-                )))
-                .child(label(summary).whitespace_normal());
+                .child(label(plan.name.clone()).whitespace_normal())
+                .children(
+                    inventory(plan, Some(state.audio))
+                        .lines()
+                        .map(|line| label(line.to_owned())),
+                )
+                .child(label(summary).whitespace_normal())
+                .child(backup_notice());
             if plan.document_count() > 0 {
                 let toggle = option_switch(
                     "restore-documents",
@@ -132,7 +167,7 @@ impl Desktop {
                     }
                 }));
                 body = body.child(div().flex().items_center().gap_2().flex_wrap()
-                    .child(toggle).child(label(plan.document_count().to_string())))
+                    .child(toggle))
                     .child(label(tr("Includes text and links between copied documents. Secret blocks and discussions stay on the server.")).whitespace_normal());
                 if plan.documents {
                     body = body.child(
@@ -156,7 +191,7 @@ impl Desktop {
                     );
                 }
             }
-            if !plan.sessions.is_empty() {
+            if plan.track_count(false) > 0 {
                 body = body.child(download);
             }
             if plan.has_rooms() {
@@ -184,7 +219,11 @@ impl Desktop {
                 )));
             }
             for session in plan.sessions.iter().skip(state.page * 6).take(6) {
-                body = body.child(label(session.name.clone()).whitespace_normal());
+                let name = session.revision.parse::<u64>().map_or_else(
+                    |_| session.name.clone(),
+                    |rev| format!("{} · v{rev}", session.name),
+                );
+                body = body.child(label(name).whitespace_normal());
                 for description in plan.room_labels(session) {
                     body = body.child(label(description).whitespace_normal());
                 }

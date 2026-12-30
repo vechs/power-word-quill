@@ -4,6 +4,8 @@ use super::*;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct Outbox {
+    pub confirmed: usize,
+    pub excluded: usize,
     pub new: usize,
     pub changed: usize,
     pub withdrawals: usize,
@@ -51,10 +53,14 @@ impl Profile {
                     Some(head) if !head.deleted => {
                         if head.revision != stamp(&(session, &refs))? {
                             pending.changed += 1;
+                        } else {
+                            pending.confirmed += 1;
                         }
                     }
                     _ => pending.new += 1,
                 }
+            } else {
+                pending.excluded += 1;
             }
         }
         pending.withdrawals = heads
@@ -135,7 +141,10 @@ mod tests {
         );
         assert_eq!(
             profile.outbox(sample, &heads, root.path())?,
-            Outbox::default()
+            Outbox {
+                excluded: 1,
+                ..Default::default()
+            }
         );
         Ok(())
     }

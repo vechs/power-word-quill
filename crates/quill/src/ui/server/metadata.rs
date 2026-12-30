@@ -127,15 +127,7 @@ impl Desktop {
         }) else {
             return group;
         };
-        let title = match panel.item.kind {
-            "actors" => tr("Actors"),
-            "identities" => tr("Sync speaker identities"),
-            "vocabulary" => tr("Approved spellings"),
-            "attribution" => tr("Guests and speaker tracks"),
-            "references" => tr("References"),
-            "chapters" => tr("Chapters"),
-            _ => tr("Campaign members"),
-        };
+        let title = title(panel.item.kind);
         let mut group = group.child(heading(title));
         for line in panel.rows.iter().skip(panel.page * 4).take(4) {
             group = group.child(label(line.clone()).whitespace_normal());
@@ -278,5 +270,17 @@ impl Desktop {
             });
         })
         .detach();
+    }
+}
+
+pub(super) fn title(kind: &str) -> &'static str {
+    match kind {
+        "actors" => tr("Actors"),
+        "identities" => tr("Sync speaker identities"),
+        "vocabulary" => tr("Approved spellings"),
+        "attribution" => tr("Guests and speaker tracks"),
+        "references" => tr("References"),
+        "chapters" => tr("Chapters"),
+        _ => tr("Campaign members"),
     }
 }

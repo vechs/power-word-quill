@@ -224,6 +224,14 @@ impl Api {
 }
 
 impl Plan {
+    pub(crate) fn track_count(&self, rooms: bool) -> usize {
+        self.reviewed
+            .values()
+            .flatten()
+            .filter(|t| t.room.is_some() == rooms)
+            .count()
+    }
+
     pub(crate) fn recording_bytes(&self, audio: bool) -> u64 {
         self.reviewed
             .values()

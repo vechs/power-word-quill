@@ -80,6 +80,14 @@ The desktop journal remains authoritative. Automatic imports of new completed se
 
 The desktop limits reconstructed highlight quotes to 64 MiB per session. If a review would exceed that limit, no choices are saved. Keep more desktop highlight values or ask a session editor to reduce the shared highlights before retrying. If recovery exceeds the limit, PWQ discards the staged campaign.
 
+## Check sync and recovery
+
+In **Connected Devices**, choose **Check sync and recovery** for a snapshot. The first section compares selected local sessions with saved acknowledgements and shows the last acknowledged revision of each enabled private category. A pending write may still need to be sent. Review means PWQ needs a decision before it can proceed. While paused, **Check local changes** reads only this computer.
+
+**Recover from server** shows a separate inventory of currently accessible completed sessions, audio tracks, room tracks, copyable documents and images. Unavailable can mean nothing is visible, permission is missing or the server could not be reached. Never use an empty result as evidence of deletion. Excluding a category from a restore leaves its server copies alone.
+
+For a full backup, close PWQ and copy the entire transcript folder, including hidden files. Recovery leaves the copy unlinked. Confirm the intended account, workspace and campaign before enabling sharing again.
+
 ## Recover from server
 
 <!-- /coderabbit-ai-generated:v1 -->

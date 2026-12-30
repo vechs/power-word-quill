@@ -256,7 +256,42 @@ pub(crate) struct Comparison {
     version: u64,
     dir: PathBuf,
 }
+pub(crate) struct Checkpoint {
+    pub kind: &'static str,
+    pub enabled: bool,
+    pub version: u64,
+    pub pending: bool,
+    pub review: bool,
+}
+
 impl Profile {
+    // Report acknowledgements only. Never transfer payloads to the UI or
+    // create a new ledger as a side effect of checking an offline link.
+    pub(crate) fn checkpoints(&self) -> StorageResult<Vec<Checkpoint>> {
+        let dir = self.directory()?;
+        let db = if self.scope.has_private() && dir.join("replication.sqlite3").try_exists()? {
+            Some(Ledger::open(&dir)?)
+        } else {
+            None
+        };
+        let mut rows = Vec::new();
+        for kind in KINDS {
+            let enabled = self.scope.private_enabled(kind);
+            let state = match &db {
+                Some(db) if enabled => db.read(kind)?.1,
+                _ => State::default(),
+            };
+            rows.push(Checkpoint {
+                kind,
+                enabled,
+                version: state.version,
+                pending: state.pending.is_some(),
+                review: state.review.is_some(),
+            });
+        }
+        Ok(rows)
+    }
+
     pub(crate) fn metadata_comparison(&self) -> StorageResult<Option<Comparison>> {
         let dir = self.directory()?;
         let db = Ledger::open(&dir)?;
