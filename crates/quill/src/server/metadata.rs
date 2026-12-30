@@ -6,7 +6,7 @@ use quill_sync::replication::{Manifest, merge};
 use std::collections::BTreeSet;
 
 mod identities;
-const KINDS: [&str; 9] = [
+const KINDS: [&str; 10] = [
     "roster",
     "actors",
     "chapters",
@@ -16,6 +16,7 @@ const KINDS: [&str; 9] = [
     "attribution",
     "searches",
     "views",
+    "pins",
 ];
 
 fn snapshot(
@@ -79,6 +80,10 @@ fn selected(profile: &Profile, heads: &BTreeMap<Uuid, Head>, folder: &Path) -> B
 
 // Narrowing the shared session list must not remove the other sessions' data.
 fn keep_unselected(kind: &str, new: &mut Value, prior: &Value, ids: &BTreeSet<Uuid>) {
+    if kind == "pins" {
+        quill_core::references::Library::retain_unmatched_preferences(new, prior);
+        return;
+    }
     let (target, old) = match kind {
         "chapters" | "attribution" => (new, prior),
         "actors" => (&mut new["stages"], &prior["stages"]),
@@ -191,6 +196,7 @@ impl Engine {
                 continue;
             }
             if state.base.as_ref() == Some(&local)
+                || (kind == "pins" && version == 0 && local == json!({"order":[]}))
                 || (matches!(
                     kind,
                     "identities" | "searches" | "vocabulary" | "attribution"

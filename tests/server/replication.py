@@ -65,6 +65,14 @@ def check(env, a, b):
     assert delta["removed"] == ["session/"+sid] and delta["resources"] == {}
     assert not api(b,sync+"?cursor="+before["cursor"],player)["unchanged"]
     api(a,ws+"/sessions/"+cid+"/"+sid,player,status=404)
+    pref={"id":uid(),"active":False}
+    def save_pins(order,status):
+        api(a,sync+"/pins",player,dict(account=guest["user_id"],base=0,operation=uid(),body={"order":order}),"PUT",status)
+    save_pins([dict(pref,text="not permitted")],400)
+    save_pins([pref,pref],400)
+    save_pins([pref],200)
+    assert api(b,sync+"/pins",player)["body"]=={"order":[pref]}
+    api(b,sync+"/pins",token,status=404)
     # Personal searches work without ownership. Preserve unknown expressions
     # without offering them as weaker browser filters.
     searches=sync+"/searches"

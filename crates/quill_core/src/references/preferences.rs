@@ -1,7 +1,7 @@
 //! Private display preferences match one imported edition by its immutable
 //! document ID. An archived citation pin is historical evidence, never a preference.
 use super::*;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::io::{BufReader, ErrorKind};
 
 const LIMIT: usize = 4096;

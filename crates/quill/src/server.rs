@@ -102,6 +102,8 @@ pub(crate) struct Scope {
     pub searches: bool,
     #[serde(default)]
     pub views: bool,
+    #[serde(default)]
+    pub pin_preferences: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub documents: BTreeMap<Uuid, DocumentLink>,
     pub omit_microphone: bool,
@@ -117,6 +119,7 @@ impl Scope {
             || self.attribution
             || self.searches
             || self.views
+            || self.pin_preferences
     }
 
     fn private_enabled(&self, kind: &str) -> bool {
@@ -127,6 +130,7 @@ impl Scope {
             "attribution" => self.attribution,
             "searches" => self.searches,
             "views" => self.views,
+            "pins" => self.pin_preferences,
             _ => false,
         }
     }

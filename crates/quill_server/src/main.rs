@@ -261,6 +261,8 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (60, include_str!("../migrations/0060_integrity.sql")),
     (61, include_str!("../migrations/0061_private_matching.sql")),
     (62, include_str!("../migrations/0062_personal_views.sql")),
+    (63, include_str!("../migrations/0063_search_delta.sql")),
+    (64, include_str!("../migrations/0064_reference_order.sql")),
 ];
 
 #[tokio::main]

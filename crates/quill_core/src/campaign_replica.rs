@@ -107,6 +107,7 @@ pub fn snapshot(
     kind: &str,
 ) -> StorageResult<Value> {
     match kind {
+        "pins" => references::Library::preferences(folder),
         "searches" => {
             let queries = crate::search::saved(folder)?;
             let value = Value::Object(
@@ -197,6 +198,7 @@ pub fn apply(
         .as_object()
         .ok_or_else(|| invalid("Invalid campaign data"))?;
     match kind {
+        "pins" => references::Library::apply_preferences(folder, body)?,
         "searches" => install_searches(folder, body)?,
         "vocabulary" => Memory::load(folder)?.replace_approved(folder, body)?,
         "attribution" => attribution::apply(folder, selected, body)?,

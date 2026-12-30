@@ -183,7 +183,7 @@ async fn manifest(
 
 type Resource = (Uuid, Uuid, String);
 fn personal(kind: &str) -> bool {
-    matches!(kind, "views" | "searches" | "vocabulary")
+    matches!(kind, "views" | "searches" | "vocabulary" | "pins")
 }
 async fn authorised_resource(
     state: &AppState,
@@ -202,6 +202,7 @@ async fn authorised_resource(
             | "vocabulary"
             | "attribution"
             | "views"
+            | "pins"
             | "searches"
     ) {
         return Err(INVALID);
@@ -343,6 +344,18 @@ fn valid(kind: &str, body: &Value) -> bool {
             .is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
     }
     match kind {
+        "pins" => {
+            body.as_object().is_some_and(|o| o.len() == 1)
+                && body["order"].as_array().is_some_and(|docs| {
+                    let mut seen = std::collections::HashSet::new();
+                    docs.len() <= 4096
+                        && docs.iter().all(|v| {
+                            keys(v, &["id", "active"])
+                                && v["active"].is_boolean()
+                                && v["id"].as_str().is_some_and(|s| id(s) && seen.insert(s))
+                        })
+                })
+        }
         "views" => views::valid(body),
         "searches" => body.as_object().is_some_and(|o| {
             o.len() <= 250
