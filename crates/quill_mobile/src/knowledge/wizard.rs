@@ -185,35 +185,27 @@ impl Panel {
             let revision = self.revision;
             let accessible = format!("{caption} · {display}");
             field = field.child(
-                action(
-                    ("wizard-field", id),
-                    if select {
-                        format!("{display} ▾")
-                    } else {
-                        display
-                    },
-                    false,
-                    cx,
-                    move |r| {
-                        if let Some(p) = r.current_wizard().filter(|p| p.revision == revision) {
-                            if select {
-                                p.picker = if p.picker == key {
-                                    String::new()
-                                } else {
-                                    key.clone()
-                                };
+                action(("wizard-field", id), display, false, cx, move |r| {
+                    if let Some(p) = r.current_wizard().filter(|p| p.revision == revision) {
+                        if select {
+                            p.picker = if p.picker == key {
+                                String::new()
                             } else {
-                                p.picker.clear();
-                                p.prompt(
-                                    InputField::Draft(key.clone()),
-                                    &caption,
-                                    &value,
-                                    multiline,
-                                );
-                            }
+                                key.clone()
+                            };
+                        } else {
+                            p.picker.clear();
+                            p.prompt(InputField::Draft(key.clone()), &caption, &value, multiline);
                         }
-                    },
-                )
+                    }
+                })
+                .when(select, |v| {
+                    v.gap_2().child(Controls::new(colours(), 1.).glyph(
+                        Glyph::ChevronDown.path(),
+                        16.,
+                        colours().text,
+                    ))
+                })
                 .aria_label(accessible)
                 .line_clamp(3)
                 .max_w_full(),
