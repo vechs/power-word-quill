@@ -4605,6 +4605,7 @@ dependencies = [
  "quill-wayland",
  "quill_core",
  "quill_design",
+ "quill_portal",
  "quill_sync",
  "quill_ui",
  "rustix",

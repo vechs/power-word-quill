@@ -42,7 +42,7 @@ fn item_origin(d: &catalog::Document) -> Option<String> {
     }
 }
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
 
@@ -211,20 +211,10 @@ impl Desktop {
                 )
             })
             .child(div().flex_1());
-        if w.draft.is_none()
-            && let Some(url) = self.wizard_browser()
-        {
+        if w.draft.is_none() && self.wizard_browser().is_some() {
             bar = bar.child(
-                action_button(
-                    "world-wizard",
-                    "export.svg",
-                    tr("Campaign wizard in browser"),
-                )
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    if app.wizard_browser().as_ref() == Some(&url) {
-                        cx.open_url(&url);
-                    }
-                })),
+                button("world-wizard", wizard::TITLE)
+                    .on_click(cx.listener(|app, _, _, cx| app.begin_wizard(cx))),
             );
         }
         if self.can_publish_foundry() && w.draft.is_none() {
@@ -1526,6 +1516,9 @@ impl Desktop {
     }
 
     pub(in crate::ui) fn world_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.world.wizard.is_some() {
+            return self.wizard_workspace(cx);
+        }
         if self
             .world
             .draft

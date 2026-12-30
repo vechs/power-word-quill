@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+quill_portal = { path = "../quill_portal" }
 quill_design = { path = "../quill_design" }
 quill_ui = { path = "../quill_ui" }
 sha2 = "0.11"

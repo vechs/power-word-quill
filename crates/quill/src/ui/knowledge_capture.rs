@@ -51,6 +51,8 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Worlds", None),
                 ("Public-link", None),
                 ("Developer", None),
+                ("Wizard", None),
+                ("Encounter", None),
                 ("Campaign", None),
                 ("Spellings", None),
                 ("Identities", None),
@@ -63,6 +65,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if matches!(name, "Calendar" | "Worlds") {
                 weak.update(cx, |v, cx| v.capture_world(name, cx))
                     .expect("worlds");
+            } else if matches!(name, "Wizard" | "Encounter") {
+                weak.update(cx, |v, cx| v.capture_wizard(name, cx))
+                    .expect("campaign wizard");
             } else if name == "Developer" {
                 weak.update(cx, |v, cx| v.capture_developer(cx))
                     .expect("developer portal");

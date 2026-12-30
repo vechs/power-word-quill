@@ -9,6 +9,7 @@ use comparison::Comparison;
 mod events;
 mod rich;
 mod view;
+mod wizard;
 use catalog::{Access, Catalog, Kind, LinkFile, Page, Publication, Published};
 
 #[derive(Deserialize)]
@@ -136,6 +137,7 @@ impl Draft {
 
 #[derive(Default)]
 pub(super) struct World {
+    wizard: Option<wizard::Editor>,
     campaign: Option<Uuid>,
     client: Option<Client>,
     registered: bool,
@@ -169,6 +171,7 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn leave(&mut self) {
+        self.wizard = None;
         self.confirming = None;
         self.saved_until = None;
         self.page = None;
@@ -924,6 +927,10 @@ impl Desktop {
     }
 
     pub(super) fn world_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.world.wizard.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if self.world.confirming.is_some() {
             self.world.confirming = None;
         } else if self.world.importing {

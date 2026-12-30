@@ -424,9 +424,18 @@ impl Api {
         path: &str,
         data: &Value,
     ) -> StorageResult<T> {
+        self.send_json(path, data, 2048)
+    }
+
+    fn send_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        data: &Value,
+        max_bytes: usize,
+    ) -> StorageResult<T> {
         let _write = self.activity.upload();
         let payload = serde_json::to_vec(data)?;
-        if payload.len() > 2048 {
+        if payload.len() > max_bytes {
             return Err(invalid().into());
         }
         let request = self
@@ -455,7 +464,19 @@ impl Api {
         Ok(())
     }
 
+    pub(crate) fn wizard(&self, path: &str, method: &str, body: &Value) -> StorageResult<Value> {
+        match method {
+            "GET" => self.get(path),
+            "POST" => self.send_json(path, body, 64 * 1024),
+            "PUT" => self.put_json(path, body),
+            "DELETE" => self.delete_json(path),
+            _ => Err(invalid().into()),
+        }
+    }
     fn delete(&self, path: &str) -> StorageResult<u64> {
+        Ok(self.delete_json::<Committed>(path)?.version)
+    }
+    fn delete_json<T: DeserializeOwned>(&self, path: &str) -> StorageResult<T> {
         let _write = self.activity.upload();
         let request = self
             .agent
@@ -463,7 +484,7 @@ impl Api {
             .header("Authorization", self.bearer()?);
         self.check_active()?;
         let response = request.call().inspect_err(|e| self.observe_error(e))?;
-        Ok(Self::decode::<Committed>(response)?.version)
+        Self::decode(response)
     }
 }
 
