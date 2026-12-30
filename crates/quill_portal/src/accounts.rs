@@ -63,6 +63,7 @@ pub(crate) struct State {
     links: Value,
     hints: Value,
     detail: Value,
+    grant: Option<grants::Draft>,
     characters: Value,
     scope: String,
 }

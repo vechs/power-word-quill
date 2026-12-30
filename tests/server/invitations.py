@@ -75,6 +75,11 @@ def check_guest(env, west, east):
     assert "Do not expose" not in json.dumps(preview)
     access = preview["members"][0]
     assert access["guest_until"] and access["policy"]["transcript"]
+    targeted = dict(note, visibility="selected", recipients=[user], title="Guest only")
+    api(west, camp + "/materials/" + uid(), owner, targeted, "PUT")
+    before = api(east, camp + "/access", owner)
+    assert before["writing"]["selected"] == {user: 1}
+    assert targeted["title"] not in json.dumps(before)
     assert api(west, "/workspaces", token)[0]["guest_until"] == access["guest_until"]
     assert any(m["guest_until"] == access["guest_until"] for m in api(east, ws+"/members", owner))
     assert not any(m["guest_until"] for m in api(east, ws+"/members", token))
@@ -88,6 +93,9 @@ def check_guest(env, west, east):
     assert not api(east, camp + "/access", owner)["members"]
     api(east, camp + "/materials", token, status=404)
     api(west, ws + "/catalog?view=true", token, status=404)
+    expired = api(east, camp + "/access", owner)
+    assert not expired["members"] and expired["writing"]["selected"] == {}
+    assert user not in json.dumps(expired)
     api(east, "/join", token, new_link)
     assert api(west, "/workspaces", token)[0]["role"] == "player"
     print("Guest scope, expiry and explicit re-invitation passed")

@@ -20,20 +20,12 @@ pub(super) async fn citation(
         return Err(MISSING);
     }
 
-    // Lock the reader before consulting either policy. Role and policy
-    // changes acquire the workspace or affected membership exclusively.
-    sqlx::query(
-        "SELECT user_id FROM memberships
-         WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) AND (campaign_id IS NULL OR campaign_id=$3 OR EXISTS(
-          SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$3) AND d.rejoined_as IS NOT NULL))
-         FOR SHARE",
-    )
-    .bind(wid)
-    .bind(check.reader)
-    .bind(cid)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(MISSING)?;
+    // Use the same membership snapshot as a real reader. This includes
+    // rejoined campaigns, departures, guest expiry and campaign deletion.
+    // A role change or removal cannot commit until this transaction ends.
+    auth::Membership::lock(&mut tx, wid, check.reader)
+        .await?
+        .check(cid, false)?;
 
     // Extract only the stored identifiers. Never accept a session or line
     // from the caller and never expose the target's policy or other notes.
@@ -42,9 +34,7 @@ pub(super) async fn citation(
          FROM materials
          WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND version=$5
            AND (visibility='campaign' OR (visibility='selected' AND $6=ANY(recipients)))
-           AND body ?& ARRAY['session','line','source_version']
-           AND NOT EXISTS (SELECT FROM campaign_departures d
-               WHERE (d.workspace_id,d.campaign_id,d.user_id)=($1,$2,$6) AND d.rejoined_as IS NULL)",
+           AND body ?& ARRAY['session','line','source_version']",
     )
     .bind(wid)
     .bind(cid)

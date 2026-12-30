@@ -1081,3 +1081,40 @@ fn compendium_pages_recheck_the_selected_book_and_drop_revoked_data() {
     assert!(!contains(&app.accounts_modal(), "Wrong page"));
     assert!(!contains(&app.accounts_modal(), "Weather"));
 }
+
+#[test]
+fn grant_draft_never_follows_a_member_account_or_workspace_change() {
+    let mut app = workspace();
+    app.accounts_action("a:access:c", "");
+    app.accounts_reply("a:access", json!({
+        "sessions":[{"id":"a","name":"Rain","tracks":["east","west"]}],
+        "members":[{"user_id":"u","role":"editor","name":"River"},
+                   {"user_id":"v","role":"viewer","name":"Guest","guest_until":"2030-01-01T12:00:00Z"}],
+        "writing":{"total":4,"campaign":1,"gm":1,"selected":{"v":1}}}));
+    app.set("grant", "v");
+    app.accounts_action("a:save-grant", "");
+    assert_eq!(request(&app)["method"], "GET");
+    app.accounts_action("a:grant-user", "");
+    for key in ["audio", "copy", "edit", "publish"] {
+        app.set(key, true);
+    }
+    let panel = app.grants_modal();
+    assert!(contains(&panel, "Recording tracks · 0"));
+    assert!(contains(&panel, "Browser only · device copies disabled"));
+    assert!(contains(&panel, "Campaign · 1    Selected directly · 1"));
+    assert!(!contains(&panel, "GM only"));
+    app.accounts_action("a:save-grant", "");
+    let body = &request(&app)["body"];
+    for key in ["audio", "copy", "edit", "publish"] {
+        assert_eq!(body[key], false);
+    }
+    assert_eq!(body["transcript"], true);
+    let count = app.effects.len();
+    app.workspace["id"] = json!("different");
+    app.accounts_action("a:grant-user", "");
+    app.accounts_action("a:save-grant", "");
+    app.workspace["id"] = json!("w");
+    app.workspace["user_id"] = json!("another");
+    app.accounts_action("a:save-grant", "");
+    assert_eq!(app.effects.len(), count);
+}

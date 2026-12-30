@@ -8,6 +8,26 @@ const FLAGS: [(&str, &str); 5] = [
     ("edit", "Edit transcripts and upload recordings"),
     ("publish", "Publish and replace sessions"),
 ];
+// Keep the reviewed destination separate from mutable field values.
+// A pending select event must never apply the prior member's draft.
+pub(super) struct Draft {
+    workspace: String,
+    account: String,
+    campaign: String,
+    member: String,
+}
+
+impl Draft {
+    fn current(&self, app: &App) -> bool {
+        app.logged_in
+            && app.modal == "a:access"
+            && self.workspace == s(&app.workspace, "id")
+            && self.account == s(&app.workspace, "user_id")
+            && self.campaign == app.accounts.scope
+            && app.owned(&self.campaign)
+    }
+}
+
 fn editor(member: &Value) -> bool {
     matches!(s(member, "role"), "editor" | "gm")
 }
@@ -42,12 +62,22 @@ impl App {
         matches!(self.get(key), "true" | "1" | "on")
     }
     fn policy_member(&self) -> Option<&Value> {
+        let draft = self.accounts.grant.as_ref()?;
+        if !draft.current(self) || self.get("grant") != draft.member {
+            return None;
+        }
         arr(&self.accounts.detail, "members")
             .iter()
             .find(|v| v["user_id"] == self.get("grant"))
     }
     fn change_grant(&mut self, id: &str) {
         self.open("a:access");
+        self.accounts.grant = Some(Draft {
+            workspace: s(&self.workspace, "id").into(),
+            account: s(&self.workspace, "user_id").into(),
+            campaign: self.accounts.scope.clone(),
+            member: id.into(),
+        });
         self.set("grant", id);
         let Some(member) = self.policy_member().cloned() else {
             return;
@@ -72,8 +102,22 @@ impl App {
             }
         }
     }
+    fn grant_enabled(&self, member: &Value, key: &str) -> bool {
+        if member["guest_until"].is_string() && key != "transcript" {
+            return false;
+        }
+        match key {
+            "edit" => editor(member),
+            "publish" => self.grant_publish(member),
+            _ => true,
+        }
+    }
+    fn grant_active(&self, member: &Value, key: &str) -> bool {
+        self.account_checked(key) && self.grant_enabled(member, key)
+    }
     fn grant_publish(&self, member: &Value) -> bool {
-        editor(member)
+        !member["guest_until"].is_string()
+            && editor(member)
             && ["transcript", "copy", "edit"]
                 .iter()
                 .all(|k| self.account_checked(k))
@@ -87,7 +131,7 @@ impl App {
             .map(|(_, (track, _))| track)
             .collect::<std::collections::BTreeSet<_>>();
         let read = self.account_checked("transcript");
-        let listen = self.account_checked("audio");
+        let listen = self.grant_active(member, "audio");
         let mut pages = 0;
         let mut audio = 0;
         let mut examples = vec![];
@@ -125,24 +169,52 @@ impl App {
                 ),
             ),
         ];
+        if pages + audio > 0 {
+            rows.push(caption(
+                "small",
+                if self.grant_active(member, "copy") {
+                    "Browser access and device copies"
+                } else {
+                    "Browser only · device copies disabled"
+                },
+            ));
+        }
+        if self.grant_active(member, "publish") {
+            rows.push(caption(
+                "small",
+                if self.account_checked("sessions") {
+                    "Can replace transcripts and publish new sessions"
+                } else {
+                    "Can replace selected transcripts only"
+                },
+            ));
+        }
         if !examples.is_empty() {
             rows.push(caption("small", "Up to five examples after saving"));
             rows.extend(examples);
         }
         let writing = &self.accounts.detail["writing"];
         if let Some(total) = writing["total"].as_u64() {
-            let mut visible = writing["campaign"].as_u64().unwrap_or_default()
-                + writing["selected"][s(member, "user_id")]
-                    .as_u64()
-                    .unwrap_or_default();
-            if member["role"] == "gm" {
-                visible += writing["gm"].as_u64().unwrap_or_default();
-            }
+            let everyone = writing["campaign"].as_u64().unwrap_or_default();
+            let selected = writing["selected"][s(member, "user_id")]
+                .as_u64()
+                .unwrap_or_default();
+            let gm = if member["role"] == "gm" {
+                writing["gm"].as_u64().unwrap_or_default()
+            } else {
+                0
+            };
+            let visible = everyone + selected + gm;
             rows.push(text(
                 "p",
                 format!("Your shared writing · {visible} of {total} visible"),
             ));
-            rows.push(caption("small","This counts your saved notes, handouts and Knowledge, including inherited audiences. Changing session access leaves their audiences unchanged."));
+            let mut reasons = format!("Campaign · {everyone}    Selected directly · {selected}");
+            if member["role"] == "gm" {
+                reasons.push_str(&format!("    GM only · {gm}"));
+            }
+            rows.push(text("small", reasons));
+            rows.push(caption("small", "Saved writing includes inherited audiences. Session access does not change those audiences."));
         }
         group("card", rows)
     }
@@ -201,12 +273,7 @@ impl App {
             }
         }
         for (key, title) in FLAGS {
-            let enabled = match key {
-                "audio" | "copy" if guest => false,
-                "edit" => editor(member),
-                "publish" => self.grant_publish(member),
-                _ => true,
-            };
+            let enabled = self.grant_enabled(member, key);
             fields.push(label(title, check(key, enabled)));
         }
         fields.push(self.access_preview(member));
@@ -255,14 +322,7 @@ impl App {
             };
         }
         for (key, _) in FLAGS {
-            body[key] = Value::Bool(
-                self.account_checked(key)
-                    && match key {
-                        "edit" => editor(member),
-                        "publish" => self.grant_publish(member),
-                        _ => true,
-                    },
-            );
+            body[key] = Value::Bool(self.grant_active(member, key));
         }
         self.request(
             "a:saved",
@@ -381,7 +441,13 @@ impl App {
         let root = self.root();
         let path = format!("{root}/campaigns/{}/players", self.accounts.scope);
         match action {
-            "a:grant-user" => {
+            "a:grant-user"
+                if self
+                    .accounts
+                    .grant
+                    .as_ref()
+                    .is_some_and(|draft| draft.current(self)) =>
+            {
                 let id = self.fields.remove("grant").unwrap_or_default();
                 self.change_grant(&id);
             }
