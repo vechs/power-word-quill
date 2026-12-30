@@ -153,6 +153,7 @@ impl Plan {
             || entry.name != self.name
             || entry.grant != revision.grant
             || (self.documents && entry.documents != revision.documents)
+            || (self.attachments && entry.image_count != revision.image_count)
             || current
                 .catalog
                 .sessions
@@ -233,6 +234,18 @@ impl Plan {
                 progress.documents.fetch_add(1, Ordering::Relaxed);
             }
         }
+        if self.attachments
+            && let Some(expected) = revision.image_count
+        {
+            let actual = documents
+                .iter()
+                .filter_map(|d| d.attachments.as_ref())
+                .map(|a| usize::from(a.cover.is_some()) + a.images.len())
+                .sum::<usize>();
+            if actual != expected {
+                return Err(invalid().into());
+            }
+        }
         Ok(documents)
     }
 
@@ -298,6 +311,8 @@ mod tests {
             .remove(&cid)
             .ok_or_else(invalid)?;
         plan.documents = true;
+        assert_eq!(plan.image_count(), None);
+        assert_eq!(plan.track_count(false), 0);
         let mut current: Inventory = serde_json::from_value(data)?;
         plan.check_revision(&current)?;
         current.catalog.sessions.push(Session {
@@ -330,6 +345,12 @@ mod tests {
         plan.documents = true;
         plan.attachments = true;
         // Older servers omit the projection. Don't report a complete copy.
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&illustrated)?))
+                .is_err()
+        );
+        plan.revision.as_mut().ok_or_else(invalid)?.image_count = Some(1);
+        illustrated[0]["attachments"] = json!({"images":[]});
         assert!(
             plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&illustrated)?))
                 .is_err()

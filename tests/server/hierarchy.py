@@ -93,7 +93,7 @@ def check(env, west, east):
     assert read(campaign, player)["pages"][0]["version"] == 3
     manifest = api(east, inventory, player)["recovery"]
     assert manifest["version"] == 1
-    assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3})]
+    assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3}, image_count=0)]
     recovered, = api(west, recovery, player)
     assert api(east, campaigns + "/" + cid + "/sync", player)["resources"]["document/" + leaf].startswith("3:")
     assert recovered["id"] == leaf and recovered["text"] == "A lighthouse."

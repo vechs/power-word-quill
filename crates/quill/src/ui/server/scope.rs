@@ -870,6 +870,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saved_searches_and_views_are_independent_of_general_metadata() {
+        let mut policy = Scope {
+            metadata: true,
+            ..Scope::default()
+        };
+        for expected in [vec![], vec!["searches"], vec!["views"]] {
+            policy.searches = expected.contains(&"searches");
+            policy.views = expected.contains(&"views");
+            let enabled = private_sections(&policy)
+                .into_iter()
+                .filter(|row| row.3)
+                .map(|row| row.0)
+                .collect::<Vec<_>>();
+            assert_eq!(enabled, expected);
+        }
+    }
+
+    #[test]
     fn excluding_a_voice_disables_fallback_mixes_until_explicitly_enabled() {
         for excluded in ["microphone", "speaker"] {
             let mut draft = Draft::default();
