@@ -256,14 +256,19 @@ fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
                 .disabled(disabled),
         );
     } else if billing["portal"] == true
-        && current.zip(target).is_some_and(|(a, b)| a > b)
+        && target == Some(0)
+        && current.is_some_and(|priority| priority > 0)
         && !sandbox
     {
+        // The catalogue's default tier has no recurring price. Return to it
+        // through subscription management, never by checking out another offer.
         children.push(
             command(label, "a:plan-portal")
-                .hint(format!("Review {title} in Stripe"))
+                .hint(format!("{label} · Review {title} in Stripe"))
                 .disabled(disabled),
         );
+    } else {
+        children.push(caption("small", "Currently unavailable"));
     }
     group("card plan-offer", children)
 }
@@ -545,5 +550,20 @@ mod tests {
         assert!(!view.contains("a:plan-period:month"));
         app.accounts_action("a:plan-portal", "");
         assert_eq!(app.effects.last().expect("open portal")["path"], "/portal");
+    }
+
+    #[test]
+    fn disabled_paid_offer_never_proposes_checkout_or_portal_downgrade() {
+        let mut app = app();
+        app.accounts.billing.data["billing"] = json!({
+            "status":"active","priority":3,"portal":true,"plans":[
+                {"tier":"Scribe","checkout":false,"priority":1}
+            ]
+        });
+        let view = format!("{:?}", app.plan_panel());
+        assert!(view.contains("Currently unavailable"));
+        assert!(!view.contains("Downgrade"));
+        app.accounts_action("a:plan-checkout:1:0", "");
+        assert!(app.effects.is_empty());
     }
 }
