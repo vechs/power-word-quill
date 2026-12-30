@@ -226,7 +226,11 @@ fn loopback(pid: u32) -> Result<IAudioClient> {
     }
 }
 
-fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap<String, String>> {
+fn devices(
+    enumerator: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+    formats: &mut BTreeMap<String, serde_json::Value>,
+) -> Result<BTreeMap<String, String>> {
     let mut devices = BTreeMap::new();
     #[expect(unsafe_code)]
     // SAFETY: Enumerate valid endpoint indexes and copy the returned strings
@@ -246,6 +250,20 @@ fn devices(enumerator: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<BTreeMap
             let label = label?;
             let name = label.to_string();
             CoTaskMemFree(Some(label.0.cast()));
+            // SAFETY: copy the format fields while the COM allocation lives.
+            // Query only, without initialising or starting a capture client.
+            if flow == eCapture
+                && let Ok(client) = device.Activate::<IAudioClient>(CLSCTX_ALL, None)
+                && let Ok(native) = client.GetMixFormat()
+                && !native.is_null()
+            {
+                let (channels, rate) = ((*native).nChannels, (*native).nSamplesPerSec);
+                CoTaskMemFree(Some(native.cast()));
+                formats.insert(
+                    key.clone(),
+                    serde_json::json!({"channels":channels,"rate":rate}),
+                );
+            }
             devices.insert(key, name?);
         }
     }
@@ -260,7 +278,10 @@ fn audio(action: &str, target: &str) -> Result<()> {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         if action == "devices" {
-            let result = serde_json::json!({"inputs":devices(&enumerator,eCapture)?, "outputs":devices(&enumerator,eRender)?});
+            let mut formats = BTreeMap::new();
+            let inputs = devices(&enumerator, eCapture, &mut formats)?;
+            let outputs = devices(&enumerator, eRender, &mut formats)?;
+            let result = serde_json::json!({"inputs":inputs,"outputs":outputs,"formats":formats});
             return Ok(serde_json::to_writer(io::stdout().lock(), &result)?);
         }
         let playback = action == "play";

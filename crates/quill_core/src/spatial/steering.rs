@@ -1,9 +1,38 @@
 use super::*;
 
+const QUIET: f32 = 0.003;
+const MAX_BOOST: f32 = 4.0;
+const TARGET: f32 = 0.05;
+
+// Preserve normal levels exactly. A soft knee leaves headroom when a distant
+// player moves closer or a sudden transient arrives before the gain can fall.
+fn limit(x: f32) -> f32 {
+    const KNEE: f32 = 0.8;
+    let excess = x.abs() - KNEE;
+    if excess > 0. {
+        (KNEE + 0.18 * excess / (0.18 + excess)).copysign(x)
+    } else {
+        x
+    }
+}
+
+impl Calibration {
+    /// Expected reference-channel level in dBFS during the solo check.
+    pub fn level_db(self) -> f32 {
+        20. * self.rms.max(f32::MIN_POSITIVE).log10()
+    }
+
+    /// True when even maximum input gain cannot reach the nominal speech level.
+    pub fn low_level(self) -> bool {
+        self.rms * 128. < TARGET
+    }
+}
+
 pub(super) struct Beam {
     pub(super) delay: [f32; 4],
     phase: Vec<[C; 4]>,
     votes: f32,
+    calibrated: f32,
 }
 
 // This state has no names, input device handle or file. Both verification
@@ -14,6 +43,11 @@ pub(super) struct Steering {
     pub(super) gain: f32,
     previous: Option<(usize, usize)>,
     streak: u8,
+    // Only the steered mono signal receives extra gain.
+    boost: f32,
+    release: u8,
+    max_boost: f32,
+    floor: f32,
 }
 
 pub(super) enum Direction {
@@ -39,20 +73,37 @@ impl Steering {
                     .map(|k| cal.delay.map(|d| rotation(k, d)))
                     .collect(),
                 votes: 0.,
+                calibrated: cal.rms,
             });
         }
-        let gain = (0.05 / level).clamp(1., 128.);
+        let gain = (TARGET / level).clamp(1., 128.);
+        let max_boost = beams
+            .iter()
+            .map(|b| TARGET / (b.calibrated * gain))
+            .fold(1., f32::max)
+            .min(MAX_BOOST);
         Some(Self {
             fft: FftPlanner::new().plan_fft_forward(N),
             beams,
             gain,
             previous: None,
             streak: 0,
+            boost: 1.,
+            release: 0,
+            max_boost,
+            floor: 0.,
         })
     }
 
     /// Clear directional evidence across pauses and input interruptions.
     pub(super) fn reset(&mut self) {
+        self.floor = 0.;
+        self.clear_direction();
+    }
+
+    fn clear_direction(&mut self) {
+        self.boost = 1.;
+        self.release = 0;
         for b in &mut self.beams {
             b.votes = 0.;
         }
@@ -64,9 +115,14 @@ impl Steering {
         for (y, x) in mono.iter_mut().zip(raw) {
             *y = (x[0] * self.gain).clamp(-1., 1.);
         }
-        let rms = (mono.iter().map(|y| y * y).sum::<f32>() / N as f32).sqrt();
-        if rms < 0.003 {
-            self.reset();
+        let rms =
+            (raw.iter().map(|row| row[0] * row[0]).sum::<f32>() / N as f32).sqrt() * self.gain;
+        // The old threshold remains an upper bound. Let a weak seat
+        // establish its direction before boosting, but never boost silence.
+        let threshold = (QUIET / self.max_boost).max(2. * self.floor).min(QUIET);
+        if rms < threshold {
+            self.observe_noise(rms);
+            self.clear_direction();
             return Direction::Quiet;
         }
         let x = spectrum(self.fft.as_ref(), raw);
@@ -121,9 +177,23 @@ impl Steering {
             if let [i] = ranked[..] {
                 let beam = &self.beams[i];
                 if beam.votes > 0.28 {
+                    // Limit both calibration compensation and the gain for the
+                    // current syllable. A strong onset immediately reduces gain.
+                    let target = (TARGET / (beam.calibrated * self.gain))
+                        .min(0.08 / rms)
+                        .clamp(1., self.max_boost);
+                    let start = self.boost.min(target);
+                    let end = start + 0.55 * (target - start);
+                    self.boost = end;
+                    self.release = 8;
                     // Fractional-sample delay and sum. Crossfade the boundary
                     // into the reference mic to avoid jumps on steering changes.
-                    for (n, y) in mono.iter_mut().enumerate().take(N - 6).skip(5) {
+                    for (n, y) in mono.iter_mut().enumerate() {
+                        let gain = self.gain * (start + (end - start) * (n + 1) as f32 / N as f32);
+                        if !(5..N - 6).contains(&n) {
+                            *y = limit(raw[n][0] * gain);
+                            continue;
+                        }
                         let aligned = (0..4)
                             .map(|m| {
                                 let t = n as f32 + beam.delay[m];
@@ -132,13 +202,34 @@ impl Steering {
                             })
                             .sum::<f32>();
                         let blend = ((n - 5).min(N - 6 - n) as f32 / 6.).min(1.);
-                        *y += blend * ((aligned * 0.25 * self.gain).clamp(-1., 1.) - *y);
+                        *y = limit((raw[n][0] + blend * (aligned * 0.25 - raw[n][0])) * gain);
                     }
                     return Direction::Solo(i);
                 }
             }
         }
+        if ranked.is_empty() && rms < QUIET {
+            self.observe_noise(rms);
+        }
+        // Decay for at most 160 ms during a break in directional evidence.
+        // Never infer a speaker from the previous frame or carry through overlap.
+        if self.release > 0 && ranked.len() < 2 && rms > self.floor * 2.5 && rms >= QUIET {
+            let start = self.boost.min((0.08 / rms).max(1.));
+            let step = (1. - start) / f32::from(self.release);
+            for (n, y) in mono.iter_mut().enumerate() {
+                *y = limit(*y * (start + step * (n + 1) as f32 / N as f32));
+            }
+            self.boost = start + step;
+            self.release -= 1;
+        } else {
+            self.boost = 1.;
+            self.release = 0;
+        }
         Direction::Unidentified
+    }
+
+    fn observe_noise(&mut self, rms: f32) {
+        self.floor += (rms - self.floor) * if rms < self.floor { 0.2 } else { 0.025 };
     }
 }
 

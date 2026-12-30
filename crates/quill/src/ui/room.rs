@@ -571,26 +571,28 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap_2()
-            .child(self.picker(
-                Menu::RoomInput,
-                control("room-device")
-                    .w_full()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_2()
-                    .px_3()
-                    .bg(color(BACKGROUND))
-                    .border_1()
-                    .border_color(color(ACCENT))
-                    .aria_label(format!("{} · {input}", tr("Microphone input")))
-                    .child(glyph("mic.svg", 17., ACCENT))
-                    .child(div().flex_1().min_w_0().truncate().child(input))
-                    .child(glyph("chevron-down.svg", 14., ACCENT)),
-                cx,
-            ))
-            .child(label(tr("Multi-microphone array recommended, for best results use a tested microphone from the README")).whitespace_normal())
+            .child(
+                self.picker(
+                    Menu::RoomInput,
+                    control("room-device")
+                        .w_full()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_2()
+                        .px_3()
+                        .bg(color(BACKGROUND))
+                        .border_1()
+                        .border_color(color(ACCENT))
+                        .aria_label(format!("{} · {input}", tr("Microphone input")))
+                        .child(glyph("mic.svg", 17., ACCENT))
+                        .child(div().flex_1().min_w_0().truncate().child(input))
+                        .child(glyph("chevron-down.svg", 14., ACCENT)),
+                    cx,
+                ),
+            )
+            .child(e.input_status(self))
             .child(label(tr(
                 "Click to place seats or draw corners. M marks the microphone.",
             )));
@@ -814,6 +816,16 @@ mod tests {
         devices.inputs.insert("test".into(), "Array".into());
         assert!(plan.input_issue(Some(&devices), true).is_some());
         assert_eq!(plan.input_issue(Some(&devices), false), None);
+        for (channels, rate, blocked) in [
+            (2, 16_000, true),
+            (6, 48_000, !cfg!(target_os = "linux")),
+            (6, 16_000, false),
+        ] {
+            devices
+                .formats
+                .insert("test".into(), media::InputFormat { channels, rate });
+            assert_eq!(plan.input_issue(Some(&devices), false).is_some(), blocked);
+        }
         plan.layout.device.clear();
         assert!(plan.input_issue(Some(&devices), false).is_some());
     }

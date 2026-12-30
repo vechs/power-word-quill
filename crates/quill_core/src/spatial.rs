@@ -396,6 +396,107 @@ mod tests {
     }
 
     #[test]
+    fn quieter_seat_recovers_without_changing_the_near_seat_or_silence() {
+        let mut plan = layout();
+        plan.seats[1].calibration.as_mut().expect("seat").rms *= 0.25;
+        let mut engine = Steering::new(&plan).expect("valid layout");
+        let mut mono = [0.; N];
+        let mut levels = [0.; 2];
+        for seat in [1, 0] {
+            for f in 0..20 {
+                let scale = if seat == 1 { 0.25 } else { 1. };
+                let raw = voice(seat, f).map(|row| row.map(|v| v * scale));
+                let decision = engine.process(&raw, &mut mono);
+                if f == 19 {
+                    assert!(matches!(decision, Direction::Solo(i) if i == seat));
+                    levels[seat] = (mono.iter().map(|x| x * x).sum::<f32>() / N as f32).sqrt();
+                }
+            }
+            assert!(matches!(
+                engine.process(&[[0.; 4]; N], &mut mono),
+                Direction::Quiet
+            ));
+            assert!(mono.iter().all(|&x| x == 0.));
+        }
+        assert!((levels[0] - 0.05).abs() < 0.003);
+        assert!((levels[1] - levels[0]).abs() < 0.003);
+    }
+
+    #[test]
+    fn gain_fades_across_uncertain_frames_without_carrying_the_speaker() {
+        let mut plan = layout();
+        plan.seats[1].calibration.as_mut().expect("seat").rms *= 0.25;
+        let mut engine = Steering::new(&plan).expect("valid layout");
+        let mut mono = [0.; N];
+        let solo = voice(1, 0).map(|row| row.map(|v| v * 0.25));
+        // No difference in arrival times, equally plausible for either seat.
+        let unknown = solo.map(|row| [row[0]; 4]);
+        let base = unknown
+            .iter()
+            .map(|v| v[0].abs() * engine.gain)
+            .sum::<f32>();
+        for _ in 0..10 {
+            assert!(matches!(
+                engine.process(&solo, &mut mono),
+                Direction::Solo(1)
+            ));
+        }
+        let mut previous = 4.;
+        for i in 0..9 {
+            assert!(matches!(
+                engine.process(&unknown, &mut mono),
+                Direction::Unidentified
+            ));
+            let gain = mono.iter().map(|v| v.abs()).sum::<f32>() / base;
+            assert!(gain < previous);
+            if i == 0 {
+                assert!(gain > 3.);
+            }
+            previous = gain;
+        }
+        assert!((previous - 1.).abs() < 0.001);
+        engine.process(&solo, &mut mono);
+        engine.reset();
+        assert!(matches!(
+            engine.process(&unknown, &mut mono),
+            Direction::Unidentified
+        ));
+        assert!((mono.iter().map(|v| v.abs()).sum::<f32>() - base).abs() < 0.001);
+    }
+
+    #[test]
+    fn low_calibration_warns_and_loud_onsets_leave_headroom() {
+        let mut plan = layout();
+        for seat in &mut plan.seats {
+            let cal = seat.calibration.as_mut().expect("seat");
+            assert!(!cal.low_level());
+            cal.rms = 0.0001;
+            assert!(cal.low_level());
+            assert!((cal.level_db() + 80.).abs() < 0.01);
+        }
+        let mut engine = Steering::new(&plan).expect("valid layout");
+        let mut mono = [0.; N];
+        for f in 0..10 {
+            let scale = if f == 9 { 1. } else { 0.003 };
+            let raw = voice(0, f).map(|row| row.map(|v| v * scale));
+            assert!(matches!(
+                engine.process(&raw, &mut mono),
+                Direction::Solo(0)
+            ));
+            assert!(mono.iter().all(|x| x.abs() <= 0.981));
+        }
+        engine.reset();
+        let noise = [[0.000001; 4]; N];
+        assert!(matches!(
+            engine.process(&noise, &mut mono),
+            Direction::Quiet
+        ));
+        assert!(mono
+            .iter()
+            .all(|x| (x - engine.gain * noise[0][0]).abs() < 1e-8));
+    }
+
+    #[test]
     fn solo_check_distinguishes_raw_routing_clipping_motion_and_silence() {
         let mut frames: Vec<_> = (0..150).map(|f| voice(0, f)).collect();
         let report = CalibrationReport::analyse(&frames);

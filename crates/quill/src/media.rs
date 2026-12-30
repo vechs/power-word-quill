@@ -1025,6 +1025,24 @@ impl Drop for AudioInput {
 pub struct Devices {
     pub inputs: BTreeMap<String, String>,
     pub outputs: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) formats: BTreeMap<String, InputFormat>,
+}
+
+/// Passive metadata only. Zero means the host did not publish this field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct InputFormat {
+    pub channels: u32,
+    pub rate: u32,
+}
+
+impl InputFormat {
+    pub(crate) fn incompatible_array(self) -> bool {
+        // PipeWire can resample a source to the requested 16 kHz graph stream.
+        !matches!(self.channels, 0 | 6)
+            || (!cfg!(target_os = "linux") && !matches!(self.rate, 0 | 16_000))
+    }
 }
 
 impl Devices {
@@ -1037,7 +1055,23 @@ impl Devices {
                 continue;
             };
             let list = match props["media.class"].as_str() {
-                Some("Audio/Source" | "Audio/Source/Virtual") => &mut devices.inputs,
+                Some("Audio/Source" | "Audio/Source/Virtual") => {
+                    let number = |value: &Value| {
+                        value
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .or_else(|| value.as_str()?.parse().ok())
+                            .unwrap_or_default()
+                    };
+                    let format = InputFormat {
+                        channels: number(&props["audio.channels"]),
+                        rate: number(&props["audio.rate"]),
+                    };
+                    if format != InputFormat::default() {
+                        devices.formats.insert(name.into(), format);
+                    }
+                    &mut devices.inputs
+                }
                 Some("Audio/Sink" | "Audio/Sink/Virtual") => &mut devices.outputs,
                 _ => continue,
             };
@@ -2459,6 +2493,20 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn passive_formats_are_optional_and_only_describe_inputs() {
+        let old: Devices =
+            serde_json::from_value(json!({"inputs":{},"outputs":{}})).expect("old helper");
+        assert!(old.formats.is_empty());
+        let sources = Devices::from_nodes(&[
+            json!({"info":{"props":{"media.class":"Audio/Source","node.name":"array","audio.channels":"6","audio.rate":16000}}}),
+            json!({"info":{"props":{"media.class":"Audio/Sink","node.name":"other","audio.channels":2}}}),
+        ]);
+        assert_eq!(sources.formats.len(), 1);
+        assert_eq!(sources.formats["array"].channels, 6);
+        assert_eq!(sources.formats["array"].rate, 16000);
     }
 
     #[test]

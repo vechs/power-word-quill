@@ -50,6 +50,8 @@ cargo test --locked -p quill_core spatial:: -- --nocapture
 cargo test --locked -p power-word-quill -- media::table_check ui::room
 ```
 
+The quiet-seat fixture attenuates one speaker by a factor of four during both calibration and speech. Check that the two output levels converge, that a loud onset stays below full scale and that silence and reset leave no extra gain. Check device discovery with missing format metadata, stereo, 6-channel 48 kHz and 6-channel 16 kHz inputs. PipeWire can negotiate the rate.
+
 The table checks use generated six-channel blocks and simulated directions. They cover raw channel order, clipped or missing signals, duplicated channels, too little useful audio in one half, moving sources, cancellation, partial input and late results after an edit. The verification test compares per-seat time, silence, ambiguous onset and overlap against the live path over the same synthetic frames. They open no audio devices.
 
 The fixture places two seats around a concave table with an off-centre simulated array. It assumes a four-centimetre square, plane waves at 343 m/s, separate harmonic bands and one common 16 kHz clock. Each seat gets three seconds of calibration. Six alternating solo turns include 5% of the other source, seeded per-channel noise and a steering reset before each turn. One silent frame precedes two seconds of equal-level overlap. A missing target must leave audio untouched. The regression compares squared error against the known clean target before and after processing. Positive dB values mean less error. Every sample counts, including steering boundaries and overlap onset.

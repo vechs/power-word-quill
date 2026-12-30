@@ -76,7 +76,15 @@ struct MacMedia {
             case "devices":
                 let devices = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified)
                 var inputs = [String:String](), outputs = [String:String]()
-                for mic in devices.devices where mic.isConnected { inputs[mic.uniqueID] = mic.localizedName }
+                var formats = [String:[String:Int]]()
+                for mic in devices.devices where mic.isConnected {
+                    inputs[mic.uniqueID] = mic.localizedName
+                    // Inspect the current descriptor only. Never open the microphone during discovery.
+                    if let pcm = mic.activeFormat.formatDescription.audioStreamBasicDescription,
+                       let rate = Int(exactly: pcm.mSampleRate), rate > 0, pcm.mChannelsPerFrame > 0 {
+                        formats[mic.uniqueID] = ["channels":Int(pcm.mChannelsPerFrame), "rate":rate]
+                    }
+                }
                 for device in try AudioHardwareSystem.shared.devices {
                     guard (try? device.isAlive) == true,
                           let streams = try? device.streams,
@@ -84,7 +92,7 @@ struct MacMedia {
                           let uid = try? device.uid, let name = try? device.name else { continue }
                     outputs[uid] = name
                 }
-                FileHandle.standardOutput.write(try JSONEncoder().encode(["inputs":inputs, "outputs":outputs]))
+                FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: ["inputs":inputs, "outputs":outputs, "formats":formats]))
                 return
             case "play": try play(target); return
             case "pdf":

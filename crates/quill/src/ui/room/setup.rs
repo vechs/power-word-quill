@@ -14,7 +14,45 @@ impl Editor {
         if failed || devices.is_some_and(|d| !d.inputs.contains_key(&self.layout.device)) {
             return Some(tr("Reconnect the array or choose an available microphone."));
         }
+        if devices
+            .and_then(|d| d.formats.get(&self.layout.device))
+            .is_some_and(|f| f.incompatible_array())
+        {
+            return Some(tr("Select the six-channel 16 kHz USB array."));
+        }
         devices.is_none().then(|| tr("Checking microphone inputs…"))
+    }
+
+    pub(super) fn input_status(&self, view: &Desktop) -> Div {
+        let format = view
+            .devices
+            .as_ref()
+            .filter(|_| view.device_error.is_none())
+            .and_then(|d| d.formats.get(&self.layout.device));
+        let mut row = div().flex().flex_wrap().items_center().gap_2();
+        if let Some(f) = format {
+            let number = |n: u32| {
+                if n == 0 {
+                    "—".to_owned()
+                } else {
+                    n.to_string()
+                }
+            };
+            let channels = number(f.channels);
+            let rate = number(f.rate);
+            row = row.child(label(tr_format!(
+                "Input channels {channels} · {rate} Hz",
+                [channels, rate]
+            )));
+        }
+        row.child(
+            label(tr("Requires 6 channels at 16 kHz, raw microphones on 3–6.")).whitespace_normal(),
+        )
+        .child(
+            button("array-guide", tr("Firmware and routing")).on_click(|_, _, cx| {
+                cx.open_url("https://vechs.github.io/power-word-quill/guide/table/")
+            }),
+        )
     }
 
     pub(super) fn setup_issue(&self, view: &Desktop) -> Option<String> {

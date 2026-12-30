@@ -203,7 +203,13 @@ impl Editor {
             );
         }
         let hint = match report.outcome {
-            Ok(_) => tr("Direction calibrated.").to_owned(),
+            Ok(cal) => {
+                let level = format!("{:.1}", cal.level_db());
+                let status = if cal.low_level() {
+                    tr("Quiet seat. Move the array closer if possible and verify this seat.")
+                } else { tr("Direction calibrated.") };
+                format!("{status} · {level} dBFS")
+            },
             Err(CalibrationIssue::Silent(channel)) => tr_format!("USB channel {channel} is too quiet. Check the raw inputs.", [channel]),
             Err(CalibrationIssue::Duplicated) => tr("All four inputs are identical. Disable remixing and check raw channel routing.").to_owned(),
             Err(CalibrationIssue::Insufficient) => tr("Too little clear audio. Speak throughout the three-second check.").to_owned(),

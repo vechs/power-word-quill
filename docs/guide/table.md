@@ -6,6 +6,8 @@ This mode uses a single four-microphone array without Discord or screen sharing.
 
 The reSpeaker XVF3800 with XIAO ESP32-S3 [ships in I²S mode](https://wiki.seeedstudio.com/respeaker_xvf3800_xiao_getting_started/). Connect the array’s USB port to the computer with **six-channel 16 kHz USB firmware** and [route channels 3–6 to raw microphones 0–3](https://github.com/respeaker/reSpeaker_XVF3800_USB_4MIC_ARRAY/blob/master/python_control/readme.md). Check that the OS exposes six discrete channels. On Linux use a multichannel PipeWire source without remixing. On Windows use a six-channel 16 kHz shared-mode endpoint. PWQ does not flash firmware, configure the array or receive wireless audio.
 
+**Capture ▾ → In-person table** shows the selected input’s channel count and rate when the host reports them. A dash marks missing information. A stereo input cannot supply the four independent microphone signals. Check the firmware for your exact board and reconnect the USB cable. On Linux, PipeWire can convert the rate. A six-channel descriptor alone cannot confirm the wiring. Use **Calibrate** to check the raw channels.
+
 ### Wireless feasibility
 
 Wi-Fi and Bluetooth capture are unsupported. The [XIAO ESP32-S3 bridge example](https://wiki.seeedstudio.com/respeaker_xvf3800_i2s_usb_bridge/) carries stereo. PWQ requires four separate raw channels on one sample clock. [ESP32-S3 I²S controllers support time-division multiplexing](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/peripherals/i2s.html), but the required four-channel path through the XVF3800 firmware and board wiring is unverified. Keep using six-channel USB for experiments.
@@ -30,6 +32,10 @@ Below the map, check **Calibrated** for progress and the next step. The numbers 
 Click **Calibrate** on one seat and speak steadily from that position. Progress counts audio received from the array. Click **Cancel** to discard the check. Cancellation or an interrupted connection leaves the previous calibration in place. A complete check that cannot establish a direction clears that seat’s calibration. **Undo** restores the previous one.
 
 The latest check shows **USB peaks (dBFS)** below the seat. Each number from 3 through 6 identifies a raw USB channel. Levels closer to 0 are louder. A warning means at least one sample reached the clipping threshold. Lower the input level and retry. If a channel reads −∞ it received digital silence. If all four inputs are identical, check the firmware mode and disable input remixing. Matching peak readings alone need not indicate duplicated audio.
+
+A successful check also shows the typical level of your voice in dBFS. A quiet-seat warning means the base gain alone cannot reach the target. Speak normally and use **Verify**. If you move the array, recalibrate everyone.
+
+During recording, PWQ uses each seat’s calibration to raise quieter voices by up to about 12 dB when the direction is clear. Gain fades over at most 160 ms if the direction becomes uncertain. Silence, overlapping voices and pauses clear the extra gain. A soft limiter protects loud syllables on the boosted signal. Raw input meters and the overlap recording keep their original scale. Raising the level can also raise room noise.
 
 If the direction changed between the two halves, sit still and have others stay quiet for all three seconds. For an unclear direction, check for echoes or obstructions, then adjust the seat or array and recalibrate. The result is temporary. Another check, plan edit or closing the editor clears the feedback.
 
