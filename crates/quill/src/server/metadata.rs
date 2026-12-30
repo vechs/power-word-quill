@@ -6,6 +6,7 @@ use quill_sync::replication::{Manifest, merge};
 use std::collections::BTreeSet;
 
 mod identities;
+mod views;
 use crate::ui::portable_views::atlas;
 const KINDS: [&str; 11] = [
     "roster",
@@ -327,7 +328,13 @@ impl Profile {
                     .base
                     .or_else(|| matches!(kind, "searches" | "vocabulary").then(|| json!({})))
                     .filter(|_| !matches!(kind, "identities" | "atlas"))
-                    .and_then(|b| merge(&b, &local, &remote))
+                    .and_then(|b| {
+                        if kind == "views" {
+                            views::combine(b, &local, &remote)
+                        } else {
+                            merge(&b, &local, &remote)
+                        }
+                    })
                     .filter(|v| v != &local && v != &remote);
                 return Ok(Some(Comparison {
                     kind,

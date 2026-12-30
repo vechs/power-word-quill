@@ -40,7 +40,7 @@ Each option starts off, including on older links with private campaign data alre
 | Private atlas | Review pin coordinates, relationship labels and world origins for matching private entries. The entries, links and matching map must already exist. No map images travel with the pins. Origins require an approved local world template with matching content. The limit is 1,024 annotations and origins combined. |
 | Reference preferences | Order and active status match by imported edition ID. No text, source paths or archived citations travel with these preferences. |
 
-Use **Review campaign data** to compare differences. Independent changes can be merged where offered. For competing edits to one layout, inspect both versions before choosing the section to keep. A recovery count includes only permitted content. Unavailable content or an excluded category is not an instruction to delete anything. Keep a separate [archive backup](privacy.md) for full history, unshared originals and local-only state.
+Use **Review campaign data** to compare differences. Independent changes can be merged where offered. Merging competing edits to a named Board or Timeline view keeps both versions with a numbered name for the second. For competing changes to the same Graph arrangement, inspect both versions before choosing the section to keep. A recovery count includes only permitted content. Unavailable content or an excluded category is not an instruction to delete anything. Keep a separate [archive backup](privacy.md) for full history, unshared originals and local-only state.
 
 ### Private document links
 

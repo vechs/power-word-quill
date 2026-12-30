@@ -355,7 +355,7 @@ mod tests {
         assert!(apply(folder, campaign, folder, &empty, &empty).is_err());
         local.change(&path, |b| b.items[1].author = Some(Uuid::new_v4()))?;
         assert_eq!(snapshot(folder)?, empty);
-        let mut preserved = empty.clone();
+        let mut preserved = empty;
         retain_unmatched(folder, &mut preserved, &remote)?;
         assert_eq!(preserved, remote);
         apply(folder, campaign, folder, &stale, &preserved)?;
