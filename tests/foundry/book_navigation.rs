@@ -1,5 +1,5 @@
 //! Synthetic directory lookup only. Run with rustc --edition 2024 -O.
-#[path = "../../crates/quill_design/src/vtt.rs"]
+#[path = "../../crates/quill_design/src/vtt/books.rs"]
 mod vtt;
 use std::{hint::black_box, time::Instant};
 use vtt::{Books, Provider};
