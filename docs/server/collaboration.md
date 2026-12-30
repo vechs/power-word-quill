@@ -11,6 +11,10 @@ After signing in, choose a workspace. **Home** shows the selected campaign. Choo
 
 Use the refresh icon to check for changes. The overview reads the current server catalogue and permitted campaign materials. It excludes device-only notes and does not download transcripts, recordings, attachments or discussion bodies.
 
+## Choose a virtual tabletop
+
+Use **Campaign settings → Virtual tabletop** in the hybrid portal. Remove the current live relay before switching to **Owlbear Rodeo · read only**. The optional extension in the connector’s `owlbear/` folder lets a GM review and copy selected visible character labels. Paste that selection in the browser preview, **Edit Campaign → Virtual tabletop** on desktop or **Knowledge → Transfer** on Android. Closing the preview clears it. The clipboard may still contain the text. This option does not write to the scene or synchronise the labels with PWQ Server.
+
 ## Set up a Foundry relay
 
 Choose **Campaign settings → Virtual tabletop** in the hybrid portal. Select **Foundry VTT** for this campaign. To disconnect an existing integration, choose **Edit relay → None**, then review and confirm **Remove relay**. This affects the campaign preset and managed hosting. It does not revoke independently paired devices or delete drafts. Use a full sign-in. The demo and QR sessions do not manage relays.
@@ -23,7 +27,8 @@ For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.
 
 Open **Foundry → Library and live events** or use the campaign relay settings. Choose **Copy player setup** and paste it into the Foundry module. This replaces the previous player token. Treat the clipboard as a private credential. Disconnect any desktop listeners for this registration. To allow document access, also enable **Allow desktop library** in Foundry. Save and approve the connection there.
 
-- Choose **Library** to browse the current player’s permitted world journals, actors and items. Search names, parent titles or document types. Select an entry to read plain text and any visible details. Changes in Foundry can invalidate a page. Choose **Refresh library** to check access again. The library viewer cannot publish documents, access GM secrets, read offline copies or browse compendiums and maps.
+- Choose **Library** for authorised journals, actors, items and compendiums. Expand a book and navigate between readable pages. Supported text includes headings, emphasis, lists and tables. When permissions change, PWQ clears the affected view. Use **Refresh library** if needed. Browser player access excludes publication, GM secrets, offline copies and raw maps.
+
 - Choose **Live events → Connect after approval** for public events. The latest 30 entries use the browser receipt time. In **Foundry**, the viewer checks for an existing microphone room in the selected session if you have recording access. **Room clock** estimates the time from room opening, using the midpoint of a single server status request and a monotonic timer. **Listener clock** starts at the first event connection when no room is available, access is denied, the request takes over two seconds or you open from campaign settings. Connecting leaves your microphone and roll recording off. Delivery latency can shift these times relative to the audio.
 - To record rolls, have someone start a consented take in the selected session’s microphone room before connecting. With transcript, copy, edit and new-track access, choose **Record public rolls** after the room clock appears. Tell the group first. PWQ Server saves future roll categories, totals, available d20 faces and estimated offsets. It uses a room-specific fingerprint to avoid duplicates. It receives no chat, names, raw Foundry IDs or player keys. Choose **Stop recording rolls** to stop sending new rolls. Closing the viewer or losing the connection ends recording. An in-flight write can still complete.
 - Use **Foundry → Recorded room rolls** to review results, even after the invitation closes. A playable time requires an uploaded take covering that moment in the same room. Recording rolls is independent of uploading audio. Rolls remain with the session until it is deleted. Desktop recovery includes the rolls with the corresponding microphone room recording.
@@ -72,7 +77,7 @@ Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket up
 
 Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
 
-**Create** makes a new GM-only equipment item, NPC or encounter journal. Encounters leave tokens and combat unchanged. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
+**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. Encounters leave tokens and combat unchanged. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
 
 ## Link a recorded Foundry event
 
