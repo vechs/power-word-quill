@@ -814,3 +814,143 @@ fn selected_knowledge_preview_uses_a_unique_current_account_not_character_labels
     assert!(!contains_text(&a.note_editor(), "Keeper's secret"));
     assert!(a.effects.is_empty());
 }
+
+fn private_pair() -> App {
+    let mut a = app();
+    a.logged_in = true;
+    let local = json!({"author":"author","id":a.uid(),"version":3,"kind":"note","local":true,
+        "visibility":"private","title":"Harbour","text":"The pier.","tags":["private-tag"],
+        "secrets":[{"id":"block","text":"secret text"}],"png":"local cover"});
+    let remote = json!({"author":"author","id":a.uid(),"version":8,"kind":"note","visibility":"private",
+        "title":"Harbour","text":"Another pier.","private_sync":true,"private_pull":true,
+        "has_source":false,"has_image":false,"pending_edits":0,"recipients":[]});
+    a.items = vec![remote];
+    a.notebook.private = vec![local];
+    a.notebook_action(&link_action(&a, "Link private copy"), "");
+    assert!(
+        a.notebook.binding.is_none(),
+        "identical titles are not a binding"
+    );
+    a
+}
+
+fn verify_note(a: &mut App) -> String {
+    a.notebook_action("n:bind:apply", "");
+    let request = a.effects.pop().expect("catalogue check");
+    assert_eq!(request["method"], "GET");
+    a.notebook_reply(s(&request, "tag"), json!(a.items));
+    let read = a.effects.pop().expect("IndexedDB recheck");
+    assert!(read["change"].is_null());
+    s(&read, "tag").into()
+}
+
+#[test]
+fn browser_link_private_copy_is_explicit_and_preserves_local_exclusions() {
+    let mut a = private_pair();
+    a.notebook_action("n:bind:target:new", "");
+    a.notebook_action("n:bind:apply", "");
+    assert!(a.effects.is_empty());
+    a.notebook_action("n:bind:browser:0", "");
+    a.notebook_action("n:bind:browser:1", "");
+    let check = verify_note(&mut a);
+    a.notebook_action(&check, &json!(a.notebook.private).to_string());
+    let write = a.effects.pop().expect("publish");
+    let body = &write["body"];
+    assert_eq!(body["create_only"], true);
+    assert_eq!(body["visibility"], "private");
+    assert_eq!(body["base"], 0);
+    assert_eq!(body["text"], "The pier.");
+    for excluded in [
+        "private-tag",
+        "secret text",
+        "local cover",
+        s(&a.notebook.private[0], "id"),
+    ] {
+        assert!(!write.to_string().contains(excluded));
+    }
+    a.notebook_reply(s(&write, "tag"), json!({"version":1}));
+    let change = a.effects.pop().expect("bind")["change"].clone();
+    assert_eq!(change["base"], 3);
+    let item = &change["item"];
+    assert_eq!(item["secrets"], a.notebook.private[0]["secrets"]);
+    let link = &item["only_me"];
+    assert_eq!(link["author"], "author");
+    assert_eq!(link["scope"], a.note_scope());
+    assert_eq!(link["local"], item["id"]);
+    assert_eq!(link["version"], 1);
+    assert_ne!(link["server"], a.items[0]["id"]);
+    assert_eq!(
+        write["path"],
+        format!("{}/{}/private-sync", a.materials_path(), s(link, "server"))
+    );
+    a.notebook_reply(s(&write, "tag"), json!({"version":1}));
+    assert!(a.effects.is_empty());
+}
+
+#[test]
+fn browser_link_private_copy_rechecks_identity_and_both_revisions() {
+    for change in [
+        "account",
+        "campaign",
+        "copy",
+        "role",
+        "remote",
+        "local",
+        "private_pull",
+        "closed",
+    ] {
+        let mut a = private_pair();
+        a.notebook_action(&format!("n:bind:target:{}", s(&a.items[0], "id")), "");
+        a.notebook_action("n:bind:server:1", "");
+        let check = verify_note(&mut a);
+        let mut rows = a.notebook.private.clone();
+        match change {
+            "account" => a.workspace["user_id"] = json!("other"),
+            "campaign" => a.selected["campaign_id"] = json!("other"),
+            "copy" => a.selected["access"]["copy"] = json!(false),
+            "role" => a.workspace["role"] = json!("viewer"),
+            "remote" => a.items[0]["version"] = json!(9),
+            "local" => rows[0]["version"] = json!(4),
+            "private_pull" => a.items[0]["private_pull"] = json!(false),
+            _ => a.close(),
+        }
+        a.notebook_action(&check, &json!(rows).to_string());
+        assert!(a.effects.is_empty(), "{change}");
+    }
+}
+
+#[test]
+fn browser_link_private_copy_compares_both_sides_to_the_linked_revision() {
+    let mut a = private_pair();
+    let id = s(&a.items[0], "id").to_owned();
+    a.notebook_action(&format!("n:bind:target:{id}"), "");
+    a.notebook_action("n:bind:server:1", "");
+    let check = verify_note(&mut a);
+    a.notebook_action(&check, &json!(a.notebook.private).to_string());
+    let local = a.effects.pop().expect("pull");
+    assert_eq!(local["kind"], "n:local");
+    assert_eq!(local["change"]["item"]["text"], "Another pier.");
+    a.close();
+    a.notebook.private[0] = local["change"]["item"].clone();
+    a.notebook.private[0]["text"] = json!("New browser text");
+    a.items[0]["text"] = json!("New server text");
+    a.items[0]["title"] = json!("New title");
+    a.items[0]["version"] = json!(9);
+    a.notebook_action(&link_action(&a, "Review private copy"), "");
+    assert!(contains_text(&a.notebook_modal(), "Both changed"));
+    assert!(contains_text(&a.notebook_modal(), "Changed on the server"));
+    a.notebook_action("n:bind:server:0", "");
+    a.notebook_action("n:bind:apply", "");
+    assert!(a.effects.is_empty());
+    a.notebook_action("n:bind:browser:1", "");
+    let check = verify_note(&mut a);
+    a.notebook_action(&check, &json!(a.notebook.private).to_string());
+    let write = a.effects.pop().expect("reviewed write");
+    assert_eq!(write["body"]["base"], 9);
+    assert_eq!(write["body"]["title"], "New title");
+    assert_eq!(write["body"]["text"], "New browser text");
+    assert_eq!(
+        write["path"],
+        format!("{}/{id}/private-sync", a.materials_path())
+    );
+}
