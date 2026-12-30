@@ -100,6 +100,12 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         gm[0]["role"] = json!("gm");
         let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","alerts":[{"seq":1,"id":PARENT,"mention":true}],"unread":1,"has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
+        let private = |can_copy| {
+            json!([materials[0],{
+                "id":PARENT,"private_sync":true,"private_pull":can_copy,"author":USER,"version":1,
+                "title":"Harbour","text":"Dusk","kind":"note","visibility":"private"
+            }])
+        };
         let mut revealed = materials.clone();
         revealed[0]["version"] = json!(4);
         revealed[0]["secrets"][0]["revealed"] = json!(true);
@@ -130,14 +136,11 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
                 json!({"version":1}),
             ),
             (member.clone(), None, members.clone()),
-            (
-                list.clone(),
-                None,
-                json!([materials[0],{
-                    "id":PARENT,"private_sync":true,"author":USER,"version":1,
-                    "title":"Harbour","text":"Dusk","kind":"note","visibility":"private"
-                }]),
-            ),
+            (list.clone(), None, private(true)),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, private(true)),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, private(false)),
             (
                 format!("{list}/{PARENT}/private-sync"),
                 Some(json!({
@@ -416,6 +419,21 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
     assert!(client.link_private_copy(&client.state(), PARENT, 0, "Harbour", "Dusk"));
     run(&mut server);
     assert!(!client.link_private_copy(&client.state(), PARENT, 0, "Harbour", "Dusk"));
+    let first = client.state();
+    let grant = client
+        .verify_private_copy(&first, PARENT, 1)
+        .expect("check");
+    run(&mut server);
+    grant.try_recv().expect("fresh grant");
+    let revoked = client
+        .verify_private_copy(&first, PARENT, 1)
+        .expect("recheck");
+    run(&mut server);
+    assert!(matches!(
+        revoked.try_recv(),
+        Err(mpsc::TryRecvError::Disconnected)
+    ));
+    assert!(client.verify_private_copy(&first, PARENT, 1).is_none());
     assert!(client.link_private_copy(&client.state(), PARENT, 1, "Harbour", "Dawn"));
     run(&mut server);
     assert!(!client.link_private_copy(&client.state(), PARENT, 1, "Harbour", "Dawn"));

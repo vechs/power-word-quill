@@ -6,6 +6,7 @@ mod attachment;
 mod citation;
 mod private_copy;
 pub use citation::MaterialCitation;
+pub(crate) use private_copy::VerifyCopy;
 pub mod peer;
 pub use attachment::MaterialImage;
 use serde_json::{Value, json};
@@ -23,6 +24,9 @@ pub struct SharedMaterial {
     /// Server confirms that no hidden links, secrets or citations prevent private sync.
     #[serde(default)]
     pub private_sync: bool,
+    /// Effective campaign and document permissions allow copying off the server.
+    #[serde(default)]
+    pub private_pull: bool,
     /// Unread discussion alerts for the authenticated account.
     #[serde(default)]
     pub unread: u64,

@@ -100,6 +100,75 @@ impl Client {
     }
 }
 
+// Return only an acknowledgement. No server content or grants are cached
+// by this channel, and dropping the foreground comparison discards the reply.
+pub(crate) struct VerifyCopy {
+    anchor: peer::Anchor,
+    title: String,
+    body: String,
+    result: mpsc::Sender<()>,
+}
+
+impl VerifyCopy {
+    fn allowed(&self, state: &ClientState) -> bool {
+        let shared = &state.shared;
+        !shared.busy
+            && !state.campaign_paused(&shared.campaign)
+            && self.anchor.current(state).is_some_and(|item| {
+                item.private_pull
+                    && shared.private_copy_target(&item.id, item.version)
+                    && self.title == digest(item.title.as_bytes())
+                    && self.body == digest(item.text.as_bytes())
+            })
+    }
+}
+
+impl Client {
+    /// Recheck the reviewed private revision and its effective copy permission
+    /// over HTTPS. A disconnected receiver never authorises a local save.
+    pub fn verify_private_copy(
+        &self,
+        reviewed: &ClientState,
+        id: &str,
+        version: u64,
+    ) -> Option<mpsc::Receiver<()>> {
+        let anchor = peer::Anchor::new(reviewed, id, version)?;
+        let item = anchor.current(reviewed)?;
+        let (result, rx) = mpsc::channel();
+        let check = VerifyCopy {
+            title: digest(item.title.as_bytes()),
+            body: digest(item.text.as_bytes()),
+            anchor,
+            result,
+        };
+        if !check.allowed(reviewed) || !check.allowed(&self.state()) {
+            return None;
+        }
+        self.actions
+            .send(Action::VerifyCopy(Box::new(check)))
+            .ok()?;
+        Some(rx)
+    }
+}
+
+impl Remote {
+    pub(crate) fn verify_copy(&mut self, check: &VerifyCopy) -> io::Result<()> {
+        if self.reader.network.active
+            && check.allowed(&self.reader.ui)
+            && self
+                .account
+                .as_ref()
+                .is_some_and(|a| a.scope() == self.reader.ui.account_id)
+        {
+            self.refresh_materials()?;
+            if check.allowed(&self.reader.ui) {
+                let _ = check.result.send(());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

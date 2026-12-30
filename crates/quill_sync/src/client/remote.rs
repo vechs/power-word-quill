@@ -318,12 +318,14 @@ impl Remote {
             }
             Action::Preferences(_)
             | Action::JoinReview(_)
+            | Action::VerifyCopy(_)
             | Action::Intelligence(_)
             | Action::Audio(_)
             | Action::Correct(_)
                 if self.paused() => {}
 
             Action::Preferences(request) => self.preferences(*request),
+            Action::VerifyCopy(check) => self.verify_copy(&check)?,
             Action::JoinReview(lease) => self.join_review(lease)?,
             Action::LeaveReview(id) => self.stop_review(Some(id)),
             Action::Correct(request) => self.submit_correction(&request)?,
