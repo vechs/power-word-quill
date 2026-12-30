@@ -12,6 +12,7 @@ mod journal;
 mod mentions;
 mod pages;
 mod peer;
+mod private_copy;
 mod secrets;
 mod transfer;
 mod world;
@@ -52,6 +53,8 @@ struct Entry {
     comments: Vec<Comment>,
     reactions: Vec<String>,
     png: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<private_copy::Binding>,
     #[serde(skip)]
     shared: bool,
     #[serde(skip)]
@@ -135,6 +138,7 @@ pub(super) struct Knowledge {
     tab: Tab,
     pages: Pages,
     review: Option<peer::Panel>,
+    private_review: Option<private_copy::Review>,
     draft: Option<Entry>,
     suggestions: Option<mentions::Links>,
     mentions: Option<mentions::Reverse>,
@@ -255,6 +259,7 @@ impl Reader {
     }
     pub(super) fn knowledge_navigation(&mut self, page: Page) {
         if self.page == Page::Knowledge && page != Page::Knowledge {
+            self.knowledge.private_review = None;
             self.knowledge.secret_confirmation = None;
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
@@ -316,6 +321,12 @@ impl Reader {
             return;
         }
         self.validate_peer();
+        if let Some(review) = &self.knowledge.private_review
+            && !self.current_private_review(review)
+        {
+            self.knowledge.private_review = None;
+            self.knowledge.notice = "The destination changed. Review the current copy.".into();
+        }
         if self.page == Page::Knowledge
             && self.remote
             && !Arc::ptr_eq(&old.shared, &self.state.shared)
@@ -444,7 +455,7 @@ impl Reader {
             return true;
         }
         let k = &mut self.knowledge;
-        if k.alert.take().is_some() {
+        if k.private_review.take().is_some() || k.alert.take().is_some() {
             return true;
         }
         if k.secret_confirmation.take().is_some() {
@@ -518,6 +529,7 @@ impl Reader {
             .find(|e| Some(&e.id) == self.knowledge.selected.as_ref())
     }
     fn read_entry(&mut self, id: String) {
+        self.knowledge.private_review = None;
         self.knowledge.alert = None;
         self.knowledge.mention = None;
         self.knowledge.mentions = None;
@@ -608,6 +620,8 @@ impl Reader {
             return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
         }
         let editing = k.draft.is_some();
+        let browsing =
+            !editing && k.update.is_none() && k.review.is_none() && k.private_review.is_none();
         let tabs = Tab::ALL.map(|tab| (tab, tab.as_str()));
         let top = stack()
             .px_3()
@@ -622,7 +636,7 @@ impl Reader {
                             .aria_label(tr("Knowledge"))
                             .flex_auto(),
                     )
-                    .when(!editing && k.update.is_none() && k.review.is_none(), |v| {
+                    .when(browsing, |v| {
                         v.child(action(
                             "search-journal",
                             tr("Search"),
@@ -648,7 +662,7 @@ impl Reader {
                         .line_clamp(2),
                 )
             })
-            .when(!editing && k.update.is_none() && k.review.is_none(), |v| {
+            .when(browsing, |v| {
                 v.child(
                     row().children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
                         action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
@@ -669,7 +683,9 @@ impl Reader {
                     )
                 })
             });
-        let panel = if let Some(review) = &k.review {
+        let panel = if let Some(review) = &k.private_review {
+            self.private_panel(review, cx)
+        } else if let Some(review) = &k.review {
             self.peer_panel(review, cx)
         } else if editing {
             self.entry_editor(cx)
@@ -682,7 +698,9 @@ impl Reader {
                 Tab::Transfer => self.transfer(cx),
             }
         };
-        let scroll: usize = if let Some(review) = &k.review {
+        let scroll: usize = if k.private_review.is_some() {
+            10001
+        } else if let Some(review) = &k.review {
             review.scroll_id()
         } else if editing {
             if k.picking { 8 } else { 7 }

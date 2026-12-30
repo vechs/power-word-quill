@@ -121,6 +121,35 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
             (member.clone(), None, members.clone()),
             (list.clone(), None, materials.clone()),
             (
+                format!("{list}/{PARENT}/private-sync"),
+                Some(json!({
+                    "base":0,"create_only":true,"kind":"note","title":"Harbour","text":"Dusk",
+                    "visibility":"private","recipients":[],"tags":[],"related":[],
+                    "private_relations":{},"expected_related":[],"png":"","images":[]
+                })),
+                json!({"version":1}),
+            ),
+            (member.clone(), None, members.clone()),
+            (
+                list.clone(),
+                None,
+                json!([materials[0],{
+                    "id":PARENT,"private_sync":true,"author":USER,"version":1,
+                    "title":"Harbour","text":"Dusk","kind":"note","visibility":"private"
+                }]),
+            ),
+            (
+                format!("{list}/{PARENT}/private-sync"),
+                Some(json!({
+                    "base":1,"create_only":false,"kind":"note","title":"Harbour","text":"Dawn",
+                    "visibility":"private","recipients":[],"tags":[],"related":[],
+                    "private_relations":{},"expected_related":[],"png":"","images":[]
+                })),
+                json!({"version":2}),
+            ),
+            (member.clone(), None, members.clone()),
+            (list.clone(), None, materials.clone()),
+            (
                 format!("{list}/"),
                 Some(json!({
                     "base":0,"kind":"note","title":"Buoy","text":"Sunrise","visibility":"private","recipients":[],
@@ -379,6 +408,17 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         kind: "note".into(),
         ..Default::default()
     };
+    let mut wrong = client.state().as_ref().clone();
+    wrong.account_id = "other".into();
+    assert!(!client.link_private_copy(&wrong, PARENT, 0, "Harbour", "Dusk"));
+    assert!(!client.link_private_copy(&client.state(), DOC, 3, "Harbour", "Dusk"));
+    assert!(rx.try_recv().is_err());
+    assert!(client.link_private_copy(&client.state(), PARENT, 0, "Harbour", "Dusk"));
+    run(&mut server);
+    assert!(!client.link_private_copy(&client.state(), PARENT, 0, "Harbour", "Dusk"));
+    assert!(client.link_private_copy(&client.state(), PARENT, 1, "Harbour", "Dawn"));
+    run(&mut server);
+    assert!(!client.link_private_copy(&client.state(), PARENT, 1, "Harbour", "Dawn"));
     let reviewed = client.state();
     let citation = reviewed
         .material_citation(&selected, PARENT)

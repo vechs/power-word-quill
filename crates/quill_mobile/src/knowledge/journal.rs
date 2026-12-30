@@ -332,6 +332,17 @@ impl Reader {
             ));
         }
         toolbar = toolbar.children(self.peer_button(entry, cx));
+        if !entry.shared && self.visible_campaign() && server.writable && !server.busy {
+            let id = entry.id.clone();
+            let text = if entry.binding.is_some() {
+                "Review private copy"
+            } else {
+                "Link private copy"
+            };
+            toolbar = toolbar.child(action("journal-link-private", text, false, cx, move |r| {
+                r.start_private_review(&id);
+            }));
+        }
         if !entry.shared && same_campaign && server.writable {
             toolbar = toolbar.child(action("journal-share", "Share", true, cx, |r| {
                 // Stage edits to a private note only on a separate outbound copy.
