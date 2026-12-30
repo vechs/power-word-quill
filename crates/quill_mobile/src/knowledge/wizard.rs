@@ -61,7 +61,7 @@ impl Panel {
     fn poll(&mut self, state: &ClientState) -> Result<bool, &'static str> {
         if let Some(check) = &mut self.browser {
             #[cfg(target_os = "android")]
-            let open = android::wizard_browser;
+            let open = android::open_browser;
             #[cfg(not(target_os = "android"))]
             let open = |_: &str| false;
             return check.poll(state, open).map_err(|_| "Browser confirmation expired or was cancelled. Reopen the wizard to try again.");

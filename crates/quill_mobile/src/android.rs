@@ -191,7 +191,7 @@ pub(super) fn scan_desktop() -> bool {
     .is_ok()
 }
 
-pub(super) fn wizard_browser(link: &str) -> bool {
+pub(super) fn open_browser(link: &str) -> bool {
     bridge::with_env(|env| {
         let activity = bridge::activity(env)?;
         let url = env.new_string(link).map_err(|e| e.to_string())?;

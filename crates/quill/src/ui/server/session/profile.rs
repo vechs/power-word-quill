@@ -214,6 +214,7 @@ mod tests {
         Preferences {
             display_name: "Robin".into(),
             username: "robin".into(),
+            managed_billing: false,
             default_visibility: Audience::Private,
             version: 11,
             preferences,

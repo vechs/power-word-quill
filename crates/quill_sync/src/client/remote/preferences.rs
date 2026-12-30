@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 pub struct AccountPreferences {
     #[serde(skip)]
     scope: String,
+    #[serde(default)]
+    managed_billing: bool,
+    #[serde(skip)]
+    plan_url: Option<String>,
     version: u64,
     display_name: String,
     default_visibility: String,
@@ -14,6 +18,13 @@ pub struct AccountPreferences {
 }
 
 impl AccountPreferences {
+    /// Credential-free browser handoff for the same managed account only.
+    pub fn plan_url(&self, scope: &str) -> Option<&str> {
+        self.plan_url
+            .as_deref()
+            .filter(|_| self.scope == scope && !scope.is_empty())
+    }
+
     /// The shared presentation settings, initially an empty JSON object.
     pub fn values(&self) -> &Value {
         &self.preferences
@@ -67,6 +78,9 @@ impl Remote {
                 "account/settings",
             )?;
             snapshot.scope = scope.to_owned();
+            if snapshot.managed_billing {
+                snapshot.plan_url = crate::signin::plan_url(&account.origin);
+            }
             return Ok(snapshot);
         };
         if scope != previous.scope || !values.is_object() {
