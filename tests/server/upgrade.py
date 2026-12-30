@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 
 from accounts import api
+from integrity import exercise_integrity
 from media import database, server, uid
 from operations import confirm, provision, run, sql
 
@@ -177,6 +178,8 @@ def split_roles(env):
 
 
 if __name__ == "__main__":
+    with database() as instance:
+        exercise_integrity(instance)
     with database() as instance:
         commands(instance)
     with database() as instance:

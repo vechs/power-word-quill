@@ -456,21 +456,33 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
 
-#### Prebuild the account indexes before migration 60
+#### Prepare for migration 60
 
-On a new installation, run the normal migration. For a populated installation at migration 59, rehearse on a restored copy. Allow for extra disk space, WAL and replica lag. A migration takes a transaction lock and builds any missing indexes in that transaction. To reduce write blocking, you can prebuild these indexes with the migration role against the intended writer before scheduling the maintenance window. Run each command separately in autocommit mode. [PostgreSQL concurrent builds](https://www.postgresql.org/docs/17/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY) cannot run inside the migration transaction.
+On a new installation, run the normal migration. For a populated installation at migration 59, rehearse on a restored copy first. For an earlier release, rehearse the upgrade through 59 with a matching binary before checking the data. Run the following read-only query from the checkout using a database service configured for the rehearsal database.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f scripts/check-campaign-integrity.sql
+```
+
+Expect no result rows. Each returned count indicates records without a matching campaign in that workspace or tracks without their exact upload, session and track name. The migration stops and rolls back on either problem. Verify mismatches against a known-good backup before scheduling the upgrade. Avoid guessing ownership, assigning a missing invitation to the whole workspace, or removing a recording outside the normal cleanup workflow.
+
+The migration checks scope constraints, adds stable row IDs to default permissions, review budgets and reactions, and preserves both workspace-wide and restricted membership scopes. Plan a maintenance window for rewrites of those three tables, memberships and invitations. Allow for temporary disk space, WAL, a full integrity scan and replica catch-up. Missing indexes build inside the same transaction. To reduce write blocking, you can prebuild these four indexes with the migration role against the intended writer before scheduling the maintenance window. Run each command separately in autocommit mode. [PostgreSQL concurrent builds](https://www.postgresql.org/docs/17/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY) cannot run inside the migration transaction.
 
 ```sql
 CREATE INDEX CONCURRENTLY memberships_by_user ON memberships (user_id, workspace_id);
 CREATE INDEX CONCURRENTLY devices_by_user ON devices (user_id, id);
+CREATE UNIQUE INDEX CONCURRENTLY audio_uploads_scope ON audio_uploads
+    (workspace_id, campaign_id, session_id, track, id);
+CREATE INDEX CONCURRENTLY audio_tracks_by_upload ON audio_tracks (upload_id);
 ```
 
-Check for existing indexes first and run only the missing builds. Use the same query afterwards. Both rows should show ready, valid B-tree indexes with the expected tables and columns.
+Check for existing indexes first and run only the missing builds. Use the same query afterwards. All four rows should show ready, valid B-tree indexes with the expected tables and columns.
 
 ```sql
 SELECT indisready, indisvalid, pg_get_indexdef(indexrelid)
 FROM pg_index
-WHERE indexrelid IN (to_regclass('memberships_by_user'), to_regclass('devices_by_user'));
+WHERE indexrelid IN (to_regclass('memberships_by_user'), to_regclass('devices_by_user'),
+                     to_regclass('audio_uploads_scope'), to_regclass('audio_tracks_by_upload'));
 ```
 
 The migration refuses an invalid index or a mismatched key definition. Check `pg_stat_progress_create_index` for in-progress work. Investigate any failure and have the owner repair or rebuild only the affected index before retrying. Prebuilding does not replace the normal fenced migration step.
