@@ -1657,7 +1657,7 @@ function resumeJobCheck(){
     if(document.hidden||!navigator.onLine)stopJobCheck()
     else if(tab==='Jobs')$('view').firstElementChild?.refreshJobs?.().catch(report)
 }
-window.addEventListener?.('online',resumeJobCheck)
+globalThis.addEventListener?.('online',resumeJobCheck)
 document.addEventListener?.('visibilitychange',resumeJobCheck)
 function jobHint(job){
     if(job.queue_state==='waiting')return tr('Waiting for a compatible worker. Check its connection and settings.')

@@ -189,18 +189,39 @@ test('stale comparisons cannot appear after closing, changing selection or recei
     }
 })
 
-function results(deliver){
+function results(deliver,clock={}){
     return runInNewContext(app+`
         request=deliver
         workspace={role:'editor'}
-        ;({jobs,fullResult,jobHint})
+        ;({jobs,fullResult,jobHint,scheduleJobCheck})
     `,{
         playbackBar:audio=>audio,
         document:{getElementById:()=>({}),createElement:node,createElementNS:(_,tag)=>node(tag)},
         sessionStorage:{getItem:()=>null},fetch:()=>Promise.resolve({ok:false}),
+        navigator:{onLine:false}, ...clock,
         AbortController,deliver
     })
 }
+
+test('job refresh replaces a pending check and stops when offline',()=>{
+    const pending=new Map()
+    const navigator={onLine:true}
+    const {scheduleJobCheck}=results(()=>{},{
+        navigator,
+        setTimeout(fn,delay){pending.set(fn,delay); return fn},
+        clearTimeout(fn){pending.delete(fn)}
+    })
+    const schedule=history=>scheduleJobCheck(history,()=>true,async()=>{})
+    schedule([])
+    assert.deepEqual([...pending.values()],[60000])
+    schedule([{status:'running'}])
+    assert.deepEqual([...pending.values()],[5000])
+    schedule([{status:'queued',queue_state:'scheduled',check_after_ms:1500}])
+    assert.deepEqual([...pending.values()],[1750])
+    navigator.onLine=false
+    schedule([])
+    assert.equal(pending.size,0)
+})
 
 test('jobs for editors without audio access fetch only their own summary until a result is explicitly opened',async()=>{
     const calls=[]
