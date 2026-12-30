@@ -58,7 +58,17 @@ Enable **Learn from corrections** in Campaign Settings. If you correct “Silver
 - The **Spelling score** ranks suggestions. It increases with supporting examples and decreases after dismissals. The queue gives extra weight to the session cast, actors and dialogue within a minute of the line, campaign terms and active references. A chapter or scene marker starts a new context for nearby dialogue. Actors assigned within that marked scene also help rank suggestions beyond the one-minute window. The score is separate from Whisper's audio confidence.
 - Exact matches take priority. A close English sound-alike also needs support from nearby speech or a scene participant. An unfamiliar word alone is insufficient.
 
-Open **Learned spellings** to see edit, acceptance and dismissal counts. Pause a rule to keep its examples, resume it later, remove a pair or choose **Forget all**. Save the campaign to apply changes. Disabling learning keeps existing examples and stops collecting and suggesting learned spellings.
+Expand **Learned spellings** to inspect the five columns. Hover over each indicator for its meaning. Lists longer than four rows scroll independently.
+
+| Indicator | Meaning |
+| --- | --- |
+| Wand | Independent transcript corrections supporting this spelling |
+| Accepted | Review Queue suggestions you approved for this spelling |
+| Dismissed | Times you chose to keep the original wording |
+| Status | Active spellings can generate suggestions. Inactive spellings need more evidence, have competing replacements or have learning turned off. Paused spellings retain their history. |
+| Percentage | Spelling score based on support for the correction |
+
+Pause a rule to keep its examples, resume it later, remove a pair or choose **Forget all**. Save the campaign to apply changes. Disabling learning keeps existing examples and stops collecting and suggesting learned spellings.
 
 The local campaign file `learned-corrections.json` stores short spelling pairs and entry identifiers. Learning never trains Whisper or sends examples to a provider. Forgetting examples leaves previously approved transcript edits intact.
 

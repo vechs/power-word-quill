@@ -111,6 +111,7 @@ glyphs! {
     TypeItalic => "type-italic.svg",
     TypeList => "type-list.svg",
     Volume => "volume.svg",
+    WandMagic => "wand-magic.svg",
     WindowClose => "window-close.svg",
     WindowMax => "window-max.svg",
     WindowMin => "window-min.svg",
@@ -225,6 +226,10 @@ pub fn icons() -> std::collections::HashMap<&'static str, &'static [u8]> {
         outline!(
             Glyph::Search.path(),
             r#"<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>"#
+        ),
+        outline!(
+            Glyph::WandMagic.path(),
+            r#"<path d="m3 18 13-13 3 3L6 21zM13 8l3 3M6 3v6M3 6h6m9 8v6m-3-3h6"/>"#
         ),
         outline!(Glyph::WindowMin.path(), r#"<path d="M4 12h16"/>"#),
         outline!(Glyph::WindowMax.path(), r#"<rect x="4.5" y="4.5" width="15" height="15" rx="1"/>"#),

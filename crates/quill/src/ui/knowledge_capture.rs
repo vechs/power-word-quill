@@ -51,8 +51,12 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Worlds", None),
                 ("Public-link", None),
                 ("Developer", None),
+                ("Campaign", None),
+                ("Spellings", None),
+                ("Identities", None),
             ])
         {
+            let mut list = None;
             if let Some(tab) = page {
                 weak.update(cx, |v, cx| v.capture_tab(tab, cx))
                     .expect("select Knowledge page");
@@ -65,15 +69,71 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if name == "Public-link" {
                 weak.update(cx, |v, cx| v.capture_link(cx))
                     .expect("public handout");
+            } else if name == "Campaign" {
+                weak.update_in(cx, |v, window, cx| {
+                    v.dialog = None;
+                    v.campaign_dialog(v.active, window, cx);
+                    let Some(Dialog::Campaign {
+                        members, learning, ..
+                    }) = &mut v.dialog
+                    else {
+                        panic!("missing campaign editor");
+                    };
+
+                    if members.is_empty() {
+                        members.push(rename::Member {
+                            speaker: field("Robin", cx),
+                            actor: field("Finch", cx),
+                            original: "Robin".into(),
+                            existing: true,
+                            aliases: Vec::new(),
+                        });
+                    }
+                    members[0].aliases = vec![
+                        "River Scout".into(),
+                        "discord:123456789012345678".into(),
+                        "987654321012345678".into(),
+                    ];
+                    *learning = Some(learning::Draft::sample(cx));
+                    cx.notify();
+                })
+                .expect("campaign");
+            } else if name == "Spellings" {
+                weak.update(cx, |v, cx| {
+                    if let Some(Dialog::Campaign {
+                        learning: Some(draft),
+                        ..
+                    }) = &mut v.dialog
+                    {
+                        list = Some(draft.expand_for_capture());
+                        cx.notify();
+                    }
+                })
+                .expect("spellings");
+            } else if name == "Identities" {
+                weak.update_in(cx, |v, window, cx| v.edit_identities(0, window, cx))
+                    .expect("aliases");
             } else if name != "Sessions" {
                 weak.update(cx, |v, cx| v.capture_desk(name, cx))
                     .expect("prepare");
             }
-            for _ in 0..4 {
+            for frame in 0..4 {
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
                     .await;
                 cx.update(|window, app| {
+                    if matches!(name, "Campaign" | "Spellings") && frame == 1 {
+                        let position = gpui::point(px(680.), px(205.));
+                        window.dispatch_mouse_move(position, app);
+                        window.dispatch_event(
+                            gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                                position,
+                                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1200.))),
+                                ..Default::default()
+                            }),
+                            app,
+                        );
+                    }
                     // Hidden windows can inherit the real pointer position and
                     // render a hovered card. Only move the test window's pointer.
                     window.dispatch_mouse_move(gpui::point(px(-1.), px(-1.)), app);
@@ -81,6 +141,32 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     window.draw(app).clear(app);
                 })
                 .expect("draw synthetic desktop");
+            }
+            if let Some(list) = list {
+                // A wheel turn, including overscroll at the top, must not move
+                // the surrounding campaign form. Leave the last few rows visible.
+                let bounds = list.bounds();
+                assert!(list.max_offset().y > px(0.));
+                for delta in [-500., 500., 500., -500.] {
+                    cx.update(|window, app| {
+                        let position = bounds.center();
+                        window.dispatch_mouse_move(position, app);
+                        window.dispatch_event(
+                            gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                                position,
+                                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(delta))),
+                                ..Default::default()
+                            }),
+                            app,
+                        );
+                        window.dispatch_mouse_move(gpui::point(px(-1.), px(-1.)), app);
+                        window.refresh();
+                        window.draw(app).clear(app);
+                    })
+                    .expect("scroll learned spellings");
+                    assert_eq!(list.bounds(), bounds, "campaign moved with spelling list");
+                    assert_eq!(list.offset().y < px(0.), delta < 0.);
+                }
             }
             cx.update(|window, _| capture(window, name).expect("capture synthetic desktop"))
                 .expect("desktop window");

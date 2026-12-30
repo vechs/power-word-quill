@@ -10,10 +10,45 @@ pub(super) struct Draft {
     invalid: bool,
     rules: Vec<Rule>,
     expanded: bool,
+    scroll: gpui::ScrollHandle,
     changed: bool,
 }
 
 impl Draft {
+    #[cfg(pwq_knowledge_capture)]
+    pub(super) fn expand_for_capture(&mut self) -> gpui::ScrollHandle {
+        self.expanded = true;
+        self.scroll.clone()
+    }
+
+    #[cfg(pwq_knowledge_capture)]
+    pub(super) fn sample(cx: &mut Context<Desktop>) -> Self {
+        let folder = tempfile::tempdir().expect("temporary spelling fixture");
+        let mut memory = Memory::default();
+        memory.enabled = true;
+        memory.save(folder.path()).expect("seed review");
+        let session = Uuid::new_v4();
+        for (from, to) in [
+            ("nettl", "Nettle"),
+            ("finsh", "Finch"),
+            ("marra", "Mara"),
+            ("orrin", "Orin"),
+            ("nettl", "Nettle"),
+            ("lanturn", "Lantern"),
+            ("harbur", "Harbour"),
+        ] {
+            quill_core::review::learning::record_edit(
+                folder.path(),
+                session,
+                Uuid::new_v4(),
+                from,
+                to,
+            )
+            .expect("sample edit");
+        }
+        Self::new(Memory::load(folder.path()).expect("review"), cx)
+    }
+
     pub(super) fn new(memory: Memory, cx: &mut Context<Desktop>) -> Self {
         Self {
             rules: memory.rules(),
@@ -21,6 +56,7 @@ impl Draft {
             heard: field("", cx),
             written: field("", cx),
             expanded: false,
+            scroll: gpui::ScrollHandle::new(),
             invalid: false,
             changed: false,
         }
@@ -50,9 +86,6 @@ impl Draft {
         let enabled = self.memory.enabled;
         let count = self.rules.len();
         let expanded = self.expanded;
-        let hint = tr(
-            "Learn from your edits and Review Queue decisions in this campaign. Pause a spelling to keep its history without suggesting it.",
-        );
         div()
             .flex()
             .flex_col()
@@ -68,7 +101,6 @@ impl Draft {
                     }),
                 ),
             )
-            .when(enabled, |form| form.child(label(hint).whitespace_normal()))
             .when(enabled, |form| {
                 form.child(
                     div()
@@ -102,21 +134,44 @@ impl Draft {
                 )
             })
             .when(count > 0, |form| form.child(self.controls(cx)))
-            .when(count > 0 && expanded, |form| {
-                form.child(
-                    div()
-                        .id("learned-spellings")
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .max_h(px(160.))
-                        .overflow_y_scroll()
-                        .children(
-                            self.rules
-                                .iter()
-                                .enumerate()
-                                .map(|(i, rule)| rule_row(i, rule, cx)),
-                        ),
+            .when(count > 0 && expanded, |form| form.child(self.list(cx)))
+    }
+
+    fn list(&self, cx: &Context<Desktop>) -> Div {
+        const VISIBLE_ROWS: usize = 4;
+        let overflow = self.rules.len() > VISIBLE_ROWS;
+        let row_height = ui_px(18.) + px(10.);
+        div()
+            .relative()
+            .flex_none()
+            // Consume leftover wheel events at either end of this list, after
+            // the inner scroll view has handled them, before the campaign form.
+            .when(overflow, |list| {
+                list.on_scroll(|_, _, cx| cx.stop_propagation())
+            })
+            .child(
+                div()
+                    .id("learned-spellings")
+                    .flex()
+                    .flex_col()
+                    .track_scroll(&self.scroll)
+                    .overflow_y_scroll()
+                    .when(overflow, |list| {
+                        list.pr_3().h(row_height * VISIBLE_ROWS as f32)
+                    })
+                    .children(
+                        self.rules.iter().enumerate().map(|(i, rule)| {
+                            rule_row(i, rule, self.memory.enabled, cx).h(row_height)
+                        }),
+                    ),
+            )
+            .when(overflow, |list| {
+                list.child(
+                    div().absolute().inset_0().child(
+                        gpui_base::Scrollbar::vertical(&self.scroll)
+                            .mode(gpui_base::ScrollbarMode::Always)
+                            .viewport_from_layout(),
+                    ),
                 )
             })
     }
@@ -160,6 +215,10 @@ impl Draft {
                     "inspect-spellings",
                     crate::i18n::tr_format!("Learned spellings · {count}", [count]),
                 )
+                .flex()
+                .items_center()
+                .gap_1()
+                .whitespace_nowrap()
                 .aria_expanded(self.expanded)
                 .child(glyph(arrow, 12., MUTED))
                 .on_click(cx.listener(|v, _, _, cx| {
@@ -183,7 +242,50 @@ impl Draft {
     }
 }
 
-fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
+fn counter(
+    id: (&'static str, usize),
+    count: usize,
+    icon: &'static str,
+    hint: &'static str,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .w(ui_px(44.))
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(3.))
+        .child(label(count.to_string()))
+        .child(glyph(icon, 13., MUTED))
+        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(hint.into())).into())
+}
+
+fn status(rule: &Rule, enabled: bool) -> (&'static str, &'static str) {
+    if rule.paused {
+        (
+            "pause.svg",
+            tr("Paused. Resume to use this spelling again."),
+        )
+    } else if rule.active {
+        (
+            "spark.svg",
+            tr("Active. Review Queue can suggest this spelling."),
+        )
+    } else if !enabled {
+        (
+            "clock.svg",
+            tr("Inactive. Learning is off for this campaign."),
+        )
+    } else {
+        (
+            "clock.svg",
+            tr("Inactive. Too few corrections or competing spellings."),
+        )
+    }
+}
+
+fn rule_row(i: usize, rule: &Rule, enabled: bool, cx: &Context<Desktop>) -> Div {
     let Rule {
         from,
         to,
@@ -199,19 +301,14 @@ fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
     } else {
         format!("{from} → {to}")
     };
-    let state = if *paused {
-        tr("Paused")
-    } else if *active {
-        tr("ACTIVE")
-    } else {
-        tr("INACTIVE")
-    };
+    let (status_icon, state) = status(rule, enabled);
     let key = (from.clone(), to.clone());
     let evidence = crate::i18n::tr_format!(
         "Edits {edits} · Accepted {accepted} · Dismissed {rejections}",
         [edits, accepted, rejections]
     );
     let score = rule.score();
+    let percentage = format!("{score}%");
     let score = crate::i18n::tr_format!("Spelling score {score}%", [score]);
     let (icon, action) = if *paused {
         ("play.svg", tr("Resume"))
@@ -232,32 +329,88 @@ fn rule_row(i: usize, rule: &Rule, cx: &Context<Desktop>) -> Div {
         .on_click(cx.listener(move |v, _, _, cx| {
             Draft::update(v, cx, |memory| memory.forget(&key.0, &key.1));
         }));
+    let tint = if *active { ACCENT } else { MUTED };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap_2()
+        .gap_1()
         .child(
             div()
-                .w(px(12.))
-                .flex_none()
-                .when(*active, |mark| mark.child(glyph("check.svg", 12., ACCENT))),
-        )
-        .child(
-            div()
+                .id(("spelling-pair", i))
                 .flex_1()
-                .whitespace_normal()
-                .text_color(color(if *active { ACCENT } else { MUTED }))
-                .child(name),
+                .min_w_0()
+                .truncate()
+                .text_color(color(tint))
+                .child(name.clone())
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(name.clone())).into()),
         )
+        .child(counter(
+            ("spelling-edits", i),
+            *edits,
+            "wand-magic.svg",
+            tr("Edits made directly in transcripts"),
+        ))
+        .child(counter(
+            ("spelling-accepted", i),
+            *accepted,
+            "check.svg",
+            tr("Suggestions accepted in the Review Queue"),
+        ))
+        .child(counter(
+            ("spelling-dismissed", i),
+            *rejections,
+            "close.svg",
+            tr("Suggestions dismissed to keep the original wording"),
+        ))
         .child(
             div()
+                .id(("spelling-status", i))
+                .flex_none()
+                .w(ui_px(20.))
                 .flex()
-                .flex_col()
-                .min_w_0()
-                .child(label(evidence).whitespace_normal())
-                .child(label(format!("{state} · {score}")).whitespace_normal()),
+                .justify_center()
+                .child(glyph(status_icon, 14., tint))
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(state.into())).into()),
+        )
+        .child(
+            label(percentage)
+                .id(("spelling-score", i))
+                .flex_none()
+                .w(ui_px(37.))
+                .text_right()
+                .tooltip(|_, cx| {
+                    cx.new(|_| ReferenceTooltip(tr("Spelling score").into()))
+                        .into()
+                }),
         )
         .child(toggle)
         .child(remove)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inactive_spelling_explains_disabled_learning_separately_from_weak_support() {
+        let mut rule = Rule {
+            from: "nettl".into(),
+            to: "Nettle".into(),
+            pronunciation: false,
+            edits: 1,
+            accepted: 0,
+            rejections: 0,
+            paused: false,
+            active: false,
+        };
+        assert_ne!(status(&rule, false).1, status(&rule, true).1);
+        assert_eq!(status(&rule, true).0, "clock.svg");
+        rule.edits += 1;
+        rule.active = true;
+        assert_eq!(status(&rule, true).0, "spark.svg");
+        rule.active = false;
+        rule.paused = true;
+        assert_eq!(status(&rule, true).0, "pause.svg");
+    }
 }
