@@ -148,6 +148,8 @@ def split_roles(env):
     del runtime["PWQ_ADMIN_PASSWORD"]
     assert sql(runtime, "SELECT current_user") == "pwq_runtime"
     assert sql(runtime, "SELECT has_table_privilege('schema_versions','UPDATE')") == "f"
+    report = sql(runtime, (Path(__file__).resolve().parents[2]/"scripts/postgres-health.sql").read_text())
+    assert len([line for line in report.splitlines() if "|" in line]) >= 3
     assert sql(runtime, "SELECT has_schema_privilege('public','CREATE')") == "f"
     assert sql(runtime, "SELECT has_column_privilege('recording_limits','operator_limit','UPDATE')") == "f"
     assert sql(runtime, "SELECT has_table_privilege('workspace_audit','DELETE')") == "f"

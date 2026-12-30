@@ -456,6 +456,20 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
 
+#### Check PostgreSQL capacity
+
+Use one dedicated database per installation. Run the following in a fresh connection to the target cluster. A monitoring role with visibility of statistics can report other connections. With a restricted role some counters can be unavailable. The script reads PostgreSQL statistics and returns counts and table names. It avoids statement text, bind values and user identifiers.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f scripts/postgres-health.sql
+```
+
+Compare snapshots during normal uploads and peak recovery. Watch oldest transactions, lock waiters, dead tuples, invalid indexes, WAL growth since reset, replay distance and retained WAL on inactive slots. A missing replay distance can mean there is no follower. Alert on the rate of change and the installation's storage and recovery budget. Budget pool sizes across **all** server replicas, workers and operators. Keep the notification listener on a session-bound connection.
+
+Use the writer for grants, withdrawals, quotas and read-after-write operations. Keep asynchronous replicas for disaster recovery or stale-tolerant work. Exercise point-in-time recovery with the matching object versions and isolate provider credentials. Fence the old writer before promotion, verify grants and sample recordings, then resume traffic. Recheck durable changes on reconnect even if no notification arrived.
+
+Measure write latency, index use and maintenance costs before partitioning. Keep one authority for each workspace and a single writer for each account's reservations across workspaces. A future regional move needs a placement version, a fenced copy and catch-up, verified grants and checksums and a rollback point. This release does not route writes between shards.
+
 #### Prepare for migration 60
 
 On a new installation, run the normal migration. For a populated installation at migration 59, rehearse on a restored copy first. For an earlier release, rehearse the upgrade through 59 with a matching binary before checking the data. Run the following read-only query from the checkout using a database service configured for the rehearsal database.
