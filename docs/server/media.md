@@ -93,7 +93,34 @@ AWS_ENDPOINT_URL_S3=https://ACCOUNT_ID.r2.cloudflarestorage.com
 
 Leave path-style addressing enabled. Omit `AWS_REQUEST_PAYER` and the S3-managed encryption and KMS overrides. R2 supports the S3 object operations used for PWQ recording reads, writes, inventories and deletes. Check [Cloudflare's compatibility table](https://developers.cloudflare.com/r2/api/s3/api/) before adding provider-specific headers. The local fixture tests request shape against a loopback endpoint. Verify deployment credentials, identity binding and restore behaviour with disposable data before using a real library.
 
-R2 lacks the S3 bucket versioning API. For a recoverable backup, pause writers, copy both `audio/` and `pwq/probe/` to an independent protected snapshot, and capture the database at the same boundary. Use a unique destination for each backup. Preserve objects needed by older database snapshots. Restore into a separate bucket with the matching database and run the [recording audit](#audit-and-clean-up-recordings) before enabling traffic.
+R2 lacks [S3 bucket versioning](https://developers.cloudflare.com/r2/api/s3/api/). Pair each recording backup with a database restore point. The age of the last **verified pair** determines how much recording history you could lose, even if the database archives changes every minute.
+
+### Recover an unversioned bucket
+
+1. Stop all PWQ writers, workers and automated cleanup. Keep PostgreSQL running. While writes are blocked, copy both `audio/` and `pwq/probe/` into a unique protected backup location. Keep an independent inventory of every key, length and SHA-256 of its actual bytes. Protect the inventory and older copies against modification or deletion by the live application's credentials.
+2. Take the matching database dump during that pause. For physical recovery with continuous write-ahead log (WAL) archiving, start from a completed base backup and create a unique [named restore point](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-ADMIN-BACKUP) during the pause instead. Record the cluster, timeline, base backup, target name, application version and media inventory together. Switch WAL segments and verify archival through that point before counting the pair as recoverable. A PostgreSQL backup taken by Barman covers database files. The separate recording copy is still required.
+3. Restore into an isolated database and an empty, private bucket. For physical recovery, specify the [named recovery target](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET). Replaying all available WAL could introduce references to later recordings. Wait for the database to accept connections and confirm the intended point was reached. Keep other clients and outbound integrations blocked.
+4. [Check the exact inventory](#verify-the-offline-recording-inventory) against the protected copy. Run `quill_server --audit-media` against this pair using the matching application release. Investigate missing, changed and extra objects before proceeding. A later snapshot can contain every expected chunk **and pass the audit** while reporting extra untracked objects. Never replace a missing identity marker or run cleanup to force a match.
+5. Review which access grants and deletions need reapplying. A lost device revoked after the backup can regain access. [Invalidate restored credentials](deploy.md#invalidate-credentials-on-an-isolated-restore) before opening the installation and review the impact on unfinished recordings. Check that old tokens fail, then sign in afresh and verify playback and seeking privately.
+
+Run `python3 tests/server/unversioned_restore.py` with `quill_server` and matching PostgreSQL server and backup tools on `PATH`. Server CI runs this drill with local WAL archiving, private sockets and a synthetic loopback S3 endpoint. It covers missing and incorrect markers, missing and same-length corrupted chunks, a later copy with extra audio, restored credentials and byte-range playback. Rehearse your actual operator, archive credentials and object store separately with disposable data.
+
+### Verify the offline recording inventory
+
+Use `deployment/media_inventory.py` for a bucket bound to one PWQ database. It reads two sorted reports and a protected checksum on Linux or macOS, without contacting a bucket or loading the full inventory. Keep the three files private in trusted, quiescent directories, each a separate regular file with permissions `0400` or `0600`.
+
+* At backup time, export the complete original inventory while writers are stopped. Record the SHA-256 of the finished TSV as a single lowercase hexadecimal line ending in LF. Keep that pin with the restore point in a separate trusted store. Never recalculate the pin from a suspected copy during recovery.
+* Independently enumerate and read the copied objects, first to validate the backup and again from the isolated restored bucket. Walk all listing pages for `audio/` and `pwq/probe/`. Abort on any list or read error. Hash the actual bytes, including partial uploads. An ETag or a digest copied from a key cannot prove the object was read correctly.
+* Use identical export rules for both TSVs. Sort by raw key bytes in ascending order. Write one ASCII record per key with no header. Separate the bucket-relative key, decimal byte count and lowercase SHA-256 with single tabs. End each record with LF. Include every chunk, any `.part` files and the single 16-byte identity marker. Resolve extra markers and unfamiliar objects before trusting a backup. Never filter out a row to make the check pass.
+
+Run from the repository root after retrieving the protected pin separately.
+
+```sh
+python3 deployment/media_inventory.py original.tsv restored.tsv \
+  --trusted-sha256-file /private/restore-points/original.sha256
+```
+
+Only exit status zero passes. The checker reports totals and refuses duplicate or malformed rows, missing or additional objects and altered data. It trusts the completeness of the export process and the source of the pin. Always follow with the [database recording audit](#audit-and-clean-up-recordings) before reopening the service.
 
 ### Estimate recording traffic
 
