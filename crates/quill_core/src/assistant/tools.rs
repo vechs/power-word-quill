@@ -301,6 +301,7 @@ impl<'a> Registry<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod compact;
 
     #[test]
     fn assistant_scope_is_enforced_at_discovery_and_execution() -> StorageResult<()> {

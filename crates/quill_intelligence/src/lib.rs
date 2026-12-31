@@ -117,3 +117,56 @@ impl EvidenceBudget {
         true
     }
 }
+
+/// Select eligible spoken lines from one already-authorised transcript.
+/// The caller must still recheck grants and revision at submission. These
+/// borrowed rows can include private fields. Use `server_evidence` for preview.
+pub fn selected_dialogue<'a, T: AsRef<str>>(
+    lines: &'a [Value],
+    tags: &'a [T],
+) -> impl Iterator<Item = &'a Value> {
+    lines.iter().filter(move |line| {
+        line["foundry"] != true
+            && line["source"] != "Foundry"
+            && line["text"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty())
+            && tags
+                .iter()
+                .any(|t| t.as_ref() == line["tag"].as_str().unwrap_or("unclassified"))
+    })
+}
+
+/// The input allowance counts UTF-8 dialogue and a trimmed question once.
+/// It is independent of model token costs and per-prompt framing.
+#[derive(Debug, Clone, Copy)]
+pub struct ReviewSize {
+    /// Number of selected speech lines.
+    pub lines: usize,
+    /// Byte reservation for the supplied dialogue and question.
+    pub bytes: usize,
+}
+
+impl ReviewSize {
+    /// Include historical rows only after the server has authorised them.
+    pub fn measure<'a>(rows: impl IntoIterator<Item = &'a Value>, question: &str) -> Self {
+        rows.into_iter().fold(
+            Self {
+                lines: 0,
+                bytes: question.trim().len(),
+            },
+            |mut size, row| {
+                size.lines += 1;
+                size.bytes = size
+                    .bytes
+                    .saturating_add(row["text"].as_str().map_or(0, str::len));
+                size
+            },
+        )
+    }
+
+    /// The complete input must also fit the planner's batch and step limits.
+    pub fn too_large(self) -> bool {
+        self.bytes > 4 * 1024 * 1024 || self.lines > 32768
+    }
+}

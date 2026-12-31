@@ -109,6 +109,38 @@ def test(env, base, replica):
     api(base,w+'/publish',admin,dict(other,revision='2',operation_id=uid(),base=1),'PUT')
     assert api(base,path,admin)['runs'][0]['status']=='stale'
     assert worker() is None
+    # Retrieving history must not leak restricted sessions, duplicate merged
+    # lines, charge for private annotations, or let repeated names crowd out
+    # a passage that matches every meaningful question term.
+    invite=api(base,w+'/invitations',admin,dict(role='editor'))
+    reader=api(base,'/register',body=dict(invite,username='scribe',password=secrets.token_hex(16)))
+    access=w+'/campaigns/'+cid+'/access'
+    member=access+'/'+reader['user_id']
+    query='Raven lantern'
+    complete='Raven found the lantern at Café Étoile.'
+    partial='One witness.'
+    candidate=dict(other,id=uid(),operation_id=uid(),lines=[
+        *[dict(lines[n],actor='Raven',text='Raven lantern') for n in range(30)],
+        *[dict(lines[0],id=uid(),notes=[],actor='Raven',foundry=True,source='Foundry',
+               text='Raven lantern roll') for _ in range(24)],
+        *[dict(lines[0],id=uid(),notes=[],actor='Raven',text=partial) for _ in range(32)],
+        dict(lines[0],id=uid(),notes=[dict(id=uid(),text='HIDDEN',colour=1)],text=complete)])
+    api(base,w+'/publish',admin,candidate,'PUT')
+    rights=dict(role='editor',revision=None,sessions=[sid,candidate['id']],tracks=None,
+                edit=True,audio=False,copy=True,transcript=True,publish=False)
+    api(base,member,admin,rights,'PUT',204)
+    scoped=api(replica,path,reader['token'],dict(submit(),question=query,include_previous=True))
+    assert set(scoped['anchors']) == {sid, candidate['id']}
+    assert scoped['bytes'] == size+len(query.encode())+len(complete.encode())+23*len(partial.encode())
+    # No title, text or identifier from a denied source may reach the plan.
+    planned=sql("SELECT batches::text FROM intelligence_runs WHERE id='"+scoped['id']+"'")
+    assert all(word not in planned for word in ('HIDDEN', 'Raven lantern roll', 'The hidden cove', old['id']))
+    assert complete in planned
+    revision=api(base,access,admin)['members'][0]['policy']['revision']
+    api(base,member,admin,dict(rights,revision=revision,sessions=[sid]),'PUT',204)
+    assert worker() is None
+    history=api(replica,path,reader['token'])['runs']
+    assert not any(candidate['id'] in run['anchors'] for run in history)
     # A plan change must not route already submitted evidence to a new region.
     api(base,path,admin,submit('managed'))
     task=worker(key=managed)

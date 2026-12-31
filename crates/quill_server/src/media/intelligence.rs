@@ -193,16 +193,10 @@ async fn list(
 
 fn dialogue(lines: &Value, spec: &Spec) -> ApiResult<Vec<Value>> {
     let mut rows = Vec::new();
-    for line in lines.as_array().ok_or(INVALID)? {
+    for line in quill_intelligence::selected_dialogue(lines.as_array().ok_or(INVALID)?, &spec.tags)
+    {
         let text = line["text"].as_str().unwrap_or_default();
         let tag = line["tag"].as_str().unwrap_or("unclassified");
-        if line["foundry"] == true
-            || line["source"] == "Foundry"
-            || text.trim().is_empty()
-            || !spec.tags.iter().any(|s| s == tag)
-        {
-            continue;
-        }
         rows.push(json!({"id":line["id"],"utc_ms":line["utc_ms"].as_i64(),"speaker":line["speaker"],"actor":line["actor"],"text":text,"tag":tag}));
     }
     Ok(rows)
@@ -316,12 +310,9 @@ async fn start(
             }
         }
     }
-    let bytes = rows
-        .iter()
-        .map(|r| r["text"].as_str().map_or(0, str::len))
-        .sum::<usize>()
-        + spec.question.len();
-    if bytes > 4 * 1024 * 1024 || rows.len() > 32768 {
+    let size = quill_intelligence::ReviewSize::measure(&rows, &spec.question);
+    let bytes = size.bytes;
+    if size.too_large() {
         return Err(too_large());
     }
     let batches =

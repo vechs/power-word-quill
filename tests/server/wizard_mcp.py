@@ -69,7 +69,17 @@ def exercise(env, west, east):
     VALUES ('{wid}','{cid}','{sid}',1,'{{"lines":[{{"id":"{uid()}","source":"Foundry","text":"Roll"}} ,{{"id":"{line}","text":"The pier","speaker":"Robin","utc_ms":1700000000123,"notes":["private"]}}]}}','{{"name":"Harbour"}}')""")
     assert call('campaign_context',offset=0)['sessions'][0]['name']=='Harbour'
     page=call('read_dialogue',session=sid,offset=0)
-    assert page['version']==1 and line not in json.dumps(page)
+    assert page['version']==1 and line not in json.dumps(page) and page['nextOffset'] is None
+    other=uid()
+    many=[dict(id=uid(),text=f"Line {n}",notes=["private"]) for n in range(1,42)]
+    sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body,summary)
+    VALUES ('{wid}','{cid}','{other}',2,'{json.dumps(dict(lines=many))}','{{"name":"Crossing"}}')""")
+    first=call('read_dialogue',session=other,offset=0)
+    assert first['nextOffset']==40 and first['version']==2 and len(first['entries'])==40
+    assert 'Line 41' not in json.dumps(first) and 'private' not in json.dumps(first)
+    last=call('read_dialogue',session=other,offset=first['nextOffset'])
+    assert last['nextOffset'] is None and last['entries'][0][0]==41
+    assert last['entries'][0][-1]=='Line 41' and many[-1]['id'] not in json.dumps(last)
     assert page['entries']==[[1,1700000000123,'Robin',None,'unclassified','The pier']]
     lines=call('session_context',session=sid,offset=0)['lines']
     assert lines[0]['text']=='The pier' and 'notes' not in lines[0]
