@@ -94,6 +94,12 @@ async fn command(mut cmd: Command) -> Result<()> {
     Ok(())
 }
 
+// A revoked worker or expired lease must not report a failed job. Another
+// worker may already be processing the replacement lease.
+fn refused(status: StatusCode) -> bool {
+    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+}
+
 fn transient(status: StatusCode) -> bool {
     status.is_server_error()
         || matches!(
@@ -115,6 +121,7 @@ async fn send(request: RequestBuilder) -> Result<Response> {
             .await;
         match sent {
             Ok(reply) if reply.status().is_success() => return Ok(reply),
+            Ok(reply) if refused(reply.status()) => return Err(LostLease.into()),
             Ok(reply) if transient(reply.status()) => continue,
             Err(e) if e.is_timeout() || e.is_connect() || e.is_request() => continue,
             _ => return Err("Lease refused".into()),

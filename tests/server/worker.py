@@ -14,7 +14,7 @@ import uuid
 def exercise(mode):
     job, lease, upload = (str(uuid.uuid4()) for _ in range(3))
     calls, done = [], threading.Event()
-    clipped = mode in ("clip", "clip-replaced")
+    clipped = mode in ("clip", "clip-replaced", "probe-revoked")
     # No giant fixture. Serve just the requested bytes of a four-hour WAV.
     size = 44 + 4 * 3600 * 32000
     received = []
@@ -35,6 +35,24 @@ def exercise(mode):
             assert self.headers["Job-Lease"] == lease
             calls.append("audio")
             headers = {"ETag": f'"{upload}"', "Content-Type": "audio/wav"}
+            if mode == "checkpoints":
+                block = 4 * 1024 * 1024
+                total = 3 * block + 7
+                start = sum(received)
+                if start:
+                    assert self.headers["If-Match"] == headers["ETag"]
+                    assert self.headers["Range"] == f"bytes={start}-"
+                    headers["Content-Range"] = f"bytes {start}-{total - 1}/{total}"
+                headers["Content-Length"] = str(total - start)
+                payload = bytes([len(received)]) * min(total - start, block)
+                received.append(len(payload))
+                return self.answer(206 if start else 200, payload, headers)
+            if mode == "probe-revoked":
+                assert self.headers["Range"] == "bytes=0-43"
+                return self.answer(401)
+            if mode == "resume-revoked" and calls.count("audio") > 1:
+                assert self.headers["Range"] == "bytes=3-"
+                return self.answer(403)
             if clipped:
                 if calls.count("audio") == 1:
                     assert self.headers["Range"] == "bytes=0-43"
@@ -86,7 +104,7 @@ def exercise(mode):
                     return self.answer(503)
                 return self.answer(204)
             assert action == "complete"
-            expected = "Ferry" if mode in ("resume", "clip") else None
+            expected = "Ferry" if mode in ("resume", "clip", "checkpoints") else None
             assert json.loads(body) == {"result": expected}
             self.answer(503 if mode == "resume" and calls.count(action) == 1 else 204)
 
@@ -98,7 +116,12 @@ import sys
 from pathlib import Path
 assert "-l" in sys.argv
 recording = Path(sys.argv[sys.argv.index("-f")+1])
-if recording.stat().st_size > 7:
+if recording.stat().st_size == 12 * 1024 * 1024 + 7:
+    with recording.open("rb") as stream:
+        for i in range(3):
+            assert stream.read(4194304) == bytes([i]) * 4194304
+        assert stream.read() == bytes([3]) * 7
+elif recording.stat().st_size > 7:
     import wave
     with wave.open(str(recording)) as wav:
         assert wav.getnframes() == 30 * 16000 and len(wav.readframes(480000)) == 960000
@@ -122,14 +145,21 @@ shutil.copyfile(sys.argv[sys.argv.index("-i")+1],sys.argv[-1])
                        PWQ_FFMPEG="should-not-run" if clipped else str(converter), PWQ_WHISPER_CLI=str(decoder))
             run = subprocess.run(["quill_worker", "--once"], env=env, capture_output=True,
                                  timeout=40 if mode == "stalled" else 12)
-            assert (run.returncode == 0) == (mode in ("resume", "clip")), (mode, calls)
+            assert (run.returncode == 0) == (mode in ("resume", "clip", "checkpoints")), (mode, calls)
             assert not list(tmp.iterdir())
             if mode == "resume":
                 assert calls == ["claim", "audio", "audio", "heartbeat", "heartbeat", "heartbeat",
                                  "complete", "complete"], calls
+            elif mode == "checkpoints":
+                assert received == [4194304, 4194304, 4194304, 7], received
+                assert calls.count("claim") == calls.count("complete") == 1
             elif mode == "clip":
                 assert received == [44, 128, 959872], received
                 print(f"Last 30 seconds of four-hour PCM WAV: {sum(received)} of {size} bytes")
+            elif mode == "probe-revoked":
+                assert calls == ["claim", "audio"], calls
+            elif mode == "resume-revoked":
+                assert calls == ["claim", "audio", "audio"], calls
             elif mode in ["cancelled", "stalled"]:
                 assert calls.count("heartbeat") == 1 and calls[-1] == "heartbeat", calls
             else:
@@ -198,6 +228,6 @@ if __name__ == "__main__":
     chat_provider()
     if options.slow:
         exercise("stalled")
-    for scenario in ["resume", "replaced", "offset", "cancelled", "clip", "clip-replaced"]:
+    for scenario in ["resume", "replaced", "offset", "cancelled", "clip", "clip-replaced", "probe-revoked", "resume-revoked", "checkpoints"]:
         exercise(scenario)
     print("Worker resume, retry, cancellation and source identity checks passed")

@@ -5,6 +5,43 @@ use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_MATCH, RANGE};
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
 
+// Permit additional recoveries on long recordings only after writing a full
+// transfer chunk of new data. Never carry a checkpoint over a lease boundary.
+struct Resume {
+    checkpoint: u64,
+    consecutive: u8,
+    requests: u8,
+}
+
+impl Resume {
+    const CHUNK: u64 = 4 * 1024 * 1024;
+
+    fn new(offset: u64) -> Self {
+        Self {
+            checkpoint: offset,
+            consecutive: 0,
+            requests: 0,
+        }
+    }
+
+    fn next_delay(&mut self, offset: u64) -> Option<Duration> {
+        if self.requests >= 9 || offset < self.checkpoint {
+            return None;
+        }
+        if offset - self.checkpoint >= Self::CHUNK {
+            self.checkpoint = offset;
+            self.consecutive = 1;
+        }
+        if self.consecutive > 2 {
+            return None;
+        }
+        let delay = Duration::from_secs(u64::from(self.consecutive));
+        self.consecutive += 1;
+        self.requests += 1;
+        Some(delay)
+    }
+}
+
 struct Source {
     format: &'static str,
     size: u64,
@@ -94,8 +131,9 @@ impl Worker {
             (None, 0, None)
         };
         let timed = job.speech_version == Some(1);
-        for delay in [0, 1, 2] {
-            sleep(Duration::from_secs(delay)).await;
+        let mut resume = Resume::new(offset);
+        while let Some(delay) = resume.next_delay(offset) {
+            sleep(delay).await;
             let mut req = self
                 .request(job, "audio")?
                 .timeout(Duration::from_secs(7200));
@@ -110,6 +148,7 @@ impl Worker {
                     .header(IF_MATCH, format!("\"{id}\""));
             }
             let mut reply = match timeout(Duration::from_secs(45), req.send()).await {
+                Ok(Ok(r)) if refused(r.status()) => return Err(LostLease.into()),
                 Ok(Ok(r)) if transient(r.status()) => continue,
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) if e.is_timeout() || e.is_connect() || e.is_request() => continue,
@@ -143,5 +182,35 @@ impl Worker {
             }
         }
         Err("Incomplete recording".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_large_seek_offset_does_not_grant_retries_without_progress() {
+        let start = 15 * Resume::CHUNK;
+        let mut resume = Resume::new(start);
+        assert_eq!(resume.next_delay(start), Some(Duration::ZERO));
+        assert_eq!(resume.next_delay(start + 1), Some(Duration::from_secs(1)));
+        assert_eq!(
+            resume.next_delay(start + Resume::CHUNK - 2),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(resume.next_delay(start + Resume::CHUNK - 1), None);
+    }
+
+    #[test]
+    fn progress_renews_backoff_but_never_the_total_request_limit() {
+        let mut resume = Resume::new(0);
+        assert_eq!(resume.next_delay(0), Some(Duration::ZERO));
+        for n in 1..=8 {
+            assert_eq!(
+                resume.next_delay(n * Resume::CHUNK),
+                Some(Duration::from_secs(1))
+            );
+        }
+        assert_eq!(resume.next_delay(9 * Resume::CHUNK), None);
     }
 }
