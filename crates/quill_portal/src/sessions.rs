@@ -19,7 +19,7 @@ use dialogue::{TAGS, foundry, rows};
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) jump: String,
-    page: usize,
+    pub(super) page: usize,
     pub(super) focus_offset: Option<usize>,
     query: String,
     find: completions::Draft,
@@ -29,6 +29,8 @@ pub(crate) struct State {
     transport: audio::Transport,
     jobs: Value,
     recent_workers: Value,
+    worker_offers: Value,
+    waiting_offers: Value,
     reviews: Value,
     markers: Value,
     details: Value,
@@ -37,7 +39,7 @@ pub(crate) struct State {
     path: String,
     revision: Value,
     operation: String,
-    changes: Vec<Value>,
+    pub(super) changes: Vec<Value>,
     audio: Value,
     listen: Value,
     play: Option<(String, u64)>,
@@ -115,6 +117,11 @@ impl App {
     }
 
     fn session_get(&mut self, tag: &str, suffix: &str) {
+        let suffix = if suffix == "/audio" && matches!(tag, "s:tracks" | "s:cue") {
+            "/audio?overview=true"
+        } else {
+            suffix
+        };
         self.request(
             tag,
             "GET",
@@ -187,14 +194,18 @@ impl App {
         let mut panel = vec![];
         if events {
             if self.administration_available() && self.selected["campaign_id"].is_string() {
-                let mut actions = vec![command("Library and live events", "a:relay")];
+                let mut actions = vec![
+                    command("Library and live events", "a:relay")
+                        .glyph(quill_design::Glyph::Book.path())
+                        .class("primary"),
+                ];
                 if self.wizard_available() {
                     actions.push(
                         command("Campaign wizard", "a:wizard")
-                            .glyph(quill_design::Glyph::Settings.path()),
+                            .glyph(quill_design::Glyph::WandMagic.path()),
                     );
                 }
-                panel.push(row(actions));
+                panel.push(group("row foundry-actions", actions));
             }
             self.room_roll_rows(&mut panel);
             let mut options = vec![("".to_owned(), "All events".to_owned())];
@@ -225,13 +236,21 @@ impl App {
                         }
                     },
                 );
-            panel.push(text("small",format!("Recorded with the transcript · {age} · Scene maps and compendiums are available on desktop.")));
-            panel.push(select("event-kind", &self.sessions.kind, options).action("s:kind"));
-            panel.push(
-                field("search", "session-filter", &self.sessions.query)
-                    .hint("Find recorded events")
-                    .action("s:search"),
-            );
+            panel.push(text(
+                "small",
+                format!("Recorded with the transcript · {age}"),
+            ));
+            panel.push(group(
+                "row foundry-filter",
+                vec![
+                    field("search", "session-filter", &self.sessions.query)
+                        .hint("Find recorded events")
+                        .action("s:search"),
+                    select("event-kind", &self.sessions.kind, options)
+                        .action("s:kind")
+                        .hint("All events"),
+                ],
+            ));
         } else {
             panel.push(self.transcript_toolbar());
             panel.extend(self.offline_bar());
@@ -879,6 +898,24 @@ mod toolbar_tests {
 
     fn has_intent(node: &Node, action: &str) -> bool {
         node.action == action || node.children.iter().any(|n| has_intent(n, action))
+    }
+
+    #[test]
+    fn foundry_navigation_scopes_design_to_fully_signed_in_campaign_gms() {
+        let mut app = App {
+            tab: "Foundry".into(),
+            logged_in: true,
+            selected: json!({"id":"coast/north","campaign_id":"coast"}),
+            workspace: json!({"role":"owner"}),
+            ..App::default()
+        };
+        assert!(has_intent(&app.sessions_view(), "a:relay"));
+        assert!(!has_intent(&app.sessions_view(), "a:wizard"));
+        app.catalog = json!({"campaign_roles":{"coast":"gm"}});
+        assert!(has_intent(&app.sessions_view(), "a:wizard"));
+        app.logged_in = false;
+        assert!(!has_intent(&app.sessions_view(), "a:wizard"));
+        assert!(!has_intent(&app.sessions_view(), "a:relay"));
     }
 
     #[test]

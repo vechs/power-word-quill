@@ -1,14 +1,21 @@
 //! Delegated work is opt-in and scoped to a single transcript revision.
 use super::*;
+use quill_design::Glyph;
+
+pub(super) fn milliseconds(start: f64, end: f64) -> Option<(u32, u32)> {
+    let (a, b) = ((start * 1000.).round(), (end * 1000.).round());
+    (start >= 0. && a < b && b <= f64::from(u32::MAX)).then_some((a as u32, b as u32))
+}
 
 fn interval(start: &str, end: &str) -> Option<(u32, u32)> {
-    let ms = |value: &str| {
-        let n = (value.parse::<f64>().ok()? * 1000.).round();
-        (0. ..=f64::from(u32::MAX)).contains(&n).then_some(n as u32)
-    };
-    let start = if start.is_empty() { 0 } else { ms(start)? };
-    let end = ms(end)?;
-    (start < end).then_some((start, end))
+    milliseconds(
+        if start.is_empty() {
+            0.
+        } else {
+            start.parse().ok()?
+        },
+        end.parse().ok()?,
+    )
 }
 
 fn task_label(task: &str) -> &'static str {
@@ -20,8 +27,69 @@ fn task_label(task: &str) -> &'static str {
     }
 }
 
+// All settings must match one worker, never a union of partial offers.
+fn compatible(
+    offers: &[Value],
+    task: &str,
+    model: &str,
+    compute: &str,
+    timed: bool,
+    diarise: bool,
+) -> bool {
+    let model = if model.is_empty() { "default" } else { model };
+    offers.iter().any(|offer| {
+        s(offer, "kind") == task
+            && (task == "llm"
+                || (s(offer, "model") == model
+                    && (matches!(compute, "" | "any") || s(offer, "compute") == compute)
+                    && (!timed || offer["compute"].is_string())
+                    && (!diarise || offer["diarise"] == true)))
+    })
+}
+
 impl App {
+    fn waiting_signal(&self, job: &Value) -> &'static str {
+        let Some(offers) = self.sessions.waiting_offers.as_array() else {
+            return "Waiting for a matching worker.";
+        };
+        if compatible(
+            offers,
+            s(job, "kind"),
+            s(job, "model"),
+            s(job, "compute"),
+            !job["start_ms"].is_null(),
+            job["diarise"] == true,
+        ) {
+            "A matching worker checked in within the last two minutes. It may be busy."
+        } else {
+            "Waiting for a compatible worker. Check its connection and settings."
+        }
+    }
+
     fn worker_signal(&self, task: &str) -> Node {
+        if let Some(offers) = self.sessions.worker_offers.as_array() {
+            let matches = compatible(
+                offers,
+                task,
+                self.get("model"),
+                self.get("compute"),
+                !self.get("start").is_empty() || !self.get("end").is_empty(),
+                self.get("diarise") == "true",
+            );
+            return caption(
+                "small",
+                if matches {
+                    "A matching worker checked in within the last two minutes. It may be busy."
+                } else {
+                    "No recent worker matches these settings. The job can still be queued."
+                },
+            )
+            .class(if matches {
+                "worker-match"
+            } else {
+                "worker-wait"
+            });
+        }
         caption(
             "small",
             if !self.sessions.recent_workers.is_array() {
@@ -42,6 +110,13 @@ impl App {
             .as_u64()
             .or_else(|| s(&self.selected, "revision").parse().ok())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn refresh_worker_offers(&mut self) {
+        self.session_get(
+            "s:offers",
+            "/jobs?summary=true&availability=true&preflight=true",
+        );
     }
 
     pub(crate) fn refresh_jobs(&mut self) {
@@ -76,7 +151,9 @@ impl App {
         }
         let mut panel = vec![
             row(vec![
-                command("Submit a job", "s:job").class("primary"),
+                command("Submit a job", "s:job")
+                    .class("primary")
+                    .glyph(Glyph::Add.path()),
                 refresh_button("Refresh", "s:refresh"),
             ]),
             caption(
@@ -115,51 +192,68 @@ impl App {
                     actions.push(command("Remove", format!("s:delete:{id}")).glyph("delete"));
                 }
             }
+            let (label, icon) = match status {
+                "queued" => ("Queued", Glyph::Clock),
+                "running" => ("Running", Glyph::Refresh),
+                "completed" => ("Completed", Glyph::Check),
+                "failed" => ("Failed", Glyph::Close),
+                "cancelled" => ("Cancelled", Glyph::Close),
+                _ => ("Unknown", Glyph::Checklist),
+            };
+            let mut details = vec![self.message_with("Revision {}", &[&job["version"]])];
+            if let Some(attempt) = job["attempts"].as_u64().filter(|&n| n > 0) {
+                details.push(self.message_with("Attempt {}", &[&attempt]));
+            }
+            if s(job, "queue_state") == "scheduled"
+                && let Some(earliest) = job["not_before_ms"]
+                    .as_i64()
+                    .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+            {
+                details.push(earliest.strftime("%Y-%m-%d %H:%M UTC").to_string());
+            }
+            for key in ["model", "compute", "phase"] {
+                let value = s(job, key);
+                if !value.is_empty() && value != status {
+                    details.push(value.to_owned());
+                }
+            }
+            let title = [self.message(task_label(s(job, "kind"))), s(job, "track")]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
             let mut card = vec![
-                text(
-                    "h3",
-                    [
-                        self.message(task_label(s(job, "kind"))),
-                        s(job, "track"),
-                        status,
-                        s(job, "phase"),
-                        s(job, "model"),
-                        s(job, "compute"),
-                    ]
-                    .into_iter()
-                    .filter(|v| !v.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
+                group(
+                    "row job-heading",
+                    vec![
+                        text("h3", title),
+                        caption("small", label)
+                            .class("job-status")
+                            .glyph(icon.path()),
+                    ],
                 ),
-                text(
-                    "small",
-                    format!("Revision {} · Attempt {}", job["version"], job["attempts"]),
-                ),
-                row(actions),
+                text("small", details.join(" · ")),
             ];
             if let Some(status) = match s(job, "queue_state") {
                 "expired" => {
                     Some("Worker stopped responding. Waiting for the server to recover the job.")
                 }
                 "scheduled" => Some("Scheduled for later."),
-                "waiting" => Some("Waiting for a matching worker."),
+                "waiting" => Some(self.waiting_signal(job)),
                 _ => None,
             } {
                 card.push(caption("small", status));
             }
-            if let Some(earlier) = job["earlier"].as_u64() {
+            if let Some(earlier) = job["earlier"].as_u64().filter(|&n| n > 0) {
                 card.push(text(
                     "small",
-                    format!("Your earlier jobs in this session · {earlier}"),
+                    self.message_with("{} earlier jobs in this session", &[&earlier]),
                 ));
             }
-            if let Some(seconds) = job["estimate_seconds"].as_f64() {
+            if let Some(seconds) = job["estimate_seconds"].as_f64().filter(|&n| n > 0.) {
                 card.push(text(
                     "small",
-                    format!(
-                        "Estimated processing time · {} min based on similar jobs",
-                        (seconds / 60.).ceil().max(1.)
-                    ),
+                    self.message_with("{} min estimated processing", &[&(seconds / 60.).ceil()]),
                 ));
             }
             if job["version"] != self.job_version() {
@@ -168,9 +262,10 @@ impl App {
                     "This job belongs to an earlier transcript revision.",
                 ));
             }
-            panel.push(group("card", card));
+            card.push(group("row job-actions", actions));
+            panel.push(group("card job-card", card));
         }
-        group("", panel)
+        group("job-history", panel)
     }
 
     fn audio_range_fields(&self, fields: &mut Vec<Node>) {
@@ -203,15 +298,15 @@ impl App {
             expanded,
         ));
         if expanded {
+            let seconds = |name, value: &str| {
+                let mut input = field("number", name, value);
+                input.min = "0".into();
+                input.step = "0.001".into();
+                input
+            };
             fields.extend([
-                labelled(
-                    "Start in seconds (optional)",
-                    field("number", "start", start),
-                ),
-                labelled(
-                    "End in seconds (required for a range)",
-                    field("number", "end", end),
-                ),
+                labelled("Start in seconds (optional)", seconds("start", start)),
+                labelled("End in seconds (required for a range)", seconds("end", end)),
             ]);
             if let Some((from, to)) = interval(start, end) {
                 fields.push(text(
@@ -282,7 +377,10 @@ impl App {
             ),
             "s:job" => {
                 let tracks = rows(&self.sessions.tracks);
-                let options = if tracks.is_empty() {
+                let marked = !self.get("marked-upload").is_empty();
+                let options = if marked {
+                    &["whisper", "rewhisper"][..]
+                } else if tracks.is_empty() {
                     &["llm"][..]
                 } else {
                     &["whisper", "rewhisper", "llm"][..]
@@ -302,8 +400,10 @@ impl App {
                     ));
                 } else {
                     fields.extend([
-                        caption("small","The worker can access the complete recording even for a selected range."),
-                        labelled("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
+                        caption("small","Only standard mono 16 kHz, 16-bit PCM WAV clips limit worker access. Other formats or older servers may share the complete recording."),
+                        labelled("Recording",if marked { text("strong",self.get("track")) } else {
+                            select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")
+                        }),
                         labelled("Speech model",select("model",self.get("model"),opt(&["default","small","medium","turbo","large"]))),
                         indicator("diarise",self.message("Group voices for this job (diarisation)"),self.get("diarise")=="true").class("voice-group"),
                         caption("small","Anonymous suggestions only. Leave off for separate tracks or existing speaker labels."),
@@ -340,6 +440,16 @@ impl App {
         }
         let kind = self.get("kind");
         let mut spec = json!({"kind":kind,"version":self.job_version(),"operation_id":self.sessions.operation});
+        let marked = self.get("marked-upload");
+        if !marked.is_empty()
+            && (!matches!(kind, "whisper" | "rewhisper")
+                || self.marked_clip().is_none_or(|(track, _, _)| {
+                    track["upload_id"] != marked || track["track"] != self.get("track")
+                }))
+        {
+            self.notice = self.message("Job changed. Reload the session.").into();
+            return;
+        }
         if kind == "llm" {
             if self.get("prompt").trim().is_empty() {
                 self.notice = "Enter a prompt.".into();
@@ -347,10 +457,12 @@ impl App {
             }
             spec["prompt"] = json!(self.get("prompt"));
         } else {
-            let Some(track) = rows(&self.sessions.tracks)
-                .iter()
-                .find(|r| r["track"] == self.get("track"))
-            else {
+            if !self.can_hear_session() {
+                return;
+            }
+            let Some(track) = rows(&self.sessions.tracks).iter().find(|r| {
+                r["track"] == self.get("track") && (marked.is_empty() || r["upload_id"] == marked)
+            }) else {
                 return;
             };
             spec["track"] = track["track"].clone();
@@ -363,12 +475,21 @@ impl App {
             if self.get("diarise") == "true" {
                 spec["diarise"] = json!(true);
             }
-            if !self.get("start").is_empty() || !self.get("end").is_empty() {
+            if !marked.is_empty() || !self.get("start").is_empty() || !self.get("end").is_empty() {
                 let Some((start, end)) = interval(self.get("start"), self.get("end")) else {
                     self.set("job-range", true);
                     self.notice = "Set an end time after the start, in seconds.".into();
                     return;
                 };
+                if !marked.is_empty()
+                    && self.sessions.audio["total"]
+                        .as_f64()
+                        .is_none_or(|duration| f64::from(end) > (duration * 1000.).round())
+                {
+                    self.notice = self.message("Check times").into();
+                    self.set("job-range", true);
+                    return;
+                }
                 spec["start_ms"] = json!(start);
                 spec["end_ms"] = json!(end);
             }
@@ -427,14 +548,33 @@ impl App {
                 );
             }
             "refresh" => self.refresh_jobs(),
-            "job" => {
-                let track = s(&self.sessions.tracks[0], "track").to_owned();
+            "job" | "job-selection" if self.modal.is_empty() => {
+                let selection = if cmd == "job-selection" {
+                    let Some((track, start, end)) = self.marked_clip() else {
+                        return;
+                    };
+                    Some((track.clone(), start, end))
+                } else {
+                    None
+                };
+                let track = selection
+                    .as_ref()
+                    .map_or(&self.sessions.tracks[0], |(t, _, _)| t);
+                let track = s(track, "track").to_owned();
                 self.open_session("s:job");
+                self.sessions.worker_offers = Value::Null;
                 self.set("job-version", self.job_version());
                 self.set("kind", if track.is_empty() { "llm" } else { "whisper" });
                 self.set("track", track);
                 self.set("model", "default");
                 self.set("compute", "any");
+                if let Some((track, start, end)) = selection {
+                    self.set("marked-upload", s(&track, "upload_id"));
+                    self.set("start", f64::from(start) / 1000.);
+                    self.set("end", f64::from(end) / 1000.);
+                    self.set("job-range", true);
+                    self.set("kind", "rewhisper");
+                }
             }
             "job-range" | "job-plan"
                 if self.modal == "s:job"
@@ -501,8 +641,21 @@ impl App {
 
     pub(super) fn job_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "s:offers"
+                if self.modal == "s:job"
+                    && self.session_current()
+                    && self.worker_access()
+                    && self.get("awaiting-job") != "true" =>
+            {
+                // Old servers ignore the preflight flag and send task-level
+                // availability with job history. Never keep the unsolicited jobs.
+                self.sessions.worker_offers = data["offers"].clone();
+                self.sessions.recent_workers = data["recent"].clone();
+            }
             "s:jobs" if self.tab == "Jobs" && self.worker_access() => {
                 let mut data = data;
+                self.sessions.waiting_offers =
+                    data.get_mut("offers").map_or(Value::Null, Value::take);
                 let data = if data["jobs"].is_array() {
                     self.sessions.recent_workers = data["recent"].take();
                     data["jobs"].take()
@@ -526,7 +679,9 @@ impl App {
                 {
                     self.close();
                     self.notice = format!("Job received · {}", s(&data, "status"));
-                    self.refresh_jobs();
+                    if self.tab == "Jobs" {
+                        self.refresh_jobs();
+                    }
                 } else {
                     self.notice =
                         "No matching receipt yet. Check again before creating another job.".into();
@@ -544,8 +699,13 @@ impl App {
                 self.open_session("s:result");
             }
             "s:submitted" => {
+                let marked = !self.get("marked-upload").is_empty();
                 self.close();
-                self.refresh_jobs();
+                if marked {
+                    self.notice = self.message("Job received").into();
+                } else {
+                    self.refresh_jobs();
+                }
             }
             "s:reviews" if data["version"] == self.transcript["version"] => {
                 self.sessions.reviews = data
@@ -564,6 +724,52 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn scheduled_cards_show_absolute_time_until_the_job_is_eligible() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"a/b","revision":"3"}),
+            ..Default::default()
+        };
+        app.sessions.jobs = json!([{"kind":"llm","status":"queued","queue_state":"scheduled",
+            "version":3,"not_before_ms":1_798_761_600_000_i64}]);
+        let detail = |app: &App| {
+            app.job_view()
+                .children
+                .iter()
+                .find(|n| n.has("job-card"))
+                .expect("scheduled job")
+                .children[1]
+                .text
+                .clone()
+        };
+        assert!(detail(&app).contains("2027-01-01 00:00 UTC"));
+        app.sessions.jobs[0]["queue_state"] = json!("waiting");
+        assert!(!detail(&app).contains("UTC"));
+    }
+
+    #[test]
+    fn delayed_job_uses_submitted_settings_and_drops_stale_signals() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"a/b","revision":"3"}),
+            ..Default::default()
+        };
+        let job = json!({"kind":"whisper","model":"turbo","compute":"gpu","diarise":true,"queue_state":"waiting"});
+        let mut panel = json!({"jobs":[job],"offers":[
+            {"kind":"whisper","model":"turbo","compute":"gpu","diarise":false},
+            {"kind":"whisper","model":"turbo","compute":"cpu","diarise":true}]});
+        app.sessions_reply("s:jobs", panel.clone());
+        assert!(app.waiting_signal(&job).contains("Check its connection"));
+        panel["offers"][0]["diarise"] = json!(true);
+        app.sessions_reply("s:jobs", panel);
+        assert!(app.waiting_signal(&job).contains("busy"));
+        app.sessions_reply("s:jobs", json!([job]));
+        assert_eq!(app.waiting_signal(&job), "Waiting for a matching worker.");
+    }
+
+    #[test]
     fn worker_signal_is_task_specific_and_legacy_jobs_still_open() {
         let mut app = App {
             tab: "Jobs".into(),
@@ -581,6 +787,76 @@ mod tests {
         app.sessions_reply("s:jobs", json!([{"kind":"llm"}]));
         assert!(app.worker_signal("whisper").text.contains("unknown"));
         assert_eq!(app.sessions.jobs[0]["kind"], "llm");
+    }
+
+    #[test]
+    fn availability_requires_one_compatible_offer_and_tracks_draft_changes() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon","revision":3}),
+            ..App::default()
+        };
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"take"}]);
+        app.sessions_action("s:job", "");
+        app.sessions_reply(
+            "s:offers",
+            json!({"offers":[
+                {"kind":"whisper","model":"default","compute":null,"diarise":false},
+                {"kind":"whisper","model":"turbo","compute":"cpu","diarise":true},
+                {"kind":"whisper","model":"turbo","compute":"gpu","diarise":false},
+                {"kind":"rewhisper","model":"turbo","compute":"gpu","diarise":true}
+            ]}),
+        );
+        let available = |app: &App| app.worker_signal("whisper").has("worker-match");
+        assert!(available(&app));
+        app.set("end", "30");
+        assert!(
+            !available(&app),
+            "legacy workers cannot handle timed requests"
+        );
+        app.set("model", "turbo");
+        assert!(available(&app));
+        app.set("diarise", "true");
+        app.set("compute", "gpu");
+        assert!(!available(&app));
+        assert!(app.worker_signal("rewhisper").has("worker-match"));
+        app.set("compute", "cpu");
+        assert!(available(&app));
+        app.sessions_reply("s:offers", json!({"offers":[]}));
+        assert!(!available(&app));
+        app.sessions_reply(
+            "s:offers",
+            json!({"recent":["whisper"],"jobs":[{"id":"ignored"}]}),
+        );
+        assert!(app.worker_signal("whisper").text.contains("checked in"));
+        assert!(app.sessions.jobs.is_null());
+        app.sessions_reply("s:offers", Value::Null);
+        assert!(app.worker_signal("whisper").text.contains("unknown"));
+        assert!(app.effects.is_empty());
+    }
+
+    #[test]
+    fn queue_cards_keep_status_separate_from_attempt_and_duration() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon","revision":3}),
+            ..App::default()
+        };
+        app.sessions.jobs = json!([{"kind":"llm","id":"job","version":3,"status":"queued",
+            "earlier":0,"attempts":0},{"kind":"whisper","id":"take","version":3,
+            "status":"running","phase":"decode","attempts":2,"estimate_seconds":61}]);
+        let panel = app.job_view();
+        let mut cards = panel.children.iter().filter(|n| n.has("job-card"));
+        let queued = cards.next().expect("queued job");
+        assert_eq!(queued.children[0].children[1].text, "Queued");
+        assert_eq!(queued.children[1].text, "Revision 3");
+        assert!(queued.children[2].has("job-actions"));
+        let running = cards.next().expect("running job");
+        assert_eq!(running.children[0].children[1].text, "Running");
+        assert_eq!(running.children[1].text, "Revision 3 · Attempt 2 · decode");
+        assert_eq!(running.children[2].text, "2 min estimated processing");
     }
 
     #[test]

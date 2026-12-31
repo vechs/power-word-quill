@@ -54,7 +54,7 @@ impl App {
         }
     }
 
-    fn search_signature(&self) -> Vec<Value> {
+    pub(crate) fn search_signature(&self) -> Vec<Value> {
         self.search_scope()
             .map(|v| json!([v["id"], v["revision"], v["access"]["revision"]]))
             .collect()

@@ -4,18 +4,29 @@ use quill_design::Glyph;
 
 pub(super) struct Transport {
     pub(super) manage: bool,
+    // Follow the current viewport until the listener explicitly chooses a layout.
+    expanded: Option<bool>,
+    failed_upload: Option<String>,
     volume: u8,
     restore: u8,
     speed: u16,
+    trimming: bool,
+    start: Option<f64>,
+    end: Option<f64>,
 }
 
 impl Default for Transport {
     fn default() -> Self {
         Self {
             manage: false,
+            expanded: None,
+            failed_upload: None,
             volume: 100,
             restore: 100,
             speed: 100,
+            trimming: false,
+            start: None,
+            end: None,
         }
     }
 }
@@ -39,6 +50,38 @@ impl App {
             .find(|t| t["upload_id"] == upload)
     }
 
+    /// A selection belongs to a specific authorised upload. Round both points
+    /// once to worker milliseconds and reject a collapsed or invalid interval.
+    pub(super) fn marked_clip(&self) -> Option<(&Value, u32, u32)> {
+        if !self.can_hear_session() || !self.can_copy_session() {
+            return None;
+        }
+        let transport = &self.sessions.transport;
+        let (a, b) = (transport.start?, transport.end?);
+        let total = self.sessions.audio["total"].as_f64()?;
+        if !total.is_finite() || !(0.0..=total).contains(&a) || !(a..=total).contains(&b) {
+            return None;
+        }
+        let (start, end) = super::jobs::milliseconds(a, b)?;
+        let track = self.active_track()?;
+        if !track_key(s(track, "track")) || s(track, "upload_id").is_empty() {
+            return None;
+        }
+        Some((track, start, end))
+    }
+
+    fn wav_clip(&self) -> Option<Value> {
+        let (track, start, end) = self.marked_clip()?;
+        if track["content_type"] != "audio/wav" || track["size"].as_u64()? <= 44 {
+            return None;
+        }
+        Some(
+            json!({"kind":"s:clip","upload":track["upload_id"],"size":track["size"],
+            "path":format!("{}/audio/{}",self.session_path(),s(track,"track")),
+            "start": start, "end":end}),
+        )
+    }
+
     pub(crate) fn playback_volume(&self) -> u8 {
         self.sessions.transport.volume
     }
@@ -48,11 +91,13 @@ impl App {
     pub(crate) fn playback_motion(&mut self, value: &str) -> Option<(f64, String)> {
         let before = &self.sessions.audio;
         let paused = before["paused"].as_bool();
+        let buffering = before["buffering"] == true;
         let duration = before["total"].as_f64();
         self.audio_action("progress", "", value);
         let audio = &self.sessions.audio;
         if !self.can_hear_session()
             || self.active_track().is_none()
+            || buffering != (audio["buffering"] == true)
             || paused != audio["paused"].as_bool()
             || duration != audio["total"].as_f64()
         {
@@ -84,6 +129,10 @@ impl App {
             .or_else(|| rows(&self.sessions.tracks).get(self.preferred_track()?))
     }
 
+    fn player_expanded(&self) -> bool {
+        self.sessions.transport.expanded.unwrap_or(!self.compact)
+    }
+
     pub(super) fn player_view(&self) -> Node {
         let audio = &self.sessions.audio;
         let tracks = rows(&self.sessions.tracks);
@@ -109,7 +158,8 @@ impl App {
         volume.max = "100".into();
         volume.step = "1".into();
         let name = self.selected_track().map_or("", |t| s(t, "track"));
-        let current = if tracks.len() > 1 {
+        let expanded = self.player_expanded();
+        let current = if expanded && tracks.len() > 1 {
             select(
                 "playback-track",
                 name,
@@ -127,20 +177,35 @@ impl App {
             text("strong", name)
         };
         let playback = self.message(if paused { "Play" } else { "Pause" });
+        let failed = transport
+            .failed_upload
+            .as_deref()
+            .is_some_and(|id| self.selected_track().is_some_and(|t| t["upload_id"] == id));
+        let status = quill_design::transcript::playback_status(
+            failed,
+            self.sessions.listen.is_object(),
+            active.is_some(),
+            audio["buffering"] == true && !paused,
+            duration > 0.,
+        );
         let mut controls = vec![
             button(playback, "s:toggle")
                 .glyph(if paused { Glyph::Play } else { Glyph::Pause }.path())
                 .hint(format!("{playback} {name}"))
                 .class("tool-icon audio-toggle"),
             current,
-            text("small", clock(at)).class("audio-elapsed"),
+            if let Some(message) = status {
+                caption("small", message).class("audio-state")
+            } else {
+                text("small", clock(at)).class("audio-elapsed")
+            },
             seek,
             text(
                 "small",
-                if duration > 0. {
+                if status.is_none() {
                     clock(duration)
                 } else {
-                    "–:––".to_owned()
+                    String::new()
                 },
             ),
             select(
@@ -175,7 +240,7 @@ impl App {
                     .class("tool-icon")
                     .hint("Restart"),
             ]);
-            if self.tab == "Transcript" {
+            if self.tab == "Transcript" && expanded {
                 controls.push(
                     command("Jump to playback position", "s:playing-line")
                         .glyph(Glyph::Jump.path())
@@ -184,13 +249,125 @@ impl App {
                 );
             }
         }
+        controls.push(
+            named_tool(
+                quill_design::tools::Tool::PlayerDetails { expanded },
+                "s:player-details",
+            )
+            .class("tool-icon disclosure audio-details")
+            .checked(expanded),
+        );
+        let mut sections = vec![group("row audio-controls", controls)];
+        if expanded {
+            sections.push(group("row audio-settings", settings));
+        }
+        sections.push(match self.selected_track().map(|t| s(t, "peaks")) {
+            Some(peaks) if peaks.len() == 2048 && peaks.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                let mut wave = node("span").class("audio-wave audio-overview").value(peaks);
+                if active.is_some() && duration > 0. {
+                    let percent = |pos: f64| (100. * (pos / duration).clamp(0., 1.)).to_string();
+                    if let Some(start) = transport.start {
+                        let mut selection = node("span").class("audio-marked");
+                        selection.min = percent(start);
+                        selection.max = percent(transport.end.unwrap_or(start));
+                        wave.children.push(selection);
+                    }
+                    wave.children
+                        .push(node("span").class("audio-playhead").value(percent(at)));
+                }
+                wave
+            }
+            _ => node("span").class("audio-wave"),
+        });
+        if expanded && active.is_some() && duration > 0. {
+            let start = transport.start;
+            let end = transport.end;
+            let stamp = |pos: f64| format!("{}.{}", clock(pos), (pos * 10.) as u64 % 10);
+            let marker = |letter: &str, at: Option<f64>| {
+                at.map_or_else(
+                    || letter.to_owned(),
+                    |pos| format!("{letter}  {}", stamp(pos)),
+                )
+            };
+            let mut range = vec![
+                button(marker("A", start), "s:mark-in")
+                    .class("mark-in")
+                    .hint(self.message("Set selection start")),
+                button(marker("B", end), "s:mark-out")
+                    .class("mark-out")
+                    .hint(self.message("Set selection end"))
+                    .disabled(start.is_none()),
+            ];
+            if let (Some(a), Some(b)) = (start, end) {
+                range.push(
+                    button(self.message("Play selection"), "s:play-range")
+                        .glyph(Glyph::Play.path())
+                        .class("play-range")
+                        .hint(self.message("Play selection")),
+                );
+                range.push(text("small", stamp(b - a)));
+                range.push(
+                    tool_icon("Adjust selection", "s:trim", Glyph::Edit)
+                        .class("tool-icon trim-selection")
+                        .checked(transport.trimming)
+                        .hint(self.message("Adjust selection")),
+                );
+                if self.wav_clip().is_some() {
+                    range.push(
+                        tool_icon("Export selection", "s:clip", Glyph::Export)
+                            .hint(self.message("Export selection")),
+                    );
+                }
+                if self.worker_access() && self.marked_clip().is_some() {
+                    range.push(
+                        tool_icon("Submit a job", "s:job-selection", Glyph::Checklist)
+                            .hint(self.message("Submit a job")),
+                    );
+                }
+            }
+            if start.is_some() {
+                range.push(
+                    command("Clear", "s:clear-range")
+                        .glyph(Glyph::Close.path())
+                        .class("tool-icon clear-range")
+                        .hint(self.message("Clear")),
+                );
+            }
+            sections.push(group("row audio-range", range));
+            if transport.trimming
+                && let (Some(a), Some(b)) = (start, end)
+            {
+                let mut fine = vec![];
+                for (edge, label, description) in [
+                    ("a-", "A −", "Set selection start"),
+                    ("a+", "A +", "Set selection start"),
+                    ("b-", "B −", "Set selection end"),
+                    ("b+", "B +", "Set selection end"),
+                ] {
+                    fine.push(
+                        button(label, format!("s:nudge:{edge}"))
+                            .hint(format!(
+                                "{} {}0.1 s",
+                                self.message(description),
+                                if edge.ends_with('+') { "+" } else { "−" }
+                            ))
+                            .disabled(
+                                quill_design::transcript::nudge_clip(a, b, duration, edge)
+                                    .is_none(),
+                            ),
+                    );
+                }
+                fine.push(text("small", "± 0.1 s"));
+                sections.push(group("row audio-range trim-edges", fine));
+            }
+        }
         group(
-            "audio-player",
-            vec![
-                group("row audio-controls", controls),
-                group("row audio-settings", settings),
-                node("span").class("audio-wave"),
-            ],
+            if expanded {
+                "audio-player"
+            } else {
+                "audio-player player-compact"
+            },
+            sections,
         )
     }
 
@@ -290,6 +467,9 @@ impl App {
                     self.session_get("s:tracks", "/audio");
                 }
             }
+            "player-details" if self.selected_track().is_some() => {
+                self.sessions.transport.expanded = Some(!self.player_expanded());
+            }
             "choose-track" => {
                 if let Some(index) = rows(&self.sessions.tracks)
                     .iter()
@@ -299,6 +479,70 @@ impl App {
                 }
             }
             "playing-line" => self.jump_to_audio(),
+            "clip" => {
+                if let Some(effect) = self.wav_clip() {
+                    self.effect(effect);
+                }
+            }
+            "clip-error" if self.wav_clip().is_some() => {
+                self.notice = self.message("Cannot export this selection. Check access and select a shorter PCM WAV passage.").into();
+            }
+            "mark-in" | "mark-out" | "clear-range" | "play-range" | "trim" | "nudge"
+                if self.active_track().is_some() =>
+            {
+                let Some(total) = self.sessions.audio["total"].as_f64().filter(|v| *v > 0.) else {
+                    return;
+                };
+                let Some(at) = self.sessions.audio["at"]
+                    .as_f64()
+                    .filter(|v| (0.0..=total).contains(v))
+                else {
+                    return;
+                };
+                let t = &mut self.sessions.transport;
+                match cmd {
+                    "trim" if t.start.is_some() && t.end.is_some() => {
+                        t.trimming = !t.trimming;
+                        return;
+                    }
+                    "nudge" if t.trimming => {
+                        let (Some(a), Some(b)) = (t.start, t.end) else {
+                            return;
+                        };
+                        let Some((a, b)) = quill_design::transcript::nudge_clip(a, b, total, arg)
+                        else {
+                            return;
+                        };
+                        t.start = Some(a);
+                        t.end = Some(b);
+                    }
+                    "mark-in" if at < total => {
+                        t.trimming = false;
+                        t.start = Some(at);
+                        t.end = None;
+                    }
+                    "mark-out" if t.start.is_some_and(|a| at > a) => t.end = Some(at),
+                    "mark-out" => {
+                        self.notice = self.message("Choose an end after the start.").into()
+                    }
+                    "clear-range" => {
+                        t.trimming = false;
+                        t.start = None;
+                        t.end = None;
+                    }
+                    "play-range" => {
+                        if let (Some(a), Some(b)) = (t.start, t.end)
+                            && b > a
+                            && b <= total
+                        {
+                            self.effect(json!({"kind":"s:play-range","at":a,"end":b}));
+                        }
+                        return;
+                    }
+                    _ => return,
+                }
+                self.effect(json!({"kind":"s:clear-range"}));
+            }
             "mute" => {
                 let t = &mut self.sessions.transport;
                 if t.volume == 0 {
@@ -368,6 +612,13 @@ impl App {
                 self.notice = "Unable to upload audio. Check the file and refresh tracks.".into()
             }
             "media-error" => {
+                if self.sessions.audio["upload"] != value {
+                    return;
+                }
+                self.sessions.transport.failed_upload = Some(value.to_owned());
+                self.sessions.transport.trimming = false;
+                self.sessions.transport.start = None;
+                self.sessions.transport.end = None;
                 self.sessions.audio = Value::Null;
                 self.notice = "Unable to play this recording.".into();
             }
@@ -406,10 +657,18 @@ impl App {
         }
         let path = format!("{}/audio/{key}", self.session_path());
         let tag = format!("s:listen:{}", self.uid());
+        self.sessions.transport.failed_upload = None;
         self.sessions.listen =
             json!({"kind":"s:play","tag":tag,"path":path,"upload":track["upload_id"],"at":offset});
         self.request(&tag, "POST", &format!("{path}/listen"), Value::Null);
     }
+    pub(crate) fn listen_failed(&mut self, tag: &str) {
+        if self.sessions.listen["tag"] == tag {
+            let effect = self.sessions.listen.take();
+            self.sessions.transport.failed_upload = effect["upload"].as_str().map(str::to_owned);
+        }
+    }
+
     pub(super) fn audio_reply(&mut self, tag: &str, data: Value) {
         if !self.can_hear_session() {
             return;
@@ -418,6 +677,9 @@ impl App {
             "s:tracks" => {
                 self.sessions.tracks = data;
                 if self.sessions.audio.is_object() && self.active_track().is_none() {
+                    self.sessions.transport.trimming = false;
+                    self.sessions.transport.start = None;
+                    self.sessions.transport.end = None;
                     self.sessions.audio = Value::Null;
                     self.effect(json!({"kind":"s:stop-playback"}));
                 }
@@ -448,6 +710,9 @@ impl App {
                     .iter()
                     .any(|track| track["upload_id"] == effect["upload"])
                 {
+                    self.sessions.transport.trimming = false;
+                    self.sessions.transport.start = None;
+                    self.sessions.transport.end = None;
                     self.sessions.audio = json!({"upload":effect["upload"],"paused":false});
                     let mut effect = effect;
                     effect["volume"] = json!(self.sessions.transport.volume);
@@ -466,6 +731,199 @@ mod tests {
     fn contains(view: &Node, action: &str) -> bool {
         view.action == action || view.children.iter().any(|child| contains(child, action))
     }
+    #[test]
+    fn clip_download_requires_copy_access_and_a_current_wav_upload() {
+        let mut app = App {
+            workspace: json!({"id":"demo"}),
+            selected: json!({"id":"coast/beacon"}),
+            ..App::default()
+        };
+        app.sessions.tracks =
+            json!([{"track":"mixed","upload_id":"take","size":320044,"content_type":"audio/wav"}]);
+        app.sessions.audio = json!({"upload":"take","total":10});
+        app.sessions.transport.start = Some(1.);
+        app.sessions.transport.end = Some(2.);
+        assert!(contains(&app.player_view(), "s:clip"));
+        app.sessions_action("s:clip", "");
+        assert_eq!(
+            app.effects.pop(),
+            Some(
+                json!({"kind":"s:clip","size":320044,"upload":"take","start":1000,"end":2000,
+            "path":"/workspaces/demo/sessions/coast/beacon/audio/mixed"})
+            )
+        );
+        app.selected["access"] = json!({"copy":false});
+        app.sessions_action("s:clip", "");
+        assert!(!contains(&app.player_view(), "s:clip"));
+        app.selected["access"] = json!({});
+        app.sessions.tracks[0]["content_type"] = json!("audio/ogg");
+        app.sessions_action("s:clip", "");
+        assert!(app.effects.is_empty());
+    }
+
+    #[test]
+    fn marked_job_drafts_pin_the_playing_take_and_require_confirmation() {
+        let mut app = App {
+            tab: "Transcript".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon","revision":3}),
+            transcript: json!({"version":3}),
+            ..App::default()
+        };
+        app.sessions.tracks =
+            json!([{"track":"mixed","upload_id":"mix"},{"track":"speaker","upload_id":"s1"}]);
+        app.sessions.audio = json!({"upload":"s1","total":60});
+        app.sessions.transport.start = Some(0.0126);
+        app.sessions.transport.end = Some(29.3487);
+        assert!(contains(&app.player_view(), "s:job-selection"));
+        app.sessions_action("s:job-selection", "");
+        assert!(app.effects.is_empty());
+        assert_eq!(app.modal, "s:job");
+        assert_eq!(app.get("job-range"), "true");
+        assert_eq!(app.get("start"), "0.013");
+        assert_eq!(app.get("end"), "29.349");
+        app.sessions.tracks[1]["upload_id"] = json!("replacement");
+        app.sessions_action("s:submit", "");
+        assert!(app.effects.is_empty());
+        app.sessions.tracks[1]["upload_id"] = json!("s1");
+        app.selected["access"] = json!({"audio":false});
+        app.sessions_action("s:submit", "");
+        assert!(app.effects.is_empty());
+        app.selected["access"] = json!({});
+        app.set("end", "61");
+        app.sessions_action("s:submit", "");
+        assert!(app.effects.is_empty());
+        app.set("end", "29.349");
+        app.sessions_action("s:submit", "");
+        app.sessions_action("s:submit", "");
+        assert_eq!(app.effects.len(), 1);
+        assert_eq!(
+            app.effects[0]["body"],
+            json!({
+                "kind":"rewhisper","version":3,"track":"speaker","upload_id":"s1",
+                "operation_id":app.sessions.operation, "start_ms":13, "end_ms":29349
+            })
+        );
+        app.sessions_reply("s:submitted", json!({}));
+        assert_eq!(app.notice, "Job received");
+        assert_eq!(app.tab, "Transcript");
+        app.selected["access"] = json!({"copy":false});
+        assert!(!contains(&app.player_view(), "s:job-selection"));
+    }
+
+    #[test]
+    fn clip_requires_ordered_points_on_the_active_granted_track() {
+        let mut app = App::default();
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"x"}]);
+        app.sessions.audio = json!({"upload":"x","at":2.5,"total":60});
+        app.audio_action("mark-in", "", "");
+        app.audio_action("mark-out", "", "");
+        assert!(app.sessions.transport.end.is_none());
+        app.sessions.audio["at"] = json!(6.2);
+        app.audio_action("mark-out", "", "");
+        app.audio_action("play-range", "", "");
+        assert_eq!(
+            app.effects.last(),
+            Some(&json!({"kind":"s:play-range","at":2.5,"end":6.2}))
+        );
+        app.sessions_reply("s:tracks", json!([]));
+        assert!(app.sessions.transport.start.is_none());
+        assert!(!contains(&app.player_view(), "s:play-range"));
+    }
+
+    #[test]
+    fn disclosure_is_responsive_and_preserves_the_reviewed_selection() {
+        let mut app = App {
+            tab: "Transcript".into(),
+            compact: true,
+            ..App::default()
+        };
+        app.sessions.tracks =
+            json!([{"track":"mixed","upload_id":"x"},{"track":"microphone","upload_id":"y"}]);
+        let audio = json!({"upload":"x","at":2.5,"total":60,"paused":true});
+        app.sessions.audio = audio.clone();
+        let compact = app.player_view();
+        assert!(compact.has("player-compact"));
+        for action in ["s:toggle", "s:seek", "s:rate", "s:player-details"] {
+            assert!(contains(&compact, action));
+        }
+        for action in ["s:volume", "s:choose-track", "s:mark-in"] {
+            assert!(!contains(&compact, action));
+        }
+        app.compact = false;
+        assert!(contains(&app.player_view(), "s:volume"));
+        app.compact = true;
+        app.sessions_action("s:player-details", "");
+        for action in ["s:volume", "s:choose-track", "s:mark-in", "s:playing-line"] {
+            assert!(contains(&app.player_view(), action));
+        }
+        app.sessions.transport.start = Some(1.);
+        app.sessions.transport.end = Some(2.);
+        app.sessions_action("s:player-details", "");
+        app.compact = false;
+        assert!(!contains(&app.player_view(), "s:play-range"));
+        app.sessions_action("s:player-details", "");
+        assert!(contains(&app.player_view(), "s:play-range"));
+        assert!(app.effects.is_empty());
+        assert_eq!(app.sessions.audio, audio);
+        app.selected = json!({"access":{"audio":false}});
+        app.sessions_action("s:player-details", "");
+        assert!(app.player_expanded());
+        assert!(!contains(&app.sessions_view(), "s:player-details"));
+    }
+
+    #[test]
+    fn trim_changes_only_the_active_take_and_requires_selection() {
+        let mut app = App::default();
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"take"}]);
+        app.sessions.audio = json!({"upload":"take","at":8,"total":10});
+        app.sessions.transport.start = Some(1.);
+        app.sessions.transport.end = Some(4.);
+        app.sessions_action("s:trim", "");
+        app.sessions_action("s:nudge:a+", "");
+        assert_eq!(app.sessions.transport.start, Some(1.1));
+        app.sessions_action("s:nudge:b-", "");
+        assert_eq!(app.sessions.transport.end, Some(3.9));
+        app.sessions.tracks = json!([]);
+        app.sessions_action("s:nudge:b-", "");
+        assert_eq!(app.sessions.transport.end, Some(3.9));
+    }
+
+    #[test]
+    fn waveform_keeps_relative_marks_in_both_layouts_until_revocation() {
+        let mut app = App::default();
+        app.sessions.tracks =
+            json!([{"track":"mixed","upload_id":"take","peaks":"80".repeat(1024)}]);
+        app.sessions.audio = json!({"upload":"take","at":30,"total":40});
+        app.sessions.transport.start = Some(10.);
+        app.sessions.transport.end = Some(20.);
+        for compact in [true, false] {
+            app.compact = compact;
+            let view = app.player_view();
+            let wave = view
+                .children
+                .iter()
+                .find(|n| n.has("audio-overview"))
+                .expect("overview");
+            assert_eq!(wave.children[0].min, "25");
+            assert_eq!(wave.children[0].max, "50");
+            assert_eq!(wave.children[1].value, "75");
+        }
+        app.sessions_reply(
+            "s:tracks",
+            json!([{"track":"mixed","upload_id":"new","peaks":"80".repeat(1024)}]),
+        );
+        assert!(
+            app.player_view()
+                .children
+                .iter()
+                .find(|n| n.has("audio-overview"))
+                .expect("overview")
+                .children
+                .is_empty()
+        );
+    }
+
     #[test]
     fn only_position_changes_can_skip_a_full_paint() {
         let mut app = App::default();
@@ -527,6 +985,44 @@ mod tests {
         assert!(!contains(&app.sessions_view(), "s:audio"));
         app.sessions_action("s:mic-open", "");
         assert!(!app.sessions.room.watching);
+    }
+
+    #[test]
+    fn playback_labels_follow_current_grant_and_ignore_stale_failures() {
+        let mut app = App {
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/bell","access":{"audio":true}}),
+            tab: "Audio".into(),
+            ..App::default()
+        };
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"a"}]);
+        let status = |a: &App| a.player_view().children[0].children[2].message;
+        assert_eq!(status(&app), Some("Ready"));
+        app.start_play(0, 0);
+        let tag = s(&app.sessions.listen, "tag").to_owned();
+        assert_eq!(status(&app), Some("Loading…"));
+        app.listen_failed("other");
+        assert_eq!(status(&app), Some("Loading…"));
+        app.listen_failed(&tag);
+        assert_eq!(status(&app), Some("Unavailable"));
+        app.start_play(0, 0);
+        let tag = s(&app.sessions.listen, "tag").to_owned();
+        app.audio_reply(&tag, Value::Null);
+        app.audio_action(
+            "progress",
+            "",
+            r#"{"upload":"a","paused":false,"total":20,"at":1,"buffering":true}"#,
+        );
+        assert_eq!(status(&app), Some("Buffering…"));
+        assert!(
+            app.playback_motion(r#"{"upload":"a","paused":false,"total":20,"at":2}"#)
+                .is_none()
+        );
+        assert_eq!(status(&app), None);
+        app.audio_action("media-error", "", "old");
+        assert_eq!(status(&app), None);
+        app.audio_action("media-error", "", "a");
+        assert_eq!(status(&app), Some("Unavailable"));
     }
 
     #[test]

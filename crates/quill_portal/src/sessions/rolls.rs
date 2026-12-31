@@ -84,13 +84,19 @@ impl App {
             return;
         }
         let Some(items) = self.sessions.rolls.items.as_ref() else {
-            panel.push(command("Recorded room rolls", "s:room-rolls"));
+            let rolls = command("Recorded room rolls", "s:room-rolls")
+                .glyph(quill_design::Glyph::Die.path());
+            if let Some(bar) = panel.last_mut().filter(|n| n.has("foundry-actions")) {
+                bar.children.push(rolls);
+            } else {
+                panel.push(row(vec![rolls]));
+            }
             return;
         };
         let page = self.sessions.rolls.page;
         let mut actions = vec![
             caption("strong", "Recorded room rolls"),
-            command("Refresh rolls", "s:room-rolls"),
+            refresh_button("Refresh rolls", "s:room-rolls"),
             command("Hide rolls", "s:room-hide"),
         ];
         if page > 0 {

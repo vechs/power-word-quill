@@ -31,6 +31,8 @@ pub struct Node {
     pub text: String,
     /// Structured visual fields for a single authorised card action.
     pub card: Option<Box<quill_design::knowledge::KnowledgeCard>>,
+    /// Author-provided percentages on the visible cover, without private links.
+    pub atlas_position: Option<(u8, u8)>,
     /// Visible graph positions and indexed edges, with no record identifiers.
     pub graph: Option<Box<quill_design::graph::Scene>>,
     /// A self-contained sample of a draft palette, independent of the host theme.
@@ -163,6 +165,17 @@ pub(crate) fn tool_icon(
         .class("tool-icon")
 }
 
+/// Use fixed names for translation, keyboard reading, tooltips and the glyph.
+pub(crate) fn named_tool(tool: quill_design::tools::Tool, action: impl Into<String>) -> Node {
+    tool_command(tool, action).class("tool-icon")
+}
+
+/// Keep the visible caption on primary actions and in the text-only reader.
+pub(crate) fn tool_command(tool: quill_design::tools::Tool, action: impl Into<String>) -> Node {
+    let (label, glyph) = tool.presentation();
+    command(label, action).glyph(glyph.path())
+}
+
 pub(crate) fn field(kind: &str, key: &str, value: impl Into<String>) -> Node {
     node(kind).key(key).value(value)
 }
@@ -192,7 +205,7 @@ fn dialog_with_heading(heading: Node, children: Vec<Node>) -> Node {
         .child(row(vec![
             heading,
             node("div").class("spacer"),
-            command("Close", "close").key("close"),
+            named_tool(quill_design::tools::Tool::Close, "close").key("close"),
         ]))
         .child(group("", children).key("draft"))
 }
@@ -209,7 +222,7 @@ pub(crate) fn command(message: &'static str, action: impl Into<String>) -> Node 
 /// One named action for the GPUI toolbar, HTML button and text-only reader.
 pub(crate) fn refresh_button(label: &'static str, action: impl Into<String>) -> Node {
     command(label, action)
-        .glyph("refresh")
+        .glyph(quill_design::tools::Tool::Refresh.presentation().1.path())
         .class("tool-icon refresh-action")
         .hint(label)
 }

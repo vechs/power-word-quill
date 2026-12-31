@@ -301,7 +301,7 @@ impl App {
         }
     }
 
-    pub(super) fn offline_bar(&self) -> Option<Node> {
+    pub(crate) fn offline_bar(&self) -> Option<Node> {
         if self.campaign_paused() && !self.offline.ready && self.can_edit_session() {
             return Some(caption(
                 "small",
@@ -470,7 +470,13 @@ mod tests {
         fresh.transcript["lines"][0]["text"] = json!("Conflict");
         fresh.load_offline();
         respond(&mut fresh, true, &stored);
+        fresh.action("x:status", "");
+        fn has_review(node: &Node) -> bool {
+            node.action == "s:draft" || node.children.iter().any(has_review)
+        }
+        assert!(has_review(&fresh.connection_details()));
         fresh.action("s:draft", "");
+        assert_eq!(fresh.modal, "s:draft");
         fresh.action("s:publish", "");
         assert!(fresh.effects.iter().all(|e| e["kind"] != "request"));
         fresh.set("choice-1", "Keep draft");

@@ -1,5 +1,21 @@
 //! Per-session intelligence requests and review decisions.
 use super::*;
+use quill_intelligence::{ReviewSize, selected_dialogue, server_evidence};
+
+fn run_usage(app: &App, run: &Value) -> Option<Node> {
+    let mut usage = vec![];
+    if let Some(bytes) = run["bytes"].as_u64() {
+        usage.push(app.message_with("{} B input", &[&bytes]));
+    }
+    if let (Some(input), Some(output)) =
+        (run["input_tokens"].as_u64(), run["output_tokens"].as_u64())
+        && (input > 0 || output > 0)
+    {
+        usage.push(app.message_with("{} input tokens · {} output tokens", &[&input, &output]));
+    }
+    (!usage.is_empty()).then(|| text("small", usage.join(" · ")))
+}
+
 const SPONSORS: [(&str, &str); 3] = [("gm", "GM"), ("editor", "Editor"), ("owner", "Owner")];
 impl App {
     pub(crate) fn review_readable(&self) -> bool {
@@ -55,7 +71,65 @@ impl App {
         )
     }
 
+    fn review_size(&self, tags: &[&str]) -> ReviewSize {
+        ReviewSize::measure(
+            selected_dialogue(arr(&self.transcript, "lines"), tags),
+            self.get("question"),
+        )
+    }
+
+    fn review_label(&self, size: ReviewSize) -> String {
+        let label = if self.get("earlier") == "true" && !self.get("question").trim().is_empty() {
+            "Selected lines · {} · at least {} B input"
+        } else {
+            "Selected lines · {} · {} B input"
+        };
+        self.message_with(label, &[&size.lines, &size.bytes])
+    }
+
+    fn review_sample(&self, tags: &[&str]) -> Node {
+        let mut sample = vec![caption(
+            "small",
+            "First three matches. Each request numbers its own lines. Audio, notes and server IDs are excluded.",
+        )];
+        for (index, line) in selected_dialogue(arr(&self.transcript, "lines"), tags)
+            .take(3)
+            .enumerate()
+        {
+            let json = server_evidence(index + 1, line).to_string();
+            let end = json.char_indices().nth(240).map(|(i, _)| i);
+            sample.push(text(
+                "p",
+                end.map_or_else(|| json.clone(), |i| format!("{}…", &json[..i])),
+            ));
+        }
+        group("card", sample)
+    }
+
+    fn review_issue(&self, size: ReviewSize) -> Option<&'static str> {
+        if self.offline_waiting() {
+            Some("Review your offline corrections before sending the server transcript.")
+        } else if self.get("question").trim().len() > 4096 {
+            Some("Shorten the question to 4096 bytes or fewer.")
+        } else if size.too_large() {
+            Some("Select fewer classifications or review a smaller range.")
+        } else if size.lines == 0 {
+            Some("Select a classification with spoken dialogue.")
+        } else {
+            None
+        }
+    }
+
     pub(super) fn review_modal(&self) -> Node {
+        if !self.review_readable() || !self.session_current() {
+            return sheet(
+                "Campaign intelligence",
+                vec![caption(
+                    "p",
+                    "Reopen the current transcript to check access and revision.",
+                )],
+            );
+        }
         if self.modal == "s:review-confirm" {
             return sheet(
                 "Confirm review",
@@ -139,16 +213,29 @@ impl App {
         if expanded {
             parts.push(self.classification_choices(""));
         }
-        let chosen = arr(&self.transcript, "lines")
-            .iter()
-            .filter(|line| {
-                !foundry(line)
-                    && !s(line, "text").trim().is_empty()
-                    && tags.contains(&line["tag"].as_str().unwrap_or("unclassified"))
-            })
-            .count();
-        let unit = if chosen == 1 { "entry" } else { "entries" };
-        parts.push(text("small", format!("{chosen} selected dialogue {unit}")));
+        let size = self.review_size(&tags);
+        let issue = self.review_issue(size);
+        if let Some(issue) = issue {
+            parts.push(caption("small", issue));
+        } else {
+            let expanded = self.get("preview-evidence") == "true";
+            parts.push(disclosure(
+                self.review_label(size),
+                "s:review-preview",
+                expanded,
+            ));
+            if expanded {
+                parts.push(self.review_sample(&tags));
+            }
+            let remaining = match self.get("location") {
+                "managed" => history["remaining_bytes"].as_u64(),
+                "sponsored" => history["sponsored_remaining_bytes"].as_u64(),
+                _ => None,
+            };
+            if remaining.is_some_and(|limit| size.bytes as u64 > limit) {
+                parts.push(caption("small","This selection exceeds the last reported allowance. Refresh or narrow the selection."));
+            }
+        }
         parts.push(row(vec![
             button(
                 if self.get("question").trim().is_empty() {
@@ -159,7 +246,7 @@ impl App {
                 "s:review-start",
             )
             .class("primary")
-            .disabled(chosen == 0 || history["version"] != self.transcript["version"]),
+            .disabled(issue.is_some() || history["version"] != self.transcript["version"]),
             refresh_button("Refresh", "s:review-refresh"),
         ]));
         if self.may_sponsor() {
@@ -206,11 +293,14 @@ impl App {
             let mut header = vec![text(
                 "strong",
                 format!(
-                    "{} · {} · {}/{}",
-                    s(run, "question"),
+                    "{} · {} · {}",
+                    if s(run, "question").trim().is_empty() {
+                        self.message("Review session")
+                    } else {
+                        s(run, "question")
+                    },
                     s(run, "status"),
-                    run["completed"],
-                    run["total"]
+                    self.message_with("{}/{} requests", &[&run["completed"], &run["total"]])
                 ),
             )];
             if matches!(s(run, "status"), "running" | "queued") {
@@ -221,6 +311,7 @@ impl App {
                 }
                 header.push(command("Delete", format!("s:review-delete:{i}")).glyph("delete"));
             }
+            header.extend(run_usage(self, run));
             parts.push(row(header));
             for (index, draft) in arr(run, "drafts").iter().enumerate() {
                 let key = format!("{i}.{index}");
@@ -394,6 +485,10 @@ impl App {
         if !self.session_current() {
             return;
         }
+        if cmd == "review-preview" && self.modal == "s:reviews" && self.review_readable() {
+            self.set("preview-evidence", self.get("preview-evidence") != "true");
+            return;
+        }
         if cmd == "review-filter" && self.modal == "s:reviews" {
             self.set("filter-tags", self.get("filter-tags") != "true");
             return;
@@ -432,6 +527,11 @@ impl App {
                         body.clone(),
                     );
                 }
+                return;
+            }
+            if body["change"]["operation_id"].is_string()
+                && (!self.review_readable() || self.offline_waiting())
+            {
                 return;
             }
             if let Some(id) = body["review_id"].as_str() {
@@ -487,12 +587,14 @@ impl App {
             } else {
                 "from this session"
             };
-            if tags.is_empty() {
+            let size = self.review_size(&tags);
+            if !self.review_readable() || self.review_issue(size).is_some() {
                 return;
             }
             (
                 format!(
-                    "Send dialogue classified {} {scope} for processing via {location}?",
+                    "{}. Send dialogue classified {} {scope} for processing via {location}?",
+                    self.review_label(size),
                     tags.iter()
                         .map(|tag| classification(tag))
                         .collect::<Vec<_>>()
@@ -557,6 +659,41 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_charges_only_selected_utf8_dialogue_and_stops_on_revocation() {
+        let mut app = App {
+            workspace: json!({"role":"editor"}),
+            selected: json!({"id":"a/b","campaign_id":"a","revision":3,"access":{"copy":true,"edit":true}}),
+            tab: "Transcript".into(),
+            transcript: json!({"version":3,"lines":[
+                {"id":"private-key","tag":"ic","speaker":"Sam","text":"Été","notes":["private"]},
+                {"source":"Foundry","tag":"ic","text":"discard"},
+                {"tag":"ooc","text":"discard"}
+            ]}),
+            ..App::default()
+        };
+        app.sessions.reviews = json!({"version":3,"managed":true,"remaining_bytes":1});
+        app.open_session("s:reviews");
+        app.set("ic", true);
+        app.set("location", "managed");
+        app.set("question", " why? ");
+        app.set("earlier", true);
+        assert_eq!(app.review_size(&["ic"]).bytes, 9);
+        app.review_action("review-preview", "");
+        let rendered = format!("{:?}", app.review_modal());
+        assert!(rendered.contains("Été") && rendered.contains("at least 9 B input"));
+        assert!(!rendered.contains("private") && !rendered.contains("discard"));
+        assert!(rendered.contains("exceeds the last reported allowance"));
+        assert!(app.effects.is_empty());
+        app.review_action("review-start", "");
+        assert_eq!(app.modal, "s:review-confirm");
+        assert!(app.get("summary").contains("at least 9 B input"));
+        app.selected["access"]["copy"] = json!(false);
+        assert!(!format!("{:?}", app.review_modal()).contains("9 B input"));
+        app.review_action("review-send", "");
+        assert!(app.effects.is_empty());
+    }
+
     #[test]
     fn sponsorship_needs_workspace_ownership_at_confirmation() {
         let mut app = App {
