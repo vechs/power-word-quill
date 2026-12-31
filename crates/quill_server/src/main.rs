@@ -272,6 +272,10 @@ const MIGRATIONS: &[(i32, &str)] = &[
         70,
         include_str!("../migrations/0070_read_only_tabletop.sql"),
     ),
+    (
+        71,
+        include_str!("../migrations/0071_recording_overview.sql"),
+    ),
 ];
 
 #[tokio::main]

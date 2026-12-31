@@ -14,10 +14,12 @@ use sha2::{Digest, Sha256};
 use std::{env, ops::Range, sync::OnceLock};
 use uuid::Uuid;
 
+mod clip;
 mod intelligence;
 pub(crate) use intelligence::schedule_reviews;
 mod jobs;
 mod maintenance;
+mod overview;
 pub(crate) mod probe;
 pub(crate) mod quota;
 mod rooms;
@@ -154,7 +156,13 @@ fn key(id: Uuid, offset: i64, digest: &str) -> String {
 type Session = (Uuid, Uuid, Uuid);
 type Track = (Uuid, Uuid, Uuid, String);
 
+#[derive(serde::Deserialize)]
+struct TrackOptions {
+    overview: Option<bool>,
+}
+
 async fn tracks(
+    Query(options): Query<TrackOptions>,
     State(s): State<AppState>,
     user: User,
     Path((w, c, t)): Path<Session>,
@@ -162,9 +170,10 @@ async fn tracks(
     let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
     let mut items=sqlx::query_scalar::<_,Value>("SELECT jsonb_strip_nulls(jsonb_build_object(
         'track',a.track,'size',u.size,'content_type',u.content_type,'upload_id',u.id,
-        'room',m.room,'opened_ms',m.opened_ms)) FROM audio_tracks a
+        'room',m.room,'opened_ms',m.opened_ms,
+        'peaks',CASE WHEN $4 AND octet_length(u.peak_envelope)=1024 THEN encode(u.peak_envelope,'hex') END)) FROM audio_tracks a
         JOIN audio_uploads u ON a.upload_id=u.id LEFT JOIN microphone_clocks m ON m.upload_id=u.id WHERE a.workspace_id=$1 AND a.campaign_id=$2 AND a.session_id=$3 ORDER BY a.track")
-        .bind(w).bind(c).bind(t).fetch_all(&mut *tx).await?;
+        .bind(w).bind(c).bind(t).bind(options.overview.unwrap_or_default()).fetch_all(&mut *tx).await?;
     items.retain(|row| {
         row["track"]
             .as_str()
@@ -273,8 +282,8 @@ async fn upload(
             quota::check(&mut tx, w).await?;
         }
     }
-    let (received,count,base):(i64,i32,Option<Uuid>)=sqlx::query_as(
-        "SELECT received,parts,base_upload FROM audio_uploads WHERE id=$1 AND workspace_id=$2 AND campaign_id=$3
+    let (received,count,base,prior):(i64,i32,Option<Uuid>,Option<Vec<u8>>)=sqlx::query_as(
+        "SELECT received,parts,base_upload,peak_envelope FROM audio_uploads WHERE id=$1 AND workspace_id=$2 AND campaign_id=$3
          AND session_id=$4 AND track=$5 AND uploader=$6 AND content_type=$7 AND size=$8 AND NOT retired
          AND NOT EXISTS(SELECT FROM deleted_uploads WHERE id=$1) FOR UPDATE")
         .bind(id).bind(w).bind(c).bind(t).bind(&track).bind(user.id).bind(mime).bind(total)
@@ -341,6 +350,17 @@ async fn upload(
         }
         return Err(conflict());
     }
+    // The same advisory lock and received offset guard audio and its derivative.
+    let peaks = if mime == "audio/wav" && (start == 0 || prior.is_some()) {
+        let bytes = body.clone();
+        tokio::task::spawn_blocking(move || {
+            overview::append(prior, start as u64, total as u64, &bytes)
+        })
+        .await
+        .map_err(|_| unavailable())?
+    } else {
+        None
+    };
     let store = STORAGE.get().ok_or_else(unavailable)?;
     let written = tokio::time::timeout(CHUNK_TIMEOUT, store.write(id, start, &digest, body)).await;
     s.metrics.media_write(matches!(written, Ok(Ok(()))));
@@ -360,12 +380,13 @@ async fn upload(
         return Err(conflict());
     }
     let updated = sqlx::query(
-        "UPDATE audio_uploads SET received=$2,updated_at=clock_timestamp(),parts=parts+1
+        "UPDATE audio_uploads SET received=$2,peak_envelope=$4,updated_at=clock_timestamp(),parts=parts+1
         WHERE id=$1 AND received=$3 AND NOT retired",
     )
     .bind(id)
     .bind(start + length)
     .bind(start)
+    .bind(peaks)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() != 1 {
@@ -428,10 +449,15 @@ async fn play(
     tx.commit().await?;
     download(s, id, &method, headers, Grant::Reader(w, c, t, user.device)).await
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Input {
+    upload: Option<Uuid>,
+    window: Option<(i64, i64)>,
+}
 #[derive(Clone, Copy)]
 enum Grant {
     Reader(Uuid, Uuid, Uuid, Uuid),
-    Job(Uuid),
+    Job(Uuid, Input),
 }
 impl Grant {
     async fn validate(self, s: &AppState, headers: &HeaderMap, id: Uuid) -> ApiResult<()> {
@@ -446,9 +472,27 @@ impl Grant {
                     .bind(w).bind(c).bind(t).bind(id).fetch_one(&mut *tx).await?;
                 policy.track(&track)
             }
-            Grant::Job(job) => jobs::leased(s, job, headers).await.map(|_| ()),
+            Grant::Job(job, input) => {
+                let (_, _, _, current) = jobs::leased(s, job, headers).await?;
+                if current != input || current.upload != Some(id) {
+                    return Err(crate::DENIED);
+                }
+                Ok(())
+            }
         }
     }
+}
+async fn verified_chunk(
+    store: &'static storage::Storage,
+    state: &AppState,
+    id: Uuid,
+    start: i64,
+    len: i64,
+    digest: &str,
+) -> ApiResult<Bytes> {
+    let read = tokio::time::timeout(CHUNK_TIMEOUT, store.verified(id, start, len, digest)).await;
+    state.metrics.media_read(matches!(read, Ok(Ok(_))));
+    read.map_err(|_| unavailable())?
 }
 async fn download(
     s: AppState,
@@ -470,7 +514,7 @@ async fn download(
         ));
     }
     let mut response = Response::builder()
-        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_TYPE, mime.as_str())
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CACHE_CONTROL, "private, no-store")
         .header("x-content-type-options", "nosniff")
@@ -491,6 +535,19 @@ async fn download(
     } else {
         0..size
     };
+    if let Grant::Job(
+        _,
+        Input {
+            window: Some(window),
+            ..
+        },
+    ) = grant
+        && mime == "audio/wav"
+        && (!headers.contains_key(header::RANGE) || !clip::permitted(window, &bounds))
+        && clip::canonical(&s, id, size).await?
+    {
+        return Err(crate::DENIED);
+    }
     response = response.header(header::CONTENT_LENGTH, bounds.end - bounds.start);
     let body = if method == Method::HEAD {
         Body::empty()
@@ -521,13 +578,9 @@ async fn download(
             async move {
                 // Once headers have been sent, an interrupted stream is invisible to
                 // HTTP status counters. Count storage errors before checking grants.
-                let read =
-                    tokio::time::timeout(CHUNK_TIMEOUT, store.verified(id, start, len, &digest))
-                        .await;
-                state.metrics.media_read(matches!(read, Ok(Ok(_))));
-                let data = read
-                    .map_err(|_| std::io::Error::other("Recording read timeout"))?
-                    .map_err(|_| std::io::Error::other("Invalid recording chunk"))?;
+                let data = verified_chunk(store, &state, id, start, len, &digest)
+                    .await
+                    .map_err(|_| std::io::Error::other("Recording unavailable"))?;
                 grant
                     .validate(&state, &request, id)
                     .await

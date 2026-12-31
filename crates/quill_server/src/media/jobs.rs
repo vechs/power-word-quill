@@ -179,6 +179,8 @@ pub(super) struct History {
     summary: bool,
     #[serde(default)]
     availability: bool,
+    #[serde(default)]
+    preflight: bool,
 }
 
 pub(super) async fn list(
@@ -189,6 +191,15 @@ pub(super) async fn list(
 ) -> ApiResult<Json<Value>> {
     let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
     policy.job(None)?;
+    if history.preflight && history.availability && history.summary && !history.speech {
+        // Project distinct capabilities, never worker identifiers or load.
+        // A preflight must not read result bodies or compute queue estimates.
+        let offers: Vec<Value> = sqlx::query_scalar(include_str!("jobs/offers.sql"))
+            .bind(w)
+            .fetch_all(&mut *tx)
+            .await?;
+        return Ok(Json(json!({"offers":offers})));
+    }
     let query = if history.speech {
         include_str!("jobs/speech_history.sql")
     } else {
@@ -216,7 +227,17 @@ pub(super) async fn list(
         .bind(w)
         .fetch_all(&mut *tx)
         .await?;
-        return Ok(Json(json!({"jobs":jobs,"recent":recent})));
+        // Run the same anonymised preflight for delayed work only. A busy or
+        // mismatched worker cannot be diagnosed from task names alone.
+        let mut panel = json!({"jobs":jobs,"recent":recent});
+        if jobs.iter().any(|job| job["queue_state"] == "waiting") {
+            let offers: Vec<Value> = sqlx::query_scalar(include_str!("jobs/offers.sql"))
+                .bind(w)
+                .fetch_all(&mut *tx)
+                .await?;
+            panel["offers"] = Value::Array(offers);
+        }
+        return Ok(Json(panel));
     }
     Ok(Json(Value::Array(jobs)))
 }
@@ -328,13 +349,13 @@ pub(super) async fn leased(
     s: &AppState,
     id: Uuid,
     headers: &HeaderMap,
-) -> ApiResult<(Tx, Uuid, Uuid, Option<Uuid>)> {
+) -> ApiResult<(Tx, Uuid, Uuid, Input)> {
     let lease: Uuid = header(headers, "job-lease")?
         .parse()
         .map_err(|_| denied())?;
     let mut tx = s.pool.begin().await?;
-    let (w,upload):(Uuid,Option<Uuid>)=sqlx::query_as(
-        "SELECT j.workspace_id,j.upload_id FROM inference_jobs j
+    let row=sqlx::query(
+        "SELECT j.workspace_id,j.upload_id,j.start_ms,j.end_ms FROM inference_jobs j
          JOIN inference_workers w ON (w.id,w.workspace_id)=(j.worker_id,j.workspace_id)
          JOIN memberships m ON (m.user_id,m.workspace_id)=(j.requester,j.workspace_id)
          JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
@@ -349,7 +370,20 @@ pub(super) async fn leased(
          AND (j.upload_id IS NULL OR EXISTS(SELECT FROM audio_tracks a WHERE a.upload_id=j.upload_id))
          FOR SHARE OF w,m,s")
         .bind(id).bind(hash(headers)?).bind(lease).fetch_optional(&mut *tx).await?.ok_or_else(denied)?;
-    Ok((tx, lease, w, upload))
+    let input = Input {
+        upload: row.try_get("upload_id")?,
+        window: match (
+            row.try_get::<Option<i64>, _>("start_ms")?,
+            row.try_get::<Option<i64>, _>("end_ms")?,
+        ) {
+            (None, None) => None,
+            (Some(start), Some(end)) if start >= 0 && end > start && end <= i64::from(u32::MAX) => {
+                Some((start, end))
+            }
+            _ => return Err(denied()),
+        },
+    };
+    Ok((tx, lease, row.try_get("workspace_id")?, input))
 }
 pub(super) async fn input(
     State(s): State<AppState>,
@@ -357,13 +391,13 @@ pub(super) async fn input(
     method: Method,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let (_, _, _, upload) = leased(&s, id, &headers).await?;
+    let (_, _, _, input) = leased(&s, id, &headers).await?;
     download(
         s,
-        upload.ok_or_else(missing)?,
+        input.upload.ok_or_else(missing)?,
         &method,
         headers,
-        Grant::Job(id),
+        Grant::Job(id, input),
     )
     .await
 }
@@ -426,7 +460,7 @@ pub(super) async fn complete(
     {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let (mut tx, lease, w, upload) = leased(&s, id, &headers).await?;
+    let (mut tx, lease, w, Input { upload, .. }) = leased(&s, id, &headers).await?;
     if body
         .result
         .as_ref()

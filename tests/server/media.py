@@ -103,7 +103,9 @@ def test(base, password):
     put(split + 1, blob[split+1:], 409)
     assert put(split, blob[split:])["complete"]
     assert call(info)["complete"]
-    assert call(session + "/audio")[0]["size"] == len(blob)
+    track_info = call(session + "/audio")[0]
+    assert track_info["size"] == len(blob) and "peaks" not in track_info
+    assert call(session + "/audio?overview=true")[0]["peaks"] == "00" * 1024
     assert call(track) == blob
     call(track, "HEAD")
     assert call(track, status=206, headers={"Range": f"bytes={split-3}-{split+2}"}) == blob[split-3:split+3]
@@ -123,12 +125,24 @@ def test(base, password):
     def register(capabilities):
         return call(workers, "POST", {"name": "Local", "capabilities": capabilities})
 
+    offers = jobs+"?summary=true&availability=true&preflight=true"
+    assert call(offers) == {"offers":[]}
+    advertised = register(["whisper"])
+    for _ in range(2):
+        assert call("/worker/claim", "POST", token=advertised["token"], headers={
+            "PWQ-Compute":"gpu","PWQ-Models":"turbo,llm,diarisation"}) is None
+        assert call(offers) == {"offers":[{"kind":"whisper", "model":"turbo",
+                                           "compute":"gpu","diarise":True}]}
+    call(workers + "/" + advertised["id"], "DELETE", status=204)
+    assert call(offers) == {"offers":[]}
     worker = register(["rewhisper"])
     key = worker["token"]
     call(track, token=key, status=401)
     call(jobs, "POST", {"kind": "rewhisper", "track": "microphone"})
     lease = call("/worker/claim", "POST", token=key)
     assert call("/worker/claim", "POST", token=key) is None
+    assert call(offers) == {"offers":[{"kind":"rewhisper","model":"default",
+                                      "compute":None,"diarise":False}]}
     job = "/worker/" + lease["id"]
     headers = {"Job-Lease": lease["lease"]}
     assert call(job + "/audio", token=key, headers=headers) == blob
@@ -205,6 +219,16 @@ def test(base, password):
          headers={"Job-Lease": replacement["lease"]}, status=204)
     assert call(jobs)[0]["status"] == "failed"
 
+    def claim_clip(source, token):
+        queue = source + "/jobs"
+        scoped = call(queue, "POST", {"kind": "whisper", "track": "microphone",
+                                      "start_ms": 1000, "end_ms": 1900})
+        clip = call("/worker/claim", "POST", token=token,
+                    headers={"PWQ-Compute": "cpu", "PWQ-Models": "whisper"})
+        assert clip["id"] == scoped["id"]
+        return ("/worker/" + clip["id"] + "/audio", {"Job-Lease": clip["lease"]},
+                queue + "/" + clip["id"] + "/cancel")
+
     # Exercise the actual worker process with a deterministic decoder.
     with tempfile.TemporaryDirectory() as tools:
         decoder = pathlib.Path(tools) / "decoder"
@@ -264,6 +288,26 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps([dict(start_ms=0,end_ms=650,spea
 
         # Future jobs wait, and old or incompatible workers must never claim ranges.
         speech = {"kind": "whisper", "track": "microphone"}
+        # Lease scope is enforced on the server even when the worker ignores
+        # the clip, attempts a full fallback or resumes outside its window.
+        audio_path, proof, cancel = claim_clip(session, key)
+
+        def request_range(bounds, status=206):
+            return call(audio_path, headers={**proof, "Range": "bytes=" + bounds},
+                        token=key, status=status)
+
+        assert request_range("0-43") == blob[:44]
+        assert request_range("32044-60843") == blob[32044:60844]
+        assert request_range("32045-60843") == blob[32045:60844]
+        for bounds in ["0-44", "0-", "32043-60843", "32044-60844", "32044-", "-1"]:
+            request_range(bounds, 403)
+        for method in ("GET", "HEAD"):
+            call(audio_path, method, headers=proof, token=key, status=403)
+        call(cancel, "POST", status=204)
+        request_range("0-43", 401)
+        request_range("32044-60843", 401)
+        call(audio_path, headers=proof, token=key, status=401)
+
         for invalid in [{"model": "/tmp/model"}, {"start_ms": 50}, {"start_ms": 50, "end_ms": 40},
                         {"compute": "remote"}, {"kind": "llm", "prompt": "test", "model": "small"}]:
             call(jobs, "POST", {**speech, **invalid}, status=400)
@@ -412,6 +456,29 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps([dict(start_ms=0,end_ms=650,spea
         jobs_panel = measure(session+"/jobs?summary=true")
         assert max(summary["bytes"],jobs_panel["bytes"]) < history["bytes"]
         print("25 jobs, 3600 segments each", {"history": history, "speech": summary, "jobs":jobs_panel})
+    # Detect PCM independently of chunking, without treating other WAV
+    # encodings or compressed uploads as byte-addressable samples.
+    helper = register(["whisper"])
+    key = helper["token"]
+    for mime, data, restricted in [
+        ("audio/wav", blob, True),
+        ("audio/wav", blob[:24] + bytes.fromhex("401f0000803e0000") + blob[32:], False),
+        ("audio/mpeg", bytes.fromhex("fffb9000") + bytes(1020), False),
+    ]:
+        previous, upload = upload, uid()
+        for start, end in ((0, 28), (28, len(data))):
+            call(track, "PUT", data[start:end], headers={
+                "Upload-Id": upload, "Content-Type": mime, "If-Match": f'"{previous}"',
+                "Content-Range": f"bytes {start}-{end-1}/{len(data)}",
+            })
+        audio_path, proof, cancel = claim_clip(session, key)
+        assert call(audio_path, headers={**proof, "Range": "bytes=0-43"},
+                    token=key, status=206) == data[:44]
+        if restricted:
+            call(audio_path, headers=proof, token=key, status=403)
+        else:
+            assert call(audio_path, headers=proof, token=key) == data
+        call(cancel, "POST", status=204)
     print("Resumable recording, range playback, scoped leases, revocation and inference passed")
 
 

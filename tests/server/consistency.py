@@ -193,8 +193,13 @@ def test(base, password, env):
     assert 0 < api(summary)[0]["check_after_ms"] <= 120000
     sql(f"UPDATE inference_jobs SET created_at=now()-interval '3 minutes' WHERE id='{prompt}'")
     assert api(summary)[0]["queue_state"] == "waiting"
+    availability = summary + "&availability=true"
+    observed = api(availability)
+    assert observed["offers"] == api(availability + "&preflight=true")["offers"]
+    assert all(set(offer)=={"kind","model","compute","diarise"} for offer in observed["offers"])
     sql(f"UPDATE inference_jobs SET not_before=now()+interval '1 hour' WHERE id='{prompt}'")
     later=api(summary)[0]
+    assert "offers" not in api(availability)
     assert later["queue_state"] == "scheduled" and later["check_after_ms"] > 120000
     sql(f"UPDATE inference_jobs SET not_before=now()-interval '5 seconds' WHERE id='{prompt}'")
     assert 0 < api(summary)[0]["check_after_ms"] <= 115000

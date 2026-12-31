@@ -212,14 +212,7 @@ pub(super) fn validate(
     if mime != "audio/wav" || !(46..=44 + 86400 * 32000).contains(&total) || total % 2 != 0 {
         return Err(INVALID);
     }
-    if start == 0
-        && (bytes.len() < 44
-            || &bytes[..4] != b"RIFF"
-            || bytes[4..8] != (total as u32 - 8).to_le_bytes()
-            || &bytes[8..40]
-                != b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data"
-            || bytes[40..44] != (total as u32 - 44).to_le_bytes())
-    {
+    if start == 0 && !clip::pcm(bytes, total) {
         return Err(INVALID);
     }
     Ok(())
