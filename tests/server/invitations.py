@@ -31,6 +31,7 @@ def campaign_lifecycle(owner, password, west, east):
     api(west, path, player, dict(name="Denied"), status=403)
     assert api(east, camp + "/materials", player)[0]["title"] == note["title"]
     access = api(east, camp + "/access", owner)["members"][0]
+    assert access["role_source"] == "campaign"
     rights = dict(role="player", revision=access["policy"]["revision"], sessions=[], tracks=[],
                   edit=False, audio=False, copy=False, transcript=False, publish=False)
     api(west, camp + "/access/" + member["user_id"], owner, rights, "PUT", 204)

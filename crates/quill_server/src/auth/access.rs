@@ -106,7 +106,9 @@ fn check_owner(m: &Membership, cid: Uuid) -> ApiResult<()> {
 }
 
 const MEMBERS:&str="SELECT jsonb_build_object('user_id',m.user_id,'name',u.username,
-    'role',coalesce(d.rejoined_as,m.role),'guest_until',m.guest_until,'policy',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id')
+    'role',coalesce(d.rejoined_as,m.role),
+    'role_source',CASE WHEN d.rejoined_as IS NOT NULL OR m.campaign_id IS NOT NULL THEN 'campaign' ELSE 'workspace' END,
+    'guest_until',m.guest_until,'policy',to_jsonb(p)-'workspace_id'-'campaign_id'-'user_id')
     FROM memberships m JOIN users u ON u.id=m.user_id
     LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=($1,$2,m.user_id)
     LEFT JOIN campaign_access p ON (p.workspace_id,p.campaign_id,p.user_id)=($1,$2,m.user_id)

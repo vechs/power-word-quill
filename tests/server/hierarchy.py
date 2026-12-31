@@ -93,7 +93,8 @@ def check(env, west, east):
     assert read(campaign, player)["pages"][0]["version"] == 3
     manifest = api(east, inventory, player)["recovery"]
     assert manifest["version"] == 1
-    assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3}, image_count=0)]
+    assert manifest["campaigns"] == [dict(id=cid, name="Summer", grant=None, documents={leaf: 3}, image_count=0,
+                                          document_counts=dict(notes=0, handouts=0, knowledge=1))]
     recovered, = api(west, recovery, player)
     assert api(east, campaigns + "/" + cid + "/sync", player)["resources"]["document/" + leaf].startswith("3:")
     assert recovered["id"] == leaf and recovered["text"] == "A lighthouse."
@@ -138,7 +139,9 @@ def check(env, west, east):
     assert "document/"+note not in api(west,sync,player)["resources"]
     illustrated = recovery + "?attachments=true"
     assert api(west, illustrated, player) == []  # clone permission still off
-    assert not api(west, inventory, player)["recovery"]["campaigns"][0]["image_count"]
+    denied = api(west, inventory, player)["recovery"]["campaigns"][0]
+    assert not denied["image_count"]
+    assert denied["document_counts"] == dict(notes=0, handouts=0, knowledge=0)
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="gm", clone=True, status=409)
     change(campaign, "permissions", 1, id=note, policy_epoch=5, inherited=False, access="selected", clone=True)
     briefing = next(item for item in api(east, materials, admin) if item["id"] == note)
@@ -162,16 +165,26 @@ def check(env, west, east):
     assert not {"secrets", "recipients", "image_data", "author"} & copied.keys()
     available = api(east, inventory, player)["recovery"]["campaigns"][0]
     assert available["documents"] == {note: 2} and available["image_count"] == 2
+    assert available["document_counts"] == dict(notes=1, handouts=0, knowledge=0)
     change(campaign, "defaults", 5, access="private", inherited=False, clone=False)
     assert [item["id"] for item in api(west, materials, player)] == [note]
+    # Clients may list the same readers in a different order. This should
+    # preserve cloning. Removing a reader must still reset it.
+    grant = api(east, invitation, admin, dict(role="player", campaign_id=cid))
+    visitor = api(west, "/register", body=dict(username="visitor", password=password, **grant))["token"]
+    other = api(east, "/workspaces", visitor)[0]["user_id"]
     another = uid()
-    api(west, materials + "/" + another, admin, dict(kind="note", title="Map", text="Tide",
-        base=0, visibility="selected", recipients=[guest]), "PUT")
+    chart = dict(kind="note", title="Map", text="Tide", visibility="selected")
+    api(west, materials + "/" + another, admin, dict(chart, base=0, recipients=[guest, other]), "PUT")
     change(campaign, "permissions", 1, id=another, policy_epoch=6, inherited=False, access="selected", clone=True)
+    api(east, materials + "/" + another, admin, dict(chart, base=2, recipients=[other, guest]), "PUT")
     first, = api(east, illustrated, player)
     following, = api(west, illustrated + "&after=" + first["id"], player)
     assert [first["id"], following["id"]] == sorted([note, another])
     assert next(row for row in (first, following) if row["id"] == another)["attachments"] == {}
+    api(west, materials + "/" + another, admin, dict(chart, base=3, recipients=[guest]), "PUT")
+    assert [entry["id"] for entry in api(east, recovery, player)] == [note]
+    assert not api(east, recovery, visitor)
     api(east, campaigns + "/" + cid + "/leave", player, dict(action="leave"), status=204)
     api(west, illustrated, player, status=404)
     api(west,sync,player,delta,status=404)

@@ -13,6 +13,10 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/workspaces/{wid}/campaigns/{cid}/search", post(find))
         .route(
+            "/workspaces/{wid}/campaigns/{cid}/statistics",
+            get(statistics),
+        )
+        .route(
             "/workspaces/{wid}/campaigns/{cid}/searches",
             get(list).post(save),
         )
@@ -48,6 +52,26 @@ struct Search {
     after: Option<(Uuid, i64)>,
     #[serde(default)]
     documents: bool,
+}
+
+// Apply the same campaign and session visibility as dialogue search, before
+// aggregating. No transcript bodies, session IDs or private annotations leave SQL.
+async fn statistics(
+    State(state): State<AppState>,
+    user: User,
+    Path((w, c)): Path<Scope>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, _) = authorised(&state.pool, &user, (w, c)).await?;
+    sqlx::query("SELECT set_config('statement_timeout','4s',true)")
+        .execute(&mut *tx)
+        .await?;
+    let summary: Value = sqlx::query_scalar(include_str!("statistics.sql"))
+        .bind(w)
+        .bind(c)
+        .bind(user.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(Json(summary))
 }
 
 #[derive(Default)]

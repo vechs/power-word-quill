@@ -1836,7 +1836,7 @@ async function jobs(page,path,version,access,reader){
             const start=add(tr('Start in seconds (optional)'))
             const end=add(tr('End in seconds (optional)'))
             for(const input of [start,end]) Object.assign(input,{type:'number',min:0,step:0.001})
-            const info=el('p',tr('The worker can access the complete recording even for a selected range. A request waits for a worker configured with your chosen model and hardware.'),'muted')
+            const info=el('p',tr('Only standard mono 16 kHz, 16-bit PCM WAV clips limit worker access. Other formats or older servers may share the complete recording. A request waits for a worker configured with your chosen model and hardware.'),'muted')
             end.parentElement.after(info)
             const prompt=add(tr('Prompt sent to the worker'),'','textarea')
             const scheduled=add(tr('Start no earlier than (local time, optional)'))

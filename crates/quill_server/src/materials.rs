@@ -361,6 +361,8 @@ async fn write_material(
         .fetch_optional(&mut **tx)
         .await?
     } else {
+        // Match the discussion triggers. Audience membership is a set, and a
+        // different client ordering must not revoke cloning or inheritance.
         // The original browser editor sends neither category nor image. Keep
         // these fields in the same revision-checked write, without retaining
         // a stale citation if the author explicitly removed it.
@@ -377,11 +379,11 @@ async fn write_material(
                coalesce((SELECT jsonb_object_agg(key,value) FROM jsonb_each(private_relations)
                          WHERE ($8::jsonb->'related') ? key),'{}')
                ELSE private_relations END,
-             inherit_access=inherit_access AND visibility=$6 AND recipients=$7,
-             allow_clone=allow_clone AND visibility=$6 AND recipients=$7
+             inherit_access=inherit_access AND visibility=$6 AND recipients @> $7 AND recipients <@ $7,
+             allow_clone=allow_clone AND visibility=$6 AND recipients @> $7 AND recipients <@ $7
              WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND author=$4 AND kind=$5 AND version=$9
-             AND (NOT $11 OR NOT (body ? 'images') OR (visibility=$6 AND recipients=$7))
-             AND (kind<>'knowledge' OR (visibility=$6 AND recipients=$7) OR
+             AND (NOT $11 OR NOT (body ? 'images') OR (visibility=$6 AND recipients @> $7 AND recipients <@ $7))
+             AND (kind<>'knowledge' OR (visibility=$6 AND recipients @> $7 AND recipients <@ $7) OR
                   ((NOT $10 OR NOT (body ? 'png') OR $12)
                    AND (coalesce(body->'tags','[]')='[]' OR $13)
                    AND (coalesce(body->'related','[]')='[]' OR $14)))

@@ -15,7 +15,11 @@ def exercise_private_sync(call, materials, item, png, gm, player):
                 related=[a], expected_related=[], private_relations={a: 'investigates'})
     sync = path + "/private-sync"
     assert call(sync, gm, body, method="PUT") == dict(version=1)
+    # A browser with a lost create receipt can rediscover the same ID. Even
+    # concurrent resubmission cannot overwrite the original revision.
+    call(sync, gm, dict(body, title="Collision"), method="PUT", status=409)
     mine = next(m for m in call(materials, gm) if m["id"] == b)
+    assert mine["version"] == 1 and mine["title"] == item["title"]
     assert mine["private_relations"] == {a: "investigates"}
     assert call(path + "/image?base=1", gm) == png
     assert not any(m["id"] == b for m in call(materials, player))
@@ -33,6 +37,8 @@ def exercise_private_sync(call, materials, item, png, gm, player):
     call(sync, gm, updated, method="PUT", status=409)
     call(path + "/image?base=2", gm, status=404)
     call(path + "?base=2", gm, method="DELETE", status=204)
+    # A pending reservation cannot resurrect a deliberately removed note.
+    call(sync, gm, body, method="PUT", status=409)
     call(peer + "?base=3", gm, method="DELETE", status=204)
     left, right = uid(), uid()
     quest = dict(item, kind="knowledge", category="Quest", progress="open")

@@ -28,11 +28,16 @@ pub(super) async fn manifest(
     let campaigns: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id', c.id, 'name', c.name, 'grant', p.revision,
             'documents', COALESCE(allowed.documents, '{}'::jsonb),
+            'document_counts', jsonb_build_object('notes', allowed.notes,
+                'handouts', allowed.handouts, 'knowledge', allowed.knowledge),
             'image_count', CASE WHEN COALESCE(p.copy,true) THEN COALESCE(allowed.images,0) END)
          FROM campaigns c LEFT JOIN campaign_access p
             ON (p.workspace_id, p.campaign_id, p.user_id)=(c.workspace_id,c.id,$2)
          CROSS JOIN LATERAL (
                 SELECT jsonb_object_agg(d.id, d.version) AS documents,
+                    count(*) FILTER (WHERE d.kind='note') AS notes,
+                    count(*) FILTER (WHERE d.kind='handout') AS handouts,
+                    count(*) FILTER (WHERE d.kind='knowledge') AS knowledge,
                     sum(CASE WHEN jsonb_typeof(d.body->'png')='string' THEN 1 ELSE 0 END +
                         CASE WHEN jsonb_typeof(d.body->'images')='array'
                             THEN jsonb_array_length(d.body->'images') ELSE 0 END) AS images

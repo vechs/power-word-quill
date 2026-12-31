@@ -25,6 +25,7 @@ def exercise(env, base):
                       time="12:02", text=text, notes=[dict(id=uid(), text="Private marker", colour=3)])
                  for _ in range(count)]
         lines[0]["source"] = "Microphone"
+        lines[0]["duration_ms"] = 1500
         if count > 2:
             lines[1]["source"] = "Discord"
             lines[2]["source"] = "Foundry"
@@ -45,6 +46,11 @@ def exercise(env, base):
     call(member, owner, policy, "PUT", 204)
     device = call("/devices", player, dict(label="Reader"))["token"]
     call(path, device, dict(query="token"), status=403)
+    stats = campaign + "/statistics"
+    call(stats, device, status=403)
+    assert call(stats, player) == dict(sessions=1, speakers=[dict(name="River Stone", lines=50,
+           duration_ms=1500)], actors=[dict(name="Skipper", sessions=1)])
+    assert call(stats, owner)["actors"] == [dict(name="Skipper", sessions=2)]
     call(path, player, dict(query="x" * 513), status=400)
     call(path, player, dict(query="tag:bad"), status=400)
     note=uid()
@@ -114,6 +120,7 @@ def exercise(env, base):
     call(member, owner, policy, "PUT", 204)
     call(path, player, dict(query="passage"), status=403)
     call(saved, player, status=403)
+    call(stats, player, status=403)
     print("Search scope, paging, saved queries, updates and revocation passed")
 
 

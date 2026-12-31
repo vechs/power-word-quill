@@ -68,7 +68,15 @@ struct Billing {
     plans: Vec<Plan>,
 }
 #[derive(Serialize, Deserialize)]
+struct StorageBreakdown {
+    library_bytes: u64,
+    asset_bytes: u64,
+    backup_bytes: u64,
+}
+#[derive(Serialize, Deserialize)]
 struct Storage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    breakdown: Option<StorageBreakdown>,
     used_bytes: Option<i64>,
     limit_bytes: Option<i64>,
 }
@@ -79,6 +87,8 @@ struct Campaigns {
 }
 #[derive(Serialize, Deserialize)]
 struct Intelligence {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resets_at: Option<String>,
     monthly_bytes: i64,
     used_bytes: i64,
     monthly_usd_micros: Option<i64>,
@@ -122,11 +132,13 @@ impl EntitlementProvider for SelfHosted {
         Ok(Account {
             tier: None,
             storage: Storage {
+                breakdown: None,
                 used_bytes: None,
                 limit_bytes: None,
             },
             campaigns: Campaigns { owned, limit: None },
             intelligence: Intelligence {
+                resets_at: None,
                 monthly_bytes,
                 used_bytes,
                 monthly_usd_micros: None,

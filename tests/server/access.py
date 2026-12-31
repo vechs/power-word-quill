@@ -55,6 +55,7 @@ def exercise(env, base, other):
     call(access, editor, status=403)
     call(access, call("/devices", admin, dict(label="Test"))["token"], status=403)
     manager = call(access, admin)
+    assert manager["members"][0]["role_source"] == "workspace"
     assert len(manager["members"]) == 1 and manager["members"][0]["policy"] is None
     assert sorted(t for s in manager["sessions"] for t in s["tracks"]) == ["microphone", "speaker"]
 
