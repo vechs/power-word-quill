@@ -82,11 +82,6 @@ async function checkSvg(host){
         assert.equal(await evaluate(runtimes),1)
         assert(await evaluate('!document.querySelector("canvas")'))
     }
-    await activate(host,'List')
-    await wait('document.querySelector(".graph-list .hub .excerpt")')
-    assert.equal(await evaluate('document.querySelectorAll(".graph-list .neighbour").length'),8)
-    await activate(host,'Diagram')
-    await wait(svgReady)
     await noGpu()
     await checkGeometry()
     assert.equal(await evaluate(buttons+'.length'),9)
@@ -124,8 +119,9 @@ async function checkSvg(host){
     }
     await activate(host,'Layers')
     await wait(svgReady+' && !'+svgScene+'.layered')
+    // Check automatic fallback before opting into a persistent diagram.
+    const resize=width=>call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
     if(call){
-        const resize=width=>call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:false})
         await resize(390)
         await wait('!'+svgReady)
         assert.equal(await evaluate(buttons+'.length'),9)
@@ -137,6 +133,20 @@ async function checkSvg(host){
         await resize(1360)
         await wait(svgReady)
     }
+    await activate(host,'List')
+    await wait('document.querySelector(".graph-list .hub .excerpt")')
+    assert.equal(await evaluate('document.querySelectorAll(".graph-list .neighbour").length'),8)
+    await activate(host,'Diagram')
+    await wait(svgReady)
+    if(call){
+        // Explicit Diagram keeps the pannable surface when narrowing again.
+        await resize(390)
+        await wait('innerWidth===390 && document.querySelector(".exploring.mapped .graph-paths path.arrow")')
+        assert(await evaluate(graph+'.scrollWidth>innerWidth && document.querySelector("#pwq-reader").scrollWidth<=innerWidth+1'))
+        await resize(1360)
+        await wait('innerWidth===1360 && '+svgReady)
+    }
+    await checkGeometry()
     await keyboardNeighbour(host)
     await activate(host,'Board')
     await wait('document.querySelector("#pwq-reader .lanes")')
