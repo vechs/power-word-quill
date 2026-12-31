@@ -2,6 +2,7 @@
 //! boundary. Action handles are valid only for the current set of controls.
 use super::*;
 mod refresh;
+mod turns;
 use std::collections::BTreeMap;
 #[derive(Default)]
 struct Binding {
@@ -25,6 +26,7 @@ pub struct Controller {
     context: (u64, u64),
     remembered: (String, String),
     refresh: refresh::Refresh,
+    turns: turns::Turns,
 }
 impl std::fmt::Debug for Controller {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -68,6 +70,9 @@ impl Controller {
         };
         if let Ok(pair) = serde_json::from_value(boot["deviceZoom"].clone()) {
             this.app.zoom = accounts::preferences::DeviceZoom::safe(pair);
+        }
+        if boot["authenticated"] == true || boot["demo"] == true {
+            this.app.graph_bookmarks.load(&boot["graphBookmarks"]);
         }
         this.app.compact = boot["compact"] == true;
         this.app.demo = boot["demo"] == true;
@@ -162,6 +167,7 @@ impl Controller {
         };
         root.route_scope = self.app.route_scope;
         let context = (self.app.generation, self.app.form_epoch);
+        self.turns.reset(context != self.context);
         if context != self.context {
             self.previous.clear();
             self.context = context;
@@ -172,8 +178,9 @@ impl Controller {
         let mut focus = 0;
         self.bind(&mut root, &mut next, &mut focus);
         root.focus = self
-            .search_focus
-            .take()
+            .turns
+            .edge_focus()
+            .or_else(|| self.search_focus.take())
             .filter(|id| self.bindings.contains_key(id))
             .unwrap_or(focus);
         self.app.accounts.focus_preferences = None;
@@ -252,6 +259,9 @@ impl Controller {
         if n.key == "username" && std::mem::take(&mut self.app.accounts.focus_login) {
             n.focused = true;
         }
+        if n.kind == "textinput" {
+            self.turns.bind(n);
+        }
         if n.focused {
             *focus = id;
         }
@@ -281,6 +291,9 @@ impl Controller {
         for child in &mut n.children {
             self.bind(child, next, focus);
         }
+        if n.has("turn") {
+            self.turns.bind(n);
+        }
     }
     fn search_id(&self, key: &str) -> Option<u32> {
         self.bindings
@@ -291,6 +304,11 @@ impl Controller {
     }
     /// Activate only enabled commands in the current authorised control tree.
     pub fn shortcut(&mut self, key: &str) -> bool {
+        self.shortcut_at(key, 0, 0.)
+    }
+    /// Handle a keyboard command at the leading visible turn, using host milliseconds.
+    pub fn shortcut_at(&mut self, key: &str, anchor: u32, now: f64) -> bool {
+        let chord = self.turns.chord.take();
         if !self.app.logged_in
             || !self.app.modal.is_empty()
             || self.app.accounts.menu
@@ -299,6 +317,26 @@ impl Controller {
             || self.context != (self.app.generation, self.app.form_epoch)
         {
             return false;
+        }
+        if key == "Mod+K" {
+            self.app.action("x:jump", "");
+            return true;
+        }
+        if let Some((row, start, version)) = chord
+            && (0.0..=1000.).contains(&(now - start))
+            && let Ok(n @ 1..=6) = key.parse::<usize>()
+        {
+            if row == anchor
+                && self.app.tab == "Transcript"
+                && self.app.transcript["version"] == version
+                && let Some((_, Some(index))) = self.turns.rows.iter().find(|x| x.0 == row)
+            {
+                let action = format!("s:classify:{index}:{}", n - 1);
+                if self.bindings.values().any(|b| b.action == action) {
+                    self.app.sessions_action(&action, "");
+                }
+            }
+            return true;
         }
         let key = if key == " " { "Space" } else { key };
         let Some(index) = self.preferences().hotkeys.iter().position(|pair| {
@@ -322,8 +360,16 @@ impl Controller {
             "tab:Graph",
             "tab:Timeline",
             "a:preferences",
+            "turn:speaker",
+            "turn:actor",
+            "turn:tag",
+            "turn:previous",
+            "turn:next",
         ];
         let action = ACTIONS[index];
+        if let Some(command) = action.strip_prefix("turn:") {
+            return self.turn_shortcut(command, anchor, now);
+        }
         if action.strip_prefix("tab:") == Some(self.app.tab.as_str()) {
             return false;
         }
@@ -357,6 +403,9 @@ impl Controller {
     }
     /// Interpret a GPUI control event. Stale handles are inert.
     pub fn input(&mut self, id: u32, event: &str, value: &str) -> bool {
+        if event != "focus" {
+            self.turns.chord = None;
+        }
         if id == 0 && event == "theme" {
             if self.app.logged_in {
                 if self.app.tab != "Preferences" && self.app.modal.is_empty() {
@@ -400,7 +449,8 @@ impl Controller {
                 }
                 self.app.set(key, value);
                 if event == "input" && !matches!(b.kind.as_str(), "search" | "range") {
-                    return false;
+                    // Validate as the page changes, but issue a read only on Go or Enter.
+                    return key == "relay-page" || self.app.tab == "Preferences";
                 }
             }
             "enter" | "shift-enter" => {
@@ -419,8 +469,12 @@ impl Controller {
             "click" => {}
             _ => return false,
         }
-        if event == "click" && action == "k:clear-filters" {
-            self.search_focus = self.search_id("k:query");
+        if event == "click" {
+            match action {
+                "k:clear-filters" => self.search_focus = self.search_id("k:query"),
+                "n:clear-filters" => self.search_focus = self.search_id("n:filter"),
+                _ => {}
+            }
         }
         if !action.is_empty() {
             self.app.action(action, arg);
@@ -475,22 +529,33 @@ impl Controller {
                             request["generation"] == self.app.generation
                                 && (matches!(tag, "items" | "transcript")
                                     || tag.starts_with("c:load:")
+                                    || tag.starts_with("k:statistics:")
                                     || request["form_epoch"] == self.app.form_epoch)
                         }
                     {
                         self.refresh_result(tag, status);
                         if (200..300).contains(&status) {
                             self.app.reply(tag, r["data"].take());
+                        } else if tag.starts_with("s:listen:") {
+                            self.app.listen_failed(tag);
+                            self.app.notice = s(&r, "error").into();
+                        } else if tag.starts_with("k:statistics:") {
+                            self.app.statistics_reply(tag, Value::Null);
+                            self.app.notice = s(&r, "error").into();
                         } else if tag == "items" {
                             self.app.knowledge.status = knowledge::LibraryStatus::Unavailable;
                             if matches!(status, 403 | 404) {
                                 self.app.reply(tag, Value::Null);
                             }
                             self.app.notice = s(&r, "error").into();
-                        } else if tag == "s:jobs" && matches!(status, 403 | 404) {
+                        } else if matches!(tag, "s:jobs" | "s:offers")
+                            && matches!(status, 403 | 404)
+                        {
                             self.app.go("Home");
                             self.app.accounts_refresh();
                             self.app.notice = "Job access changed. Reopen the session.".into();
+                        } else if tag == "s:offers" {
+                            self.app.reply(tag, Value::Null);
                         } else if tag.starts_with("n:public:") {
                             self.app.notebook_reply(tag, Value::Bool(false));
                         } else if tag == "s:draft-saved" && matches!(status, 403 | 404 | 409) {
@@ -574,7 +639,7 @@ impl Controller {
                     // previous one completes. Only the newest view may win.
                     if matches!(
                         s(&e, "tag"),
-                        "items" | "transcript" | "s:jobs" | "s:reviews" | "s:receipt"
+                        "items" | "transcript" | "s:jobs" | "s:offers" | "s:reviews" | "s:receipt"
                     ) {
                         self.pending.retain(|_, prior| prior["tag"] != e["tag"]);
                     }
@@ -630,6 +695,70 @@ mod tests {
     }
 
     #[test]
+    fn palette_search_is_local_authorised_and_restores_the_underlying_filter() {
+        let mut c = campaign_controller();
+        c.app.selected["access"] = json!({"transcript":false,"audio":false});
+        c.app.go("Graph");
+        c.app.set("k:query", "coast");
+        c.view();
+        assert!(c.shortcut("Mod+K"));
+        let field = c.view().focus;
+        assert_eq!(c.bindings[&field].key, "x:query");
+        assert!(!c.bindings.values().any(|b| matches!(
+            b.action.as_str(),
+            "tab:Transcript" | "tab:Jobs" | "tab:Foundry" | "tab:Audio"
+        )));
+        assert!(c.input(field, "input", "unknown"));
+        c.view();
+        assert!(c.primary.is_empty());
+        c.event("escape", "");
+        assert_eq!(c.app.get("k:query"), "coast");
+        assert!(c.app.get("x:query").is_empty());
+        c.view();
+        assert!(c.shortcut("Mod+K"));
+        let field = c.view().focus;
+        assert!(c.input(field, "input", "TIMELINE"));
+        c.view();
+        assert!(c.input(field, "enter", ""));
+        assert_eq!(c.app.tab, "Timeline");
+    }
+
+    #[test]
+    fn account_pages_retain_campaign_navigation_and_protect_edited_preferences() {
+        for compact in [true, false] {
+            let mut c = campaign_controller();
+            c.app.compact = compact;
+            for page in ["Settings", "WorkspaceAdmin", "CampaignAdmin"] {
+                c.app.go(page);
+                c.view();
+                for action in ["drawer", "tab:Transcript", "tab:Notebook", "tab:Knowledge"] {
+                    assert!(
+                        c.bindings.values().any(|b| b.action == action),
+                        "{page}: {action}"
+                    );
+                }
+            }
+            c.app.go("Graph");
+            c.app
+                .accounts_reply("a:preferences", json!({"default_visibility":"private"}));
+            c.view();
+            assert!(c.bindings.values().any(|b| b.action == "tab:Transcript"));
+            c.app.set("backward", 81);
+            c.view();
+            assert!(
+                !c.bindings
+                    .values()
+                    .any(|b| b.action == "tab:Transcript" || b.action == "drawer")
+            );
+            c.app.restore_route("transcript");
+            assert_eq!(c.app.tab, "Preferences");
+            assert_eq!(c.app.get("backward"), "81");
+            c.app.accounts_action("a:cancel-preferences", "");
+            assert_eq!(c.app.tab, "Graph");
+        }
+    }
+
+    #[test]
     fn watching_intelligence_reads_only_the_current_review() {
         let mut c = campaign_controller();
         c.app.selected["revision"] = json!(1);
@@ -656,6 +785,42 @@ mod tests {
         c.app.close();
         c.event("refresh-tick", "");
         assert!(!c.effects().iter().any(|e| e["tag"] == "s:reviews"));
+    }
+
+    #[test]
+    fn worker_preflight_stops_when_submitted_and_ignores_late_answers() {
+        let mut c = campaign_controller();
+        c.app.selected["revision"] = json!(1);
+        c.app.sessions_action("s:job", "");
+        assert!(
+            c.effects()
+                .iter()
+                .any(|e| e["kind"] == "refresh-timer" && e["ms"] == 100)
+        );
+        c.event("refresh-tick", "");
+        let read = c
+            .effects()
+            .into_iter()
+            .find(|e| e["tag"] == "s:offers")
+            .expect("preflight");
+        assert_eq!(read["method"], "GET");
+        c.app.set("prompt", "Draft");
+        c.app.sessions_action("s:submit", "");
+        assert_eq!(
+            c.effects().iter().filter(|e| e["method"] == "POST").count(),
+            1
+        );
+        c.event(
+            "response",
+            &json!({"id":read["id"],"status":200,"data":{"offers":[]}}).to_string(),
+        );
+        assert_eq!(c.app.get("prompt"), "Draft");
+        c.event("refresh-tick", "");
+        assert!(
+            c.effects()
+                .iter()
+                .all(|e| e["tag"] != "s:offers" && e["method"] != "POST")
+        );
     }
 
     #[test]
@@ -859,7 +1024,7 @@ mod tests {
             assert_eq!(c.bindings[&focus].key, search);
             assert_eq!(c.view().focus, 0);
         }
-        assert!(c.shortcut("s"));
+        assert!(c.shortcut("h"));
         c.view();
         assert!(c.shortcut("q"));
         assert_eq!(c.app.modal, "s:queue");

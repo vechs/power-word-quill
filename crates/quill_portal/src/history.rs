@@ -69,7 +69,7 @@ impl App {
         {
             return;
         }
-        if self.accounts.saving.is_some() {
+        if self.accounts.saving.is_some() || self.protect_draft() {
             return;
         }
         if route == "preferences" {

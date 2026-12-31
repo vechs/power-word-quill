@@ -4,6 +4,18 @@ use super::*;
 pub(crate) enum CampaignNav {
     Bar,
     Menu,
+    Palette,
+}
+
+/// The account draft must be saved or cancelled before leaving its scope.
+/// Keep the current campaign visible without binding navigation actions.
+fn disable_navigation(node: &mut Node) {
+    if !node.action.is_empty() {
+        node.disabled = true;
+    }
+    for child in &mut node.children {
+        disable_navigation(child);
+    }
 }
 
 impl App {
@@ -43,19 +55,23 @@ impl App {
         let knowledge = self.library_tab()
             || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
         let compact = self.compact && !self.demo;
-        allowed
+        let mut links = allowed
             .into_iter()
             .filter_map(|choice| {
                 let current = self.tab == choice
                     || choice == "Knowledge" && knowledge && self.tab != "Notebook";
-                let secondary = matches!(choice, "Jobs" | "Foundry" | "Home" | "Audio");
-                let in_bar = match choice {
-                    "Audio" => !sessions,
-                    _ => !compact || !secondary,
+                use quill_design::navigation::CampaignSlot;
+                let kind = match choice {
+                    "Audio" => CampaignSlot::Audio,
+                    "Jobs" | "Foundry" | "Home" => CampaignSlot::Secondary,
+                    _ => CampaignSlot::Main,
                 };
+                let placement =
+                    quill_design::navigation::CampaignLink::place(compact, kind, sessions, current);
                 let visible = match surface {
-                    CampaignNav::Menu => secondary || choice == "Transcript",
-                    CampaignNav::Bar => current || in_bar,
+                    CampaignNav::Menu => kind != CampaignSlot::Main || choice == "Transcript",
+                    CampaignNav::Bar => placement.bar,
+                    CampaignNav::Palette => true,
                 };
                 if !visible {
                     return None;
@@ -68,16 +84,119 @@ impl App {
                 let link = command(title, format!("tab:{choice}"))
                     .hint(title)
                     .checked(current);
-                Some(if matches!(surface, CampaignNav::Menu) {
-                    link.class("menu-destination")
-                } else if compact && secondary && current {
-                    link.class("secondary-destination")
+                let link = if choice == "Jobs" {
+                    link.glyph(quill_design::Glyph::Checklist.path())
                 } else {
                     link
-                })
+                };
+                let link = if matches!(surface, CampaignNav::Menu) {
+                    link.class("menu-destination")
+                } else {
+                    link
+                };
+                Some((placement.slot, link))
             })
-            .collect()
+            .collect::<Vec<_>>();
+        if matches!(surface, CampaignNav::Bar) {
+            links.sort_by_key(|(slot, _)| *slot);
+        }
+        links.into_iter().map(|(_, node)| node).collect()
     }
+
+    fn navigation_sheet(&self) -> Node {
+        use quill_design::{Glyph, navigation::page_matches};
+        let query = self.get("x:query");
+        let mut pages = vec![];
+        if self.selected.is_object() {
+            pages.extend(self.campaign_links(CampaignNav::Palette));
+            if !self.campaign_paused() && self.tabs().contains(&"Knowledge") {
+                pages.retain(|node| node.action != "tab:Knowledge");
+                pages.extend(self.knowledge_links());
+            }
+            if self.administration_available() && matches!(self.role().as_str(), "owner" | "gm") {
+                pages.push(
+                    command("Campaign settings", "a:campaign-admin").glyph(Glyph::Edit.path()),
+                );
+            }
+        }
+        if self.administration_available() {
+            pages.push(
+                command("Workspace settings", "a:workspace-admin").glyph(Glyph::Settings.path()),
+            );
+        }
+        if self.demo {
+            pages.push(command("Preferences", "a:preferences").glyph(Glyph::Settings.path()));
+        } else {
+            pages.extend(self.account_destinations().into_iter().map(|node| {
+                let icon = match node.action.as_str() {
+                    "a:plan" => Glyph::Cloud,
+                    "a:profile" => Glyph::UserTag,
+                    "a:security" => Glyph::Lock,
+                    "a:licenses" => Glyph::Book,
+                    _ => Glyph::Settings,
+                };
+                node.glyph(icon.path())
+            }));
+        }
+        let mut input = field("search", "x:query", query).hint("Find a page");
+        input.focused = query.is_empty();
+        let mut controls = vec![input];
+        let mut last_group = "";
+        for mut link in pages {
+            let title = if link.action == "tab:Home" {
+                "Campaign home"
+            } else {
+                &link.text
+            };
+            let translated = self.labels[title].as_str().unwrap_or(&link.text);
+            let journal_alias = link.action == "tab:Knowledge"
+                && (page_matches("Knowledge", query)
+                    || page_matches(self.message("Knowledge"), query));
+            if !journal_alias
+                && !page_matches(translated, query)
+                && !page_matches(&link.text, query)
+            {
+                continue;
+            }
+            if query.trim().is_empty() {
+                let group = match link.action.as_str() {
+                    "tab:Knowledge"
+                    | "tab:Graph"
+                    | "tab:Board"
+                    | "tab:Timeline"
+                    | "tab:Prepare"
+                    | "collection:campaign" => "Knowledge",
+                    "a:campaign-admin" | "a:workspace-admin" => "Settings",
+                    a if a.starts_with("a:") => "Account settings",
+                    _ => "Campaign",
+                };
+                if group != last_group {
+                    controls.push(caption("h3", group).class("page-group"));
+                    last_group = group;
+                }
+            }
+            if link.action.strip_prefix("tab:") == Some(self.tab.as_str())
+                || link.action == "collection:campaign" && self.tab == "Collections"
+            {
+                link.action = "close".into();
+            }
+            if controls.len() == 1 && !query.trim().is_empty() {
+                link = link.class("primary menu-destination");
+            } else {
+                link = link.class("menu-destination");
+            }
+            controls.push(link);
+        }
+        if controls.len() == 1 {
+            controls.push(caption("p", "No results"));
+        }
+        sheet("Quick navigation", controls).class("page-palette")
+    }
+
+    pub(super) fn protect_draft(&self) -> bool {
+        self.tab == "Preferences" && (self.accounts.saving.is_some() || self.preferences_changed())
+    }
+
     pub(crate) fn editor_available(&self) -> bool {
         !self.demo
             && !self.campaign_paused()
@@ -144,12 +263,12 @@ impl App {
             _ => {}
         }
     }
-    fn knowledge_header(&self) -> Node {
+    fn knowledge_links(&self) -> Vec<Node> {
         use quill_design::navigation::{KnowledgeHeader as Header, KnowledgePage};
         let header = Header {
             transfer: !self.demo,
         };
-        let mut tools = vec![caption("h2", Header::TITLE)];
+        let mut tools = vec![];
         for page in header.pages() {
             let mode = page.as_str();
             let button = if page == KnowledgePage::Transfer {
@@ -170,13 +289,21 @@ impl App {
                 .glyph("spark.svg")
                 .hint("Prepare"),
         );
+        tools
+    }
+    fn knowledge_header(&self) -> Node {
+        let mut tools = vec![caption(
+            "h2",
+            quill_design::navigation::KnowledgeHeader::TITLE,
+        )];
+        tools.extend(self.knowledge_links());
         if self.tab == "Collections" {
             return group("actions knowledge-nav", tools);
         }
         tools.extend(self.resume_action());
         tools.push(
             field("search", "k:query", self.get("k:query"))
-                .hint(Header::SEARCH)
+                .hint(quill_design::navigation::KnowledgeHeader::SEARCH)
                 .action("k:search"),
         );
         if self.tab != "Prepare" {
@@ -187,41 +314,41 @@ impl App {
 
     fn library(&self) -> Node {
         let layout = node("main").key("library");
-        if self.tab == "Preferences" {
-            return layout.child(
-                node("section")
-                    .key("page")
-                    .child(self.preferences_view().key("view")),
-            );
-        }
         let mut sections = vec![];
         let library = self.library_tab()
             || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
         let tab = self.tab.as_str();
-        if self.selected.is_object()
-            && !matches!(tab, "Settings" | "CampaignAdmin" | "WorkspaceAdmin")
-        {
+        if self.selected.is_object() {
+            let managing = matches!(
+                tab,
+                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences"
+            );
             let mut tabs = if self.compact && !self.demo {
                 vec![]
             } else {
                 vec![self.campaign_picker()]
             };
             tabs.extend(self.campaign_links(CampaignNav::Bar));
-            if !self.compact && tab != "Home" && self.editor_available() {
+            if !managing && !self.compact && tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
             if tab == "Notebook" && !self.campaign_paused() {
                 tabs.extend(self.notebook_actions());
             }
+            if self.protect_draft() {
+                for tab in &mut tabs {
+                    disable_navigation(tab);
+                }
+            }
             sections.push(group("actions section-tabs", tabs));
-            if self.drawer && !self.demo && !self.compact {
+            if self.drawer && !self.demo && !self.compact && !self.protect_draft() {
                 sections.push(group("campaign-drawer", vec![self.accounts_nav()]));
             }
             if library && tab != "Notebook" && !self.campaign_paused() {
                 sections.push(self.knowledge_header());
             }
         }
-        if self.campaign_paused() && !matches!(tab, "Settings" | "WorkspaceAdmin") {
+        if self.campaign_paused() && !matches!(tab, "Settings" | "WorkspaceAdmin" | "Preferences") {
             sections.push(row(vec![
                 caption("strong", "Working offline"),
                 command("Campaign connection", "x:status")
@@ -243,6 +370,7 @@ impl App {
             }
         }
         sections.push(match tab {
+            "Preferences" => self.preferences_view(),
             "Notebook" | "Knowledge" => self.notebook_view(),
             "Board" | "Graph" | "Timeline" | "Prepare" => self.knowledge_view(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_view(),
@@ -259,6 +387,7 @@ impl App {
         let mut root = node("root");
         if !self.modal.is_empty() {
             let mut sheet = match self.modal.as_bytes().first() {
+                Some(b'x') if self.modal == "x:jump" => self.navigation_sheet(),
                 Some(b'x') if self.modal == "x:menu" => self.side_menu(),
                 Some(b'x') => self.connection_details(),
                 Some(b'c') => self.collections_modal(),
@@ -291,13 +420,7 @@ impl App {
             );
         }
         header.children.push(node("img").class("app-logo"));
-        if compact
-            && self.selected.is_object()
-            && !matches!(
-                self.tab.as_str(),
-                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences"
-            )
-        {
+        if compact && self.selected.is_object() {
             header.children.push(self.campaign_picker());
         } else {
             header.children.push(caption("strong", "Power Word Quill"));
@@ -315,9 +438,19 @@ impl App {
             ]));
             header.children.push(command("Reset now", "reset?"));
         }
+        if self.logged_in && !compact && self.tab != "Preferences" && !self.demo {
+            header.children.push(tool_icon(
+                "Quick navigation",
+                "x:jump",
+                quill_design::Glyph::Search,
+            ));
+        }
         header.children.extend(self.accounts_header());
+        if self.protect_draft() {
+            disable_navigation(&mut header);
+        }
         root.children.push(header);
-        if compact && self.drawer {
+        if compact && self.drawer && !self.protect_draft() {
             root.children
                 .push(group("campaign-drawer", vec![self.accounts_nav()]));
         }
@@ -331,7 +464,8 @@ impl App {
         })
     }
     pub(super) fn action(&mut self, action: &str, value: &str) {
-        if self.modal == "x:menu"
+        if matches!(self.modal.as_str(), "x:menu" | "x:jump")
+            && !action.is_empty()
             && !matches!(
                 action,
                 "refresh-view"
@@ -342,9 +476,19 @@ impl App {
                     | "compact"
             )
         {
-            self.close();
+            self.fields.remove("x:query");
+            self.modal.clear();
+            self.form_epoch += 1;
+            if matches!(action, "close" | "escape") {
+                return;
+            }
         }
         match action {
+            "x:jump" if self.logged_in && self.modal.is_empty() && self.tab != "Preferences" => {
+                self.drawer = false;
+                self.form_epoch += 1;
+                self.modal = action.into();
+            }
             "editor-ready" if !self.demo => self.editor_available = true,
             "editor" if self.editor_available() => {
                 if let Some((campaign, session)) = s(&self.selected, "id").split_once('/') {
@@ -355,7 +499,8 @@ impl App {
             "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
             "x:menu" if !self.demo && self.logged_in => {
                 self.drawer = false;
-                self.open("x:menu");
+                self.form_epoch += 1;
+                self.modal = action.into();
             }
             "x:status" if self.logged_in => self.open("x:status"),
             "x:pause" => self.set_campaign_paused(true),
@@ -436,6 +581,7 @@ impl App {
                 self.transcript = data;
                 self.load_offline();
             }
+            _ if tag.starts_with("k:statistics:") => self.statistics_reply(tag, data),
             _ if tag.starts_with("k:alerts:") => self.announcement_reply(tag, &data),
             _ if tag.starts_with("c:") => self.collections_reply(tag, data),
             _ if tag.starts_with("a:") => self.accounts_reply(tag, data),
@@ -489,6 +635,39 @@ mod navigation_tests {
     use super::*;
 
     #[test]
+    fn palette_reuses_available_knowledge_and_account_destinations() {
+        let mut app = App {
+            logged_in: true,
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon", "access":{}}),
+            ..App::default()
+        };
+        let links = app.knowledge_links();
+        assert!(links.iter().any(|n| n.action == "collection:campaign"));
+        let menu = app.navigation_sheet();
+        for link in links.into_iter().chain(app.account_destinations()) {
+            assert!(
+                menu.children[1]
+                    .children
+                    .iter()
+                    .any(|n| n.action == link.action),
+                "{}",
+                link.action
+            );
+        }
+        app.demo = true;
+        assert!(
+            !app.navigation_sheet().children[1]
+                .children
+                .iter()
+                .any(|n| matches!(
+                    n.action.as_str(),
+                    "collection:campaign" | "a:security" | "a:plan"
+                ))
+        );
+    }
+
+    #[test]
     fn compact_navigation_marks_only_the_current_authorised_destination() {
         let mut app = App {
             compact: true,
@@ -499,13 +678,17 @@ mod navigation_tests {
         };
         for title in ["Jobs", "Foundry", "Home", "Audio"] {
             app.tab = title.into();
-            for surface in [CampaignNav::Bar, CampaignNav::Menu] {
-                let links = app.campaign_links(surface);
-                let active: Vec<_> = links.iter().filter(|link| link.checked).collect();
-                assert_eq!(active.len(), 1);
-                assert_eq!(active[0].hint, title);
-                assert_eq!(active[0].action, format!("tab:{title}"));
-            }
+            let bar = app.campaign_links(CampaignNav::Bar);
+            assert_eq!(
+                bar.iter().map(|n| n.hint.as_str()).collect::<Vec<_>>(),
+                ["Sessions", "Notebook", "Knowledge"]
+            );
+            assert!(bar.iter().all(|n| !n.checked));
+            let links = app.campaign_links(CampaignNav::Menu);
+            let active: Vec<_> = links.iter().filter(|link| link.checked).collect();
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].hint, title);
+            assert_eq!(active[0].action, format!("tab:{title}"));
         }
         app.tab = "Jobs".into();
         app.selected["access"] = json!({"copy":false,"audio":false});
@@ -527,7 +710,8 @@ mod navigation_tests {
 
         app.selected["access"] = json!({"transcript":false,"audio":true});
         let links = app.campaign_links(CampaignNav::Bar);
-        assert!(links.iter().any(|link| link.action == "tab:Audio"));
+        assert_eq!(links[0].action, "tab:Audio");
+        assert_eq!(links[0].hint, "Audio");
         assert!(!links.iter().any(|link| link.action == "tab:Transcript"));
     }
 }

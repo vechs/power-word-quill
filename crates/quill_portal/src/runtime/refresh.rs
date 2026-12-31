@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
     Jobs,
+    Offers,
     Plan,
     Review,
     Focus,
@@ -37,8 +38,12 @@ impl Controller {
             match app.modal.as_str() {
                 "s:reviews" if app.review_readable() => return Some(Panel::Review),
                 "s:focus-wait" if app.focus_waiting() => return Some(Panel::Focus),
-                "s:job" if app.worker_access() && app.get("awaiting-job") == "true" => {
-                    return Some(Panel::Receipt);
+                "s:job" if app.worker_access() => {
+                    return Some(if app.get("awaiting-job") == "true" {
+                        Panel::Receipt
+                    } else {
+                        Panel::Offers
+                    });
                 }
                 _ => {}
             }
@@ -58,6 +63,7 @@ impl Controller {
                     {
                         false
                     }
+                    Panel::Offers => tag == "s:offers",
                     Panel::Review => matches!(tag, "s:reviews" | "s:reviewed"),
                     Panel::Focus => tag.starts_with("s:focus-"),
                     Panel::Receipt => matches!(tag, "s:submitted" | "s:receipt"),
@@ -66,8 +72,10 @@ impl Controller {
     }
 
     pub(super) fn refresh_result(&mut self, tag: &str, status: u16) {
-        if matches!(tag, "s:jobs" | "s:reviews" | "s:focus-status" | "s:receipt")
-            || self.app.plan_current(tag)
+        if matches!(
+            tag,
+            "s:jobs" | "s:offers" | "s:reviews" | "s:focus-status" | "s:receipt"
+        ) || self.app.plan_current(tag)
         {
             self.refresh.failures = if (200..300).contains(&status) {
                 0
@@ -89,6 +97,7 @@ impl Controller {
             self.refresh.checks = self.refresh.checks.saturating_add(1);
             match panel {
                 Panel::Jobs => self.app.refresh_jobs(),
+                Panel::Offers => self.app.refresh_worker_offers(),
                 Panel::Plan => self.app.check_plan(),
                 Panel::Review => self.app.sessions_action("s:review-refresh", ""),
                 Panel::Focus => self.app.sessions_action("s:focus-poll", ""),
@@ -116,6 +125,8 @@ impl Controller {
             }
             match p {
                 Panel::Jobs => self.app.job_interval(),
+                Panel::Offers if self.refresh.checks == 0 => 100,
+                Panel::Offers => 30_000,
                 Panel::Focus => 5_000,
                 Panel::Review => self.app.review_interval(),
                 // Catch settlement after returning from checkout, including
