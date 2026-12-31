@@ -5,61 +5,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Kind {
-    #[default]
-    Journal,
-    Actor,
-    Item,
-    Scene,
-    #[serde(skip)]
-    Packs,
-    #[serde(skip)]
-    Events,
-}
-
-impl Kind {
-    pub(super) const TABS: [Self; 6] = [
-        Self::Journal,
-        Self::Actor,
-        Self::Item,
-        Self::Scene,
-        Self::Packs,
-        Self::Events,
-    ];
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Journal => tr("Journals"),
-            Self::Actor => tr("Actors"),
-            Self::Item => tr("Items"),
-            Self::Scene => tr("Scenes"),
-            Self::Packs => tr("Compendiums"),
-            Self::Events => tr("Events"),
-        }
-    }
-
-    pub(super) fn icon(self) -> &'static str {
-        match self {
-            Self::Journal => "note.svg",
-            Self::Actor => "group-add.svg",
-            Self::Item => "sword.svg",
-            Self::Scene => "pin.svg",
-            Self::Packs => "folder.svg",
-            Self::Events => "history.svg",
-        }
-    }
-
-    pub(super) fn destination(self) -> Option<&'static str> {
-        match self {
-            Self::Journal => Some("Notebook"),
-            Self::Actor => Some("Cast"),
-            Self::Item => Some("Knowledge"),
-            Self::Scene | Self::Packs | Self::Events => None,
-        }
-    }
-}
+pub(super) use quill_design::vtt::LibrarySection as Kind;
 
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

@@ -194,24 +194,19 @@ impl Desktop {
             top = top.child(input("material-query", query, tr("Search this notebook")));
         }
         top = top.child(
-            row().gap_1().children(
-                [
-                    (None, tr("All")),
-                    (Some(Kind::Note), tr("Notes")),
-                    (Some(Kind::Handout), tr("Handouts")),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(i, (kind, name))| {
-                    choice(("filter-kind", i), name, f.kind == kind).on_click(cx.listener(
-                        move |app, _, _, cx| {
-                            app.materials.filters[0].kind = kind;
-                            app.materials.confirm = None;
-                            cx.notify();
-                        },
-                    ))
-                }),
-            ),
+            row()
+                .gap_1()
+                .children(Kind::NOTEBOOK_FILTERS.into_iter().enumerate().map(
+                    |(i, (kind, name))| {
+                        choice(("filter-kind", i), tr(name), f.kind == kind).on_click(cx.listener(
+                            move |app, _, _, cx| {
+                                app.materials.filters[0].kind = kind;
+                                app.materials.confirm = None;
+                                cx.notify();
+                            },
+                        ))
+                    },
+                )),
         );
         top = top.children(self.unread_toggle(slot, cx));
         if let Some(draft) = m.book.drafts[slot].as_ref()
@@ -266,12 +261,18 @@ impl Desktop {
                     .on_click(cx.listener(move |app, _, _, cx| app.select_material(slot, key, cx)))
             }))
             .when(visible.is_empty(), |d| {
-                d.child(label(tr("No matching materials.")).p_3())
+                let (message, icon) = quill_design::journal::LibraryNotice::Filtered.presentation();
+                d.child(
+                    row()
+                        .p_3()
+                        .child(glyph(icon.path(), 16., ACCENT))
+                        .child(label(tr(message))),
+                )
             });
         stack()
             .gap_0()
             .h_full()
-            .w(px(286.))
+            .w(px(quill_design::composer::INDEX_WIDTH))
             .flex_none()
             .bg(color(SIDEBAR))
             .border_r_1()
@@ -420,8 +421,11 @@ impl Desktop {
             .child(div().flex_1());
         if !key.0 {
             actions = actions.child(
-                tool_button(("copy-material-link", index), "link.svg", tr("Copy link"))
-                    .on_click(cx.listener(move |app, _, _, cx| app.copy_material_link(key.1, cx))),
+                named_tool(
+                    ("copy-material-link", index),
+                    quill_design::tools::Tool::CopyLink,
+                )
+                .on_click(cx.listener(move |app, _, _, cx| app.copy_material_link(key.1, cx))),
             );
         }
         if !owned {
@@ -491,7 +495,7 @@ impl Desktop {
             }
             if !knowledge {
                 actions = actions.child(
-                    tool_button(("material-edit", index), "edit.svg", tr("Edit")).on_click(
+                    named_tool(("material-edit", index), quill_design::tools::Tool::Edit).on_click(
                         cx.listener(move |app, _, _, cx| {
                             if let Some(v) = app
                                 .materials
@@ -545,12 +549,14 @@ impl Desktop {
             }
             if !key.0 || !m.busy() {
                 actions = actions.child(
-                    tool_button(("material-delete", index), "remove.svg", tr("Remove")).on_click(
-                        cx.listener(move |app, _, _, cx| {
-                            app.materials.confirm = Some((key, version, false));
-                            cx.notify();
-                        }),
-                    ),
+                    named_tool(
+                        ("material-delete", index),
+                        quill_design::tools::Tool::Remove,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.materials.confirm = Some((key, version, false));
+                        cx.notify();
+                    })),
                 );
             }
         }
@@ -1330,7 +1336,14 @@ impl Desktop {
         }
         let change = item.audience_change(data);
         let confirming = change.is_some() && change == self.materials.audience_confirmation;
-        if change.is_some() {
+        if let Some(review) = &change {
+            for (heading, names) in review.impact() {
+                page = page.child(
+                    row()
+                        .child(label(tr(heading)).text_color(color(ACCENT)))
+                        .child(label(names).whitespace_normal().min_w_0()),
+                );
+            }
             page = page.child(
                 label(tr(
                     "Changing the audience removes all comments and reactions.",

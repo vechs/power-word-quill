@@ -59,6 +59,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             .chain([
                 ("Prepare", None),
                 ("Recap", None),
+                ("Evidence", None),
                 ("Assets", None),
                 ("Statistics", None),
                 ("Atlas", None),
@@ -67,6 +68,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Worlds", None),
                 ("Public-link", None),
                 ("Developer", None),
+                ("Usage", None),
                 ("JournalBook", None),
                 ("Wizard", None),
                 ("Encounter", None),
@@ -145,6 +147,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if matches!(name, "Wizard" | "Encounter" | "Balance") {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");
+            } else if name == "Usage" {
+                weak.update(cx, |v, cx| v.capture_usage(cx))
+                    .expect("managed account usage");
             } else if name == "Developer" {
                 weak.update(cx, |v, cx| v.capture_developer(cx))
                     .expect("developer portal");

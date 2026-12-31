@@ -198,7 +198,7 @@ impl Desktop {
                 && self.materials.book.claim_position(id, rev) == Some(pos)
             {
                 nav = nav.child(
-                    tool_button("claim-version-link", "link.svg", tr("Copy link")).on_click(
+                    named_tool("claim-version-link", quill_design::tools::Tool::CopyLink).on_click(
                         cx.listener(move |app, _, _, cx| {
                             if app.materials.campaign == campaign {
                                 app.copy_revision_link(id, rev, cx);

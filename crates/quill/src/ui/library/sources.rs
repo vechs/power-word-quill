@@ -836,6 +836,17 @@ impl Desktop {
     }
 
     pub(super) fn export_text_file(&self, key: Key, suggest_vault: bool, cx: &Context<Self>) {
+        self.export_private_file(key, suggest_vault, "md", |m| Some(markdown(m)), cx);
+    }
+
+    pub(super) fn export_private_file(
+        &self,
+        key: Key,
+        suggest_vault: bool,
+        extension: &'static str,
+        render: impl Fn(&Material) -> Option<String> + 'static,
+        cx: &Context<Self>,
+    ) {
         let Some(item) = self.materials.find(key).filter(|m| m.author.is_none()) else {
             return;
         };
@@ -845,8 +856,13 @@ impl Desktop {
             .filter(|_| suggest_vault)
             .and_then(|id| self.settings.whisper_vaults.get(&id))
             .unwrap_or(&self.settings.root);
-        let text = markdown(item);
-        let prompt = cx.prompt_for_new_path(folder, Some(&format!("PWQ-{}.md", item.id)));
+        let Some(text) = render(item) else { return };
+        let name = if extension == "ics" {
+            "PWQ-session.ics".to_owned()
+        } else {
+            format!("PWQ-{}.md", item.id)
+        };
+        let prompt = cx.prompt_for_new_path(folder, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(file))) = prompt.await else {
                 return;
@@ -854,13 +870,16 @@ impl Desktop {
             let Ok(Some(runtime)) = this.update(cx, |app, _| {
                 (campaign == app.active
                     && path == app.materials.path
-                    && app.materials.find(key).is_some_and(|m| markdown(m) == text))
+                    && app
+                        .materials
+                        .find(key)
+                        .is_some_and(|m| m.author.is_none() && render(m).as_ref() == Some(&text)))
                 .then(|| app.runtime.clone())
             }) else {
                 return;
             };
             let ok = runtime
-                .spawn_blocking(move || write_markdown(&file, &text))
+                .spawn_blocking(move || write_new_export(&file, &text, extension))
                 .await
                 .is_ok_and(|r| r.is_ok());
             let _ = this.update(cx, |app, cx| {
@@ -871,7 +890,12 @@ impl Desktop {
                     app.inform(tr("Export finished"), cx);
                 } else {
                     app.error = Some(
-                        tr("Choose a new .md file. Existing files are never overwritten.").into(),
+                        if extension == "ics" {
+                            tr("Choose a new .ics file. Existing files are never overwritten.")
+                        } else {
+                            tr("Choose a new .md file. Existing files are never overwritten.")
+                        }
+                        .into(),
                     );
                     cx.notify();
                 }
@@ -975,10 +999,10 @@ pub(super) fn parse_markdown(path: &Path, file: std::fs::File, kind: Kind) -> Op
     Some(item)
 }
 
-fn write_markdown(path: &Path, text: &str) -> io::Result<()> {
+fn write_new_export(path: &Path, text: &str, extension: &str) -> io::Result<()> {
     if !path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -1088,9 +1112,14 @@ mod tests {
         assert_ne!(claim.id, note.id);
         assert_eq!(claim.links, [note.id]);
         assert!(claim.valid());
-        write_markdown(&p, &markdown(&claim))?;
-        assert!(write_markdown(&p, "overwrite").is_err());
-        assert!(write_markdown(&p.with_extension("js"), "text").is_err());
+        write_new_export(&p, &markdown(&claim), "md")?;
+        assert!(write_new_export(&p, "overwrite", "md").is_err());
+        let calendar = p.with_extension("ics");
+        write_new_export(&calendar, "calendar", "ics")?;
+        assert!(write_new_export(&calendar, "overwrite", "ics").is_err());
+        assert_eq!(std::fs::read_to_string(&calendar)?, "calendar");
+        assert!(write_new_export(&p.with_extension("txt"), "calendar", "ics").is_err());
+        assert!(write_new_export(&p.with_extension("js"), "text", "md").is_err());
         let imported = read_markdown(&p, Kind::Knowledge).expect("import");
         assert_eq!(imported.title, note.title);
         assert_eq!(imported.text, note.text);

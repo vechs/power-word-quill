@@ -63,28 +63,33 @@ impl Desktop {
         let mut tools = row();
         if !edit.preview {
             if edit.item.author.is_none()
-                && edit.item.kind == Kind::Knowledge
                 && edit.body.read(cx).as_str().is_empty()
-                && !quill_sync::knowledge::outline(&edit.item.category).is_empty()
+                && !edit.item.kind.outline(&edit.item.category).is_empty()
             {
-                tools = tools.child(button("insert-outline", tr("Insert outline")).on_click(
-                    cx.listener(|app, _, window, cx| {
+                tools = tools.child(
+                    tool_button(
+                        "insert-outline",
+                        quill_design::Glyph::Template.path(),
+                        tr("Insert outline"),
+                    )
+                    .p(px(6.))
+                    .on_click(cx.listener(|app, _, window, cx| {
                         let Some(e) = &app.materials.edit else { return };
-                        if e.item.author.is_some()
-                            || e.item.kind != Kind::Knowledge
-                            || !e.body.read(cx).as_str().is_empty()
-                        {
+                        if e.item.author.is_some() || !e.body.read(cx).as_str().is_empty() {
                             return;
                         }
-                        let text = quill_sync::knowledge::outline(&e.item.category)
-                            .iter()
-                            .map(|key| format!("## {}\n\n", tr(key)))
-                            .collect::<String>();
+                        let text = e
+                            .item
+                            .kind
+                            .outline_text(&e.item.category, |key| tr(key).to_string());
+                        if text.is_empty() {
+                            return;
+                        }
                         let body = e.body.clone();
                         body.update(cx, |input, cx| input.emplace(&text, cx));
                         body.focus_handle(cx).focus(window, cx);
-                    }),
-                ));
+                    })),
+                );
             }
             for (i, format) in FORMATS.iter().enumerate() {
                 let field = edit.body.clone();

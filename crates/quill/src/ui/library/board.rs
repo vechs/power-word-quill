@@ -291,17 +291,10 @@ impl Desktop {
             .child(self.knowledge_tools_button(cx))
             .child(self.bookmark_button(cx))
             .child(
-                tool_button(
+                named_tool(
                     "board-compact",
-                    if view.compact {
-                        "expand-vertical.svg"
-                    } else {
-                        "collapse-vertical.svg"
-                    },
-                    if view.compact {
-                        tr("Detailed cards")
-                    } else {
-                        tr("Compact cards")
+                    quill_design::tools::Tool::CardDensity {
+                        compact: view.compact,
                     },
                 )
                 .on_click(cx.listener(|app, _, _, cx| {
@@ -312,13 +305,10 @@ impl Desktop {
             )
             .when(view.focus.is_none(), |bar| {
                 bar.child(
-                    tool_button(
+                    named_tool(
                         "board-empty",
-                        "panel.svg",
-                        if view.skip_empty {
-                            tr("Show empty columns")
-                        } else {
-                            tr("Hide empty columns")
+                        quill_design::tools::Tool::EmptyColumns {
+                            hidden: view.skip_empty,
                         },
                     )
                     .when(view.skip_empty, |b| b.bg(color(SELECTED)))
@@ -377,8 +367,8 @@ impl Desktop {
                 } else {
                     None
                 };
-                let add = tool_button(("board-new", i), "add.svg", tr("New entry")).on_click(
-                    cx.listener(move |v, _, _, cx| {
+                let add = named_tool(("board-new", i), quill_design::tools::Tool::NewEntry)
+                    .on_click(cx.listener(move |v, _, _, cx| {
                         if let Some(draft) = group.task(i) {
                             v.new_material(draft, cx);
                         } else if by_category && category.is_none() {
@@ -389,8 +379,7 @@ impl Desktop {
                         } else {
                             v.begin_knowledge_entry(category, status, cx);
                         }
-                    }),
-                );
+                    }));
                 let header = row()
                     .flex_none()
                     .py_1()
@@ -399,17 +388,10 @@ impl Desktop {
                     .child(label(items.len().to_string()))
                     .child(div().flex_1())
                     .child(
-                        tool_button(
+                        named_tool(
                             ("board-focus", i),
-                            if view.focus == Some(i) {
-                                "window-restore.svg"
-                            } else {
-                                "window-max.svg"
-                            },
-                            if view.focus == Some(i) {
-                                tr("Restore columns")
-                            } else {
-                                tr("Focus column")
+                            quill_design::tools::Tool::ColumnFocus {
+                                focused: view.focus == Some(i),
                             },
                         )
                         .on_click(cx.listener(move |app, _, _, cx| {

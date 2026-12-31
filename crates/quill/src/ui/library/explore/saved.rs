@@ -108,7 +108,7 @@ impl SavedView {
 impl Desktop {
     pub(in crate::ui::library) fn bookmark_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         let open = self.materials.explore.saved_name.is_some();
-        tool_button("knowledge-bookmarks", "bookmark.svg", tr("Saved views"))
+        named_tool("knowledge-bookmarks", quill_design::tools::Tool::SavedViews)
             .aria_expanded(open)
             .when(open, |v| v.bg(color(SELECTED)))
             .on_click(cx.listener(|app, _, _, cx| {
@@ -175,12 +175,12 @@ impl Desktop {
                         )),
                     )
                     .child(
-                        tool_button("close-views", "close.svg", tr("Close")).on_click(cx.listener(
-                            |app, _, _, cx| {
+                        named_tool("close-views", quill_design::tools::Tool::Close).on_click(
+                            cx.listener(|app, _, _, cx| {
                                 app.materials.explore.saved_name = None;
                                 cx.notify();
-                            },
-                        )),
+                            }),
+                        ),
                     ),
             )
             .child(label(tr(
@@ -240,7 +240,7 @@ impl Desktop {
                                 r.child(label(view.query.clone()).truncate().max_w(ui_px(160.)))
                             })
                             .child(
-                                tool_button(("forget-saved", i), "remove.svg", tr("Remove"))
+                                named_tool(("forget-saved", i), quill_design::tools::Tool::Remove)
                                     .on_click(cx.listener(move |app, _, _, cx| {
                                         if app.active == campaign
                                             && app.materials.campaign == campaign

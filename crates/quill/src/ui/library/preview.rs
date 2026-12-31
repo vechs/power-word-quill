@@ -221,13 +221,13 @@ impl Desktop {
     }
 
     pub(super) fn reader_preview(&self, item: &Material, reader: Uuid, cx: &Context<Self>) -> Div {
-        let back = tool_button("return-to-sharing", "back.svg", tr("Back")).on_click(cx.listener(
-            |app, _, _, cx| {
+        let back = named_tool("return-to-sharing", quill_design::tools::Tool::Back).on_click(
+            cx.listener(|app, _, _, cx| {
                 app.materials.preview_recipient = None;
                 app.materials.verified_citation = None;
                 cx.notify();
-            },
-        ));
+            }),
+        );
         let Some(data) = self.materials.server() else {
             return stack()
                 .child(row().child(back))

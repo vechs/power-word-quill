@@ -11,6 +11,10 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 
 [![A private Notebook entry about Glass Harbour with a callout, a hidden secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
 
+Use **Insert table** with a caret for a two-column starter after the current line. To convert a selection from a spreadsheet, paste plain tab-separated rows including column headings, select those complete lines and choose **Insert table**. A malformed selection stays unchanged. Edit cells in Markdown and use **Preview** to check the result.
+
+Desktop journal and browser readers display simple Markdown tables. Use a header, a separator such as `| --- | --- |` and one to 64 rows with two to eight columns. Start and end each row with a pipe. Keep image markers and linked passages outside the table. Other formats remain readable as text.
+
 ## Follow a source and return
 
 1. On a transcript entry, choose **New note from this line** or **New claim from this line**. The new draft points to that entry.

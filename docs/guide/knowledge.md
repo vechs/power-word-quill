@@ -111,7 +111,13 @@ Use the eye beside **Layers** to hide the markers while keeping the numbered key
 
 ### Browse shared maps
 
-In the hybrid browser, open **Knowledge → Journal → Collections → Atlas** and choose a shared Location or handout. Select **View image** to load the current revision, then **1×**, **2×** or **3×** to read the uncropped cover. Scroll within the map to pan. Follow **Connections** to related entries. The browser shows authorised covers only. Private desktop pins, overlays and trails stay separate.
+To mark a spot for everyone who can read a Location or handout, add a line such as `@map(25,40) Beacon Hill` to its ordinary text. The first number is the percentage from the left edge of the cover, the second from the top. Use whole numbers from 0 to 100 and a label of up to 80 characters. The line stays readable in plain text. In the desktop or hybrid Journal, load the cover with **View image** to see up to 32 markers and a numbered key. Replace or remove a line to change the marker. Check positions if you replace the cover.
+
+In the hybrid browser editor, expand **Details, images and links → Map markers** and load the cover or select a PNG. Click or tap the map, or enter a position such as `25,40`. Enter a map label, choose **Place marker** and review the numbered key. Use the circled minus beside a numbered label (**Remove marker**) to edit only that annotation in your draft. Save the entry when ready. Anyone who can read the body will see these labels. Keep private discoveries off a shared map.
+
+**Anyone who can read the text can see those labels and coordinates.** Keep private information in your local pins. Markers do not link private entries, and PWQ ignores secret blocks when placing them.
+
+In the hybrid browser, open a shared Location or handout in **Knowledge → Journal**. Choose **Collections → Atlas** to see only entries with maps. Zoom works from either view. Select **View image** to load the current revision, then **1×**, **2×** or **3×** to read the uncropped cover. Scroll within the map to pan. In Atlas, use the linked map buttons to open another illustrated Location or handout without leaving the collection. A return arrow marks maps you visited along this route. Changing access or removing a link invalidates that part of the route. Follow **Connections** to other related entries. The browser shows authorised covers only. Private desktop pins, overlays and trails stay separate.
 
 ### Compare two versions of a map
 
@@ -163,11 +169,13 @@ On narrow screens, the current Knowledge tab keeps its label. Hover over the oth
 
 In the browser, choose **Clear filters** when your Journal or Graph search has no matches. In Journal this also clears the collection, unread filter and status. A campaign with no visible pages may still contain pages outside your access.
 
-Open **Graph** to follow incoming and outgoing links. In the browser list, **← Incoming** means the other entry links here. **→ Outgoing** means the focused entry links there. **↔ Both directions** means each links to the other. A **Shared source** is evidence in common, with no direct link. Scroll across the diagram to explore beyond the window. **Recenter** returns to the entry you started from. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
+Open **Graph** to follow incoming and outgoing links. Narrow browser windows start in the reading list. Choose **Diagram** to pan across the same linked cards. **Details** opens the selected entry’s inspector and **List** returns to the reading layout. In the browser list, **← Incoming** means the other entry links here. **→ Outgoing** means the focused entry links there. **↔ Both directions** means each links to the other. A **Shared source** is evidence in common, with no direct link. Scroll across the diagram to explore beyond the window. **Recenter** returns to the entry you started from. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
 
 Choose a private entry in Graph or Timeline to check its **Sources** in the inspector. Open the original transcript, highlight or reference directly. Use the page controls for additional citations. Imported Foundry entries can open the source when it is available to your current account. Markdown imports show a label. In the recording view, select a citation time to jump to that recording.
 
 On desktop, **Relationships** filters by direction and type. Choose **Outgoing → Depends on** to see prerequisites, or **Incoming → Depends on** for what they unlock. **Two hops** draws up to four direct neighbours per page and up to three additional neighbours through each of those. Select a neighbour to explore its connections in full.
+
+In the browser, open **Edit links** on an existing **Only Me** Knowledge entry. Choose **None** to unlink, **Link** for a plain reference, or a relationship such as **Owns** or **Depends on**. Search and page through the list, then save. The server checks the original revision and links and rejects circular dependencies. Labels require your own private Knowledge entries on both sides. Save them separately from cover, citation and audience changes. Entries with a cover, attached source or shared links keep the ordinary link checklist.
 
 Choose **Find path** to trace a private connection across up to eight links. Set **Relationships** first to limit direction or type. The destination list shows the nearest entries first and includes entries beyond the visible diagram. **Search campaign** filters the destinations while keeping intermediate records available. Select a destination to see one shortest path. Each arrow shows which record references the other. Read a step in Journal with the book icon or choose its graph icon to continue exploring from there. **Back** returns to the original diagram. Shared citations alone do not create a path.
 
@@ -183,7 +191,7 @@ Choose **Arrange** below a diagram to reposition its cards. Drag a card to empty
 
 Layouts are private to this campaign, centre, filter, page and scale. Returning to the same diagram restores the positions if the same cards still fit. Changed membership or layers can restore automatic placement. Save before switching tabs or changing your search.
 
-**Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
+On desktop, **Save view** keeps the centre, direction, relationship filter, layout, page and scale on this device for the current campaign. In the browser, **Save view** keeps up to 16 diagrams per campaign in this tab through reloads. It stores layout and direction settings with a fingerprint of the centre, leaving titles, search queries and content out of storage. The list uses your current access and the latest entry titles. Signing out clears the tab’s saved diagrams. Demo views expire with the tour. Open **Saved views** to switch between diagrams using the latest entries. Removing a view leaves the entries untouched.
 
 [![Graph centred on the Hollow Beacon with Arrange, Find path and Fit diagram controls](../images/knowledge-graph.png)](../images/knowledge-graph.png)
 
@@ -304,7 +312,9 @@ The seal links the key to the Lantern Guild. Nobody saw who put out the light. K
 
 ## Prepare a session
 
-Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. On desktop, the plan starts with the campaign roster. In the browser, a campaign GM can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
+Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. Upcoming plans appear first, followed by undated drafts and past games. The counters beside Objectives and Attendance show progress for the open plan. The summary counts all plans that match your search. On desktop, the plan starts with the campaign roster. In the browser, a campaign GM can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
+
+In an editable plan, **Prepare** lists any missing basics below the title. Give the session a valid time, add at least one objective and participant, and write a line under **Opening scene**. Unchecked boxes count towards planning. **Plan basics ready** does not mean everyone has attended or all objectives are complete. Examples inside fenced code blocks are ignored.
 
 To use an existing note, add the `prep` tag. Keep the following headings and include a numeric UTC offset for reminders.
 
@@ -318,6 +328,9 @@ When: 2027-02-07 19:30 +11:00
 ## Attendance
 - [x] Robin
 - [ ] Alex
+
+## Opening scene
+A lantern glows at the end of the pier.
 ```
 
 Select a plan to check off objectives and attendance. Desktop saves each change immediately. In the browser, review the changed note and save it. The summary counts all matching plans, so clear the campaign search to see the overall totals.
@@ -326,13 +339,13 @@ Choose **Use as template** on your own plan to start another session with the sa
 
 ### Draft a recap
 
-Choose **Campaign recap** and select up to twelve Knowledge entries. Use **Create draft** to open an editable private note with short excerpts, their status and links to the sources. The selection applies to the current revisions. Select changed entries again. The recap uses the main text of the selected entries and excludes separate secret blocks. Review names, spoilers and disputed accounts before [sharing the note](../server/collaboration.md). This step needs no model and sends no announcement.
+Choose **Campaign recap** and select up to twelve Knowledge entries. **Review evidence** shows the selected sources together, including ones outside the current search. Check which passages will appear, which raise open questions and which were omitted, for example as duplicates. Select a title to remove it or toggle **Review evidence** again to add more sources. Use **Create draft** to open an editable private note with short excerpts, their status and links to the sources. The selection applies to the current revisions. Select changed entries again. The recap uses the main text of the selected entries and excludes separate secret blocks. Review names, spoilers and disputed accounts before [sharing the note](../server/collaboration.md). This step needs no model and sends no announcement.
 
 ### Review recordings and illustrations
 
 **Assets** gathers visible illustrated entries. Desktop also lists recorded sessions and opens maps with their existing pins. **Reuse cover** copies an illustration into a new private Knowledge draft. Changes to the draft leave the original alone.
 
-**Statistics** shows attributed speech time and the number of lines. A dash indicates unavailable timing. Character counts show how many distinct sessions include that actor. Desktop scans the campaign on demand. The browser uses the current session.
+**Statistics** shows attributed speech time and the number of lines. A dash indicates unavailable timing. Character counts show how many distinct sessions include that actor. Desktop scans the campaign on demand. In the browser, start with **Current session** and choose **Campaign** to count all the dialogue you can read. The campaign list shows up to 100 speakers and 100 actors. Foundry events do not count as speech. Use the refresh icon to request a new count.
 
 ### Notify the group
 
@@ -377,3 +390,5 @@ Choose **Confirm** below the sections to save only approved entries. The other s
 **Obsidian Export** writes approved files to the selected campaign’s vault. It never replaces a player’s own notes.
 
 The Session file includes the approved recap, cast, related links, markers and citations. Each generated subject page has a separate contribution per session. Reviewing a session again replaces that contribution while preserving other sessions. Keep your own writing in **Player Notes**. For a full copy of the dialogue, use [Export to File → Markdown (.md)](library.md#export-to-file).
+
+In browser Graph and Timeline details, **Edit links** opens your own entry with related entries first. Search by title or show another 24 entries. Filtering leaves checked entries selected. Save to apply the changes, or discard to return to the same view.

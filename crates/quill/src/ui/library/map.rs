@@ -97,6 +97,14 @@ fn aspect(bytes: &[u8]) -> Option<f32> {
 }
 
 impl Material {
+    pub(super) fn shared_atlas_map(&self) -> bool {
+        self.author.is_some()
+            && self.has_image
+            && (self.kind == Kind::Handout
+                || (self.kind == Kind::Knowledge
+                    && quill_design::journal::location(&self.category)))
+    }
+
     pub(super) fn is_map(&self) -> bool {
         self.author.is_none()
             && self.has_image
@@ -178,14 +186,7 @@ impl Trail {
             return false;
         }
         self.0 = self.path(book, from);
-        if let Some(at) = self.0.iter().position(|id| *id == to) {
-            self.0.truncate(at + 1);
-        } else {
-            self.0.push(to);
-            if self.0.len() > 16 {
-                self.0.remove(0);
-            }
-        }
+        quill_design::journal::visit_map(&mut self.0, to);
         true
     }
 }
@@ -262,6 +263,32 @@ impl Desktop {
         editor: Option<&Editor>,
         cx: &Context<Self>,
     ) -> Option<Div> {
+        if editor.is_none() && item.shared_atlas_map() {
+            // Only a deliberately requested cover of this exact revision.
+            // Shared maps never consult the private pin or overlay stores.
+            let (_, _, image) = self
+                .materials
+                .image
+                .as_ref()
+                .filter(|(key, version, _)| *key == item.key() && *version == item.version)?;
+            let ratio = aspect(&image.bytes)?;
+            let map = div()
+                .relative()
+                .w_full()
+                .aspect_ratio(ratio)
+                .max_w(px(470. * ratio))
+                .flex_none()
+                .self_center()
+                .child(
+                    gpui::img(Arc::clone(image))
+                        .absolute()
+                        .size_full()
+                        .rounded_md()
+                        .object_fit(gpui::ObjectFit::Fill),
+                );
+            let (map, labels) = annotate(map, &item.text);
+            return Some(stack().child(map).children(labels));
+        }
         if editor.is_none() && !item.is_map()
             || editor.is_some()
                 && (item.author.is_some() || item.kind != Kind::Knowledge || !item.has_image)
@@ -437,6 +464,11 @@ impl Desktop {
                     .on_click(choose()),
             );
         }
+        let (map, labels) = if editing || view.pins_hidden {
+            (map, None)
+        } else {
+            annotate(map, &item.text)
+        };
         let mut pane = stack().gap_1();
         if !editing {
             pane = pane.child(legend.controls(id, view, overlay.map(|(layer, _)| layer), cx));
@@ -481,8 +513,42 @@ impl Desktop {
                 },
             )));
         }
-        Some(pane.child(key))
+        Some(pane.child(key).children(labels))
     }
+}
+
+fn annotate<T: ParentElement>(mut map: T, body: &str) -> (T, Option<Div>) {
+    let mut labels = row();
+    let mut any = false;
+    for (i, point) in quill_design::journal::map_annotations(body).enumerate() {
+        any = true;
+        let name = format!("M{}", i + 1);
+        let description = format!("{name} · {}", point.label);
+        labels = labels.child(label(description.clone()).whitespace_normal());
+        map = map.child(
+            div()
+                .id(("atlas-note", i))
+                .absolute()
+                .left(relative(f32::from(point.x) / 100.))
+                .top(relative(f32::from(point.y) / 100.))
+                .mt(px(-12.))
+                .ml(px(-15.))
+                .w(px(30.))
+                .h(px(24.))
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(color(BACKGROUND))
+                .bg(color(ACCENT))
+                .text_color(color(BACKGROUND))
+                .text_size(px(12.))
+                .child(name)
+                .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.clone())).into()),
+        );
+    }
+    (map, any.then_some(labels))
 }
 
 #[cfg(test)]
@@ -537,6 +603,9 @@ mod tests {
         assert!(coast.is_map());
         coast.author = Some(Uuid::new_v4());
         assert!(!coast.is_map());
+        assert!(coast.shared_atlas_map());
+        coast.has_image = false;
+        assert!(!coast.shared_atlas_map());
     }
 
     #[test]

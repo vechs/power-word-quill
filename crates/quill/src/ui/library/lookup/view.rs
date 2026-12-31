@@ -482,7 +482,7 @@ impl Desktop {
                             .child(div().flex_1().min_w_0().child(result))
                             .when(linkable, |d| {
                                 d.child(
-                                    tool_button(("hit-link", i), "link.svg", tr("Copy link"))
+                                    named_tool(("hit-link", i), quill_design::tools::Tool::CopyLink)
                                         .on_click(cx.listener(move |app, _, _, cx| {
                                             app.copy_result_link(hit, cx)
                                         })),

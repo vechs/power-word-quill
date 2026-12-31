@@ -124,16 +124,16 @@ impl Canvas {
             .zip(layout.iter().map(|p| [p.x, p.y]))
             .collect::<BTreeMap<_, _>>();
         let canvas = self.clone();
-        graph_action(narrow, "arrange-graph", "edit.svg", tr("Arrange")).on_click(cx.listener(
-            move |app, _, _, cx| {
+        graph_action(narrow, "arrange-graph", quill_design::tools::Tool::Arrange).on_click(
+            cx.listener(move |app, _, _, cx| {
                 let state = &mut app.materials.explore;
                 if state.tab == Tab::Graph && state.graph == canvas.diagram.filter {
                     state.fit = None;
                     state.arrange = Some(Draft::new(canvas.clone(), points.clone()));
                     cx.notify();
                 }
-            },
-        ))
+            }),
+        )
     }
 }
 

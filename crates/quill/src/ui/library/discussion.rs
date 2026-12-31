@@ -950,10 +950,13 @@ impl Desktop {
             if !key.0 && !c.id.is_nil() {
                 let comment = c.id;
                 meta = meta.child(
-                    tool_button(("copy-comment-link", c.seq), "link.svg", tr("Copy link"))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            app.copy_comment_link(key, comment, cx);
-                        })),
+                    named_tool(
+                        ("copy-comment-link", c.seq),
+                        quill_design::tools::Tool::CopyLink,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.copy_comment_link(key, comment, cx);
+                    })),
                 );
             }
             if key.0 && c.unread {

@@ -237,7 +237,7 @@ impl Desktop {
                     cx.listener(|app, _, _, cx| app.request_intelligence(Intent::Refresh, cx)),
                 ))
                 .child(
-                    tool_button("close-intelligence", "close.svg", tr("Close")).on_click(
+                    named_tool("close-intelligence", quill_design::tools::Tool::Close).on_click(
                         cx.listener(|app, _, _, cx| {
                             app.chapters.intelligence = None;
                             cx.notify()

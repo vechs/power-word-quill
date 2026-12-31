@@ -265,23 +265,26 @@ impl Desktop {
             }
             let active = w.tab == kind;
             tabs = tabs.child(
-                control(SharedString::from(format!("world-tab-{}", kind.label())))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .bg(color(SIDEBAR))
-                    .when(active, |b| {
-                        b.bg(color(SELECTED))
-                            .text_color(color(ACCENT))
-                            .border_b_2()
-                            .border_color(color(ACCENT))
-                    })
-                    .child(glyph(kind.icon(), 14., if active { ACCENT } else { MUTED }))
-                    .child(kind.label())
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.world.select_tab(kind, cx);
-                        cx.notify();
-                    })),
+                control(SharedString::from(format!(
+                    "world-tab-{}",
+                    tr(kind.label_key())
+                )))
+                .flex()
+                .items_center()
+                .gap_1()
+                .bg(color(SIDEBAR))
+                .when(active, |b| {
+                    b.bg(color(SELECTED))
+                        .text_color(color(ACCENT))
+                        .border_b_2()
+                        .border_color(color(ACCENT))
+                })
+                .child(glyph(kind.icon(), 14., if active { ACCENT } else { MUTED }))
+                .child(tr(kind.label_key()))
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.world.select_tab(kind, cx);
+                    cx.notify();
+                })),
             );
         }
         if w.catalog.as_ref().is_some_and(|c| c.auto_sync) && w.links.is_some() && w.draft.is_none()
@@ -641,7 +644,7 @@ impl Desktop {
         let mut list = div()
             .id(SharedString::from(format!(
                 "world-list-{}-{}",
-                w.tab.label(),
+                tr(w.tab.label_key()),
                 w.offset
             )))
             .flex_1()
@@ -869,7 +872,7 @@ impl Desktop {
             .child(
                 label(item_origin(d).unwrap_or_else(|| {
                     if d.parent.is_empty() {
-                        d.kind.label().to_owned()
+                        tr(d.kind.label_key()).to_owned()
                     } else {
                         d.parent.clone()
                     }
@@ -1164,7 +1167,7 @@ impl Desktop {
                             .child(glyph(d.kind.icon(), 24., FOUNDRY)),
                     )
                     .child(label(if d.parent.is_empty() {
-                        d.kind.label().to_owned()
+                        tr(d.kind.label_key()).to_owned()
                     } else {
                         d.parent.clone()
                     })),

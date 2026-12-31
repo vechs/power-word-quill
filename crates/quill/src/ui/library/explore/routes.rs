@@ -65,28 +65,31 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let campaign = self.materials.campaign;
-        graph_action(narrow, "graph-find-path", "link.svg", tr("Find path")).on_click(cx.listener(
-            move |app, _, _, cx| {
-                let m = &mut app.materials;
-                if m.campaign != campaign || app.active != campaign {
-                    return;
-                }
-                let links = Links::new(&m.book.items);
-                if !links.nodes.contains_key(&root) {
-                    return;
-                }
-                let state = &mut m.explore;
-                state.focus = Some(root);
-                state.pages[2] = 0;
-                state.routes = Some(Routes::trace(
-                    &links,
-                    state.graph,
-                    root,
-                    m.book.generation(),
-                ));
-                cx.notify();
-            },
-        ))
+        graph_action(
+            narrow,
+            "graph-find-path",
+            quill_design::tools::Tool::FindPath,
+        )
+        .on_click(cx.listener(move |app, _, _, cx| {
+            let m = &mut app.materials;
+            if m.campaign != campaign || app.active != campaign {
+                return;
+            }
+            let links = Links::new(&m.book.items);
+            if !links.nodes.contains_key(&root) {
+                return;
+            }
+            let state = &mut m.explore;
+            state.focus = Some(root);
+            state.pages[2] = 0;
+            state.routes = Some(Routes::trace(
+                &links,
+                state.graph,
+                root,
+                m.book.generation(),
+            ));
+            cx.notify();
+        }))
     }
 
     pub(super) fn route_panel(
@@ -159,7 +162,7 @@ impl Desktop {
         let header = row()
             .flex_none()
             .child(
-                tool_button("close-path", "back.svg", tr("Back")).on_click(cx.listener(
+                named_tool("close-path", quill_design::tools::Tool::Back).on_click(cx.listener(
                     move |app, _, _, cx| {
                         app.materials.explore.routes = None;
                         app.materials.explore.viewport.last.set(None);
@@ -224,7 +227,7 @@ impl Desktop {
                                 )
                             })
                             .child(
-                                tool_button(("path-read", i), "book.svg", tr("Read entry"))
+                                named_tool(("path-read", i), quill_design::tools::Tool::ReadEntry)
                                     .on_click(cx.listener(move |app, _, _, cx| {
                                         app.knowledge_read(key, cx)
                                     })),

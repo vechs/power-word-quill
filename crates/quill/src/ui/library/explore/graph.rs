@@ -329,26 +329,29 @@ impl Desktop {
                         label(tr("Source unavailable")).into_any_element()
                     };
                     saved_views = saved_views
-                        .child(view::row().child(entry).child(
-                            tool_button(("forget-view", i), "remove.svg", tr("Remove")).on_click(
-                                cx.listener(move |app, _, _, cx| {
-                                    let m = &mut app.materials;
-                                    if let Some(path) = &m.path
-                                        && m.book
-                                            .change(path, |b| {
-                                                b.graph_views.retain(|v| *v != (id, graph, page));
-                                                if b.graph_view == Some((id, graph)) {
-                                                    b.graph_view = None
-                                                }
-                                            })
-                                            .is_err()
-                                    {
-                                        app.error = Some(tr("Could not save graph view.").into());
-                                    }
-                                    cx.notify();
-                                }),
+                        .child(
+                            view::row().child(entry).child(
+                                named_tool(("forget-view", i), quill_design::tools::Tool::Remove)
+                                    .on_click(cx.listener(move |app, _, _, cx| {
+                                        let m = &mut app.materials;
+                                        if let Some(path) = &m.path
+                                            && m.book
+                                                .change(path, |b| {
+                                                    b.graph_views
+                                                        .retain(|v| *v != (id, graph, page));
+                                                    if b.graph_view == Some((id, graph)) {
+                                                        b.graph_view = None
+                                                    }
+                                                })
+                                                .is_err()
+                                        {
+                                            app.error =
+                                                Some(tr("Could not save graph view.").into());
+                                        }
+                                        cx.notify();
+                                    })),
                             ),
-                        ))
+                        )
                         .child(label(format!(
                             "{badge} {relation} · {depth} · {} · {}",
                             page.saturating_add(1),

@@ -1,7 +1,7 @@
 //! Private campaign planning. The host supplies only the active private book.
 use super::*;
 use quill_core::intelligence::{Evidence, review};
-use quill_design::planning;
+use quill_design::{planning, tools::Tool};
 use view::{chip, choice, row, stack};
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -17,6 +17,7 @@ enum Panel {
 #[derive(Default)]
 pub(super) struct Desk {
     panel: Panel,
+    reviewing: bool,
     plan: Option<Uuid>,
     scan: Option<Uuid>,
     stats: Option<planning::Statistics>,
@@ -159,17 +160,23 @@ impl Desktop {
         cx.notify();
     }
 
-    fn make_recap(&mut self, cx: &mut Context<Self>) {
+    fn reviewed_recap(&self) -> Option<(Vec<&Material>, quill_core::intelligence::Report)> {
         let book = &self.materials.book;
         let desk = &self.materials.explore.desk;
         if desk.generation != book.generation() {
-            return;
+            return None;
         }
         let mut docs: Vec<_> = book
             .items
             .iter()
             .filter(|m| m.kind == Kind::Knowledge && desk.approved.contains(&m.id))
             .collect();
+        if docs.len() != desk.approved.len()
+            || docs.is_empty()
+            || docs.len() > planning::RECAP_LIMIT
+        {
+            return None;
+        }
         docs.sort_by_key(|m| m.created);
         let ids: Vec<_> = docs.iter().map(|m| m.id.to_string()).collect();
         let aliases: Vec<Vec<_>> = docs
@@ -189,6 +196,12 @@ impl Desktop {
             })
             .collect();
         let report = review(&entries);
+        Some((docs, report))
+    }
+    fn make_recap(&mut self, cx: &mut Context<Self>) {
+        let Some((docs, report)) = self.reviewed_recap() else {
+            return;
+        };
         if report.recap.is_empty() {
             return;
         }
@@ -309,13 +322,16 @@ impl Desktop {
         aside = aside.child(divider());
         match desk.panel {
             Panel::Plan => {
-                let plans: Vec<_> = book.items.iter().filter(|m| plan(m)).filter(hits).collect();
+                let mut plans: Vec<_> =
+                    book.items.iter().filter(|m| plan(m)).filter(hits).collect();
+                let now = jiff::Timestamp::now().as_second();
+                plans.sort_by_cached_key(|m| planning::schedule_order(&m.text, now));
                 let current = plans
                     .iter()
                     .find(|m| Some(m.id) == desk.plan)
                     .or_else(|| plans.first());
                 aside = aside.child(heading(tr("Session plan"))).child(
-                    explore_action("desk-new", "add.svg", tr("Next session"))
+                    named_tool("desk-new", Tool::NextSession)
                         .on_click(cx.listener(|v, _, _, cx| v.start_plan(cx))),
                 );
                 for (i, m) in plans.iter().enumerate() {
@@ -338,56 +354,79 @@ impl Desktop {
                         row()
                             .child(heading(m.title.clone()))
                             .child(div().flex_1())
-                            .child(
-                                explore_action(
-                                    "desk-template",
-                                    "template.svg",
-                                    tr("Use as template"),
+                            .child(named_tool("desk-template", Tool::UseTemplate).on_click(
+                                cx.listener(move |v, _, _, cx| {
+                                    let book = &v.materials.book;
+                                    if book.generation() != generation {
+                                        return;
+                                    }
+                                    let Some(source) =
+                                        book.items.iter().find(|m| m.id == id && plan(m))
+                                    else {
+                                        return;
+                                    };
+                                    let mut next = Material::new(
+                                        Kind::Note,
+                                        tr("Next session").into(),
+                                        planning::from_plan(&source.text),
+                                    );
+                                    next.tags.push("prep".into());
+                                    v.plan_editor(next, cx);
+                                }),
+                            ))
+                            .when(planning::reminder(&m.text).is_some(), |bar| {
+                                let key = m.key();
+                                bar.child(
+                                    named_tool("desk-calendar", Tool::AddToCalendar).on_click(
+                                        cx.listener(move |v, _, _, cx| {
+                                            if v.materials.book.generation() != generation {
+                                                return;
+                                            }
+                                            let now = jiff::Timestamp::now();
+                                            let nonce = Uuid::new_v4().to_string();
+                                            v.export_private_file(
+                                                key,
+                                                false,
+                                                "ics",
+                                                move |note| {
+                                                    if !plan(note) {
+                                                        return None;
+                                                    }
+                                                    planning::calendar_event(
+                                                        &note.text, now, &nonce,
+                                                    )
+                                                },
+                                                cx,
+                                            );
+                                        }),
+                                    ),
                                 )
-                                .on_click(cx.listener(
-                                    move |v, _, _, cx| {
-                                        let book = &v.materials.book;
-                                        if book.generation() != generation {
-                                            return;
-                                        }
-                                        let Some(source) =
-                                            book.items.iter().find(|m| m.id == id && plan(m))
-                                        else {
-                                            return;
-                                        };
-                                        let mut next = Material::new(
-                                            Kind::Note,
-                                            tr("Next session").into(),
-                                            planning::from_plan(&source.text),
-                                        );
-                                        next.tags.push("prep".into());
-                                        v.plan_editor(next, cx);
-                                    },
-                                )),
-                            )
-                            .child(
-                                explore_action("desk-edit", "book.svg", tr("Edit")).on_click(
-                                    cx.listener(move |v, _, _, cx| {
-                                        if let Some(note) = v
-                                            .materials
-                                            .book
-                                            .items
-                                            .iter()
-                                            .find(|m| m.id == id && plan(m))
-                                            .cloned()
-                                        {
-                                            v.plan_editor(note, cx)
-                                        }
-                                    }),
-                                ),
-                            ),
+                            })
+                            .child(named_tool("desk-edit", Tool::Edit).on_click(cx.listener(
+                                move |v, _, _, cx| {
+                                    if let Some(note) = v
+                                        .materials
+                                        .book
+                                        .items
+                                        .iter()
+                                        .find(|m| m.id == id && plan(m))
+                                        .cloned()
+                                    {
+                                        v.plan_editor(note, cx)
+                                    }
+                                },
+                            ))),
                     );
-                    if let Some(date) = m.text.lines().find_map(|s| s.strip_prefix("When: ")) {
+                    if let Some((date, _)) = planning::schedule(&m.text) {
                         main = main.child(label(date.to_owned()).text_color(color(ACCENT)));
                     }
                     let tasks = planning::tasks(&m.text);
+                    main = main.child(summary(planning::readiness(&m.text, &tasks, tr)));
                     for (roster, name) in [(false, tr("Objectives")), (true, tr("Attendance"))] {
-                        let mut section = card().child(heading(name));
+                        let mut section =
+                            card().child(row().child(heading(name)).child(div().flex_1()).child(
+                                label(planning::progress(&tasks, roster)).text_color(color(ACCENT)),
+                            ));
                         for (index, t) in tasks
                             .iter()
                             .enumerate()
@@ -407,6 +446,7 @@ impl Desktop {
                         main = main.child(section);
                     }
                 } else {
+                    let (label, glyph) = Tool::NextSession.presentation();
                     main = main.child(
                         card()
                             .child(heading(tr("Session plan")))
@@ -414,7 +454,7 @@ impl Desktop {
                                 tr("Start a private plan with objectives and attendance.").into(),
                             ))
                             .child(
-                                explore_action("desk-start", "add.svg", tr("Next session"))
+                                explore_action("desk-start", glyph.path(), tr(label))
                                     .on_click(cx.listener(|v, _, _, cx| v.start_plan(cx))),
                             ),
                     );
@@ -472,21 +512,38 @@ impl Desktop {
                 ));
                 aside = aside
                     .child(heading(tr("Campaign recap")))
-                    .child(label(format!("{n} / 12")));
+                    .child(label(format!("{n} / {}", planning::RECAP_LIMIT)));
                 if n > 0 {
+                    aside = aside.child(
+                        explore_action(
+                            "desk-review",
+                            quill_design::Glyph::Eye.path(),
+                            tr("Review evidence"),
+                        )
+                        .when(desk.reviewing, |b| b.bg(color(SELECTED)))
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            let d = &mut v.materials.explore.desk;
+                            d.reviewing = !d.reviewing;
+                            cx.notify();
+                        })),
+                    );
                     aside = aside.child(
                         explore_action("desk-generate", "spark.svg", tr("Create draft"))
                             .bg(color(SELECTED))
                             .on_click(cx.listener(|v, _, _, cx| v.make_recap(cx))),
                     );
                 }
-                for (i, m) in book
-                    .items
-                    .iter()
-                    .filter(|m| m.kind == Kind::Knowledge)
-                    .filter(hits)
-                    .enumerate()
-                {
+                let preview = desk.reviewing.then(|| self.reviewed_recap()).flatten();
+                let entries = if let Some((docs, _)) = &preview {
+                    docs.clone()
+                } else {
+                    book.items
+                        .iter()
+                        .filter(|m| m.kind == Kind::Knowledge)
+                        .filter(hits)
+                        .collect()
+                };
+                for (i, m) in entries.into_iter().enumerate() {
                     let id = m.id;
                     let included = n > 0 && desk.approved.contains(&id);
                     main = main.child(
@@ -511,12 +568,15 @@ impl Desktop {
                                                 let d = &mut v.materials.explore.desk;
                                                 if d.generation != generation {
                                                     d.approved.clear();
+                                                    d.reviewing = false;
                                                     d.generation = generation;
                                                 }
-                                                if !d.approved.remove(&id) && d.approved.len() < 12
+                                                if !d.approved.remove(&id)
+                                                    && d.approved.len() < planning::RECAP_LIMIT
                                                 {
                                                     d.approved.insert(id);
                                                 }
+                                                d.reviewing &= !d.approved.is_empty();
                                                 cx.notify();
                                             }),
                                         ),
@@ -524,7 +584,18 @@ impl Desktop {
                                     .child(div().flex_1())
                                     .child(chip(m.status.label())),
                             )
-                            .child(summary(m.text.chars().take(480).collect())),
+                            .when_some(preview.as_ref(), |b, (_, report)| {
+                                b.child(label(tr(planning::recap_status(
+                                    i,
+                                    &report.recap,
+                                    &report.unresolved,
+                                ))))
+                            })
+                            .child(summary(if preview.is_some() {
+                                planning::account_excerpt(&m.text)
+                            } else {
+                                quill_design::journal::preview_text(&m.text, 150)
+                            })),
                     );
                 }
             }
@@ -685,7 +756,8 @@ impl Desktop {
                 Panel::Assets
             }
             "Assets" => Panel::Assets,
-            "Recap" => {
+            "Recap" | "Evidence" => {
+                m.explore.desk.reviewing = name == "Evidence";
                 m.explore.desk.generation = m.book.generation();
                 m.explore.desk.approved.extend(
                     m.book

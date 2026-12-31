@@ -617,15 +617,18 @@ impl Desktop {
             footer = footer
                 .children(state.graph_history_controls(root, cx))
                 .child(
-                    graph_action(narrow, "graph-recenter", "pin.svg", tr("Recenter")).on_click(
-                        cx.listener(move |app, _, _, cx| {
-                            let state = &mut app.materials.explore;
-                            state.viewport.last.set(None);
-                            state.follow(root, initial);
-                            state.pages[2] = 0;
-                            cx.notify();
-                        }),
-                    ),
+                    graph_action(
+                        narrow,
+                        "graph-recenter",
+                        quill_design::tools::Tool::Recenter,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        let state = &mut app.materials.explore;
+                        state.viewport.last.set(None);
+                        state.follow(root, initial);
+                        state.pages[2] = 0;
+                        cx.notify();
+                    })),
                 )
                 .child(self.find_path_button(center.id, narrow, cx))
                 .child(if narrow {
@@ -1149,12 +1152,9 @@ fn sidebar(id: SharedString) -> Stateful<Div> {
         .border_color(color(BORDER))
 }
 
-fn graph_action(
-    narrow: bool,
-    id: &'static str,
-    icon: &'static str,
-    text: &'static str,
-) -> Stateful<Div> {
+fn graph_action(narrow: bool, id: &'static str, tool: quill_design::tools::Tool) -> Stateful<Div> {
+    let (label, glyph) = tool.presentation();
+    let (icon, text) = (glyph.path(), tr(label));
     if narrow {
         tool_button(id, icon, text)
     } else {

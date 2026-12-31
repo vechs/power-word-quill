@@ -1,6 +1,7 @@
 //! A private document and a server copy may diverge independently. Stage a
 //! replacement against the current author and server version for review.
 use super::*;
+use quill_design::composer::ReaderAccess;
 use view::{row, stack};
 
 /// An acknowledgement applies only to one exact revision and set of readers.
@@ -11,6 +12,18 @@ pub(super) struct AudienceChange {
     version: u64,
     audience: Audience,
     recipients: BTreeSet<Uuid>,
+    readers: Vec<ReaderAccess<Uuid>>,
+    selected_before: bool,
+}
+
+impl AudienceChange {
+    pub(super) fn impact(&self) -> Vec<(&'static str, String)> {
+        ReaderAccess::summary(
+            &self.readers,
+            self.selected_before,
+            self.audience == Audience::Selected,
+        )
+    }
 }
 
 impl Material {
@@ -21,15 +34,30 @@ impl Material {
             .iter()
             .find(|v| v.id == self.id && v.version == self.version && v.author == Some(author))?;
         let recipients: BTreeSet<_> = self.recipients.iter().copied().collect();
-        (saved.visibility != self.visibility
-            || saved.recipients.iter().copied().collect::<BTreeSet<_>>() != recipients)
-            .then_some(AudienceChange {
-                id: self.id,
-                version: self.version,
-                author,
-                audience: self.visibility,
-                recipients,
-            })
+        let previous: BTreeSet<_> = saved.recipients.iter().copied().collect();
+        (saved.visibility != self.visibility || previous != recipients).then(|| AudienceChange {
+            selected_before: saved.visibility == Audience::Selected,
+            readers: data
+                .members
+                .iter()
+                .filter(|m| m.user_id != author)
+                .filter_map(|m| {
+                    let id = m.user_id;
+                    let before = saved
+                        .visibility
+                        .includes_reader(m.is_gm(), previous.contains(&id));
+                    let after = self
+                        .visibility
+                        .includes_reader(m.is_gm(), recipients.contains(&id));
+                    ReaderAccess::between(id, &m.name, before, after)
+                })
+                .collect(),
+            id: self.id,
+            version: self.version,
+            author,
+            audience: self.visibility,
+            recipients,
+        })
     }
 }
 
@@ -220,6 +248,33 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sharing_confirmations_follow_the_effective_campaign_roster()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let user = Uuid::new_v4();
+        let mut item = Material::new(Kind::Note, "Letter".into(), "Hello".into());
+        item.author = Some(user);
+        item.visibility = Audience::Campaign;
+        let mut data = Snapshot::for_test(user, "gm", vec![item.clone()]);
+        data.members = serde_json::from_value(serde_json::json!([
+            {"user_id":user,"role":"gm","name":"Author"},
+            {"user_id":Uuid::new_v4(),"role":"gm","name":"Robin"},
+            {"user_id":Uuid::new_v4(),"role":"owner","name":"Alex"}
+        ]))?;
+        item.visibility = Audience::Gm;
+        let change = item.audience_change(&data).ok_or("expected review")?;
+        assert_eq!(
+            change.impact(),
+            [
+                ("Lose access", "Alex".to_owned()),
+                ("Keep access", "Robin".to_owned())
+            ]
+        );
+        data.members.pop();
+        assert!(item.audience_change(&data).as_ref() != Some(&change));
+        Ok(())
+    }
+
     #[test]
     fn audience_acknowledgement_requires_the_exact_recipient_set_and_revision() {
         let user = Uuid::new_v4();

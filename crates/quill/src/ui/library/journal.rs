@@ -102,7 +102,7 @@ impl Desktop {
             .filter(|v| {
                 let i = board::collection_index(v);
                 counts[i] += 1;
-                let map = v.is_map();
+                let map = v.is_map() || v.shared_atlas_map();
                 maps += usize::from(map);
                 let granted = v.author.is_none()
                     && (m.book.tool_access.contains_key(&v.id) || pending.contains_key(&v.id));
@@ -303,7 +303,19 @@ impl Desktop {
                 }
             } else {
                 stack()
-                    .child(heading(tr("Campaign knowledge")))
+                    .child(
+                        row()
+                            .child(glyph(
+                                if query.is_empty() {
+                                    quill_design::Glyph::Book.path()
+                                } else {
+                                    quill_design::Glyph::Search.path()
+                                },
+                                18.,
+                                ACCENT,
+                            ))
+                            .child(heading(tr("Campaign knowledge"))),
+                    )
                     .child(label(if m.filters[1].tools {
                         tr("No matching tool permissions or proposals.")
                     } else if m.filters[1].atlas {
@@ -440,7 +452,7 @@ impl Desktop {
         if editable && knowledge {
             let version = item.version;
             bar = bar.child(
-                tool_button("journal-edit-button", "edit.svg", tr("Edit"))
+                named_tool("journal-edit-button", quill_design::tools::Tool::Edit)
                     .p(px(6.))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         if let Some(v) = app
@@ -461,7 +473,7 @@ impl Desktop {
         }
         if owned {
             bar = bar.child(
-                tool_button("journal-copy", "copy.svg", tr("Copy"))
+                named_tool("journal-copy", quill_design::tools::Tool::Copy)
                     .p(px(6.))
                     .on_click(cx.listener(move |app, _, _, cx| app.knowledge_copy(key, cx))),
             );
@@ -528,17 +540,21 @@ impl Desktop {
         if m.filters[1].tools && !key.0 && m.edit.is_none() && m.share.is_none() {
             page = page.child(self.tool_access_card(item.id, 0, true, cx));
         }
+        let mut prose = std::borrow::Cow::Borrowed(item.text.as_str());
         if item.has_image {
+            let map = self.journal_map(item, None, cx);
+            if map.is_some() {
+                prose = layout::map_prose(&item.text);
+            }
             page = page.child(
-                self.journal_map(item, None, cx)
-                    .map(|d| d.into_any_element())
+                map.map(|d| d.into_any_element())
                     .or_else(|| self.knowledge_cover(item, 156.))
                     .unwrap_or_else(|| self.material_image(item, cx)),
             );
         }
         page = page
             .children(item.record_details())
-            .child(self.journal_prose(item, cx))
+            .child(self.prose_body(item, &item.links, &prose, cx))
             .children(self.linked_files(item, None, cx))
             .when(!knowledge, |p| {
                 p.child(self.notebook_extras(item, false, cx))
@@ -623,6 +639,15 @@ impl Desktop {
         linked: &[Uuid],
         cx: &Context<Self>,
     ) -> Div {
+        self.prose_body(item, linked, &item.text, cx)
+    }
+    fn prose_body(
+        &self,
+        item: &Material,
+        linked: &[Uuid],
+        content: &str,
+        cx: &Context<Self>,
+    ) -> Div {
         let mut links: Vec<_> = linked
             .iter()
             .filter_map(|&id| self.materials.find((false, id)))
@@ -635,7 +660,33 @@ impl Desktop {
             .text_size(ui_px(16.))
             .line_height(ui_px(27.));
         let mut shown = BTreeSet::new();
-        for (i, line) in item.text.lines().enumerate() {
+        let mut lines = content.lines();
+        let mut position = 0usize;
+        while let Some(line) = lines.next() {
+            let i = position;
+            position += 1;
+            if let Some(rows) = quill_design::composer::pipe_table(line, &mut lines) {
+                let table =
+                    stack()
+                        .border_1()
+                        .border_color(color(BORDER))
+                        .rounded_md()
+                        .children(rows.into_iter().enumerate().map(|(index, cells)| {
+                            div()
+                                .flex()
+                                .w_full()
+                                .when(index == 0, |v| {
+                                    v.bg(color(ACCENT).alpha(0.1))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                })
+                                .when(index != 0, |v| v.border_t_1().border_color(color(BORDER)))
+                                .children(cells.into_iter().map(|cell| {
+                                    div().flex_1().min_w_0().p_2().child(cell.to_owned())
+                                }))
+                        }));
+                body = body.child(table);
+                continue;
+            }
             if let Some(id) = gallery::marker(line)
                 && let Some(image) = item.images.iter().find(|p| p.id == id)
             {
@@ -658,6 +709,8 @@ impl Desktop {
                     )
                 } else if let Some(title) = line.strip_prefix("### ") {
                     (heading_style().mt_2(), title)
+                } else if let Some((marker, text)) = quill_design::composer::task_preview(line) {
+                    (div().flex().gap_2().child(marker), text)
                 } else if let Some(text) = line.strip_prefix("- ") {
                     (div().flex().gap_2().child("•"), text)
                 } else if let Some(text) = line.strip_prefix("> ") {
