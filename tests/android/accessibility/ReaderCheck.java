@@ -5,6 +5,10 @@ import android.app.Instrumentation;
 import dev.gpui.mobile.PlaybackCheck;
 import dev.gpui.mobile.MarkdownCheck;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.ParcelFileDescriptor;
+import java.io.IOException;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.KeyEvent;
@@ -46,6 +50,62 @@ public final class ReaderCheck extends Instrumentation {
         }
         // Only report static test labels. Never dump a device's accessibility tree.
         throw new AssertionError("Missing node " + name);
+    }
+
+    // Focus alone cannot catch an all-black surface after a secure IME handoff.
+    // Sample only the returned synthetic reader, never the editor or another app.
+    private void expectFrame(Activity activity) {
+        long deadline = SystemClock.uptimeMillis() + 4000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(150);
+            if (!activity.hasWindowFocus() ||
+                    find(getUiAutomation().getRootInActiveWindow(), "Save entry") == null) continue;
+            Bitmap frame;
+            try (ParcelFileDescriptor.AutoCloseInputStream stream =
+                    new ParcelFileDescriptor.AutoCloseInputStream(
+                            getUiAutomation().executeShellCommand("screencap -p"))) {
+                frame = BitmapFactory.decodeStream(stream);
+            } catch (IOException failure) {
+                throw new AssertionError("Could not sample the restored reader");
+            }
+            if (frame == null) continue;
+            try {
+                int w = frame.getWidth(), h = frame.getHeight();
+                int colour = frame.getPixel(w / 2, h / 2);
+                for (int y = h / 8; y < h * 7 / 8; y += 8) {
+                    if (frame.getPixel(w / 2, y) != colour) return;
+                }
+            } finally {
+                frame.recycle();
+            }
+        }
+        throw new AssertionError("Reader did not present a frame after closing a secure editor");
+    }
+
+    private void editTitle(Activity activity) {
+        expect("Enter title", true);
+        expect("OK", false);
+        AccessibilityNodeInfo field = getUiAutomation().getRootInActiveWindow()
+                .findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        Bundle text = new Bundle();
+        text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Distant lights");
+        if (field == null || !field.isEditable()
+                || !field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) {
+            throw new AssertionError("Could not edit synthetic title");
+        }
+        expect("Distant lights", false);
+        // Give the AOSP keyboard time to finish entering before requesting dismissal.
+        SystemClock.sleep(650);
+        sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER);
+        expect("Save entry", false);
+        expectFrame(activity);
+        expect("Distant lights", true);
+        expect("Cancel", false);
+        SystemClock.sleep(650);
+        expect("Cancel", true);
+        expect("Save entry", false);
+        expectFrame(activity);
+        expect("Distant lights", false);
     }
 
     private void seek() {
@@ -107,17 +167,21 @@ public final class ReaderCheck extends Instrumentation {
             expect("Enter title", false);
             expect("Captain Lark raises", false);
             expect("Discard", true);
+            expect("Discard draft", true);
             expect("Use as template", false);
             expect("New entry", true);
             // Wait for the editor. "Quest" also occurs on the outgoing journal card.
             expect("Enter title", false);
             expect("Save entry", false);
+            editTitle(activity);
+            expect("Collection · Lore", true);
             expect("Quest", true);
             // Await the new collection's accessibility tree. The old button
             // may still be visible briefly and belongs to a different outline.
             expect("Insert outline · Quest", true);
-            expect("## Objectives", false);
+            expect("Objectives", false);
             expect("Discard", true);
+            expect("Discard draft", true);
             expect("Captain Lark raises", false);
             String[] error = {null};
             runOnMainSync(() -> {

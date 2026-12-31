@@ -8,11 +8,14 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -111,7 +114,7 @@ final class JournalInput {
         dialog = new AlertDialog.Builder(activity).setTitle(title)
                 .setView(container)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (d, b) -> finish(id, true, input.getText().toString(), EMPTY))
+                .setPositiveButton(android.R.string.ok, null)
                 .create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
@@ -127,6 +130,43 @@ final class JournalInput {
         });
         input.requestFocus();
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> closeEditor(id, input, true));
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> closeEditor(id, input, false));
+    }
+
+    private void closeEditor(long id, EditText input, boolean accept) {
+        AlertDialog editor = dialog;
+        if (!pending || id != token || editor == null || !input.isEnabled()) return;
+        Runnable close = () -> {
+            if (editor != dialog || !editor.isShowing() || !pending || id != token) return;
+            if (accept) finish(id, true, input.getText().toString(), EMPTY);
+            editor.dismiss();
+        };
+        // Retiring a secure window mid-IME transition can leave the reader black
+        // even after GPUI redraws. Keep FLAG_SECURE on the dialog until it closes.
+        if (Build.VERSION.SDK_INT >= 30 && input.getWindowInsetsController() != null
+                && input.getRootWindowInsets() != null
+                && input.getRootWindowInsets().isVisible(WindowInsets.Type.ime())) {
+            input.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override public WindowInsets onProgress(WindowInsets insets,
+                        java.util.List<WindowInsetsAnimation> running) {
+                    return insets;
+                }
+                @Override public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        input.removeCallbacks(close);
+                        input.postOnAnimation(close);
+                    }
+                }
+            });
+            input.getWindowInsetsController().hide(WindowInsets.Type.ime());
+            input.setEnabled(false);
+            // Some keyboards skip animation callbacks entirely.
+            input.postDelayed(close, 600);
+        } else {
+            close.run();
+        }
     }
 
     void cancel() {

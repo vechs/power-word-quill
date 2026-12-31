@@ -236,17 +236,17 @@ impl Reader {
     }
 
     pub(super) fn review_text(&self, item: &quill_sync::SharedMaterial, cx: &Context<Self>) -> Div {
+        if item.images.is_empty() {
+            return self.draft_text(&item.text, cx);
+        }
+        // Placement edits need literal paragraph numbers and image order.
         let pages = journal::sections(&item.text);
         let page = self.knowledge.body_page.min(pages.len().saturating_sub(1));
         let Some(section) = pages.get(page) else {
             return div();
         };
-        let preview = if item.images.is_empty() {
-            (*section).to_owned()
-        } else {
-            let offset = pages[..page].iter().map(|p| p.len()).sum();
-            numbered_text(&item.text, offset, section.len(), &item.images)
-        };
+        let offset = pages[..page].iter().map(|p| p.len()).sum();
+        let preview = numbered_text(&item.text, offset, section.len(), &item.images);
         stack()
             .children(journal::page_controls(page, pages.len(), cx, |k, page| {
                 k.body_page = page

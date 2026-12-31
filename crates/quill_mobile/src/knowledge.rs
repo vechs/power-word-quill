@@ -26,6 +26,27 @@ const STATUSES: [&str; 5] = ClaimStatus::LABELS;
 const WIRE: [&str; 5] = ClaimStatus::WIRE;
 
 use quill_design::navigation::KnowledgePage as Tab;
+use quill_design::tools::Tool;
+
+fn journal_tool(
+    id: &'static str,
+    tool: Tool,
+    active: bool,
+    cx: &Context<Reader>,
+    action: impl Fn(&mut Reader) + 'static,
+) -> gpui::Stateful<Div> {
+    let (name, glyph) = tool.presentation();
+    action_base(id, tr(name), active, cx, action).child(Controls::new(colours(), 1.).glyph(
+        glyph.path(),
+        20.,
+        if active {
+            colours().paper
+        } else {
+            colours().text
+        },
+    ))
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Comment {
     text: String,
@@ -144,6 +165,8 @@ pub(super) struct Knowledge {
     suggestions: Option<mentions::Links>,
     mentions: Option<mentions::Reverse>,
     picking: bool,
+    confirm_discard: bool,
+    draft_options: Option<edit::Options>,
     source_query: String,
     source_offset: usize,
     collection: Option<usize>,
@@ -323,6 +346,12 @@ impl Reader {
             }
             return;
         }
+        if self.knowledge.confirming_audience
+            && (old.shared.members != self.state.shared.members
+                || self.state.status != Status::Connected)
+        {
+            self.knowledge.confirming_audience = false;
+        }
         self.poll_wizard();
         self.validate_peer();
         if let Some(review) = &self.knowledge.private_review
@@ -472,8 +501,12 @@ impl Reader {
         if k.secret_confirmation.take().is_some() {
             return true;
         }
-        if k.picking {
+        if k.confirm_discard {
+            k.confirm_discard = false
+        } else if k.picking {
             k.picking = false
+        } else if k.draft.is_some() && k.draft_options.take().is_some() {
+            return true;
         } else if k.update.is_some() {
             k.notice = "Save your changes or choose Cancel.".into();
         } else if k.deleting || k.sharing {
@@ -651,16 +684,16 @@ impl Reader {
                             .flex_auto(),
                     )
                     .when(browsing, |v| {
-                        v.child(action(
+                        v.child(journal_tool(
                             "search-journal",
-                            tr("Search"),
+                            Tool::Search,
                             !k.query.is_empty(),
                             cx,
                             |r| r.prompt(Input::Search),
                         ))
-                        .child(action(
+                        .child(journal_tool(
                             "new-entry",
-                            format!("+ {}", tr("New entry")),
+                            Tool::NewEntry,
                             true,
                             cx,
                             |r| r.new_entry("Lore", "Unverified"),
@@ -677,25 +710,36 @@ impl Reader {
                 )
             })
             .when(browsing, |v| {
-                v.child(
-                    row()
-                        .when(self.offers_wizard(), |buttons| {
-                            buttons.child(action(
-                                "wizard-open",
-                                "Campaign wizard",
-                                false,
-                                cx,
-                                Reader::show_wizard,
+                v.child(row().gap_1().children(tabs.into_iter().enumerate().map(
+                    |(i, (tab, name))| {
+                        let selected = k.tab == tab;
+                        action_base(("tab", i), tr(name), selected, cx, move |r| r.set_tab(tab))
+                            .aria_selected(selected)
+                            .px_1()
+                            .gap_1()
+                            .child(Controls::new(colours(), 1.).glyph(
+                                tab.icon().path(),
+                                18.,
+                                if selected {
+                                    colours().paper
+                                } else {
+                                    colours().text
+                                },
                             ))
-                        })
-                        .children(tabs.into_iter().enumerate().map(|(i, (tab, name))| {
-                            action(("tab", i), tr(name), k.tab == tab, cx, move |r| {
-                                r.set_tab(tab)
-                            })
-                            .aria_selected(k.tab == tab)
+                            .when(selected, |v| v.flex_auto().child(tr(name)))
+                            .when(!selected, |v| v.flex_1())
                             .into_any_element()
-                        })),
-                )
+                    },
+                )))
+                .when(self.offers_wizard(), |v| {
+                    v.child(action(
+                        "wizard-open",
+                        "Campaign wizard",
+                        false,
+                        cx,
+                        Reader::show_wizard,
+                    ))
+                })
                 .when(!k.query.is_empty(), |v| {
                     v.child(
                         action("clear-query", format!("×   {}", k.query), false, cx, |r| {
@@ -737,15 +781,18 @@ impl Reader {
         } else {
             k.tab as usize
         };
+        let editing_private =
+            editing && !k.picking && k.review.is_none() && k.private_review.is_none();
+        let notice = || {
+            label(k.notice.clone())
+                .text_color(rgb(colours().accent))
+                .id("journal-notice")
+                .role(Role::Status)
+                .aria_label(k.notice.clone())
+        };
         let controls = top
-            .when(!k.notice.is_empty(), |v| {
-                v.child(
-                    label(k.notice.clone())
-                        .text_color(rgb(colours().accent))
-                        .id("journal-notice")
-                        .role(Role::Status)
-                        .aria_label(k.notice.clone()),
-                )
+            .when(!editing_private && !k.notice.is_empty(), |v| {
+                v.child(notice())
             })
             .when_some(
                 self.state.shared.message.as_ref().filter(|_| {
@@ -776,11 +823,17 @@ impl Reader {
             .min_h_0()
             .overflow_y_scroll();
         let column = stack().flex_1().min_h_0();
-        if scroll_header {
+        let column = if scroll_header || editing_private {
             column.child(scroller.child(stack().child(controls).child(body)))
         } else {
             column.child(controls).child(scroller.child(body))
-        }
+        };
+        column.when(editing_private && !k.confirm_discard, |v| {
+            v.when(!k.notice.is_empty(), |v| {
+                v.child(notice().px_3().line_clamp(2))
+            })
+            .child(self.draft_footer(cx))
+        })
     }
 }
 

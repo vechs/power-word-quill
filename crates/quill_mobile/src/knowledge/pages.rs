@@ -489,9 +489,9 @@ impl Reader {
                             r.knowledge.pages.previous(&r.knowledge.entries);
                         }))
                     })
-                    .child(Self::button(
+                    .child(journal_tool(
                         "graph-reset",
-                        tr("Recenter"),
+                        Tool::Recenter,
                         false,
                         cx,
                         |r| r.knowledge.pages.center(None),

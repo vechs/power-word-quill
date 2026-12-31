@@ -1,6 +1,39 @@
 //! Explicit native edits use a single callback scoped to the current journal.
 use super::*;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Options {
+    Collection,
+    Status,
+}
+
+impl Options {
+    fn values(self) -> &'static [&'static str] {
+        match self {
+            Self::Collection => &CATEGORIES,
+            Self::Status => &STATUSES,
+        }
+    }
+
+    fn current(self, entry: &Entry) -> &str {
+        match self {
+            Self::Collection => &entry.category,
+            Self::Status => &entry.status,
+        }
+    }
+
+    fn visible(self, entry: &Entry) -> bool {
+        self == Self::Collection || entry.category != "Notebook"
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Collection => tr("Collection"),
+            Self::Status => tr("Status"),
+        }
+    }
+}
+
 pub(super) enum Input {
     Search,
     Suggest(bool),
@@ -124,6 +157,7 @@ impl Reader {
     pub(super) fn new_entry(&mut self, category: &str, status: &str) {
         let k = &mut self.knowledge;
         k.draft = Some(Entry::new(category, status));
+        k.body_page = 0;
         k.suggestions = None;
         k.notice.clear();
         k.picking = false;
@@ -296,6 +330,7 @@ impl Reader {
                         item.title = clean.into();
                     } else {
                         item.text = value;
+                        k.body_page = 0;
                     }
                 }
             }
@@ -308,7 +343,8 @@ impl Reader {
             Input::Body => {
                 k.suggestions = None;
                 if let Some(e) = &mut k.draft {
-                    e.text = value
+                    e.text = value;
+                    k.body_page = 0;
                 }
             }
             Input::Date => {
@@ -374,6 +410,65 @@ impl Reader {
         }
     }
 
+    fn discard_private_draft(&mut self, id: &str, confirmed: bool) {
+        if !self.knowledge_dirty()
+            || self.page != Page::Knowledge
+            || self.knowledge.input.is_some()
+            || self.knowledge.picking
+            || !self
+                .knowledge
+                .draft
+                .as_ref()
+                .is_some_and(|entry| entry.id == id)
+            || self.knowledge.confirm_discard != confirmed
+        {
+            return;
+        }
+        let k = &mut self.knowledge;
+        k.confirm_discard = !confirmed;
+        if confirmed {
+            k.draft_options = None;
+            k.draft = None;
+            k.notice.clear();
+            k.covers.borrow_mut().clear();
+            k.suggestions = None;
+        }
+    }
+
+    // Keep the actions reachable even for very long entries. Keep the source
+    // picker separate so a selection cannot accidentally finish a draft.
+    pub(super) fn draft_footer(&self, cx: &Context<Self>) -> Div {
+        let Some(draft) = &self.knowledge.draft else {
+            return row();
+        };
+        let id = draft.id.clone();
+        let actions = row().flex_none().px_3().pb_2();
+        let save_id = id.clone();
+        actions
+            .child(
+                action_base("discard", tr("Discard"), false, cx, move |r| {
+                    r.discard_private_draft(&id, false)
+                })
+                .child(Controls::new(colours(), 1.).glyph(
+                    Glyph::Bin.path(),
+                    22.,
+                    colours().text,
+                )),
+            )
+            .child(
+                action("finish-entry", tr("Save entry"), true, cx, move |r| {
+                    if r.knowledge.draft.as_ref().is_some_and(|d| d.id == save_id)
+                        && !r.knowledge.confirm_discard
+                        && !r.knowledge.picking
+                        && r.knowledge.input.is_none()
+                    {
+                        r.save_draft();
+                    }
+                })
+                .flex_1(),
+            )
+    }
+
     fn save_draft(&mut self) {
         let Some(e) = &self.knowledge.draft else {
             return;
@@ -396,29 +491,124 @@ impl Reader {
             items.insert(0, e.clone())
         }
         if self.save_entries(items) {
+            self.knowledge.draft_options = None;
             self.knowledge.draft = None;
             self.knowledge.transfer = Default::default();
             self.search_book(String::new());
             self.read_entry(id);
         }
     }
+    fn choose_option(&mut self, option: Options, i: usize) {
+        let Some(value) = option.values().get(i) else {
+            return;
+        };
+        let k = &mut self.knowledge;
+        if k.draft_options == Some(option)
+            && let Some(d) = &mut k.draft
+            && option.visible(d)
+        {
+            match option {
+                Options::Collection => (*value).clone_into(&mut d.category),
+                Options::Status => (*value).clone_into(&mut d.status),
+            }
+            k.draft_options = None;
+        }
+    }
+
+    fn draft_options(&self, e: &Entry, cx: &Context<Self>) -> Div {
+        let active = self.knowledge.draft_options;
+        let mut choices = row();
+        for (i, option) in [Options::Collection, Options::Status]
+            .into_iter()
+            .enumerate()
+        {
+            if !option.visible(e) {
+                continue;
+            }
+            let current = option.current(e);
+            let selected = option
+                .values()
+                .iter()
+                .copied()
+                .find(|v| *v == current)
+                .map(tr)
+                .unwrap_or(current);
+            let expanded = active == Some(option);
+            let glyph = if expanded {
+                Glyph::ChevronDown
+            } else {
+                Glyph::ChevronRight
+            };
+            choices =
+                choices.child(
+                    action_base(
+                        ("draft-option", i),
+                        format!("{} · {}", option.label(), selected),
+                        false,
+                        cx,
+                        move |r| {
+                            r.knowledge.draft_options = (!expanded).then_some(option);
+                        },
+                    )
+                    .aria_expanded(expanded)
+                    .max_w_full()
+                    .gap_1()
+                    .child(selected.to_owned())
+                    .child(Controls::new(colours(), 1.).glyph(glyph.path(), 16., colours().text)),
+                );
+        }
+        stack()
+            .child(choices)
+            .when_some(active.filter(|option| option.visible(e)), |v, option| {
+                v.child(label(option.label())).child(row().children(
+                    option.values().iter().enumerate().map(|(i, &value)| {
+                        let selected = option.current(e) == value;
+                        action(("draft-choice", i), tr(value), selected, cx, move |r| {
+                            r.choose_option(option, i)
+                        })
+                        .aria_selected(selected)
+                    }),
+                ))
+            })
+    }
+
     pub(super) fn entry_editor(&self, cx: &Context<Self>) -> Div {
         let Some(e) = &self.knowledge.draft else {
             return stack();
         };
+        if self.knowledge.confirm_discard {
+            let id = e.id.clone();
+            let actions = row()
+                .child(
+                    action("cancel-discard", tr("Cancel"), true, cx, |r| {
+                        r.knowledge.confirm_discard = false;
+                    })
+                    .flex_1(),
+                )
+                .child(
+                    action(
+                        "confirm-discard",
+                        tr("Discard draft"),
+                        false,
+                        cx,
+                        move |r| {
+                            r.discard_private_draft(&id, true);
+                        },
+                    )
+                    .flex_1(),
+                );
+            return card()
+                .child(title(format!("{}?", tr("Discard draft"))))
+                .when(!e.title.trim().is_empty(), |v| {
+                    v.child(label(e.title.clone()).line_clamp(2))
+                })
+                .child(actions);
+        }
         if self.knowledge.picking {
             return self.link_editor(e, cx);
         }
-        let mut v = stack()
-            .child(
-                row()
-                    .child(label(tr("Private draft")).flex_1())
-                    .child(action("discard", tr("Discard"), false, cx, |r| {
-                        r.knowledge.draft = None;
-                        r.knowledge.notice.clear();
-                        r.knowledge.covers.borrow_mut().clear()
-                    })),
-            )
+        let v = stack()
+            .child(label(tr("Private draft")))
             .child(action(
                 "edit-title",
                 if e.title.is_empty() {
@@ -430,27 +620,7 @@ impl Reader {
                 cx,
                 |r| r.prompt(Input::Title),
             ))
-            .child(label(tr("Collection")))
-            .child(row().children(CATEGORIES.iter().enumerate().map(|(i, &c)| {
-                action(("cat", i), tr(c), e.category == c, cx, move |r| {
-                    if let Some(d) = &mut r.knowledge.draft {
-                        d.category = c.into()
-                    }
-                })
-                .aria_selected(e.category == c)
-            })));
-        if e.category != "Notebook" {
-            v = v.child(label(tr("Status"))).child(row().children(
-                STATUSES.iter().enumerate().map(|(i, &s)| {
-                    action(("status", i), tr(s), s == e.status, cx, move |r| {
-                        if let Some(d) = &mut r.knowledge.draft {
-                            d.status = s.into()
-                        }
-                    })
-                    .aria_selected(e.status == s)
-                }),
-            ));
-        }
+            .child(self.draft_options(e, cx));
         v.child(
             row()
                 .child(action(
@@ -505,13 +675,7 @@ impl Reader {
                 ),
         )
         .when(!e.text.is_empty(), |v| {
-            v.child(
-                card().child(
-                    div()
-                        .line_clamp(8)
-                        .child(gpui::text!(id = "private-body-preview", e.text.clone())),
-                ),
-            )
+            v.child(card().child(self.draft_text(&e.text, cx)))
         })
         .child(
             row()
@@ -539,13 +703,6 @@ impl Reader {
                 )),
         )
         .children(self.link_preview(e, cx))
-        .child(action(
-            "finish-entry",
-            tr("Save entry"),
-            true,
-            cx,
-            Self::save_draft,
-        ))
     }
     // Scan only on demand. Never resolve a private link to a shared server copy,
     // even when a private page with the same title is already open.
@@ -762,7 +919,9 @@ mod tests {
             r.knowledge.draft.as_ref().expect("draft").text,
             "## Objectives\n\n## Progress\n\n## Rewards\n\n"
         );
+        r.knowledge.body_page = 3;
         r.accept_input(Input::Body, "My own words".into(), vec![]);
+        assert_eq!(r.knowledge.body_page, 0);
         r.insert_outline(&id, "Quest");
         assert_eq!(
             r.knowledge.draft.as_ref().expect("draft").text,
@@ -821,6 +980,51 @@ mod tests {
         r.accept_input(Input::Body, "New text".into(), vec![]);
         r.toggle_suggestion(&id, "bay", false);
         assert!(r.knowledge.draft.as_ref().expect("draft").links.is_empty());
+    }
+
+    #[test]
+    fn draft_options_close_on_choice_or_back_and_skip_notebook_status() {
+        let mut r = Reader::new(Preferences::default());
+        r.goto(Page::Knowledge);
+        r.new_entry("Quest", "Unverified");
+        r.knowledge.draft_options = Some(Options::Status);
+        r.choose_option(Options::Status, 4);
+        assert!(r.knowledge.draft_options.is_none());
+        assert_eq!(
+            r.knowledge.draft.as_ref().expect("draft").status,
+            "Confirmed"
+        );
+        r.knowledge.draft_options = Some(Options::Collection);
+        assert!(r.knowledge_back());
+        assert!(r.knowledge.draft_options.is_none());
+        r.knowledge.draft_options = Some(Options::Collection);
+        r.choose_option(Options::Collection, rules::collection_index("Notebook"));
+        assert!(!Options::Status.visible(r.knowledge.draft.as_ref().expect("draft")));
+        r.choose_option(Options::Status, 0);
+        assert_eq!(
+            r.knowledge.draft.as_ref().expect("draft").status,
+            "Confirmed"
+        );
+    }
+
+    #[test]
+    fn discard_needs_a_second_action_for_the_same_visible_private_draft() {
+        let mut r = Reader::new(Preferences::default());
+        r.goto(Page::Knowledge);
+        r.new_entry("Quest", "Unverified");
+        let id = r.knowledge.draft.as_ref().expect("draft").id.clone();
+        r.discard_private_draft(&id, true);
+        assert!(r.knowledge.draft.is_some());
+        r.discard_private_draft(&id, false);
+        assert!(r.knowledge.confirm_discard);
+        assert!(r.knowledge_back());
+        assert!(!r.knowledge.confirm_discard);
+        r.discard_private_draft(&id, false);
+        r.discard_private_draft("other-id", true);
+        assert!(r.knowledge.draft.is_some());
+        r.discard_private_draft(&id, true);
+        assert!(!r.knowledge.confirm_discard);
+        assert!(r.knowledge.draft.is_none());
     }
 
     #[test]

@@ -30,22 +30,45 @@ pub(crate) fn edit(id: u64, title: &str, value: &str, multiline: bool) -> bool {
 /// Markdown is an explicit operation. Never infer formatting tools from
 /// multiline input, which also includes dialogue and plain comments.
 pub(crate) fn markdown(id: u64, value: &str) -> bool {
-    let labels = [
-        "Markdown",
-        "Heading",
-        "Bold",
-        "Italic",
-        "List",
-        "Callout",
-        "Undo",
-        "Redo",
-        "Text",
-        "Text is too long.",
-        "Select text outside the image marker.",
-    ]
-    .map(tr);
+    let tools = quill_design::composer::FORMATS
+        .iter()
+        .map(|format| (format.action, tr(format.label)))
+        .chain([("undo", tr("Undo")), ("redo", tr("Redo"))])
+        .collect::<Vec<_>>();
+    let labels = (
+        tr("Markdown"),
+        tools,
+        tr("Text"),
+        tr("Text is too long."),
+        tr("Select text outside the image marker."),
+    );
     serde_json::to_string(&labels)
         .is_ok_and(|title| request(id, Operation::Markdown, &title, value))
+}
+
+// SAFETY: Matches MarkdownBar.nativeFormat. Only the returned local string
+// leaves this call. No editor data is sent to the client or kept in a static.
+#[expect(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_mobile_MarkdownBar_nativeFormat<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    action: JString<'a>,
+    selection: JString<'a>,
+    placeholder: JString<'a>,
+) -> JString<'a> {
+    env.with_env(|env| {
+        let selection = selection.to_string();
+        let Some(format) = quill_design::composer::format_action(&action.to_string()) else {
+            return env.new_string(selection);
+        };
+        env.new_string(format.apply(
+            &selection,
+            0..selection.encode_utf16().count(),
+            &placeholder.to_string(),
+        ))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 pub(crate) fn token(id: u64, title: &str) -> bool {

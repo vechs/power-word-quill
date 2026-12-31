@@ -396,7 +396,7 @@ impl Reader {
                 )
                 .children(self.alert_links(entry, cx))
                 .children(self.cover(entry, 150.))
-                .child(self.journal_text(entry, &links, cx));
+                .child(self.render_body(&entry.text, Some((entry, &links)), cx));
         if entry.shared
             && self.visible_campaign()
             && let Some(id) = entry.id.strip_prefix("shared:")
@@ -655,8 +655,20 @@ pub(super) fn sections(mut text: &str) -> Vec<&str> {
 }
 
 impl Reader {
-    fn journal_text(&self, entry: &Entry, links: &[&Entry], cx: &Context<Self>) -> Div {
-        let pages = sections(&entry.text);
+    /// A draft has no authorised navigation context. Show the same formatting
+    /// as a saved entry without resolving links or fetching illustrations.
+    pub(super) fn draft_text(&self, text: &str, cx: &Context<Self>) -> Div {
+        self.render_body(text, None, cx)
+    }
+
+    fn render_body(
+        &self,
+        text: &str,
+        reading: Option<(&Entry, &[&Entry])>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let pages = sections(text);
+        let links = reading.map_or(&[][..], |(_, links)| links);
         let page = self.knowledge.body_page.min(pages.len().saturating_sub(1));
         let mut targets = links
             .iter()
@@ -672,7 +684,10 @@ impl Reader {
         let Some(section) = pages.get(page) else {
             return body;
         };
-        let pictures = if entry.shared && self.visible_campaign() {
+        let pictures = if let Some((entry, _)) = reading
+            && entry.shared
+            && self.visible_campaign()
+        {
             self.state
                 .shared
                 .items
@@ -688,7 +703,7 @@ impl Reader {
         let mut layout = illustrations::Layout::new(pictures, &pages[..page]);
         for (index, line) in section.lines().enumerate() {
             if let Some((slot, picture)) = layout.take(line) {
-                if let Some(picture) = picture {
+                if let (Some((entry, _)), Some(picture)) = (reading, picture) {
                     body = body.child(self.illustration(entry, slot, picture, cx));
                 }
                 continue;
@@ -728,6 +743,33 @@ impl Reader {
                         .p_2(),
                     q,
                 )
+            } else if let Some((box_mark, task)) = quill_design::composer::task_preview(line) {
+                // The Android reader font lacks ballot boxes. Use the
+                // shared tick and expose the state without a fake control.
+                let done = box_mark == "☑";
+                let size = self.prefs.text_size();
+                let mark = div()
+                    .id(("journal-task", index))
+                    .role(Role::Label)
+                    .aria_label(format!(
+                        "{} · {}",
+                        tr("Task"),
+                        tr(if done { "Completed" } else { "Pending" })
+                    ))
+                    .flex_none()
+                    .mt(px(size * 0.23))
+                    .size(px(size))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgb(colours().accent))
+                    .when(done, |view| {
+                        view.child(Controls::new(colours(), 1.).glyph(
+                            Glyph::Check.path(),
+                            size - 2.,
+                            colours().accent,
+                        ))
+                    });
+                (div().flex().gap_2().pl_2().child(mark), task)
             } else if let Some(bullet) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "))
             {
                 (div().flex().pl_2().child("• "), bullet)
@@ -772,10 +814,10 @@ impl Reader {
                     )
                 }),
             ));
-            if spans.is_empty() {
+            let Some((entry, _)) = reading.filter(|_| !spans.is_empty()) else {
                 body = body.child(element.child(styled));
                 continue;
-            }
+            };
             let ranges = spans.iter().map(|(range, _)| range.clone()).collect();
             let ids: Vec<_> = spans.into_iter().map(|(_, id)| id.to_owned()).collect();
             let source = entry.id.clone();
@@ -803,7 +845,9 @@ impl Reader {
             );
             body = body.child(element.child(interactive));
         }
-        if page + 1 == pages.len() {
+        if page + 1 == pages.len()
+            && let Some((entry, _)) = reading
+        {
             for (slot, picture) in layout.remaining() {
                 body = body.child(self.illustration(entry, slot, picture, cx));
             }

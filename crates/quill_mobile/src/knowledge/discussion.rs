@@ -6,6 +6,7 @@ mod citation;
 mod notification;
 pub(super) use alerts::Jump;
 pub(super) use notification::Mention;
+use quill_design::composer::{Audience, ReaderAccess};
 use quill_sync::{REACTIONS, SharedMaterial, SharedMaterials, material_protocol::COMMENT_PAGE};
 
 const AUDIENCES: [(&str, &str); 4] = [
@@ -23,6 +24,38 @@ fn audience_changed(before: &SharedMaterial, after: &SharedMaterial) -> bool {
                     .recipients
                     .iter()
                     .any(|id| !after.recipients.contains(id))))
+}
+
+fn reader_impact(
+    shared: &SharedMaterials,
+    before: &SharedMaterial,
+    after: &SharedMaterial,
+) -> Vec<ReaderAccess<String>> {
+    fn eligible(item: &SharedMaterial) -> impl Fn(&str, bool) -> bool + '_ {
+        let audience = Audience::ALL
+            .into_iter()
+            .find(|a| a.key() == item.visibility)
+            .unwrap_or_default();
+        let selected: std::collections::HashSet<_> =
+            item.recipients.iter().map(String::as_str).collect();
+        move |id, gm| audience.includes_reader(gm, selected.contains(id))
+    }
+    let old = eligible(before);
+    let proposed = eligible(after);
+    shared
+        .members
+        .iter()
+        .filter(|m| m.user_id != shared.user_id)
+        .filter_map(|m| {
+            let gm = m.is_campaign_gm();
+            ReaderAccess::between(
+                m.user_id.clone(),
+                &m.name,
+                old(&m.user_id, gm),
+                proposed(&m.user_id, gm),
+            )
+        })
+        .collect()
 }
 
 struct Candidate<'a> {
@@ -718,7 +751,7 @@ impl Reader {
             let preview = k
                 .update
                 .as_ref()
-                .map_or_else(|| div().child(e.text.clone()), |v| self.review_text(v, cx));
+                .map_or_else(|| self.draft_text(&e.text, cx), |v| self.review_text(v, cx));
             panel = panel
                 .child(
                     card()
@@ -856,7 +889,23 @@ impl Reader {
             && k.update
                 .as_ref()
                 .is_some_and(|before| audience_changed(before, &item));
-        if changes_audience {
+        let reviewed = k
+            .update
+            .as_ref()
+            .filter(|_| changes_audience)
+            .map(|before| reader_impact(shared, before, &item));
+        if let (Some(before), Some(readers)) = (&k.update, &reviewed) {
+            for (heading, names) in ReaderAccess::summary(
+                readers,
+                before.visibility == "selected",
+                item.visibility == "selected",
+            ) {
+                panel = panel.child(
+                    card()
+                        .child(label(tr(heading)).text_color(rgb(colours().accent)))
+                        .child(names),
+                );
+            }
             panel = panel.child(
                 label(tr(
                     "Changing the audience removes all comments and reactions.",
@@ -902,6 +951,16 @@ impl Reader {
                             || r.knowledge.recipients != item.recipients
                             || AUDIENCES[r.knowledge.audience].1 != item.visibility
                         {
+                            return;
+                        }
+                        if let Some(expected) = &reviewed
+                            && !r.knowledge.update.as_ref().is_some_and(|before| {
+                                reader_impact(&r.state.shared, before, &item) == *expected
+                            })
+                        {
+                            r.knowledge.confirming_audience = false;
+                            r.knowledge.notice =
+                                tr("This entry changed. Review the current version.").into();
                             return;
                         }
                         if changes_audience && (!confirming || !r.knowledge.confirming_audience) {
@@ -957,6 +1016,36 @@ pub(super) mod tests {
         assert_eq!(options[2].caption, "robin · selected");
         assert!(options[2].selected);
         assert!(!options[1].selected);
+    }
+
+    #[test]
+    fn audience_preview_tracks_gm_role_and_excludes_author() {
+        let shared = SharedMaterials {
+            user_id: "self".into(),
+            members: serde_json::from_value(serde_json::json!([
+                {"name":"Author","user_id":"self","role":"gm"},
+                {"name":"Robin","user_id":"one","role":"gm"},
+                {"name":"Sam","user_id":"two","role":"owner"}
+            ]))
+            .expect("roster"),
+            ..Default::default()
+        };
+        let old = SharedMaterial {
+            visibility: "campaign".into(),
+            ..Default::default()
+        };
+        let new = SharedMaterial {
+            visibility: "gm".into(),
+            ..Default::default()
+        };
+        let impact = reader_impact(&shared, &old, &new);
+        assert_eq!(
+            ReaderAccess::summary(&impact, false, false),
+            [
+                ("Lose access", "Sam".to_owned()),
+                ("Keep access", "Robin".to_owned())
+            ]
+        );
     }
 
     #[test]

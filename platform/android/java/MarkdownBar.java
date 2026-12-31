@@ -15,6 +15,8 @@ final class MarkdownBar {
     static final int MARKDOWN_LIMIT = 1024 * 1024;
     private final EditText input;
     private final JSONArray labels;
+    private final JSONArray tools;
+    private static native String nativeFormat(String action, String selection, String placeholder);
     private final Context context;
 
     MarkdownBar(EditText input, String messages) {
@@ -22,6 +24,7 @@ final class MarkdownBar {
         context = input.getContext();
         try {
             labels = new JSONArray(messages);
+            tools = labels.getJSONArray(1);
         } catch (JSONException invalid) {
             throw new IllegalArgumentException("Invalid label array");
         }
@@ -35,14 +38,36 @@ final class MarkdownBar {
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         LinearLayout tools = new LinearLayout(context);
         int size = (int) Math.ceil(48 * context.getResources().getDisplayMetrics().density);
-        for (int i = 1; i <= 7; ++i) {
-            final int tool = i;
+        for (int i = 0; i < this.tools.length(); ++i) {
+            JSONArray descriptor = this.tools.optJSONArray(i);
+            if (descriptor == null) continue;
+            String action = descriptor.optString(0);
+            String label = descriptor.optString(1);
             Button button = new Button(context, null, android.R.attr.borderlessButtonStyle);
             button.setAllCaps(false);
-            button.setText(labels.optString(i));
+            button.setContentDescription(label);
+            button.setTooltipText(label);
+            button.setPadding(0, 0, 0, 0);
             button.setMinWidth(size);
-            button.setOnClickListener(v -> apply(tool));
-            tools.addView(button, LinearLayout.LayoutParams.WRAP_CONTENT, size);
+            button.setTextSize(19);
+            switch (action) {
+                case "heading": button.setText("H"); break;
+                case "bold":
+                    button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                    button.setText("B"); break;
+                case "italic":
+                    button.setTypeface(android.graphics.Typeface.SERIF, android.graphics.Typeface.ITALIC);
+                    button.setText("I"); break;
+                case "list": button.setText("• —"); break;
+                case "quote": button.setText("❝"); break;
+                case "task": button.setText("☑"); break;
+                case "table": button.setText("▦"); break;
+                case "undo": button.setText("↶"); break;
+                case "redo": button.setText("↷"); break;
+                default: button.setText(label);
+            }
+            button.setOnClickListener(v -> apply(action));
+            tools.addView(button, size, size);
         }
         scroll.addView(tools);
         column.addView(scroll);
@@ -50,10 +75,10 @@ final class MarkdownBar {
         return column;
     }
 
-    void apply(int tool) {
+    void apply(String action) {
         input.requestFocus();
-        if (tool == 6 || tool == 7) {
-            input.onTextContextMenuItem(tool == 6 ? android.R.id.undo : android.R.id.redo);
+        if (action.equals("undo") || action.equals("redo")) {
+            input.onTextContextMenuItem(action.equals("undo") ? android.R.id.undo : android.R.id.redo);
             return;
         }
         Editable text = input.getText();
@@ -63,8 +88,7 @@ final class MarkdownBar {
         // UTF-16 indices come from Android. Do not split a surrogate pair.
         if (start > 0 && start < text.length() && Character.isLowSurrogate(text.charAt(start))) --start;
         if (end > 0 && end < text.length() && Character.isLowSurrogate(text.charAt(end))) ++end;
-        boolean inline = tool == 2 || tool == 3;
-        String marker = tool == 1 ? "## " : tool == 2 ? "**" : tool == 3 ? "*" : tool == 4 ? "- " : "> ";
+        boolean inline = action.equals("bold") || action.equals("italic");
         // Do not rewrite a placement marker, including when the selection
         // covers only part of the reserved line.
         int first = start;
@@ -73,28 +97,54 @@ final class MarkdownBar {
         if (last > first && text.charAt(last - 1) == '\n') --last;
         else while (last < text.length() && text.charAt(last) != '\n') ++last;
         if (android.text.TextUtils.indexOf(text, "![[image:", first, last) >= 0) {
-            Toast.makeText(context, labels.optString(10), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, labels.optString(4), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!inline) {
+        boolean starter = action.equals("table") && start == end;
+        if (starter) {
+            // Pass an empty range rather than converting the current line.
+            // Do not split a table already surrounding the caret.
+            if (last < text.length() - 1 && text.charAt(last + 1) == '|'
+                    && first < last && text.charAt(first) == '|') return;
+            start = end = last;
+        } else if (action.equals("table")) {
+            if (first != start || (end != last && end != last + 1)) return;
+            end = last;
+        } else if (!inline) {
             start = first;
             end = last;
         } else if (end > start && text.charAt(end - 1) == '\n') {
             --end;
         }
-        String selection = start == end ? labels.optString(8, "Text") : text.subSequence(start, end).toString();
-        String suffix = inline ? marker : "";
-        String formatted = marker + selection.replace("\n", suffix + "\n" + marker) + suffix;
+        // Only the selected fragment crosses JNI. Rust owns the formatting
+        // rules, including cycling a task between open, done and plain text.
+        String selection = text.subSequence(start, end).toString();
+        String placeholder = labels.optString(2, "Text");
+        String formatted = nativeFormat(action, selection, placeholder);
+        if (formatted.equals(selection)) return;
+        if (action.equals("table")) {
+            if (starter && first != last) formatted = "\n" + formatted;
+            if (first > 1 && text.charAt(first - 2) == '|' && (!starter || first == last)
+                    || starter && first < last && text.charAt(last - 1) == '|') {
+                formatted = "\n" + formatted;
+            }
+            if (last < text.length() - 1 && text.charAt(last + 1) == '|') formatted += "\n";
+        }
         // LengthFilter truncation would leave a partial delimiter or delete
         // existing text. Fail without modifying the selection instead.
         if (text.length() - (end - start) + formatted.length() > MARKDOWN_LIMIT) {
-            Toast.makeText(context, labels.optString(9), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, labels.optString(3), Toast.LENGTH_SHORT).show();
             return;
         }
         input.beginBatchEdit();
         try {
             text.replace(start, end, formatted);
-            input.setSelection(start + marker.length(), start + formatted.length() - suffix.length());
+            int insertion = selection.isEmpty() ? formatted.indexOf(placeholder) : -1;
+            if (insertion >= 0) {
+                input.setSelection(start + insertion, start + insertion + placeholder.length());
+            } else {
+                input.setSelection(start, start + formatted.length());
+            }
         } finally {
             input.endBatchEdit();
         }
