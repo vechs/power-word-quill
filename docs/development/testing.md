@@ -168,6 +168,24 @@ Run `python3 scripts/benchmark-archive.py target/release/examples/archive-scale 
 
 Times cover one call to the portable ZIP writer or importer at each size. Peak memory includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
 
+## Measure server publication
+
+Use Python 3.9+, PostgreSQL 17 tools and a trusted release build of `quill_server`. Allow 3 GB of temporary disk for the example. The fixture starts a fresh Unix-socket database and a loopback-only server, creates synthetic sessions and removes them on exit. No hosted service or recorded audio is involved.
+
+```sh
+cargo build --manifest-path crates/quill_server/Cargo.toml --bin quill_server --release --locked --target-dir target/publication
+export PATH="$PWD/target/publication/release:$PATH"
+python3 tests/server/publication_scale.py --samples 10 --sessions 24 64 104 144 --queries
+```
+
+For a paired comparison put the baseline binary on `PATH` and add `--compare-bin /path/to/candidate/release` to the Python command. Both binaries must support the same schema. They share one disposable campaign, alternate request order and retry each other's writes. Leave room for both groups of samples and one warm-up per server before the first checkpoint.
+
+Each session defaults to 7,200 short lines. The timer starts after the client serialises its request and stops once it has read the complete response. Compare the median and tail times for a new session, an exact retry, a stale base, a full replacement with unchanged dialogue, browser catalogue and revision catalogue. Repeat under comparable host load. With ten samples the reported p95 is the maximum.
+
+The optional `--queries` flag requires [pg_stat_statements](https://www.postgresql.org/docs/17/pgstatstatements.html) and [pgstattuple](https://www.postgresql.org/docs/17/pgstattuple.html) in that disposable installation. Statement timings, storage and WAL metrics cover both servers together. Relation sizes include indexes. `gin_lists_reduced` groups publication times by how many of the two [GIN pending lists](https://www.postgresql.org/docs/current/gin.html) grew by fewer entries than the number of inserted lines. A reduction may reflect concurrent maintenance. Checkpoint timing, other writes and index cleanup can affect WAL and latency even when line count stays fixed.
+
+With `--queries`, add `--gin-pending-mb 1`, `4` or `16` to explore the trade-off between frequent small cleanups and rarer long stalls in that temporary database. Compare WAL per publication and actual search behaviour before considering deployment changes. This benchmark does not measure full-text query latency.
+
 ## Measure desktop paging
 
 Run this from the workspace root with the desktop build dependencies installed.

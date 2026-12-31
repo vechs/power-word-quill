@@ -6,7 +6,8 @@ use axum::{
     extract::{Path, Query},
     routing::{post, put},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::{RawValue, to_raw_value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -312,8 +313,12 @@ fn validate(body: &Value, cid: Uuid) -> ApiResult<()> {
     Ok(())
 }
 
+fn is_splice(body: &Value) -> bool {
+    body.get("prefix").is_some() || body.get("suffix").is_some()
+}
+
 fn splice(mut body: Value, old: &mut Value) -> ApiResult<Value> {
-    if body.get("prefix").is_some() || body.get("suffix").is_some() {
+    if is_splice(&body) {
         let count = |k: &str| {
             body[k]
                 .as_u64()
@@ -443,6 +448,18 @@ async fn remove(
 fn success(version: i64) -> Response {
     Json(json!({"version":version})).into_response()
 }
+// Preserve the original {"kind":...,"payload":...} byte order for operation
+// retries across upgrades. Store the exact bytes hashed, even when splice later
+// modifies the request in place. This avoids a second full JSON tree and encode.
+fn revision(kind: &str, payload: &Value) -> ApiResult<Box<RawValue>> {
+    #[derive(Serialize)]
+    struct Operation<'a> {
+        kind: &'a str,
+        payload: &'a Value,
+    }
+    to_raw_value(&Operation { kind, payload }).map_err(|_| INVALID)
+}
+
 async fn mutate(
     state: AppState,
     user: User,
@@ -475,8 +492,8 @@ async fn mutate(
             "speech"
         }
     };
-    let operation = json!({"kind":kind,"payload":body});
-    let hash = Sha256::digest(serde_json::to_vec(&operation).map_err(|_| INVALID)?).to_vec();
+    let operation = revision(kind, &body)?;
+    let hash = Sha256::digest(operation.get().as_bytes()).to_vec();
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("{wid}/{cid}/{sid}"))
         .execute(&mut *tx)
@@ -489,8 +506,25 @@ async fn mutate(
         }
         return Ok(success(version));
     }
-    let current:Option<(i64,bool,Value)>=sqlx::query_as("SELECT version,deleted,body FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE").bind(wid).bind(cid).bind(sid).fetch_optional(&mut *tx).await?;
-    let (version, deleted, mut prior) = current.unwrap_or((0, true, Value::Null));
+    // Keep the same row lock for every writer. Only valid edits and splices
+    // need to transfer and decode the old, potentially large transcript.
+    let needs_body = match action {
+        Action::Publish => is_splice(&body),
+        Action::Edit | Action::Speech => true,
+        Action::Remove => false,
+    };
+    let current: Option<(i64, bool, Option<Value>)> = sqlx::query_as(
+        "SELECT version,deleted,CASE WHEN version=$4 AND $5 THEN body END
+         FROM sessions WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(sid)
+    .bind(base)
+    .bind(needs_body)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (version, deleted, prior) = current.unwrap_or((0, true, None));
     if deleted && action == Action::Remove && version > 0 && base == version - 1 {
         return Ok(success(version));
     }
@@ -507,6 +541,7 @@ async fn mutate(
     if action != Action::Publish && deleted {
         return Err(MISSING);
     }
+    let mut prior = prior.unwrap_or(Value::Null);
     let mut updated = match action {
         Action::Publish => splice(body, &mut prior)?,
         Action::Edit | Action::Speech => {
@@ -577,7 +612,7 @@ async fn mutate(
             .bind(wid).bind(cid).bind(sid).execute(&mut *tx).await?;
     }
     sqlx::query("INSERT INTO revisions (workspace_id,campaign_id,session_id,version,actor,operation_id,request_hash,body) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(wid).bind(cid).bind(sid).bind(next).bind(user.id).bind(op).bind(hash).bind(operation).execute(&mut *tx).await?;
+        .bind(wid).bind(cid).bind(sid).bind(next).bind(user.id).bind(op).bind(hash).bind(operation.as_ref()).execute(&mut *tx).await?;
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
     Ok(success(next))
@@ -586,6 +621,24 @@ async fn mutate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revision_preserves_existing_retry_hash_input() {
+        let payload = json!({
+            "prefix": 2, "suffix": 1, "session_start": 123.456,
+            "lines": [{"speaker": "Zoë", "text": "A \"bell\"\n🛎", "actor": null,
+                       "words": [{"text": "bell", "confidence": 0.99}]}],
+            "base": 5, "live": false
+        });
+        for kind in ["publish", "edit", "speech", "remove"] {
+            let before = json!({"kind":kind, "payload":payload});
+            let encoded = revision(kind, &payload).expect("encode operation");
+            assert_eq!(
+                encoded.get().as_bytes(),
+                serde_json::to_vec(&before).expect("encode legacy operation")
+            );
+        }
+    }
 
     #[test]
     fn text_edits_invalidate_scores_without_losing_audio_or_label_edits() {

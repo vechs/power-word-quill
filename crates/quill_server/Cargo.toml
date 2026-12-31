@@ -86,7 +86,7 @@ opendal-http-transport-reqwest = "0.60"
 reqwest_s3 = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls"] }
 rand = "0.8"
 serde = { workspace = true }
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = "0.11"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio","tls-rustls-ring-webpki","postgres","uuid","json"] }
 tokio = { workspace = true, features = ["net","macros","rt-multi-thread","fs","io-util","time","sync","signal"] }

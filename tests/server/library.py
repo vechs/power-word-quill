@@ -439,8 +439,11 @@ def test(base, password):
         malformed = dict(foundry, event_details=dict(foundry["event_details"], **invalid))
         publish(dict(initial, prefix=1, suffix=0, base=1, lines=[malformed], operation_id=uid()), 400)
     publish(dict(initial, prefix=1, suffix=1, base=1, operation_id=uid()), 400)
-    assert publish(dict(initial, prefix=1, suffix=0, base=1, lines=[foundry],
-                        operation_id=uid()))["version"] == 2
+    splice = dict(initial, prefix=1, suffix=0, base=1, lines=[foundry], operation_id=uid())
+    assert publish(splice) == publish(splice) == {"version": 2}
+    assert publish(initial) == {"version": 1}
+    assert publish(dict(splice, operation_id=uid()), 409)["version"] == 2
+    publish(dict(splice, prefix=0), 409)  # same operation ID, different request
     assert call(session, pub)["lines"] == [entry, foundry]
 
     def invite(role):
@@ -497,6 +500,9 @@ def test(base, password):
             return error.code
     with ThreadPoolExecutor(2) as executor:
         assert sorted(executor.map(concurrent_change, ["A", "B"])) == [200, 409]
+    assert call(session, pub)["lines"] == [entry]
+    assert publish(splice) == {"version": 2}  # replay cannot restore replaced rows
+    assert call(session, pub)["version"] == 4
 
     materials = ws + "/campaigns/" + cid + "/materials"
     item = dict(base=0, title="Ferry", kind="note", text="Investigate", visibility="private")
