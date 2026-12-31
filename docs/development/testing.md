@@ -188,6 +188,26 @@ The optional `--queries` flag requires [pg_stat_statements](https://www.postgres
 
 With `--queries`, add `--gin-pending-mb 1`, `4` or `16` to explore the trade-off between frequent small cleanups and rarer long stalls in that temporary database. Compare WAL per publication and actual search behaviour before considering deployment changes. This benchmark does not measure full-text query latency.
 
+### Compare synchronous acknowledgements
+
+Use the same isolated host requirements with PostgreSQL 17 and allow 10 GiB of temporary space. See the [writer recovery procedure](../server/deploy.md) for quorum and access checks. Use one trusted server binary on PATH. Keep the balance flag and a multiple of six samples to alternate all three orders and their reverses.
+
+```sh
+python3 tests/server/physical_failover.py --balanced --samples 144 --lines 7200 --interval 2 --crash
+```
+
+A local Apple Silicon rehearsal on 30 December 2026 with the debug server and PostgreSQL 17.12 produced these end-to-end synthetic HTTP times. The 432 sessions had 3,110,400 dialogue lines in total. Each mode ran 144 times. Each timed request excludes the inter-request pause, database configuration reload and waiting for the preceding write to reach the standby.
+
+| Acknowledgement | Median | p95 |
+| --- | ---: | ---: |
+| Local commit, asynchronous replica | 335.37 ms | 569.31 ms |
+| Standby WAL flush | 345.79 ms | 636.73 ms |
+| Standby replay | 350.90 ms | 667.41 ms |
+
+After a final catch-up and forced primary stop, both servers reported ready on the promoted standby in 1,067 ms. The ordered session digest covered all 433 sessions including the seed. The revoked device remained blocked, replay returned the original receipt and a new write succeeded. A separate set of 25 shorter runs passed the same checks with 12 clean and 13 immediate stops.
+
+These results describe one machine with Unix sockets and sequential requests. They cannot establish an availability target or explain differences smaller than the run-to-run variation. Include concurrent publication, cross-zone latency, large indexes, standby load and actual controller failover in staging. Use a matched build for comparative measurements. The release publication experiment above uses a different HTTP client and has no physical standby.
+
 ## Measure desktop paging
 
 Run this from the workspace root with the desktop build dependencies installed.

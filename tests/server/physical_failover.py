@@ -1,5 +1,6 @@
 """Rehearse physical streaming replication and a fenced promotion on disposable sockets."""
 import argparse
+import itertools
 import json
 import os
 from pathlib import Path
@@ -34,12 +35,17 @@ def wait(check, label, seconds=40):
     return round(1000 * (time.monotonic() - start))
 
 
-def durability(writer, synchronous):
-    peers, level, state = ("ANY 1 (*)", "remote_apply", "quorum") if synchronous else ("", "on", "async")
+def durability(writer, mode):
+    peers, level, state = {
+        "async": ("", "on", "async"),
+        "flush": ("ANY 1 (*)", "on", "quorum"),
+        "apply": ("ANY 1 (*)", "remote_apply", "quorum"),
+    }[mode]
     sql(writer, f"ALTER SYSTEM SET synchronous_standby_names='{peers}'")
     sql(writer, f"ALTER SYSTEM SET synchronous_commit='{level}'")
     sql(writer, "SELECT pg_reload_conf()")
-    wait(lambda: sql(writer, "SELECT sync_state FROM pg_stat_replication") == state, state)
+    wait(lambda: sql(writer, "SELECT sync_state FROM pg_stat_replication") == state
+         and sql(writer, "SHOW synchronous_commit") == level, mode)
 
 
 def caught_up(writer, reader):
@@ -83,21 +89,35 @@ def exercise(root, primary, standby, hosts, password, args):
     sql(standby, "SELECT pg_wal_replay_resume()")
     print(json.dumps(dict(lag_detected=True, replay_ms=caught_up(primary, standby))), flush=True)
     assert sql(standby, phones) == "0"
-    for mode in [False, True]:
+    modes = ("async", "flush", "apply") if args.balanced else ("async", "apply")
+    samples = {mode: [] for mode in modes}
+    if args.balanced:
+        # Each mode occupies each position equally often over six rounds.
+        orders = itertools.cycle(itertools.permutations(modes))
+        schedule = ((mode, 1) for _ in range(args.samples) for mode in next(orders))
+    else:
+        schedule = ((mode, args.samples) for mode in modes)
+    for mode, batch in schedule:
+        if args.balanced:
+            caught_up(primary, standby)
         durability(primary, mode)
-        durations = []
-        for _ in range(args.samples):
+        durations = samples[mode]
+        for _ in range(batch):
             duration, _, _ = publish(len(saved), args.lines)
             durations.append(duration)
             if args.interval:
                 time.sleep(args.interval)
             if len(durations) % 10 == 0:
-                print(json.dumps(dict(sync=mode, samples=len(durations), elapsed_ms=round(duration, 2),
+                print(json.dumps(dict(mode=mode, sync=mode != "async", samples=len(durations),
+                                      elapsed_ms=round(duration, 2),
                                       replay_ms=caught_up(primary, standby))), flush=True)
-        print(json.dumps(dict(sync=mode, samples=len(durations), lines=args.lines,
-                              median_ms=round(statistics.median(durations), 2),
-                              p95_ms=round(sorted(durations)[(95 * len(durations) - 1) // 100], 2),
-                              db_bytes=int(sql(primary, "SELECT pg_database_size('postgres')")))), flush=True)
+        if len(durations) == args.samples:
+            print(json.dumps(dict(mode=mode, sync=mode != "async", samples=len(durations), lines=args.lines,
+                                  median_ms=round(statistics.median(durations), 2),
+                                  p95_ms=round(sorted(durations)[(95 * len(durations) - 1) // 100], 2),
+                                  db_bytes=int(sql(primary, "SELECT pg_database_size('postgres')")))), flush=True)
+    if args.balanced:
+        durability(primary, "apply")
     # Keep synchronous replication active until the old writer is fenced.
     caught_up(primary, standby)
     fingerprint = """SELECT encode(sha256(convert_to(string_agg(
@@ -133,8 +153,12 @@ def main():
     parser.add_argument("--lines", type=int, default=50)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--interval", type=float, default=0)
+    parser.add_argument("--balanced", action="store_true",
+                        help="Interleave async, standby flush and replay in all six orders")
     parser.add_argument("--crash", action="store_true", help="Stop the disposable writer immediately")
     args = parser.parse_args()
+    if args.balanced and args.samples % 6:
+        parser.error("Use a multiple of six samples for a balanced run")
     if not __debug__:
         parser.error("Run this rehearsal with Python assertions enabled")
     if not (1 <= args.lines <= 10000 and 1 <= args.samples <= 500 and 0 <= args.interval <= 120):
