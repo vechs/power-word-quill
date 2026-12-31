@@ -15,6 +15,9 @@ def generate():
     # free-form labels, participant names or generated prose.
     labels = {"Editor", "Owner", "Correction", "Highlight", "unverified", "contradictory",
               "statement", "theory", "Queued", "Running", "Failed", "Completed", "Cancelled"}
+    # Presentation copy also shared with the native Notebook.
+    journal = (CRATES / "quill_design/src/journal.rs").read_text()
+    labels.update(re.findall(r'Self::\w+ => \(\s*"([^"]+)"\s*,\s*Glyph::', journal))
     # Dynamic editor and demo labels also used by the portal.
     labels.update({"Bold", "Callout", "Changes in this tab disappear when the demo resets.",
                    "Demo · Campaign", "Demo · Private", "Edit entry", "Edit handout", "Edit note",
@@ -24,6 +27,76 @@ def generate():
     # content, arbitrary strings, user names or wire-level field values.
     english = json.loads((CRATES / "quill" / "locales" / "en.json").read_text(encoding="utf-8"))
     fixed = re.compile(r'\b(?:caption\(\s*"\w+",\s*|(?:command|labelled|refresh_button|tool_icon)\(\s*)"([^"\\\n]+)"')
+    labels.update({  # Offline drafts, workspace management and billing
+        'Browser drafts',
+        'Browser draft',
+        'Use draft',
+        'Stage choices',
+        'Replace the selected fields in this editor?',
+        'Save the original and edited title and text on this browser. Signing out clears these drafts.',
+        'Workers',
+        'Membership',
+        'Session access',
+        'Pending invitations',
+        'Readers and invitations',
+        'Workspace activity',
+        'Expire all invitations',
+        'Payment overdue. Grace period ends',
+        'Payment overdue. Check your billing details.',
+        'Subscription ends',
+        'Active through',
+        'Active',
+        'Trial ends',
+        'Subscription expired',
+        'Current plan',
+        'Managed Foundry relay',
+        'Campaign wizard',
+        'Developer API',
+    })
+    labels.update({  # Playback, draft recovery and worker status
+        'Ready',
+        'Buffering…',
+        'Previous save interrupted. Review this destination before confirming. Unlinking keeps any server copy.',
+        'A matching worker checked in within the last two minutes. It may be busy.',
+        'No recent worker matches these settings. The job can still be queued.',
+        'Revision {}',
+        'Attempt {}',
+        '{} earlier jobs in this session',
+        '{} min estimated processing',
+    })
+    labels.update({  # Session readiness, link editing and reader changes
+        'Set a session time',
+        'Add objectives',
+        'Add participants',
+        'Add an opening scene',
+        'Plan basics ready',
+        'Gain access',
+        'Lose access',
+        'Keep access',
+        'Reader list unavailable. Check the audience before saving.',
+        'Previously revealed blocks stay visible to all readers.',
+        'Every reader can access all attached images.',
+        'The draft or its permissions changed. Review it before saving.',
+        'Edit links',
+    })
+    labels.update({  # Clip adjustment, Atlas markers and evidence review
+        'Insert table',
+        'Column',
+        'Map markers',
+        'Map label',
+        'Place marker',
+        'Remove marker',
+        'Review evidence',
+        'Open question',
+        'Included',
+        'Not included',
+        'Adjust selection',
+        'No shared links',
+        'Save typed relationships separately between Only Me knowledge entries.',
+        'Position (%)',
+        'Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.',
+        'Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.',
+    })
     for source in (CRATES / "quill_portal" / "src").rglob("*.rs"):
         if source.name != "tests.rs":
             portal = source.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
@@ -48,6 +121,7 @@ def generate():
         "Advanced", "Audio range", "Any worker", "Full track", "Check times",
         "As soon as available", "Schedule", "Mute", "Unmute", "Restart", "Pause",
     })
+    labels.update({"Journals", "Actors", "Scenes", "Compendiums", "Library", "Events"})
     # Fixed swatch names also serve as accessible labels in the Rust portal.
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})
@@ -55,6 +129,56 @@ def generate():
                    'Uploading', 'Downloading', 'Uploading and downloading', 'Work offline', 'Resume sync'})
     # Browser hotkey labels shared with the session toolbar.
     labels.update({'Find', 'Review', 'Campaign home'})
+    # Shared action definitions and fields whose display names are passed by key.
+    labels.update({'All', 'In-world dates', 'Recording dates', 'Order', 'Dates', 'Oldest first',
+                   'Newest first', 'Filters', 'Quick navigation', 'Find a page', 'Table of contents',
+                   'Link', 'Member of', 'Leads', 'Owns', 'Appears in', 'Investigates', 'Depends on',
+                   'Storage', 'Monthly AI budget', 'Monthly AI input', 'Owned campaigns', 'Usage unavailable',
+                   'Backups', 'Nearing limit', 'Not included', 'Limit reached', 'Over limit', 'Unlimited',
+                   'Library and recordings', 'Assets', 'Next AI reset', 'Remaining', 'Add to calendar', 'Use as template', 'Next session',
+                   'Expand player', 'Collapse player'})
+    # Dynamic outline, evidence, workflow and shortcut labels.
+    labels.update({
+        'Abilities',
+        'Acquisition',
+        'Affiliations',
+        'Aliases',
+        'Allies and enemies',
+        'Appearances',
+        'Campaign role',
+        'Classify turn (then 1–6)',
+        'Compact cards',
+        'Consequences',
+        'Decisions',
+        'Detailed cards',
+        'Fits current storage and campaigns',
+        'History',
+        'Leadership',
+        'Next turn',
+        'No review destination. Check the campaign relay and GM access, then refresh.',
+        'Objectives',
+        'Owned campaigns exceed this plan',
+        'Participants',
+        'Previous turn',
+        'Properties',
+        'Read entry',
+        'Recording tracks added / removed',
+        'Related documents',
+        'Review the cited sources before copying or sending.',
+        'Review your offline corrections before sending the server transcript.',
+        'Rewards',
+        'Select a classification with spoken dialogue.',
+        'Select fewer classifications or review a smaller range.',
+        'Selected lines · {} · at least {} B input',
+        'Selected lines · {} · {} B input',
+        'Shorten the question to 4096 bytes or fewer.',
+        'Storage and campaigns exceed this plan',
+        'Storage exceeds this plan',
+        'Summary',
+        'Transcripts added / removed',
+        'Use HTTPS to request Foundry review. You can still save drafts.',
+        'Workspace role',
+    })
     # Fixed preferences and account actions in the Rust browser hosts.
     labels.update({
         'General', 'Theme', 'Hotkeys', 'Playback',
