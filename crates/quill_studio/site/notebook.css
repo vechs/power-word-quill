@@ -70,3 +70,80 @@ body.hybrid #pwq-reader > div [role=dialog] {
         & .composer-heading ~ .note-toolbar button {min-width:44px}
     }
 }
+
+body.hybrid #pwq-reader > div .note-index .note-kinds {
+    gap:4px;
+    & button {
+        height:auto;
+        padding:4px 8px;
+        text-align:center;
+        white-space:normal;
+        overflow:visible;
+        max-width:100%;
+    }
+    & button::first-line {font-size:inherit; color:inherit; font-weight:inherit}
+}
+
+/* Match the native Notebook reader. Keep Transfer and Journal layout independent. */
+body.hybrid #pwq-reader > div .notebook-browser {
+    & .note-index {
+        padding:var(--space);
+        border-inline-end:var(--line);
+        background:var(--pwq-sidebar);
+    }
+    & .note-index button.note-result {
+        text-align:start;
+        border:0;
+        border-inline-start:2px solid transparent;
+        border-radius:0;
+        background:transparent;
+    }
+    & .note-index button.note-result:is(:hover,[aria-pressed=true]) {
+        background:var(--pwq-selected);
+        border-color:var(--pwq-accent);
+    }
+    & .note-page article.journal-article {
+        width:100%; max-width:var(--pwq-journal-article);
+        margin-inline:auto; padding:var(--space);
+        gap:var(--pair); background:transparent; border:0;
+        line-height:1.65; font-size:calc(var(--pwq-body) + 1px);
+    }
+    & article :is(h1,h2,h3) {font:700 1.4em/1.3 Georgia,serif; color:inherit}
+    & article h1 {font-size:1.75em}
+    & .note-kind {
+        background:var(--pwq-selected); color:var(--pwq-text);
+        padding:2px var(--pwq-gap); border-radius:var(--pwq-radius);
+    }
+    & .note-owner {margin-inline-end:auto}
+    & .note-heading button[data-compact] {padding:0; flex:none}
+    & .note-heading button:not([data-compact]) {height:auto}
+    & article :is(blockquote,.journal-source) {
+        border-radius:0; background:var(--pwq-sidebar);
+        border-inline-start:2px solid var(--pwq-accent);
+        padding:var(--space) var(--inset);
+    }
+    & article blockquote {font:italic 1.05em/1.5 Georgia,serif}
+    & article li {list-style:disc outside; margin-inline-start:1.25em; padding:0; border:0}
+    & .journal-source {display:grid; gap:var(--pwq-gap); justify-items:start}
+    & .note-secret {border:0; background:var(--pwq-selected); gap:var(--pwq-gap)}
+    & .note-secret .row > strong {font:700 1.18em/1.3 Georgia,serif; color:inherit}
+    & .note-secondary {border-top:var(--line); padding-top:var(--space)}
+    @media (max-width:829px) {
+        & .note-index {padding:4px; background:transparent; border:0}
+        & .note-page article.journal-article {padding:4px}
+        & .note-heading .note-owner {flex:1 0 65%}
+        & .note-heading button[data-compact] {width:var(--pwq-touch)}
+    }
+}
+
+body.hybrid #pwq-reader > div {
+    & .library-feedback {
+        max-width:36rem; margin:clamp(12px,8vh,72px) auto;
+        padding:var(--inset); background:var(--pwq-sidebar);
+        border:var(--line); border-radius:var(--pwq-radius);
+        display:grid; gap:var(--pwq-gap); overflow-wrap:anywhere;
+    }
+    & .library-notice {font-weight:600; margin:0; padding-block:var(--pwq-gap)}
+    & .library-notice::before {color:var(--pwq-accent)}
+    & .note-index .library-feedback {margin:0; padding:var(--pwq-gap)}
+}

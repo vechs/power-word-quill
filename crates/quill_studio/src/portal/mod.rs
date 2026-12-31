@@ -33,6 +33,7 @@ pub(super) struct Portal {
     countdown: Option<Entity<Countdown>>,
     fields: Fields,
     scroll: ScrollHandle,
+    leading_turn: std::rc::Rc<std::cell::Cell<u32>>,
     focus: Option<u32>,
     page: u32,
     root: std::rc::Rc<Node>,
@@ -210,16 +211,22 @@ mod wasm {
     /// # Errors
     /// The window closed while dispatching the action.
     #[wasm_bindgen]
-    pub fn portal_canvas_shortcut(key: &str) -> Result<bool, JsError> {
-        let idle = SESSION.with(|cell| {
-            cell.get().is_some_and(|(app, _)| {
+    pub fn portal_canvas_shortcut(key: &str, now_ms: f64) -> Result<bool, JsError> {
+        let visible = SESSION.with(|cell| {
+            cell.get().and_then(|(app, entity)| {
                 app.clone()
-                    .update(|window, cx| window.focused(cx).is_none())
-                    .unwrap_or(false)
+                    .update(|window, cx| {
+                        window
+                            .focused(cx)
+                            .is_none()
+                            .then(|| entity.read(cx).leading_turn.get())
+                    })
+                    .ok()
+                    .flatten()
             })
         });
-        if idle {
-            super::events::portal_shortcut(key)
+        if let Some(anchor) = visible {
+            super::events::portal_shortcut(key, anchor, now_ms)
         } else {
             Ok(false)
         }

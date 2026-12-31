@@ -19,7 +19,7 @@ function presentGraph(root){
     const element=root.querySelector('.constellation')
     if(!element || root.querySelector('[role=dialog]'))return
     // Small viewports use the accessible list, including after a resize.
-    const width=parseFloat(getComputedStyle(element).getPropertyValue('--pwq-graph-min'))
+    const width=element.classList.contains('exploring') ? 0 : parseFloat(getComputedStyle(element).getPropertyValue('--pwq-graph-min'))
     if(element.getBoundingClientRect().width<width && typeof ResizeObserver==='function'){
         pendingGraph=new ResizeObserver(()=>{
             if(element.isConnected && element.getBoundingClientRect().width>=width){
@@ -44,6 +44,7 @@ const base = document.body.dataset.base || ''
 const page = route => base+'/'+(route==='home'?'campaigns':route==='transcript'?'sessions':route)
 const initial = location.pathname.slice(base.length+1).replace(/\/$/,'')
 const routeToken = path => path==='sessions'?'transcript':path==='campaigns'?'home':path
+const graphKey='pwq.graph.v1'+base
 const selectionKey='pwq.selection'+base
 const loading = document.getElementById('pwq-loading')
 const fallback = new URL(location.pathname,location.origin)
@@ -235,6 +236,11 @@ async function effect(e,deliver){
         catch{deliver('error','The offline setting will only last until reload.')}
         return
     }
+    if(e.kind==='graph-bookmarks'){
+        try{sessionStorage.setItem(graphKey,JSON.stringify(e.list))}
+        catch{deliver('error','Saved views will only last until reload.')}
+        return
+    }
     if(e.kind==='device-zoom'){
         try{(demo?sessionStorage:localStorage).setItem(zoomKey,JSON.stringify(e.pair))}
         catch{deliver('error','Zoom will only last until you reload this page.')}
@@ -253,6 +259,7 @@ async function effect(e,deliver){
             const {sessionEffect}=await import('./session-host.js')
             await sessionEffect({kind:'s:stop'},()=>{},'')
         }
+        sessionStorage.removeItem(graphKey)
         sessionStorage.removeItem(selectionKey)
         location.replace(base+'/')
         return
@@ -279,7 +286,7 @@ async function effect(e,deliver){
     }
     if(e.kind==='download'){
         const link=document.createElement('a')
-        link.href=URL.createObjectURL(new Blob([e.text],{type:'application/octet-stream'}))
+        link.href=URL.createObjectURL(new Blob([e.text],{type:e.name==='PWQ-session.ics'?'text/calendar;charset=utf-8':'application/octet-stream'}))
         link.download=e.name
         link.click()
         setTimeout(()=>URL.revokeObjectURL(link.href),60000)
@@ -329,6 +336,7 @@ globalThis.studio_open = async ok => {
             try{boot.paused=JSON.parse(localStorage.getItem(pauseKey))}catch{ /* private browser */ }
             if(token())try{boot.selection=JSON.parse(sessionStorage.getItem(selectionKey))}catch{ /* use the first permitted session */ }
         }
+        try{boot.graphBookmarks=JSON.parse(sessionStorage.getItem(graphKey))}catch{ /* fresh view */ }
         boot.route=routeToken(boot.returnRoute || initial)
         try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }
         if(!demo)document.addEventListener('visibilitychange',()=>{
@@ -643,13 +651,18 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         return
     }
     const returning=oldDialog&&!dialog
-    const target=control(next,focus) || control(next,previous?.dataset.control)
+    // The track picker and jump control come and go before the player
+    // disclosure, so its numeric control handle can change on expansion.
+    const playerToggle=!dialog && previous?.matches('.audio-details') && next.querySelector('.audio-details')
+    const target=control(next,focus) || playerToggle || control(next,previous?.dataset.control)
         || (returning && next.querySelectorAll('button')[returnIndex])
     if(returning)returnIndex=-1
     if(target){
         target.focus({preventScroll:!focus})
+        if(target===playerToggle && previous.ariaExpanded==='false' && target.ariaExpanded==='true')
+            target.closest('.audio-player').scrollIntoView({block:'nearest'})
         // A partly visible heading may already be below the fold for its content.
-        if(focus && target.matches('.jump-target'))target.scrollIntoView({block:'start'})
+        if(focus && target.matches('.jump-target,[data-turn-start]'))target.scrollIntoView({block:'start'})
         if(selection && target.selectionStart!=null){
             if(target.matches('[data-find] input') && target.value!==previous.value)
                 target.setSelectionRange(target.value.length,target.value.length)
@@ -783,6 +796,17 @@ document.addEventListener('focusin',event=>{
     }
 })
 document.addEventListener('click',event=>{
+    const map=event.target.closest('.atlas-editor .atlas-cover')
+    if(map){
+        const field=map.closest('.atlas-editor').querySelector('input.atlas-position')
+        const {left,top,width,height}=map.getBoundingClientRect()
+        if(field && width && height){
+            const x=Math.round(100*(event.clientX-left)/width)
+            const y=Math.round(100*(event.clientY-top)/height)
+            nativeInput(field,'change',x+','+y)
+        }
+        return
+    }
     if(hybrid && event.target.closest('.open-find')){
         const input=event.target.closest('.session-toolbar').querySelector('[data-find] input')
         input.focus()
@@ -838,9 +862,12 @@ document.addEventListener('change',({target:el})=>{
 document.addEventListener('select',({target:el})=>{
     if(el.matches?.('textarea'))nativeInput(el,'selection',el.selectionStart+','+el.selectionEnd)
 })
+function shortcutKey(event){
+    return (event.ctrlKey !== event.metaKey) && event.key.toLowerCase()==='k' ? 'Mod+K' : event.key
+}
 function shortcutCandidate(event){
     return surface && !login && !event.isComposing && !event.defaultPrevented && !event.repeat &&
-        !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
+        !event.altKey && !event.shiftKey && ((!event.metaKey && !event.ctrlKey) || shortcutKey(event)==='Mod+K')
 }
 // GPUI consumes printable keys on its IME mirror before they bubble.
 // Ask the canvas host about focus before handling a shortcut there.
@@ -848,7 +875,7 @@ if(!hybrid)document.addEventListener('keydown',event=>{
     if(reader.isConnected || !event.target.matches?.('body > textarea') || !shortcutCandidate(event))return
     if(demo && period!==slot()){location.reload();return}
     try{
-        if(portal.portal_canvas_shortcut(event.key)){
+        if(portal.portal_canvas_shortcut(shortcutKey(event),performance.now())){
             event.preventDefault()
             event.stopPropagation()
         }
@@ -856,12 +883,36 @@ if(!hybrid)document.addEventListener('keydown',event=>{
 },true)
 document.addEventListener('keydown',event=>{
     const el=event.target
+    // Arrow navigation only moves focus. Loading a different campaign view
+    // requires deliberate activation, just like clicking the visible button.
+    const strip=el.parentElement
+    if(!event.isComposing && !event.defaultPrevented && !event.altKey && !event.metaKey &&
+        !event.ctrlKey && !event.shiftKey && live(el) && strip?.matches(groups) &&
+        el.matches('button[aria-pressed]')){
+        const buttons=[...strip.querySelectorAll(':scope > button[aria-pressed]:enabled')]
+        const index=buttons.indexOf(el)
+        const target={ArrowLeft:buttons.at(index-1),ArrowRight:buttons[(index+1)%buttons.length],
+                      Home:buttons[0],End:buttons.at(-1)}[event.key]
+        if(target instanceof HTMLButtonElement){
+            event.preventDefault()
+            target.focus()
+            return
+        }
+    }
     if(shortcutCandidate(event) &&
         !el.closest?.('textarea,input,select,[contenteditable],[role=dialog],[role=combobox],[role=textbox],audio,video') &&
         (!el.closest?.('button,a,[role=button]') || /^[a-z0-9]$/i.test(event.key))){
         if(demo && period!==slot()){location.reload();return}
         try{
-            if(portal.portal_shortcut(event.key)){event.preventDefault();return}
+            const rows=reader.querySelectorAll('[data-turn-start]')
+            const viewport=reader.getBoundingClientRect()
+            const visible=row=>{
+                const r=(row.parentElement||row).getBoundingClientRect()
+                return r.bottom>Math.max(0,viewport.top) && r.top<Math.min(innerHeight,viewport.bottom)
+            }
+            // A focused turn can be at the end of the scrollable area.
+            const row=[...rows].find(r=>r===el&&visible(r)) || [...rows].find(visible)
+            if(portal.portal_shortcut(shortcutKey(event),Number(row?.dataset.control)||0,performance.now())){event.preventDefault();return}
         }catch{failure();return}
     }
     if(!surface?.contains(el)||event.isComposing)return

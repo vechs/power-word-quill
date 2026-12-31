@@ -49,7 +49,9 @@ export async function notebookEffect({kind,scope,change,tag,lease,wait,link},sen
         })
         try {
             const notes=await new Promise((resolve,reject)=>{
-                const tx=db.transaction('notes',change?'readwrite':'readonly')
+                // The portal may start a create-only publication immediately
+                // after oncomplete. Flush the destination reservation first.
+                const tx=change ? db.transaction('notes','readwrite',{durability:'strict'}) : db.transaction('notes','readonly')
                 const store=tx.objectStore('notes')
                 const key=change && [scope,change.id]
                 const read=change?store.get(key):store.index('scope').getAll(scope)

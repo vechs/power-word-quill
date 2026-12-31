@@ -125,6 +125,8 @@
         & .plan-sandbox {color:var(--pwq-accent);font-weight:650}
         & .plan-offer ul {margin:0 0 var(--space);padding-inline-start:1.2em;line-height:1.6}
         & .plan-offer li::marker {color:var(--pwq-accent)}
+        & .storage-breakdown {flex-wrap:wrap;gap:var(--space)}
+        & .storage-breakdown > .row {gap:6px;align-items:baseline}
         & .payment-alert,& .quota-warning {color:var(--pwq-danger);font-weight:650}
         & .plan-offer button {margin-block-start:auto}
         & .plan-offer strong {color:var(--pwq-accent)}

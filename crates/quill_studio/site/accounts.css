@@ -10,6 +10,21 @@ body.hybrid #pwq-reader > div {
         & .row.card > small {flex:1 1 14rem}
         & .danger-zone {border-block-start:var(--line); padding-block:var(--space)}
     }
+    @media (width < 640px) {
+        & .admin-page {
+            min-width:0; overflow-wrap:anywhere;
+            & .row:has(> button + button), & .row.card {
+                display:grid; grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));
+                align-items:stretch; width:100%; min-width:0;
+                & > :not(button) {grid-column:1/-1}
+                & > button {white-space:normal; height:auto; min-width:0; align-self:stretch}
+            }
+        }
+        & [role=dialog] .access-impact {
+            display:flex; justify-content:space-between; flex-wrap:wrap;
+            & > strong {font-variant-numeric:tabular-nums; white-space:nowrap}
+        }
+    }
     @media (width < 640px), (pointer:coarse) {
         & :is(.admin-page,[role=dialog],form) :is(button,select,input:not([type=radio],[type=checkbox])) {
             min-height:44px;
@@ -39,6 +54,31 @@ body.hybrid #pwq-reader .wizard-panel {
     & [data-license-text] {white-space:pre-wrap; line-height:1.55}
 }
 body.hybrid #pwq-reader {
+    & > div :is(.foundry-sections,.foundry-actions) {
+        gap:4px; padding-block-end:var(--pwq-gap); border-block-end:var(--line);
+        & button {white-space:normal; height:auto; min-height:44px}
+    }
+    & > div .foundry-sections button {
+        border-color:transparent; background:transparent;
+        &[aria-pressed=true] {color:var(--pwq-accent); background:var(--pwq-selected)}
+    }
+    & > div .foundry-filter {
+        & .search-field {flex:1 1 10rem}
+        & select {max-width:100%; min-height:44px}
+        & button.disclosure {flex:none; padding:0; width:44px; min-height:44px; text-align:center}
+        & button.disclosure::before {margin:0}
+    }
+    & .foundry-contents {
+        display:grid; gap:var(--pwq-gap); min-width:0;
+        & .foundry-entry {height:auto; text-align:start}
+        & [aria-current=page] {border-inline-start:3px solid var(--pwq-accent); opacity:1}
+        & .search-field {width:100%}
+    }
+    & .foundry-jump {
+        align-items:end;
+        & label {width:auto; flex:none; display:flex; align-items:center; gap:var(--space)}
+        & input {width:6rem; min-width:0; font-variant-numeric:tabular-nums}
+    }
     & .foundry-entry.journal-page {margin-inline-start:1.25rem; border-inline-start:var(--line)}
     & .journal-article-live {
         overflow-wrap:anywhere; min-width:0; max-width:100%; line-height:1.55;
@@ -53,5 +93,85 @@ body.hybrid #pwq-reader {
         & .journal-table {overflow-x:auto; max-width:100%}
         & table {width:100%; border-collapse:collapse}
         & td {border:var(--line); padding:.4em .7em}
+    }
+}
+
+/* Settings navigation is projected from the current scope and grants. */
+body.hybrid #pwq-reader > div .admin-page:has(> .admin-layout) {
+    max-width:68rem;
+    overflow-wrap:anywhere;
+    & h1 {font:700 1.7rem/1.25 Georgia,serif}
+    & .admin-layout {
+        display:grid; grid-template-columns:minmax(12rem,14rem) minmax(0,1fr);
+        gap:var(--inset); align-items:start;
+    }
+    & .admin-layout > .row.admin-sections {
+        display:grid; grid-template-columns:minmax(0,1fr); gap:4px;
+        background:var(--pwq-sidebar); padding:var(--pwq-gap);
+        border-radius:var(--pwq-radius);
+    }
+    & .admin-sections > button {
+        text-align:start; white-space:normal; height:auto;
+        padding:var(--pwq-gap) var(--space);
+    }
+    & .admin-sections > button:not([aria-pressed=true]) {
+        background:transparent; border-color:transparent;
+    }
+    & .admin-sections > button:hover {color:var(--pwq-accent)}
+    & .admin-detail {
+        display:flex; flex-direction:column; gap:var(--space);
+    }
+    & .admin-detail h3 {margin:0}
+    & .admin-detail > .card {gap:var(--space)}
+    & .admin-detail > .row:has(> strong) > strong {flex:1 1 100%}
+    @media (width < 800px) {
+        & .admin-layout {grid-template-columns:minmax(0,1fr);gap:var(--space)}
+        & .admin-layout > .row.admin-sections {
+            grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr));
+        }
+        & .admin-sections > button {
+            min-height:var(--pwq-touch); padding-inline:4px; text-align:center;
+        }
+    }
+}
+
+/* Approved browser sessions keep their live data inside a single workspace. */
+body.hybrid #pwq-reader > div .foundry-workspace {
+    display:flex; flex-direction:column; gap:var(--space); min-height:100dvh;
+    padding:0 var(--inset) var(--inset); overflow-wrap:anywhere;
+    & button {white-space:normal; height:auto; min-height:44px}
+    & .foundry-top {
+        position:sticky; top:0; z-index:2; background:var(--pwq-sidebar);
+        width:calc(100% + 2 * var(--inset)); max-width:none;
+        padding:var(--pwq-gap) var(--inset); margin-inline:calc(-1 * var(--inset)); border-bottom:var(--line);
+        & h2 {font-family:Georgia,serif}
+        & img {width:32px}
+        & .foundry-campaign {color:var(--pwq-muted); max-width:42%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+        & button {min-width:44px}
+    }
+    & .foundry-tabs {border-bottom:var(--line); padding-bottom:var(--pwq-gap)}
+    & .foundry-tabs small, & .foundry-sections .refresh-action {margin-inline-start:auto}
+    & .refresh-action {min-width:44px}
+    & .foundry-layout {display:grid; grid-template-columns: minmax(280px,24%) minmax(0,1fr); gap:var(--inset)}
+    & .foundry-navigation {
+        display:flex; flex-direction:column; gap:var(--pwq-gap);
+        background:var(--pwq-sidebar); padding:var(--space); border-radius:var(--pwq-radius);
+        position:sticky; top:78px; max-height:calc(100dvh - 96px); overflow:auto; align-self:start;
+        & .row {justify-content:space-between}
+        & > .row:has(> span) {
+            display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+            & > span {grid-column:1 / -1; grid-row:1; justify-self:center}
+            & > button:only-of-type {grid-column:1 / -1}
+        }
+    }
+    & .foundry-document {
+        display:grid; align-content:start; gap:var(--space); margin-inline:auto; width:100%; max-width:var(--pwq-journal-article);
+        & > h3:first-of-type {font:700 calc(var(--pwq-title) + 6px)/1.3 Georgia,serif}
+    }
+    & .foundry-hint {margin-top:auto; padding-block:var(--space); border-top:var(--line)}
+    @media(max-width:829px){
+        & .foundry-layout {grid-template-columns:minmax(0,1fr)}
+        & .foundry-navigation {position:static; max-height:none}
+        & .foundry-top {gap:var(--pwq-gap); flex-wrap:nowrap}
     }
 }

@@ -75,13 +75,7 @@ body.hybrid #pwq-reader > div .journal {
     & .atlas-zoom button[aria-pressed=true] {
         color:var(--pwq-accent); border-color:var(--selection-line); background:var(--pwq-selected);
     }
-    & .atlas-window {
-        display:block; width:100%; min-width:0; max-height:min(65dvh,498px);
-        overflow:auto; border-radius:var(--pwq-gap);
-    }
-    & .atlas-window img {display:block; width:100%; max-width:none; height:auto; max-height:none}
-    & .atlas-window.zoom-2 img {width:200%}
-    & .atlas-window.zoom-3 img {width:300%}
+    & .atlas-labels {flex-wrap:wrap; overflow-wrap:anywhere}
     & .journal-status {
         color:var(--pwq-accent); padding:2px var(--pwq-gap); border-radius:1em;
         border:var(--line); background:var(--pwq-panel);
@@ -137,4 +131,37 @@ body.hybrid #pwq-reader > div .journal .journal-strip {display:none}
         & .journal-collections {max-height:50dvh}
         & .journal-inspector {order:-1; max-height:45dvh; overflow:auto}
     }
+}
+
+@media(max-width:700px), (pointer:coarse) {
+    body.hybrid #pwq-reader > div :is(.atlas-zoom,.journal-heading) button {
+        min-height:44px; min-width:44px;
+    }
+}
+
+body.hybrid #pwq-reader :is(.journal,.atlas-editor) {
+    & .atlas-window {
+        display:block; width:100%; min-width:0; max-height:min(65dvh,498px);
+        overflow:auto; border-radius:var(--pwq-gap);
+    }
+    & .atlas-window img {display:block; width:100%; max-width:none; height:auto; max-height:none}
+    & .atlas-cover {display:block; position:relative; width:100%; max-width:none; overflow:hidden}
+    & .atlas-window.zoom-2 .atlas-cover {width:200%}
+    & .atlas-window.zoom-3 .atlas-cover {width:300%}
+    & .atlas-note {
+        position:absolute; display:grid; place-items:center;
+        transform:translate(-50%,-50%); width:30px; height:24px; border-radius:6px;
+        background:var(--pwq-accent); color:var(--pwq-panel); font-size:12px;
+        border:1px solid currentColor;
+    }
+    & .atlas-note.cursor {background:var(--pwq-panel); color:var(--pwq-accent); font-size:18px}
+}
+body.hybrid #pwq-reader .atlas-editor {
+    min-width:0; overflow-wrap:anywhere;
+    & .atlas-cover {cursor:crosshair}
+    & .atlas-window {max-height:38dvh}
+    & .atlas-position {width:7em}
+    & .marker-row {display:flex;align-items:center;flex-wrap:nowrap;gap:.5rem;border-block-start:var(--line)}
+    & .marker-row small {flex:1;min-width:0;overflow-wrap:anywhere}
+    & .marker-row button {min-height:var(--pwq-touch);min-width:var(--pwq-touch);flex:none}
 }

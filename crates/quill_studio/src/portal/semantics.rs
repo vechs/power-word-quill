@@ -138,6 +138,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     #[cfg(all(feature = "hybrid", not(feature = "portal")))]
     hybrid::decorate(&el, n)?;
     #[cfg(not(all(feature = "hybrid", not(feature = "portal"))))]
+    if n.has("library-notice") || n.has("audio-state") {
+        attr("role", "status")?;
+    }
     if preferences && !n.class.is_empty() {
         attr("class", &n.class)?;
     }
@@ -170,7 +173,9 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     if tag == "th" {
         let axis = if n.has("column") { "col" } else { "row" };
         attr("scope", axis)?;
-        attr("id", &format!("binding-{axis}-{}", n.value))?;
+        if !n.has("prose-head") {
+            attr("id", &format!("binding-{axis}-{}", n.value))?;
+        }
     }
     if n.has("pref-tabs") {
         attr("role", "tablist")?;
@@ -189,6 +194,14 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         attr("aria-labelledby", "preferences-active")?;
     } else if n.has("pref-title") {
         attr("id", "preferences-title")?;
+    }
+    if let Some((x, y)) = n.atlas_position {
+        attr(
+            "style",
+            &format!("left:clamp(15px,{x}%,100% - 15px);top:clamp(12px,{y}%,100% - 12px)"),
+        )?;
+        attr("title", &n.hint)?;
+        attr("aria-hidden", "true")?;
     }
     if let Some(palette) = &n.preview {
         attr("data-theme-preview", "")?;
@@ -237,6 +250,10 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     }
     if n.readonly {
         attr("readonly", "")?;
+    }
+    if n.has("speech") && !n.has("continuation") {
+        attr("data-turn-start", "")?;
+        attr("tabindex", "-1")?;
     }
     if n.focused {
         attr("tabindex", "-1")?;

@@ -129,6 +129,13 @@ impl Portal {
                 .border_1()
                 .border_color(rgb(if selected { p.accent } else { p.border }))
                 .bg(rgb(if selected { p.selected } else { p.panel }))
+                .when(n.has("note-result"), |b| {
+                    b.rounded_none()
+                        .border_0()
+                        .border_l_2()
+                        .border_color(rgb(if selected { p.accent } else { p.sidebar }))
+                        .bg(rgb(if selected { p.selected } else { p.sidebar }))
+                })
                 .when(metadata && first != title, |b| {
                     b.child(
                         ui.caption(first.to_owned())
@@ -273,6 +280,7 @@ impl Portal {
                     || n.has("swatch"),
                 |el| el.tooltip(move |_, cx| cx.new(|_| ActionHint(help.clone(), p)).into()),
             )
+            .when(parent.has("journal-source"), |b| b.flex_none())
             .when(parent.has("journal-collection"), |v| {
                 v.flex_1().justify_start().font_weight(FontWeight::SEMIBOLD)
             })

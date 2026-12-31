@@ -118,3 +118,21 @@ body.hybrid #pwq-reader > div .graph-explorer {
         }
     }
 }
+
+/* A phone explicitly opening the diagram gets the same SVG and controls.
+   The header stays above the scrollable scene. No second graphics runtime. */
+body.hybrid #pwq-reader > div .graph-explorer {
+    & .explore-graph {display:none}
+    @media (max-width:1199px) {
+        &:not(:has(.mapped)) .explore-graph {display:inline-flex; align-items:center}
+        &:has(.mapped.exploring) {
+            & .graph-stage {display:contents}
+            & .graph-stage > .row:first-child {grid-row:1; padding:0; flex-wrap:wrap}
+            & .graph-details-toggle {display:inline-flex}
+            & .graph-inspector {grid-row:2; max-height:45dvh; overscroll-behavior:contain; border:var(--line)}
+            &:not(.inspecting) .graph-inspector {display:none}
+            & .mapped {min-width:0; min-height:16rem; height:57dvh; touch-action:pan-x pan-y pinch-zoom}
+            & .row button {min-height:var(--pwq-touch)}
+        }
+    }
+}

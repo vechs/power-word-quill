@@ -2,12 +2,6 @@ use quill_design::Glyph;
 use quill_portal::Node;
 
 pub(super) fn symbol(node: &Node) -> Option<Glyph> {
-    if node.has("format-tool") {
-        return quill_design::composer::FORMATS
-            .iter()
-            .find(|tool| tool.glyph.path() == node.glyph)
-            .map(|tool| tool.glyph);
-    }
     if node.glyph.ends_with(".svg") {
         return Glyph::ALL.iter().copied().find(|g| g.path() == node.glyph);
     }
@@ -41,6 +35,7 @@ pub(super) fn symbol(node: &Node) -> Option<Glyph> {
             "Board" => Glyph::Board,
             "Audio" => Glyph::AudioBars,
             "Jobs" => Glyph::Checklist,
+            "Prepare" => Glyph::Template,
             "Timeline" => Glyph::Clock,
             "Notebook" | "Journal" | "Open entry" => Glyph::Book,
             "Transfer" => Glyph::Transfer,

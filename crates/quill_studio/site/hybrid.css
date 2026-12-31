@@ -175,7 +175,7 @@ body.hybrid #pwq-reader > div {
     & .cue {font-variant-numeric:tabular-nums}
     & :is(.speech,.roll) .row {min-height:var(--pwq-control)}
     & .session article p {white-space:pre-wrap}
-    & .notebook {display:grid; grid-template-columns:272px minmax(0,1fr); gap:var(--pair)}
+    & .notebook {display:grid; grid-template-columns:var(--pwq-notebook-index) minmax(0,1fr); gap:var(--pair)}
     & .note-index {
         display:flex; flex-direction:column; gap:var(--pwq-gap);
         max-height:max(220px,calc(100dvh - 180px)); overflow:auto;
@@ -270,22 +270,6 @@ body.hybrid #pwq-reader > div {
 }
 
 body.hybrid #pwq-reader > div {
-    & .actions.section-tabs {
-        background:var(--pwq-paper); padding:0 var(--inset);
-        & h2 {font-size:var(--pwq-title)}
-        & button[aria-pressed] {
-            color:var(--pwq-muted); background:transparent; border:0; border-radius:0;
-            border-bottom:2px solid transparent; padding:14px var(--space);
-        }
-        & button[aria-pressed=true] {border-color:var(--pwq-accent); color:var(--pwq-accent)}
-        & button:hover {color:var(--pwq-text)}
-    }
-    @media (min-width:1150px) {
-        & .actions.section-tabs:has(h2) {
-            padding-top:var(--pair);
-            & h2 {max-width:42%}
-        }
-    }
     & .actions.knowledge-nav {
         & button[data-primary] {margin-inline-start:4px}
         & button[aria-pressed=true] {background:var(--pwq-selected);border-color:color-mix(in srgb,var(--pwq-accent) 35%,transparent)}
@@ -312,7 +296,16 @@ body.hybrid #pwq-reader .prep-desk {
     & .prep-summary { background:var(--pwq-panel); padding:var(--pair); border-inline-start:var(--line); }
     & .prep-summary > div, & .prep-main > div:first-child {justify-content:space-between}
     & .prep-main > div:first-child h2 {margin-inline-end:auto}
+    & .actions.plan-heading {margin:0; padding:0; border:0; align-items:center; flex-wrap:wrap}
+    & .actions.plan-heading [data-compact] {flex:none; padding:0; font-size:0}
+    @media(max-width:700px), (pointer:coarse) {
+        & .actions.plan-heading [data-compact] {min-width:var(--pwq-touch); min-height:var(--pwq-touch)}
+    }
+    & .actions.plan-heading h2 {max-width:100%; white-space:normal}
     & .plan-heading h2 {margin-inline-end:auto}
+    & .plan-progress, & .plan-totals > .row {justify-content:space-between}
+    & .plan-totals strong {font-variant-numeric:tabular-nums; white-space:nowrap}
+    & .plan-progress strong {color:var(--pwq-accent); font-variant-numeric:tabular-nums}
     & .card > button {display:block; text-align:start; width:100%; margin-block:var(--pwq-gap); white-space:normal}
     @media(max-width: 850px) { grid-template-columns:minmax(0,1fr); }
     @media(max-width: 620px) {
@@ -326,3 +319,40 @@ body.hybrid #pwq-reader .prep-desk {
         }
     }
 }
+
+/* A phone sheet has one scroll owner. The title and dismiss button remain
+   reachable when the keyboard reduces the visual viewport. */
+@media (max-width:700px) {
+    body.hybrid #pwq-reader {
+        overscroll-behavior:contain;
+        scroll-padding-block:64px max(16px,env(safe-area-inset-bottom));
+        & > div:has(> [role=dialog]:not(.side-menu,.page-palette)) {
+            padding-block:var(--pwq-gap) 0;
+            align-content:end;
+            & > [role=dialog] {
+                width:100%; margin:0; min-height:0;
+                padding-bottom:max(var(--space),env(safe-area-inset-bottom));
+                border-end-start-radius:0; border-end-end-radius:0;
+                & > .row:first-child:has(> h2) {
+                    position:sticky; top:0; background:var(--pwq-panel); z-index:4;
+                    flex-wrap:nowrap; min-height:var(--pwq-touch);
+                    & h2 {overflow-wrap:anywhere}
+                    & > button[data-compact] {flex:none; min-height:44px; min-width:44px}
+                }
+                & .composer-heading {position:static}
+                & :is(input,textarea,select) {scroll-margin-bottom:var(--space)}
+            }
+        }
+    }
+}
+@media (max-height:460px) {
+    body.hybrid #pwq-reader > div > [role=dialog] > .row:first-child:has(> h2) {
+        position:static;
+    }
+}
+
+body.hybrid #pwq-reader .prose-grid { min-width:0; max-width:100%; overflow-x:auto }
+body.hybrid #pwq-reader .prose-grid table { border-collapse:collapse; width:100%; text-align:start }
+body.hybrid #pwq-reader .prose-grid :is(th,td) { min-width:7em; border:var(--line); padding:var(--pwq-gap); overflow-wrap:anywhere; text-align:start }
+body.hybrid #pwq-reader .prose-grid th { background:color-mix(in srgb,var(--pwq-accent) 10%,transparent) }
+body.hybrid #pwq-reader .link-choices { min-width:0; max-height:35dvh; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }

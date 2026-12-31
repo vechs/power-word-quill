@@ -74,13 +74,20 @@ body.hybrid #pwq-reader > div {
         & .campaign-picker button.campaign-name {flex:1 1 0; padding-left:6px; font-size:var(--pwq-body); text-align:start}
         & .campaign-picker button.tool-icon {width:36px}
     }
-    & .phone-header ~ main .section-tabs > button[aria-pressed] {flex:1 1 auto}
-    @media (max-width:440px) {
-        & .section-tabs:has(.secondary-destination) > button[aria-pressed=false][data-glyph] {
-            font-size:0; min-height:44px; min-width:44px;
-            &::before {display:inline-block; margin:0}
+    & .phone-header ~ main .section-tabs {
+        gap:0;
+        /* A secondary action such as New note must not squeeze or move tabs. */
+        & > button[aria-pressed] {
+            flex:1 1 24%; min-width:var(--pwq-touch); min-height:var(--pwq-touch);
+            overflow-wrap:anywhere; align-self:stretch;
         }
-        & .section-tabs > button.secondary-destination[data-glyph]::before {display:inline-block}
+        & > button:not([aria-pressed]) {flex:1 1 42%; margin:4px 2px}
+    }
+    @media (max-width:359px) {
+        & header.phone-header {gap:3px; padding-inline:4px}
+        & header.phone-header > img {width:22px; height:24px}
+        & .phone-header ~ main .section-tabs {padding-inline:4px}
+        & .phone-header ~ main .section-tabs > button[aria-pressed] {padding-inline:3px}
     }
     &:has(>.side-menu) {display:flex;align-items:stretch; padding:0; justify-content:flex-start}
     & [role=dialog].side-menu {margin:0; width:min(86vw,340px); border-radius:0; padding:16px;
@@ -106,4 +113,31 @@ body.hybrid #pwq-reader .campaign-home {
         & .home-search .row button {flex:1}
         & button {min-height:44px}
     }
+}
+
+/* Leave room for the campaign selector and active destination on tablets.
+   Every compact glyph retains its translated title and accessible name. */
+@media (min-width:701px) and (max-width:980px) {
+    :is(#pwq-navigation,body.hybrid #pwq-reader > div) .actions.section-tabs {
+        & > button[aria-pressed=false][data-glyph] {
+            font-size:0; min-width:44px; min-height:44px;
+            &::before {display:inline-block; margin:0}
+        }
+        & > .campaign-picker {max-width:36%; min-width:0}
+        & > h2 {max-width:38%; flex-basis:auto}
+    }
+}
+
+#pwq-reader [role=dialog].page-palette {
+    width:min(100%,33rem);
+    & > div:has(> .page-group) {
+        display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:6px;
+    }
+    & .page-group, & .search-field {grid-column:1/-1}
+    & .page-group {font-size:.85em;color:var(--pwq-muted);margin:.6em 0 0}
+    & button.menu-destination {min-height:var(--pwq-touch); text-align:start; width:100%; min-width:0}
+    & button[aria-current=page] {border-inline-start:3px solid var(--pwq-accent)}
+    & .search-field {width:100%; position:sticky; top:0; z-index:1; background:var(--pwq-panel)}
+    & button.menu-destination {scroll-margin-block-start:4rem; overflow-wrap:anywhere}
+
 }

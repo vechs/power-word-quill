@@ -22,6 +22,15 @@ fn patch_position(at: f64, elapsed: &str) -> Option<()> {
     if !seek.matches(":active").ok()? {
         seek.set_value_as_number(at);
     }
+    if let Ok(Some(playhead)) = doc.query_selector(".audio-player .audio-playhead")
+        && let Ok(total) = seek.max().parse::<f64>()
+        && total > 0.
+    {
+        let left = 100. * (at / total).clamp(0., 1.);
+        playhead
+            .set_attribute("style", &format!("left:{left}%"))
+            .ok()?;
+    }
     doc.query_selector(".audio-player .audio-elapsed")
         .ok()??
         .set_text_content(Some(elapsed));
@@ -103,10 +112,10 @@ pub fn portal_swatch_destination(index: usize, key: &str) -> usize {
 /// # Errors
 /// The host could not redraw after the action.
 #[wasm_bindgen]
-pub fn portal_shortcut(key: &str) -> Result<bool, JsError> {
+pub fn portal_shortcut(key: &str, anchor: u32, now_ms: f64) -> Result<bool, JsError> {
     let mut handled = false;
     update(|model| {
-        handled = model.shortcut(key);
+        handled = model.shortcut_at(key, anchor, now_ms);
         handled
     })?;
     Ok(handled)

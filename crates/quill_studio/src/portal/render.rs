@@ -12,7 +12,7 @@ trait Presentation {
 }
 impl Presentation for Node {
     fn horizontal(&self) -> bool {
-        self.kind == "header"
+        matches!(self.kind.as_str(), "header" | "tr")
             || matches!(self.key.as_str(), "account" | "account-menu")
             || self.class.split_ascii_whitespace().any(|class| {
                 matches!(
@@ -166,8 +166,7 @@ impl Portal {
         let board = n.is_board();
         let note = n.has("notebook");
         let lane = n.has("lane") || n.has("knowledge-lane");
-        let card =
-            n.kind == "article" || n.has("card") || n.has("note-secret") || n.kind == "fieldset";
+        let card = n.kind == "article" || n.has("card") || n.kind == "fieldset";
         let header = n.kind == "header";
         let gate = n.key == "gate";
         let sheet = n.kind == "dialog";
@@ -279,9 +278,12 @@ impl Portal {
                 .gap_3()
                 .when(compact, |v| v.p_2().gap_1());
         }
+        if n.has("notebook-browser") && !compact {
+            container = container.pt_1();
+        }
         if n.has("note-index") {
             container = container
-                .when(!compact, |v| v.w(px(272.)))
+                .when(!compact, |v| v.w(px(quill_design::composer::INDEX_WIDTH)))
                 .max_h(if compact {
                     px(240.)
                 } else {
@@ -364,6 +366,8 @@ impl Portal {
                 .border_color(rgb(p.border))
                 .p_4()
                 .gap_3();
+        } else if n.has("note-secret") {
+            container = container.bg(rgb(p.selected)).rounded_lg().p_4();
         } else if card && !n.has("speech") && !n.has("journal-article") {
             container = container
                 .bg(rgb(p.panel))
@@ -373,9 +377,7 @@ impl Portal {
                 .p_4()
                 .gap_3()
                 .when(line, |v| v.gap_1().py_3())
-                .when(n.has("roll") || n.has("note-secret"), |v| {
-                    v.border_color(rgb(p.accent))
-                });
+                .when(n.has("roll"), |v| v.border_color(rgb(p.accent)));
         }
         if gate {
             let intro = n.children.iter().any(|c| c.has("intro"));
@@ -446,6 +448,17 @@ impl Portal {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(12.));
         }
+        if matches!(n.kind.as_str(), "th" | "td") {
+            container = container
+                .flex_1()
+                .min_w_0()
+                .p_1()
+                .border_b_1()
+                .border_color(rgb(p.border));
+            if n.kind == "th" {
+                container = container.font_weight(FontWeight::SEMIBOLD);
+            }
+        }
         if n.has("spacer") {
             container = container.flex_1();
         }
@@ -466,6 +479,10 @@ impl Portal {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.accent))
                 .py_1(),
+            "strong" if n.has("secret-title") => container
+                .font_family(quill_ui::heading_family())
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(17.)),
             "strong" | "b" => container
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.accent)),
@@ -510,7 +527,9 @@ impl Portal {
                     .when(!narrow, |v| v.flex_row().items_start());
             } else if n.has("journal-collections") || n.has("journal-inspector") {
                 let index = n.has("journal-collections");
-                let width = if index {
+                let width = if n.has("note-index") {
+                    quill_design::composer::INDEX_WIDTH
+                } else if index {
                     journal::INDEX_WIDTH
                 } else {
                     journal::ASIDE_WIDTH
@@ -519,6 +538,7 @@ impl Portal {
                     .bg(rgb(p.sidebar))
                     .border_color(rgb(p.border))
                     .when(index, |v| v.p_4().gap_1().border_r_1())
+                    .when(n.has("note-index"), |v| v.gap_2().p_3())
                     .when(!index, |v| v.p_5().gap_5().border_l_1())
                     .when(!narrow, |v| {
                         v.w(px(width))
@@ -570,10 +590,32 @@ impl Portal {
                     .py_1()
                     .text_color(rgb(ink));
             } else if n.has("journal-source") {
-                container = container.border_l_2().border_color(rgb(p.accent)).p_3();
+                container = container
+                    .items_start()
+                    .bg(rgb(p.sidebar))
+                    .border_l_2()
+                    .border_color(rgb(p.accent))
+                    .p_3();
             }
         }
-        if n.has("line-source") || n.has("roll-label") {
+        if n.kind == "blockquote" {
+            container = container.bg(rgb(p.sidebar)).rounded_none().px_4().py_3();
+        }
+        if n.has("note-kind") {
+            container = container
+                .rounded_md()
+                .bg(rgb(p.selected))
+                .text_color(rgb(p.text))
+                .px_2()
+                .py_1();
+        }
+        if n.has("notebook-article") {
+            container = container.p_3().gap_5();
+        }
+        if n.has("note-owner") {
+            container = container.flex_1();
+        }
+        if n.has("line-source") || n.has("roll-label") || n.has("library-notice") {
             let ink = if n.has("line-source") {
                 p.muted
             } else {
@@ -744,6 +786,35 @@ impl Portal {
             container = container.child(element);
         }
 
+        if n.has("session-feed") {
+            let visible = std::rc::Rc::clone(&self.leading_turn);
+            let scroll = self.scroll.clone();
+            let turns = n
+                .children
+                .iter()
+                .enumerate()
+                .filter_map(|(index, child)| {
+                    if child.has("turn") {
+                        Some((index, child.children.first()?.id))
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>();
+            container = container.on_children_prepainted(move |bounds, _, _| {
+                let viewport = scroll.bounds();
+                visible.set(
+                    turns
+                        .iter()
+                        .find_map(|&(i, id)| {
+                            let rect = bounds.get(i)?;
+                            (rect.bottom() > viewport.top() && rect.top() < viewport.bottom())
+                                .then_some(id)
+                        })
+                        .unwrap_or_default(),
+                );
+            });
+        }
         let scroller = side
             || (n.has("lane-cards") && !compact)
             || gate

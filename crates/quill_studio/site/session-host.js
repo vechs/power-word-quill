@@ -1,7 +1,13 @@
 // Browser primitives only. The portable controller owns selected tracks,
 // playback grants, positions, transport commands and submission decisions.
 const mount = globalThis.document?.body?.dataset?.base || ''
-let player, transfer, wave
+let player, waitingTimer, transfer, wave, rangeFrame, rangeEnd
+function clearRange(){
+    clip?.abort()
+    if (rangeFrame != null) cancelAnimationFrame(rangeFrame)
+    rangeFrame = null
+    rangeEnd = null
+}
 
 // Observe the playing element only. No second download, microphone request,
 // or rerouting of playback through a potentially suspended audio context.
@@ -9,7 +15,7 @@ function observeWave(audio) {
     let context
     try {
         const capture = audio.captureStream || audio.mozCaptureStream
-        if (!capture || !document.querySelector('.audio-wave')) return
+        if (!capture || !document.querySelector('.audio-wave:not(.audio-overview)')) return
         const stream = capture.call(audio)
         if (!stream.getAudioTracks().length) return
         context = new AudioContext()
@@ -26,7 +32,7 @@ function observeWave(audio) {
         return {
             draw() {
                 if (context.state !== 'running') return
-                const host = document.querySelector('.audio-wave')
+                const host = document.querySelector('.audio-wave:not(.audio-overview)')
                 if (!host) return
                 analyser.getByteTimeDomainData(samples)
                 path.setAttribute('d', 'M'+Array.from(samples,(v,i)=>i+' '+(v/4)).join(' L'))
@@ -37,7 +43,24 @@ function observeWave(audio) {
     } catch { context?.close().catch(()=>{}) }
 }
 
+// pause() can reject a pending play() before its first frame. A newer
+// resume on the same element also supersedes that pending attempt.
+let playAttempt = 0
+async function playCurrent(audio) {
+    const attempt = ++playAttempt
+    try {
+        await audio.play()
+        if (player === audio && attempt === playAttempt && !wave) wave = observeWave(audio)
+    } catch (error) {
+        if (player !== audio || attempt !== playAttempt) return
+        if (error?.name === 'AbortError' && audio.paused && !audio.error) return
+        audio.onerror?.()
+    }
+}
+
 function stopPlayback() {
+    clearRange()
+    clearTimeout(waitingTimer)
     const previous = player
     player = null
     wave?.close()
@@ -45,6 +68,107 @@ function stopPlayback() {
     previous?.pause()
     previous?.removeAttribute('src')
     previous?.load()
+}
+
+// Keep the selected File and the optimistic write condition in this picker
+// only. Never re-open a file or resume across sign-out or campaign changes.
+async function sendChunk(url,headers,body,start,end,size,signal) {
+    const common={mode:'same-origin',cache:'no-store',redirect:'error',signal}
+    const accepted=receipt=>receipt.size===size && receipt.offset===end && receipt.complete===(end===size)
+    for (let attempt=0;attempt<3;attempt++) {
+        signal.throwIfAborted()
+        const put=await fetch(url,{...common,method:'PUT',headers,body}).catch(()=>null)
+        if (put?.ok) {
+            if (accepted(await put.json())) return
+            throw Error()
+        }
+        if (put && ![408,502,503,504].includes(put.status)) throw Error()
+        signal.throwIfAborted()
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)))
+        signal.throwIfAborted()
+        const progress=await fetch(url+'/uploads/'+encodeURIComponent(headers['Upload-Id']),{
+            ...common,headers:headers.Authorization?{Authorization:headers.Authorization}:{}
+        })
+        if (progress.status===404 && start===0) continue
+        if (!progress.ok) throw Error()
+        const state=await progress.json()
+        if (accepted(state)) return
+        if (state.offset!==start || state.size!==size || state.complete!==false) throw Error()
+    }
+    throw Error()
+}
+
+// Export a byte range from the currently playing PCM WAV. Never download or
+// decode the entire recording. Validate both ranges against the same upload.
+let clip
+async function wavSelection(audio, effect, token, signal) {
+    const {upload, size, start, end} = effect
+    const url = new URL(audio.src)
+    if (!token || url.origin!==location.origin || url.pathname!==mount+'/api/v1'+effect.path || url.searchParams.get('upload_id')!==upload ||
+        ![size,start,end].every(Number.isSafeInteger) || size<=44 || start<0 || end<=start) throw Error()
+    async function read(offset, length) {
+        signal.throwIfAborted()
+        const last = offset + length - 1
+        if (length<1 || length>16*1024*1024 || last>=size) throw Error()
+        const response = await fetch(url, {
+            mode:'same-origin', credentials:'omit', cache:'no-store', redirect:'error', signal,
+            headers:{ Authorization:'Bearer '+token, Range:'bytes='+offset+'-'+last, 'If-Match':'"'+upload+'"' }
+        })
+        if (response.status!==206 || response.headers.get('ETag')!=='"'+upload+'"' ||
+            response.headers.get('Content-Range')!=='bytes '+offset+'-'+last+'/'+size ||
+            Number(response.headers.get('Content-Length'))!==length ||
+            response.headers.get('Content-Type')!=='audio/wav') throw Error()
+        const buffer = new Uint8Array(length)
+        let received = 0
+        const reader = response.body.getReader()
+        for (;;) {
+            const {done,value} = await reader.read()
+            if (done) break
+            buffer.set(value,received)
+            received+=value.byteLength
+        }
+        if (received!==length) throw Error()
+        return buffer
+    }
+    // Rebuild the header to avoid copying metadata or trailing chunks.
+    const prefix = await read(0,Math.min(65536,size))
+    const view = new DataView(prefix.buffer)
+    const tag = i=>String.fromCharCode(...prefix.subarray(i,i+4))
+    if(tag(0)!=='RIFF' || tag(8)!=='WAVE')throw Error()
+    let format, offset, bytes
+    for(let i=12;i+8<=prefix.length;){
+        const length=view.getUint32(i+4,true)
+        if(i+8+length>size)throw Error()
+        if(tag(i)==='fmt ' && length>=16)format=i+8
+        if(tag(i)==='data'){offset=i+8;bytes=length;break}
+        i+=8+length+length%2
+    }
+    if(!format || !bytes || view.getUint16(format,true)!==1)throw Error()
+    const rate=view.getUint32(format+4,true), frame=view.getUint16(format+12,true)
+    const channels=view.getUint16(format+2,true), bits=view.getUint16(format+14,true)
+    if(![16,24,32].includes(bits) || channels<1 || channels>2 || rate<8000 || rate>192000 ||
+        frame!==channels*bits/8 || view.getUint32(format+8,true)!==rate*frame || bytes%frame)throw Error()
+    const from=Math.round(start*rate/1000)*frame
+    const to=Math.min(bytes,Math.round(end*rate/1000)*frame)
+    const samples=await read(offset+from,to-from)
+    const padding=samples.length%2
+    const header=new Uint8Array(44)
+    const result=new DataView(header.buffer)
+    header.set(new TextEncoder().encode('RIFF    WAVEfmt '))
+    header.set(prefix.subarray(format,format+16),20)
+    header.set(new TextEncoder().encode('data'),36)
+    result.setUint32(4,36+samples.length+padding,true)
+    result.setUint32(16,16,true)
+    result.setUint32(40,samples.length,true)
+    return new Blob([header,samples,new Uint8Array(padding)],{type:'audio/wav'})
+}
+
+function saveBlob(blob,name){
+    const anchor = document.createElement('a')
+    anchor.href = URL.createObjectURL(blob)
+    anchor.download = name
+    anchor.click()
+    setTimeout(()=>URL.revokeObjectURL(anchor.href),30000)
 }
 
 export async function sessionEffect(effect, send, token) {
@@ -71,11 +195,22 @@ export async function sessionEffect(effect, send, token) {
     case 's:download': {
         const mime = {__proto__:null,md:'text/markdown',html:'text/html',vtt:'text/vtt',csv:'text/csv',srt:'application/x-subrip',txt:'text/plain'}[effect.ext]
         if (!mime) return
-        const anchor = document.createElement('a')
-        anchor.href = URL.createObjectURL(new Blob([effect.data],{type:mime+';charset=utf-8'}))
-        anchor.download = 'PWQ-transcript.'+effect.ext
-        anchor.click()
-        setTimeout(()=>URL.revokeObjectURL(anchor.href),30000)
+        saveBlob(new Blob([effect.data],{type:mime+';charset=utf-8'}),'PWQ-transcript.'+effect.ext)
+        break
+    }
+    case 's:clip': {
+        clip?.abort()
+        const controller=clip=new AbortController()
+        const audio=player
+        try {
+            const file=await wavSelection(audio,effect,token,controller.signal)
+            if (audio===player && !controller.signal.aborted)saveBlob(file,'PWQ-selection.wav')
+        } catch {
+            if (audio===player && !controller.signal.aborted)send('s:clip-error','')
+        } finally {
+            controller.abort()
+            if(clip===controller)clip=null
+        }
         break
     }
     case 's:play': {
@@ -83,30 +218,81 @@ export async function sessionEffect(effect, send, token) {
         const audio = player = new Audio()
         audio.volume = effect.volume / 100
         audio.defaultPlaybackRate = audio.playbackRate = effect.rate / 100
+        let buffering=false
         const report = () => {
             if (player !== audio) return
+            // Background tabs can suspend animation frames. Also bound playback
+            // from timeupdate, without starting another download or timer.
+            if (rangeEnd != null && audio.currentTime >= rangeEnd) {
+                const end = rangeEnd
+                clearRange()
+                audio.pause()
+                audio.currentTime=end
+            }
             send('s:progress',JSON.stringify({
-                upload:effect.upload,at:audio.currentTime,total:audio.duration,paused:audio.paused
+                upload:effect.upload,at:audio.currentTime,total:audio.duration,paused:audio.paused,buffering
             }))
             wave?.draw()
         }
-        audio.ontimeupdate = audio.onpause = audio.onplay = audio.ondurationchange = report
+        // A seek also emits waiting. Keep the live range input mounted through
+        // transient stalls and only announce sustained playback interruptions.
+        audio.onwaiting = () => {
+            if (player !== audio) return
+            clearTimeout(waitingTimer)
+            waitingTimer = setTimeout(() => {
+                if (player === audio && !audio.paused && audio.readyState < 3) {
+                    buffering = true
+                    report()
+                }
+            }, 400)
+        }
+        audio.onplaying = audio.oncanplay = () => {
+            if (player !== audio) return
+            clearTimeout(waitingTimer)
+            if (buffering) {
+                buffering = false
+                report()
+            }
+        }
+        audio.onerror = () => {
+            if(player===audio){stopPlayback();send('s:media-error',effect.upload)}
+        }
+        audio.onpause = () => { buffering = false; report() }
+        audio.ontimeupdate = audio.onplay = audio.ondurationchange = report
         audio.src = mount+'/api/v1'+effect.path+'?upload_id='+encodeURIComponent(effect.upload)
         audio.currentTime = effect.at / 1000
-        try {
-            await audio.play()
-            if (player===audio) wave=observeWave(audio)
-        } catch { if (player===audio) {stopPlayback();send('s:media-error','')} }
+        await playCurrent(audio)
+        break
+    }
+    case 's:clear-range':
+        clearRange()
+        break
+    case 's:play-range': {
+        const audio=player
+        if (!audio || !(effect.at >= 0 && effect.end > effect.at && effect.end <= audio.duration)) return
+        clearRange()
+        rangeEnd=effect.end
+        audio.currentTime=effect.at
+        const check=()=>{
+            if (player!==audio || audio.paused) return
+            if (audio.currentTime >= effect.end) {
+                clearRange()
+                audio.pause()
+                audio.currentTime=effect.end
+            } else rangeFrame=requestAnimationFrame(check)
+        }
+        rangeFrame=requestAnimationFrame(check)
+        await playCurrent(audio)
         break
     }
     case 's:restart':
     case 's:toggle': {
+        clearRange()
         const audio=player
         if (!audio) return
         if (effect.kind==='s:restart') audio.currentTime=0
         if (audio.paused) {
-            try { await audio.play() }
-            catch { if (player===audio) {stopPlayback();send('s:media-error','')} }
+            await playCurrent(audio)
         } else if (effect.kind==='s:toggle') audio.pause()
         break
     }
@@ -117,6 +303,7 @@ export async function sessionEffect(effect, send, token) {
         if (player) player.volume = effect.value / 100
         break
     case 's:seek':
+        clearRange()
         if (player) player.currentTime = Math.max(0,Number(effect.at)||0)
         break
     case 's:upload': {
@@ -133,17 +320,14 @@ export async function sessionEffect(effect, send, token) {
                 if (!file.size || !type.startsWith('audio/')) throw Error()
                 for(let start=0; start<file.size;) {
                     const end=Math.min(file.size,start+4*1024*1024)
-                    const r=await fetch(mount+'/api/v1'+effect.path,{
-                        method:'PUT',mode:'same-origin',cache:'no-store',redirect:'error',
-                        signal:controller.signal,body:file.slice(start,end),
-                        headers:{
-                            ...(token ? {Authorization:'Bearer '+token} : {}),
-                            ...(effect.previous ? {'If-Match':'"'+effect.previous+'"'} : {'If-None-Match':'*'}),
-                            'Content-Range':'bytes '+start+'-'+(end-1)+'/'+file.size,
-                            'Upload-Id':effect.upload,'Content-Type':type
-                        }
-                    })
-                    if (!r.ok || (await r.json()).offset!==end) throw Error()
+                    const headers={
+                        ...(token ? {Authorization:'Bearer '+token} : {}),
+                        ...(effect.previous ? {'If-Match':'"'+effect.previous+'"'} : {'If-None-Match':'*'}),
+                        'Content-Range':'bytes '+start+'-'+(end-1)+'/'+file.size,
+                        'Upload-Id':effect.upload,'Content-Type':type
+                    }
+                    await sendChunk(mount+'/api/v1'+effect.path,headers,file.slice(start,end),
+                        start,end,file.size,controller.signal)
                     if (transfer!==controller) return
                     start=end
                     send('s:uploaded',String(Math.floor(100*end/file.size)))

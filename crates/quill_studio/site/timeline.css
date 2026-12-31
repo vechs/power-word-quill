@@ -158,3 +158,13 @@ body.hybrid #pwq-reader > div .story {
     & .story-week > button {color:var(--pwq-accent); background:var(--pwq-panel)}
     & .story-week > button[aria-pressed=true] {background:var(--pwq-selected); border-color:var(--pwq-accent)}
 }
+
+@media(max-width:700px) {
+    body.hybrid #pwq-reader > div .timeline-page {
+        & .timeline-header {display:flex; gap:var(--pwq-gap); flex-wrap:wrap}
+        & .timeline-header select {flex:1 1 6rem; min-width:0}
+        & .timeline-header h2 {margin:0}
+        & .time-filters {max-height:none; box-shadow:none}
+        & .calendar-settings {flex:1 0 100%; min-width:0}
+    }
+}

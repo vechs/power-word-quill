@@ -6,11 +6,65 @@ use quill_portal::Node;
 use wasm_bindgen::JsValue;
 use web_sys::{Document, Element};
 
+// Build a bounded, decorative envelope alongside the accessible seek slider.
+// Pool maxima before scaling so a narrow screen retains short transients.
+fn overview(el: &Element, hex: &str) -> Result<(), JsValue> {
+    use std::fmt::Write;
+    let Some(doc) = el.owner_document() else {
+        return Ok(());
+    };
+    let ns = Some("http://www.w3.org/2000/svg");
+    let svg = doc.create_element_ns(ns, "svg")?;
+    svg.set_attribute("viewBox", "0 0 1024 512")?;
+    svg.set_attribute("preserveAspectRatio", "none")?;
+    svg.set_attribute("aria-hidden", "true")?;
+    let peaks = hex
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|chunk| {
+            std::str::from_utf8(chunk)
+                .ok()
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .unwrap_or(0)
+        })
+        .collect::<Vec<_>>();
+    for scale in [1, 2, 4] {
+        let mut d = String::new();
+        for (i, bin) in peaks.chunks_exact(scale).enumerate() {
+            let height = usize::from(bin.iter().copied().max().unwrap_or_default()).max(8);
+            write!(d, "M{} {}V{}", i * scale, 256 - height, 256 + height)
+                .map_err(|_| JsValue::NULL)?;
+        }
+        let path = doc.create_element_ns(ns, "path")?;
+        path.set_attribute("d", &d)?;
+        path.set_attribute("stroke-width", &scale.to_string())?;
+        svg.append_child(&path)?;
+    }
+    el.append_child(&svg)?;
+    Ok(())
+}
+
 pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     // Node::class holds presentation roles assigned by Rust view builders.
     // Never put application keys, action payloads or arbitrary values in CSS.
     if !n.class.is_empty() {
         el.set_attribute("class", &n.class)?;
+    }
+    if n.has("audio-overview") {
+        overview(el, &n.value)?;
+    } else if n.has("audio-playhead") || n.has("audio-marked") {
+        // These decorative spans mirror the accessible seek and marker controls.
+        let percent = |v: &str| v.parse::<f64>().unwrap_or_default().clamp(0., 100.);
+        let style = if n.has("audio-playhead") {
+            format!("left:{}%", percent(&n.value))
+        } else {
+            let left = percent(&n.min);
+            format!("left:{left}%;width:{}%", (percent(&n.max) - left).max(0.))
+        };
+        el.set_attribute("aria-hidden", "true")?;
+        el.set_attribute("style", &style)?;
     }
     if let Some(graph) = &n.graph {
         let geometry = serde_json::to_string(graph).map_err(|_| JsValue::NULL)?;
@@ -47,6 +101,7 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
         || n.has("graph-badge")
         || n.has("line-source")
         || n.has("track-state")
+        || n.has("library-notice")
         || n.has("roll-label"))
         && let Some(glyph) = controls::symbol(n)
     {

@@ -39,7 +39,19 @@ body.hybrid #pwq-reader > div {
         gap:0 var(--space); border-bottom:var(--line); padding-bottom:var(--pwq-gap);
         font-variant-numeric:tabular-nums;
     }
+    & .audio-player.player-compact {grid-template-columns:minmax(0,1fr)}
+    @media(min-height:640px) {
+        & .session:has(> .session-toolbar) > .audio-player.player-compact {
+            position:sticky; top:0; z-index:3;
+            background:var(--pwq-paper);
+        }
+        & .player-compact ~ * .session-feed :is(article,button),
+        & .player-compact ~ .session-feed :is(article,button) {scroll-margin-top:150px}
+    }
     & .audio-player .row {gap:4px}
+    & .audio-controls > small {white-space:nowrap}
+    & .audio-controls > .audio-details[aria-expanded=true] {color:var(--pwq-accent)}
+    & .audio-player [data-compact] {flex:none}
     & .audio-player .row > input[type=range] {
         padding:0; width:100%; min-width:4rem; max-width:none; accent-color:var(--pwq-accent);
     }
@@ -48,7 +60,10 @@ body.hybrid #pwq-reader > div {
     & .audio-controls > :is(select,strong) {max-width:min(25%,14rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     & .audio-player :is(select,button) {min-height:32px;padding:0 4px}
     & .audio-player .audio-toggle {color:var(--pwq-accent)}
-    & .audio-wave {grid-column:1/-1}
+    & .audio-wave, & .audio-range {grid-column:1/-1}
+    & .audio-range {flex-wrap:wrap; margin-top:4px}
+    & .audio-range button {font-variant-numeric:tabular-nums; min-width:44px}
+    & .audio-range .play-range {color:var(--pwq-accent)}
     & .audio-wave svg {pointer-events:none}
     @media(max-width:1060px) {
         & .audio-player {grid-template-columns:minmax(0,1fr)}
@@ -59,7 +74,7 @@ body.hybrid #pwq-reader > div {
         & .audio-player :is(select,button,input[type=range]) {min-height:44px}
         & .audio-player button[data-compact] {width:44px}
         & .audio-player .audio-controls > input.pwq-seek {flex:1 1 100%;order:1}
-        & .audio-controls > :is(select,strong):nth-child(2) {flex:1;max-width:none}
+        & .audio-controls > :is(select,strong):nth-child(2) {flex:1;min-width:0;max-width:none}
         & .audio-controls > .audio-speed {max-width:5.3rem}
         & .audio-elapsed::after {content:" /"; color:var(--pwq-muted)}
         & .audio-player .audio-settings {justify-content:start}
@@ -69,6 +84,22 @@ body.hybrid #pwq-reader > div {
     & .selected-track {background:var(--pwq-selected); border-inline-start:3px solid var(--pwq-accent)}
     & .audio-track .track-state {color:var(--pwq-accent); font-weight:600; white-space:nowrap}
     & .audio-track button {min-height:44px}
+    & .audio-overview {container-type:inline-size; position:relative; overflow:hidden}
+    & .audio-overview :is(.audio-playhead,.audio-marked) {
+        position:absolute; inset-block:0; pointer-events:none;
+    }
+    & .audio-overview .audio-playhead {
+        width:2px; margin-inline-start:-1px; background:var(--pwq-text);
+        box-shadow:0 0 0 1px var(--pwq-paper);
+    }
+    & .audio-overview .audio-marked {
+        min-width:2px; border-inline:1px solid var(--pwq-accent);
+        background:color-mix(in srgb,var(--pwq-accent) 30%,transparent);
+    }
+    & .audio-overview path {display:none}
+    @container (width < 512px) {& .audio-overview path:nth-child(3) {display:block}}
+    @container (512px <= width < 1024px) {& .audio-overview path:nth-child(2) {display:block}}
+    @container (width >= 1024px) {& .audio-overview path:first-child {display:block}}
     & .audio-wave:empty {display:none}
     & .audio-wave svg {display:block; width:100%; height:24px; stroke:var(--pwq-die); fill:none}
 }

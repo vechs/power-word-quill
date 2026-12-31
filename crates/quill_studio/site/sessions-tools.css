@@ -65,3 +65,25 @@ body.hybrid #pwq-reader > div .session-tools-layout {
         & .tools-tabs button {min-height:44px}
     }
 }
+
+body.hybrid #pwq-reader > div .job-history {
+    display:grid; gap:var(--pwq-gap); grid-template-columns:minmax(0,1fr);
+    container:jobs / inline-size;
+    & .job-card {display:grid; gap:var(--pwq-gap); grid-template-columns:minmax(0,1fr)}
+    & .job-heading h3 {margin:0; overflow-wrap:anywhere}
+    & .job-status {
+        display:inline-flex; align-items:center; gap:4px; color:var(--pwq-accent);
+        border:var(--line); border-radius:var(--pwq-radius); padding:2px var(--pwq-gap);
+    }
+    @container jobs (min-width: 820px) {
+        & .job-card {grid-template-columns:minmax(0,1fr) auto}
+        & .job-card > :not(.job-actions) {grid-column:1}
+        & .job-actions {grid-column:2; grid-row:1/3; align-self:center}
+    }
+    @media (max-width:700px) {
+        & button {min-height:44px}
+    }
+}
+body.hybrid #pwq-reader > div .worker-wait {
+    padding-inline-start:var(--pwq-gap); border-inline-start:3px solid var(--pwq-accent);
+}
