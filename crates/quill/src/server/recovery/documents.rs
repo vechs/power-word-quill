@@ -19,6 +19,30 @@ struct Entry {
     grant: Option<Uuid>,
     documents: BTreeMap<Uuid, u64>,
     image_count: Option<usize>,
+    document_counts: Option<Counts>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+struct Counts {
+    notes: usize,
+    handouts: usize,
+    knowledge: usize,
+}
+
+impl Counts {
+    fn total(self) -> Option<usize> {
+        self.notes
+            .checked_add(self.handouts)?
+            .checked_add(self.knowledge)
+    }
+
+    fn count(&mut self, kind: Kind) {
+        match kind {
+            Kind::Note => self.notes += 1,
+            Kind::Handout => self.handouts += 1,
+            Kind::Knowledge => self.knowledge += 1,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -27,6 +51,7 @@ pub(super) struct Revision {
     grant: Option<Uuid>,
     documents: BTreeMap<Uuid, u64>,
     image_count: Option<usize>,
+    document_counts: Option<Counts>,
 }
 
 // This is deliberately not a deserialised desktop notebook. No local paths,
@@ -92,6 +117,9 @@ impl Inventory {
                 || plans.contains_key(&entry.id)
                 || entry.name.trim().is_empty()
                 || entry
+                    .document_counts
+                    .is_some_and(|counts| counts.total() != Some(entry.documents.len()))
+                || entry
                     .documents
                     .iter()
                     .any(|(id, rev)| id.is_nil() || *rev == 0)
@@ -114,6 +142,7 @@ impl Inventory {
                         grant: entry.grant,
                         documents: entry.documents,
                         image_count: entry.image_count,
+                        document_counts: entry.document_counts,
                     }),
                 },
             );
@@ -129,6 +158,16 @@ impl Plan {
 
     pub(crate) fn image_count(&self) -> Option<usize> {
         self.revision.as_ref().and_then(|r| r.image_count)
+    }
+
+    // Absent on older servers. Never infer kind from the title or tags.
+    pub(crate) fn document_breakdown(&self) -> Option<[(&'static str, usize); 3]> {
+        let counts = self.revision.as_ref()?.document_counts?;
+        Some([
+            ("Notes", counts.notes),
+            ("Handouts", counts.handouts),
+            ("Knowledge", counts.knowledge),
+        ])
     }
 
     pub(crate) fn document_count(&self) -> usize {
@@ -152,7 +191,10 @@ impl Plan {
             || revision.account != manifest.account
             || entry.name != self.name
             || entry.grant != revision.grant
-            || (self.documents && entry.documents != revision.documents)
+            || (self.documents
+                && (entry.documents != revision.documents
+                    || revision.document_counts.is_some()
+                        && entry.document_counts != revision.document_counts))
             || (self.attachments && entry.image_count != revision.image_count)
             || current
                 .catalog
@@ -197,6 +239,7 @@ impl Plan {
     ) -> StorageResult<Vec<Document>> {
         let revision = self.revision.as_ref().ok_or_else(invalid)?;
         let mut documents = vec![];
+        let mut counts = Counts::default();
         let mut expected = revision.documents.iter();
         let mut after = None;
         let mut budget = 64 * 1024 * 1024usize;
@@ -230,9 +273,16 @@ impl Plan {
                     return Err(invalid().into());
                 }
                 after = Some(doc.id);
+                counts.count(doc.kind);
                 documents.push(doc);
                 progress.documents.fetch_add(1, Ordering::Relaxed);
             }
+        }
+        if revision
+            .document_counts
+            .is_some_and(|expected| expected != counts)
+        {
+            return Err(invalid().into());
         }
         if self.attachments
             && let Some(expected) = revision.image_count
@@ -293,6 +343,48 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_pins_document_kinds_to_visible_revisions() -> StorageResult<()> {
+        let workspace = Uuid::new_v4();
+        let cid = Uuid::new_v4();
+        let note = Uuid::new_v4();
+        let mut data = json!({"id":workspace,"name":"Harbour","sessions":[],"references":[],
+            "recovery":{"version":1,"account":Uuid::new_v4(),"campaigns":[
+                {"id":cid,"name":"Coast","grant":null,"documents":{note.to_string():2},
+                 "document_counts":{"notes":0,"handouts":1,"knowledge":0}}
+            ]}
+        });
+        let mut inventory: Inventory = serde_json::from_value(data.clone())?;
+        let mut plan = inventory
+            .plans(workspace)?
+            .remove(&cid)
+            .ok_or_else(invalid)?;
+        plan.documents = true;
+        assert_eq!(
+            plan.document_breakdown(),
+            Some([("Notes", 0), ("Handouts", 1), ("Knowledge", 0)])
+        );
+        let progress = Progress::default();
+        let page =
+            |kind: &str| json!([{"id":note,"version":2,"kind":kind,"title":"Piers","text":"Fog."}]);
+        plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&page("handout"))?))?;
+        assert!(
+            plan.collect_pages(&progress, |_| Ok(serde_json::to_vec(&page("note"))?))
+                .is_err()
+        );
+        let counts = &mut data["recovery"]["campaigns"][0]["document_counts"];
+        counts["handouts"] = json!(0);
+        counts["notes"] = json!(1);
+        assert!(
+            plan.check_revision(&serde_json::from_value(data.clone())?)
+                .is_err()
+        );
+        data["recovery"]["campaigns"][0]["document_counts"]["knowledge"] = json!(usize::MAX);
+        let mut invalid: Inventory = serde_json::from_value(data)?;
+        assert!(invalid.plans(workspace).is_err());
+        Ok(())
+    }
 
     #[test]
     fn campaign_checkpoint_rejects_missing_permissions_new_sessions_and_account_switches()

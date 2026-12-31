@@ -610,7 +610,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         restarted.cycle(None, true)?,
         Update::MetadataReview
     ));
-    let item = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    let key = linked
+        .checkpoints()?
+        .into_iter()
+        .find(|c| c.kind == "searches")
+        .and_then(|c| c.review)
+        .ok_or_else(invalid)?;
+    let item = linked.metadata_comparison(Some(key))?.ok_or_else(invalid)?;
     assert_eq!(item.kind, "searches");
     item.apply(&linked, metadata::Choice::Merge, &mut Settings::default())?;
     restarted.metadata_checked = None;
@@ -635,7 +641,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         restarted.cycle(None, true)?,
         Update::MetadataReview
     ));
-    let comparison = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    let comparison = linked.metadata_comparison(None)?.ok_or_else(invalid)?;
     assert!(comparison.verify(&linked, &engine.api));
     assert_eq!(send(2, "Sam")?, 3);
     assert!(!comparison.verify(&linked, &engine.api));
@@ -649,7 +655,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
             .apply(&linked, metadata::Choice::Desktop, &mut Settings::default())
             .is_err()
     );
-    let comparison = linked.metadata_comparison()?.ok_or_else(invalid)?;
+    let comparison = linked.metadata_comparison(None)?.ok_or_else(invalid)?;
     assert!(comparison.verify(&linked, &engine.api));
     comparison.apply(&linked, metadata::Choice::Desktop, &mut Settings::default())?;
     restarted.metadata_checked = None;

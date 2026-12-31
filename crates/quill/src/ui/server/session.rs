@@ -2,6 +2,7 @@
 use super::*;
 use library::Audience;
 mod profile;
+mod usage;
 pub(super) use profile::Appearance;
 
 fn browser_url(origin_url: &str) -> Option<String> {
@@ -30,6 +31,8 @@ pub(in crate::ui) struct Personal {
     profile: Preferences,
     name: Field,
     saving: bool,
+    scope: Arc<AtomicBool>,
+    usage: Option<usage::Usage>,
     id: Uuid,
 }
 
@@ -107,6 +110,8 @@ impl Desktop {
                             profile,
                             name,
                             saving: false,
+                            scope: Arc::clone(&stop),
+                            usage: None,
                             id: Uuid::new_v4(),
                         })));
                         cx.notify();
@@ -129,6 +134,33 @@ impl Desktop {
         form: &Personal,
         cx: &Context<Self>,
     ) -> (String, Div, Option<Stateful<Div>>) {
+        #[cfg(pwq_knowledge_capture)]
+        if self.settings.demo
+            && form.id.is_nil()
+            && let Some(usage) = &form.usage
+        {
+            return (
+                tr("Plan and usage").into(),
+                self.usage_form(usage, "https://example.invalid/preferences#plan".into(), cx),
+                None,
+            );
+        }
+        if !Arc::ptr_eq(&form.scope, &self.server.stop) || !self.server.can_manage() {
+            return (
+                tr("Preferences").into(),
+                div().child(label(tr(LOGIN_CHANGED)).whitespace_normal()),
+                None,
+            );
+        }
+        if let Some(usage) = &form.usage
+            && let Some(link) = self.server.account.as_deref().and_then(signin::plan_url)
+        {
+            return (
+                tr("Plan and usage").into(),
+                self.usage_form(usage, link, cx),
+                None,
+            );
+        }
         let mut view = div()
             .flex()
             .flex_col()
@@ -161,11 +193,16 @@ impl Desktop {
             );
             if form.profile.managed_billing
                 && self.server.can_manage()
-                && let Some(link) = self.server.account.as_deref().and_then(signin::plan_url)
+                && self
+                    .server
+                    .account
+                    .as_deref()
+                    .and_then(signin::plan_url)
+                    .is_some()
             {
                 view = view.child(
                     button("account-plan", tr("Plan and usage"))
-                        .on_click(move |_, _, cx| cx.open_url(&link)),
+                        .on_click(cx.listener(|v, _, _, cx| v.load_usage(cx))),
                 );
             }
             tr("Preferences")
@@ -199,7 +236,7 @@ impl Desktop {
         else {
             return;
         };
-        if f.saving {
+        if f.saving || f.usage.is_some() || !Arc::ptr_eq(&f.scope, &self.server.stop) {
             return;
         }
         f.saving = true;

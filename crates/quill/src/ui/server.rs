@@ -66,7 +66,7 @@ struct Publication {
     // Separate from the upload generation. Changing the audio selection
     // must never close a shared editor. Going offline invalidates both.
     material_stop: Arc<AtomicBool>,
-    outbox: Option<String>,
+    outbox: Option<scope::Snapshot>,
     scanning: bool,
     review: Option<Box<Review>>,
     status: &'static str,
@@ -97,6 +97,7 @@ impl Default for Publication {
 pub(super) struct Panel {
     current: Publication,
     metadata: Option<metadata::Panel>,
+    metadata_read: Option<Arc<()>>,
     developer: Option<(Arc<AtomicBool>, crate::server::developer::Features)>,
     others: Vec<Publication>,
     syncing: bool,
@@ -151,6 +152,7 @@ impl Panel {
         Self {
             current: Publication::default(),
             metadata: None,
+            metadata_read: None,
             developer: None,
             others: Vec::new(),
             syncing: false,
@@ -847,6 +849,7 @@ impl Desktop {
                 self.server.syncing = false;
                 self.server.busy = false;
                 self.server.choices = None;
+                self.server.metadata_read = None;
                 self.server.metadata = None;
                 self.server.current.status = EXPIRED;
                 if matches!(self.dialog, Some(Dialog::Personal(_))) {

@@ -4,6 +4,9 @@ use super::*;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct Outbox {
+    /// Included sessions for which the current policy allows at least one
+    /// recording source. This is not an upload or availability receipt.
+    pub selected_audio: usize,
     pub confirmed: usize,
     pub excluded: usize,
     pub new: usize,
@@ -69,6 +72,7 @@ impl Profile {
         let campaign = self.campaign.to_string();
         catalog.references.retain(|row| row.campaign_id == campaign);
         let refs = stamp(&catalog.references)?;
+        let uploads = self.uploads_audio();
         for session in &catalog.sessions {
             if session.campaign_id != campaign {
                 continue;
@@ -79,6 +83,9 @@ impl Profile {
                 return Err(invalid().into());
             }
             if self.scope.includes(id) {
+                if uploads && self.shares_recording(id) {
+                    pending.selected_audio += 1;
+                }
                 match heads.get(&id) {
                     Some(head) if !head.deleted => {
                         if head.revision != stamp(&(session, &refs))? {
@@ -164,6 +171,24 @@ mod tests {
                 .withdrawals,
             1
         );
+        // Check allocation even while paused without probing audio paths.
+        profile.scope.selected_recordings = Some([id, Uuid::new_v4()].into_iter().collect());
+        assert_eq!(
+            profile
+                .outbox(sample.clone(), &heads, root.path())?
+                .selected_audio,
+            1
+        );
+        profile.scope.omit_microphone = true;
+        profile.scope.omit_speaker = true;
+        profile.scope.omit_mixed = true;
+        assert_eq!(
+            profile
+                .outbox(sample.clone(), &heads, root.path())?
+                .selected_audio,
+            0
+        );
+        profile.scope.omit_microphone = false;
         profile.scope.sessions = Some(Default::default());
         assert_eq!(
             profile.outbox(Catalog::default(), &heads, root.path())?,

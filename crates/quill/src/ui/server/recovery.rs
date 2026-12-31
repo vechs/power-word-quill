@@ -37,6 +37,18 @@ pub(super) fn inventory(plan: &Plan, audio: Option<bool>) -> String {
         };
         lines.push(line);
     }
+    if plan.document_count() > 0
+        && let Some(counts) = plan.document_breakdown()
+    {
+        lines.push(
+            counts
+                .into_iter()
+                .filter(|(_, n)| *n > 0)
+                .map(|(title, n)| format!("{} · {n}", tr(title)))
+                .collect::<Vec<_>>()
+                .join("   "),
+        );
+    }
     lines.join("\n")
 }
 
@@ -145,10 +157,11 @@ impl Desktop {
             body = body
                 .child(heading(tr("Recover from server")))
                 .child(label(plan.name.clone()).whitespace_normal())
+                .children(self.recovery_presets(plan, cx))
                 .children(
                     inventory(plan, Some(state.audio))
                         .lines()
-                        .map(|line| label(line.to_owned())),
+                        .map(|line| label(line.to_owned()).whitespace_normal()),
                 )
                 .child(label(summary).whitespace_normal())
                 .child(backup_notice());
@@ -169,7 +182,7 @@ impl Desktop {
                 body = body.child(div().flex().items_center().gap_2().flex_wrap()
                     .child(toggle))
                     .child(label(tr("Includes text and links between copied documents. Secret blocks and discussions stay on the server.")).whitespace_normal());
-                if plan.documents {
+                if plan.documents && plan.image_count() != Some(0) {
                     body = body.child(
                         option_switch(
                             "restore-attachments",
@@ -230,11 +243,15 @@ impl Desktop {
             }
             body = body
                 .child(self.recovery_pages(plan.sessions.len(), cx))
-                .child(
-                    button("restore-confirm", tr("Recover campaign"))
-                        .text_color(color(ACCENT))
-                        .on_click(cx.listener(move |app, _, _, cx| app.recover_campaign(id, cx))),
-                );
+                .when(plan.can_recover(), |body| {
+                    body.child(
+                        button("restore-confirm", tr("Recover campaign"))
+                            .text_color(color(ACCENT))
+                            .on_click(
+                                cx.listener(move |app, _, _, cx| app.recover_campaign(id, cx)),
+                            ),
+                    )
+                });
         } else {
             for (index, plan) in state.plans.iter().enumerate().skip(state.page * 6).take(6) {
                 body = body.child(
@@ -266,6 +283,52 @@ impl Desktop {
                 },
             ))),
         )
+    }
+
+    fn recovery_presets(&self, plan: &Plan, cx: &Context<Self>) -> Option<Div> {
+        use quill_design::sync::{RecoveryChoice, recovery_choices};
+        let choices = recovery_choices(
+            plan.sessions.len(),
+            plan.document_count(),
+            plan.image_count(),
+            plan.track_count(false),
+        );
+        if choices.len() < 2 {
+            return None;
+        }
+        let id = plan.id;
+        let selected = RecoveryChoice {
+            documents: plan.documents,
+            images: plan.attachments,
+            audio: self.server.recovery.audio,
+        };
+        let mut row = div().flex().items_center().flex_wrap().gap_2();
+        let mut labels = Vec::new();
+        for (index, (label, choice)) in choices.into_iter().enumerate() {
+            labels.push(tr(label));
+            row = row.child(
+                button(("recovery-preset", index), labels.join(" + "))
+                    .when(choice == selected, |b| {
+                        b.bg(color(SELECTED)).text_color(color(ACCENT)).child(" ✓")
+                    })
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        let state = &mut app.server.recovery;
+                        if !state.loading
+                            && state.transfer.is_none()
+                            && let Some(current) = state
+                                .selected
+                                .and_then(|i| state.plans.get_mut(i))
+                                .filter(|p| p.id == id)
+                        {
+                            current.documents = choice.documents;
+                            current.attachments = choice.images;
+                            state.audio = choice.audio;
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        Some(row)
     }
 
     fn recovery_pages(&self, len: usize, cx: &Context<Self>) -> Div {
@@ -348,7 +411,7 @@ impl Desktop {
         let Some(plan) = state
             .selected
             .and_then(|i| state.plans.get(i))
-            .filter(|p| p.id == id)
+            .filter(|p| p.id == id && p.can_recover())
             .cloned()
         else {
             return;

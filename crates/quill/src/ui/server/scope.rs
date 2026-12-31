@@ -1,8 +1,88 @@
 //! Publication boundaries belong to the campaign link, not the active session.
 use super::*;
-use crate::server::Scope;
+use crate::server::{Scope, metadata::ReviewKey};
+
+use quill_design::sync::State as SyncState;
 
 const PAGE: usize = 6;
+
+struct Check {
+    name: &'static str,
+    state: SyncState,
+    revision: Option<u64>,
+    target: Option<ReviewKey>,
+}
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+    sessions: Vec<String>,
+    checks: Vec<Check>,
+    recovery: String,
+}
+
+impl Snapshot {
+    fn view(&self, campaign: Uuid, allow_review: bool, cx: &Context<Desktop>) -> Div {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .bg(color(PANEL))
+            .children(
+                self.sessions
+                    .iter()
+                    .map(|s| label(s.clone()).whitespace_normal()),
+            )
+            .children(self.checks.iter().enumerate().map(|(index, check)| {
+                let &Check {
+                    name,
+                    state,
+                    revision,
+                    target,
+                } = check;
+                let (icon, status) = state.presentation();
+                let tint = if matches!(state, SyncState::Review | SyncState::Pending) {
+                    DIE
+                } else {
+                    MUTED
+                };
+                let text = revision.map_or_else(
+                    || tr(status).to_owned(),
+                    |v| format!("{} · v{v}", tr(status)),
+                );
+                let symbol = if let Some(key) =
+                    target.filter(|_| allow_review && state == SyncState::Review)
+                {
+                    tool_button(
+                        ("review-section", index),
+                        icon.path(),
+                        tr("Review campaign data"),
+                    )
+                    .aria_label(format!("{} · {name}", tr("Review campaign data")))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.metadata_review(campaign, Some(key), cx)
+                    }))
+                    .into_any_element()
+                } else {
+                    glyph(icon.path(), 15., tint).into_any_element()
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(symbol)
+                    .child(label(name).flex_1().min_w_0().whitespace_normal())
+                    .child(label(text).text_color(color(tint)))
+            }))
+            .when(!self.recovery.is_empty(), |panel| {
+                panel
+                    .child(label(tr("Recover from server")).text_color(color(DIE)))
+                    .child(label(self.recovery.clone()).whitespace_normal())
+            })
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Draft {
@@ -28,6 +108,32 @@ impl Draft {
                 }
             } else {
                 ids.insert(id);
+            }
+        }
+    }
+
+    /// Snapshot only the listed transcripts. A blanket recording grant must
+    /// never silently extend to new sessions via a bulk transcript action.
+    fn select_current(&mut self, listed: &[Uuid]) {
+        let Some(ids) = &mut self.policy.sessions else {
+            return;
+        };
+        if !listed.iter().any(|id| !ids.contains(id)) {
+            return;
+        }
+        if let Some(audio) = &mut self.policy.selected_recordings {
+            audio.retain(|id| ids.contains(id));
+        } else if self.recordings {
+            self.policy.selected_recordings = Some(ids.clone());
+        }
+        ids.extend(listed.iter().copied());
+    }
+
+    fn clear_selection(&mut self) {
+        if let Some(ids) = &mut self.policy.sessions {
+            ids.clear();
+            if self.recordings || self.policy.selected_recordings.is_some() {
+                self.policy.selected_recordings = Some(Default::default());
             }
         }
     }
@@ -244,7 +350,10 @@ impl Desktop {
                     link.scanning = false;
                     cx.notify();
                     let Some((profile, changes, checkpoints, plan)) = result else {
-                        link.outbox = Some(tr("Could not check local changes.").to_owned());
+                        link.outbox = Some(Snapshot {
+                            sessions: vec![tr("Could not check local changes.").to_owned()],
+                            ..Snapshot::default()
+                        });
                         return;
                     };
                     if !link.profile.as_ref().is_some_and(|p| {
@@ -259,8 +368,9 @@ impl Desktop {
                     }
                     let mut rows = Vec::new();
                     if let Some(counts) = changes {
+                        let included = counts.confirmed + counts.new + counts.changed;
                         rows.push(format!(
-                            "{} · {} {} · {} {}",
+                            "{} · {} {} / {included} · {} {}",
                             tr("Sessions"),
                             tr("Confirmed"),
                             counts.confirmed,
@@ -276,6 +386,12 @@ impl Desktop {
                             tr("Withdrawals"),
                             counts.withdrawals
                         ));
+                        rows.push(format!(
+                            "{} · {} {} / {included}",
+                            tr("Audio"),
+                            tr("Selected"),
+                            counts.selected_audio
+                        ));
                     } else {
                         rows.push(tr("Could not check local changes.").to_owned());
                     }
@@ -286,43 +402,47 @@ impl Desktop {
                             tr("Review server edits")
                         ));
                     }
+                    let mut checks = Vec::new();
+                    let authorised = !rejected && profile.workspace.owns(campaign);
                     if let Some(checkpoints) = checkpoints {
                         for c in checkpoints {
-                            let status = if !c.enabled {
-                                tr("Excluded")
-                            } else if rejected || !profile.workspace.owns(campaign) {
-                                tr("Unavailable")
-                            } else if c.review {
-                                tr("Review")
-                            } else if c.pending {
-                                tr("Pending")
-                            } else if c.version > 0 {
-                                tr("Confirmed")
-                            } else {
-                                tr("Unavailable")
-                            };
-                            let revision =
-                                if c.version > 0 && !rejected && profile.workspace.owns(campaign) {
-                                    format!(" · v{}", c.version)
-                                } else {
-                                    String::new()
-                                };
-                            rows.push(format!("{} · {status}{revision}", metadata::title(c.kind)));
+                            let (state, version) = SyncState::checkpoint(
+                                c.enabled,
+                                authorised,
+                                c.review.is_some(),
+                                c.pending,
+                                c.version,
+                            );
+                            checks.push(Check {
+                                name: metadata::title(c.kind),
+                                state,
+                                revision: version,
+                                target: c.review,
+                            });
                         }
                     } else {
-                        rows.push(format!(
-                            "{} · {}",
-                            tr("Review campaign data"),
-                            tr("Unavailable")
-                        ));
+                        checks.push(Check {
+                            name: tr("Review campaign data"),
+                            state: SyncState::Unavailable,
+                            revision: None,
+                            target: None,
+                        });
                     }
-                    rows.push(format!("{} · {}", tr("History"), tr("Local only")));
-                    rows.push(tr("Recover from server").to_owned());
-                    rows.push(plan.filter(|_| !rejected).map_or_else(
+                    checks.push(Check {
+                        name: tr("History"),
+                        state: SyncState::Local,
+                        revision: None,
+                        target: None,
+                    });
+                    let recovery = plan.filter(|_| !rejected).map_or_else(
                         || tr("Unavailable").to_owned(),
                         |plan| recovery::inventory(&plan, None),
-                    ));
-                    link.outbox = Some(rows.join("\n"));
+                    );
+                    link.outbox = Some(Snapshot {
+                        sessions: rows,
+                        checks,
+                        recovery,
+                    });
                 }
             });
         })
@@ -372,6 +492,7 @@ impl Desktop {
                 self.chapters.close_intelligence();
             }
         }
+        self.server.metadata_read = None;
         self.server.metadata = None;
         self.server.current.profile = Some(profile);
         self.server.draft = Draft::default();
@@ -411,31 +532,43 @@ impl Desktop {
             }
         }
         if !profile.scope.documents.is_empty() && !panel.draft.editing {
-            group = group.child(label(format!(
-                "{} · {}",
-                tr("Linked private documents"),
-                profile.scope.documents.len()
-            )));
+            let mut lines = vec![tr("Linked private documents").to_owned()];
+            for kind in quill_design::composer::Kind::choices(true) {
+                let count = profile
+                    .scope
+                    .documents
+                    .values()
+                    .filter(|d| d.kind == kind)
+                    .count();
+                if count > 0 {
+                    lines.push(format!("{} {count}", tr(kind.label_key())));
+                }
+            }
+            group = group.child(label(lines.join(" · ")).whitespace_normal());
         }
         if profile.scope.receive_sessions && !panel.draft.editing {
             group = group.child(label(tr("Download new completed sessions")));
         }
-        if profile.scope.has_private() && self.active == Some(campaign) && !panel.draft.editing {
-            group = group.child(
-                button("review-campaign-data", tr("Review campaign data")).on_click(cx.listener(
-                    move |app, _, _, cx| {
-                        if app.active == Some(campaign)
-                            && app.server.current.profile.as_ref().is_some_and(|p| {
-                                p.campaign == campaign
-                                    && p.scope.has_private()
-                                    && p.root == app.settings.root
-                            })
-                        {
-                            app.metadata_review(cx);
-                        }
-                    },
-                )),
-            );
+        let can_review = profile.scope.has_private()
+            && self.active == Some(campaign)
+            && !panel.draft.editing
+            && !paused
+            && !panel.rejected()
+            && panel.client.is_some()
+            && !panel.login_changed;
+        if can_review {
+            group = if panel.metadata_read.is_some() {
+                group.child(label(tr("Checking…")))
+            } else {
+                let label = if panel.metadata.is_some() {
+                    tr("Close")
+                } else {
+                    tr("Review campaign data")
+                };
+                group.child(button("review-campaign-data", label).on_click(
+                    cx.listener(move |app, _, _, cx| app.metadata_review(campaign, None, cx)),
+                ))
+            };
             group = self.metadata_panel(group, cx);
         }
         if profile.audio_enabled() {
@@ -467,14 +600,12 @@ impl Desktop {
                             cx.listener(move |app, _, _, cx| app.preview_outbox(campaign, cx)),
                         ),
                     )
-                    .when_some(panel.current.outbox.clone(), |row, result| {
-                        row.child(
-                            div().flex().flex_col().gap_1().children(
-                                result
-                                    .lines()
-                                    .map(|line| label(line.to_owned()).whitespace_normal()),
-                            ),
-                        )
+                    .when_some(panel.current.outbox.as_ref(), |row, result| {
+                        row.child(result.view(
+                            campaign,
+                            can_review && panel.metadata.is_none() && panel.metadata_read.is_none(),
+                            cx,
+                        ))
                     }),
             );
         }
@@ -751,7 +882,45 @@ impl Desktop {
                 .flex()
                 .items_center()
                 .gap_1()
+                .flex_wrap()
                 .child(label(summary(&draft.policy)));
+            if let Some(selected) = &draft.policy.sessions {
+                let editing = draft.editing;
+                let can_add = sessions.iter().any(|s| !selected.contains(&s.id));
+                let mut add = tool_button(
+                    "sharing-current",
+                    "check.svg",
+                    tr("Select all listed sessions across pages"),
+                )
+                .when(!can_add, |b| b.aria_disabled(true).opacity(0.5));
+                if can_add {
+                    let listed: Vec<_> = sessions.iter().map(|s| s.id).collect();
+                    add = add.on_click(cx.listener(move |app, _, _, cx| {
+                        if campaign.is_some()
+                            && app.active == campaign
+                            && app.server.draft.editing == editing
+                        {
+                            app.server.draft.select_current(&listed);
+                            cx.notify();
+                        }
+                    }));
+                }
+                let clear =
+                    tool_button("sharing-clear", "close.svg", tr("Clear session selection"))
+                        .when(selected.is_empty(), |b| b.aria_disabled(true).opacity(0.5))
+                        .when(!selected.is_empty(), |b| {
+                            b.on_click(cx.listener(move |app, _, _, cx| {
+                                if campaign.is_some()
+                                    && app.active == campaign
+                                    && app.server.draft.editing == editing
+                                {
+                                    app.server.draft.clear_selection();
+                                    cx.notify();
+                                }
+                            }))
+                        });
+                header = header.child(add).child(clear);
+            }
             if pages > 1 {
                 header = header.child(label(format!("{} / {pages}", page + 1)));
                 for (target, title) in [
@@ -874,14 +1043,10 @@ impl Desktop {
             tr("Sign in")
         } else if !linked {
             tr("Connected Devices")
-        } else if link.is_some_and(|l| l.status == "Review campaign data") {
-            tr("Review campaign data")
-        } else if link.is_some_and(|l| l.review.is_some()) {
-            tr("Review server edits")
         } else if paused {
-            tr("Resume sync")
+            tr("Check local changes")
         } else {
-            tr("Work offline")
+            tr("Check sync and recovery")
         };
         let retrying = linked && !paused && link.is_some_and(|l| l.status == "Offline · retrying");
         let offline = !linked || paused || retrying;
@@ -918,21 +1083,14 @@ impl Desktop {
                     return;
                 }
                 app.server.focus_publication(active);
+                app.settings_at(SettingsPage::Devices, cx);
                 if linked
-                    && app.server.current.review.is_none()
-                    && app.server.current.status != "Review campaign data"
                     && app.server.client.is_some()
                     && !app.server.rejected()
                     && !app.server.login_changed
-                    && let Some(mut p) = app.server.current.profile.clone()
-                    && Some(p.campaign) == active
-                    && p.root == app.settings.root
-                    && p.scope.paused == paused
+                    && let Some(campaign) = active
                 {
-                    p.scope.paused = !paused;
-                    app.save_publication(p, cx);
-                } else {
-                    app.settings_at(SettingsPage::Devices, cx);
+                    app.preview_outbox(campaign, cx);
                 }
             }))
     }
@@ -986,6 +1144,49 @@ mod tests {
             assert!(!draft.policy.track("microphone"));
             assert!(!draft.policy.track("speaker"));
         }
+    }
+
+    #[test]
+    fn current_session_selection_survives_restart_without_future_sessions_or_extra_audio()
+    -> serde_json::Result<()> {
+        let listed: Vec<_> = (0..PAGE * 3).map(|_| Uuid::new_v4()).collect();
+        let hidden = Uuid::new_v4();
+        for legacy_audio in [false, true] {
+            let mut draft = Draft {
+                recordings: true,
+                policy: Scope {
+                    paused: true,
+                    sessions: Some([hidden, listed[0]].into()),
+                    selected_recordings: (!legacy_audio).then(|| [listed[0], listed[2]].into()),
+                    ..Scope::default()
+                },
+                ..Draft::default()
+            };
+            draft.select_current(&listed);
+            let saved: Scope = serde_json::from_slice(&serde_json::to_vec(&draft.policy)?)?;
+            assert!(saved.paused && saved.includes(hidden));
+            assert!(listed.iter().all(|&id| saved.includes(id)));
+            assert!(!saved.includes(Uuid::new_v4()));
+            let mut expected = std::collections::BTreeSet::from([listed[0]]);
+            if legacy_audio {
+                expected.insert(hidden);
+            }
+            assert_eq!(saved.selected_recordings, Some(expected));
+            draft.clear_selection();
+            assert_eq!(draft.policy.sessions, Some(Default::default()));
+            draft.select_current(&listed);
+            assert_eq!(draft.policy.selected_recordings, Some(Default::default()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stale_bulk_actions_leave_all_sessions_mode_untouched() {
+        let mut draft = Draft::default();
+        draft.select_current(&[Uuid::new_v4()]);
+        draft.clear_selection();
+        assert!(draft.policy.sessions.is_none());
+        assert!(draft.policy.selected_recordings.is_none());
     }
 
     #[test]

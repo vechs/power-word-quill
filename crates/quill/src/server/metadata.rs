@@ -316,12 +316,19 @@ pub(crate) struct Comparison {
     version: u64,
     dir: PathBuf,
 }
+/// Identifies one observed conflict without retaining either payload.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReviewKey {
+    kind: &'static str,
+    generation: i64,
+}
+
 pub(crate) struct Checkpoint {
     pub kind: &'static str,
     pub enabled: bool,
     pub version: u64,
     pub pending: bool,
-    pub review: bool,
+    pub review: Option<ReviewKey>,
 }
 
 impl Profile {
@@ -337,52 +344,76 @@ impl Profile {
         let mut rows = Vec::new();
         for kind in KINDS {
             let enabled = self.scope.private_enabled(kind);
-            let state = match &db {
-                Some(db) if enabled => db.read(kind)?.1,
-                _ => State::default(),
+            let (generation, state) = match &db {
+                Some(db) if enabled => db.read(kind)?,
+                _ => (0, State::default()),
             };
             rows.push(Checkpoint {
                 kind,
                 enabled,
                 version: state.version,
                 pending: state.pending.is_some(),
-                review: state.review.is_some(),
+                review: state
+                    .review
+                    .is_some()
+                    .then_some(ReviewKey { kind, generation }),
             });
         }
         Ok(rows)
     }
 
-    pub(crate) fn metadata_comparison(&self) -> StorageResult<Option<Comparison>> {
-        let dir = self.directory()?;
-        let db = Ledger::open(&dir)?;
-        for kind in KINDS.into_iter().filter(|k| self.scope.private_enabled(k)) {
-            let (generation, state) = db.read(kind)?;
-            if let Some((version, local, remote)) = state.review {
-                let merged = state
-                    .base
-                    .or_else(|| matches!(kind, "searches" | "vocabulary").then(|| json!({})))
-                    .filter(|_| !matches!(kind, "identities" | "atlas"))
-                    .and_then(|b| {
-                        if kind == "views" {
-                            views::combine(b, &local, &remote)
-                        } else {
-                            merge(&b, &local, &remote)
-                        }
-                    })
-                    .filter(|v| v != &local && v != &remote);
-                return Ok(Some(Comparison {
-                    kind,
-                    local,
-                    remote,
-                    merged,
-                    generation,
-                    version,
-                    dir,
-                }));
-            }
-        }
-        Ok(None)
+    pub(crate) fn metadata_comparison(
+        &self,
+        target: Option<ReviewKey>,
+    ) -> StorageResult<Option<Comparison>> {
+        comparison(self.directory()?, &self.scope, target)
     }
+}
+
+// A targeted review cannot fall through to a different conflict, even when
+// another replica resolves the selected section between preview and click.
+fn comparison(
+    dir: PathBuf,
+    scope: &Scope,
+    target: Option<ReviewKey>,
+) -> StorageResult<Option<Comparison>> {
+    if scope.paused || !dir.join("replication.sqlite3").try_exists()? {
+        return Ok(None);
+    }
+    let db = Ledger::open(&dir)?;
+    for kind in KINDS
+        .into_iter()
+        .filter(|k| scope.private_enabled(k) && target.is_none_or(|t| t.kind == *k))
+    {
+        let (generation, state) = db.read(kind)?;
+        if target.is_some_and(|t| t.generation != generation) {
+            return Err(invalid().into());
+        }
+        if let Some((version, local, remote)) = state.review {
+            let merged = state
+                .base
+                .or_else(|| matches!(kind, "searches" | "vocabulary").then(|| json!({})))
+                .filter(|_| !matches!(kind, "identities" | "atlas"))
+                .and_then(|b| {
+                    if kind == "views" {
+                        views::combine(b, &local, &remote)
+                    } else {
+                        merge(&b, &local, &remote)
+                    }
+                })
+                .filter(|v| v != &local && v != &remote);
+            return Ok(Some(Comparison {
+                kind,
+                local,
+                remote,
+                merged,
+                generation,
+                version,
+                dir,
+            }));
+        }
+    }
+    Ok(None)
 }
 impl Comparison {
     pub(crate) fn current(&self, p: &Profile) -> bool {
@@ -478,6 +509,44 @@ impl Comparison {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn targeted_review_reopens_the_exact_durable_section_or_stops() -> StorageResult<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().to_owned();
+        let mut scope = Scope {
+            metadata: true,
+            ..Scope::default()
+        };
+        let first = ReviewKey {
+            kind: "actors",
+            generation: 1,
+        };
+        let choose = |scope: &Scope, target| comparison(path.clone(), scope, target);
+        assert!(choose(&scope, None)?.is_none());
+        assert!(!path.join("replication.sqlite3").exists());
+        let state = State {
+            review: Some((2, json!({"value":"local"}), json!({"value":"remote"}))),
+            ..State::default()
+        };
+        {
+            let db = Ledger::open(&path)?;
+            db.save("roster", 0, &state)?;
+            db.save("actors", 0, &state)?;
+        }
+        assert_eq!(choose(&scope, None)?.map(|i| i.kind), Some("roster"));
+        assert_eq!(choose(&scope, Some(first))?.map(|i| i.kind), Some("actors"));
+        scope.paused = true;
+        assert!(choose(&scope, Some(first))?.is_none());
+        scope.paused = false;
+        scope.metadata = false;
+        assert!(choose(&scope, Some(first))?.is_none());
+        scope.metadata = true;
+        Ledger::open(&path)?.save("actors", 1, &State::default())?;
+        assert!(choose(&scope, Some(first)).is_err());
+        assert_eq!(choose(&scope, None)?.map(|i| i.kind), Some("roster"));
+        Ok(())
+    }
+
     #[test]
     fn private_data_never_implies_identity_consent() {
         let mut scope = Scope {

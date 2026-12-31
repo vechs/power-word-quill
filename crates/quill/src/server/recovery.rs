@@ -98,6 +98,52 @@ struct Track {
     room_rolls: usize,
 }
 
+// Buffer just the current range. Never append a partial response or replay
+// a local write. The caller pins and validates every GET independently.
+fn read_range(
+    progress: &Progress,
+    chunk: &mut Vec<u8>,
+    expected: u64,
+    mut fetch: impl FnMut(&mut Vec<u8>) -> StorageResult<()>,
+) -> StorageResult<()> {
+    let mut retried = false;
+    loop {
+        progress.check()?;
+        chunk.clear();
+        let result = fetch(chunk);
+        progress.check()?;
+        if let Err(error) = result {
+            let transient = match error.downcast_ref::<ureq::Error>() {
+                Some(ureq::Error::ConnectionFailed | ureq::Error::Timeout(_)) => true,
+                Some(ureq::Error::Io(e)) => interrupted_read(e),
+                _ => error
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(interrupted_read),
+            };
+            if retried || !transient {
+                return Err(error);
+            }
+        } else {
+            let len = chunk.len() as u64;
+            if len == expected {
+                return Ok(());
+            }
+            if retried || len > expected {
+                return Err(invalid().into());
+            }
+        }
+        retried = true;
+    }
+}
+
+fn interrupted_read(error: &io::Error) -> bool {
+    use io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, TimedOut, UnexpectedEof};
+    matches!(
+        error.kind(),
+        BrokenPipe | ConnectionAborted | ConnectionReset | TimedOut | UnexpectedEof
+    )
+}
+
 impl Track {
     fn filename(&self) -> StorageResult<&'static str> {
         match (self.track.as_str(), self.content_type.as_str()) {
@@ -120,32 +166,35 @@ impl Track {
         if self.size == 0 || self.size > 1024 * 1024 * 1024 * 1024 {
             return Err(invalid().into());
         }
+        let mut chunk = Vec::with_capacity((self.size.min(4 * 1024 * 1024) + 1) as usize);
         while start < self.size {
             progress.check()?;
             let end = (start + 4 * 1024 * 1024).min(self.size);
-            let mut response = api
-                .agent
-                .get(api.request(&format!("{route}/{}", self.track))?)
-                .header("Authorization", api.bearer()?)
-                .header("If-Match", &etag)
-                .header("Range", format!("bytes={start}-{}", end - 1))
-                .call()
-                .inspect_err(|e| api.observe_error(e))?;
-            if response.status() != 206
-                || response
-                    .headers()
-                    .get("etag")
-                    .is_none_or(|s| s != etag.as_str())
-                || response.headers().get("content-range").is_none_or(|s| {
-                    s != format!("bytes {start}-{}/{}", end - 1, self.size).as_str()
-                })
-            {
-                return Err(invalid().into());
-            }
-            let mut bounded = response.body_mut().as_reader().take(end - start + 1);
-            if io::copy(&mut bounded, &mut output)? != end - start {
-                return Err(invalid().into());
-            }
+            read_range(progress, &mut chunk, end - start, |buf| {
+                let mut response = api
+                    .agent
+                    .get(api.request(&format!("{route}/{}", self.track))?)
+                    .header("Authorization", api.bearer()?)
+                    .header("If-Match", &etag)
+                    .header("Range", format!("bytes={start}-{}", end - 1))
+                    .call()
+                    .inspect_err(|e| api.observe_error(e))?;
+                if response.status() != 206
+                    || response
+                        .headers()
+                        .get("etag")
+                        .is_none_or(|s| s != etag.as_str())
+                    || response.headers().get("content-range").is_none_or(|s| {
+                        s != format!("bytes {start}-{}/{}", end - 1, self.size).as_str()
+                    })
+                {
+                    return Err(invalid().into());
+                }
+                let mut bounded = response.body_mut().as_reader().take(end - start + 1);
+                bounded.read_to_end(buf)?;
+                Ok(())
+            })?;
+            output.write_all(&chunk)?;
             progress.bytes.fetch_add(end - start, Ordering::Relaxed);
             start = end;
         }
@@ -224,6 +273,10 @@ impl Api {
 }
 
 impl Plan {
+    pub(crate) fn can_recover(&self) -> bool {
+        !self.sessions.is_empty() || (self.documents && self.document_count() > 0)
+    }
+
     pub(crate) fn track_count(&self, rooms: bool) -> usize {
         self.reviewed
             .values()
@@ -253,9 +306,7 @@ impl Plan {
         progress: &Progress,
     ) -> StorageResult<Staged> {
         progress.check()?;
-        if (self.sessions.is_empty() && self.revision.is_none())
-            || campaigns::load(root)?.iter().any(|c| c.id == self.id)
-        {
+        if !self.can_recover() || campaigns::load(root)?.iter().any(|c| c.id == self.id) {
             return Err(invalid().into());
         }
         archive::directory(root)?;
@@ -625,6 +676,65 @@ pub(crate) fn demo_session(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn recovery_retries_only_one_interrupted_range_and_discards_partial_bytes() -> StorageResult<()>
+    {
+        let progress = Progress::default();
+        let mut chunk = Vec::new();
+        for truncated in [false, true] {
+            let mut attempts = 0;
+            read_range(&progress, &mut chunk, 3, |buf| {
+                attempts += 1;
+                if attempts == 1 {
+                    buf.extend_from_slice(b"x");
+                    if !truncated {
+                        return Err(io::Error::from(io::ErrorKind::ConnectionReset).into());
+                    }
+                } else {
+                    buf.extend_from_slice(b"ABC");
+                }
+                Ok(())
+            })?;
+            assert_eq!(attempts, 2);
+            assert_eq!(chunk, b"ABC");
+        }
+        for code in [401, 403, 412, 429, 503] {
+            let mut attempts = 0;
+            assert!(
+                read_range(&progress, &mut chunk, 3, |_| {
+                    attempts += 1;
+                    Err(ureq::Error::StatusCode(code).into())
+                })
+                .is_err()
+            );
+            assert_eq!(attempts, 1);
+        }
+        for len in [2, 4] {
+            let mut attempts = 0;
+            assert!(
+                read_range(&progress, &mut chunk, 3, |buf| {
+                    attempts += 1;
+                    buf.resize(len, 0);
+                    Ok(())
+                })
+                .is_err()
+            );
+            assert_eq!(attempts, if len < 3 { 2 } else { 1 });
+        }
+        let mut attempts = 0;
+        assert!(
+            read_range(&progress, &mut chunk, 3, |_| {
+                attempts += 1;
+                progress.cancel();
+                Err(ureq::Error::ConnectionFailed.into())
+            })
+            .is_err()
+        );
+        assert_eq!(attempts, 1);
+        assert_eq!(progress.completed(), (0, 0));
+        Ok(())
+    }
 
     #[test]
     fn one_catalog_recovers_many_recording_manifests_with_a_legacy_fallback() -> StorageResult<()> {

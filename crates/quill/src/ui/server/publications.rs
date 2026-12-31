@@ -88,6 +88,7 @@ impl Panel {
                 .is_some_and(|p| Some(p.campaign) == active)
         }) {
             std::mem::swap(&mut self.current, slot);
+            self.metadata_read = None;
             self.metadata = None;
             self.clear_confirmation();
         }

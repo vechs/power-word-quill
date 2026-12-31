@@ -1,6 +1,6 @@
 //! Review a single metadata section against a fresh, authenticated server read.
 use super::*;
-use crate::server::metadata::{Choice, Comparison};
+use crate::server::metadata::{Choice, Comparison, ReviewKey};
 pub(super) struct Panel {
     item: Arc<Comparison>,
     checking: bool,
@@ -40,18 +40,35 @@ fn differences(path: &str, a: &serde_json::Value, b: &serde_json::Value, out: &m
     }
 }
 impl Desktop {
-    pub(super) fn metadata_review(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn metadata_review(
+        &mut self,
+        campaign: Uuid,
+        target: Option<ReviewKey>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active != Some(campaign)
+            || self.server.login_changed
+            || self.server.rejected()
+            || self.server.draft.editing
+            || self.server.metadata_read.is_some()
+        {
+            return;
+        }
         if self.server.metadata.is_some() {
+            if target.is_some() {
+                return;
+            }
             self.server.metadata = None;
             cx.notify();
             return;
         }
         let link = &self.server.current;
-        let Some(p) = link
-            .profile
-            .clone()
-            .filter(|p| p.scope.has_private() && !p.scope.paused)
-        else {
+        let Some(p) = link.profile.clone().filter(|p| {
+            p.campaign == campaign
+                && p.root == self.settings.root
+                && p.scope.has_private()
+                && !p.scope.paused
+        }) else {
             return;
         };
         let Some(api) = self.server.client_for(&p.url, &link.material_stop) else {
@@ -67,8 +84,11 @@ impl Desktop {
             })
             .map(|d| (d.id.to_string(), d.title.clone()))
             .collect();
+        let request = Arc::new(());
+        self.server.metadata_read = Some(Arc::clone(&request));
+        cx.notify();
         let task = self.runtime.spawn_blocking(move || {
-            let item = p.metadata_comparison().map_err(|_| ())?;
+            let item = p.metadata_comparison(target).map_err(|_| ())?;
             if item.as_ref().is_some_and(|i| !i.verify(&p, &api)) {
                 return Err(());
             }
@@ -131,6 +151,36 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
+                if !app
+                    .server
+                    .metadata_read
+                    .as_ref()
+                    .is_some_and(|read| Arc::ptr_eq(read, &request))
+                {
+                    return;
+                }
+                app.server.metadata_read = None;
+                cx.notify();
+                if app.active != Some(campaign)
+                    || !matches!(
+                        app.dialog,
+                        Some(Dialog::Settings {
+                            page: SettingsPage::Devices,
+                            ..
+                        })
+                    )
+                    || app.server.login_changed
+                    || app.server.rejected()
+                    || app.server.draft.editing
+                    || !app.server.current.profile.as_ref().is_some_and(|p| {
+                        p.campaign == campaign && p.root == app.settings.root && !p.scope.paused
+                    })
+                {
+                    return;
+                }
+                if target.is_some() && !matches!(result, Ok(Ok(Some(_)))) {
+                    app.server.current.outbox = None;
+                }
                 match result {
                     Ok(Ok(Some(panel)))
                         if Arc::ptr_eq(&panel.generation, &app.server.current.publication_stop)
@@ -254,7 +304,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let valid = task.await.unwrap_or(false);
             let _ = this.update(cx, |app, cx| {
-                let current = &app.server.current;
+                let current = &mut app.server.current;
                 if !Arc::ptr_eq(&current.publication_stop, &generation)
                     || generation.load(Ordering::Acquire)
                 {
@@ -271,6 +321,7 @@ impl Desktop {
                 let Some(panel) = app.server.metadata.take() else {
                     return;
                 };
+                current.outbox = None;
                 if !panel.checking
                     || !valid
                     || app.live.is_some()
