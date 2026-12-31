@@ -38,21 +38,27 @@ async function measure(png, colours, top) {
     }
     const [r,g,b] = channels(colours.panel)
     const [dr,dg,db] = channels(colours.die).map((v,i)=>v-channels(colours.panel)[i])
+    let blankRows=0, longestGap=0
     for(let y=0, i=0; y<height; y++){
         const row = Math.floor(10*y/height)*10
+        let blank=true
         for(let x=0;x<width;x++,i+=4){
             const cell = row + Math.floor(10*x/width)
             const rgb = (pixels[i]<<16) | (pixels[i+1]<<8) | pixels[i+2]
             const surface = coloursByRGB.get(rgb)
             if(surface)surface[cell]++
+            if(surface!==paper)blank=false
             const alpha = (pixels[i]-r)/dr
             if(alpha>=0.5 && Math.abs(pixels[i+1]-g-alpha*dg)<15 && Math.abs(pixels[i+2]-b-alpha*db)<15)
                 accent[cell]++
             // Include antialiased lettering, marks and glyphs on Original Gold.
             if(pixels[i]+pixels[i+1]+pixels[i+2] >= 450)ink[cell]++
         }
+        // Ignore the header and footer when checking for missing paint.
+        blankRows=blank && y>=height/4 && y<height*0.9 ? blankRows+1 : 0
+        longestGap=Math.max(longestGap,blankRows)
     }
-    return {width,height,panel,paper,sidebar,accent,ink}
+    return {width,height,panel,paper,sidebar,accent,ink,longestGap}
 }
 
 export async function screenshot(evaluate,path,colours,top=null){

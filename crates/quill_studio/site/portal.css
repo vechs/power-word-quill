@@ -72,7 +72,14 @@ body:has(#pwq-switch[aria-pressed=true]) #pwq-reader {padding-top:48px}
 @media (forced-colors:active) {
     :is(#pwq-navigation, body.hybrid #pwq-reader > div .actions) button[aria-pressed=true] {outline:2px solid Highlight; text-decoration:underline}
 }
-#pwq-navigation {position:fixed; inset-inline:0; z-index:10}
+#pwq-navigation {
+    position:fixed; inset-inline:0; z-index:10;
+    /* GPUI reserves this strip in its canvas. Keep the fixed overlay on the
+       blended path: Chromium's software compositor can otherwise cull the
+       same strip at the vertically mirrored position in the WebGL surface.
+       The difference is below half an 8-bit colour step. */
+    opacity:0.999;
+}
 :is(#pwq-navigation, body.hybrid #pwq-reader) [data-glyph]::before {
     display:inline-block; width:var(--pwq-icon,16px); height:var(--pwq-icon,16px); margin-inline-end:6px;
     vertical-align:-3px; background:currentColor; mask:var(--glyph) center / contain no-repeat;

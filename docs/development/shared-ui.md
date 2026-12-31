@@ -336,7 +336,7 @@ node tests/studio/hybrid-perf.mjs 5
 node tests/studio/hybrid-perf.mjs 3 --idle --clients=hybrid
 ```
 
-The Portal visual and behavioural parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook uses the full GPUI browser as its visual reference. When fresh Mac captures are supplied, Notebook and Prepare also have independent native regression checks. The scheduled session test in `tests/studio/prepare.mjs` checks browser controls at six widths. Text shaping and line wrapping can differ.
+The Portal visual and behavioural parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook uses the full GPUI browser as its visual reference. Both captures must also show a continuous index beside the note. If a blank strip cuts through the index and the source link, inspect the fixed navigation overlay and the canvas before changing the comparison thresholds. When fresh Mac captures are supplied, Notebook and Prepare also have independent native regression checks. The scheduled session test in `tests/studio/prepare.mjs` checks browser controls at six widths. Text shaping and line wrapping can differ.
 
 ### Review the five workspaces
 

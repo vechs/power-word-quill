@@ -149,6 +149,13 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                 }else{
                     a=await screenshot(evaluate,old.path,colours)
                     b=await screenshot(evaluate,path,colours)
+                    // The Notebook index spans the body on both hosts. A missing
+                    // strip can erase the source jump without moving enough pixels
+                    // to trip the whole-screen comparison.
+                    for(const [hostName,frame] of [['portal',a],['hybrid',b]]){
+                        if(page==='Notebook' && frame.longestGap>=32)
+                            failures.push(browser+' '+hostName+' Notebook missing '+frame.longestGap+' rows')
+                    }
                 }
                 report[page]=differences(a,b)
                 const issues=drift(a,b)
