@@ -304,11 +304,7 @@ impl Desktop {
             );
             if m.explore.saved_open {
                 for (i, (id, graph, page)) in m.book.saved().enumerate() {
-                    let badge = match graph.direction {
-                        Direction::Both => "↔",
-                        Direction::Incoming => "←",
-                        Direction::Outgoing => "→",
-                    };
+                    let badge = graph.direction.symbol();
                     let depth = if graph.depth() > 0 {
                         graph.depth()
                     } else if graph.expanded {

@@ -1,6 +1,7 @@
 //! Personal, workspace and campaign document libraries. Never carry document
 //! bodies across scopes or copy them into browser storage.
 use super::*;
+use quill_design::Glyph;
 mod editor;
 mod transfer;
 
@@ -53,6 +54,18 @@ impl Scope {
         };
         target.writable(app).then_some(target)
     }
+    fn source_button(self, app: &App) -> Node {
+        let (title, action, glyph) = match self {
+            Personal => ("My knowledge", "collection:personal", Glyph::Book),
+            Workspace => ("Workspace", "collection:workspace", Glyph::Group),
+            Campaign => ("Campaign", "collection:campaign", Glyph::D20),
+        };
+        command(title, action)
+            .hint(self.name(app))
+            .glyph(glyph.path())
+            .checked(self == app.collections.scope)
+    }
+
     fn name(self, app: &App) -> String {
         match self {
             Personal => "My knowledge".into(),
@@ -234,7 +247,23 @@ impl App {
             };
             self.collection(dest, id);
         } else if tag == "c:destination" && self.modal == "c:promote" {
-            self.set("c:policy", data["version"].as_u64().unwrap_or_default());
+            // A partial preview cannot establish a private audience. Discard
+            // the previous confirmation even if a refresh arrives out of order.
+            for key in ["c:policy", "c:destination", "c:duplicates"] {
+                self.fields.remove(key);
+            }
+            let Some(epoch) = data["version"].as_u64().filter(|_| {
+                matches!(s(&data, "visibility"), "campaign" | "private")
+                    && data["clone"].is_boolean()
+                    && data["inherited"].is_boolean()
+                    && self.collections.scope.next(self).is_some()
+                    && self.draft_current()
+            }) else {
+                self.notice =
+                    "Cannot verify the destination audience. Reopen the entry to try again.".into();
+                return;
+            };
+            self.set("c:policy", epoch);
             let mut policy = data;
             policy["access"] = if policy["visibility"] == "campaign" {
                 json!("members")
@@ -297,45 +326,63 @@ impl App {
     pub(crate) fn collections_view(&self) -> Node {
         let library = &self.collections;
         let scope = library.scope;
-        let mut tabs = vec![caption("h2", "Transfer")];
-        for (tier, action) in [
-            (Personal, "collection:personal"),
-            (Workspace, "collection:workspace"),
-            (Campaign, "collection:campaign"),
-        ] {
-            if tier.available(self) {
-                tabs.push(button(tier.name(self), action).checked(scope == tier));
-            }
-        }
-        tabs.push(node("div").class("spacer"));
-        tabs.push(if self.workspace.is_object() {
-            command("Home", "tab:Home")
+        let tabs = [Personal, Workspace, Campaign]
+            .into_iter()
+            .filter(|tier| tier.available(self))
+            .map(|tier| tier.source_button(self))
+            .collect();
+        let home = if self.workspace.is_object() {
+            tool_icon("Home", "tab:Home", Glyph::Home)
         } else {
-            command("Settings", "tab:Settings")
-        });
-        let mut toolbar = vec![refresh_button("Refresh", "c:refresh")];
-        if scope == Campaign && self.wizard_available() {
-            toolbar.push(command("Campaign wizard drafts", "a:wizard"));
-        }
-        let mut content = vec![group("row transfer-scopes", tabs)];
+            tool_icon("Settings", "tab:Settings", Glyph::Settings)
+        };
+        let source = match scope {
+            Personal => "My knowledge",
+            Workspace => s(&self.workspace, "name"),
+            Campaign => s(&self.selected, "campaign"),
+        };
+        let mut content = vec![
+            group(
+                "row transfer-heading",
+                vec![
+                    text("h2", format!("Source · {source}")),
+                    home,
+                    refresh_button("Refresh", "c:refresh"),
+                ],
+            ),
+            group("row transfer-scopes", tabs),
+        ];
         if library.data.is_null() {
-            content.push(row(toolbar));
             if self.notice.is_empty() {
                 content.push(caption("p", "Loading library…"));
             }
             return group("notebook-screen", content);
         }
-        if scope.writable(self) {
-            if scope != Campaign {
-                toolbar.push(command("New entry", "c:new").class("primary"));
-            }
-            toolbar.push(command("My sharing defaults", "c:defaults"));
+        let mut toolbar = vec![];
+        if scope == Campaign && self.wizard_available() {
+            toolbar.push(command("Campaign wizard drafts", "a:wizard").glyph(Glyph::Spark.path()));
+        }
+        if scope.writable(self) && scope != Campaign {
+            toolbar.push(command("New entry", "c:new").class("primary"));
         }
         if scope == Personal {
-            toolbar.push(command("Import documents", "c:choose"));
+            toolbar.push(command("Import documents", "c:choose").glyph(Glyph::Import.path()));
         }
-        toolbar.push(text("small", description(&library.data["defaults"])));
-        content.push(row(toolbar));
+        if scope.writable(self) {
+            toolbar.push(group(
+                "row transfer-defaults",
+                vec![
+                    tool_icon("My sharing defaults", "c:defaults", Glyph::Settings),
+                    text(
+                        "small",
+                        format!("Defaults · {}", description(&library.data["defaults"])),
+                    ),
+                ],
+            ));
+        }
+        if !toolbar.is_empty() {
+            content.push(group("row transfer-tools", toolbar));
+        }
         let mut list = vec![];
         for page in library.matching() {
             list.push(
@@ -352,22 +399,28 @@ impl App {
             "",
             vec![
                 field("search", "c:filter", &library.filter)
-                    .hint("Search knowledge")
+                    .hint(match scope {
+                        Personal => "Search my knowledge",
+                        Workspace => "Search workspace pages",
+                        Campaign => "Search campaign pages",
+                    })
                     .action("c:filter"),
                 group("note-index", list),
             ],
         );
         let detail = library.page().map_or_else(
             || {
-                text(
-                    "p",
-                    if library.filter.is_empty() {
-                        "No pages in this library."
-                    } else {
-                        "No matching materials."
-                    },
-                )
-                .class("card")
+                if library.filter.trim().is_empty() {
+                    caption("p", "No pages available in this library.").class("card")
+                } else {
+                    group(
+                        "card",
+                        vec![
+                            caption("p", "No matching pages."),
+                            command("Clear search", "c:filter").glyph(Glyph::Close.path()),
+                        ],
+                    )
+                }
             },
             |page| self.collection_detail(page),
         );
@@ -379,6 +432,7 @@ impl App {
     }
     fn collection_detail(&self, page: &Value) -> Node {
         let mut actions = vec![];
+        let mut destinations = vec![];
         if self.collections.scope == Campaign {
             actions.push(command("Notebook", "c:note"));
             if page["kind"] == "knowledge" {
@@ -399,33 +453,59 @@ impl App {
             if scope != Campaign {
                 actions.push(command("Edit", "c:edit").glyph("edit"));
             }
-            actions.push(command("Permissions", "c:permissions"));
+            actions.push(tool_icon("Permissions", "c:permissions", Glyph::Lock));
             if let Some(next) = scope.next(self) {
-                actions.push(
-                    button(format!("Promote to {}", next.name(self)), "c:promote").class("primary"),
+                destinations.push(
+                    button(format!("Promote to {}", next.name(self)), "c:promote")
+                        .glyph(Glyph::Transfer.path())
+                        .class("primary"),
                 );
             }
             if scope != Campaign {
                 actions.push(
                     command("Remove", "c:delete")
                         .glyph("delete")
-                        .class("danger"),
+                        .class("tool-icon danger"),
                 );
             }
         }
         if self.can_transfer(page) {
             if scope != Personal {
-                actions.push(command("Clone to My knowledge", "c:clone"));
+                destinations
+                    .push(command("Clone to My knowledge", "c:clone").glyph(Glyph::Copy.path()));
             }
-            actions.push(command("Export to File", "c:export"));
+            destinations.push(command("Export to File", "c:export").glyph(Glyph::Export.path()));
         }
-        node("article")
+        let mut article = node("article")
             .child(text("p", category(page)).class("kicker"))
             .child(text("h1", s(page, "title")))
-            .child(text("small", description(page)))
-            .children(self.note_prose(page))
-            .child(row(actions))
+            .child(text("small", format!("Audience · {}", description(page))));
+        if !destinations.is_empty() {
+            article = article.child(group(
+                "transfer-destinations",
+                vec![caption("strong", "Destination"), row(destinations)],
+            ));
+        }
+        article.children(self.note_prose(page)).child(row(actions))
     }
+    fn transfer_context(&self, destination: &str, audience: &str) -> Node {
+        group(
+            "transfer-context",
+            vec![
+                text(
+                    "small",
+                    format!(
+                        "Source · {} · v{}",
+                        self.collections.scope.name(self),
+                        self.get("c:base")
+                    ),
+                ),
+                text("strong", format!("Destination · {destination}")),
+                text("p", format!("Audience · {audience}")),
+            ],
+        )
+    }
+
     pub(crate) fn collections_modal(&self) -> Node {
         self.collection_form()
     }

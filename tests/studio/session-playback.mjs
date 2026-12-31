@@ -8,7 +8,7 @@ import {withPreviews,activate} from './portal-host.mjs'
 
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
 await withPreviews(async(origin,_,password)=>{
-    await seed(origin,password)
+    await seed(origin,password,['speaker','mixed'])
     for(const width of [1440,390])await withBrowser(origin,async host=>{
         const {call,click,evaluate,wait}=host
         await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<700})
@@ -21,6 +21,7 @@ await withPreviews(async(origin,_,password)=>{
         })()`)
         await activate(host,'Sessions')
         await wait('document.querySelector(".audio-toggle")')
+        assert.equal(await evaluate('document.querySelector(".audio-toggle").ariaLabel'),'Play mixed')
         const rect=cls=>evaluate(`(()=>{
             const r=document.querySelector("${cls}").getBoundingClientRect()
             return [r.left,r.width,r.y+r.height/2]
@@ -31,6 +32,7 @@ await withPreviews(async(origin,_,password)=>{
         await evaluate('window.originalSeek=document.querySelector(".pwq-seek");true')
         await wait('document.querySelector(".pwq-seek").value>1.4')
         assert(await evaluate('originalSeek===document.querySelector(".pwq-seek")'))
+        assert.equal(await evaluate('document.querySelector(".audio-toggle").ariaLabel'),'Pause mixed')
         for(const cls of ['.pwq-seek','.audio-volume']){
             const [start,length,top]=await rect(cls)
             const drag=(type,at)=>call('Input.dispatchMouseEvent',{type,x:start+length*at,y:top,
@@ -45,5 +47,17 @@ await withPreviews(async(origin,_,password)=>{
             assert(ratio>0.1 && ratio<0.5,cls+' ratio '+ratio)
         }
         assert(await evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        await host.visit(origin+'audio')
+        await wait('document.querySelector(".selected-track strong")?.textContent==="mixed"')
+        const other=".audio-track button[aria-label='Play speaker']"
+        const [x,size,top]=await rect(other)
+        await click(x+size/2,top)
+        await wait('document.querySelector(".selected-track strong")?.textContent==="speaker"')
+        await wait('document.querySelector(".audio-toggle")?.ariaLabel==="Pause speaker"')
+        assert.equal(await evaluate('document.querySelector(".audio-track button").ariaLabel'),'Play mixed')
+        const [play,w2,y2]=await rect('.audio-toggle')
+        await click(play+w2/2,y2)
+        await wait('document.querySelector(".audio-toggle")?.ariaLabel==="Play speaker"')
+        assert.equal(await evaluate('document.querySelector(".selected-track strong").textContent'),'speaker')
     })
 })

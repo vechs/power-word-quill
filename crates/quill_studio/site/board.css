@@ -64,7 +64,7 @@ body.hybrid #pwq-reader > div .board-page {
         & .board-tools h2, & .desktop-default {display:none}
         & .board-tools {position:sticky; top:0; padding-block:4px; background:var(--pwq-paper); z-index:1}
         & .board-tools :is(button,select), & .lane-header button {min-height:44px}
-        & .board-tools select {flex:1 1 125px}
+        & .board-tools select {flex:1 1 auto}
         & .phone-default {display:inline-flex}
         & .lane {width:100%; flex-basis:auto; min-width:0}
         & .lanes {height:auto; overflow:visible}

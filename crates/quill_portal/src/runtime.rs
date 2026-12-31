@@ -174,7 +174,7 @@ impl Controller {
             .take()
             .filter(|id| self.bindings.contains_key(id))
             .unwrap_or(focus);
-        self.app.accounts.focus_preferences = false;
+        self.app.accounts.focus_preferences = None;
         if focus != 0 {
             self.app.sessions.focus_offset = None;
         }
@@ -273,6 +273,13 @@ impl Controller {
             self.bind(child, next, focus);
         }
     }
+    fn search_id(&self, key: &str) -> Option<u32> {
+        self.bindings
+            .iter()
+            .filter(|(_, b)| b.kind == "search" && (b.key == key || b.key == "filter"))
+            .min_by_key(|(_, b)| b.key != key)
+            .map(|(&id, _)| id)
+    }
     /// Activate only enabled commands in the current authorised control tree.
     pub fn shortcut(&mut self, key: &str) -> bool {
         if !self.app.logged_in
@@ -322,12 +329,7 @@ impl Controller {
                 "Home" => "campaign-search",
                 _ => "filter",
             };
-            self.search_focus = self
-                .bindings
-                .iter()
-                .filter(|(_, b)| b.kind == "search" && (b.key == key || b.key == "filter"))
-                .min_by_key(|(_, b)| b.key != key)
-                .map(|(&id, _)| id);
+            self.search_focus = self.search_id(key);
             return self.search_focus.is_some();
         }
         // Preferences lives inside the signed-in avatar menu.
@@ -408,6 +410,9 @@ impl Controller {
             "click" => {}
             _ => return false,
         }
+        if event == "click" && action == "k:clear-filters" {
+            self.search_focus = self.search_id("k:query");
+        }
         if !action.is_empty() {
             self.app.action(action, arg);
         }
@@ -467,6 +472,12 @@ impl Controller {
                         self.refresh_result(tag, status);
                         if (200..300).contains(&status) {
                             self.app.reply(tag, r["data"].take());
+                        } else if tag == "items" {
+                            self.app.knowledge.status = knowledge::LibraryStatus::Unavailable;
+                            if matches!(status, 403 | 404) {
+                                self.app.reply(tag, Value::Null);
+                            }
+                            self.app.notice = s(&r, "error").into();
                         } else if tag == "s:jobs" && matches!(status, 403 | 404) {
                             self.app.go("Home");
                             self.app.accounts_refresh();
@@ -846,6 +857,26 @@ mod tests {
         c.view();
         assert!(!c.shortcut("2"));
         assert!(!c.shortcut("p"));
+    }
+
+    #[test]
+    fn clear_filters_returns_focus_to_the_active_search() {
+        let mut c = Controller::start(json!({"demo":true,"auto":true,"slot":3}));
+        for tab in ["Graph", "Knowledge"] {
+            c.app.go(tab);
+            c.app.set("k:query", "absent");
+            c.view();
+            let id = c
+                .bindings
+                .iter()
+                .find(|(_, b)| b.action == "k:clear-filters")
+                .map(|(&id, _)| id)
+                .expect("clear action");
+            assert!(c.input(id, "click", ""));
+            let focus = c.view().focus;
+            assert_eq!(c.bindings[&focus].key, "k:query");
+            assert_eq!(c.view().focus, 0);
+        }
     }
 
     #[test]

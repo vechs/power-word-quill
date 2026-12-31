@@ -71,9 +71,21 @@ body.hybrid #pwq-reader > div {
         & .campaign-picker button.tool-icon {width:36px}
     }
     & .phone-header ~ main .section-tabs > button[aria-pressed] {flex:1 1 auto}
+    @media (max-width:440px) {
+        & .section-tabs:has(.secondary-destination) > button[aria-pressed=false][data-glyph] {
+            font-size:0; min-height:44px; min-width:44px;
+            &::before {display:inline-block; margin:0}
+        }
+        & .section-tabs > button.secondary-destination[data-glyph]::before {display:inline-block}
+    }
     &:has(>.side-menu) {display:flex;align-items:stretch; padding:0; justify-content:flex-start}
     & [role=dialog].side-menu {margin:0; width:min(86vw,340px); border-radius:0; padding:16px;
         & :is(button,select) {min-height:44px; text-align:start}
+        & button[aria-current=page] {
+            color:var(--pwq-accent); font-weight:650; background:var(--pwq-selected);
+            border-inline-start:3px solid currentColor;
+            @media (forced-colors:active) {text-decoration:underline}
+        }
     }
 }
 

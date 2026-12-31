@@ -77,6 +77,13 @@ impl App {
             .or_else(|| (!tracks.is_empty()).then_some(0))
     }
 
+    // Both the transport and the track list must agree before playback starts.
+    // Only an actual grant can make a track active for playback and seeking.
+    fn selected_track(&self) -> Option<&Value> {
+        self.active_track()
+            .or_else(|| rows(&self.sessions.tracks).get(self.preferred_track()?))
+    }
+
     pub(super) fn player_view(&self) -> Node {
         let audio = &self.sessions.audio;
         let tracks = rows(&self.sessions.tracks);
@@ -101,9 +108,7 @@ impl App {
         volume.min = "0".into();
         volume.max = "100".into();
         volume.step = "1".into();
-        let name = active
-            .or_else(|| tracks.get(self.preferred_track()?))
-            .map_or("", |t| s(t, "track"));
+        let name = self.selected_track().map_or("", |t| s(t, "track"));
         let current = if tracks.len() > 1 {
             select(
                 "playback-track",
@@ -121,10 +126,11 @@ impl App {
         } else {
             text("strong", name)
         };
+        let playback = if paused { "Play" } else { "Pause" };
         let mut controls = vec![
-            button(if paused { "Play" } else { "Pause" }, "s:toggle")
+            button(playback, "s:toggle")
                 .glyph(if paused { Glyph::Play } else { Glyph::Pause }.path())
-                .hint(if paused { "Play" } else { "Pause" })
+                .hint(format!("{playback} {name}"))
                 .class("tool-icon audio-toggle"),
             current,
             text("small", clock(at)).class("audio-elapsed"),
@@ -240,24 +246,29 @@ impl App {
         if self.tab == "Audio" && !rows(&self.sessions.tracks).is_empty() {
             page.push(self.player_view());
         }
+        let selected = self.selected_track();
         for (i, t) in rows(&self.sessions.tracks).iter().enumerate() {
             let mb = t["size"].as_f64().unwrap_or_default() / 1048576.;
-            let active = self
-                .active_track()
-                .is_some_and(|v| v["upload_id"] == t["upload_id"]);
+            let name = s(t, "track");
+            let current =
+                selected.is_some_and(|v| v["track"] == name && v["upload_id"] == t["upload_id"]);
             page.push(group(
-                if active {
+                if current {
                     "row audio-track selected-track"
                 } else {
                     "row audio-track"
                 },
                 vec![
-                    text("strong", s(t, "track")),
+                    text("strong", name),
                     text("small", format!("{mb:.1} MiB")),
-                    if active {
+                    if current {
                         caption("small", "Selected")
+                            .class("track-state")
+                            .glyph(Glyph::Check.path())
                     } else {
-                        command("Play", format!("s:play:{i}")).class("cue")
+                        command("Play", format!("s:play:{i}"))
+                            .hint(format!("Play {name}"))
+                            .class("cue")
                     },
                 ],
             ));
@@ -515,6 +526,45 @@ mod tests {
         assert!(!contains(&app.sessions_view(), "s:audio"));
         app.sessions_action("s:mic-open", "");
         assert!(!app.sessions.room.watching);
+    }
+
+    #[test]
+    fn selected_track_follows_the_transport_and_never_assumes_a_grant() {
+        let mut app = App {
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/bell","access":{"audio":true}}),
+            tab: "Audio".into(),
+            ..App::default()
+        };
+        let tracks =
+            json!([{"track":"speaker","upload_id":"first"},{"track":"mixed","upload_id":"last"}]);
+        app.sessions_reply("s:tracks", tracks.clone());
+        let selected = |app: &App| {
+            app.audio_view()
+                .children
+                .into_iter()
+                .filter(|child| child.has("selected-track"))
+                .map(|child| child.children[0].text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(selected(&app), ["mixed"]);
+        assert!(app.sessions.audio.is_null() && app.sessions.listen.is_null());
+        assert!(!contains(&app.audio_view(), "s:play:1"));
+        assert!(contains(&app.audio_view(), "s:play:0"));
+        app.sessions_action("s:play:0", "");
+        assert_eq!(selected(&app), ["mixed"]);
+        let tag = s(&app.sessions.listen, "tag").to_owned();
+        app.sessions_reply(&tag, Value::Null);
+        assert_eq!(selected(&app), ["speaker"]);
+        app.sessions_reply(
+            "s:tracks",
+            json!([tracks[1],{"track":"speaker","upload_id":"new"}]),
+        );
+        assert_eq!(selected(&app), ["mixed"]);
+        assert!(app.sessions.audio.is_null());
+        app.selected["access"]["audio"] = json!(false);
+        assert!(selected(&app).is_empty());
+        assert!(!contains(&app.audio_view(), "s:toggle"));
     }
 
     #[test]

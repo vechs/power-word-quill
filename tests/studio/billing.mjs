@@ -56,6 +56,8 @@ await withPreviews(async(url,_,pass)=>{
             assert.equal(await evaluate('location.pathname'),'/preferences')
             assert.equal(await evaluate('document.querySelector(".plan-price").textContent'),'USD 9.99 / month')
             assert.equal(await evaluate('document.querySelector(".plan-sandbox").textContent.includes("Sandbox")'),true)
+            await activate(host,'Compare plans')
+            await wait('document.activeElement?.textContent==="Other plans"')
             await activate(host,'Annual')
             await wait('document.querySelector(".plan-price")?.textContent==="USD 99.90 / year"')
             assert.equal(await evaluate('document.querySelectorAll(".plan-offer").length'),1)
@@ -68,13 +70,30 @@ await withPreviews(async(url,_,pass)=>{
                     await wait('window.innerWidth==='+width+' && document.querySelector(".plan-panel")')
                     await evaluate('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))')
                     assert.ok(await evaluate('document.querySelector(".plan-panel").scrollWidth<=document.querySelector(".plan-panel").clientWidth'))
-                    if(process.argv.includes('--capture')){
+                    await evaluate('document.querySelector("[data-preferences]").scrollIntoView({block:"start"})')
+                    assert(await evaluate(`(()=>{
+                        const tabs=[...document.querySelectorAll('[data-pref-tabs] [role=tab]')]
+                        return tabs.length===5 && tabs.every(tab=>tab.offsetTop===tabs[0].offsetTop && tab.scrollWidth<=tab.clientWidth)
+                    })()`),'All five preference tabs fit at the reference widths')
+                    const shot=process.argv.includes('--capture')
+                    if(shot){
                         await mkdir('dist/review',{recursive:true})
                         await capture('dist/review/plan-'+width+'.png')
-                        await evaluate('document.querySelector(".plan-periods").scrollIntoView({block:"start"})')
-                        await capture('dist/review/offers-'+width+'.png')
-                        await evaluate('document.querySelector(".plan-panel").scrollIntoView({block:"start"})')
                     }
+                    const compare='[...document.querySelectorAll(".plan-panel button")].find(el=>el.textContent==="Compare plans")'
+                    const [x,y,visible]=await evaluate(`(()=>{
+                        const button=${compare}
+                        const r=button.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+                        return [x,y,r.bottom<innerHeight/2 && document.elementFromPoint(x,y)===button]
+                    })()`)
+                    assert(visible,'Compare plans must be visible below the sticky header')
+                    await host.click(x,y)
+                    await wait('document.activeElement?.textContent==="Other plans"')
+                    assert(await evaluate(`(()=>{
+                        const heading=document.activeElement.getBoundingClientRect()
+                        return heading.top>=0 && document.querySelector('.plan-price').getBoundingClientRect().bottom<innerHeight
+                    })()`),'Comparing should expose prices without opening checkout')
+                    if(shot)await capture('dist/review/offers-'+width+'.png')
                 }
             }
             // No manual refresh or navigation. A missed socket event must not

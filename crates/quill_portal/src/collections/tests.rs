@@ -63,7 +63,7 @@ fn promotion_requires_destination_policy_and_keeps_links_on_the_server() {
     );
     a.collections_reply(
         "c:destination",
-        json!({"visibility":"campaign","version":24,"clone":false,"promotions":2}),
+        json!({"visibility":"campaign","version":24,"clone":false,"inherited":false,"promotions":2}),
     );
     assert!(a.get("c:destination").contains("Members"));
     assert_eq!(a.get("c:duplicates"), "2");
@@ -192,4 +192,22 @@ fn copy_grants_are_distinct_from_edit_grants() {
         a.effects[0]["body"],
         json!({"workspace":"w","campaign":"c","id":"a","base":8,"action":"clone"})
     );
+}
+
+#[test]
+fn a_partial_destination_preview_never_means_only_me() {
+    for missing in ["visibility", "version", "clone", "inherited"] {
+        let mut a = loaded(Workspace);
+        a.collections_action("c:promote", "");
+        let mut preview =
+            json!({"visibility":"campaign","version":24,"clone":false,"inherited":true});
+        a.collections_reply("c:destination", preview.clone());
+        assert!(a.get("c:destination").contains("Members"));
+        preview[missing] = Value::Null;
+        a.collections_reply("c:destination", preview);
+        a.collections_action("c:submit", "");
+        assert!(a.get("c:destination").is_empty() && a.get("c:policy").is_empty());
+        assert!(a.notice.contains("Cannot verify"));
+        assert!(a.effects.iter().all(|effect| effect["method"] == "GET"));
+    }
 }

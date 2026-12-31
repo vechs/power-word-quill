@@ -12,7 +12,7 @@ const out='dist/review/layout'
 await mkdir(out,{recursive:true})
 const checks={}
 await withPreviews(async(origin,demo,password)=>{
-    const queueJob=await seed(origin,password)
+    const queueJob=await seed(origin,password,['microphone','speaker'])
     await withBrowser(origin,async host=>{
         const {wait,evaluate,call,visit,capture}=host
         const size=(width,height)=>call('Emulation.setDeviceMetricsOverride',{
@@ -43,6 +43,45 @@ await withPreviews(async(origin,demo,password)=>{
                     })()`)
                     assert(aligned,'Knowledge tabs and Find/Create should fit in two rows')
                 }
+                if(name==='tour-graph' && width===390){
+                    assert(await evaluate(`(()=>{
+                        const labels=[...document.querySelectorAll('.graph-stage button.neighbour .excerpt')]
+                        return labels.length>2 && labels.every(el=>el.clientWidth>=el.scrollWidth && el.getBoundingClientRect().height>0) &&
+                            ['↔ Both directions','→ Outgoing','← Incoming'].every(label=>labels.some(el=>el.textContent===label))
+                    })()`),'Graph cards pair each direction with readable text')
+                }
+                if(name.startsWith('tour-') && width===390){
+                    assert(await evaluate(`(()=>{
+                        const nav=document.querySelector('[data-section-tabs]')
+                        const title=nav.querySelector('h2')
+                        const links=[...nav.querySelectorAll('button[aria-pressed]')]
+                        const actions=[...nav.querySelectorAll('button:not([aria-pressed])')]
+                        return actions.every(b=>b.offsetTop>links[0].offsetTop && b.offsetTop===actions[0].offsetTop) &&
+                            title.clientWidth>=title.scrollWidth && title.getBoundingClientRect().bottom<=links[0].getBoundingClientRect().top &&
+                            links.length===3 && links.every(b=>Math.abs(b.offsetTop-links[0].offsetTop)<4)
+                    })()`),name+' mobile campaign title and tabs')
+                }
+                if(name==='server-audio'){
+                    assert(await evaluate(`(()=>{
+                        const row=document.querySelector('.selected-track')
+                        const track=row?.querySelector('strong')?.textContent
+                        const other=document.querySelector('.audio-track:not(.selected-track)')
+                        return document.querySelectorAll('.selected-track').length===1 &&
+                            row.querySelector('.track-state[data-glyph]').textContent==='Selected' &&
+                            document.querySelector('.audio-toggle').ariaLabel==='Play '+track &&
+                            other.querySelector('button').ariaLabel==='Play '+other.querySelector('strong').textContent
+                    })()`),'Track selection and Play action names match the transport')
+                }
+                if(name==='server-submission'){
+                    assert(await evaluate(`(()=>{
+                        const root=document.querySelector('[role=dialog]')
+                        const disclosures=root.querySelectorAll('button[aria-expanded=false]')
+                        const submit=root.querySelector('button[data-primary]')
+                        return disclosures.length===2 && submit.getBoundingClientRect().bottom<=innerHeight &&
+                            root.innerText.includes('complete recording') &&
+                            !root.querySelector('input[type=number],input[type=datetime-local]')
+                    })()`),'Optional worker settings start collapsed and the recording warning and submit action remain visible')
+                }
                 if(name==='server-evidence'){
                     const legible=await evaluate(`(()=>{
                         const names=document.querySelectorAll('.classification-options label > span')
@@ -60,6 +99,27 @@ await withPreviews(async(origin,demo,password)=>{
                     assert(legible,'Classification names must wrap between words')
                 }
                 await capture(out+'/'+id+'.png')
+                if(['server-jobs','server-audio','server-foundry'].includes(name)){
+                    const title=name.slice(7)
+                    const bar='[data-section-tabs]'
+                    const selected=await evaluate(`(()=>{
+                        const links=[...document.querySelectorAll('${bar} button[aria-pressed]')]
+                        return {
+                            active: links.filter(b=>b.ariaPressed==='true').map(b=>b.textContent.toLowerCase()),
+                            aligned:links.every(b=>Math.abs(b.offsetTop-links[0].offsetTop)<4)
+                        }
+                    })()`)
+                    assert.deepEqual(selected,{active:[title],aligned:true},id)
+                    if(width===390){
+                        await activate(host,'Menu')
+                        const current='[role=dialog] [aria-current=page]'
+                        await wait(`document.querySelector('${current}')`)
+                        assert.deepEqual(await evaluate(`[...document.querySelectorAll('${current}')].map(b=>b.textContent.toLowerCase())`),[title])
+                        if(name==='server-jobs')await capture(out+'/server-menu-jobs-'+width+'.png')
+                        await activate(host,'Close')
+                        await wait('!document.querySelector("[role=dialog]")')
+                    }
+                }
             }
             console.log(name)
             await writeFile(out+'/checks.json',JSON.stringify(checks,null,2))
@@ -99,7 +159,21 @@ await withPreviews(async(origin,demo,password)=>{
                 await queueJob()
                 await wait('document.querySelector("main")?.innerText.includes("queued")')
             }
+            if(['graph','journal'].includes(route))await wait('document.body.innerText.includes("No visible entries yet.")')
+            if(route==='workspace-admin')await wait('document.body.innerText.includes("Recording limit")')
             await pair('server-'+route)
+            if(route==='workspace-admin'){
+                assert(!await evaluate('document.body.innerText.includes("Copy workspace ID")'))
+                await activate(host,'Refresh usage')
+                await activate(host,'Advanced')
+                await wait('document.body.innerText.includes("Copy workspace ID")')
+                await pair('server-usage')
+                await evaluate(`Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{
+                    window.copiedID=/^[a-f0-9-]{36}$/i.test(text) && !document.body.innerText.includes(text)
+                }}});true`)
+                await activate(host,'Copy workspace ID')
+                await wait('window.copiedID && document.body.innerText.includes("Copied.")')
+            }
             if(route==='sessions'){
                 for(const [label,name] of [['Campaign intelligence','intelligence'],['Review a range','evidence'],['Chapters & review','chapters']]){
                     const el=`document.querySelector('button[title="${label}"]')`
@@ -107,6 +181,11 @@ await withPreviews(async(origin,demo,password)=>{
                     await evaluate(el+'.click()')
                     await wait('document.querySelector("[role=dialog]")')
                     await pair('server-'+name)
+                    if(name==='chapters'){
+                        await activate(host,'Mark first line')
+                        await wait('document.querySelector("[role=dialog]")?.innerText.includes("Session marker")')
+                        await pair('server-marker-draft')
+                    }
                     await activate(host,'Close')
                     await wait('!document.querySelector("[role=dialog]")')
                 }
@@ -115,6 +194,13 @@ await withPreviews(async(origin,demo,password)=>{
                 await activate(host,'Submit a job')
                 await wait('document.querySelector("[role=dialog]")')
                 await pair('server-submission')
+                const disclosure='document.querySelector("[role=dialog] button.disclosure[aria-expanded=false]")'
+                for(const control of ['number','datetime-local']){
+                    await evaluate(disclosure+'.click()')
+                    await wait(`document.querySelector('[role=dialog] input[type=${control}]')`)
+                }
+                assert.equal(await evaluate('document.querySelectorAll("[role=dialog] button[aria-expanded=true]").length'),2)
+                await pair('server-submission-options')
             }
         }
         for(const label of ['Theme','Hotkeys','Playback']){

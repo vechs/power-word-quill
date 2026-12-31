@@ -1118,3 +1118,38 @@ fn grant_draft_never_follows_a_member_account_or_workspace_change() {
     app.accounts_action("a:save-grant", "");
     assert_eq!(app.effects.len(), count);
 }
+
+#[test]
+fn workspace_usage_respects_server_pressure_and_requires_explicit_authorised_copy() {
+    let mut app = workspace();
+    app.workspace["id"] = json!("synthetic-workspace");
+    app.accounts_action("a:workspace-admin", "");
+    app.accounts_action("a:refresh-usage", "");
+    assert!(s(request(&app), "path").ends_with("/synthetic-workspace/usage"));
+    app.accounts.usage =
+        json!({"pressure":"high","available":512,"effective_limit":4096,"retired_bytes":150});
+    let view = app.accounts_view();
+    assert!(contains(&view, "80%"));
+    assert!(contains(&view, "512 bytes available"));
+    assert!(contains(&view, "150 bytes in retired recordings"));
+    assert!(!contains(&view, "synthetic-workspace"));
+    assert!(!contains(&view, "Copy workspace ID"));
+    app.effects.clear();
+    app.accounts_action("a:copy-workspace", "");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:usage-advanced", "");
+    let view = app.accounts_view();
+    assert!(contains(&view, "Copy workspace ID"));
+    assert!(!contains(&view, "synthetic-workspace"));
+    app.accounts_action("a:copy-workspace", "");
+    assert_eq!(
+        app.effects.pop(),
+        Some(json!({"kind":"a:copy","value":"synthetic-workspace"}))
+    );
+    app.accounts.usage["pressure"] = json!("full");
+    assert!(contains(&app.accounts_view(), "Recording limit reached"));
+    app.workspace["role"] = json!("viewer");
+    app.accounts_action("a:copy-workspace", "");
+    app.accounts_action("a:refresh-usage", "");
+    assert!(app.effects.is_empty());
+}

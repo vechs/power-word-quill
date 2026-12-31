@@ -14,6 +14,12 @@ mod wizard;
 mod workspace;
 use policy::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreferencesFocus {
+    Title,
+    Offers,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     billing: billing::Billing,
@@ -23,7 +29,7 @@ pub(crate) struct State {
     wizard: wizard::Wizard,
     refresh: u64,
     return_to: String,
-    pub(super) focus_preferences: bool,
+    pub(super) focus_preferences: Option<PreferencesFocus>,
     pub(super) saving: Option<(quill_design::preferences::Preferences, String)>,
     mic: Option<(String, String)>,
     origin: String,

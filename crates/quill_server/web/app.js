@@ -309,6 +309,11 @@ async function switchTo(space,openAccount=false) {
     unreadPath=openEntry=null
     selected=catalog=null
     $('filter').value=''
+    const toggle=$('choose-session')
+    const label=tr('Sessions')
+    setActionIcon(toggle,'next',label)
+    toggle.append(label)
+    sessionPicker(false)
     $('sessions').replaceChildren()
     $('view').replaceChildren()
     tab=openAccount?'Settings':'Home'
@@ -487,15 +492,37 @@ function renderSessions(limit=50){
         home.setAttribute('aria-label',home.title)
         nav.append(home)
         for(const s of group){
-            const b=button(s.name,()=>{selected=s;tab='Transcript';renderSessions();return draw()},s.id===selected?.id?'active':'')
+            const b=button(s.name,()=>{
+                sessionPicker(false)
+                selected=s
+                tab='Transcript'
+                renderSessions()
+                return draw()
+            },s.id===selected?.id?'active':'')
+            if(s.id===selected?.id)b.setAttribute('aria-current','true')
             if(s.live)b.append(el('small',tr('Live')))
             nav.append(b)
         }
     }
 }
+// Keep one session list at both widths. Only a compact transcript can
+// collapse it. Refreshing the catalogue must not reset a search in progress.
+function sessionPicker(expanded){
+    const toggle=$('choose-session')
+    toggle.setAttribute('aria-expanded',String(expanded))
+    if(expanded)$('filter').focus()
+    else if(toggle.offsetWidth && $('session-picker').contains(document.activeElement))toggle.focus()
+}
 if(!demo){
     $('filter').oninput=()=>{if(catalog)renderSessions()}
-
+    const toggle=$('choose-session')
+    toggle.onclick=()=>sessionPicker(toggle.getAttribute('aria-expanded')!=='true')
+    $('session-picker').onkeydown=event=>{
+        if(event.key!=='Escape'||!toggle.offsetWidth)return
+        if(event.target===$('filter') && event.target.value)return
+        event.preventDefault()
+        sessionPicker(false)
+    }
 }
 function stopAudio(){
     if(playing){playing.pause();URL.revokeObjectURL(playing.src);playing.removeAttribute('src');playing=null}
@@ -524,6 +551,7 @@ async function draw(focusLine){
     const previous=$('view').querySelector('input[type=search]')
     const preserve=previous && previous.dataset.path===path+tab && !focusLine
     const focused=preserve && previous===document.activeElement
+    if(tab==='Transcript')page.className='transcript-screen'
     if(libraryView)page.className='notebook-screen'
     else if(tab!=='Home')page.append(el('p',selected.campaign,'kicker'),el('h1',selected.name))
     const tabs=block(page,'actions section-tabs')

@@ -4,6 +4,26 @@ body.hybrid #pwq-reader > div {
         display:block; white-space:normal; overflow-wrap:anywhere; margin-top:3px;
         color:var(--pwq-muted); font-weight:400;
     }
+    & .transfer-heading h2 {flex:1 1 12rem; overflow-wrap:anywhere}
+    & .transfer-scopes {
+        display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+        gap:4px; margin-block:var(--pwq-gap); width:min(100%,36rem);
+        & button {min-height:44px; white-space:normal; padding-inline:4px}
+    }
+    & .transfer-tools {margin-block:var(--space)}
+    & .transfer-destinations, & .transfer-context {
+        display:grid; gap:var(--pwq-gap); padding:var(--space);
+        background:var(--pwq-sidebar); border-radius:var(--pwq-radius);
+        overflow-wrap:anywhere;
+    }
+    & .transfer-destinations .row > button {white-space:normal; height:auto}
+    & .transfer-tools + .notebook .note-index {margin-top:var(--pwq-gap)}
+    @media (max-width:460px) {
+        & .transfer-scopes button[data-glyph]::before {display:block; margin:0 auto 4px}
+        & .transfer-scopes button {font-size:var(--pwq-caption)}
+        & .transfer-defaults {gap:4px; flex-basis:100%; flex-wrap:nowrap}
+        & .transfer-destinations .row > button {flex:1 1 auto}
+    }
     & .index-return {display:none}
     & .note-page {overflow-wrap:anywhere}
     & .public-handout {

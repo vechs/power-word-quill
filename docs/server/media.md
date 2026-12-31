@@ -119,7 +119,7 @@ A healthy bound replica checks its 16-byte identity marker about once every 15 s
 
 Owners can open **Workspace settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. When reservations reach 80% of a limit, owners see a warning. Operators can [report pressure across workspaces](operations.md#monitor-recording-reservations). **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit. An operator may set a [default for new workspaces](operations.md#default-recording-limit-for-new-workspaces).
 
-The operator can set a separate ceiling with the matching server binary and database configuration. Copy the workspace UUID from **Workspace usage**. For example, this sets a 10 GiB ceiling using Compose.
+The operator can set a separate ceiling with the matching server binary and database configuration. As the owner, use **Workspace usage → Advanced → Copy workspace ID**. The classic fallback lists the UUID under **Workspace usage**. For example, this sets a 10 GiB ceiling using Compose.
 
 ```sh
 docker compose run --rm --no-deps server --set-recording-limit WORKSPACE_UUID 10737418240
@@ -192,7 +192,11 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 The **Jobs** page checks for changes while visible. A server notification updates the queue promptly. If you miss one, the browser checks active jobs every five seconds and idle queues once a minute. Use the circular arrow (**Refresh**) to check immediately. These checks read job summaries and never repeat a submission.
 
-In the browser open the session and choose **Jobs → Submit a job**. The task selector shows whether a workspace worker for the task checked in within two minutes. Busy workers may take longer to check in. A recent check-in does not guarantee a match for your model or hardware selection. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language. To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
+In the browser open the session and choose **Jobs → Submit a job**. The task selector shows whether a workspace worker for the task checked in within two minutes. Busy workers may take longer to check in. A recent check-in does not guarantee a match for your model or hardware selection. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language.
+
+In the hybrid interface, use **Audio range** to limit speech processing to part of the track. The worker still has access to the complete recording. Open the worker and schedule row to choose CPU or GPU or to delay a job. Text prompts show scheduling only. Closing a row keeps the choices visible in its summary. Check the recording, model, voice grouping and any non-default settings before selecting **Submit**.
+
+To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
 
 ```json
 {"kind":"whisper","track":"microphone"}

@@ -131,18 +131,11 @@ impl App {
             parts.push(caption("small","Search all permitted completed sessions by character, speaker and dialogue. Include earlier names in your question. Up to 96 matching lines from 24 other sessions may be sent."));
         }
         let expanded = self.get("filter-tags") == "true";
-        parts.push(
-            button(
-                format!("Classifications · {} of {}", tags.len(), TAGS.len()),
-                "s:review-filter",
-            )
-            .glyph(if expanded {
-                quill_design::Glyph::ChevronDown.path()
-            } else {
-                quill_design::Glyph::ChevronRight.path()
-            })
-            .checked(expanded),
-        );
+        parts.push(disclosure(
+            format!("Classifications · {} of {}", tags.len(), TAGS.len()),
+            "s:review-filter",
+            expanded,
+        ));
         if expanded {
             parts.push(self.classification_choices(""));
         }

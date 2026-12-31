@@ -136,6 +136,19 @@ if (process.argv.includes('--postgres')) {
                     await clickNavigation(browser,'Notebook')
                     await persisted(browser,saved)
                     await persisted(browser,library)
+                    // Both web shells share the compact menu. Check the full
+                    // canvas host on the same campaign across both breakpoints.
+                    const resize=(width,height)=>browser.call('Emulation.setDeviceMetricsOverride',{
+                        width,height,mobile:width<700,deviceScaleFactor:1
+                    })
+                    await resize(390,844)
+                    await activate(browser,'Menu')
+                    await browser.wait('document.querySelector("canvas [role=dialog]")')
+                    await activate(browser,'Libraries')
+                    await browser.wait('!document.querySelector("canvas [role=dialog]")')
+                    await resize(1360,850)
+                    await browser.wait(`[...document.querySelectorAll("canvas header button")].some(b=>b.textContent==="Libraries")`)
+                    assert.equal(await browser.evaluate('performance.getEntriesByName("pwq-wasm-ready").length'),1)
                 })
                 console.log('GPUI server login, campaign creation, private knowledge and note persistence passed')
             })

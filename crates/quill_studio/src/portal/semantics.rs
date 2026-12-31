@@ -302,7 +302,11 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
         if swatch {
             attr("data-swatch", &n.value)?;
         }
-        if n.has("license-title") {
+        if n.has("menu-destination") {
+            if n.checked {
+                attr("aria-current", "page")?;
+            }
+        } else if n.has("license-title") || n.has("disclosure") {
             attr("aria-expanded", if n.checked { "true" } else { "false" })?;
         } else if swatch
             || (n.checked && !n.has("pref-tab"))

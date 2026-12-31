@@ -8,8 +8,19 @@ use std::collections::HashSet;
 mod board;
 mod planning;
 mod timeline;
+/// Empty responses only describe material the server authorised. Never
+/// infer an empty campaign from a missing grant or pending request.
+#[derive(Default, PartialEq)]
+pub(super) enum LibraryStatus {
+    #[default]
+    Unavailable,
+    Loading,
+    Ready,
+}
+
 #[derive(Default)]
 pub(super) struct Knowledge {
+    pub(super) status: LibraryStatus,
     center: String,
     history: GraphHistory<String, GraphInspector>,
     filter: GraphInspector,
@@ -163,6 +174,39 @@ impl App {
             self.knowledge.home.clone_from(&self.knowledge.center);
         }
     }
+    pub(crate) fn empty_knowledge(&self, filters: bool) -> Node {
+        if self.items.is_empty() {
+            return match self.knowledge.status {
+                LibraryStatus::Unavailable => caption(
+                    "p",
+                    "Campaign entries are unavailable. Check your connection and access.",
+                ),
+                LibraryStatus::Loading => caption("p", "Loading campaign entries…"),
+                LibraryStatus::Ready if self.journal_creation_allowed() => group(
+                    "",
+                    vec![
+                        caption("p", "No visible entries yet."),
+                        caption(
+                            "p",
+                            "Choose New entry to create a page. You can add sources later.",
+                        ),
+                    ],
+                ),
+                LibraryStatus::Ready => {
+                    caption("p", "No entries are visible to you in this campaign.")
+                }
+            };
+        }
+        let mut body = vec![caption("p", "No matching materials.")];
+        if filters {
+            body.push(
+                command("Clear filters", "k:clear-filters")
+                    .glyph(quill_design::Glyph::Close.path()),
+            );
+        }
+        group("", body)
+    }
+
     pub(super) fn knowledge_view(&self) -> Node {
         let k = &self.knowledge;
         let page = group("", vec![]);
@@ -178,7 +222,7 @@ impl App {
             })
             .collect::<Vec<_>>();
         if items.is_empty() && self.tab == "Graph" {
-            return page.child(caption("p", "No matching materials."));
+            return page.child(self.empty_knowledge(!query.is_empty()));
         }
         let visible = self
             .items

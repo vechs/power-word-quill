@@ -76,12 +76,6 @@ fn group_id(group: Group) -> &'static str {
     }
 }
 
-fn icon(label: &'static str, action: impl Into<String>, glyph: Glyph) -> Node {
-    command(label, action)
-        .glyph(glyph.path())
-        .class("tool-icon")
-}
-
 impl App {
     pub(super) fn board_action(&mut self, action: &str, value: &str) {
         let board = &mut self.knowledge.board;
@@ -153,7 +147,7 @@ impl App {
         let mut controls = vec![text("h2", s(&self.selected, "campaign"))];
         if board.compact != Some(true) {
             controls.push(
-                icon("Compact cards", "k:compact", Glyph::CollapseVertical).class(
+                tool_icon("Compact cards", "k:compact", Glyph::CollapseVertical).class(
                     if board.compact.is_none() {
                         "tool-icon desktop-default"
                     } else {
@@ -164,7 +158,7 @@ impl App {
         }
         if board.compact != Some(false) {
             controls.push(
-                icon("Detailed cards", "k:detailed", Glyph::ExpandVertical).class(
+                tool_icon("Detailed cards", "k:detailed", Glyph::ExpandVertical).class(
                     if board.compact.is_none() {
                         "tool-icon phone-default"
                     } else {
@@ -175,7 +169,7 @@ impl App {
         }
         if board.focus.is_none() {
             controls.push(
-                icon(
+                tool_icon(
                     if board.hide_empty {
                         "Show empty columns"
                     } else {
@@ -233,7 +227,7 @@ impl App {
             let mut bar = vec![
                 caption("h3", heading(kind, i)),
                 text("small", entries.len().to_string()),
-                icon(
+                tool_icon(
                     if focused {
                         "Restore columns"
                     } else {
@@ -248,7 +242,7 @@ impl App {
                 ),
             ];
             if can_add(self, kind, i) {
-                bar.push(icon("New entry", format!("k:add:{i}"), Glyph::Add));
+                bar.push(tool_icon("New entry", format!("k:add:{i}"), Glyph::Add));
             }
             let per = kind.per_page();
             let last = entries.len().saturating_sub(1) / per;

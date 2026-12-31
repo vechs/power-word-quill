@@ -67,6 +67,8 @@ body.hybrid #pwq-reader > div {
     & .audio-track {padding:var(--space); border-bottom:var(--line)}
     & .audio-track > :first-child {flex:1}
     & .selected-track {background:var(--pwq-selected); border-inline-start:3px solid var(--pwq-accent)}
+    & .audio-track .track-state {color:var(--pwq-accent); font-weight:600; white-space:nowrap}
+    & .audio-track button {min-height:44px}
     & .audio-wave:empty {display:none}
     & .audio-wave svg {display:block; width:100%; height:24px; stroke:var(--pwq-die); fill:none}
 }

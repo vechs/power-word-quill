@@ -173,6 +173,83 @@ impl App {
         group("", panel)
     }
 
+    fn audio_range_fields(&self, fields: &mut Vec<Node>) {
+        let start = self.get("start");
+        let end = self.get("end");
+        let summary = if start.is_empty() && end.is_empty() {
+            rows(&self.sessions.tracks)
+                .iter()
+                .find(|t| t["track"] == self.get("track"))
+                .and_then(|t| t["size"].as_f64())
+                .map_or_else(
+                    || "Full track".to_owned(),
+                    |size| format!("Full track · {:.1} MiB", size / 1048576.),
+                )
+        } else if let Some((a, b)) = interval(start, end) {
+            format!("{}–{} s", f64::from(a) / 1000., f64::from(b) / 1000.)
+        } else {
+            "Check times".to_owned()
+        };
+        let expanded = self.get("job-range") == "true";
+        fields.push(disclosure(
+            format!("Audio range · {summary}"),
+            "s:job-range",
+            expanded,
+        ));
+        if expanded {
+            fields.extend([
+                labelled(
+                    "Start in seconds (optional)",
+                    field("number", "start", start),
+                ),
+                labelled(
+                    "End in seconds (required for a range)",
+                    field("number", "end", end),
+                ),
+            ]);
+            if let Some((from, to)) = interval(start, end) {
+                fields.push(text(
+                    "small",
+                    format!("{:.1} minutes of audio", f64::from(to - from) / 60_000.),
+                ));
+            }
+        }
+    }
+
+    fn worker_fields(&self, fields: &mut Vec<Node>) {
+        let schedule = self.get("schedule");
+        let when = if schedule.is_empty() {
+            "As soon as available".to_owned()
+        } else {
+            format!("{} local", schedule.replace('T', " "))
+        };
+        let speech = self.get("kind") != "llm";
+        let summary = if speech {
+            let worker = match self.get("compute") {
+                "cpu" => "CPU",
+                "gpu" => "GPU",
+                _ => "Any worker",
+            };
+            format!("{worker} · {when}")
+        } else {
+            format!("Schedule · {when}")
+        };
+        let expanded = self.get("job-plan") == "true";
+        fields.push(disclosure(summary, "s:job-plan", expanded));
+        if expanded {
+            if speech {
+                fields.push(labelled(
+                    "Worker",
+                    select("compute", self.get("compute"), opt(&["any", "cpu", "gpu"])),
+                ));
+            }
+            fields.push(labelled(
+                "Start no earlier than (local time, optional)",
+                field("datetime-local", "schedule", schedule),
+            ));
+        }
+    }
+
     pub(super) fn job_modal(&self) -> Node {
         match self.modal.as_str() {
             "s:job" if self.get("awaiting-job") == "true" => sheet(
@@ -207,37 +284,16 @@ impl App {
                         field("textarea", "prompt", self.get("prompt")),
                     ));
                 } else {
-                    if let Some((from, to)) = interval(self.get("start"), self.get("end")) {
-                        fields.push(text(
-                            "small",
-                            format!("{:.1} minutes of audio", f64::from(to - from) / 60_000.),
-                        ));
-                    } else if let Some(track) =
-                        tracks.iter().find(|t| t["track"] == self.get("track"))
-                    {
-                        fields.push(text(
-                            "small",
-                            format!(
-                                "Full track · {:.1} MiB",
-                                track["size"].as_f64().unwrap_or_default() / 1048576.
-                            ),
-                        ));
-                    }
                     fields.extend([
                         caption("small","The worker can access the complete recording even for a selected range."),
                         labelled("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
                         labelled("Speech model",select("model",self.get("model"),opt(&["default","small","medium","turbo","large"]))),
-                        labelled("Worker",select("compute",self.get("compute"),opt(&["any","cpu","gpu"]))),
-                        indicator("diarise","Group voices for this job (diarisation)",self.get("diarise")=="true"),
+                        indicator("diarise","Group voices for this job (diarisation)",self.get("diarise")=="true").class("voice-group"),
                         caption("small","Anonymous suggestions only. Leave off for separate tracks or existing speaker labels."),
-                        labelled("Start in seconds (optional)",field("number","start",self.get("start"))),
-                        labelled("End in seconds (optional)",field("number","end",self.get("end"))),
                     ]);
+                    self.audio_range_fields(&mut fields);
                 }
-                fields.push(labelled(
-                    "Start no earlier than (local time, optional)",
-                    field("datetime-local", "schedule", self.get("schedule")),
-                ));
+                self.worker_fields(&mut fields);
                 fields.push(command("Submit", "s:submit").class("primary"));
                 sheet("Send to a registered worker", fields)
             }
@@ -292,6 +348,7 @@ impl App {
             }
             if !self.get("start").is_empty() || !self.get("end").is_empty() {
                 let Some((start, end)) = interval(self.get("start"), self.get("end")) else {
+                    self.set("job-range", true);
                     self.notice = "Set an end time after the start, in seconds.".into();
                     return;
                 };
@@ -312,6 +369,7 @@ impl App {
                     _ => c.is_ascii_digit(),
                 })
             {
+                self.set("job-plan", true);
                 self.notice = "Use YYYY-MM-DDTHH:MM in local time.".into();
                 return;
             }
@@ -361,6 +419,13 @@ impl App {
                 self.set("model", "default");
                 self.set("compute", "any");
             }
+            "job-range" | "job-plan"
+                if self.modal == "s:job"
+                    && self.get("awaiting-job") != "true"
+                    && self.session_current() =>
+            {
+                self.set(cmd, self.get(cmd) != "true");
+            }
             "clear-diarise" => self.set("diarise", "false"),
             "submit" => self.submit_job(None),
             "scheduled" if self.modal == "s:job" => {
@@ -373,6 +438,7 @@ impl App {
                 if let Some(ms) = reply["stamp"].as_u64() {
                     self.submit_job(Some(ms));
                 } else {
+                    self.set("job-plan", true);
                     self.notice = "Choose a valid local date and time.".into();
                 }
             }
@@ -533,6 +599,75 @@ mod tests {
         );
         assert!(app.modal.is_empty());
     }
+    #[test]
+    fn job_options_collapse_without_changing_or_resending_the_request() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon","revision":3}),
+            ..App::default()
+        };
+        app.sessions.tracks = json!([{"track":"mixed","upload_id":"take","size":1048576}]);
+        app.sessions_action("s:job", "");
+        let summaries = |app: &App| {
+            app.job_modal()
+                .children
+                .last()
+                .expect("draft")
+                .children
+                .iter()
+                .filter(|n| n.has("disclosure") && !n.checked)
+                .map(|n| n.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            summaries(&app),
+            [
+                "Audio range · Full track · 1.0 MiB",
+                "Any worker · As soon as available"
+            ]
+        );
+        app.sessions_action("s:job-range", "");
+        app.sessions_action("s:job-plan", "");
+        assert!(summaries(&app).is_empty());
+        app.set("start", 10);
+        app.set("compute", "gpu");
+        app.set("schedule", "2027-02-01T09:15");
+        app.sessions_action("s:job-range", "");
+        app.sessions_action("s:job-plan", "");
+        assert!(app.effects.is_empty());
+        app.sessions_action("s:submit", "");
+        assert!(app.effects.is_empty());
+        assert_eq!(app.get("job-range"), "true");
+        app.set("end", "31.75");
+        app.sessions_action("s:job-range", "");
+        assert_eq!(
+            summaries(&app),
+            ["Audio range · 10–31.75 s", "GPU · 2027-02-01 09:15 local"]
+        );
+        app.sessions_action("s:submit", "");
+        assert_eq!(app.effects.len(), 1);
+        assert_eq!(app.effects[0]["kind"], "s:timestamp");
+        let reply = json!({"operation":app.sessions.operation,"local":"2027-02-01T09:15","stamp":1_801_473_300_000_u64});
+        app.sessions_action("s:scheduled", &reply.to_string());
+        app.sessions_action("s:scheduled", &reply.to_string());
+        assert_eq!(app.effects.len(), 2);
+        assert_eq!(
+            app.effects[1]["body"],
+            json!({
+                "kind":"whisper","version":3,"track":"mixed","upload_id":"take",
+                "operation_id":app.sessions.operation, "start_ms":10000, "end_ms":31750,
+                "compute":"gpu","not_before_ms":reply["stamp"]
+            })
+        );
+        app.close();
+        app.sessions_action("s:job", "");
+        assert_eq!(summaries(&app).len(), 2);
+        assert!(app.get("schedule").is_empty());
+        app.set("kind", "llm");
+        assert_eq!(summaries(&app), ["Schedule · As soon as available"]);
+    }
+
     #[test]
     fn speech_windows_are_bounded_milliseconds() {
         assert_eq!(interval("", "30.05"), Some((0, 30050)));

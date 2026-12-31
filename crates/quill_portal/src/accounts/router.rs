@@ -409,7 +409,7 @@ impl App {
                     self.accounts.billing.returning = false;
                     self.set("pref-tab", "plan");
                 }
-                self.accounts.focus_preferences = true;
+                self.accounts.focus_preferences = Some(PreferencesFocus::Title);
             }
             "a:profile" => {
                 self.open(tag);

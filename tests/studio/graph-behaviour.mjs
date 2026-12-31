@@ -33,9 +33,14 @@ export async function graphBehaviour({evaluate,wait}){
         return state
     }
     await step('Relationships')
-    await step('Incoming')
-    await step('Outgoing')
-    await step('Both directions')
+    const incoming=await step('Incoming')
+    assert(incoming.readouts.includes('← Incoming'))
+    assert(!incoming.readouts.includes('→ Outgoing'))
+    const outgoing=await step('Outgoing')
+    assert(outgoing.readouts.includes('→ Outgoing'))
+    assert(!outgoing.readouts.includes('← Incoming'))
+    const both=await step('Both directions')
+    assert(both.readouts.includes('↔ Both directions'))
     await step('Two hops')
     const layers=await step('Layers','Layers · 4')
     assert(!layers.controls.some(c=>c.label==='Two hops' && c.pressed),'Layers must clear Two hops')

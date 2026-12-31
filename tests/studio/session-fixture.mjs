@@ -19,7 +19,7 @@ function silence(){
     return wav
 }
 
-export async function seed(origin,password){
+export async function seed(origin,password,recordings=['microphone']){
     const base=origin+'api/v1'
     const request=async(path,method='GET',body,token)=>{
         const headers={'Content-Type':'application/json'}
@@ -38,11 +38,13 @@ export async function seed(origin,password){
             text:'Two bells.',tag:'ic',actor:'Mara',recording_offset_ms:0}]
     },token)
     const wav=silence()
-    const result=await fetch(base+path+'/sessions/'+campaign+'/'+session+'/audio/microphone',{
-        method:'PUT',body:wav,headers:{Authorization:'Bearer '+token,'Upload-Id':id(),
-            'Content-Range':'bytes 0-'+(wav.length-1)+'/'+wav.length,'Content-Type':'audio/wav'}
-    })
-    assert(result.ok,'Recording '+result.status)
+    for(const track of recordings){
+        const result=await fetch(base+path+'/sessions/'+campaign+'/'+session+'/audio/'+track,{
+            method:'PUT',body:wav,headers:{Authorization:'Bearer '+token,'Upload-Id':id(),
+                'Content-Range':'bytes 0-'+(wav.length-1)+'/'+wav.length,'Content-Type':'audio/wav'}
+        })
+        assert(result.ok,'Recording '+result.status)
+    }
     // The fixture has no registered worker or model provider. Queue one local
     // synthetic job only on explicit request to exercise change notifications.
     return () => request(path+'/sessions/'+campaign+'/'+session+'/jobs','POST',{

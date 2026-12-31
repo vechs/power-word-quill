@@ -106,7 +106,28 @@ impl App {
                     }
                 }
                 if entries.is_empty() {
-                    entries.push(caption("p", "No markers yet."));
+                    let lines = arr(&self.transcript, "lines");
+                    if lines.is_empty() {
+                        entries.push(caption(
+                            "p",
+                            "Add dialogue before marking chapters or scenes.",
+                        ));
+                    } else {
+                        entries.push(caption("p", "No markers yet."));
+                        if !self.demo
+                            && !self.campaign_paused()
+                            && self.can_edit_session()
+                            && self.session_current()
+                            && self.sessions.markers["version"] == self.transcript["version"]
+                        {
+                            entries.push(caption("p","Choose Marker beside a transcript line to start a chapter or scene, or flag it for review."));
+                            if lines[0]["id"].is_string() {
+                                entries.push(
+                                    command("Mark first line", "s:marker:0").glyph("bookmark"),
+                                );
+                            }
+                        }
+                    }
                 }
                 sheet("Chapters & review", entries)
             }
@@ -132,6 +153,8 @@ impl App {
         }
         if self.sessions.markers["version"] != self.transcript["version"]
             || !self.can_edit_session()
+            || self.campaign_paused()
+            || (self.modal == "s:annotations" && !self.session_current())
         {
             return;
         }
@@ -369,5 +392,38 @@ mod tests {
         for output in [html, md, vtt] {
             assert!(!output.contains("private"));
         }
+    }
+    #[test]
+    fn new_marker_shortcut_opens_a_draft_on_the_first_line_only_with_current_grants() {
+        let mut app = App {
+            workspace: json!({"role":"editor"}),
+            selected: json!({"id":"coast/light","access":{"edit":true}}),
+            transcript: json!({"version":1,"lines":[{"id":"a"},{"id":"b"}]}),
+            tab: "Transcript".into(),
+            ..Default::default()
+        };
+        app.sessions.markers = json!({"version":1,"annotations":[]});
+        app.sessions_action("s:annotations", "");
+        fn first_line(node: &Node) -> bool {
+            node.action == "s:marker:0" || node.children.iter().any(first_line)
+        }
+        let available = |app: &App| first_line(&app.annotation_modal());
+        assert!(available(&app));
+        app.selected["access"]["edit"] = json!(false);
+        assert!(!available(&app));
+        app.sessions_action("s:marker:0", "");
+        assert!(app.get("line").is_empty());
+        app.selected["access"]["edit"] = json!(true);
+        app.transcript["version"] = json!(2);
+        app.sessions.markers["version"] = json!(2);
+        assert!(!available(&app));
+        app.sessions_action("s:marker:0", "");
+        assert!(app.get("line").is_empty());
+        app.close();
+        app.sessions_action("s:annotations", "");
+        app.sessions_action("s:marker:0", "");
+        assert_eq!(app.get("line"), "a");
+        assert_eq!(app.get("kind"), "chapter");
+        assert!(app.effects.iter().all(|e| e["method"] != "POST"));
     }
 }

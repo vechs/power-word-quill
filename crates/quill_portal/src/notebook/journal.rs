@@ -65,8 +65,13 @@ impl App {
             "Knowledge" | "Board" | "Graph" | "Timeline"
         )
     }
+    pub(crate) fn journal_creation_allowed(&self) -> bool {
+        self.knowledge.status != knowledge::LibraryStatus::Unavailable
+            && !matches!(self.role().as_str(), "" | "viewer")
+            && !self.campaign_paused()
+    }
     pub(crate) fn journal_new_entry(&self) -> Option<Node> {
-        (self.role() != "viewer")
+        self.journal_creation_allowed()
             .then(|| command("New entry", "n:new").glyph("add").class("primary"))
     }
     pub(super) fn journal_category(&self) -> &'static str {
@@ -95,6 +100,14 @@ impl App {
     pub(super) fn journal_action(&mut self, op: &str, arg: &str, value: &str) {
         let j = &mut self.notebook.journal;
         match op {
+            "clear-filters" => {
+                j.collection = None;
+                j.status = None;
+                j.choose_status = false;
+                j.unread = false;
+                j.browse = false;
+                j.zoom = 1;
+            }
             "browse" => {
                 j.browse = !j.browse;
                 j.inspect = false;
@@ -292,7 +305,12 @@ impl App {
                 "note-page journal-page",
                 vec![
                     caption("h2", "Campaign knowledge"),
-                    caption("p", "No matching materials."),
+                    self.empty_knowledge(
+                        !query.is_empty()
+                            || j.status.is_some()
+                            || j.collection.is_some()
+                            || j.unread,
+                    ),
                 ],
             ));
         }

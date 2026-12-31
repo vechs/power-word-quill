@@ -36,7 +36,7 @@ impl Render for ActionHint {
 }
 
 impl Portal {
-    pub(super) fn button(&mut self, n: &Node, parent: &Node) -> AnyElement {
+    pub(super) fn button(&mut self, n: &Node, parent: &Node, window: &Window) -> AnyElement {
         let ui = self.ui();
         let p = palette();
         let id = n.id;
@@ -173,6 +173,13 @@ impl Portal {
             && let Some(glyph) = glyph
         {
             ui.icon_button(key, label.clone(), glyph.path()).p(px(6.))
+        } else if n.has("campaign-name") {
+            ui.control(key)
+                .px_2()
+                .py_1()
+                .max_w((window.viewport_size().width - px(240.)).clamp(px(70.), px(260.)))
+                .text_color(rgb(ink))
+                .child(div().truncate().child(label.clone()))
         } else if n.has("avatar") {
             ui.control(key)
                 .rounded_full()
@@ -243,6 +250,7 @@ impl Portal {
         control
             .when(
                 n.has("tool-icon")
+                    || n.has("campaign-name")
                     || n.has("line-action")
                     || n.has("format-tool")
                     || n.has("tag-tab")

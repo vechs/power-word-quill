@@ -144,6 +144,25 @@ pub(crate) fn row(children: Vec<Node>) -> Node {
 pub(crate) fn button(label: impl Into<String>, action: impl Into<String>) -> Node {
     text("button", label).action(action)
 }
+/// State belongs to the draft. The label summarises the current settings.
+pub(crate) fn disclosure(label: impl Into<String>, action: &str, expanded: bool) -> Node {
+    button(label, action)
+        .class("disclosure")
+        .glyph(quill_design::navigation::disclosure_glyph(expanded).path())
+        .checked(expanded)
+}
+
+/// A named command with a compact glyph and a textual reading fallback.
+pub(crate) fn tool_icon(
+    label: &'static str,
+    action: impl Into<String>,
+    glyph: quill_design::Glyph,
+) -> Node {
+    command(label, action)
+        .glyph(glyph.path())
+        .class("tool-icon")
+}
+
 pub(crate) fn field(kind: &str, key: &str, value: impl Into<String>) -> Node {
     node(kind).key(key).value(value)
 }

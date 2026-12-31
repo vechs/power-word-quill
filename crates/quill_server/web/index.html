@@ -22,7 +22,10 @@
 <p id="signup" hidden><span data-message="Don't have an account?">Don't have an account?</span> <button value="register" data-message="Sign up">Sign up</button></p>
 </form></main>
 <main id="library" hidden>
-<nav><div class="row"><h2 data-message="Sessions">Sessions</h2><span id="status"></span></div><input type="search" id="filter" placeholder="Find a session" data-message="Find a session" aria-label="Find a session"><div id="sessions"></div></nav>
+<nav>
+<div class="row"><h2 data-message="Sessions">Sessions</h2><button type="button" id="choose-session" class="action-icon" aria-controls="session-picker" aria-expanded="false"></button><span id="status"></span></div>
+<div id="session-picker"><input type="search" id="filter" placeholder="Find a session" data-message="Find a session" aria-label="Find a session"><div id="sessions"></div></div>
+</nav>
 <section id="page"><div id="view"></div></section>
 </main>
 <dialog id="popup" aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><button id="close" data-message="Close" aria-label="Close">×</button></div><form id="draft"></form><p id="problem" role="alert"></p></dialog>

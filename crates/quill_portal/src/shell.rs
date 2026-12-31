@@ -1,4 +1,11 @@
 use super::*;
+
+#[derive(Clone, Copy)]
+pub(crate) enum CampaignNav {
+    Bar,
+    Menu,
+}
+
 impl App {
     pub(super) fn tabs(&self) -> Vec<&'static str> {
         use quill_design::navigation::{Destination, destinations};
@@ -27,6 +34,49 @@ impl App {
             tabs.push("Jobs");
         }
         tabs
+    }
+    /// Both navigation surfaces use the same grants and current destination.
+    /// Keep transcript routes and history tokens stable behind the Sessions label.
+    pub(crate) fn campaign_links(&self, surface: CampaignNav) -> Vec<Node> {
+        let allowed = self.tabs();
+        let sessions = allowed.contains(&"Transcript");
+        let knowledge = self.library_tab()
+            || (self.tab == "Collections" && self.selected["campaign_id"].is_string());
+        let compact = self.compact && !self.demo;
+        allowed
+            .into_iter()
+            .filter_map(|choice| {
+                let current = self.tab == choice
+                    || choice == "Knowledge" && knowledge && self.tab != "Notebook";
+                let secondary = matches!(choice, "Jobs" | "Foundry" | "Home" | "Audio");
+                let in_bar = match choice {
+                    "Audio" => !sessions,
+                    _ => !compact || !secondary,
+                };
+                let visible = match surface {
+                    CampaignNav::Menu => secondary || choice == "Transcript",
+                    CampaignNav::Bar => current || in_bar,
+                };
+                if !visible {
+                    return None;
+                }
+                let title = if choice == "Transcript" {
+                    quill_design::navigation::Destination::Sessions.title()
+                } else {
+                    choice
+                };
+                let link = command(title, format!("tab:{choice}"))
+                    .hint(title)
+                    .checked(current);
+                Some(if matches!(surface, CampaignNav::Menu) {
+                    link.class("menu-destination")
+                } else if compact && secondary && current {
+                    link.class("secondary-destination")
+                } else {
+                    link
+                })
+            })
+            .collect()
     }
     pub(crate) fn editor_available(&self) -> bool {
         !self.demo
@@ -59,7 +109,9 @@ impl App {
             self.effect(json!({"kind":"s:stop"}));
         }
         tab.clone_into(&mut self.tab);
+        self.knowledge.status = knowledge::LibraryStatus::Unavailable;
         if self.demo {
+            self.knowledge.status = knowledge::LibraryStatus::Ready;
             self.items = arr(&self.tour.data, "items").to_vec();
             self.transcript = self.tour.data.clone();
             self.transcript["campaign_id"] = json!("coast");
@@ -81,6 +133,7 @@ impl App {
                 );
             }
             if self.selected["campaign_id"].is_string() && (self.library_tab() || tab == "Home") {
+                self.knowledge.status = knowledge::LibraryStatus::Loading;
                 self.request("items", "GET", &self.materials_path(), Value::Null);
             }
         }
@@ -153,22 +206,7 @@ impl App {
             } else {
                 vec![self.campaign_picker()]
             };
-            for choice in self.tabs() {
-                if choice == "Audio" && self.tabs().contains(&"Transcript")
-                    || self.compact && !self.demo && matches!(choice, "Jobs" | "Foundry" | "Home")
-                {
-                    continue;
-                }
-                // Keep existing transcript routes and history tokens stable.
-                let title = if choice == "Transcript" {
-                    quill_design::navigation::Destination::Sessions.title()
-                } else {
-                    choice
-                };
-                tabs.push(command(title, format!("tab:{choice}")).hint(title).checked(
-                    choice == tab || choice == "Knowledge" && library && tab != "Notebook",
-                ));
-            }
+            tabs.extend(self.campaign_links(CampaignNav::Bar));
             if !self.compact && tab != "Home" && self.editor_available() {
                 tabs.push(command("Open editor", "editor"));
             }
@@ -362,6 +400,13 @@ impl App {
             }
             "error" => value.clone_into(&mut self.notice),
             "k:search" => self.knowledge.reset_pages(),
+            "k:clear-filters" if matches!(self.tab.as_str(), "Graph" | "Knowledge") => {
+                self.fields.remove("k:query");
+                self.knowledge.reset_pages();
+                if self.tab == "Knowledge" {
+                    self.notebook_action("n:journal:clear-filters", "");
+                }
+            }
             _ if action.starts_with("k:") => self.knowledge_action(action, value),
             _ if action.starts_with("home:") => self.home_action(action),
             _ if action.starts_with("read:") => self.open_note(&action[5..]),
@@ -375,6 +420,11 @@ impl App {
     pub(super) fn reply(&mut self, tag: &str, data: Value) {
         match tag {
             "items" => {
+                self.knowledge.status = if data.is_array() {
+                    knowledge::LibraryStatus::Ready
+                } else {
+                    knowledge::LibraryStatus::Unavailable
+                };
                 self.items = data.as_array().cloned().unwrap_or_default();
                 self.knowledge.desk.refresh_evidence(&self.items);
                 if data.is_array() {
@@ -430,5 +480,53 @@ impl App {
         self.catalog = json!({"sessions":[self.selected]});
         self.go("Transcript");
         self.restore_initial_route();
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn compact_navigation_marks_only_the_current_authorised_destination() {
+        let mut app = App {
+            compact: true,
+            logged_in: true,
+            workspace: json!({"role":"gm"}),
+            selected: json!({"id":"coast/beacon", "access":{}}),
+            ..App::default()
+        };
+        for title in ["Jobs", "Foundry", "Home", "Audio"] {
+            app.tab = title.into();
+            for surface in [CampaignNav::Bar, CampaignNav::Menu] {
+                let links = app.campaign_links(surface);
+                let active: Vec<_> = links.iter().filter(|link| link.checked).collect();
+                assert_eq!(active.len(), 1);
+                assert_eq!(active[0].hint, title);
+                assert_eq!(active[0].action, format!("tab:{title}"));
+            }
+        }
+        app.tab = "Jobs".into();
+        app.selected["access"] = json!({"copy":false,"audio":false});
+        for surface in [CampaignNav::Bar, CampaignNav::Menu] {
+            assert!(
+                app.campaign_links(surface)
+                    .iter()
+                    .all(|link| !matches!(link.action.as_str(), "tab:Jobs" | "tab:Audio"))
+            );
+        }
+        app.tab = "Graph".into();
+        let links = app.campaign_links(CampaignNav::Bar);
+        assert_eq!(links.len(), 3);
+        assert!(
+            links
+                .iter()
+                .any(|link| link.checked && link.action == "tab:Knowledge")
+        );
+
+        app.selected["access"] = json!({"transcript":false,"audio":true});
+        let links = app.campaign_links(CampaignNav::Bar);
+        assert!(links.iter().any(|link| link.action == "tab:Audio"));
+        assert!(!links.iter().any(|link| link.action == "tab:Transcript"));
     }
 }

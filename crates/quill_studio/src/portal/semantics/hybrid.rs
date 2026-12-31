@@ -46,6 +46,7 @@ pub(super) fn decorate(el: &Element, n: &Node) -> Result<(), JsValue> {
     } else if (n.kind == "button"
         || n.has("graph-badge")
         || n.has("line-source")
+        || n.has("track-state")
         || n.has("roll-label"))
         && let Some(glyph) = controls::symbol(n)
     {

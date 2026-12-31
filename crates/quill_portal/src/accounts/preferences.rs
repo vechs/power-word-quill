@@ -325,7 +325,7 @@ impl App {
             }
         }
         let mut title = caption("h1", "Preferences").class("pref-title");
-        title.focused = self.accounts.focus_preferences;
+        title.focused = self.accounts.focus_preferences == Some(PreferencesFocus::Title);
         let saving = self.accounts.saving.is_some();
         let mut save = primary(
             if saving { "Saving…" } else { "Save" },

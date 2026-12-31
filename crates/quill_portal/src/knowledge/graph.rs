@@ -215,6 +215,21 @@ impl Knowledge {
                 }
             }
         }
+        // Describe the actual links in the authorised subset, even when a
+        // direction filter hides one of the arrows in the drawing.
+        let link_label = |i| {
+            Direction::from_edges(edges.contains(&(i, root)), edges.contains(&(root, i)))
+                .map_or_else(
+                    || "Shared source".to_owned(),
+                    |direction| {
+                        format!(
+                            "{} {}",
+                            direction.symbol(),
+                            GraphAction::Direction(direction).label_key()
+                        )
+                    },
+                )
+        };
         let nodes = visible
             .iter()
             .enumerate()
@@ -243,13 +258,7 @@ impl Knowledge {
                 } else if depth(i) > 1 {
                     "Indirect link".into()
                 } else {
-                    match (edges.contains(&(root, i)), edges.contains(&(i, root))) {
-                        (true, true) => "↔ Related",
-                        (true, false) => "→ Link",
-                        (false, true) => "← Linked from",
-                        _ => "Shared source",
-                    }
-                    .into()
+                    link_label(i)
                 };
                 let mut node = card_action(card, action, class);
                 if let Some(card) = &node.card {
@@ -385,14 +394,8 @@ impl Knowledge {
             text("small", explicit.to_string()),
         ]));
         for &i in &ring {
-            let label = match (edges.contains(&(root, i)), edges.contains(&(i, root))) {
-                (true, true) => "↔ Related",
-                (true, false) => "→ Link",
-                (false, true) => "← Linked from",
-                _ => "Shared source",
-            };
             inspector.children.push(row(vec![
-                text("small", label),
+                text("small", link_label(i)),
                 button(
                     s(items[i], "title"),
                     format!("k:follow:{}", s(items[i], "id")),
@@ -620,6 +623,8 @@ mod tests {
             assert_eq!(card.glyph, quill_design::Glyph::Note);
         }
         assert_eq!(cards[1].origin, "Foundry VTT");
+        assert_eq!(cards[1].excerpt, "→ Outgoing");
+        assert_eq!(cards[2].excerpt, "← Incoming");
         assert_eq!(cards[2].glyph, quill_design::Glyph::Book);
         assert_eq!(graph.graph.as_ref().expect("scene").edges, [(0, 1), (2, 0)]);
     }

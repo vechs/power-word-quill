@@ -18,6 +18,7 @@ impl Presentation for Node {
                 matches!(
                     class,
                     "actions"
+                        | "campaign-picker"
                         | "row"
                         | "toolbar"
                         | "reaction-row"
@@ -113,7 +114,7 @@ impl Portal {
             .children
             .iter()
             .filter(|child| child.kind == "button" && child.id != hub.id)
-            .map(|child| self.button(child, node))
+            .map(|child| self.button(child, node, window))
             .collect::<Vec<_>>();
         // Below 900 px the server sidebar can leave less than 560 px for
         // the canvas. Keep every action in its original reading order.
@@ -125,7 +126,7 @@ impl Portal {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.button(hub, node))
+                    .child(self.button(hub, node, window))
                     .children(links)
                     .into_any_element(),
             );
@@ -197,6 +198,13 @@ impl Portal {
                 .when(n.has("section-tabs") || n.has("knowledge-nav"), |v| {
                     v.pb_3().border_b_1().border_color(rgb(p.border)).mb_1()
                 });
+        }
+        if n.has("campaign-picker") {
+            container = container
+                .flex_nowrap()
+                .gap_0()
+                .rounded_md()
+                .bg(rgb(p.panel));
         }
         if n.has("swatch-grid") {
             use quill_design::transcript::{SWATCH_COLUMNS, SWATCH_SIZE};
@@ -637,6 +645,9 @@ impl Portal {
             if child.has("section-tabs") || child.has("knowledge-nav") {
                 continue;
             }
+            if n.key == "account" && child.has("avatar") {
+                container = container.child(self.theme_button(cx));
+            }
             if compact && header && matches!(child.kind.as_str(), "strong" | "small") {
                 continue;
             }
@@ -728,9 +739,7 @@ impl Portal {
             }
             container = container.child(element);
         }
-        if header {
-            container = container.child(self.theme_button(cx));
-        }
+
         let scroller = side
             || (n.has("lane-cards") && !compact)
             || gate
@@ -762,7 +771,7 @@ impl Portal {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if n.kind == "button" {
-            return self.button(n, parent);
+            return self.button(n, parent, window);
         }
         if fields::is_field(&n.kind) {
             return self.field(n, window, cx);

@@ -82,7 +82,7 @@
         padding-block:var(--pwq-gap); border-block-end:var(--line);
         background:var(--pwq-paper);
     }
-    & :is(input,button) {scroll-margin-block-start:6rem}
+    & :is(input,button,.jump-target) {scroll-margin-block-start:6rem}
     & table[data-shortcut] tbody + tbody {border-block-start:2px solid var(--pwq-accent)}
     @media (width < 640px), (pointer:coarse) {
         --pwq-control:max(44px,2.75rem);
@@ -130,7 +130,10 @@
         & .plan-offer strong {color:var(--pwq-accent)}
         & button {min-height:44px;white-space:normal}
     }
-    @media (width < 460px) {
+    @media (380px <= width < 460px) {
+        & [data-pref-tabs]:has(> :nth-child(5)) button[role=tab] {padding-inline:1px}
+    }
+    @media (width < 380px) {
         & [data-pref-tabs]:has(> :nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr))}
     }
 }

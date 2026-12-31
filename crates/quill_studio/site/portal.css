@@ -127,13 +127,22 @@ body.hybrid #pwq-reader > div button.refresh-action[data-glyph] {
     }
 }
 
-/* Campaign identity and destination tabs share the left edge at any width. */
+/* The demo has a read-only title. Give it a row of its own on phones. */
 :is(#pwq-navigation,body.hybrid #pwq-reader > div) [data-section-tabs] {
     justify-content:flex-start;
     & h2 {
-        flex:0 1 auto; width:auto; max-width:min(42%,28rem);
-        padding-inline-end:18px; margin-inline-end:14px;
-        border-inline-end:1px solid var(--pwq-border);
+        @media (min-width:721px) {
+            flex:0 1 auto; width:auto; max-width:min(42%,28rem);
+            padding-inline-end:18px; margin-inline-end:14px;
+            border-inline-end:1px solid var(--pwq-border);
+        }
+        @media (max-width:720px) {
+            flex:0 0 100%; white-space:normal; overflow-wrap:anywhere; padding-block-start:6px;
+        }
+    }
+    @media (max-width:720px) {
+        &:has(> h2) > button[aria-pressed] {flex:1 1 30%; min-width:0; overflow-wrap:anywhere}
+        &:has(> h2) > button:not([aria-pressed]) {flex:1 1 42%; margin-inline-start:0}
     }
 }
 #pwq-reader header {position:relative}

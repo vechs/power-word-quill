@@ -339,11 +339,9 @@ globalThis.studio_open = async ok => {
             window.addEventListener('offline',()=>send('network','offline'))
             window.addEventListener('online',()=>{send('watch');refreshTick()})
         }
-        if(hybrid){
-            const compact=matchMedia('(max-width: 700px)')
-            boot.compact=compact.matches
-            compact.addEventListener('change',()=>send('compact',String(compact.matches)))
-        }
+        const compact=matchMedia('(max-width: 700px)')
+        boot.compact=compact.matches
+        compact.addEventListener('change',()=>send('compact',String(compact.matches)))
         boot.languages=navigator.languages
         portal_event('boot',JSON.stringify(boot))
         if(!demo)fetch(base+'/editor/index.html',{method:'HEAD',redirect:'error'})
@@ -650,6 +648,8 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
     if(returning)returnIndex=-1
     if(target){
         target.focus({preventScroll:!focus})
+        // A partly visible heading may already be below the fold for its content.
+        if(focus && target.matches('.jump-target'))target.scrollIntoView({block:'start'})
         if(selection && target.selectionStart!=null){
             if(target.matches('[data-find] input') && target.value!==previous.value)
                 target.setSelectionRange(target.value.length,target.value.length)

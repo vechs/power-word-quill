@@ -11,9 +11,16 @@ fn check_graph_controls(mut dispatch: impl FnMut(GraphAction, usize) -> (GraphIn
     assert!(apply(Fit, false).compact);
     assert!(!apply(Fit, false).compact);
     assert!(apply(Relationships, false).relationships);
-    for direction in [Direction::Incoming, Direction::Outgoing, Direction::Both] {
+    assert_eq!(Direction::from_edges(false, false), None);
+    for (direction, symbol) in [
+        (Direction::Incoming, "←"),
+        (Direction::Outgoing, "→"),
+        (Direction::Both, "↔"),
+    ] {
         let state = apply(GraphAction::Direction(direction), true);
         assert_eq!(state.view.direction, direction);
+        assert_eq!(state.view.direction.symbol(), symbol);
+        assert_eq!(Direction::from_edges(direction.inbound(), direction.outbound()), Some(direction));
     }
     assert!(!apply(Relationships, false).relationships);
     assert_eq!(apply(TwoHops, true).view.limit(), 4);

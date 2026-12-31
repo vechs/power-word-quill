@@ -20,6 +20,15 @@ pub fn cloud_status(online: bool, paused: bool, direction: (bool, bool)) -> (Gly
     }
 }
 
+/// Keep optional sections' direction cues consistent across hosts.
+pub const fn disclosure_glyph(expanded: bool) -> Glyph {
+    if expanded {
+        Glyph::ChevronDown
+    } else {
+        Glyph::ChevronRight
+    }
+}
+
 /// Profile sections offered by browser hosts, in keyboard traversal order.
 pub const PREFERENCE_TABS: [(&str, Glyph); 4] = [
     ("General", Glyph::Settings),

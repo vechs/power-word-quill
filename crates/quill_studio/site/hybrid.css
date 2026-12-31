@@ -106,6 +106,12 @@ body.hybrid #pwq-reader > div {
     & :is(.row,.reaction-row,.note-toolbar,.emoji-grid) {
         display:flex; align-items:center; flex-wrap:wrap; gap:var(--pwq-gap);
     }
+    & [role=dialog] label.voice-group:has(> input[type=checkbox]) {width:100%}
+    & [role=dialog] button.disclosure {
+        text-align:start; white-space:normal; min-height:44px; height:auto;
+        &::before {display:inline-block; margin-inline-end:var(--pwq-gap)}
+        &[aria-expanded=true] {color:var(--pwq-accent); border-color:currentColor}
+    }
     & [role=dialog] .row.classification-options {
         display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr));
         & label {width:100%; min-height:var(--pwq-control)}

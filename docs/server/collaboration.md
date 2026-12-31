@@ -92,9 +92,9 @@ The server view reads recorded public events from published sessions. The deskto
 
 ## Review a shared transcript
 
-In the browser, an editor can use **＋** beside a transcript line to start a **Chapter**, mark a **Scene** or flag it for **Review later**. Give the marker a short title. For review flags, choose an editor with access to this session or leave the flag unassigned. Everyone with access to the transcript can see these markers and titles. Assignment does not grant access.
+In the browser, an editor can use **Marker** beside a transcript line (the bookmark icon in the current interface, **＋** in classic) to start a **Chapter**, mark a **Scene** or flag it for **Review later**. Give the marker a short title. For review flags, choose an editor with access to this session or leave the flag unassigned. Everyone with access to the transcript can see these markers and titles. Assignment does not grant access.
 
-Open **Chapters** or **Review Queue** and click a title to jump to the starting line. The queue shows unreviewed flags first. Select **All issues** to include reviewed ones. Use **Edit** to mark a flag **Reviewed**, reopen it or change the assignee. These annotations are shared on the server and stay separate from private desktop markers.
+In an unmarked session, **Chapters & review → Mark first line** opens an unsaved marker for the first transcript line. Open **Chapters & review** or **Review Queue** and click a title to jump to the starting line. The queue shows unreviewed flags first. Select **All issues** to include reviewed ones. Use **Edit** to mark a flag **Reviewed**, reopen it or change the assignee. These annotations are shared on the server and stay separate from private desktop markers.
 
 ## Browse campaign Knowledge in the browser
 
@@ -120,8 +120,10 @@ Desktop publication also creates campaigns automatically. Campaign identity come
 
 Open **Libraries** while signed in. A single account can create or join multiple workspaces. Choose a workspace and campaign first if you want to see those libraries alongside **My knowledge**.
 
+In the hybrid browser, open **Knowledge → Transfer**. The **Source** heading names the library you are searching. Switching source clears that search. Choose an entry to see its audience and the destinations you can use. The settings cog beside the library actions opens your sharing defaults.
+
 1. Write a page in **My knowledge**. This library belongs to your account. Only you can read these originals, even when your default for shared libraries is **Members**.
-2. Choose **Promote to** and review the destination workspace and audience. This creates a separate version that you can adapt to this group.
+2. Choose **Promote to** and review the destination workspace and audience. If the destination permissions cannot be verified, close the preview and reopen the entry to check them again. Promotion creates a separate version that you can adapt to this group.
 3. In the workspace library, promote the page to the selected campaign. Repeat for another campaign to reuse the same world. The resulting Knowledge entry starts unverified. Open **Source** to revisit the parent. The version number identifies the revision used at promotion. Editing or removing a parent does not rewrite its descendants.
 
 Promotion is for your own writing and goes down one tier at a time. A reader needs explicit cloning rights and, in a campaign, copy access to take a page back into **My knowledge**. That independent copy starts private with inheritance and further cloning off. It includes text, title and category. [File transfers](api.md#reviewed-knowledge-transfers) use the same checks.

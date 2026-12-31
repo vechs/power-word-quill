@@ -369,6 +369,7 @@ impl App {
             "c:choose" => sheet(
                 "Import documents · My knowledge",
                 vec![
+                    caption("strong", "Local file → My knowledge · Only me"),
                     caption(
                         "p",
                         "Choose a UTF-8 Markdown, Obsidian or JSON file up to 2 MiB. Review it before saving.",
@@ -381,6 +382,7 @@ impl App {
             "c:clone" => sheet(
                 "Clone to My knowledge",
                 vec![
+                    self.transfer_context("My knowledge", "Only me · Independent copy"),
                     text(
                         "p",
                         format!(
@@ -422,28 +424,17 @@ impl App {
                 ],
             ),
             "c:promote" => {
-                let mut fields = vec![
-                    text("strong", title),
-                    text(
-                        "p",
-                        format!(
-                            "From {} · v{}",
-                            self.collections.scope.name(self),
-                            self.get("c:base")
-                        ),
-                    ),
-                    caption(
+                let mut fields = vec![text("strong", title)];
+                if self.get("c:destination").is_empty() {
+                    if self.notice.is_empty() {
+                        fields.push(caption("small", "Checking the destination audience…"));
+                    }
+                } else if let Some(dest) = self.collections.scope.next(self) {
+                    fields.push(self.transfer_context(&dest.name(self), self.get("c:destination")));
+                    fields.push(caption(
                         "small",
                         "Creates a linked copy of the title, category and text. Images, secrets, comments and audience overrides stay behind.",
-                    ),
-                ];
-                if let Some(dest) = self.collections.scope.next(self) {
-                    fields.push(text("p", format!("To {}", dest.name(self))));
-                }
-                if self.get("c:destination").is_empty() {
-                    fields.push(caption("small", "Checking the destination audience…"));
-                } else {
-                    fields.push(text("p", self.get("c:destination")));
+                    ));
                     let count = self.get("c:duplicates");
                     if !count.is_empty() {
                         fields.push(text(

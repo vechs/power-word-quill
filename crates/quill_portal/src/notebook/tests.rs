@@ -988,3 +988,53 @@ fn browser_link_private_copy_compares_both_sides_to_the_linked_revision() {
         format!("{}/{id}/private-sync", a.materials_path())
     );
 }
+
+#[test]
+fn empty_knowledge_distinguishes_loading_restrictions_and_filter_results() {
+    for tab in ["Knowledge", "Graph"] {
+        let mut app = App {
+            logged_in: true,
+            workspace: json!({"role":"owner","id":"w"}),
+            selected: json!({"campaign_id":"c"}),
+            ..Default::default()
+        };
+        app.go(tab);
+        let page = |app: &App| {
+            if tab == "Knowledge" {
+                app.notebook_view()
+            } else {
+                app.knowledge_view()
+            }
+        };
+        assert!(contains_text(&page(&app), "Loading campaign entries…"));
+        app.reply("items", Value::Null);
+        assert!(contains_text(
+            &page(&app),
+            "Campaign entries are unavailable. Check your connection and access."
+        ));
+        assert!(app.journal_new_entry().is_none());
+        app.reply("items", json!([]));
+        assert!(contains_text(&page(&app), "No visible entries yet."));
+        assert!(app.journal_new_entry().is_some());
+        app.workspace["role"] = json!("viewer");
+        assert!(contains_text(
+            &page(&app),
+            "No entries are visible to you in this campaign."
+        ));
+        assert!(app.journal_new_entry().is_none());
+        assert!(!contains_text(&page(&app), "Clear filters"));
+        app.reply(
+            "items",
+            json!([{"id":"a","title":"A lighthouse","kind":"knowledge","category":"Location"}]),
+        );
+        if tab == "Knowledge" {
+            app.notebook_action("n:journal:collection:1", "");
+            app.notebook_action("n:journal:select", "confirmed");
+        }
+        app.set("k:query", "nonexistent");
+        assert!(contains_text(&page(&app), "Clear filters"));
+        app.action("k:clear-filters", "");
+        assert!(app.get("k:query").is_empty());
+        assert!(contains_text(&page(&app), "A lighthouse"));
+    }
+}

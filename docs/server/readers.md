@@ -4,6 +4,8 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 
 Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
+In the classic phone layout, open **Sessions** above the transcript to search or switch sessions. Choosing a session closes the list. Press Escape from the empty search box to close it without changing the session. Wider windows keep the list beside the transcript. The classic demo has a single session.
+
 ## Change campaigns and check your connection
 
 In the signed-in browser, choose the campaign name to switch campaigns. Select the cloud to check the workspace, role and session count or refresh. The browser needs a connection to publish.
@@ -16,7 +18,7 @@ Open a completed session you can copy and edit, then choose **Work offline** on 
 
 Select **Resume sync** and open **Review changes**. Choose the values to keep for each conflict and acknowledge rows that have disappeared or become read-only. **Save to server** submits the reviewed changes against the latest authorised revision. Reconnecting alone does not publish anything.
 
-The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Jobs and workspace navigation. The appearance switch sits beside your avatar.
+The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Audio, Jobs and workspace navigation, subject to your session permissions. The current destination stays visible in the tab bar and is marked in the menu when listed there. The appearance switch sits beside your avatar.
 
 ## Search and review from Home
 
@@ -148,7 +150,7 @@ Sign-out clears server downloads. Private entries stay encrypted on the phone, s
 
 In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after a playback command. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
 
-In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
+In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. The **Selected** mark shows which track the player controls, even before playback starts. Opening the list does not load audio. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
 
 In the classic browser interface, use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
 

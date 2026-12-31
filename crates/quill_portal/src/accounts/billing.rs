@@ -45,6 +45,10 @@ impl Billing {
         plans(&self.data).any(|plan| period(plan) == Some(interval))
     }
 
+    fn can_compare(&self) -> bool {
+        !self.loading && !self.failed && plans(&self.data).any(|plan| self.visible(plan))
+    }
+
     fn visible(&self, plan: &Value) -> bool {
         period(plan).is_none_or(|interval| interval == self.period)
     }
@@ -122,6 +126,10 @@ impl App {
         }
         let state = &self.accounts.billing;
         if state.loading || state.opening {
+            return;
+        }
+        if action == "a:plan-compare" && state.can_compare() {
+            self.accounts.focus_preferences = Some(PreferencesFocus::Offers);
             return;
         }
         if action == "a:plan-refresh" {
@@ -306,11 +314,18 @@ impl App {
         let state = &self.accounts.billing;
         let data = &state.data;
         let billing = &data["billing"];
-        let mut rows = vec![row(vec![
-            caption("h3", "Plan and usage"),
-            node("div").class("spacer"),
+        let mut title = vec![caption("h3", "Plan and usage"), node("div").class("spacer")];
+        if state.can_compare() {
+            title.push(
+                command("Compare plans", "a:plan-compare")
+                    .glyph(quill_design::Glyph::ChevronDown.path())
+                    .disabled(state.opening),
+            );
+        }
+        title.push(
             refresh_button("Refresh", "a:plan-refresh").disabled(state.loading || state.opening),
-        ])];
+        );
+        let mut rows = vec![row(title)];
         if state.loading {
             rows.push(caption("p", "Checking your plan…"));
         } else if state.failed {
@@ -391,7 +406,9 @@ impl App {
                 .map(|(i, p)| offer(state, p, i, disabled))
                 .collect();
             if !offers.is_empty() {
-                let mut header = vec![caption("h3", "Other plans"), node("div").class("spacer")];
+                let mut heading = caption("h3", "Other plans").class("jump-target");
+                heading.focused = self.accounts.focus_preferences == Some(PreferencesFocus::Offers);
+                let mut header = vec![heading, node("div").class("spacer")];
                 if state.offers(Interval::Monthly) && state.offers(Interval::Annual) {
                     header.push(group(
                         "plan-periods",
@@ -442,6 +459,19 @@ mod tests {
         app.plan_reply("a:capabilities:1", managed());
         app.effects.clear();
         app
+    }
+
+    #[test]
+    fn comparing_offers_is_local_and_requires_a_current_alternative() {
+        let mut app = app();
+        app.accounts_action("a:plan-compare", "");
+        assert!(app.accounts.focus_preferences == Some(PreferencesFocus::Offers));
+        assert!(app.effects.is_empty());
+        app.accounts.focus_preferences = None;
+        app.accounts.billing.data["billing"]["plans"] = json!([{"tier":"Reader"}]);
+        app.accounts_action("a:plan-compare", "");
+        assert!(app.accounts.focus_preferences.is_none());
+        assert!(app.effects.is_empty());
     }
 
     #[test]

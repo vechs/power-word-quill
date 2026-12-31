@@ -161,7 +161,9 @@ In a private draft, click **Link ▾** beside a linked entry. Choose **Member of
 
 On narrow screens, the current Knowledge tab keeps its label. Hover over the other icons to see their names.
 
-Open **Graph** to follow incoming and outgoing links. Scroll across the diagram to explore beyond the window. **Recenter** returns to the entry you started from. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
+In the browser, choose **Clear filters** when your Journal or Graph search has no matches. In Journal this also clears the collection, unread filter and status. A campaign with no visible pages may still contain pages outside your access.
+
+Open **Graph** to follow incoming and outgoing links. In the browser list, **← Incoming** means the other entry links here. **→ Outgoing** means the focused entry links there. **↔ Both directions** means each links to the other. A **Shared source** is evidence in common, with no direct link. Scroll across the diagram to explore beyond the window. **Recenter** returns to the entry you started from. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
 
 Choose a private entry in Graph or Timeline to check its **Sources** in the inspector. Open the original transcript, highlight or reference directly. Use the page controls for additional citations. Imported Foundry entries can open the source when it is available to your current account. Markdown imports show a label. In the recording view, select a citation time to jump to that recording.
 

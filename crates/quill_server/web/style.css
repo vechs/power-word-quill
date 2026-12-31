@@ -48,6 +48,17 @@ mark{background:#ffda7629;color:var(--ink);padding:.2rem .5rem}
 button.cue{font-variant-numeric:tabular-nums;color:var(--gold);background:transparent;border-color:var(--edge)}
 @media(max-width:720px){#library{display:block}nav{min-height:auto;max-height:36vh;overflow:auto;border-bottom:1px solid var(--edge)}#page,nav,header{padding:1rem}#account{width:100%}#account select{flex:1}}
 
+#choose-session{display:none}
+@media(max-width:720px){
+    #library:has(.transcript-screen) nav{padding:.35rem 1rem}
+    #library:has(.transcript-screen) nav .row{margin-bottom:0}
+    #library:has(.transcript-screen) nav h2,
+    #library:has(.transcript-screen) nav:has(#choose-session[aria-expanded=false]) #session-picker{display:none}
+    #library:has(.transcript-screen) #choose-session{display:inline-flex;gap:.4rem;width:auto;min-height:44px;background:transparent;color:var(--gold);font-weight:600}
+    #choose-session[aria-expanded=true] svg{transform:rotate(90deg)}
+    #library:has(.transcript-screen) #session-picker{padding:.4rem 0}
+}
+
 /* Keep the account and section navigation distinct from the reading area. */
 header,nav{background:#30212b}
 #account select,#logout{background:transparent}

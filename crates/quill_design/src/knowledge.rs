@@ -66,6 +66,26 @@ pub enum Direction {
 }
 
 impl Direction {
+    /// Direction of a direct link relative to the focused entry. Shared
+    /// evidence and indirect paths are not direct links.
+    pub const fn from_edges(incoming: bool, outgoing: bool) -> Option<Self> {
+        match (incoming, outgoing) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Incoming),
+            (false, true) => Some(Self::Outgoing),
+            (false, false) => None,
+        }
+    }
+
+    /// Pair the symbol with a direction label in reading views.
+    pub const fn symbol(self) -> &'static str {
+        match self {
+            Self::Both => "↔",
+            Self::Incoming => "←",
+            Self::Outgoing => "→",
+        }
+    }
+
     /// Include references to the focus.
     pub fn inbound(self) -> bool {
         self != Self::Outgoing

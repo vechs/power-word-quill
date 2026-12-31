@@ -10,17 +10,7 @@ impl App {
             );
         }
         if self.selected.is_object() {
-            for choice in self
-                .tabs()
-                .into_iter()
-                .filter(|t| matches!(*t, "Home" | "Jobs" | "Foundry" | "Transcript"))
-            {
-                let title = match choice {
-                    "Transcript" => "Sessions",
-                    other => other,
-                };
-                choices.push(command(title, format!("tab:{choice}")).checked(self.tab == choice));
-            }
+            choices.extend(self.campaign_links(crate::shell::CampaignNav::Menu));
             if self.editor_available() {
                 choices.push(command("Open editor", "editor"));
             }

@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 const binary=process.env.PWQ_FIREFOX || (process.platform==='darwin'
     ? '/Applications/Firefox.app/Contents/MacOS/firefox' : undefined)
 
-export async function withFirefox(url,run) {
+export async function withFirefox(url,run,{emulateViewport=false}={}) {
     const origin=new URL(url)
     if(origin.protocol!=='http:' || origin.hostname!=='127.0.0.1')throw Error('Expected local Studio server')
     const profiles=await mkdtemp(join(tmpdir(),'pwq-studio-firefox-'))
@@ -72,15 +72,32 @@ export async function withFirefox(url,run) {
         endpoint=await Promise.race([ready,exited.then(()=>{throw Error('geckodriver stopped')}),
             delay(10000,null,{ref:false}).then(()=>{throw Error('geckodriver startup timeout')})])
         const {sessionId,capabilities}=await post('/session',{capabilities:{alwaysMatch:{
-            browserName:'firefox','moz:firefoxOptions':{binary,args:process.env.PWQ_FIREFOX_DISPLAY?[]:['-headless']}
+            browserName:'firefox',...(emulateViewport?{webSocketUrl:true}:{}),'moz:firefoxOptions':{binary,args:process.env.PWQ_FIREFOX_DISPLAY?[]:['-headless']}
         }}})
         session='/session/'+sessionId
         // WebDriver sizes the outer frame. Compensate for Firefox's toolbar.
         const {width,height}=await evaluate('({width:1360+outerWidth-innerWidth,height:850+outerHeight-innerHeight})')
         await post('/window/rect',{width,height})
+        // Desktop Firefox clamps its outer frame to 500 px. An opt-in
+        // WebDriver BiDi viewport can exercise the actual phone breakpoints.
+        const resize=async(width,height,devicePixelRatio=1)=>{
+            const endpoint=new URL(capabilities.webSocketUrl)
+            if(endpoint.protocol!=='ws:'||!['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname))
+                throw Error('Expected the local WebDriver BiDi endpoint')
+            const socket=new WebSocket(endpoint)
+            const signal=AbortSignal.timeout(5000)
+            try{
+                await once(socket,'open',{signal})
+                const context=await request('GET','/window')
+                const params={context,viewport:{width,height},devicePixelRatio}
+                socket.send(JSON.stringify({id:1,method:'browsingContext.setViewport',params}))
+                const [event]=await once(socket,'message',{signal})
+                if(JSON.parse(event.data).type!=='success')throw Error('Firefox could not emulate the viewport')
+            }finally{socket.close()}
+        }
         await visit(url)
         const capture=async file=>writeFile(file,Buffer.from(await request('GET','/screenshot'),'base64'))
-        return await run({evaluate,accessible,click,key,wait,visit,capture,pid:capabilities['moz:processID']})
+        return await run({evaluate,accessible,click,key,wait,visit,capture,...(emulateViewport?{resize}:{}),pid:capabilities['moz:processID']})
     }finally{
         if(session)await request('DELETE','').catch(()=>{})
         if(child.pid && child.exitCode===null){

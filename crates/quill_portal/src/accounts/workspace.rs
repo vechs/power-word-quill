@@ -6,7 +6,13 @@ const ROLES: &[&str] = &["viewer", "player", "editor", "gm"];
 fn size(bytes: &Value) -> String {
     bytes.as_u64().map_or_else(
         || "Unlimited".into(),
-        |n| format!("{:.2} MiB", n as f64 / 1048576.),
+        |n| {
+            if n < 1048576 {
+                format!("{n} bytes")
+            } else {
+                format!("{:.2} MiB", n as f64 / 1048576.)
+            }
+        },
     )
 }
 
@@ -166,6 +172,75 @@ impl App {
         }
         choices
     }
+    fn usage_card(&self) -> Node {
+        let usage = &self.accounts.usage;
+        let limit = match usage.get("effective_limit") {
+            Some(Value::Null) => "Unlimited".to_owned(),
+            Some(value) if value.is_u64() && usage["available"].is_u64() => {
+                format!("{} · {} available", size(value), size(&usage["available"]))
+            }
+            _ => "Unavailable".to_owned(),
+        };
+        let mut entries = vec![
+            text(
+                "p",
+                format!(
+                    "Members {} · Sessions {} · Tracks {}",
+                    usage["members"], usage["sessions"], usage["tracks"]
+                ),
+            ),
+            text(
+                "p",
+                format!(
+                    "{} stored · {} reserved · Incomplete uploads {}",
+                    size(&usage["received"]),
+                    size(&usage["reserved"]),
+                    usage["pending"]
+                ),
+            ),
+            text("strong", format!("Recording limit · {limit}")),
+        ];
+        match s(usage, "pressure") {
+            "high" => entries.push(caption(
+                "strong",
+                "At least 80% of the recording limit is reserved.",
+            )),
+            "full" => entries.push(caption(
+                "strong",
+                "Recording limit reached. Existing uploads can finish.",
+            )),
+            _ => {}
+        }
+        if usage["retired_bytes"].as_u64().is_some_and(|n| n > 0) {
+            entries.push(text(
+                "small",
+                format!(
+                    "{} in retired recordings. Ask the operator about cleanup.",
+                    size(&usage["retired_bytes"])
+                ),
+            ));
+        }
+        let advanced = self.get("usage-advanced") == "true";
+        entries.push(row(vec![
+            command("Recording limit", "a:limit"),
+            disclosure("Advanced", "a:usage-advanced", advanced),
+        ]));
+        if advanced {
+            entries.push(
+                command("Copy workspace ID", "a:copy-workspace")
+                    .glyph(quill_design::Glyph::Copy.path()),
+            );
+        }
+        group("card", entries)
+    }
+
+    fn can_view_usage(&self) -> bool {
+        self.tab == "WorkspaceAdmin"
+            && self.administration_available()
+            && self.workspace["role"] == "owner"
+            && !s(&self.workspace, "id").is_empty()
+    }
+
     pub(super) fn workspace_view(&self) -> Vec<Node> {
         let a = &self.accounts;
         let mut rows = vec![
@@ -235,43 +310,12 @@ impl App {
             }
             rows.push(group("row card", card));
         }
-        let usage = &a.usage;
-        if !usage.is_null() {
-            let ceiling = [
-                usage["owner_limit"].as_u64(),
-                usage["operator_limit"].as_u64(),
-            ]
-            .into_iter()
-            .flatten()
-            .min();
-            rows.push(caption("h3", "Workspace usage"));
-            rows.push(group(
-                "card",
-                vec![
-                    text(
-                        "p",
-                        format!(
-                            "{} members · {} sessions · {} tracks",
-                            usage["members"], usage["sessions"], usage["tracks"]
-                        ),
-                    ),
-                    text(
-                        "p",
-                        format!(
-                            "{} stored · {} reserved · {} incomplete uploads · {} limit",
-                            size(&usage["received"]),
-                            size(&usage["reserved"]),
-                            usage["pending"],
-                            size(&json!(ceiling))
-                        ),
-                    ),
-                    text(
-                        "small",
-                        format!("Workspace ID · {}", s(&self.workspace, "id")),
-                    ),
-                    command("Recording limit", "a:limit"),
-                ],
-            ));
+        rows.push(row(vec![
+            caption("h3", "Workspace usage"),
+            refresh_button("Refresh usage", "a:refresh-usage"),
+        ]));
+        if a.usage.is_object() {
+            rows.push(self.usage_card());
         }
         rows.push(row(vec![
             caption("h3", "Workers"),
@@ -605,6 +649,13 @@ impl App {
         let d = &self.accounts.detail;
         let base = format!("{root}/invitations");
         match action {
+            "a:refresh-usage" if self.can_view_usage() => self.request("a:usage","GET",&format!("{root}/usage"),Value::Null),
+            "a:usage-advanced" if self.can_view_usage() && self.accounts.usage.is_object() => {
+                self.set("usage-advanced",self.get("usage-advanced")!="true");
+            }
+            "a:copy-workspace" if self.can_view_usage() && self.accounts.usage.is_object() && self.get("usage-advanced")=="true" => {
+                self.effect(json!({"kind":"a:copy","value":self.workspace["id"]}));
+            }
             "a:expire" if self.workspace["role"] == "owner" => {
                 self.open("a:loading");
                 self.request("a:expire","GET",&format!("{root}/invitation-summary"),Value::Null);

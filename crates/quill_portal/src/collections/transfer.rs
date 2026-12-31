@@ -169,6 +169,7 @@ impl App {
         sheet(
             "Review export",
             vec![
+                self.transfer_context("Local file", "Anyone who receives the file"),
                 labelled(
                     "Export to File",
                     select(
