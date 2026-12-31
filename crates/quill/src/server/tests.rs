@@ -1040,17 +1040,13 @@ fn recover_notebook_only(api: &Api, workspace: Uuid) -> StorageResult<()> {
     assert!(plan.sessions.is_empty() && !plan.documents);
     assert_eq!(plan.document_count(), 18);
     let empty = tempfile::tempdir()?;
-    let copy = plan
-        .stage(api, empty.path(), false)?
-        .install(empty.path())?;
-    assert!(
-        !empty
-            .path()
-            .join(copy.name)
-            .join(".callnotes/Notebook.json")
-            .exists()
-    );
+    // Without an explicit Notebook selection there is nothing to restore.
+    // Reject before creating a campaign or any staging files.
+    assert!(!plan.can_recover());
+    assert!(plan.stage(api, empty.path(), false).is_err());
+    assert!(std::fs::read_dir(empty.path())?.next().is_none());
     plan.documents = true;
+    assert!(plan.can_recover());
     let destination = tempfile::tempdir()?;
     let copy = plan
         .stage(api, destination.path(), false)?
