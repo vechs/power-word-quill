@@ -11,7 +11,7 @@ static FAILURES: AtomicU64 = AtomicU64::new(0);
 
 fn objects() -> ApiResult<&'static opendal_core::Operator> {
     match STORAGE.get() {
-        Some(storage::Storage::Objects(client))
+        Some(storage::Storage::Objects(client, _))
             if client.info().scheme() == opendal::services::S3_SCHEME =>
         {
             Ok(client)

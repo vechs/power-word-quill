@@ -81,6 +81,40 @@ Allow object reads and writes under `audio/`. The audit command also needs permi
 
 Back up both PostgreSQL and the media directory or bucket. The database contains the ordered chunk manifest. Switching storage settings does not copy existing objects. Copy the complete `audio/` tree while the server is stopped before switching backends. A bound database requires S3 and its matching `pwq/probe/` marker, including after a migration. Incomplete uploads, replaced tracks and deleted sessions may retain stored objects. Collection is manual. Keep the storage root dedicated to one PWQ database. On Linux and macOS the server opens chunk directories relative to the configured root and refuses symbolic links below it. Use a private volume with file locking, atomic rename and directory sync support.
 
+### Cloudflare R2
+
+Use a private Standard bucket, a bucket-scoped S3 access key pair and the exact S3 endpoint shown in the R2 dashboard. An example configuration for a default location follows. Supply the credentials separately through the deployment's secret store.
+
+```dotenv
+PWQ_S3_BUCKET=example-private-pwq-audio
+AWS_REGION=auto
+AWS_ENDPOINT_URL_S3=https://ACCOUNT_ID.r2.cloudflarestorage.com
+```
+
+Leave path-style addressing enabled. Omit `AWS_REQUEST_PAYER` and the S3-managed encryption and KMS overrides. R2 supports the S3 object operations used for PWQ recording reads, writes, inventories and deletes. Check [Cloudflare's compatibility table](https://developers.cloudflare.com/r2/api/s3/api/) before adding provider-specific headers. The local fixture tests request shape against a loopback endpoint. Verify deployment credentials, identity binding and restore behaviour with disposable data before using a real library.
+
+R2 lacks the S3 bucket versioning API. For a recoverable backup, pause writers, copy both `audio/` and `pwq/probe/` to an independent protected snapshot, and capture the database at the same boundary. Use a unique destination for each backup. Preserve objects needed by older database snapshots. Restore into a separate bucket with the matching database and run the [recording audit](#audit-and-clean-up-recordings) before enabling traffic.
+
+### Estimate recording traffic
+
+One synthetic four-hour, 16 kHz mono 16-bit WAV occupies 460,800,044 bytes. The desktop and browser clients upload 4 MiB chunks. The following counts come from a loopback test with one server replica, one track, no background probe and no network retries. Count each additional track separately. These numbers exclude HTTP headers and SQL traffic.
+
+| Operation | Bucket requests | Recording bytes transferred |
+| --- | --- | --- |
+| Upload, including one identical client retry | 110 PUT | 460,800,044 |
+| Read track metadata with HEAD | 0 | 0 |
+| Play the complete recording | 110 GET | 460,800,044 |
+| Seek to a 32 KiB clip within one full chunk | 1 GET | 4 MiB |
+| Seek to a 32 KiB clip across two full chunks | 2 GET | 8 MiB |
+| Six overlapping requests within the same full chunk on one replica | 1 GET | 4 MiB |
+| Audit the recording alone | 1 LIST and 110 GET | 460,800,044 |
+
+Every partial playback verifies the complete chunk against its recorded length and SHA-256. Overlapping readers on one replica share the active fetch. Each reader still undergoes its own permission check after storage I/O. A subsequent request reads storage again. Load balancing across replicas, retries or repeated non-overlapping seeks can increase traffic.
+
+A healthy bound replica checks its 16-byte identity marker about once every 15 seconds, roughly 172,800 additional GETs per 30 days. A failed check retries after three seconds. Larger inventories can require multiple LIST pages. Cleanup audits both before and after deleting stale chunks. Budget for protected backups and retained superseded audio as well.
+
+[Cloudflare's pricing](https://developers.cloudflare.com/r2/pricing/) counts PUT and LIST as Class A, GET as Class B and ordinary object deletes as free operations. Standard includes internet egress. Infrequent Access adds a retrieval charge. Check the separate compute provider's outbound charges for traffic from PWQ to storage and from PWQ to players.
+
 ## Workspace recording limits
 
 Owners can open **Workspace settings → Workspace usage** in the browser to see member, session and track counts, recorded bytes, reservations and unfinished uploads. **Refresh usage** updates the figures. When reservations reach 80% of a limit, owners see a warning. Operators can [report pressure across workspaces](operations.md#monitor-recording-reservations). **Recording limit** takes a value in MiB (1,048,576 bytes). Zero prevents new uploads. Clear the field to remove the workspace limit. Every installation starts without a limit. An operator may set a [default for new workspaces](operations.md#default-recording-limit-for-new-workspaces).
@@ -290,6 +324,8 @@ An interrupted audio download can resume twice within the same lease, including 
 ## Test in isolation
 
 Put Node.js 24, `quill_server`, `quill_worker`, `initdb` and `pg_ctl` on `PATH` and run `python3 tests/server/media.py`. The test creates its own temporary PostgreSQL cluster on a private socket, starts a loopback server and exercises synthetic audio, seek requests, worker revocation, simulated speech timings, recording replacement and a simulated Ollama endpoint. It also runs the editor’s JavaScript client against that server to verify playback, speech review, retry after a lost response, two-tab conflicts and rejection of stale worker suggestions. It exercises the API client without launching a browser. Run `python3 tests/server/consistency.py` to also exercise concurrent operations and interrupted writes against a local directory and a synthetic S3 endpoint. Set `PWQ_WHISPER_MODEL` and install FFmpeg and whisper.cpp to also run both speech jobs on generated silence.
+
+To measure object requests and bytes, include `psql` on `PATH` and run `python3 tests/server/object_reads.py --four-hours --require-shared`. Omit both flags for the regular small fixture. It generates synthetic audio, overlaps six readers using a short artificial storage delay, and checks permission revocation, recording replacement, damage, deletion and stale upload cleanup. The delay makes request counts comparable on a quiet machine. Elapsed times are local diagnostics.
 
 To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads of each list (full history, speech metadata, Jobs summary). This excludes speech decoding, browser rendering and network latency between machines.
 

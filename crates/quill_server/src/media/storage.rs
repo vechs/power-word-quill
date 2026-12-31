@@ -2,6 +2,7 @@
 //! The configured storage root is trusted. Never traverse links below it.
 use super::*;
 use opendal_core::Operator;
+mod inflight;
 mod s3;
 #[cfg(unix)]
 use std::io;
@@ -9,13 +10,17 @@ use std::io;
 pub(super) enum Storage {
     #[cfg(unix)]
     Local(std::fs::File),
-    Objects(Operator),
+    Objects(Operator, inflight::Reads),
 }
 
 impl Storage {
+    fn objects(store: Operator) -> Self {
+        Self::Objects(store, inflight::Reads::default())
+    }
+
     pub(super) fn open() -> ApiResult<Self> {
         match env::var("PWQ_S3_BUCKET") {
-            Ok(bucket) => return s3::open(&bucket).map(Self::Objects),
+            Ok(bucket) => return s3::open(&bucket).map(Self::objects),
             Err(env::VarError::NotPresent) => {}
             Err(env::VarError::NotUnicode(_)) => return Err(unavailable()),
         }
@@ -27,7 +32,7 @@ impl Storage {
         }
         #[cfg(not(unix))]
         {
-            filesystem(std::path::Path::new(&root)).map(Self::Objects)
+            filesystem(std::path::Path::new(&root)).map(Self::objects)
         }
     }
 
@@ -53,7 +58,7 @@ impl Storage {
                     .await
                     .map_err(|_| unavailable())??;
             }
-            Self::Objects(store) => {
+            Self::Objects(store, _) => {
                 store
                     .write(&key(id, start, digest), data)
                     .await
@@ -77,20 +82,31 @@ impl Storage {
         {
             return Err(unavailable());
         }
-        let data = match self {
+        let checked = |data: Bytes| {
+            if data.len() != len as usize || checksum(&data) != digest {
+                return Err(unavailable());
+            }
+            Ok(data)
+        };
+        match self {
             #[cfg(unix)]
             Self::Local(root) => {
                 let name = format!("{start}-{digest}");
-                tokio::task::spawn_blocking(move || disk::read(root, id, &name, len as usize))
-                    .await
-                    .map_err(|_| unavailable())??
+                let data =
+                    tokio::task::spawn_blocking(move || disk::read(root, id, &name, len as usize))
+                        .await
+                        .map_err(|_| unavailable())??;
+                checked(data)
             }
-            Self::Objects(store) => read_object(store, &key(id, start, digest), len as u64).await?,
-        };
-        if data.len() != len as usize || checksum(&data) != digest {
-            return Err(unavailable());
+            Self::Objects(store, active) => {
+                let object = (key(id, start, digest), len as u64);
+                active
+                    .read(&object, async {
+                        checked(read_object(store, &object.0, object.1).await?)
+                    })
+                    .await
+            }
         }
-        Ok(data)
     }
 
     pub(super) async fn remove(&'static self, id: Uuid, start: i64, digest: &str) -> ApiResult<()> {
@@ -106,7 +122,7 @@ impl Storage {
                     .map_err(|_| unavailable())??;
             }
             // OpenDAL single-object deletion succeeds for absent keys.
-            Self::Objects(store) => store
+            Self::Objects(store, _) => store
                 .delete(&key(id, start, digest))
                 .await
                 .map_err(|_| unavailable())?,
@@ -120,7 +136,7 @@ impl Storage {
             Self::Local(root) => Ok(tokio::task::spawn_blocking(move || disk::inventory(root))
                 .await
                 .map_err(|_| unavailable())??),
-            Self::Objects(store) => {
+            Self::Objects(store, _) => {
                 let mut entries = store
                     .lister_with("audio/")
                     .recursive(true)
