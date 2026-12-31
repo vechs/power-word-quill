@@ -1,6 +1,37 @@
 //! Workspace-scoped controls. Server responses are authoritative, including
 //! effective campaign roles, membership revisions and scoped invitations.
 use super::*;
+use quill_design::Glyph;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Section {
+    General,
+    Members,
+    Workers,
+    Membership,
+}
+
+impl Section {
+    fn presentation(self) -> (&'static str, &'static str, Glyph) {
+        match self {
+            Self::General => ("General", "a:section:general", Glyph::Settings),
+            Self::Members => ("Members", "a:section:members", Glyph::Group),
+            Self::Workers => ("Workers", "a:section:workers", Glyph::Tools),
+            Self::Membership => ("Membership", "a:section:membership", Glyph::UserTag),
+        }
+    }
+}
+
+fn settings_columns(nav: Vec<Node>, detail: Vec<Node>) -> Node {
+    group(
+        "admin-layout",
+        vec![
+            group("row admin-sections", nav),
+            group("admin-detail", detail),
+        ],
+    )
+}
+
 const ROLES: &[&str] = &["viewer", "player", "editor", "gm"];
 
 fn selector(title: &str, key: &str, value: &str, choices: Vec<(String, String)>) -> Node {
@@ -59,30 +90,100 @@ impl App {
         (active == (self.role() == "gm")).then_some(active)
     }
 
+    fn admin_sections(&self) -> &'static [Section] {
+        use Section::{General, Members, Membership, Workers};
+        if !self.administration_available() {
+            return &[];
+        }
+        match self.tab.as_str() {
+            "CampaignAdmin" if self.selected["campaign_id"].is_string() => &[General, Membership],
+            "WorkspaceAdmin" if self.workspace["role"] == "owner" => &[General, Members, Workers],
+            "WorkspaceAdmin" => &[General],
+            _ => &[],
+        }
+    }
+
+    pub(super) fn select_admin_section(&mut self, action: &str) {
+        if self.modal.is_empty()
+            && let Some(section) = self
+                .admin_sections()
+                .iter()
+                .find(|s| s.presentation().1 == action)
+        {
+            self.accounts.admin_section = Some((self.generation, *section));
+        }
+    }
+
+    fn admin_navigation(&self) -> (Section, Vec<Node>) {
+        let sections = self.admin_sections();
+        // Modal forms can close without losing the parent panel. Navigation
+        // and a changed grant must never reopen the old privileged surface.
+        let current = self
+            .accounts
+            .admin_section
+            .filter(|(generation, section)| {
+                *generation == self.generation && sections.contains(section)
+            })
+            .map_or(Section::General, |(_, section)| section);
+        let buttons = sections
+            .iter()
+            .map(|section| {
+                let (label, action, glyph) = section.presentation();
+                command(label, action)
+                    .glyph(glyph.path())
+                    .checked(*section == current)
+            })
+            .collect();
+        (current, buttons)
+    }
+
     pub(super) fn campaign_admin(&self) -> Node {
         let id = s(&self.selected, "campaign_id");
-        let mut rows = vec![
-            caption("p", "Campaign settings").class("kicker"),
-            text("h1", s(&self.selected, "campaign")),
-            text(
-                "small",
-                format!(
-                    "{} · Your role is {}",
-                    s(&self.workspace, "name"),
-                    self.role()
-                ),
-            ),
-            row(vec![
-                command("Characters", format!("a:players:{id}")),
-                command("Virtual tabletop", "a:relay"),
-                command("Workspace settings", "a:workspace-admin"),
-            ]),
-        ];
+        let (section, mut nav) = self.admin_navigation();
+        nav.push(command("Characters", format!("a:players:{id}")).glyph(Glyph::Group.path()));
+        nav.push(command("Virtual tabletop", "a:relay").glyph(Glyph::Anvil.path()));
         if self.wizard_available() {
-            rows.push(
-                command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::Settings.path()),
-            );
+            nav.push(command("Campaign wizard", "a:wizard").glyph(Glyph::WandMagic.path()));
         }
+        nav.push(command("Workspace settings", "a:workspace-admin").glyph(Glyph::Folder.path()));
+        let rows = if section == Section::Membership {
+            vec![group(
+                "card danger-zone",
+                vec![
+                    caption("h3", "Membership"),
+                    command(
+                        if self.owned(id) {
+                            "Transfer or delete campaign"
+                        } else {
+                            "Leave campaign"
+                        },
+                        format!("a:leave:{id}"),
+                    )
+                    .class("danger"),
+                ],
+            )]
+        } else {
+            self.campaign_overview(id)
+        };
+        group(
+            "admin-page",
+            vec![
+                caption("p", "Campaign settings").class("kicker"),
+                text("h1", s(&self.selected, "campaign")),
+                settings_columns(nav, rows),
+            ],
+        )
+    }
+
+    fn campaign_overview(&self, id: &str) -> Vec<Node> {
+        let mut rows = vec![text(
+            "small",
+            format!(
+                "{} · Your role is {}",
+                s(&self.workspace, "name"),
+                self.role()
+            ),
+        )];
         if let Some(active) = self.personal_gm() {
             rows.push(group(
                 "card",
@@ -113,28 +214,13 @@ impl App {
                 caption("h3", "Readers and invitations"),
                 caption("small", "Each member’s role sets the defaults. Limit session and track access separately from shared notes and knowledge."),
                 row(vec![
-                    command("Session access", format!("a:access:{id}")),
-                    command("Invite", format!("a:invite:{id}")),
+                    command("Session access", format!("a:access:{id}")).glyph(Glyph::Eye.path()),
+                    command("Invite", format!("a:invite:{id}")).glyph(Glyph::GroupAdd.path()),
                     command("Pending invitations", format!("a:pending:{id}")),
                 ]),
             ]));
         }
-        rows.push(group(
-            "card",
-            vec![
-                caption("h3", "Membership"),
-                command(
-                    if self.owned(id) {
-                        "Transfer or delete campaign"
-                    } else {
-                        "Leave campaign"
-                    },
-                    format!("a:leave:{id}"),
-                )
-                .class("danger"),
-            ],
-        ));
-        group("admin-page", rows)
+        rows
     }
     fn guest_hours(&self) -> Option<u64> {
         if self.get("role") != "viewer" || matches!(self.get("scope"), "" | WORKSPACE_ONLY) {
@@ -256,14 +342,24 @@ impl App {
     }
 
     pub(super) fn workspace_view(&self) -> Vec<Node> {
-        let a = &self.accounts;
-        let mut rows = vec![
-            caption("h1", "Workspace settings"),
-            row(vec![
-                command("Create workspace", "a:new-workspace"),
-                command("Join workspace", "a:join"),
-            ]),
-        ];
+        let (section, nav) = self.admin_navigation();
+        let title = caption("h1", "Workspace settings");
+        let rows = match section {
+            Section::Members => self.workspace_members(),
+            Section::Workers => self.workspace_workers(),
+            Section::General | Section::Membership => self.workspace_overview(),
+        };
+        if nav.len() <= 1 {
+            return std::iter::once(title).chain(rows).collect();
+        }
+        vec![title, settings_columns(nav, rows)]
+    }
+
+    fn workspace_overview(&self) -> Vec<Node> {
+        let mut rows = vec![row(vec![
+            command("Create workspace", "a:new-workspace").glyph(Glyph::FolderAdd.path()),
+            command("Join workspace", "a:join").glyph(Glyph::GroupAdd.path()),
+        ])];
         if self.workspace.is_null() {
             rows.push(caption(
                 "small",
@@ -273,25 +369,58 @@ impl App {
         }
         let mut actions = vec![text("strong", s(&self.workspace, "name"))];
         if self.selected["campaign_id"].is_string() {
-            actions.push(command("Campaign settings", "a:campaign-admin"));
+            actions.push(
+                command("Campaign settings", "a:campaign-admin").glyph(Glyph::Settings.path()),
+            );
         }
         if self.workspace["role"] == "owner" {
-            actions.push(command("New Campaign", "a:new-campaign"));
+            actions.push(command("New Campaign", "a:new-campaign").glyph(Glyph::Add.path()));
+            actions.push(
+                command("Invite member", format!("a:invite:{WORKSPACE_ONLY}"))
+                    .glyph(Glyph::GroupAdd.path()),
+            );
         }
         rows.push(row(actions));
         if self.workspace["role"] != "owner" {
             return rows;
         }
+        rows.push(row(vec![
+            caption("h3", "Workspace usage"),
+            refresh_button("Refresh usage", "a:refresh-usage"),
+        ]));
+        if self.accounts.usage.is_object() {
+            rows.push(self.usage_card());
+        }
+        rows
+    }
+
+    fn workspace_members(&self) -> Vec<Node> {
+        let a = &self.accounts;
+        let mut rows = vec![];
         rows.push(text(
             "h3",
-            format!("{} · Members", s(&self.workspace, "name")),
+            format!(
+                "{} · {}",
+                s(&self.workspace, "name"),
+                self.message("Members")
+            ),
         ));
         rows.push(row(vec![
-            command("Workspace activity", "a:audit"),
+            command("Workspace activity", "a:audit").glyph(Glyph::History.path()),
             command("Invite member", format!("a:invite:{WORKSPACE_ONLY}")),
             command("Pending invitations", format!("a:pending:{WORKSPACE_ONLY}")),
         ]));
+        let query = self.get("member-search").trim().to_lowercase();
+        rows.push(field("search", "member-search", self.get("member-search")).hint("Search"));
+        let start = rows.len();
         for m in list(&a.members) {
+            if !query.is_empty()
+                && !["name", "role"]
+                    .iter()
+                    .any(|key| s(m, key).to_lowercase().contains(&query))
+            {
+                continue;
+            }
             let id = s(m, "user_id");
             let mut card = vec![
                 text("strong", s(m, "name")),
@@ -324,16 +453,22 @@ impl App {
             }
             rows.push(group("row card", card));
         }
-        rows.push(row(vec![
-            caption("h3", "Workspace usage"),
-            refresh_button("Refresh usage", "a:refresh-usage"),
-        ]));
-        if a.usage.is_object() {
-            rows.push(self.usage_card());
+        if rows.len() == start && !query.is_empty() {
+            rows.push(caption("small", "No matches"));
         }
+        rows.push(group(
+            "danger-zone",
+            vec![command("Expire all invitations", "a:expire").class("danger")],
+        ));
+        rows
+    }
+
+    fn workspace_workers(&self) -> Vec<Node> {
+        let a = &self.accounts;
+        let mut rows = vec![];
         rows.push(row(vec![
             caption("h3", "Workers"),
-            command("Register worker", "a:new-worker"),
+            command("Register worker", "a:new-worker").glyph(Glyph::Add.path()),
         ]));
         for w in list(&a.workers) {
             let labels = arr(w, "capabilities")
@@ -351,10 +486,6 @@ impl App {
                 ],
             ));
         }
-        rows.push(group(
-            "danger-zone",
-            vec![command("Expire all invitations", "a:expire").class("danger")],
-        ));
         rows
     }
 

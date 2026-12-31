@@ -23,6 +23,7 @@ pub(super) enum PreferencesFocus {
 #[derive(Default)]
 pub(crate) struct State {
     billing: billing::Billing,
+    admin_section: Option<(u64, workspace::Section)>,
     licenses: Option<Vec<licenses::License>>,
     bridge: bridge::Bridge,
     relay: relay::Relay,

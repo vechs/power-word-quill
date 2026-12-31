@@ -563,16 +563,29 @@ impl App {
                             .disabled(self.get("relay-stream") == "copying"),
                     );
                 } else {
-                    rows.push(caption("small","Close any desktop listeners first. Closing this panel clears live events and documents."));
-                    rows.push(row(vec![
-                        command("Library", "a:relay-library").class(if relay.library.visible {
-                            "primary"
-                        } else {
-                            ""
-                        }),
-                        command("Live events", "a:relay-library-hide")
-                            .class(if relay.library.visible { "" } else { "primary" }),
-                    ]));
+                    let header = group(
+                        "row foundry-top",
+                        vec![
+                            node("img").class("app-logo"),
+                            caption("h2", "Foundry"),
+                            text("strong", s(&self.selected, "campaign")).class("foundry-campaign"),
+                            node("div").class("spacer"),
+                            named_tool(quill_design::tools::Tool::Close, "close").key("close"),
+                        ],
+                    );
+                    let tabs = group(
+                        "row foundry-tabs",
+                        vec![
+                            command("Library", "a:relay-library")
+                                .glyph(quill_design::Glyph::Book.path())
+                                .checked(relay.library.visible),
+                            command("Live events", "a:relay-library-hide")
+                                .glyph(quill_design::Glyph::History.path())
+                                .checked(!relay.library.visible),
+                            text("small", s(d, "world")),
+                        ],
+                    );
+                    let mut rows = vec![header, tabs];
                     if self.can_record_rolls() && (!relay.library.visible || relay.recording) {
                         rows.push(caption("small","Save future public roll totals and available d20 faces to this recording on PWQ Server. Anyone with access to the room audio and transcript can see them."));
                         rows.push(row(vec![
@@ -621,6 +634,12 @@ impl App {
                             text("p", format!("+{}:{:02} · {}", secs / 60, secs % 60, e.body))
                         }));
                     }
+                    rows.push(caption("small","Close any desktop listeners first. Closing this panel clears live events and documents.").class("foundry-hint"));
+                    // Retain the form epoch so leaving the workspace revokes both sockets.
+                    return node("section")
+                        .key("page")
+                        .class("foundry-workspace")
+                        .children(rows);
                 }
             } else {
                 rows.push(caption("small","Desktop setup available. Live browser access requires HTTPS and a relay origin allowed by the server."));

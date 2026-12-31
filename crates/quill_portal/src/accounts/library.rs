@@ -1,8 +1,27 @@
 use super::*;
 
 impl App {
+    pub(crate) fn account_destinations(&self) -> Vec<Node> {
+        let mut entries = vec![
+            command("Profile", "a:profile"),
+            command("Preferences", "a:preferences"),
+            command("Security", "a:security"),
+        ];
+        if self.has_plan() {
+            entries.push(command("Plan and usage", "a:plan"));
+        }
+        entries.push(command("Licenses", "a:licenses"));
+        entries
+    }
+
     pub(crate) fn side_menu(&self) -> Node {
         let mut choices = self.workspace_choices();
+        if self.tab != "Preferences" {
+            choices.insert(
+                0,
+                command("Quick navigation", "x:jump").glyph(quill_design::Glyph::Search.path()),
+            );
+        }
         if self.administration_available() {
             choices.push(
                 command("Workspace settings", "a:workspace-admin")
@@ -73,15 +92,7 @@ impl App {
         if a.menu {
             controls.push(
                 row(if self.logged_in {
-                    let mut entries = vec![
-                        command("Profile", "a:profile"),
-                        command("Preferences", "a:preferences"),
-                        command("Security", "a:security"),
-                    ];
-                    if self.has_plan() {
-                        entries.push(command("Plan and usage", "a:plan"));
-                    }
-                    entries.push(command("Licenses", "a:licenses"));
+                    let mut entries = self.account_destinations();
                     entries.push(command("Sign out", "a:signout"));
                     entries
                 } else {

@@ -43,6 +43,20 @@ fn only_gms_can_use_system_selection_without_a_shared_session() {
     assert_eq!(last(&app)["body"], json!({"base":0,"system":"pf2e"}));
 }
 #[test]
+fn readiness_distinguishes_transport_destination_and_source_review() {
+    let mut app = open();
+    assert!(format!("{:?}", app.accounts_modal()).contains("separate review"));
+    app.accounts.secure = false;
+    assert!(format!("{:?}", app.accounts_modal()).contains("HTTPS"));
+    app.accounts.secure = true;
+    app.accounts.wizard.data["review_provider"] = Value::Null;
+    assert!(format!("{:?}", app.accounts_modal()).contains("No review destination"));
+    app.accounts.wizard.data["system"] = json!("dnd5e");
+    assert!(format!("{:?}", app.accounts_modal()).contains("5e drafts"));
+    assert!(app.effects.is_empty());
+}
+
+#[test]
 fn draft_edits_are_versioned_and_xp_comes_from_server() {
     for kind in ["item", "monster", "encounter"] {
         let mut app = open();
@@ -202,6 +216,7 @@ fn cited_proposals_show_the_reviewed_revision_before_copy_or_send() {
     app.accounts.wizard.data["drafts"] = json!([{"origin":"mcp","id":"x","citation_count":1,"draft":{"name":"Beacon","kind":"item","system":"pf2e"}}]);
     app.accounts_action("a:wizard-view:0", "");
     app.accounts_action("a:wizard-review", "");
+    assert!(format!("{:?}", app.accounts_modal()).contains("Review the cited sources"));
     app.accounts_action("a:wizard-destinations", "");
     assert!(app.effects.is_empty());
     app.accounts_action("a:wizard-sources", "");

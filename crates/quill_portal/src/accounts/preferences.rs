@@ -120,7 +120,7 @@ impl App {
         p.valid().then_some(p)
     }
 
-    pub(super) fn preferences_changed(&self) -> bool {
+    pub(crate) fn preferences_changed(&self) -> bool {
         self.draft_preferences().as_ref() != Some(&decode(&self.profile))
             || self.get("visibility") != s(&self.profile, "default_visibility")
             || self.get("interface_zoom").parse::<u16>().ok() != Some(self.zoom.0[0])
@@ -275,7 +275,7 @@ impl App {
                 options.extend(self.theme_options());
             }
             2 => {
-                options.push(caption("small","Use one letter, number, Space, ArrowLeft or ArrowRight. Leave a field empty to remove a shortcut. Shortcuts pause while typing."));
+                options.push(caption("small","Use one letter, number, Space, ArrowLeft, ArrowRight, ArrowUp or ArrowDown. Leave a field empty to remove a shortcut. Shortcuts pause while typing."));
                 let header = node("tr").children(
                     ["Action", "Primary Hotkey", "Alternate Hotkey"]
                         .into_iter()
@@ -305,7 +305,8 @@ impl App {
                 for (label, n) in [
                     ("Playback", 3),
                     ("Session tools", 3),
-                    ("Navigation", SHORTCUTS.len() - 6),
+                    ("Navigation", 8),
+                    ("Transcript", SHORTCUTS.len() - 14),
                 ] {
                     table = table.child(
                         node("tbody")

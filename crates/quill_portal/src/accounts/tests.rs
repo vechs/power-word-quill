@@ -365,7 +365,13 @@ fn security_admin_and_campaign_have_disjoint_authorised_surfaces() {
     assert!(!contains(&app.accounts_view(), "Register worker"));
     app.workspace["role"] = json!("viewer");
     assert!(!contains(&app.accounts_view(), "Session access"));
+    assert!(!contains(&app.accounts_view(), "Leave campaign"));
+    app.accounts_action("a:section:membership", "");
     assert!(contains(&app.accounts_view(), "Leave campaign"));
+    assert!(!contains(
+        &app.accounts_view(),
+        "Transfer or delete campaign"
+    ));
     app.accounts.qr = true;
     app.accounts_action("a:security", "");
     app.restore_route("workspace-admin");
@@ -538,6 +544,7 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
         "a:relay-library"
     );
     notify(&mut app, "library-ready", Value::Null);
+    assert!(app.accounts_modal().has("foundry-workspace"));
     assert_eq!(app.effects.last().expect("list")["request"]["op"], "list");
     let documents=(0..16).map(|i|json!({"uuid":format!("Actor.{i}"),"name":format!("Sailor {i}"),"kind":"actor","parent":""})).collect::<Vec<_>>();
     let mut documents = documents;
@@ -554,7 +561,14 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     );
     assert!(contains(&app.accounts_modal(), "Page 1 of 2"));
     assert!(contains(&app.accounts_modal(), "Next page"));
-    app.accounts_action("a:relay-library-read:18", "");
+    app.accounts_action("a:relay-library-toc", "");
+    assert!(contains(&app.accounts_modal(), "1 · Last"));
+    assert!(contains(&app.accounts_modal(), "2 · First"));
+    assert!(!contains(&app.accounts_modal(), "Other"));
+    app.set("relay-toc-query", "first");
+    app.accounts_action("a:relay-library-toc-filter", "");
+    assert!(!contains(&app.accounts_modal(), "1 · Last"));
+    app.accounts_action("a:relay-library-toc-page:2", "");
     assert_eq!(
         app.effects.last().expect("read")["request"]["uuid"],
         documents[18]["uuid"]
@@ -751,8 +765,9 @@ fn preview_reflects_the_draft_policy_and_each_members_current_audience() {
     app.accounts_action("a:access:c", "");
     app.accounts_reply("a:access", json!({
         "sessions":[{"id":"a","name":"Rain","tracks":["east","west"]},{"id":"b","name":"Solstice","tracks":["east"]}],
-        "members":[{"user_id":"u","role":"viewer","name":"River"},{"user_id":"v","role":"gm","name":"Light"}],
+        "members":[{"user_id":"u","role":"viewer","name":"River","role_source":"workspace"},{"user_id":"v","role":"gm","name":"Light","role_source":"campaign"}],
         "writing":{"total":8,"campaign":2,"gm":3,"selected":{"u":1}}}));
+    assert!(contains(&app.grants_modal(), "Workspace role"));
     assert!(contains(&app.grants_modal(), "3 of 8 visible"));
     app.set("sessions", false);
     app.set("sessions-0", true);
@@ -764,10 +779,31 @@ fn preview_reflects_the_draft_policy_and_each_members_current_audience() {
         "Transcripts · 1 of 2    Recording tracks · 1"
     ));
     assert!(contains(&panel, "Rain · Transcript and audio"));
+    assert!(contains(&panel, "+0 / −1"));
+    assert!(contains(&panel, "+0 / −2"));
     assert!(!contains(&panel, "Solstice · Transcript and audio"));
     app.set("grant", "v");
     app.accounts_action("a:grant-user", "");
+    assert!(contains(&app.grants_modal(), "Campaign role"));
     assert!(contains(&app.grants_modal(), "5 of 8 visible"));
+    assert_eq!(request(&app)["method"], "GET");
+}
+
+#[test]
+fn exchanged_sessions_are_not_a_noop_even_when_totals_match() {
+    let mut app = workspace();
+    app.accounts_action("a:access:c", "");
+    app.accounts_reply("a:access", json!({
+        "sessions":[{"id":"a","name":"Rain","tracks":["east","west"]},{"id":"b","name":"Solstice","tracks":["east"]}],
+        "members":[{"user_id":"u","role":"viewer","name":"River","policy":{"sessions":["a"],"tracks":["east"],"transcript":true,"audio":true}}]}));
+    assert!(!contains(&app.grants_modal(), "added / removed"));
+    app.set("sessions-0", false);
+    app.set("sessions-1", true);
+    let preview = app.grants_modal();
+    assert!(contains(&preview, "Transcripts added / removed"));
+    assert!(contains(&preview, "Recording tracks added / removed"));
+    assert!(contains(&preview, "+1 / −1"));
+    assert!(!contains(&preview, "+1 / −2"));
     assert_eq!(request(&app)["method"], "GET");
 }
 
@@ -1068,10 +1104,34 @@ fn compendium_pages_recheck_the_selected_book_and_drop_revoked_data() {
         json!({"op":"read","doc":{"uuid":id,"page":1,"pageCount":300,"pageName":"Weather"}}),
     );
     assert!(contains(&app.accounts_modal(), "Page 1 of 300"));
+    let before = app.effects.len();
+    app.accounts_action("a:relay-library-toc", "");
+    assert!(contains(&app.accounts_modal(), "1 · Weather"));
+    assert!(contains(&app.accounts_modal(), "1 / 30"));
+    app.accounts_action("a:relay-library-toc-next", "");
+    assert!(contains(&app.accounts_modal(), "2 / 30"));
+    app.accounts_action("a:relay-library-toc-page:77", "");
+    assert_eq!(app.effects.len(), before, "off-screen choices stay inert");
+    app.set("relay-page", "301");
+    app.accounts_action("a:relay-library-jump", "");
+    assert_eq!(app.effects.len(), before);
+    app.set("relay-page", "77");
+    app.accounts_action("a:relay-library-jump", "");
+    assert_eq!(
+        app.effects.last().expect("jump")["request"],
+        json!({"op":"read","uuid":id,"page":77})
+    );
+    notify(
+        &mut app,
+        "library",
+        json!({"op":"read","doc":{"uuid":id,"page":77,"pageCount":300,"pageName":"High tide"}}),
+    );
+    assert!(app.get("relay-page").is_empty());
+    assert!(contains(&app.accounts_modal(), "Page 77 of 300"));
     app.accounts_action("a:relay-library-after", "");
     assert_eq!(
         app.effects.last().expect("next")["request"],
-        json!({"op":"read","uuid":id,"page":2})
+        json!({"op":"read","uuid":id,"page":78})
     );
     notify(
         &mut app,
@@ -1100,6 +1160,7 @@ fn grant_draft_never_follows_a_member_account_or_workspace_change() {
     }
     let panel = app.grants_modal();
     assert!(contains(&panel, "Recording tracks · 0"));
+    assert!(!contains(&panel, "Recording tracks added / removed"));
     assert!(contains(&panel, "Browser only · device copies disabled"));
     assert!(contains(&panel, "Campaign · 1    Selected directly · 1"));
     assert!(!contains(&panel, "GM only"));
@@ -1152,4 +1213,118 @@ fn workspace_usage_respects_server_pressure_and_requires_explicit_authorised_cop
     app.accounts_action("a:copy-workspace", "");
     app.accounts_action("a:refresh-usage", "");
     assert!(app.effects.is_empty());
+}
+
+#[test]
+fn session_access_review_pages_every_result_and_isolates_changes_without_saving() {
+    let mut app = workspace();
+    app.accounts_action("a:access:c", "");
+    let sessions = (0..8)
+        .map(|i| json!({"id":format!("s{i}"),"name":format!("Day {i}"),"tracks":["east","west"]}))
+        .collect::<Vec<_>>();
+    app.accounts_reply(
+        "a:access",
+        json!({"sessions":sessions,
+        "members":[{"user_id":"u","role":"viewer","name":"River","policy":{"tracks":["east"]}},
+        {"user_id":"v","role":"viewer","name":"Finch"}]}),
+    );
+    let first = app.grants_modal();
+    assert!(contains(&first, "Day 4 · Transcript and audio"));
+    assert!(!contains(&first, "Day 5 · Transcript and audio"));
+    app.accounts_action("a:grant-page:1", "");
+    assert!(contains(
+        &app.grants_modal(),
+        "Day 7 · Transcript and audio"
+    ));
+    app.set("tracks-0", false);
+    app.set("tracks-1", true);
+    app.set("grant-review", "changed");
+    app.accounts_action("a:grant-review", "");
+    let changed = app.grants_modal();
+    assert!(contains(&changed, "Day 0 · Transcript and audio"));
+    assert!(contains(&changed, "Tracks · 1 of 2 (+1 / −1)"));
+    app.set("sessions", false);
+    app.set("sessions-0", true);
+    app.set("grant-review", "hidden");
+    app.accounts_action("a:grant-review", "");
+    let hidden = app.grants_modal();
+    assert!(!contains(&hidden, "Day 0 · Transcript and audio"));
+    assert!(contains(&hidden, "Day 1 · No transcript or audio"));
+    assert!(contains(&hidden, "Transcript removed"));
+    assert!(contains(&hidden, "New sessions require an explicit grant."));
+    app.set("grant", "v");
+    app.accounts_action("a:grant-user", "");
+    assert!(app.get("grant-review").is_empty());
+    assert!(app.get("grant-page").is_empty());
+    assert!(contains(
+        &app.grants_modal(),
+        "Day 0 · Transcript and audio"
+    ));
+    app.workspace["id"] = json!("other");
+    app.accounts_action("a:grant-page:1", "");
+    assert!(app.get("grant-page").is_empty());
+    assert!(!contains(&app.grants_modal(), "Day 0"));
+    assert_eq!(request(&app)["method"], "GET");
+}
+
+#[test]
+fn grant_search_preserves_hidden_sessions_and_original_indices() {
+    let mut app = workspace();
+    app.accounts_action("a:access:c", "");
+    let sessions = (0..8)
+        .map(|i| json!({"id":format!("s{i}"),"name":format!("Day {i}"),"tracks":[]}))
+        .collect::<Vec<_>>();
+    app.accounts_reply("a:access", json!({"sessions":sessions, "members":[{"user_id":"u","role":"viewer","name":"River","policy":{"sessions":["s1"]}}]}));
+    app.set("grant-search-sessions", "DAY 7");
+    assert!(contains(&app.grants_modal(), "Showing 1 of 8"));
+    app.set("sessions-7", true);
+    app.accounts_action("a:save-grant", "");
+    assert_eq!(request(&app)["body"]["sessions"], json!(["s1", "s7"]));
+}
+
+#[test]
+fn admin_panels_follow_scope_role_and_open_forms_without_publishing_changes() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts_action("a:workspace-admin", "");
+    app.accounts.members = json!([
+        {"name":"Finch", "role":"gm","user_id":"finch-id"},
+        {"name":"Rowan", "role":"player","user_id":"rowan-id"},
+    ]);
+    app.accounts.workers = json!([{"name":"Worker north","id":"north"}]);
+    app.effects.clear();
+    assert!(contains(&app.accounts_view(), "Workspace usage"));
+    assert!(!contains(&app.accounts_view(), "Finch"));
+    app.accounts_action("a:section:members", "");
+    app.set("member-search", "fiNch");
+    let page = app.accounts_view();
+    assert!(contains(&page, "Finch"));
+    assert!(!contains(&page, "Rowan"));
+    app.set("member-search", "Player");
+    assert!(contains(&app.accounts_view(), "Rowan"));
+    app.set("member-search", "finch-id");
+    assert!(contains(&app.accounts_view(), "No matches"));
+    app.open("a:new-workspace");
+    app.accounts_action("a:section:workers", "");
+    app.close();
+    assert!(contains(&app.accounts_view(), "Rowan"));
+    app.accounts_action("a:section:workers", "");
+    assert!(contains(&app.accounts_view(), "Worker north"));
+    assert!(!contains(&app.accounts_view(), "Rowan"));
+    app.workspace["role"] = json!("viewer");
+    app.accounts_action("a:section:members", "");
+    assert!(!contains(&app.accounts_view(), "Worker north"));
+    assert!(!contains(&app.accounts_view(), "Rowan"));
+    assert!(app.effects.is_empty());
+    app.workspace["role"] = json!("owner");
+    app.accounts_action("a:campaign-admin", "");
+    assert!(contains(&app.accounts_view(), "Session access"));
+    app.accounts_action("a:section:membership", "");
+    assert!(contains(
+        &app.accounts_view(),
+        "Transfer or delete campaign"
+    ));
+    app.accounts_action("a:workspace-admin", "");
+    assert!(contains(&app.accounts_view(), "Workspace usage"));
+    assert!(!contains(&app.accounts_view(), "Worker north"));
 }

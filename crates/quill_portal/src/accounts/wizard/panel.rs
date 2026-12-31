@@ -4,6 +4,22 @@ fn back() -> Node {
     command("Back to drafts", "a:wizard-back")
 }
 impl App {
+    fn wizard_readiness(&self) -> Node {
+        let wizard = &self.accounts.wizard;
+        let status = if wizard.data["system"] != "pf2e" {
+            "5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."
+        } else if !self.accounts.secure {
+            "Use HTTPS to request Foundry review. You can still save drafts."
+        } else if !wizard.can_publish() {
+            "No review destination. Check the campaign relay and GM access, then refresh."
+        } else if !wizard.sources_reviewed() {
+            "Review the cited sources before copying or sending."
+        } else {
+            "Drafts stay in PWQ until you send one for a separate review in Foundry."
+        };
+        caption("small", status)
+    }
+
     pub(crate) fn wizard_modal(&self) -> Node {
         let w = &self.accounts.wizard;
         let mut rows = vec![text("small", s(&self.selected, "campaign"))];
@@ -51,10 +67,7 @@ impl App {
                         refresh_button("Refresh", "a:wizard-refresh"),
                         command("MCP access", "a:wizard-mcp").disabled(!pf),
                     ]));
-                    rows.push(caption(
-                        "small",
-                        if pf {"Drafts stay in PWQ until you send one for a separate review in Foundry."} else {"5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."},
-                    ));
+                    rows.push(self.wizard_readiness());
                     if w.drafts().is_empty() {
                         rows.push(caption("small", "No drafts yet."));
                     }
@@ -268,6 +281,7 @@ impl App {
                         .disabled(!w.sources_reviewed()),
                     command("Delete", "a:wizard-delete").class("danger"),
                 ];
+                rows.push(self.wizard_readiness());
                 if pf && w.can_publish() {
                     controls.push(
                         command("Review for Foundry", "a:wizard-review")

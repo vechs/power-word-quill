@@ -216,11 +216,16 @@ impl App {
     }
 }
 
-fn metric(title: &'static str, unit: Unit, used: &Value, limit: &Value) -> Node {
-    let gauge = Gauge::new(unit, used.as_u64(), limit.as_u64());
+fn metric((title, gauge): (&'static str, Gauge)) -> Node {
     let mut values = vec![caption("strong", title), text("span", gauge.label)];
     if let Some(percent) = gauge.percent {
         values.push(node("progress").value(percent.to_string()).hint(title));
+    }
+    if let Some(amount) = gauge.remaining {
+        values.push(row(vec![
+            caption("small", "Remaining"),
+            text("small", amount),
+        ]));
     }
     if let Some(alert) = gauge.warning {
         values.push(caption("small", alert).class("quota-warning"));
@@ -250,16 +255,7 @@ fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
             Unit::UsdMicros.amount(cap)
         ));
     }
-    for (key, label) in [
-        ("relay", "Managed Foundry relay"),
-        ("wizard", "Campaign wizard"),
-        ("api", "Developer API"),
-        ("mcp", "Hosted MCP"),
-    ] {
-        if plan[key] == true {
-            features.push(label.into());
-        }
-    }
+    features.extend(quill_design::usage::included_services(plan).map(str::to_owned));
     let canonical = s(plan, "plan_tier");
     let title = if sandbox || !tier_id(canonical) {
         name
@@ -284,6 +280,41 @@ fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
         children.push(caption("small", label));
     }
     children.push(node("ul").children(features.into_iter().map(|f| text("li", f)).collect()));
+    if let (Some(bytes), Some(owned), Some(gb), Some(count)) = (
+        state.data["storage"]["used_bytes"].as_u64(),
+        state.data["campaigns"]["owned"].as_u64(),
+        plan["storage_gb"].as_u64(),
+        plan.get("campaigns").filter(|v| v.is_null() || v.is_u64()),
+    ) {
+        let (label, fits) = quill_design::usage::plan_fit(bytes, owned, gb, count.as_u64());
+        children.push(caption("small", label).class(if fits {
+            "plan-fit"
+        } else {
+            "quota-warning"
+        }));
+    }
+    let impact = quill_design::usage::DowngradeImpact::project(&state.data, plan);
+    if !impact.over.is_empty() {
+        children.push(caption("small", "Over limit").class("quota-warning"));
+        children.extend(
+            impact
+                .over
+                .into_iter()
+                .map(|(name, amount)| row(vec![caption("small", name), text("small", amount)])),
+        );
+    }
+    if !impact.excluded.is_empty() {
+        children.push(caption("small", "Not included").class("quota-warning"));
+        children.push(
+            node("ul").children(
+                impact
+                    .excluded
+                    .into_iter()
+                    .map(|service| caption("li", service))
+                    .collect(),
+            ),
+        );
+    }
     let label = offer_action(current, target, sandbox);
     if plan["checkout"] == true {
         children.push(
@@ -332,54 +363,39 @@ impl App {
             rows.push(caption("p", "Could not load usage. Refresh to try again."));
         } else {
             let mut line = vec![text("strong", s(data, "tier"))];
-            let (status, date) = match s(billing, "status") {
-                "grace" => ("Payment overdue. Grace period ends", "grace_until"),
-                "past_due" => ("Payment overdue. Check your billing details.", ""),
-                "canceling" => ("Subscription ends", "valid_until"),
-                "active" if billing["valid_until"].is_string() => ("Active through", "valid_until"),
-                "active" => ("Active", ""),
-                "trialing" => ("Trial ends", "valid_until"),
-                "expired" => ("Subscription expired", ""),
-                _ => ("Current plan", ""),
-            };
-            let overdue = matches!(s(billing, "status"), "grace" | "past_due");
-            line.push(caption("span", status).class(if overdue { "payment-alert" } else { "" }));
-            if let Some(stamp) = billing[date].as_str().filter(|_| !date.is_empty()) {
-                line.push(local_time(stamp));
+            let usage = quill_design::usage::AccountUsage::project(data);
+            let overdue = usage.status.overdue;
+            line.push(caption("span", usage.status.label).class(if overdue {
+                "payment-alert"
+            } else {
+                ""
+            }));
+            if let Some(stamp) = usage.status.deadline {
+                line.push(local_time(&stamp.to_string()));
             }
             rows.push(row(line));
-            let storage = &data["storage"];
-            let campaigns = &data["campaigns"];
-            let ai = &data["intelligence"];
             rows.push(group(
                 "plan-metrics",
-                vec![
-                    metric(
-                        "Storage",
-                        Unit::Bytes,
-                        &storage["used_bytes"],
-                        &storage["limit_bytes"],
-                    ),
-                    metric(
-                        "Owned campaigns",
-                        Unit::Count,
-                        &campaigns["owned"],
-                        &campaigns["limit"],
-                    ),
-                    metric(
-                        "Monthly AI input",
-                        Unit::Bytes,
-                        &ai["used_bytes"],
-                        &ai["monthly_bytes"],
-                    ),
-                    metric(
-                        "Monthly AI budget",
-                        Unit::UsdMicros,
-                        &ai["used_usd_micros"],
-                        &ai["monthly_usd_micros"],
-                    ),
-                ],
+                usage.metrics.into_iter().map(metric).collect(),
             ));
+            if !usage.breakdown.is_empty() {
+                rows.push(group(
+                    "row storage-breakdown",
+                    usage
+                        .breakdown
+                        .into_iter()
+                        .map(|(key, amount)| {
+                            row(vec![caption("small", key), text("strong", amount)])
+                        })
+                        .collect(),
+                ));
+            }
+            if let Some(at) = usage.resets_at {
+                rows.push(row(vec![
+                    caption("small", "Next AI reset"),
+                    local_time(&at.to_string()),
+                ]));
+            }
             rows.push(caption("small","AI usage resets each month in UTC. Campaigns you join do not count towards your ownership limit."));
             let explanation = if !self.accounts.secure {
                 "Use a secure connection to manage billing."
@@ -495,6 +511,21 @@ mod tests {
         app.accounts_action("a:plan-checkout:2:0", "");
         assert_eq!(app.effects[0]["path"], "/checkout/Replacement");
         assert!(!app.plan_current(s(&delayed, "tag")));
+    }
+
+    #[test]
+    fn account_usage_hides_unverified_breakdowns_and_dates() {
+        let mut app = app();
+        let data = &mut app.accounts.billing.data;
+        data["storage"]["breakdown"] = json!({"library_bytes":93,"asset_bytes":4,"backup_bytes":4});
+        data["intelligence"]["monthly_bytes"] = json!(1000);
+        data["intelligence"]["resets_at"] = json!("2027-02-01T00:00:00Z");
+        let panel = format!("{:?}", app.plan_panel());
+        assert!(panel.contains("Library and recordings") && panel.contains("Next AI reset"));
+        app.accounts.billing.data["storage"]["used_bytes"] = json!(0);
+        app.accounts.billing.data["intelligence"]["resets_at"] = json!("not a date");
+        let panel = format!("{:?}", app.plan_panel());
+        assert!(!panel.contains("Library and recordings") && !panel.contains("Next AI reset"));
     }
 
     #[test]
@@ -629,6 +660,22 @@ mod tests {
         assert!(!view.contains("a:plan-period:month"));
         app.accounts_action("a:plan-portal", "");
         assert_eq!(app.effects.last().expect("open portal")["path"], "/portal");
+    }
+
+    #[test]
+    fn downgrade_preview_is_local_and_uses_live_flags() {
+        let mut app = app();
+        let data = &mut app.accounts.billing.data;
+        data["capabilities"]["hosted_mcp"] = json!(true);
+        data["billing"] = json!({"priority":2, "portal":true, "plans":[
+            {"tier":"Starter", "priority":0, "mcp":false, "campaigns":1, "storage_gb":1}
+        ]});
+        let view = format!("{:?}", app.plan_panel());
+        assert!(view.contains("Owned campaigns exceed this plan"));
+        assert!(view.contains("Hosted MCP"));
+        app.accounts.billing.data["capabilities"]["hosted_mcp"] = json!(false);
+        assert!(!format!("{:?}", app.plan_panel()).contains("Hosted MCP"));
+        assert!(app.effects.is_empty());
     }
 
     #[test]

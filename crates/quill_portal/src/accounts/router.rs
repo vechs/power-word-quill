@@ -201,6 +201,7 @@ impl App {
                 self.relay_action(a, value)
             }
             "a:security" => self.go("Settings"),
+            a if a.starts_with("a:section:") => self.select_admin_section(a),
             "a:workspace-admin" if self.administration_available() => self.go("WorkspaceAdmin"),
             "a:campaign-admin"
                 if self.administration_available() && self.selected["campaign_id"].is_string() =>
