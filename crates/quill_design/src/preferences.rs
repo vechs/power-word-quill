@@ -9,7 +9,7 @@ pub const DEFAULT_COLOURS: [[u32; 4]; 2] = [
 ];
 
 /// Append only. Each profile stores pairs of keys in this action order.
-pub const SHORTCUTS: [&str; 14] = [
+pub const SHORTCUTS: [&str; 19] = [
     "Play or pause",
     "Skip back",
     "Skip forward",
@@ -24,13 +24,18 @@ pub const SHORTCUTS: [&str; 14] = [
     "Graph",
     "Timeline",
     "Preferences",
+    "Speaker",
+    "Actor",
+    "Classify turn (then 1–6)",
+    "Previous turn",
+    "Next turn",
 ];
 
 const DEFAULT_KEYS: [&str; SHORTCUTS.len()] = [
     "Space",
     "ArrowLeft",
     "ArrowRight",
-    "S",
+    "H",
     "F",
     "Q",
     "1",
@@ -41,13 +46,18 @@ const DEFAULT_KEYS: [&str; SHORTCUTS.len()] = [
     "G",
     "T",
     "P",
+    "S",
+    "A",
+    "C",
+    "ArrowUp",
+    "ArrowDown",
 ];
 
 type Bindings = [[String; 2]; SHORTCUTS.len()];
 
 fn read_hotkeys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Bindings, D::Error> {
     let previous = Vec::<[String; 2]>::deserialize(d)?;
-    if previous.len() != 4 {
+    if !matches!(previous.len(), 4 | 14) {
         return previous
             .try_into()
             .map_err(|_| serde::de::Error::custom("Unexpected shortcut count"));
@@ -137,8 +147,10 @@ impl Preferences {
             && (1..=300).contains(&self.forward)
             && self.hotkeys.iter().flatten().all(|k| {
                 k.is_empty()
-                    || ((matches!(k.as_str(), "Space" | "ArrowLeft" | "ArrowRight")
-                        || (k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric()))
+                    || ((matches!(
+                        k.as_str(),
+                        "Space" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown"
+                    ) || (k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric()))
                         && used.insert(k.to_ascii_lowercase()))
             })
     }
@@ -166,6 +178,20 @@ mod tests {
             serde_json::from_value::<Preferences>(serde_json::json!({"hotkeys":vec![["",""];5]}))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn existing_profiles_preserve_tools_and_custom_bindings() {
+        let mut old = Preferences::default().hotkeys[..14].to_vec();
+        old[3] = ["S".into(), "a".into()];
+        old[4] = Default::default();
+        let p: Preferences =
+            serde_json::from_value(serde_json::json!({"hotkeys":old})).expect("legacy profile");
+        assert!(p.valid());
+        assert_eq!(p.hotkeys[..14], old);
+        assert!(p.hotkeys[14][0].is_empty() && p.hotkeys[15][0].is_empty());
+        assert_eq!(p.hotkeys[16][0], "C");
+        assert_eq!(p.hotkeys[17][0], "ArrowUp");
     }
 
     #[test]

@@ -20,7 +20,16 @@ fn check_graph_controls(mut dispatch: impl FnMut(GraphAction, usize) -> (GraphIn
         let state = apply(GraphAction::Direction(direction), true);
         assert_eq!(state.view.direction, direction);
         assert_eq!(state.view.direction.symbol(), symbol);
-        assert_eq!(Direction::from_edges(direction.inbound(), direction.outbound()), Some(direction));
+        assert_eq!(
+            Direction::from_edges(direction.inbound(), direction.outbound()),
+            Some(direction)
+        );
+    }
+    for relation in Relation::ALL.into_iter().map(Some).chain([None]) {
+        let state = apply(GraphAction::Relation(relation), true);
+        assert_eq!(state.view.relation, relation);
+        assert_eq!(state.bookmark(true).view.relation, relation);
+        assert_eq!(state.untyped_bookmark().view.relation, None);
     }
     assert!(!apply(Relationships, false).relationships);
     assert_eq!(apply(TwoHops, true).view.limit(), 4);
@@ -29,6 +38,15 @@ fn check_graph_controls(mut dispatch: impl FnMut(GraphAction, usize) -> (GraphIn
     assert_eq!(state.depth_label("Layers"), "Layers · 4");
     assert!(!state.checked(TwoHops));
     assert!(!state.enabled(Fit));
+    assert_eq!(state.untyped_bookmark(), state);
+    let mut legacy = state;
+    legacy.view.layers = 255;
+    legacy.view.zoom = 127;
+    legacy.view.expanded = true;
+    let restored = legacy.untyped_bookmark();
+    assert_eq!(restored.view.layers, 8);
+    assert_eq!(restored.view.zoom, 3);
+    assert!(!restored.view.expanded);
     for expected in ["115%", "130%", "145%", "145%"] {
         assert_eq!(apply(ZoomIn, false).view.zoom_label(), expected);
     }

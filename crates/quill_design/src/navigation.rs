@@ -146,6 +146,52 @@ pub fn destinations(sessions: bool, foundry: bool) -> impl Iterator<Item = Desti
         })
 }
 
+/// Layout for a single, already authorised campaign link. The three main
+/// destinations keep their slots even when a secondary page is active.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CampaignLink {
+    /// Whether to include this destination in the tab strip.
+    pub bar: bool,
+    /// Position within the strip, preserving provider order inside a slot.
+    pub slot: u8,
+}
+
+/// Which campaign bar position can host an authorised destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CampaignSlot {
+    /// Sessions, Notebook and Knowledge.
+    Main,
+    /// Home, Foundry and Jobs use the phone menu.
+    Secondary,
+    /// Audio appears instead of Sessions for audio-only grants.
+    Audio,
+}
+
+impl CampaignLink {
+    /// Audio takes the Sessions slot when transcript access is missing.
+    pub fn place(compact: bool, kind: CampaignSlot, sessions: bool, current: bool) -> Self {
+        let fixed = match kind {
+            CampaignSlot::Audio => !sessions,
+            CampaignSlot::Main => true,
+            CampaignSlot::Secondary => !compact,
+        };
+        Self {
+            // The active secondary page identifies itself in its heading and
+            // drawer. The phone's three primary destinations never reflow.
+            bar: fixed || (!compact && current),
+            slot: u8::from(!compact || kind != CampaignSlot::Audio),
+        }
+    }
+}
+
+/// Match a translated page title locally. All terms must be present.
+pub fn page_matches(title: &str, query: &str) -> bool {
+    let title = title.to_lowercase();
+    query
+        .split_whitespace()
+        .all(|term| title.contains(&term.to_lowercase()))
+}
+
 /// Session inspector destinations shared between native and browser hosts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SessionTool {
@@ -287,6 +333,21 @@ impl KnowledgeHeader {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn campaign_link_placement_separates_secondary_pages_and_audio_only_access() {
+        use super::{CampaignLink, CampaignSlot};
+        let main = CampaignLink::place(true, CampaignSlot::Main, true, false);
+        let jobs = CampaignLink::place(true, CampaignSlot::Secondary, true, true);
+        let audio = CampaignLink::place(true, CampaignSlot::Audio, false, false);
+        assert!(audio.bar && audio.slot < main.slot);
+        assert!(!jobs.bar);
+        assert!(!CampaignLink::place(true, CampaignSlot::Audio, true, true).bar);
+        assert!(CampaignLink::place(false, CampaignSlot::Audio, true, true).bar);
+        assert!(!CampaignLink::place(true, CampaignSlot::Secondary, true, false).bar);
+        assert!(CampaignLink::place(false, CampaignSlot::Secondary, true, false).bar);
+        assert!(!CampaignLink::place(false, CampaignSlot::Audio, true, false).bar);
+    }
+
     use super::*;
 
     #[test]

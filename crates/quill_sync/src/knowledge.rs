@@ -4,26 +4,11 @@ mod comparison;
 pub use comparison::changes;
 mod collections;
 mod inline;
-pub use collections::{CATEGORIES, COLLECTIONS, ClaimStatus, collection_index, collection_tint};
+pub use collections::{
+    CATEGORIES, COLLECTIONS, ClaimStatus, collection_index, collection_tint, outline,
+};
 pub use inline::inline_links;
 use std::ops::Range;
-
-/// Localisable writing prompts for a fresh private entry. Unknown categories
-/// keep an empty body rather than silently choosing a different collection.
-pub fn outline(category: &str) -> &'static [&'static str] {
-    match category {
-        "Session" => &["Summary", "Decisions", "Open questions"],
-        "Character" => &["Aliases", "Affiliations", "Relationships", "Appearances"],
-        "Monster" => &["Description", "Abilities", "Appearances"],
-        "Lore" => &["Summary", "History", "Evidence", "Open questions"],
-        "Location" => &["Description", "Characters", "Events"],
-        "Faction" => &["Leadership", "Members", "Allies and enemies"],
-        "Item" => &["Owner", "Acquisition", "Properties"],
-        "Quest" => &["Objectives", "Progress", "Rewards"],
-        "Event" => &["Participants", "Locations", "Consequences"],
-        _ => &[],
-    }
-}
 
 mod date;
 pub use date::valid_date;

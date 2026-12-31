@@ -153,6 +153,14 @@ pub struct SharedMember {
     role: String,
 }
 
+impl SharedMember {
+    /// The campaign roster must explicitly grant GM access, including for owners.
+    #[must_use]
+    pub fn is_campaign_gm(&self) -> bool {
+        self.role == "gm"
+    }
+}
+
 /// Visible publication state for one selected server campaign.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SharedMaterials {

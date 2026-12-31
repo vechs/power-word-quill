@@ -11,7 +11,7 @@ use quill_design::{Glyph, Palette, metrics, themes};
 use quill_ui::{Assets, Controls};
 use std::{cell::Cell, rc::Rc};
 
-use quill_design::navigation::KNOWLEDGE as PAGES;
+use quill_design::{navigation::KNOWLEDGE as PAGES, tools::Tool};
 
 struct Gallery {
     theme: usize,
@@ -21,6 +21,11 @@ struct Gallery {
     page: usize,
     icon: Glyph,
     pinned: bool,
+    revealed: bool,
+    compact: bool,
+    focused: bool,
+    hidden: bool,
+    player_expanded: bool,
     checks: Option<Rc<Cell<usize>>>,
 }
 
@@ -37,6 +42,11 @@ impl Gallery {
             page: 0,
             icon: Glyph::Add,
             pinned: true,
+            revealed: false,
+            compact: false,
+            focused: false,
+            hidden: false,
+            player_expanded: false,
             checks: None,
         }
     }
@@ -238,6 +248,64 @@ impl Render for Gallery {
                 cx.notify();
             }))
         };
+        let tools = row().flex_wrap().children(
+            [
+                Tool::Edit,
+                Tool::Copy,
+                Tool::Refresh,
+                Tool::Recenter,
+                Tool::Arrange,
+                Tool::Search,
+                Tool::FindPath,
+                Tool::Close,
+                Tool::Visibility(self.revealed),
+                Tool::CardDensity {
+                    compact: self.compact,
+                },
+                Tool::ColumnFocus {
+                    focused: self.focused,
+                },
+                Tool::EmptyColumns {
+                    hidden: self.hidden,
+                },
+                Tool::NextSession,
+                Tool::UseTemplate,
+                Tool::AddToCalendar,
+                Tool::PlayerDetails {
+                    expanded: self.player_expanded,
+                },
+                Tool::NewEntry,
+                Tool::ReadEntry,
+                Tool::SavedViews,
+                Tool::CopyLink,
+                Tool::Remove,
+                Tool::Back,
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, tool)| {
+                let (label, glyph) = tool.presentation();
+                row()
+                    .child(
+                        ui.icon_button(("tool", index), label, glyph.path())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                match tool {
+                                    Tool::PlayerDetails { expanded } => {
+                                        this.player_expanded = !expanded
+                                    }
+                                    Tool::Visibility(shown) => this.revealed = !shown,
+                                    Tool::CardDensity { compact } => this.compact = !compact,
+                                    Tool::ColumnFocus { focused } => this.focused = !focused,
+                                    Tool::EmptyColumns { hidden } => this.hidden = !hidden,
+                                    _ => {}
+                                }
+                                this.icon = glyph;
+                                cx.notify();
+                            })),
+                    )
+                    .child(ui.caption(label))
+            }),
+        );
         let buttons = row()
             .child(
                 ui.action("primary", "New entry", self.icon.path())
@@ -341,7 +409,12 @@ impl Render for Gallery {
                                 ))),
                         )
                     })
-                    .child(panel(p).child(ui.heading("Actions")).child(buttons))
+                    .child(
+                        panel(p)
+                            .child(ui.heading("Actions"))
+                            .child(buttons)
+                            .child(tools),
+                    )
                     .child(
                         panel(p)
                             .child(ui.heading("Glyphs"))

@@ -13,6 +13,40 @@ pub use inline::inline_links;
 use crate::{Glyph, contrast, knowledge::collection_glyph, mix};
 pub use rules::{CATEGORIES, COLLECTIONS, ClaimStatus, collection_tint};
 
+/// Describe the result of a library read without disclosing hidden titles or counts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibraryNotice {
+    /// The host is still loading the authorised collection.
+    Loading,
+    /// The host has no current collection.
+    Unavailable,
+    /// Nothing visible and creation is permitted.
+    Empty,
+    /// Nothing visible and creation is unavailable.
+    ReadOnly,
+    /// A query or filter suppressed every visible result.
+    Filtered,
+}
+
+impl LibraryNotice {
+    /// Fixed localisable copy paired with a shared glyph.
+    pub const fn presentation(self) -> (&'static str, Glyph) {
+        match self {
+            Self::Loading => ("Loading campaign entries…", Glyph::Clock),
+            Self::Unavailable => (
+                "Campaign entries are unavailable. Check your connection and access.",
+                Glyph::CloudOffline,
+            ),
+            Self::Empty => ("No visible entries yet.", Glyph::Book),
+            Self::ReadOnly => (
+                "No entries are visible to you in this campaign.",
+                Glyph::Lock,
+            ),
+            Self::Filtered => ("No matching materials.", Glyph::Search),
+        }
+    }
+}
+
 /// Logical pixels for the full Journal collection index.
 pub const INDEX_WIDTH: f32 = 235.;
 /// Logical pixels for the narrow collection index.
@@ -154,4 +188,183 @@ mod tests {
         assert!(show_entries(false, "test", true));
         assert!(!show_entries(true, "", false));
     }
+}
+
+/// Keep a bounded return trail. Following a visited map truncates a cycle.
+/// Hosts must first resolve the path against the current authorised collection.
+pub fn visit_map<T: Eq>(path: &mut Vec<T>, target: T) {
+    if let Some(at) = path.iter().position(|item| *item == target) {
+        path.truncate(at + 1);
+    } else {
+        path.push(target);
+        if path.len() > 16 {
+            path.drain(..path.len() - 16);
+        }
+    }
+}
+
+#[test]
+fn map_history_bounds_and_shortens_cycles() {
+    let mut trail = Vec::new();
+    for i in 0..20 {
+        visit_map(&mut trail, i);
+    }
+    assert_eq!(trail.len(), 16);
+    visit_map(&mut trail, 6);
+    assert_eq!(trail, [4, 5, 6]);
+}
+
+/// Visible labels belong to the document text. Unlike a private pin, an
+/// annotation has no identity, destination, permission or relationship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapAnnotation<'a> {
+    /// Percentage from the left edge of the cover.
+    pub x: u8,
+    /// Percentage from the top edge of the cover.
+    pub y: u8,
+    /// Display-only text supplied by the author.
+    pub label: &'a str,
+}
+
+/// Read only explicit, standalone directives from the current public body.
+/// Leave unrecognised lines in the text, including fenced code examples.
+pub fn map_annotations(body: &str) -> impl Iterator<Item = MapAnnotation<'_>> {
+    indexed_annotations(body).map(|(_, point)| point)
+}
+
+/// Replace only rendered markers with blank lines, preserving code samples,
+/// unsupported syntax and the boundaries between adjacent Markdown blocks.
+pub fn map_prose(body: &str) -> std::borrow::Cow<'_, str> {
+    let mut markers = indexed_annotations(body).map(|(i, _)| i).peekable();
+    if markers.peek().is_none() {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let mut prose = String::with_capacity(body.len());
+    for (index, line) in body.split_inclusive('\n').enumerate() {
+        if markers.next_if_eq(&index).is_some() {
+            prose.push('\n');
+        } else {
+            prose.push_str(line);
+        }
+    }
+    std::borrow::Cow::Owned(prose)
+}
+
+fn indexed_annotations(body: &str) -> impl Iterator<Item = (usize, MapAnnotation<'_>)> {
+    fn percent(value: &str) -> Option<u8> {
+        let value = value.trim();
+        if value.len() > 3 || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        value.parse().ok().filter(|p| *p <= 100)
+    }
+    let mut fence = None;
+    body.lines()
+        .enumerate()
+        .filter_map(move |(index, line)| {
+            if let Some(marker) = fence {
+                if line.trim().starts_with(marker) {
+                    fence = None;
+                }
+                return None;
+            }
+            fence = ["```", "~~~"]
+                .into_iter()
+                .find(|marker| line.trim().starts_with(marker));
+            let (point, label) = line.strip_prefix("@map(")?.split_once(") ")?;
+            let (x, y) = point.split_once(',')?;
+            let label = label.trim();
+            if label.is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control)
+            {
+                return None;
+            }
+            Some((
+                index,
+                MapAnnotation {
+                    x: percent(x)?,
+                    y: percent(y)?,
+                    label,
+                },
+            ))
+        })
+        .take(32)
+}
+
+#[test]
+fn annotation_coordinates_are_bounded_and_only_read_from_explicit_body_lines() {
+    let body = "@map(0, 100) Beacon\n@map(1, 2) \n@map(+10,40) Stop\n@map(101,0) Stop\n```\n@map(3,4) Code\n```\n# @map(4,4) Header";
+    assert_eq!(
+        map_annotations(body).collect::<Vec<_>>(),
+        [MapAnnotation {
+            x: 0,
+            y: 100,
+            label: "Beacon"
+        }]
+    );
+    assert_eq!(
+        map_annotations(&"@map(20,30) Point\n".repeat(50)).count(),
+        32
+    );
+}
+
+#[test]
+fn visible_map_never_hides_code_or_undrawn_markers() {
+    let example = "~~~\n@map(10,30) Sample\n~~~\n";
+    let pin = "@map(10,30) Bay\n";
+    let body = format!("{example}{}", pin.repeat(33));
+    assert_eq!(
+        map_prose(&body),
+        format!("{example}{}{pin}", "\n".repeat(32))
+    );
+}
+
+/// Stage a public map annotation. Re-parse the result so a marker cannot be
+/// hidden by a code fence or silently exceed the reader's marker limit.
+pub fn place_marker(body: &str, position: &str, name: &str) -> Option<String> {
+    let name = name.trim();
+    if position.contains(char::is_control)
+        || position.contains(')')
+        || name.contains(char::is_control)
+    {
+        return None;
+    }
+    let sep = if body.ends_with('\n') || body.is_empty() {
+        ""
+    } else {
+        "\n"
+    };
+    let next = format!("{body}{sep}@map({position}) {name}");
+    let last = next.lines().count().checked_sub(1)?;
+    (indexed_annotations(&next).last()?.0 == last).then_some(next)
+}
+
+/// Drop the chosen rendered marker. Keep duplicate labels, code and line endings intact.
+pub fn remove_marker(body: &str, index: usize) -> Option<String> {
+    let line = indexed_annotations(body).nth(index)?.0;
+    let mut next = String::with_capacity(body.len());
+    for (i, s) in body.split_inclusive('\n').enumerate() {
+        if i != line {
+            next.push_str(s);
+        } else if s.ends_with('\n') {
+            next.push('\n');
+        }
+    }
+    Some(next)
+}
+
+#[test]
+fn marker_authoring_obeys_reader_boundaries() {
+    let body = "~~~\n@map(0,0) North\n~~~\n@map(0,0) North\n";
+    let next = place_marker(body, "100,100", "North").expect("add");
+    assert_eq!(remove_marker(&next, 1).as_deref(), Some(body));
+    for (xy, label) in [
+        ("50,101", "Dock"),
+        ("1,2) hello", "Dock"),
+        ("1,2", "a\nb"),
+        ("0,0", ""),
+    ] {
+        assert!(place_marker(body, xy, label).is_none());
+    }
+    assert!(place_marker("~~~", "50,50", "Dock").is_none());
+    assert!(place_marker(&body.repeat(32), "50,50", "Dock").is_none());
 }

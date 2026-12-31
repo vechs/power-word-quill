@@ -1,5 +1,29 @@
 //! Shared speech grouping, classification and annotation presentation.
 //! All offsets passed to the painter are UTF-8 byte offsets.
+/// Transport feedback before the recording clock is usable. The host
+/// retains the upload identity and grants, and passes presentation facts only.
+pub const fn playback_status(
+    failed: bool,
+    opening: bool,
+    active: bool,
+    buffering: bool,
+    timed: bool,
+) -> Option<&'static str> {
+    if opening {
+        Some("Loading…")
+    } else if failed {
+        Some("Unavailable")
+    } else if !active {
+        Some("Ready")
+    } else if buffering {
+        Some("Buffering…")
+    } else if !timed {
+        Some("Loading…")
+    } else {
+        None
+    }
+}
+
 use std::ops::Range;
 
 mod swatches;
@@ -200,4 +224,32 @@ mod tests {
             vec![(0..2, 1), (2..6, 2), (6..10, 1)]
         );
     }
+}
+
+/// Move one clip boundary by a tenth of a second. Preserve the other boundary
+/// exactly so advancing one point cannot move a previously approved timestamp.
+pub fn nudge_clip(start: f64, end: f64, duration: f64, edge: &str) -> Option<(f64, f64)> {
+    if !duration.is_finite() || !(0. <= start && start < end && end <= duration) {
+        return None;
+    }
+    let step = |v: f64, by: f64| ((v * 1000.).round() + by) / 1000.;
+    let (a, b) = match edge {
+        "a-" => (step(start, -100.).max(0.), end),
+        "a+" => (step(start, 100.), end),
+        "b-" => (start, step(end, -100.)),
+        "b+" => (start, step(end, 100.).min(duration)),
+        _ => return None,
+    };
+    (a < b && (a, b) != (start, end)).then_some((a, b))
+}
+
+#[test]
+fn clip_adjustments_cannot_reverse_or_escape_the_current_recording() {
+    assert_eq!(nudge_clip(0.032, 0.2012, 1., "a-"), Some((0., 0.2012)));
+    assert_eq!(nudge_clip(0.7, 0.999, 1., "b+"), Some((0.7, 1.)));
+    for action in ["a+", "b-", "unknown"] {
+        assert_eq!(nudge_clip(0.1, 0.2, 1., action), None);
+    }
+    assert_eq!(nudge_clip(0.1, 0.3, 0.2, "a-"), None);
+    assert_eq!(nudge_clip(0.1, 0.3, f64::NAN, "a-"), None);
 }

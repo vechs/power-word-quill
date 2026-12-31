@@ -577,12 +577,13 @@ fn checkbox(
     controls().checkbox(id, name, selected)
 }
 
+fn named_tool(id: impl Into<gpui::ElementId>, tool: quill_design::tools::Tool) -> Stateful<Div> {
+    let (label, glyph) = tool.presentation();
+    tool_button(id, glyph.path(), tr(label))
+}
+
 fn visibility_button(id: impl Into<gpui::ElementId>, visible: bool) -> Stateful<Div> {
-    if visible {
-        tool_button(id, "eye.svg", tr("Hide"))
-    } else {
-        tool_button(id, "eye-closed.svg", tr("Reveal"))
-    }
+    named_tool(id, quill_design::tools::Tool::Visibility(visible))
 }
 
 fn icon_button(
@@ -609,7 +610,7 @@ fn tool_button(
 }
 
 fn refresh_button(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
-    tool_button(id, quill_design::Glyph::Refresh.path(), tr("Refresh"))
+    named_tool(id, quill_design::tools::Tool::Refresh)
 }
 
 fn menu_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {

@@ -78,10 +78,64 @@ pub fn inventory(directory: &[Value], doc: &Value, page: usize) -> Option<Invent
     })
 }
 
+/// World links and backlinks intersected with this live directory batch.
+/// Never resolve by title, emit a hidden target or read links from a page body.
+#[must_use]
+pub fn related(directory: &[Value], selected: usize, page: usize) -> Option<Inventory> {
+    let current = directory.get(selected)?;
+    let id = current["uuid"].as_str().filter(|id| !id.is_empty())?;
+    fn links(v: &Value) -> impl Iterator<Item = &str> {
+        v["links"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    }
+    let outgoing = links(current).collect::<std::collections::HashSet<_>>();
+    let mut rows = Vec::new();
+    let mut found = 0;
+    const PER_PAGE: usize = 12;
+    for (index, entry) in directory.iter().enumerate() {
+        let Some(other) = entry["uuid"].as_str() else {
+            continue;
+        };
+        if other != id
+            && !other.is_empty()
+            && (outgoing.contains(other) || links(entry).any(|target| target == id))
+        {
+            if found / PER_PAGE == page {
+                rows.push(index);
+            }
+            found += 1;
+        }
+    }
+    (!rows.is_empty()).then(|| Inventory {
+        heading: "Related documents",
+        rows,
+        number: page + 1,
+        count: found.div_ceil(PER_PAGE),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn scene_links_and_backlinks_follow_current_directory_only() {
+        let entries = [
+            json!({"kind":"scene","uuid":"Scene.A","links":["Scene.A","Page.B","Page.Missing"]}),
+            json!({"kind":"journal","uuid":"Page.B","name":"Harbour","links":["Scene.A"]}),
+            json!({"kind":"journal","uuid":"Page.C","name":"Harbour"}),
+            json!({"kind":"item","uuid":"Item.D","links":["Scene.A"]}),
+        ];
+        assert_eq!(related(&entries, 0, 0).expect("related").rows, [1, 3]);
+        assert_eq!(related(&entries, 3, 0).expect("reverse").rows, [0]);
+        assert!(related(&entries, 2, 0).is_none());
+        assert!(related(&entries[..1], 0, 0).is_none());
+        assert!(related(&entries, 0, 1).is_none());
+    }
 
     #[test]
     fn visible_inventory_uses_exact_owner_and_never_truncates_the_last_page() {

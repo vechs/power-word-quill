@@ -4,6 +4,9 @@ use crate::Glyph;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
+/// Width of the Notebook index on displays with space for a reading pane.
+pub const INDEX_WIDTH: f32 = 286.;
+
 /// Maximum number of secret blocks per note or handout.
 pub const MAX_SECRETS: usize = 32;
 
@@ -54,6 +57,31 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Notebook list filters in reading order. All includes linked Knowledge.
+    /// Role restrictions on creating handouts never hide readable handouts.
+    pub const NOTEBOOK_FILTERS: [(Option<Self>, &'static str); 3] = [
+        (None, "All"),
+        (Some(Self::Note), "Notes"),
+        (Some(Self::Handout), "Handouts"),
+    ];
+
+    /// Inert, translatable headings only. Hosts guard new, empty drafts.
+    pub fn outline(self, category: &str) -> &'static [&'static str] {
+        match self {
+            Self::Note => &["Summary", "Decisions", "Open questions"],
+            Self::Handout => &["Description", "Characters", "Locations"],
+            Self::Knowledge => crate::journal::rules::outline(category),
+        }
+    }
+
+    /// Render the prompts without transferring metadata or another author's text.
+    pub fn outline_text(self, category: &str, label: impl Fn(&'static str) -> String) -> String {
+        self.outline(category)
+            .iter()
+            .map(|key| format!("## {}\n\n", label(key)))
+            .collect()
+    }
+
     /// Hosts must separately verify that the current user may edit.
     pub fn choices(may_publish_handouts: bool) -> impl Iterator<Item = Self> {
         [Self::Note, Self::Handout, Self::Knowledge]
@@ -158,6 +186,61 @@ impl Audience {
     }
 }
 
+/// Volatile confirmation record. IDs distinguish equal names and stay out of labels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderAccess<Id> {
+    id: Id,
+    name: String,
+    before: bool,
+    after: bool,
+}
+
+impl<Id> ReaderAccess<Id> {
+    /// Only readers with access before or after publication belong in the preview.
+    pub fn between(id: Id, name: &str, before: bool, after: bool) -> Option<Self> {
+        (before || after).then(|| Self {
+            id,
+            name: name.to_owned(),
+            before,
+            after,
+        })
+    }
+
+    /// Keep roster order and show every individually selected account, including
+    /// those who lose access. Summarise large dynamic audiences by default.
+    pub fn summary(
+        readers: &[Self],
+        selected_before: bool,
+        selected_after: bool,
+    ) -> Vec<(&'static str, String)> {
+        let mut lines = Vec::new();
+        for (before, after, label) in [
+            (false, true, "Gain access"),
+            (true, false, "Lose access"),
+            (true, true, "Keep access"),
+        ] {
+            let mut names = readers
+                .iter()
+                .filter(|r| r.before == before && r.after == after)
+                .map(|r| r.name.as_str());
+            let individual = before && selected_before || after && selected_after;
+            let mut summary = names
+                .by_ref()
+                .take(if individual { usize::MAX } else { 3 })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let hidden = names.count();
+            if hidden > 0 {
+                summary.push_str(&format!(" +{hidden}"));
+            }
+            if !summary.is_empty() {
+                lines.push((label, summary));
+            }
+        }
+        lines
+    }
+}
+
 /// One Markdown toolbar action, including a stable non-visual name.
 #[derive(Clone, Copy, Debug)]
 pub struct Format {
@@ -191,11 +274,27 @@ pub static FORMATS: &[Format] = &[
     tool("italic", "Italic", Glyph::TypeItalic, "*"),
     tool("list", "List", Glyph::TypeList, "- "),
     tool("quote", "Callout", Glyph::TypeCallout, "> "),
+    tool("task", "Task", Glyph::Checklist, "- [ ] "),
+    tool("table", "Insert table", Glyph::TypeTable, ""),
 ];
 
 /// Resolve only a known formatting action.
 pub fn format_action(action: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|tool| tool.action == action)
+}
+
+/// Recognise a task without exposing checkbox markup to inline link parsers.
+pub fn task_preview(line: &str) -> Option<(&'static str, &str)> {
+    task_line(line).map(|(done, text)| (if done { "☑" } else { "☐" }, text))
+}
+
+fn task_line(line: &str) -> Option<(bool, &str)> {
+    let (state, body) = line.strip_prefix("- [")?.split_once("] ")?;
+    match state {
+        " " => Some((false, body)),
+        "x" | "X" => Some((true, body)),
+        _ => None,
+    }
 }
 
 impl Format {
@@ -206,6 +305,9 @@ impl Format {
             return text.to_owned();
         };
         let (mut a, mut b) = (start.min(end), start.max(end));
+        if self.action == "table" {
+            return insert_table(text, a..b, placeholder).unwrap_or_else(|| text.to_owned());
+        }
         let inline = self.mark.starts_with('*');
         if !inline {
             a = text[..a].rfind('\n').map_or(0, |i| i + 1);
@@ -228,6 +330,22 @@ impl Format {
                 .starts_with("![[image:")
             {
                 out.push_str(line);
+            } else if self.action == "task" && (!line.is_empty() || a == b) {
+                // Each selected line advances independently. Existing bullets
+                // become tasks without doubling the list marker.
+                if let Some((done, body)) = task_line(line) {
+                    if !done {
+                        out.push_str("- [x] ");
+                    }
+                    out.push_str(body);
+                } else {
+                    out.push_str(self.mark);
+                    out.push_str(if line.is_empty() {
+                        placeholder
+                    } else {
+                        line.strip_prefix("- ").unwrap_or(line)
+                    });
+                }
             } else if let Some(inner) = line
                 .strip_prefix(self.mark)
                 .and_then(|s| s.strip_suffix(suffix))
@@ -243,6 +361,87 @@ impl Format {
         out.push_str(&text[b..]);
         out
     }
+}
+
+// A caret inserts after its current line. A complete selection can be pasted
+// directly from a spreadsheet. Never split prose, images, links or map markers.
+fn insert_table(text: &str, range: Range<usize>, placeholder: &str) -> Option<String> {
+    let (mut a, mut b) = (range.start, range.end);
+    let mut table = String::new();
+    if a == b {
+        a += text[a..].find('\n').unwrap_or(text.len() - a);
+        b = a;
+        if text[..a]
+            .lines()
+            .next_back()
+            .is_some_and(|line| line.trim_start().starts_with('|'))
+            && text[b..]
+                .strip_prefix('\n')
+                .is_some_and(|next| next.trim_start_matches([' ', '\t']).starts_with('|'))
+        {
+            return None;
+        }
+        table.push_str(&format!(
+            "| {placeholder} 1 | {placeholder} 2 |\n| --- | --- |\n|  |  |"
+        ));
+    } else {
+        if a != 0 && !text[..a].ends_with('\n') {
+            return None;
+        }
+        if text[..b].ends_with('\n') {
+            b -= 1;
+        } else if b != text.len() && !text[b..].starts_with('\n') {
+            return None;
+        }
+        let selection = &text[a..b];
+        if selection.contains('|') || selection.contains("[[") {
+            return None;
+        }
+        let columns = selection.lines().next()?.split('\t').count();
+        if !(2..=8).contains(&columns) {
+            return None;
+        }
+        let mut count = 0;
+        for line in selection.lines() {
+            if line.starts_with("@map(") || line.split('\t').count() != columns || count >= 65 {
+                return None;
+            }
+            if count != 0 {
+                table.push('\n');
+            }
+            table.push('|');
+            for cell in line.split('\t') {
+                if count == 0 && cell.trim().is_empty() {
+                    return None;
+                }
+                table.push(' ');
+                table.push_str(cell.trim());
+                table.push_str(" |");
+            }
+            if count == 0 {
+                table.push_str("\n|");
+                table.push_str(&" --- |".repeat(columns));
+            }
+            count += 1;
+        }
+        if count == 1 {
+            table.push_str("\n|");
+            table.push_str(&"  |".repeat(columns));
+        }
+    }
+    let mut output = text[..a].to_owned();
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    if output.trim_end().ends_with('|') {
+        output.push('\n');
+    }
+    output.push_str(&table);
+    if text[b..].trim_start().starts_with('|') {
+        output.push('\n');
+    }
+    output.push_str(&text[b..]);
+    Some(output)
 }
 
 fn offset(text: &str, index: usize) -> Option<usize> {
@@ -262,6 +461,31 @@ fn offset(text: &str, index: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reader_summary_keeps_individual_changes_and_hides_identifiers() {
+        let mut readers = Vec::new();
+        for name in ["Robin", "Lin", "Drew", "Kit", "Ash"] {
+            readers.extend(ReaderAccess::between("private-id", name, true, false));
+        }
+        readers.extend(ReaderAccess::between("new", "Gale", false, true));
+        readers.extend(ReaderAccess::between("same", "Pip", true, true));
+        readers.extend(ReaderAccess::between("hidden", "Nova", false, false));
+        assert_eq!(readers.len(), 7);
+        let summary = ReaderAccess::summary(&readers, false, false);
+        assert_eq!(
+            summary,
+            [
+                ("Gain access", "Gale".to_owned()),
+                ("Lose access", "Robin, Lin, Drew +2".to_owned()),
+                ("Keep access", "Pip".to_owned())
+            ]
+        );
+        assert_eq!(
+            ReaderAccess::summary(&readers, true, false)[1].1,
+            "Robin, Lin, Drew, Kit, Ash"
+        );
+    }
+
     #[test]
     fn a_gm_does_not_inherit_another_accounts_selected_claim() {
         for gm in [false, true] {
@@ -287,6 +511,19 @@ mod tests {
         }
     }
     #[test]
+    fn tasks_preserve_mixed_lines_images_and_non_bmp_text() {
+        let task = format_action("task").expect("Task tool");
+        let source = "🌊 East\n- Pier\n- [ ] Bell\n- [X] Home\n![[image:id]]\n";
+        let selected = source.encode_utf16().count();
+        let body = format!("{source}Next");
+        assert_eq!(
+            task.apply(&body, 0..selected, "Text"),
+            "- [ ] 🌊 East\n- [ ] Pier\n- [x] Bell\nHome\n![[image:id]]\nNext"
+        );
+        assert_eq!(task.apply(&body, 1..1, "Text"), body);
+        assert_eq!(task.apply("", 0..0, "Prompt"), "- [ ] Prompt");
+    }
+    #[test]
     fn formatting_respects_utf16_stale_ranges_and_embeds() {
         let bold = format_action("bold").expect("Bold tool");
         assert_eq!(bold.apply("🔥 hero", 3..7, "Text"), "🔥 **hero**");
@@ -301,5 +538,99 @@ mod tests {
         );
         assert_eq!(list.apply("one\ntwo", 0..4, "Text"), "- one\ntwo");
         assert_eq!(list.apply("- one\ntwo", 0..6, "Text"), "one\ntwo");
+    }
+}
+
+/// Read a simple, rectangular pipe table. Call after consuming the first line.
+/// Leave the iterator untouched on malformed or unsupported input. Inline
+/// media and link syntax stay on the host's ordinary text path.
+pub fn pipe_table<'a>(
+    first: &'a str,
+    lines: &mut std::str::Lines<'a>,
+) -> Option<Vec<Vec<&'a str>>> {
+    fn cells(line: &str) -> Option<Vec<&str>> {
+        let body = line.trim().strip_prefix('|')?.strip_suffix('|')?;
+        if body.contains("[[") || body.contains("\\|") {
+            return None;
+        }
+        let row: Vec<_> = body.split('|').take(9).map(str::trim).collect();
+        (2..=8).contains(&row.len()).then_some(row)
+    }
+    let header = cells(first)?;
+    let mut trial = lines.clone();
+    let rule = cells(trial.next()?)?;
+    if header.len() != rule.len()
+        || header.iter().any(|s| s.is_empty())
+        || !rule
+            .iter()
+            .all(|s| s.len() >= 3 && s.bytes().all(|c| c == b'-'))
+    {
+        return None;
+    }
+    let mut rows = vec![header];
+    while let Some(line) = trial.clone().next() {
+        if !line.trim_start().starts_with('|') {
+            break;
+        }
+        let row = cells(line)?;
+        if row.len() != rows[0].len() || rows.len() > 64 {
+            return None;
+        }
+        rows.push(row);
+        trial.next()?;
+    }
+    if rows.len() == 1 {
+        return None;
+    }
+    *lines = trial;
+    Some(rows)
+}
+
+#[test]
+fn table_consumes_only_complete_rows() {
+    let header = "| Item | Cost |";
+    let mut tail = "| --- | --- |\r\n| 舟 | 3 |\r\n![[image:1]]".lines();
+    assert_eq!(
+        pipe_table(header, &mut tail).expect("table")[1],
+        ["舟", "3"]
+    );
+    assert_eq!(tail.next(), Some("![[image:1]]"));
+    for line in [
+        "| bad |",
+        "| item | 4 | extra |",
+        "| ![[image:1]] | 9 |",
+        "| [[link]] | 2 |",
+    ] {
+        let source = format!("|---|---|\n|1|2|\n{line}");
+        let mut tail = source.lines();
+        assert!(pipe_table(header, &mut tail).is_none());
+        assert_eq!(tail.next(), Some("|---|---|"));
+    }
+}
+
+#[test]
+fn inserting_tables_is_safe_for_selected_rows_and_surrounding_prose() {
+    let table = format_action("table").expect("table");
+    let existing = "| A | B |\n|---|---|\n| 1 | 2 |";
+    assert_eq!(table.apply(existing, 4..4, "Text"), existing);
+    let row = "Rune\tCost\n🌊\t4";
+    assert_eq!(
+        table.apply(row, 0..row.encode_utf16().count(), "Text"),
+        "| Rune | Cost |\n| --- | --- |\n| 🌊 | 4 |"
+    );
+    let text = "🌊\n![[image:cover]]";
+    assert_eq!(table.apply(text, 1..1, "Text"), text);
+    assert_eq!(
+        table.apply(text, 2..2, "Text"),
+        "🌊\n| Text 1 | Text 2 |\n| --- | --- |\n|  |  |\n![[image:cover]]"
+    );
+    for invalid in [
+        "Name\tValue\nOne",
+        "Name\tLink\n1\t[[Page]]",
+        "@map(10,20) Tower\tOther",
+        "Only one column",
+        "Name\t\n1\t2",
+    ] {
+        assert_eq!(table.apply(invalid, 0..invalid.len(), "Text"), invalid);
     }
 }

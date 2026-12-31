@@ -16,7 +16,13 @@ fn operator_icons_match_the_shared_catalogue() -> Result<(), Box<dyn std::error:
     let (actual, tail) = rest.split_once(END).ok_or("Missing operator icon end")?;
     let mut expected = String::new();
     let catalogue = icons();
-    for glyph in [Glyph::Lock, Glyph::Refresh, Glyph::Check, Glyph::Flag] {
+    for glyph in [
+        Glyph::Lock,
+        Glyph::Refresh,
+        Glyph::Check,
+        Glyph::Flag,
+        Glyph::Export,
+    ] {
         let path = glyph.path();
         let id = path.trim_end_matches(".svg");
         let svg = std::str::from_utf8(catalogue[path])?;

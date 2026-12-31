@@ -3,10 +3,14 @@
 mod books;
 mod capabilities;
 pub use capabilities::{Capability, can_design, supports};
+mod contents;
+pub use contents::Contents;
 mod directory;
+mod sections;
+pub use sections::LibrarySection;
 mod volume;
 pub use books::{Books, Page, Provider};
-pub use directory::{Inventory, inventory, matches_labels};
+pub use directory::{Inventory, inventory, matches_labels, related};
 pub use volume::{inline_page, valid_page_starts};
 
 /// Accept only a live continuation from the response to this exact request.

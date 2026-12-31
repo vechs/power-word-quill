@@ -36,6 +36,7 @@ fn main() {
             "session-tools",
             quill_design::navigation::SessionTool::WIDTH,
         ),
+        ("notebook-index", quill_design::composer::INDEX_WIDTH),
         ("journal-index", journal::INDEX_WIDTH),
         ("journal-compact", journal::COMPACT_WIDTH),
         ("journal-aside", journal::ASIDE_WIDTH),

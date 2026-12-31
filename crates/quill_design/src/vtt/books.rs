@@ -72,6 +72,26 @@ impl Books {
         result
     }
 
+    /// Resolve a one-based destination within the selected live journal.
+    /// Following visible siblings preserves the provider order even for a
+    /// filtered directory with interleaved books of the same name.
+    #[must_use]
+    pub fn destination(&self, mut row: usize, target: usize) -> Option<usize> {
+        let mut page = self.page(row)?;
+        if !(1..=page.count).contains(&target) {
+            return None;
+        }
+        while page.number != target {
+            row = if page.number < target {
+                page.next?
+            } else {
+                page.previous?
+            };
+            page = self.page(row)?;
+        }
+        Some(row)
+    }
+
     /// Single-page documents need no controls.
     #[must_use]
     pub fn page(&self, row: usize) -> Option<Page> {
@@ -98,6 +118,11 @@ mod tests {
         );
         assert_eq!(books.page(0).and_then(|p| p.next), Some(3));
         assert_eq!(books.page(3).and_then(|p| p.previous), Some(0));
+        assert_eq!(books.destination(0, 2), Some(3));
+        assert_eq!(books.destination(3, 1), Some(0));
+        assert_eq!(books.destination(0, 3), None);
+        assert_eq!(books.destination(1, 1), None);
+        assert_eq!(books.destination(0, 0), None);
         assert_eq!(books.page(1), None);
         assert_eq!(books.page(2), None);
     }

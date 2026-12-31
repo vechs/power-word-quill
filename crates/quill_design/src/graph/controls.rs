@@ -178,7 +178,7 @@ impl GraphAction {
 }
 
 /// Transient inspector state, independent of automatic fit heuristics and storage.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphInspector {
     /// View applied to the authorised set.
     pub view: GraphView,
@@ -189,6 +189,25 @@ pub struct GraphInspector {
 }
 
 impl GraphInspector {
+    /// Restore a bookmark in a host whose links have no private relationship types.
+    /// Never let stored values bypass the limits on interactive controls.
+    #[must_use]
+    pub fn untyped_bookmark(self) -> Self {
+        self.bookmark(false)
+    }
+
+    /// Restore only controls supported by the current authorised catalogue.
+    #[must_use]
+    pub fn bookmark(mut self, typed: bool) -> Self {
+        if !typed {
+            self.view.relation = None;
+        }
+        self.view.layers = self.view.layers.min(MAX_DEPTH);
+        self.view.expanded &= self.view.layers == 0;
+        self.view.zoom = self.view.zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self
+    }
+
     /// Active visual state for toggles and choices.
     pub fn checked(self, action: GraphAction) -> bool {
         let view = self.view;
