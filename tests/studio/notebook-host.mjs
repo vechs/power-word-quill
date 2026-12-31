@@ -18,17 +18,18 @@ await once(host,'listening')
 
 try {
     const url='http://127.0.0.1:'+host.address().port+'/'
-    await withBrowser(url,async ({evaluate,visit})=>{
-        const boot=async()=>evaluate(`(async()=>{
+    const browsers=process.argv.includes('--firefox')?[withBrowser,withFirefox]:[withBrowser]
+    for(const launch of browsers)await launch(url,async ({evaluate,visit})=>{
+        const run=expression=>evaluate(`(async()=>{
             const {notebookEffect}=await import('/notebook-host.js')
-            globalThis.effect=async e=>{
+            const effect=async e=>{
                 const replies=[]
                 await notebookEffect(e,(tag,value)=>replies.push([tag,value]))
                 return replies
             }
+            return ${expression}
         })()`)
-        await boot()
-        const effect=e=>evaluate(`effect(${JSON.stringify(e)})`)
+        const effect=e=>run(`effect(${JSON.stringify(e)})`)
         const scope=JSON.stringify(['reader','studio','coast'])
         const local=(change=null,key=scope)=>({kind:'n:local',scope:key,change,tag:'result'})
         async function read(key){
@@ -49,18 +50,28 @@ try {
 
         // A fresh document must read the same upload bytes.
         await visit(url+'?reopen')
-        await boot()
         assert.deepEqual(await read(),[first])
 
         // Only one concurrent edit based on revision 1 may commit.
         const writes=['Beacon','Bell'].map(title=>local({id,base:1,item:{...first,version:2,title}}))
-        const replies=await evaluate(`Promise.all(${JSON.stringify(writes)}.map(effect))`)
+        const replies=await run(`Promise.all(${JSON.stringify(writes)}.map(effect))`)
         const tags=replies.map(r=>r[0][0])
         assert.deepEqual([...tags].sort(),['n:error','result'])
         const winner=writes[tags.indexOf('result')].change.item
         assert.equal((await effect(local({id,base:1})))[0][0],'n:error')
         assert.deepEqual(await read(),[winner])
-        assert.equal((await effect(local({id,base:2})))[0][0],'result')
+        // Two reviews open independent IndexedDB connections. A simulated
+        // reload after the server accepts a write but before a receipt lands
+        // must retain only the destination which won the local reservation.
+        const links=['west','east'].map(server=>local({id,base:2,item:{...winner,version:3,
+            only_me:{scope,local:id,author:first.author,server,version:0,pending:true}}}))
+        const attempts=await run(`Promise.all(${JSON.stringify(links)}.map(effect))`)
+        const results=attempts.map(r=>r[0][0])
+        assert.deepEqual([...results].sort(),['n:error','result'])
+        await visit(url)
+        assert.deepEqual(await read(),[links[results.indexOf('result')].change.item])
+        assert.equal((await effect(local({id,base:2})))[0][0],'n:error')
+        assert.equal((await effect(local({id,base:3})))[0][0],'result')
         assert.deepEqual(await read(),[])
 
         // Replacing or closing a review must disarm the old visibility listener.
@@ -79,7 +90,7 @@ try {
         })()`)
         assert.deepEqual(events,['n:review:leave:next'])
     })
-    for(const launch of process.argv.includes('--firefox')?[withBrowser,withFirefox]:[withBrowser]){
+    for(const launch of browsers){
         await launch(url,async ({evaluate})=>{
             const safe=await evaluate(`(async()=>{
                 const {handoutReceipt,notebookEffect}=await import('/notebook-host.js')

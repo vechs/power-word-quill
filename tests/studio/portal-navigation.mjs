@@ -23,6 +23,14 @@ async function check(host,name){
         for(const type of ['keyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:k,code:k,windowsVirtualKeyCode:legacy,
             text:type==='keyDown'&&k==='Enter'?'\r':''})
     }
+    for(const [code,char,legacy,label] of [
+        ['ArrowLeft','\uE012',37,'Knowledge'],['ArrowRight','\uE014',39,'Sessions'],
+        ['End','\uE010',35,'Knowledge'],['Home','\uE011',36,'Sessions']
+    ]){
+        await press(code,char,legacy)
+        assert.equal(await evaluate('document.activeElement.textContent'),label)
+        assert.equal(await evaluate(active),'Sessions')
+    }
     await press('Tab','\uE004',9)
     await wait("document.activeElement.textContent==='Notebook'")
     await press('Enter','\uE007',13)

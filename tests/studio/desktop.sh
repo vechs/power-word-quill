@@ -12,6 +12,6 @@ trap 'rm -rf "$preview"' EXIT
 CALL_NOTES_PREVIEW_HOME="$preview" "$CARGO_TARGET_DIR/debug/power-word-quill"
 for page in sessions references highlights actors curate review shortcuts licenses \
     settings-{general,theme,hotkeys,audio,discord,assistant,devices} notebook \
-    journal board graph timeline transfer prepare recap assets statistics atlas announcements calendar worlds public-link developer journalbook wizard encounter balance campaign spellings identities; do
+    journal board graph timeline transfer prepare recap evidence assets statistics atlas announcements calendar worlds public-link developer usage journalbook wizard encounter balance campaign spellings identities; do
     test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
 done

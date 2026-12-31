@@ -11,15 +11,18 @@ process.env.PWQ_PORTAL_DIR='dist/hybrid'
 const out='dist/review/layout'
 await mkdir(out,{recursive:true})
 const checks={}
+const wideSweep=process.argv.includes('--matrix')
+const sizes=wideSweep ? [[320,740],[360,844],[390,844],[768,1024],[1024,768],[1920,1080],[1360,850]]
+    : [[390,844],[1360,850]]
 await withPreviews(async(origin,demo,password)=>{
-    const queueJob=await seed(origin,password,['microphone','speaker'])
+    const queueJob=await seed(origin,password,['microphone','speaker'],2500)
     await withBrowser(origin,async host=>{
         const {wait,evaluate,call,visit,capture}=host
         const size=(width,height)=>call('Emulation.setDeviceMetricsOverride',{
             width,height,mobile:width<500,deviceScaleFactor:1
         })
         const pair=async name=>{
-            for(const [width,height] of [[390,844],[1360,850]]){
+            for(const [width,height] of sizes){
                 await size(width,height)
                 await delay(280)
                 await evaluate('document.fonts.ready.then(()=>true)')
@@ -29,8 +32,43 @@ await withPreviews(async(origin,demo,password)=>{
                     const controls=Array.from(root.querySelectorAll('button:not([disabled])'))
                         .filter(b=>b.getClientRects().length && b.checkVisibility())
                     const unnamed=controls.filter(b=>!b.textContent.trim()&&!b.getAttribute('aria-label')&&!b.title)
-                    return {overflow:root.scrollWidth>root.clientWidth+1,unnamed:unnamed.length}
+                    // Only compare neighbouring shell commands, never repeated record titles.
+                    const scopes = new Map(), duplicates = [], clipped = [], overlaps = []
+                    for(const b of controls) {
+                        // Compact glyphs must never lay out their hidden label over the next row.
+                        if(b.matches('[data-compact]') && b.scrollHeight>b.clientHeight+1)
+                            clipped.push(b.ariaLabel||b.title||b.textContent)
+                        if(!b.closest('[data-section-tabs],[data-knowledge-nav],.timeline-header,.board-tools,.audio-controls,.plan-heading'))continue
+                        // Check adjacent hit areas even when the row has no scroll overflow.
+                        const r=b.getBoundingClientRect()
+                        for(const other of b.parentElement.children){
+                            if(other===b)break
+                            if(!other.matches('button,input,select') || !other.checkVisibility())continue
+                            const a=other.getBoundingClientRect()
+                            if(Math.min(r.bottom,a.bottom)-Math.max(r.top,a.top)>1 &&
+                                Math.min(r.right,a.right)-Math.max(r.left,a.left)>1)
+                                overlaps.push(b.ariaLabel||b.title||b.textContent)
+                        }
+                        const label=(b.ariaLabel||b.title||b.textContent).trim()
+                        if(!label)continue
+                        const seen=scopes.get(b.parentElement)||new Set()
+                        if(seen.has(label))duplicates.push(label)
+                        seen.add(label)
+                        scopes.set(b.parentElement,seen)
+                        if(b.scrollHeight>b.clientHeight+1 && getComputedStyle(b).overflowY==='hidden')clipped.push(label)
+                    }
+                    return {overflow:root.scrollWidth>root.clientWidth+1,unnamed:unnamed.length,duplicates,clipped,overlaps}
                 })()`)
+                if(['server-notebook','server-sessions','server-board'].includes(name) && width===390){
+                    assert(await evaluate(`(()=>{
+                        const nav=document.querySelector('[data-section-tabs]')
+                        const links=[...nav.querySelectorAll(':scope > button[aria-pressed]')]
+                        const actions=[...nav.querySelectorAll(':scope > button:not([aria-pressed])')]
+                        return links.length===3 && links.every(b=>b.offsetHeight>=44 &&
+                            Math.abs(b.offsetWidth-links[0].offsetWidth)<=1 && b.offsetTop===links[0].offsetTop) &&
+                            actions.every(b=>b.offsetTop>=links[0].offsetTop+links[0].offsetHeight)
+                    })()`),name+' stable phone destinations and separate actions')
+                }
                 if(name==='server-board' && width===390){
                     const aligned=await evaluate(`(()=>{
                         const nav=document.querySelector('[data-knowledge-nav]')
@@ -104,12 +142,20 @@ await withPreviews(async(origin,demo,password)=>{
                     const bar='[data-section-tabs]'
                     const selected=await evaluate(`(()=>{
                         const links=[...document.querySelectorAll('${bar} button[aria-pressed]')]
+                        if(innerWidth<=700)return {
+                            labels:links.map(b=>b.textContent.trim()),
+                            inactive:links.every(b=>b.ariaPressed==='false'),
+                            stable:links.every(b=>b.offsetHeight>=44 && Math.abs(b.offsetWidth-links[0].offsetWidth)<=1 &&
+                                b.offsetTop===links[0].offsetTop && parseFloat(getComputedStyle(b).fontSize)>0)
+                        }
                         return {
                             active: links.filter(b=>b.ariaPressed==='true').map(b=>b.textContent.toLowerCase()),
                             aligned:links.every(b=>Math.abs(b.offsetTop-links[0].offsetTop)<4)
                         }
                     })()`)
-                    assert.deepEqual(selected,{active:[title],aligned:true},id)
+                    assert.deepEqual(selected,width<=700
+                        ? {labels:['Sessions','Notebook','Knowledge'],inactive:true,stable:true}
+                        : {active:[title],aligned:true},id)
                     if(width===390){
                         await activate(host,'Menu')
                         const current='[role=dialog] [aria-current=page]'
@@ -157,11 +203,19 @@ await withPreviews(async(origin,demo,password)=>{
                 // A separate API client enqueues the job. The empty queue has
                 // a one-minute fallback, so this must arrive over the socket.
                 await queueJob()
-                await wait('document.querySelector("main")?.innerText.includes("queued")')
+                await wait('document.querySelector("main .job-status")?.textContent.trim()==="Queued"')
             }
             if(['graph','journal'].includes(route))await wait('document.body.innerText.includes("No visible entries yet.")')
             if(route==='workspace-admin')await wait('document.body.innerText.includes("Recording limit")')
             await pair('server-'+route)
+            if(route==='prepare'){
+                await activate(host,'Statistics')
+                await wait('document.querySelector(".prep-main")?.innerText.includes("Current session")')
+                await evaluate(`[...document.querySelectorAll('.prep-main button')].find(b=>b.textContent.trim()==='Campaign').click()`)
+                await wait('document.querySelector(".prep-main")?.innerText.includes("Sessions with dialogue")')
+                assert(await evaluate(`['Alex','Mara'].every(name=>document.querySelector('.prep-main').innerText.includes(name))`))
+                await pair('server-statistics')
+            }
             if(route==='workspace-admin'){
                 assert(!await evaluate('document.body.innerText.includes("Copy workspace ID")'))
                 await activate(host,'Refresh usage')
@@ -226,9 +280,12 @@ await withPreviews(async(origin,demo,password)=>{
             await tab(name)
             await pair('classic-'+name.toLowerCase())
         }
-    })
+    },1,wideSweep?240000:95000)
 })
 for (const [name,result] of Object.entries(checks)) {
     assert.equal(result.overflow,false,name+' exceeds the viewport')
     assert.equal(result.unnamed,0,name+' contains an unnamed action')
+    assert.deepEqual(result.duplicates,[],name+' repeats a shell command')
+    assert.deepEqual(result.overlaps,[],name+' overlaps a control')
+    assert.deepEqual(result.clipped,[],name+' clips a shell command')
 }

@@ -38,9 +38,13 @@ async function open(host){
     // The full renderer publishes the same controls via its keyboard view.
     if(!await evaluate('!!document.querySelector("#pwq-reader")'))
         await evaluate('document.querySelector("#pwq-switch").click()')
+    const bar='[data-section-tabs] > button[aria-pressed]'
+    const tabs=await evaluate(`[...document.querySelectorAll('${bar}')].map(b=>b.textContent)`)
     await evaluate(avatar+'.click()')
     await activate(host,'Preferences')
     await wait(page)
+    if(tabs.length)assert.deepEqual(await evaluate(`[...document.querySelectorAll('${bar}')].map(b=>b.textContent)`),tabs,
+        'Preferences retains the current campaign destinations')
     assert.equal(await evaluate('!!document.querySelector("[role=dialog]")'),false)
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-preferences] > [data-row] button, [data-pref-tabs] button")].map(b=>b.textContent)'),
         ['Cancel','Save','General','Theme','Hotkeys','Playback'])
@@ -131,7 +135,7 @@ async function edit(host,browser){
     assert.equal(await host.evaluate(colour+'.value'),'#fecd00')
     await host.wait('document.querySelector("[data-theme-preview][data-current]").style.getPropertyValue("--pwq-die").trim().toLowerCase()==="#fecd00"')
     await activate(host,'Hotkeys')
-    await host.wait('document.querySelectorAll("[data-shortcut] tbody tr").length===14')
+    await host.wait('document.querySelectorAll("[data-shortcut] tbody tr").length===19')
     assert.deepEqual(await host.evaluate('[...document.querySelectorAll("[data-shortcut] thead th")].map(e=>e.textContent)'),['Action','Primary Hotkey','Alternate Hotkey'])
     assert(await host.evaluate(`[...document.querySelectorAll('[data-shortcut] input')].every(el=>el.getAttribute('aria-labelledby').split(' ').every(id=>document.getElementById(id)?.textContent))`))
     await set(host,'Alternate Hotkey','X')

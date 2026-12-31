@@ -40,6 +40,8 @@ Check **Access** in the desktop library, then **Configure relay → Check journa
 
 In the hybrid browser, use **Foundry → Library and live events** and the approved player library. Expand a book in the world directory or select an authorised compendium and its book, open a page and use **Previous page** or **Next page**. The counter includes only readable pages in the current directory. When the relay includes the complete book, page turns are local. Longer books request one page at a time. The browser library does not use the wizard's GM credential.
 
+In the browser reader, expand **Table of contents** to filter readable pages by title or page number. Each batch lists up to ten pages in Foundry order. Filtering does not request any pages. For a long compendium journal delivered one page at a time, only the open page has a known title. Choose a number to request that page. A permission change clears the outline with the reader.
+
 In the hybrid browser and Android library, combine search words across visible names, parents, categories and document types. For example, search for `Mira compass` to find a compass carried by Mira. Open **Inventory** on the actor or **Carried by** on an embedded item to follow the link. These controls only appear for entries in the same authorised world directory.
 
 ## Reading without Foundry

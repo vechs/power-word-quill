@@ -18,7 +18,7 @@ function inspectGraph(){
     }
 }
 
-export async function graphBehaviour({evaluate,wait}){
+export async function graphBehaviour({evaluate,wait},captureSaved){
     const history=[]
     const selector=`document.querySelector('select[aria-label="Centre graph on entry"]')`
     const step=async(label,expected=label)=>{
@@ -34,6 +34,9 @@ export async function graphBehaviour({evaluate,wait}){
     }
     await step('Relationships')
     const incoming=await step('Incoming')
+    // This fixture contains ordinary links. A relationship editor must never
+    // infer private edge types from shared text or titles.
+    assert(!incoming.controls.some(c=>['Member of','Depends on','Owns'].includes(c.label)))
     assert(incoming.readouts.includes('← Incoming'))
     assert(!incoming.readouts.includes('→ Outgoing'))
     const outgoing=await step('Outgoing')
@@ -67,5 +70,18 @@ export async function graphBehaviour({evaluate,wait}){
         assert(state.readouts.includes('85%') && state.readouts.includes('Layers · 1'),label+' must preserve the view')
         history.push({label,state})
     }
+    const saved=JSON.stringify('Mira Vale · ↔ Layers · 1 · 85%')
+    const find=target=>'[...document.querySelectorAll("button[data-control]")].find(b=>(b.getAttribute("aria-label")||b.textContent)==='+target+')'
+    await evaluate(find('"Save view"')+'.click()')
+    await wait('!!'+find(saved))
+    await captureSaved?.()
+    await step('Zoom in','100%')
+    await evaluate(find(saved)+'.click()')
+    await wait('[...document.querySelectorAll("small[data-control]")].some(el=>el.textContent==="85%")')
+    const restored=await evaluate('('+inspectGraph+')()')
+    assert.equal(restored.centre,'Mira Vale')
+    history.push({label:'Restore saved view',state:restored})
+    await evaluate(find('"Remove · "+'+saved)+'.click()')
+    await wait('!'+find(saved))
     return history
 }

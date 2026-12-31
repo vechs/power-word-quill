@@ -4,11 +4,19 @@ The server image defaults to the [hybrid portal](#run-the-hybrid-portal). The fu
 
 Run `node tests/studio/transfer-browser.mjs --firefox` to exercise private → workspace → campaign promotion, including scoped search, cleared filters and destination audience checks. Inspect the two-width Chromium captures under `dist/review/transfer/`. Run `node tests/studio/billing.mjs --firefox --capture` to check the managed plan comparison shortcut, pricing and automatic refresh with a synthetic catalogue. The comparison moves focus to a heading and never opens a billing session. Run `node tests/studio/session-playback.mjs` for real silent playback at both widths and verify that source-specific names follow the selected track.
 
-Run `node tests/studio/layout-review.mjs` with the rebuilt server and hybrid portal to capture wide and phone-sized views under `dist/review/layout/`. The fixture uses a temporary database, two silent tracks and a single synthetic queue entry. It checks the active phone destination and its menu item, the recording selector, and both collapsed and expanded worker settings. A second API client creates the job while the page is open. Verify it appears before the idle fallback fires, with no manual action. The sweep covers the authenticated routes, demo and classic fallback and checks mobile Knowledge toolbar alignment. Inspect the captures as well as `checks.json`, which covers horizontal viewport overflow and missing button names.
+Run `node tests/studio/layout-review.mjs --matrix` (320 through 1920 logical pixels) with the rebuilt server and hybrid portal to capture wide and phone-sized views under `dist/review/layout/`. The fixture uses a temporary database, two silent tracks and a single synthetic queue entry. It checks the active phone destination and its menu item, the recording selector, and both collapsed and expanded worker settings. A second API client creates the job while the page is open. Verify it appears before the idle fallback fires, with no manual action. The sweep covers the authenticated routes, demo and classic fallback and checks mobile Knowledge toolbar alignment. Inspect the captures as well as `checks.json`, which covers horizontal viewport overflow, missing button names, duplicate controls, toolbar overlaps and vertical clipping. The matrix covers 320, 390, 768, 1024, 1360 and 1920 CSS pixels.
+
+Run `node tests/studio/quick-navigation.mjs` and `node tests/studio/access-preview.mjs` to exercise the destination picker and session audience preview. Compare the phone and desktop captures under `dist/review/`. Check that each destination has a glyph and that previewing a grant leaves the saved audience unchanged.
+
+Check Notebook audience changes with `node tests/studio/publication-preview.mjs --firefox` against the rebuilt server and hybrid portal. The temporary roster includes one reader gaining access, one losing it and one keeping it. Inspect the 390 and 1360 pixel screenshots in `dist/review/`. Cancel must leave the revision and audience untouched. Check `map-table-*.png` for markers, column headers and no duplicated coordinates. Check `links-*.png` for related entries above the body editor.
 
 Use `node tests/studio/compact-review.mjs` after the hybrid build for synthetic 360 × 844 and 390 × 844 viewports at 1.25 device pixel ratio in Chrome and Firefox. The fixture measures the selected Board labels and checks a minimum 44 × 44 CSS pixel target for compact Board actions, clears Journal and Graph filters with Enter and checks search focus. Review the screenshots in `dist/review/compact/`, including the German locale and forced colours pass in Chrome. Add `--locales` for the seven-catalogue forced-colours sweep of Sessions, Notebook, Journal, Board and Graph. The sweep checks one-line primary tabs, secondary actions on a separate row, labelled compact controls and translated relationship chips. The Firefox fixture uses WebDriver BiDi for these phone sizes because resizing the outer desktop window can leave a wider viewport.
 
 After building PWQ Server, run `node tests/studio/classic-sessions.mjs` to check the classic phone session picker, focus restoration, wide sidebar and isolated demo in Chrome and Firefox. Use separate browser profiles for the authenticated server and demo.
+
+Keep the campaign picker and authorised destinations in the browser shell on Security, Preferences and both administration pages. Keep full-width phone dialogs scrollable with a reachable close action, including at short viewport heights. Use `quill_design::navigation::CampaignLink` for the responsive tab order. Keep the campaign visible while a profile draft is dirty, but require Save or Cancel before navigating away, including through browser history. Check both widths, missing transcript grants and offline Preferences.
+
+Use **Quick navigation** from the header or phone menu, or press **Ctrl+K** (**⌘K** on Mac) outside an input. The unfiltered picker groups campaign, Knowledge, settings and account actions. It reuses the available destinations from the header and account menu. Filter by translated or English title. Search for either Journal or Knowledge to find the journal. Transfer is available only outside the demo. Enter opens the first result for a nonempty search and Escape keeps the current page and filters. This search is local and does not query campaign content. The palette is unavailable while editing Preferences or using a dialog.
 
 The keyboard **Skip to content** button moves past repeated campaign navigation in the browser and GPUI reading view. It stays hidden during sign-in and modal dialogs. Check it with `node tests/studio/session-actions.mjs` after the hybrid build. Check reduced motion with the browser preference enabled.
 
@@ -58,6 +66,8 @@ The [GPUI Kit mobile guide](https://gpui-kit.com/docs/mobile/) covers mobile int
 `quill_ui` supplies reusable GPUI buttons, tabs, checkbox, select styling and a graph neighbourhood. The graph takes display nodes and callbacks. Its caller decides what an edge means and where a click leads. The desktop retains its specialised menu interactions. The Android colour vision picker exercises a Kit select and popup with touch-sized controls. Verify touch and focus on a device before adopting it elsewhere.
 
 ## 4. Inspect controls in the gallery
+
+Use `quill_design::tools::Tool` for shared Knowledge, session plan and playback actions. Pass the current player expansion, card density, column focus or empty-column visibility so both hosts name the next action. Keep the first session creation button labelled in an empty view. In a populated session plan, use the shared template, calendar and edit glyphs where the action is available. Use `named_tool` for compact controls and `tool_command` for primary portal buttons with a visible label. Toggle each state under **Actions** in the gallery to inspect both labels and icons.
 
 Run `cargo run --locked -p quill_gallery` from the repository root. Explore themes, controls, icons and the example graph without opening a campaign. On a Mac, `cargo run --locked -p quill_gallery -- --check` exercises layout, scaling, contrast themes and keyboard selection in a hidden window. These checks cover geometry and interaction.
 
@@ -261,7 +271,7 @@ PWQ_PORTAL_DIR="$PWD/dist/hybrid" PWQ_LISTEN=127.0.0.1:8711 target/server/debug/
 
 Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For the account service, set the same directory when starting the configured test server without `--demo-only`. Restart after rebuilding. Use `dist/portal` to compare the full GPUI build or unset the variable for classic. The classic escape link also works with `?classic=1`.
 
-Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with silent audio and checks that the Sessions player keeps both sliders mounted during playback and pointer drags on desktop and phone widths.
+Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with muted synthetic audio. Check focus on the player disclosure, both sliders during playback and pointer drags, and A/B marks before and after changing layouts. Compare the expanded and compact captures at desktop and phone widths.
 
 ### Verify session preparation
 
@@ -307,7 +317,7 @@ Start with the shared Rust model. For example, change a zoom limit in `quill_des
 | Layer ranking, directional arrows, card and connector geometry, keyboard pan and centring | `quill_design::graph` |
 | Permitted records, relationship metadata, native scrolling, focus, storage and effects | Desktop or browser host |
 
-Only the desktop private book supplies typed relationships and manual layouts. Server links carry target identifiers. The browser can filter direction but cannot infer a relationship type. Desktop saves bookmarks in the campaign book. Browser bookmarks last for the visit. Both hosts resolve a history entry against the current authorised records.
+Desktop supports private relationships and manual layouts. Both portal renderers use the same relationship filters when a server-authorised private entry supplies a relationship type for an explicit visible link. Shared links remain generic. Scope the filter to cards, layers and pathfinding, and clear it when no typed links remain. Desktop saves bookmarks in the campaign book. Browser bookmarks last for the visit. Both hosts resolve a history entry against the current authorised records.
 
 The desktop and portal adapters replay `crates/quill_design/tests/fixtures/graph_controls.rs`. The linked entries deliberately arrive in a different order from their titles. A directional ring skips arrows between siblings even when the source comes first in display order. Layers restores the complete set of visible edges. The browser test also drives the controls through the two browser renderers and checks names, states, limits and navigation after every step.
 
@@ -326,7 +336,7 @@ node tests/studio/hybrid-perf.mjs 5
 node tests/studio/hybrid-perf.mjs 3 --idle --clients=hybrid
 ```
 
-The Portal visual and behavioural parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook still uses the full GPUI browser as its visual reference. Text shaping and line wrapping can differ.
+The Portal visual and behavioural parity workflow checks the dependency boundary and the order, names, states and glyphs of controls in the two browser builds. For Sessions, Journal, Board, Graph and Timeline it also compares the hybrid workspace with an approved native Mac reference in both Chrome and Firefox. Notebook uses the full GPUI browser as its visual reference. When fresh Mac captures are supplied, Notebook and Prepare also have independent native regression checks. The scheduled session test in `tests/studio/prepare.mjs` checks browser controls at six widths. Text shaping and line wrapping can differ.
 
 ### Review the five workspaces
 
@@ -358,7 +368,7 @@ node tests/studio/workspace-report.mjs --graph
 
 The hidden Mac host also checks the four session tools, Review Queue, keyboard shortcuts, Licenses, the seven Settings tabs, Notebook and Transfer. The Settings preview uses temporary demo preferences and skips host device discovery. These captures show synthetic data, including empty states.
 
-Open `dist/portal-parity/workspaces.html` locally. The additional `--graph` report opens at Graph and includes GPUI versus SVG and Chrome versus Firefox comparisons in `dist/portal-parity/graph.html`. The report embeds the synthetic PNGs. Click an image to enlarge it or use the arrow keys to change views. To include earlier browser captures, set `PWQ_PREVIOUS_CAPTURES` to a separate directory with matching hybrid PNG filenames.
+Open `dist/portal-parity/workspaces.html` locally. Choose **Notebook** to compare the native page, both browser engines and the full GPUI browser build. The additional `--graph` report opens at Graph and includes GPUI versus SVG and Chrome versus Firefox comparisons in `dist/portal-parity/graph.html`. The report embeds the synthetic PNGs. Click an image to enlarge it or use the arrow keys to change views. To include earlier browser captures, set `PWQ_PREVIOUS_CAPTURES` to a separate directory with matching hybrid PNG filenames.
 
 The checked-in `tests/studio/desktop-reference.json` contains colour and ink counts for a 10 × 10 grid over the first 1360 × 684 logical pixels below the app navigation. CI uses this small reference without a Mac GPU. Setting `PWQ_DESKTOP_CAPTURES` also checks the freshly rendered desktop against it. Review the actual images for missing content, clipping and unexpected layout changes. Only after accepting a new desktop design, run `node tests/studio/portal-parity.mjs --record` with that variable set, inspect the updated reference and rerun without the flag. Keep screenshots under `dist/`.
 
@@ -421,3 +431,15 @@ python3 tests/server/wizard_mcp.py
 python3 tests/server/roll_clock.py --full-audio
 python3 tests/server/upgrade.py
 ```
+
+### Campaign navigation on smaller screens
+
+Keep the main destinations in order when a drawer selection adds its own tab. Audio occupies the Sessions position for listeners without transcript access. Keep Notebook creation actions on their own row on phones. On tablets, adjacent destinations can use their glyphs with translated tooltips and accessible names.
+
+With keyboard focus on a campaign or Knowledge destination, use Left and Right to move between available destinations or Home and End to reach the first and last. Press Enter or Space to activate. Arrow navigation alone must leave the current document, route and playback unchanged. Check both hosts with `tests/studio/portal-navigation.mjs` and `tests/studio/layout-review.mjs`.
+
+### Review responsive changes
+
+Run `node tests/studio/layout-review.mjs --matrix` with the hybrid bundle and the matching server. The fixture uses synthetic dialogue and silent audio. It checks horizontal overflow, overlapping toolbar buttons, clipped controls and unnamed buttons across 320, 360, 390, 768, 1024, 1360 and 1920 pixel widths. Review the PNGs in `dist/review/layout` as well. The automated checks cannot catch a duplicated action or an uneven heading inset.
+
+Run `PWQ_PORTAL_DIR=dist/hybrid node tests/studio/prepare.mjs` to check creating a plan, reusing it, viewing statistics and drafting a recap. Run `node tests/studio/session-playback.mjs` for A/B selection, `node tests/studio/track-resume.mjs` for interrupted uploads and `node tests/studio/compact-review.mjs --locales` for compact translated layouts. Keep permission changes and empty states in the fixtures.

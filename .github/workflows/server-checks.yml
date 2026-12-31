@@ -192,6 +192,8 @@ jobs:
           node tests/studio/wizard-host.mjs
           node tests/studio/billing-host.mjs
           node tests/studio/session-download.mjs
+          node tests/studio/track-resume.mjs
+          node tests/studio/play-interruption.mjs
           node tests/studio/relay-host.mjs
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs

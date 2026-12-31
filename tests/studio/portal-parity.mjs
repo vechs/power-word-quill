@@ -74,7 +74,7 @@ if(record)assert(native,'Pass PWQ_DESKTOP_CAPTURES from tests/studio/desktop.sh'
 const approved=record?{}:JSON.parse(await readFile(baseline,'utf8'))
 const required={
     Sessions:['.session-toolbar input[type=search]','.session-feed .turn','.tag-rail .active','.roll'],
-    Journal:['.journal-collections','.journal-article img','.journal-inspector'],
+    Journal:['.journal-collections','.journal-article .atlas-window img','.journal-article .atlas-zoom button','.journal-inspector'],
     Board:['.lanes .lane-header','.lane-cards [data-tile]'],
     Timeline:['.story .moment','.story-inspector'],
     Graph:['.graph-inspector','.graph-stage .constellation']
@@ -126,15 +126,21 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                     failures.push(browser+' '+page+' control '+(i<0?controls.length:i)+' label, state or glyph')
                 }
                 const colours=await evaluate('('+palette+')()')
+                if(native){
+                    // The demo differs from native in Notebook and has no scheduled
+                    // Prepare fixture. Keep independent drift checks on the Mac.
+                    const captures=page==='Notebook'?['Notebook','Prepare']:[page]
+                    for(const name of captures){
+                        const path=native+'/desktop-'+name.toLowerCase()+'.png'
+                        const current=await screenshot(evaluate,path,colours,130)
+                        if(record && browser==='chrome')approved[name]=current
+                        for(const issue of drift(approved[name],current))failures.push('desktop '+name+' '+issue)
+                    }
+                }
                 let a,b
                 if(required[page]){
                     for(const selector of required[page])
                         assert(await evaluate('!!document.querySelector('+JSON.stringify(selector)+')'),selector)
-                    if(native){
-                        const current=await screenshot(evaluate,native+'/desktop-'+page.toLowerCase()+'.png',colours,130)
-                        if(record && browser==='chrome')approved[page]=current
-                        for(const issue of drift(approved[page],current))failures.push('desktop '+page+' '+issue)
-                    }
                     a=approved[page]
                     const top=page==='Sessions'
                         ?await evaluate('Math.round(document.querySelector("[data-section-tabs]").getBoundingClientRect().bottom)')
@@ -150,7 +156,7 @@ for(const [browser,launch] of [['chrome',withBrowser],['firefox',withFirefox]]){
                 for(const issue of issues)failures.push(browser+' '+page+' '+issue)
             }
             // Graph is last so the action sequence cannot affect the captures.
-            const actions=await graphBehaviour(host)
+            const actions=await graphBehaviour(host,()=>capture(out+'/'+browser+'-'+variant+'-bookmarks.png'))
             graphReference??=actions
             assert.equal(actions.length,graphReference.length)
             actions.forEach((action,i)=>assert.deepEqual(action,graphReference[i],

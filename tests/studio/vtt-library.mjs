@@ -39,6 +39,7 @@ function fixture(){
     const heading={kind:'heading',level:2,runs:[{text:'Same title'}]}
     const paragraph=text=>({kind:'paragraph',runs:[{text}]})
     const gear=[{kind:'actor',name:'Mira',uuid:'Actor.mira'},
+        {kind:'scene',name:'East pier',uuid:'Scene.pier',links:['Actor.mira','Page.hidden']},
         ...Array.from({length:13},(_,i)=>({kind:'item',name:'Compass '+(i+1),
             parent:'Mira',uuid:'Actor.mira.Item.i'+i}))]
     bench.packReads=[]
@@ -141,6 +142,24 @@ await withPreviews(async(url,_,password)=>{
             for(const [size,width,height] of [['mobile',390,844],['browser',1360,850]]){
                 await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1})
                 await delay(200)
+                if(view==='page'){
+                    const [across,stacked]=await evaluate(`(()=>{
+                        const nav=document.querySelector('.foundry-navigation').getBoundingClientRect()
+                        const article=document.querySelector('.foundry-document').getBoundingClientRect()
+                        return [nav.right<=article.left,nav.bottom<=article.top]
+                    })()`)
+                    assert.equal(across,size==='browser')
+                    assert.equal(stacked,size==='mobile')
+                }
+                if(view==='contents'){
+                    await evaluate('document.querySelector(".foundry-contents").scrollIntoView({block:"center"})')
+                    await delay(200)
+                    assert(await evaluate(`(()=>{
+                        const outline=document.querySelector('.foundry-contents')
+                        const rect=outline.getBoundingClientRect()
+                        return rect.top>=0 && rect.bottom<=innerHeight && outline.scrollWidth<=outline.clientWidth+1
+                    })()`),'All ten contents links should fit inside the viewport')
+                }
                 assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
                 await capture(dir+'/'+size+'-journal-'+view+'.png')
             }
@@ -159,9 +178,19 @@ await withPreviews(async(url,_,password)=>{
         await evaluate('('+fixture.toString()+')()')
         await click('Copy player setup')
         await wait(has('Library'))
+        const findPage=async query=>{
+            await wait('document.querySelector(".foundry-contents input")')
+            await evaluate(`(()=>{
+                const input=document.querySelector('.foundry-contents input')
+                input.value=${JSON.stringify(query)}
+                input.dispatchEvent(new Event('input',{bubbles:true}))
+            })()`)
+        }
         const before=await browserMemory(pid)
         const listMs=await time('Library')
+        assert(await evaluate('!!document.querySelector(".foundry-workspace") && !document.querySelector("[role=dialog]")'))
         const refreshMs=await time('Refresh library')
+        await wait(`document.querySelector('.foundry-filter [aria-label="Expand all journals"]')`)
         await click('Expand all journals')
         await wait('document.querySelector(".journal-page")')
         await shots('list')
@@ -179,11 +208,29 @@ await withPreviews(async(url,_,password)=>{
         await delay(1000)
         const idle=await count()-requests
         assert.equal(idle,0)
+        // Inspect the authorised directory locally. A repeated title in this
+        // journal must resolve by provider position, not by first title match.
+        await click('Table of contents')
+        await wait('document.querySelector(".foundry-contents button.foundry-entry:disabled")?.textContent==="30 · Harbour records"')
+        assert.equal(await evaluate('document.querySelectorAll(".foundry-contents .foundry-entry").length'),10)
+        await shots('contents')
+        await findPage('Beacon Hill')
+        await wait('document.querySelector(".foundry-contents .foundry-entry")?.textContent==="4 · Beacon Hill"')
+        await findPage('31')
+        await wait('document.querySelectorAll(".foundry-contents .foundry-entry").length===1')
+        assert.equal(await count(),requests)
+        await click('31 · Glass Harbour')
+        await wait(has('Page 31 of 300'))
+        assert.equal(await evaluate('vttBench.read'),31)
+        await wait('!document.querySelector(".foundry-contents")')
+        await click('Table of contents')
+        await wait('document.querySelector(".foundry-contents")')
         // The burst must purge the visible article and queue just one directory read.
         await evaluate('(()=>{vttBench.revoke();vttBench.invalidate();vttBench.invalidate()})()')
         await wait('!document.querySelector(".journal-text")')
         await wait('vttBench.list===3')
         assert(!await evaluate(has('Glass Harbour')))
+        assert(!await evaluate('document.querySelector(".foundry-contents")'))
         assert(!await evaluate(has('The midnight crossing')))
         const revoked=await browserMemory(pid)
         assert.equal(await evaluate('vttBench.list'),3)
@@ -195,7 +242,8 @@ await withPreviews(async(url,_,password)=>{
         await click('journal · Harbour archives · Logbook')
         await wait(has('Dawn watch'))
         assert(!await evaluate(has('Night watch')))
-        await click('Next page')
+        await click('Table of contents')
+        await click('2 · Same title')
         await wait(has('Night watch'))
         assert(await evaluate(has('Page 2 of 2')))
         assert(!await evaluate(has('Dawn watch')))
@@ -206,15 +254,43 @@ await withPreviews(async(url,_,password)=>{
         await click('Back to library')
         await click('journal · Harbour archives · Tide tables')
         await wait(has('Weather 1'))
+        await click('Table of contents')
+        await findPage('299')
+        await wait('document.querySelector(".foundry-contents .foundry-entry")?.textContent==="299"')
+        // Unread pages are numbered without probing the relay for their titles.
+        assert.deepEqual(await evaluate('vttBench.packReads'),[0,0])
+        await click('Table of contents')
         await click('Next page')
         await wait(has('Weather 2'))
         assert(await evaluate(has('Page 2 of 300')))
         assert.deepEqual(await evaluate('vttBench.packReads'),[0,0,2])
+        await evaluate(`(()=>{
+            const input=document.querySelector('.foundry-jump input')
+            input.value='299'
+            input.dispatchEvent(new Event('input',{bubbles:true}))
+        })()`)
+        await click('Go')
+        await wait(has('Weather 299'))
+        assert.deepEqual(await evaluate('vttBench.packReads'),[0,0,2,299])
         await evaluate('(()=>{vttBench.revoke()})()')
         await wait('!document.querySelector(".journal-text")')
-        assert(!await evaluate(has('Weather 2')))
+        assert(!await evaluate(has('Weather 299')))
         await wait('vttBench.list===5')
         await evaluate('(()=>{vttBench.revoked=false;vttBench.gear=true;vttBench.invalidate()})()')
+        const section = async label => {
+            const target=`[...document.querySelectorAll('.foundry-sections button')].find(b=>b.textContent===${JSON.stringify(label)})`
+            await wait(target)
+            await evaluate(target+'.click()')
+            await wait(target+'.getAttribute("aria-pressed")==="true"')
+        }
+        await section('Items')
+        assert(await evaluate(`document.querySelector('.foundry-entry')?.textContent==='item · Mira · Compass 1'`))
+        assert(!await evaluate(has('East pier')))
+        await shots('categories')
+        await section('Actors')
+        assert(await evaluate(`document.querySelector('.foundry-entry')?.textContent==='actor · Mira'`))
+        assert(!await evaluate(has('Compass 1')))
+        assert.equal(await evaluate('vttBench.list'),6)
         await click('actor · Mira')
         await wait(has('Inventory'))
         assert(await evaluate(has('Armour class')))
@@ -226,9 +302,16 @@ await withPreviews(async(url,_,password)=>{
         await shots('item')
         await click('Mira')
         await wait(has('Inventory'))
+        await click('scene · East pier')
+        await wait(has('Related documents'))
+        assert(!await evaluate(has('Page.hidden')))
+        await click('actor · Mira')
+        await wait(has('Inventory'))
         await evaluate('(()=>{vttBench.revoke()})()')
         await wait('vttBench.list===7')
         assert(!await evaluate(has('Mira')))
+        await evaluate('document.querySelector(".foundry-top button").click()')
+        await wait('vttBench.closed && !document.querySelector(".foundry-workspace")')
         console.log(JSON.stringify({browser,listMs,refreshMs,pagesMs:metrics(pages),framesMs:metrics(frames),idle,
             memoryMiB:{before,opened,revoked}}))
     })

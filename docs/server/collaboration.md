@@ -27,7 +27,7 @@ For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.
 
 Open **Foundry → Library and live events** or use the campaign relay settings. Choose **Copy player setup** and paste it into the Foundry module. This replaces the previous player token. Treat the clipboard as a private credential. Disconnect any desktop listeners for this registration. To allow document access, also enable **Allow desktop library** in Foundry. Save and approve the connection there.
 
-- Choose **Library** for authorised journals, actors, items and compendiums. Expand a book and navigate between readable pages. Supported text includes headings, emphasis, lists and tables. When permissions change, PWQ clears the affected view. Use **Refresh library** if needed. Browser player access excludes publication, GM secrets, offline copies and raw maps.
+- Choose **Library** to browse the current directory. **All** lists world documents in Foundry order. **Journals**, **Actors**, **Items**, **Scenes** and **Compendiums** appear only when available. Switching categories filters the current authorised batch locally. Use the expand icon beside search to open all journals, or expand a single book and navigate between readable pages. Supported text includes headings, emphasis, lists and tables. When permissions change, PWQ clears the affected view. Use **Refresh library** if needed. Browser player access excludes publication, GM secrets, offline copies and raw maps.
 
 - Choose **Live events → Connect after approval** for public events. The latest 30 entries use the browser receipt time. In **Foundry**, the viewer checks for an existing microphone room in the selected session if you have recording access. **Room clock** estimates the time from room opening, using the midpoint of a single server status request and a monotonic timer. **Listener clock** starts at the first event connection when no room is available, access is denied, the request takes over two seconds or you open from campaign settings. Connecting leaves your microphone and roll recording off. Delivery latency can shift these times relative to the audio.
 - To record rolls, have someone start a consented take in the selected session’s microphone room before connecting. With transcript, copy, edit and new-track access, choose **Record public rolls** after the room clock appears. Tell the group first. PWQ Server saves future roll categories, totals, available d20 faces and estimated offsets. It uses a room-specific fingerprint to avoid duplicates. It receives no chat, names, raw Foundry IDs or player keys. Choose **Stop recording rolls** to stop sending new rolls. Closing the viewer or losing the connection ends recording. An in-flight write can still complete.
@@ -150,7 +150,7 @@ If asked to sign in, use your password, a previously linked provider or **QR log
 
 For a single campaign the browser starts with **No sessions until granted**. The new member can read materials shared with them and use the Notebook according to their role. No sessions, references or recordings are shared until you set session access. Choose **All current and future sessions** only if immediate access to transcripts and recordings is appropriate. Older invitations and invitations to a whole workspace apply the role defaults immediately.
 
-Keep the short reference shown beside the code. Open **Pending invitations** in **Workspace settings** or **Campaign settings**. Filter by workspace only, all current and future campaigns, or a campaign you own. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** previews the workspace-wide count and affects every campaign in the workspace. If the set changes before confirmation, reopen the preview.
+Keep the short reference shown beside the code. Open **Pending invitations** in **Workspace settings → Members** or **Campaign settings → General**. Filter by workspace only, all current and future campaigns, or a campaign you own. Match the reference, role, initial access and expiry before choosing **Revoke**. You cannot retrieve the code from the list. If the invitation was used in the meantime, review the member’s access separately. **Expire all invitations** previews the workspace-wide count and affects every campaign in the workspace. If the set changes before confirmation, reopen the preview.
 
 New users on invitation-only servers need the URL to register. Ask the sender for the full link if you received only a code. Existing users can still redeem the code directly in **Workspace settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
 
@@ -181,9 +181,11 @@ For a visitor who is new to the workspace, choose a single campaign and **viewer
 
 ## Choose session access
 
-**Preview as** updates while you edit. It counts existing transcripts and recording tracks that would be available under the proposed policy and shows up to five examples. The writing count covers your own saved notes, handouts and Knowledge visible to that member. The breakdown distinguishes campaign-wide sharing, direct selection and GM-only access. It includes inherited audiences and excludes other writers’ documents. The preview also explains whether the member can keep device copies and whether publishing includes new sessions. Guests always see browser-only access for permitted transcripts. Use each document’s audience controls to change who can read it.
+**Preview as** updates while you edit. It counts existing transcripts and recording tracks that would be available under the proposed policy and pages through five sessions at a time. For longer lists, search by session or track name without clearing hidden choices. Switch **Review sessions** between visible sessions, access changes and sessions with no transcript or audio. A track swap shows both the added and removed counts even if the total stays the same. Switching views leaves your draft intact and never saves it. The writing count covers your own saved notes, handouts and Knowledge visible to that member. The breakdown distinguishes campaign-wide sharing, direct selection and GM-only access. It includes inherited audiences and excludes other writers’ documents. The preview also explains whether the member can keep device copies and whether publishing includes new sessions. Guests always see browser-only access for permitted transcripts. Use each document’s audience controls to change who can read it.
 
 In the browser, open **Campaign settings → Session access** as the campaign owner and select one member. Their invitation and campaign role set the starting permissions. A narrower campaign role on return overrides the default workspace role. Leaving a campaign or losing membership takes precedence over every setting here.
+
+Check whether the role comes from the workspace or campaign and whether a separate session policy applies. The preview compares your draft with the saved permissions for existing transcripts and recording tracks. Swapping two sessions can show both an addition and a removal even when totals stay the same. The two **All current and future** controls determine coverage for future resources. Only **Save access** applies the draft.
 
 - **Sessions** controls which session names and contents the member can see. Turn off **All current and future sessions** to choose individual sessions. Leave the list empty to keep only Notebook access.
 - **Read transcripts, highlights and references** and **Play recordings** work separately. For example, share the transcript without sharing voices. Limit playback to selected **Track names** if necessary. A name such as `speaker` matches that track in every allowed session. Check the contents of mixed recordings before sharing them.
@@ -197,6 +199,8 @@ Notebook audiences, discussions and GM secrets are independent. The server withh
 
 ## Manage a workspace
 
+The browser opens **Workspace settings** on **General**, with the selected workspace and its available actions. Owners can check recording usage there, open **Members** to search by name or role and manage invitations, or use **Workers** to register or revoke processing workers. Choose **Campaign settings** for a single campaign. Its **General** section shows your current role. Opening **Session access** as an owner previews session and track access without changing the audience for notes and Knowledge.
+
 In the browser choose **Workspace settings → Members**. Use a browser login for administration. A device token cannot change permissions.
 
 - **Change role** updates a member without another invitation. The scope, explicit campaign ownership and separately rejoined campaign roles stay in place. Switching to Viewer or Player cancels queued and running jobs for that member in the workspace. A changed membership requires refreshing Settings before retrying.
@@ -205,7 +209,7 @@ In the browser choose **Workspace settings → Members**. Use a browser login fo
 
 ## Leave a campaign
 
-Choose your initials in the top right of the browser, then **Security → Campaigns → Leave campaign…**. Confirm to remove your access on every device. Your shared contributions stay with that campaign. Your account, local archives and other campaigns stay intact. To end only your current login, use **Sign out**.
+In the browser, open **Campaign settings → Membership** and choose **Leave campaign** or, as owner, **Transfer or delete campaign**. Confirm to remove your access on every device. Your shared contributions stay with that campaign. Your account, local archives and other campaigns stay intact. To end only your current login, use **Sign out**.
 
 The workspace owner starts as the owner of each campaign. An owner has two choices when leaving.
 
@@ -229,7 +233,7 @@ In the public demo, both destinations are simulated in the current tab and reset
 
 Open **Notebook → New note**. Choose the type before saving. The available options depend on your role. Changing the type updates the title and save action. **Choose PNG** attaches an image to your draft. Use **Preview** to check the result and **Edit** to return to the draft. Check the audience and any sharing confirmation before publishing.
 
-The prototype and desktop use the same heading, bold, italic, list and callout tools. Select text for emphasis or place the cursor in a line to format the block. Selecting a line with its trailing newline leaves the next line untouched. Formatting preserves illustration markers.
+The prototype and desktop use the same heading, bold, italic, list, callout and task tools. Select text for emphasis or place the cursor in a line to format the block. Selecting a line with its trailing newline leaves the next line untouched. Formatting preserves illustration markers.
 
 ## Write in the desktop app
 
@@ -248,6 +252,14 @@ Choose **Add inline PNG**, give the picture a short description, then put the cu
 Everyone with access to the document can see all attachments. Keep concealed maps in separate restricted notes. When saving a private copy of a server note, open every image first. Use an up-to-date server to publish illustrated notes.
 
 ## Format and connect notes
+
+Use **All**, **Notes** or **Handouts** in Notebook to narrow the document list. In the browser, **All** includes visible Knowledge entries. Search and **Unread** apply within the chosen type. Follow a link to open its target even when the current filters would hide it. **Clear filters** restores the full authorised list after an empty search.
+
+Notebook shows the matching speaker and dialogue beside a citation when the current transcript is open, the source revision matches and you can read and copy the line. Select its timestamp to return to the transcript. A source in another session or an older revision can appear as a timestamp without an excerpt. Opening it checks access again.
+
+Choose **Insert outline** on an empty new note, handout or Knowledge draft to start with headings for its category. In the browser you can select a different category in **Details, images and links** before inserting. Changing categories does not replace your text. Review the draft and its audience before saving.
+
+On desktop and in the hybrid browser, place the cursor on a line or select several lines and choose **Task**. Each selected line cycles from text to an open task, then to a completed task and back to text. Preview shows the checkboxes. The saved text uses ordinary Markdown (`- [ ]` and `- [x]`). Illustration markers and empty lines within a selection stay intact.
 
 Notebook and Knowledge share a formatting toolbar. Hover over an icon to see its name. Select text in a note, handout or journal entry and use **Heading**, **Bold**, **Italic**, **List** or **Callout**. The eye icon opens **Preview**, including links and emphasis. Use the pencil to return to editing. You can also type Markdown such as `## Next stop`, `**Clue**`, `*emphasis*`, `- A task` or `> A warning`. Enter tags separated by commas. Use **Link source** for local connections. For server copies, select **Related** entries during review or in the browser editor. Use **Backlinks** to open the notes that point here. Each incoming note appears once, with its relationship when one was specified. Private links stay separate from server links. A link never grants access to its target.
 
@@ -351,6 +363,8 @@ To prepare a different version for new readers, open your published entry on des
 
 The original stays available to its existing audience with its comments and reactions intact. Use **Stop sharing** on the original if you need to withdraw access. When already editing a server entry, return to the editor and use **Save private copy** to preserve your edits.
 
+Desktop and browser both group the current roster by **Gain access**, **Lose access** and **Keep access**. The author is excluded. Individual selections show every affected account, including those removed. A campaign or GM group may show three names and a count of additional readers. A change to the reviewed list requires a new confirmation. Future membership changes still apply to campaign and GM audiences.
+
 !!! warning "Changing readers clears the discussion"
 
     Changing the audience or the set of selected recipients clears all comments and reactions on that copy. On desktop, review the names and select **Confirm and clear discussion** after **Save to server**. Choose **Back** to cancel. This also applies when you stop sharing with others. Editing only the text keeps the discussion. If the server copy changes while you are writing, refresh and check the recipients before posting again.
@@ -410,3 +424,7 @@ Edits require the revision you opened. If someone else saved first, copy your dr
 ## Revoke access
 
 A workspace owner can **Remove** a member or **Expire all invitations** in **Workspace settings**. Rejoining requires a new invitation. Check selected audiences again before sharing more. Revoke a lost device separately under **Devices**. A device token carries its account's library permissions across workspaces. Keep each token private and create a fresh one for each client.
+
+### Add a planned session to your calendar
+
+On desktop, the calendar-plus button saves the start time of a scheduled private plan to a new `.ics` file. Existing files are never overwritten. In the browser, open **Prepare** and select a plan with a valid date, time and UTC offset in its **When** line. With copy permission, **Add to calendar** downloads a private `.ics` event containing only the scheduled start and the generic title **PWQ session**. No roster, description, campaign name, reminder or invitation is sent. Each export creates an independent event. Edit an existing calendar entry manually if the plan changes.

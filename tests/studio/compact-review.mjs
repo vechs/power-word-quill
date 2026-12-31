@@ -53,6 +53,17 @@ async function check(url,host,locales=[]){
             for(const w of [360,390]){
                 assert.equal(await size(w),w)
                 await fits(route)
+                if(route==='graph'){
+                    await evaluate(`document.querySelector('.graph-stage :is(.explore-graph,.list-return)').click()`)
+                    await wait("document.querySelector('.exploring.mapped .graph-paths path.arrow')")
+                    await delay(200)
+                    assert(await evaluate("document.querySelector('.mapped').scrollWidth > innerWidth && document.documentElement.scrollWidth <= innerWidth"))
+                    await capture(out+'/'+engine+'-diagram-'+w+'.png')
+                    await evaluate("document.querySelector('.graph-details-toggle').click()")
+                    await wait("document.querySelector('.graph-inspector').offsetHeight>0")
+                    await evaluate("document.querySelector('.graph-stage .diagram-only').click()")
+                    await wait("document.querySelector('.graph-list') && !document.querySelector('.mapped')")
+                }
                 await evaluate(`(()=>{
                     const input=document.querySelector('${field}')
                     input.focus()
@@ -67,6 +78,20 @@ async function check(url,host,locales=[]){
                 await wait(`document.querySelector('${content}')`)
                 assert(await evaluate(`document.activeElement.matches('${field}') && document.activeElement.value===''`))
             }
+        }
+        for(const width of [360,390]){
+            await size(width)
+            await visit(url+'/timeline#pwq-demo')
+            await wait("document.querySelectorAll('.timeline-header select').length===2")
+            await fits('timeline')
+            const clock="document.querySelector('.timeline-header select:last-of-type')"
+            await evaluate(`(()=>{const el=${clock}; el.value='story'; el.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+            await wait(clock+".value==='story'")
+            await evaluate("document.querySelector('.timeline-header button:last-of-type').click()")
+            await wait("[...document.querySelectorAll('.time-filters button')].some(b=>b.textContent.includes('Timeline bars'))")
+            await fits('timeline-options')
+            await evaluate("document.querySelector('.timeline-header button:last-of-type').click()")
+            await wait("!document.querySelector('.time-filters')")
         }
         await visit(url+'/board#pwq-demo')
         await wait("document.querySelectorAll('.lane').length===3")
@@ -135,7 +160,18 @@ async function check(url,host,locales=[]){
                             icon.maskImage!=='none' && edit.offsetHeight>=44
                     })()`),'Forced colours must keep Edit recognisable without splitting its name')
                 }else if(route==='notebook'){
-                    const badges=await read('.note-audience')
+                    const kinds='.note-kinds button'
+                    assert.deepEqual(await read(kinds),[labels.All, labels.Notes, labels.Handouts])
+                    const selectKind=async index=>{
+                        await evaluate(`document.querySelectorAll('.note-kinds button')[${index}].click()`)
+                        await wait(`document.querySelectorAll('.note-kinds button')[${index}].getAttribute('aria-pressed')==='true'`)
+                        return read('.note-audience')
+                    }
+                    for(const [index,kind] of [[1,labels.Note],[2,labels.Handout]]){
+                        const visible=await selectKind(index)
+                        assert(visible.length && visible.every(label=>label.startsWith(kind+' · ')))
+                    }
+                    const badges=await selectKind(0)
                     assert(badges.some(b=>b.includes(labels.Note) && b.includes(labels['Only me'])))
                     assert(badges.some(b=>b.includes(labels.Handout) && b.includes(labels['Campaign members'])))
                 }else if(route==='journal'){

@@ -25,9 +25,12 @@ async function seed(origin,password){
             text:'Two bells.',tag:'ic',actor:'Mara',recording_offset_ms:0}]
     },token)
     const materials=path+'/campaigns/'+campaign+'/materials'
-    await request(materials+'/'+id(),'PUT',{base:0,title:'The tower',kind:'note',text:'Keep watch.',visibility:'private'},token)
+    const tower=id()
+    const saveTower=(base,body)=>request(materials+'/'+tower,'PUT',{base,title:'The tower',kind:'note',text:body,visibility:'private'},token)
+    await saveTower(0,'Keep watch.')
     const target=path+'/sessions/'+campaign+'/'+session
     return {
+        saveTower,
         notes:()=>request(materials,'GET',undefined,token),
         read:()=>request(target+'?view=true','GET',undefined,token),
         edit:(base,line)=>request(target+'/edit','POST',{base,operation_id:id(),changes:[line]},token)
@@ -36,7 +39,7 @@ async function seed(origin,password){
 
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
 await withPreviews(async(origin,_,password)=>{
-    const {read,edit,notes}=await seed(origin,password)
+    const {read,edit,notes,saveTower}=await seed(origin,password)
     for(const [browser,width] of [[withBrowser,1440],[withBrowser,390],...(process.argv.includes('--firefox')?[[withFirefox,1280]]:[])])await browser(origin,async host=>{
         const {call,evaluate,wait}=host
         const current=await read()
@@ -58,6 +61,7 @@ await withPreviews(async(origin,_,password)=>{
         await wait('document.querySelector(".campaign-picker .tool-icon")?.getAttribute("aria-label")==="Campaign connection · Connected"')
         await cloud()
         await wait('document.body.innerText.includes("Transcript corrections are stored")')
+        await host.capture('dist/connection-'+width+'.png')
         await activate(host,'Work offline')
         await wait('document.querySelector(".campaign-picker .offline")')
         assert.equal(await evaluate('document.querySelector(".campaign-picker .offline").title'),'Campaign connection · Sync paused')
@@ -88,6 +92,7 @@ await withPreviews(async(origin,_,password)=>{
         }
         await activate(host,'Review changes')
         await wait('document.body.innerText.includes("Conflict")')
+        await host.capture('dist/conflict-'+width+'.png')
         assert(await evaluate('document.body.innerText.includes('+JSON.stringify(correction)+')'))
         assert(await evaluate(`[...document.querySelectorAll('button')].find(el=>el.textContent==='Save to server').disabled`))
         await evaluate(`(()=>{
@@ -123,7 +128,27 @@ await withPreviews(async(origin,_,password)=>{
         await activate(host,'Restore text')
         await activate(host,'Confirm')
         await wait('[...document.querySelectorAll("textarea")].some(el=>el.value==="Watch the stairs.")')
-        assert.equal((await notes())[0].text,'Keep watch.')
+        const before=(await notes())[0]
+        assert.equal(before.text,'Keep watch.')
+        // A separate editor updates the server. Reload removes transient tab
+        // state. Recover the saved text explicitly through the campaign picker.
+        await saveTower(before.version,'Guard the harbour.')
+        await host.visit(origin+'notebook')
+        await wait('document.querySelector(".note-result") && !document.querySelector("[role=dialog]")')
+        await cloud()
+        await wait('document.body.innerText.includes("Browser drafts")')
+        await activate(host,'The tower')
+        await wait('document.body.innerText.includes("Original") && document.body.innerText.includes("Guard the harbour.")')
+        await activate(host,'Use draft · Text')
+        await wait(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Stage choices'&&!b.disabled)`)
+        await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Stage choices').scrollIntoView({block:'end'})`)
+        await host.capture('dist/draft-conflict-'+width+'.png')
+        await activate(host,'Stage choices')
+        await activate(host,'Confirm')
+        await wait('[...document.querySelectorAll("textarea")].some(el=>el.value==="Watch the stairs.")')
+        const after=(await notes())[0]
+        assert.equal(after.text,'Guard the harbour.')
+        await saveTower(after.version,'Keep watch.')
         console.log('Offline transcript conflict review and private draft recovery passed',width)
     })
 })

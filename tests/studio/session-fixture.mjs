@@ -1,8 +1,8 @@
-// Shared disposable campaign and silent microphone recording for portal checks.
+// Shared disposable campaign and generated PCM recording for portal checks.
 import assert from 'node:assert/strict'
 import {randomUUID as id} from 'node:crypto'
 
-function silence(){
+function recording(pulses){
     const wav=Buffer.alloc(44+30*32000)
     wav.write('RIFF')
     wav.writeUInt32LE(wav.length-8,4)
@@ -16,10 +16,19 @@ function silence(){
     wav.writeUInt16LE(16,34)
     wav.write('data',36)
     wav.writeUInt32LE(wav.length-44,40)
+    if(pulses){
+        // Synthetic bursts of varying lengths, with exact gaps for peak checks.
+        for(let sample=0;sample<30*16000;sample++){
+            const t=sample/16000
+            if(t%5>=4)continue
+            const envelope=Math.abs(Math.sin(t*2.1)*Math.cos(t*7.5))
+            wav.writeInt16LE(Math.round(25000*envelope*Math.sin(t*440*Math.PI)),44+2*sample)
+        }
+    }
     return wav
 }
 
-export async function seed(origin,password,recordings=['microphone']){
+export async function seed(origin,password,recordings=['microphone'],duration_ms,{pulses=false}={}){
     const base=origin+'api/v1'
     const request=async(path,method='GET',body,token)=>{
         const headers={'Content-Type':'application/json'}
@@ -35,9 +44,9 @@ export async function seed(origin,password,recordings=['microphone']){
         campaign_id:campaign,id:session,campaign:'Coast',name:'Beacon',live:false,
         revision:'1',operation_id:id(),base:0,references:[],
         lines:[{id:id(),speaker:'Alex',source:'Microphone',time:'19:00:00',notes:[],
-            text:'Two bells.',tag:'ic',actor:'Mara',recording_offset_ms:0}]
+            text:'Two bells.',duration_ms,tag:'ic',actor:'Mara',recording_offset_ms:0}]
     },token)
-    const wav=silence()
+    const wav=recording(pulses)
     for(const track of recordings){
         const result=await fetch(base+path+'/sessions/'+campaign+'/'+session+'/audio/'+track,{
             method:'PUT',body:wav,headers:{Authorization:'Bearer '+token,'Upload-Id':id(),

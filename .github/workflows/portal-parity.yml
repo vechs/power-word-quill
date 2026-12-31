@@ -89,10 +89,25 @@ jobs:
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/signin.mjs
+      - name: Check seven layout widths, compact translations and audio controls
+        run: |
+          xvfb-run -a node tests/studio/quick-navigation.mjs
+          xvfb-run -a node tests/studio/access-preview.mjs
+          xvfb-run -a node tests/studio/publication-preview.mjs --firefox
+          xvfb-run -a node tests/studio/layout-review.mjs --matrix
+          xvfb-run -a node tests/studio/compact-review.mjs --locales
+          xvfb-run -a node tests/studio/session-playback.mjs
+          PWQ_PORTAL_DIR=dist/hybrid xvfb-run -a node tests/studio/prepare.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: portal-comparisons
-          path: dist/portal-parity
+          path: |
+            dist/portal-parity
+            dist/review/layout
+            dist/review/publication-*.png
+            dist/review/map-table-*.png
+            dist/review/links-*.png
+            dist/review/compact
           if-no-files-found: ignore
           retention-days: 7

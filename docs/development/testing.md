@@ -401,15 +401,12 @@ Use synthetic evidence. Keep source IDs in the local or server mapping and inclu
 
 The `compact_rows_keep_exact_citations_and_session_boundaries` test uses 350 short entries across two sessions. The deterministic fixture retained all six fields and recovered all 350 original pairs. The JSON evidence body fell from 71,393 to 29,447 bytes. With tiktoken 0.14.0 the counts fell from 28,308 to 8,785 tokens for `o200k_base` and from 27,966 to 8,788 for `cl100k_base`. These figures exclude instructions, tool definitions, wrappers and generated replies. Actual savings depend on line length and tokenizer.
 
-To reproduce the counts, install tiktoken in a disposable Python environment. The initial run may fetch public encoding tables. Only the synthetic test emits the two JSON bodies when the flag is set.
+The MCP fixture compares `read_session` with `read_dialogue` over 93 visible lines across three synthetic sessions. It selects all six matching in-character lines in reverse order, differentiating repeated quotations from table talk and similar claims. It checks corrected fields and refuses stale, duplicate, out-of-range and cross-session citations, including after moving a session to the Bin. The full and compact pages measured 18,103 and 7,057 bytes. The two token counts fell from 7,414 to 2,209 and from 7,532 to 2,299 respectively. This checks evidence retrieval and citation fidelity. It does not assess a model’s judgement.
+
+To check both fixtures, install tiktoken in a disposable Python environment. The first run may fetch public encoding tables. The script runs the Rust tests and requires compact evidence to use less than half the original tokens for each fixture and encoding. Only synthetic fixtures emit the measured bodies and the script prints counts only.
 
 ```sh
-PWQ_MEASURE_SYNTHETIC_ASK=1 cargo test --locked -p quill_core --lib compact_rows_keep_exact -- --nocapture |
-  python3 -c 'import sys, tiktoken
-for line in sys.stdin:
-    if line.startswith("PWQ_SYNTHETIC_"):
-        label, body = line.rstrip().split(" ", 1)
-        print(label, len(body.encode()), *[len(tiktoken.get_encoding(n).encode(body)) for n in ("o200k_base", "cl100k_base")])'
+python3 scripts/check-evidence-budget.py
 ```
 
 Run the complete Rust tests and the local provider captures. The Python fixtures need local PostgreSQL tools and freshly built `quill_server` and `quill_worker` on PATH.

@@ -2,6 +2,10 @@
 
 Recording uploads and remote inference are optional. A server session can contain text alone. Before enabling uploads, check consent for the entire recording, including any voices you chose to ignore in the transcript. By default members can play all tracks in visible sessions. A campaign owner can [restrict session and track access](api.md#session-permissions). Speech jobs require permission to copy and edit the transcript and hear the requested track. Changing access cancels affected pending jobs and revokes existing browser playback grants.
 
+## Playback overview
+
+The hybrid Sessions player shows peaks for the entire selected track before playback. For new standard 44-byte-header mono or stereo 16-bit PCM WAV uploads, the server derives 1,024 peaks as chunks arrive. The optional `?overview=true` track list includes them only for tracks the listener may hear. A resumed upload continues from the same committed byte. The overview is removed with the upload. The player combines neighbouring peaks on smaller screens, keeping short sounds visible. Older uploads and other formats keep the playback meter on browsers with audio capture support.
+
 ## Microphone rooms
 
 For a distributed game, start with a shared session. In the hybrid portal find **Audio** in the **Sessions** toolbar, under **More session actions** on narrow screens. The owner or GM opens **Audio → Microphone room → Open room for 24 hours** and sends **Copy link** to participants. The link identifies the room. It contains no credential and grants no rights. Everyone must sign in with an existing browser account that can edit the session and access new recording tracks. A track allowlist excludes new tracks. Check session membership and the recording audience first. Editors can also edit the transcript.
@@ -19,6 +23,8 @@ The draft key comes from the server. It is available to the same authorised acco
 ## When do I need a worker?
 
 Use the [base Compose file](deploy.md#compose-reference) for publishing and editing sessions, sharing notes and handouts, uploading recordings and playing them back. The desktop runs its own live transcription and local Rewhisper. None of these tasks requires a server worker or GPU.
+
+The browser accepts a local start time and shows the earliest scheduled start in UTC on the queue card. When a job has waited two minutes past its eligible start, the browser checks recent worker capabilities against the submitted settings. A matching worker may be busy. Otherwise check that one worker supports the task, model, hardware and any requested speaker detection together. The panel never names workers or shows other users’ queues.
 
 Use a worker for [campaign intelligence](intelligence.md), **Jobs** and equivalent API requests. Uploading audio does not start a job. Without a connected worker registered for that task, a job stays queued until a matching worker claims it, you cancel it or its inputs or permissions become invalid.
 
@@ -166,6 +172,16 @@ quill_server --set-recording-limit WORKSPACE_UUID 21474836480 --if-current 10737
 
 ## Upload and play a track
 
+When a browser upload loses a response, PWQ checks the accepted offset for that exact upload before continuing. It makes up to three attempts per chunk and stops on conflicts or lost access. Keep the tab open. Closing it discards the file selection. A new selection starts a separate upload.
+
+In Sessions, the player starts compact on phones. Select **Expand player** beside the speed selector for the track picker, volume, skip buttons and A/B markers. Select **Collapse player** to keep the waveform, seek bar, playback controls and speed visible while reading. Switching layouts keeps the current track, position and marks. On taller screens, the compact player stays above the scrolling transcript.
+
+During playback, select **A** at the beginning of a passage and **B** at its end. **Play selection** plays the marked passage once. On a recording with a waveform overview, a moving line follows playback and shading shows the selected passage in both layouts. The markers are temporary and reset on a track change. They do not modify the recording. Keep the tab in the foreground for accurate stopping.
+
+With copy access, **Export selection** saves a local WAV clip from a mono or stereo PCM WAV track. PWQ fetches at most 64 KiB of header data and 16 MiB of selected samples. Choose a shorter passage if the clip exceeds that limit. Export supports standard RIFF files with 16, 24 or 32-bit integer samples. It omits recording metadata.
+
+With edit, copy and playback access to a completed session, choose the **Submit a job** checklist icon beside the A/B controls. The Rewhisper draft pins the current recording and opens **Audio range** with both marks rounded to the nearest millisecond. Adjust the times or switch to Transcription and review the options before choosing **Submit**. Check [worker access to clips](#worker-access-to-clips) before sharing a recording. Open **Jobs** to monitor progress.
+
 The following routes are relative to `/api/v1/workspaces/{workspace}/sessions/{campaign}/{session}`. Use a user bearer token with edit access to upload. Use a new random UUID for each upload, including replacements. Track names use up to 80 ASCII letters, digits, underscores or hyphens.
 
 1. For a new track, use `If-None-Match: *`. For a replacement, read the current track's `ETag` with `HEAD audio/{track}` and send that exact quoted value as `If-Match` starting with the first chunk. The value is the current upload UUID. Missing conditions permit creation only. Never refresh the base ID to bypass a conflict.
@@ -219,9 +235,9 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 The **Jobs** page checks for changes while visible. A server notification updates the queue promptly. If you miss one, the browser checks active jobs every five seconds and idle queues once a minute. Use the circular arrow (**Refresh**) to check immediately. These checks read job summaries and never repeat a submission.
 
-In the browser open the session and choose **Jobs → Submit a job**. The task selector shows whether a workspace worker for the task checked in within two minutes. Busy workers may take longer to check in. A recent check-in does not guarantee a match for your model or hardware selection. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language.
+In the browser open the session and choose **Jobs → Submit a job**. The job form checks whether a workspace worker advertised support for your task, model, hardware, time range and voice grouping within the past two minutes. It checks your choices locally against the same worker and refreshes the available combinations every 30 seconds while the form is open. This check sends no draft settings, audio or prompt. Busy workers can miss a check-in. You can still queue the job. Older servers show only the recent task types. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language.
 
-In the hybrid interface, use **Audio range** to limit speech processing to part of the track. The worker still has access to the complete recording. Open the worker and schedule row to choose CPU or GPU or to delay a job. Text prompts show scheduling only. Closing a row keeps the choices visible in its summary. Check the recording, model, voice grouping and any non-default settings before selecting **Submit**.
+In the hybrid interface, use **Audio range** to limit speech processing to part of the track. Read the [clip access warning](#worker-access-to-clips) before submitting. Open the worker and schedule row to choose CPU or GPU or to delay a job. Text prompts show scheduling only. Closing a row keeps the choices visible in its summary. Check the recording, model, voice grouping and any non-default settings before selecting **Submit**.
 
 To use the API, send one of these JSON objects to `POST /api/v1/workspaces/{workspace}/sessions/{campaign}/{session}/jobs` with a user token that has edit access.
 
@@ -245,7 +261,13 @@ The default speech job uses the whole track and a worker’s configured model. Y
 
 Choose **Any compatible worker** unless you need a particular machine class. For **GPU enabled**, use a worker with a GPU-enabled whisper.cpp build, compatible drivers and `PWQ_WORKER_GPU=1`. The supplied container runs on CPU. The label is an operator declaration and does not guarantee acceleration. The **CPU** selection disables GPU use in whisper.cpp. The workspace owner can check advertised model names and compute class in **Workspace settings → Workers**. The registered tasks always limit what a worker can claim. If no matching worker connects, the request stays queued. Upgrade every server replica before submitting targeted work, then upgrade the workers.
 
-Enter a start and end in seconds to transcribe a clip. A blank start means zero. For standard 44-byte-header mono 16 kHz, 16-bit PCM WAV files, a current worker requests just the header and matching samples and skips FFmpeg. Other formats, including MP3, need the **entire recording** before trimming. A clip limits processing. The worker still has access to the complete recording. Only use workers trusted with the whole track. Timings in the result still use the original recording clock.
+#### Worker access to clips
+
+Enter a start and end in seconds to transcribe a clip. A blank start means zero. Timings in the result still use the original recording clock.
+
+For standard mono 16 kHz, 16-bit PCM WAV recordings with a 44-byte header, PWQ Server restricts a timed job to that header and the selected samples. The worker skips FFmpeg. The server checks each resumed request against the same upload and time window. A request for the complete file under that lease receives HTTP 403. Cancellation or loss of access stops further reads.
+
+**Only use workers trusted with the entire recording.** Other formats, including MP3 and WAV files with additional metadata, need the complete file before trimming. Jobs without a time range allow the complete recording. Older servers may allow the complete recording for any selection. Upgrade all replicas and workers before relying on clip limits.
 
 To queue overnight work, set **Start no earlier than** in your browser's local time. You can close the tab after submitting. The server waits until that instant and a compatible worker is available. The API also accepts a Unix timestamp in milliseconds as `not_before_ms`. For example, this job requests seconds 45–90.
 
@@ -327,6 +349,8 @@ Only the summary adds optional `queue_state` hints. Values are `scheduled` befor
 
 The browser editor uses `GET jobs?speech=true` to list metadata for the latest 25 completed, timed speech results the requester can still access on the current revision and uploads. This omits result text, timing bodies and unrelated jobs. Keep checking the revision, upload, task and track before opening results, as older servers may ignore the query option.
 
+Authorised submitters can request `GET jobs?summary=true&availability=true&preflight=true`. The response contains only distinct `offers` for the workspace from the last two minutes. Each offer combines task, model, compute class and optional diarisation from one compatible worker. A null compute class means a legacy worker, eligible only for default, full-track processing. A check-in never reserves capacity.
+
 Use `POST jobs/{job-id}/cancel` to stop a queued or running job while keeping its record. Use `POST jobs/{job-id}/retry` for a failed or cancelled speech job. The list includes `earlier`, `phase`, `attempts`, `started_ms` and `estimate_seconds` when applicable.
 
 When `has_speech` is true, use `GET jobs/{job-id}` relative to the session to fetch its timing detail separately. Only the requester with current session access can read the result. The response contains `id`, `version`, `track`, `upload_id`, `current_audio` and `segments`. Each segment has the following shape. Offsets are milliseconds from the start of the uploaded audio.
@@ -350,7 +374,7 @@ Language jobs are single-use. PWQ keeps the prompt in the queue until a worker c
 
 During a download or a model request the worker continues to check its lease. A refused renewal stops the local operation and discards the staged result. Disconnecting from Ollama cannot guarantee that a remote model has stopped computing. Transient renewal and result delivery failures get two retries. A lost response to a claim or model request does not trigger an immediate replay.
 
-An interrupted audio download can resume twice within the same lease, including after 45 seconds without data. The worker accepts the remaining bytes only if the upload ID, content type, size and exact range match the first response. A partial PCM download must also match the original clip’s end byte. It abandons the download after two hours in total. Temporary audio stays on that worker and is discarded when the job ends. A new lease starts a fresh download.
+After a network interruption or 45 seconds without data, the worker requests the next unwritten byte. It allows two retries without significant progress. Each additional 4 MiB of verified progress renews that allowance, up to eight retries for the transfer. The checkpoint stays in memory for the current lease. If the server withdraws access on a probe or resumed request, the worker discards the staged file and sends no result. The worker accepts the remaining bytes only if the upload ID, content type, size and exact range match the first response. A partial PCM download must also match the original clip’s end byte. It abandons the download after two hours in total. Temporary audio stays on that worker and is discarded when the job ends. A new lease starts a fresh download.
 
 ## Test in isolation
 
@@ -360,4 +384,4 @@ To measure object requests and bytes, include `psql` on `PATH` and run `python3 
 
 To compare response sizes and request time, run `PWQ_PROFILE_JOB_LIST=1 python3 tests/server/media.py` with `PWQ_WHISPER_MODEL` unset. It generates 25 completed speech jobs with 3,600 synthetic segments each. The report shows response body bytes and median loopback request time over five reads of each list (full history, speech metadata, Jobs summary). This excludes speech decoding, browser rendering and network latency between machines.
 
-Use `python3 tests/server/worker.py` for interrupted downloads, incorrect resume ranges, changed recordings and transient request failures. A synthetic four-hour WAV test also counts the downloaded bytes when transcribing its last 30 seconds. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.
+Use `python3 tests/server/worker.py` for interrupted downloads, exact reconstruction across three interrupted 4 MiB transfers, revoked leases, incorrect resume ranges, changed recordings and transient request failures. A synthetic four-hour WAV test also counts the downloaded bytes when transcribing its last 30 seconds. Add `--slow` to hold a download open through a scheduled lease renewal and verify that cancellation interrupts it.

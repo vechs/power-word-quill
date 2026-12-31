@@ -14,11 +14,13 @@ The cloud shows the selected campaign's connection. **Sync paused** means you ch
 
 ### Correct dialogue while disconnected
 
+The campaign cloud button shows active requests by resource and direction. Counts refer to requests, not completed uploads. In an open transcript, choose **Review changes** here to compare a saved offline draft once you have resumed sync.
+
 Open a completed session you can copy and edit, then choose **Work offline** on the cloud button. PWQ remembers the pause for this campaign. Save speech corrections while the transcript is open. Wait for the browser to confirm storage before closing the tab. Only encrypted correction drafts persist in the browser. Reopening the transcript requires a connection. Clearing site data or signing out can remove unpublished work.
 
 Select **Resume sync** and open **Review changes**. Choose the values to keep for each conflict and acknowledge rows that have disappeared or become read-only. **Save to server** submits the reviewed changes against the latest authorised revision. Reconnecting alone does not publish anything.
 
-The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Audio, Jobs and workspace navigation, subject to your session permissions. The current destination stays visible in the tab bar and is marked in the menu when listed there. The appearance switch sits beside your avatar.
+The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Audio, Jobs and workspace navigation, subject to your session permissions. Sessions, Notebook and Knowledge keep their positions on phones. Secondary pages show their own title and are marked in the menu. With audio-only access, Audio takes the Sessions position. The appearance switch sits beside your avatar.
 
 ## Search and review from Home
 
@@ -32,6 +34,10 @@ Choose **Search** to find session titles and words in visible Notebook and Knowl
 
 On a phone, select a Notebook title to read it and choose **All notes** to return. The second line shows where the note lives and who can read it. In the editor, choose **Override** to change an inherited audience. **Preview as** lets you check a campaign member's view. New or edited secret blocks stay hidden until saved and explicitly revealed. Use **Details, images and links** for sources, categories and attachments.
 
+Before confirming a new audience, check who gains, keeps or loses access. PWQ uses the roster loaded for this campaign and lists every individually selected account. It summarises large groups and warns if the roster is unavailable. Campaign and GM audiences follow membership changes after publication. If the draft or the known reader list changes, review it again.
+
+Changing the audience clears comments and reactions and resets copying permission. Reordering the same readers preserves these settings. Unchanged, previously revealed blocks and attached images stay visible to the new audience. Hide sensitive blocks before sharing more widely.
+
 ### Link a saved browser note to Only Me
 
 In **Notebook**, open a private note saved in this browser. Choose **Link private copy**, then **New Only Me note** or a plain Only Me note you already own in this campaign. Check the server document ID and revision, particularly when two notes have the same title. Choose **Use browser** or **Use server** for each difference, then **Confirm both copies**. Only the title and body move. Tags, links, sources, attachments, secret blocks and discussions stay with their originals. Any information typed directly into the body goes with it.
@@ -40,17 +46,21 @@ Use a full sign-in with write and copy access. Only plain server notes without s
 
 Choose **Review private copy** after editing. PWQ compares each field with the last confirmed version and shows which side changed. Nothing publishes automatically. **Unlink private copy** keeps both documents. The browser remembers the link alongside the saved note. Clearing site data can remove both the link and the browser copy.
 
-If the save is interrupted, refresh Notebook and check both copies. The server can receive a change before the browser records its new revision. If a new server note already exists, select that ID on the next review to avoid creating a duplicate.
+For a new Only Me note, the browser reserves its destination on the private note before sending. If interrupted, refresh Notebook and choose **Review private copy**. Check the two versions, then confirm. If the note reached the server, PWQ compares the same document even if another note has an identical title. If it never arrived, confirming again uses the reserved ID. A removed or inaccessible destination cannot be overwritten by a retry.
+
+Reopening never sends a change. **Unlink private copy** discards the reservation and leaves any published copy intact. Check for an existing copy before unlinking, clearing browser data or switching browsers, since a fresh link can create a separate document.
 
 ### Drafts and reading views
 
-When editing your own existing **Only Me** note or Knowledge entry with copy access, choose **Save text offline** to keep the title and body in encrypted browser storage. The original remains on the server. After reconnecting, reopen the document and confirm **Restore text** to stage it in the editor. If someone changed the revision, compare and copy the wanted changes manually. Save to the server separately. **Discard browser draft** removes the local text. Signing out clears drafts. Images, secret blocks and metadata are excluded.
+When editing your own existing **Only Me** note or Knowledge entry with copy access, choose **Save text offline** to keep the original and edited title and body in encrypted browser storage. Save each document separately. The server copy stays unchanged.
+
+After reconnecting, open the campaign cloud button from **Notebook** or the **Knowledge** journal. **Browser drafts** lists the current titles of eligible documents in that view. Select a title and confirm **Restore text** to stage your changes in the editor. If the server revision changed or you have already made different edits, compare the draft with the editor. Editing a selected field clears that choice. When both sides edited a field, the original appears too, if saved. Select **Use draft** beside each field to replace. Check the selected fields and confirm **Stage choices**. Other fields keep their current values. Save to the server separately. **Discard browser draft** removes the local text. Signing out clears drafts. Images, secret blocks and metadata are excluded.
 
 Closing the editor keeps one unfinished Notebook or campaign Knowledge draft in memory in this tab. Choose **Resume draft** in the same campaign and session. Closing a different draft replaces it. A changed role or document version prevents resuming. Reloading, changing campaigns or signing out can discard it. Choose **Discard draft** to close without keeping the current work.
 
 - **Journal** puts the article first on phones. Toggle **Collections**, **Sources** or **Discussion** above it.
 - **Board** shows counts in the column picker. Choose a lane to focus it or **All columns** to return. On phones, use **Detailed cards** to see covers and excerpts.
-- **Graph** offers a directional list under **List**. Narrow screens use the list automatically. Choose **Details** for sources and relationship options.
+- **Graph** offers a directional list under **List**. Narrow screens use the list automatically. Choose **Details** for sources and relationship options. When your private links have types, choose **Relationships** and a type such as **Owns** or **Depends on**. The type and direction apply to Layers and Find path as well. **Link** selects ordinary links. **All** clears the type filter.
 - **Timeline** distinguishes in-world dates from recording dates. Open **Filters** to narrow the dates or compare two linked entries. **Clear filters** keeps your chosen clock.
 - **Transfer** keeps personal, workspace and campaign libraries separate. Preview the destination and its audience before promotion. The previous copy count covers your own promotions of that source into this destination. Each promotion creates another linked copy.
 
@@ -125,7 +135,7 @@ While reviewing a new Notebook copy or editing an existing note or handout, tap 
 
 The system picker pauses PWQ. The phone keeps the pending changes in memory and checks access again before showing the editor. A lost permission or changed version discards the old draft. Use an updated PWQ Server for illustrated publications. Older servers cannot accept the new upload route.
 
-To revise a shared Notebook note or handout you authored, open the **server copy** and choose **Edit entry**. Edit the title, text or audience. Use **Choose image** to replace the attachment, or **Remove image** to remove it. If there are more than ten potential recipients, tap **Campaign members** to search by name. Selections persist across pages and searches. Check the full list of selected members before tapping **Save to server**. For matching display names compare account IDs. The source citation, tags, links and existing secret visibility stay with the document. A new audience can read the body, images and any revealed blocks. Changing the audience or the set of selected members deletes the discussion. Review the warning and tap **Confirm and clear discussion** to proceed. Editing text or reordering the same members preserves comments and reactions. Stale versions, missing citations and permission changes can prevent a save. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
+To revise a shared Notebook note or handout you authored, open the **server copy** and choose **Edit entry**. Edit the title, text or audience. Use **Choose image** to replace the attachment, or **Remove image** to remove it. If there are more than ten potential recipients, tap **Campaign members** to search by name. Selections persist across pages and searches. Check the full list of selected members before tapping **Save to server**. For matching display names compare account IDs. The source citation, tags, links and existing secret visibility stay with the document. A new audience can read the body, images and any revealed blocks. Changing the audience or the set of selected members deletes the discussion. Check **Gain access**, **Lose access** and **Keep access** before tapping **Confirm and clear discussion**. A roster change or going offline clears that confirmation. Editing text or reordering the same members preserves comments and reactions. Stale versions, missing citations and permission changes can prevent a save. See [Knowledge on Android](../guide/knowledge.md#knowledge-on-android).
 
 ### Suggest changes and review history on Android
 
@@ -148,15 +158,25 @@ Sign-out clears server downloads. Private entries stay encrypted on the phone, s
 
 ## Browser playback
 
+The Sessions player distinguishes an available track from loading or sustained buffering. Brief waits while you drag the seek bar leave the slider in place.
+
 In **Transcript**, select a playable timestamp to start at the saved recording position. PWQ requests audio only after a playback command. It uses the matching microphone or speaker track, with a mixed recording as a fallback. A timestamp needs a saved recording offset and access to audio. Use **Audio** to choose a track directly.
 
 In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. The **Selected** mark shows which track the player controls, even before playback starts. Opening the list does not load audio. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
+
+For a precise excerpt, expand the hybrid player. Set **A** at the start and **B** at the end. Choose **Adjust selection** (pencil) to move either boundary in 0.1-second steps. The other end stays fixed. A disabled step would cross the other boundary or leave the recording. Use **Play selection** to check the result. Changing tracks clears the selection. Export and worker actions still require their own permissions.
 
 In the classic browser interface, use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
 
 Confirmation dialogs open inside the app. Cancel or press Escape to return to your draft. The browser may still ask for microphone access when recording or warn you before leaving a tab with unsaved changes.
 
-**Foundry** lists the events recorded in the selected transcript with its last server update when available. Choose **Open in transcript** to see the surrounding dialogue. Choose **Library and live events** for approved browser access to the relay. Scene maps and compendiums require the desktop app.
+**Foundry** lists the events recorded in the selected transcript with its last server update when available. Choose **Open in transcript** to see the surrounding dialogue. Choose **Library and live events** for approved browser access to the relay. After approval, switch between **Library** and **Live events** in the Foundry workspace. Use **Close** in the top bar to disconnect and clear the open documents and events.
+
+Open **Library** to browse the current world or its authorised **Compendiums**. Page controls and the table of contents sit beside a journal on wide screens and above it on a phone. In a journal with at least three visible pages, enter a number under **Go to page** and select **Go**. World page numbers follow the visible order in the current batch. A compendium with a large journal can load just the requested page.
+
+**Related documents** lists links and backlinks in the current authorised directory, including related scenes where the relay supplies links. Opening one requests a fresh read. A permission change clears the directory and the open page. Scene map images and pins require a live GM connection in the desktop app.
+
+Campaign GMs can open **Campaign wizard** to prepare and copy drafts without connecting to an active world. A Pathfinder draft requires an approved relay, HTTPS and a separate GM review before a Foundry creation. Review any cited sources before copying or sending. If no review destination is available, check **Campaign settings → Virtual tabletop**, then refresh the draft list. 5e drafts stay in PWQ.
 
 ## Change a turn or export a session
 

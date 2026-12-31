@@ -38,6 +38,7 @@ footer{color:#cbbabf;font-size:13px}
 const data=___CAPTURES___
 const descriptions={
     Sessions:'Compare the speaker blocks, classification tabs and Foundry events. The browser uses the selected session and shows tools allowed by its permissions.',
+    Notebook:'Compare note filters, reading width, private blocks and transcript citations. The Mac fixture includes device-only notes. The demo shows its own authorised materials.',
     Journal:'Compare collections, the illustrated article, linked names and discussion. The browser identifies demo participants and displays UTC times.',
     Board:'Compare grouping, column widths, illustrations, dates and link counts. Desktop also shows discussion counts.',
     Graph:'Compare the card positions, badges and directed links. The hybrid browser draws SVG connectors between HTML buttons using the same Rust geometry as desktop GPUI.',
@@ -65,11 +66,11 @@ function draw(){
         'Desktop':[native],
         'Browser':[current(host)]
     }
-    if(graph && data.FullChromeGraph){
-        modes['Full GPUI vs SVG']=[['Full'+host,host+' · Full GPUI'],current(host)]
+    if(data['Full'+host+title]){
+        modes[graph?'Full GPUI vs SVG':'Full GPUI vs Hybrid']=[['Full'+host,host+' · Full GPUI'],current(host)]
         modes['Both browsers']=[current('Chrome'),current('Firefox')]
     }
-    if(data.EarlierChromeJournal)modes['Before & after']=[['Earlier'+host,host+' · Previous hybrid'],current(host)]
+    if(data['EarlierChrome'+title] && data['EarlierFirefox'+title])modes['Before & after']=[['Earlier'+host,host+' · Previous hybrid'],current(host)]
     buttons('nav',pages,page,i=>{page=i;mode=0;detail=null})
     buttons('#modes',Object.keys(modes),mode,i=>{mode=i;detail=null})
     const pair=Object.values(modes)[mode]

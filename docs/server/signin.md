@@ -64,13 +64,20 @@ Use **Left** and **Right** to move between focused Preferences tabs. **Home** an
 
 Under **Theme**, compare Light and Dark side by side. A check marks the selected appearance. Choose **Custom** to change a swatch with the browser colour picker or enter a six-digit hex value. The previews update as you edit. High contrast overrides the theme colours. **Cancel** discards the draft.
 
-Under **Hotkeys**, edit either binding or clear it to remove the shortcut. Each key can have one action. The browser recognises single letters and digits, `Space`, `ArrowLeft` and `ArrowRight`. Shortcuts pause while typing, in dialogs and in Preferences. An action must be available on the current page.
+Under **Hotkeys**, edit either binding or clear it to remove the shortcut. Each key can have one action. The browser recognises single letters and digits, `Space`, `ArrowLeft`, `ArrowRight`, `ArrowUp` and `ArrowDown`. Shortcuts pause while typing, in dialogs and in Preferences. An action must be available on the current page.
+
+On Sessions, move between speaker turns with the arrow keys. S and A open the speaker or actor editor for the leading visible turn, or the turn selected with the arrows. Shared edits use the existing review flow. In the demo and offline these keys edit a single entry. C followed by a number selects In Character, Out of Character, Narration, Rules, Table Talk or Unclassified in that order. The number row and numpad both work.
+
+Saved shortcuts stay assigned, including intentional blanks. If S already opens Session tools, move that binding to H before assigning S to Speaker.
 
 | Action | Default key |
 | --- | --- |
 | Play or pause | Space |
 | Skip back or forward | Left or Right |
-| Session tools | S |
+| Session tools | H |
+| Next or previous visible speaker turn | Down or Up |
+| Change speaker or actor | S or A |
+| Classify a turn | C then 1–6 within one second |
 | Find on the current page | F |
 | Review | Q |
 | Sessions, Notebook, Knowledge, Foundry | 1, 2, 3, 4 respectively |

@@ -11,7 +11,7 @@ const chrome = process.env.PWQ_CHROME || ({
     win32:'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 })[process.platform] || 'google-chrome'
 
-export async function withBrowser(url, run, deviceScaleFactor = 1) {
+export async function withBrowser(url, run, deviceScaleFactor = 1, timeoutMs = 35000) {
     const profile = await mkdtemp(join(tmpdir(),'pwq-studio-'))
     const child = spawn(chrome,['--headless','--force-device-scale-factor='+deviceScaleFactor,'--remote-debugging-pipe','--no-first-run',
         '--disable-background-networking','--disable-extensions','--disable-sync',
@@ -76,7 +76,7 @@ export async function withBrowser(url, run, deviceScaleFactor = 1) {
     }
     try {
         return await Promise.race([measure(),exited.then(()=>{throw Error('Chrome stopped')}),
-            delay(35000,null,{ref:false}).then(()=>{throw Error('Browser timeout')})])
+            delay(timeoutMs,null,{ref:false}).then(()=>{throw Error('Browser timeout')})])
     } finally {
         if(child.pid && child.exitCode===null){
             child.kill()
