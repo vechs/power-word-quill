@@ -70,3 +70,39 @@ dd{margin:2px 0 0;font-size:17px;font-weight:600}
     dd{font-size:16px}
     nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+#attention{margin-top:14px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:#33242e}
+#attention summary{cursor:pointer;min-height:44px;padding:10px 0}
+#attention summary::marker{color:var(--gold)}
+#status{display:inline-flex;gap:8px;align-items:center;vertical-align:middle;font-weight:600}
+#attention ul{margin:0 0 12px;padding-left:22px;color:var(--ink)}
+#attention li+li{margin-top:6px}
+#attention li::marker{color:var(--gold)}
+#export:disabled{cursor:not-allowed}
+@media(max-width:640px){
+    #export{margin-left:auto}
+    #refresh{margin-left:0}
+    #attention{margin-top:10px;font-size:14px}
+}
+
+#trend{margin-top:14px;background:#33242e;border:1px solid var(--line);border-radius:12px;padding:0 14px}
+#trend summary{min-height:44px;padding:10px 0;cursor:pointer}
+#trend summary::marker{color:var(--gold)}
+/* Six rows plus the sticky headings, including padding and rules.
+   The viewport cap takes priority on short landscape displays. */
+#history{max-height:min(42vh,calc(7lh + 119px));overflow:auto;overflow-anchor:none;margin-bottom:12px;scrollbar-color:#806a72 #241822;scrollbar-width:thin}
+#trend table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+#trend th{position:sticky;top:0;background:#43333b;font-weight:600}
+#samples tr:hover{background:#43333b}
+#samples .warn svg{width:1em;height:1em;margin-right:4px;vertical-align:-.15em}
+#samples .warn{font-weight:600}
+#samples .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#trend :is(td,th){overflow-wrap:anywhere;padding:8px;border-top:1px solid var(--line);text-align:right}
+#trend :is(td,th):first-child{text-align:left}
+#trend thead{color:var(--gold)}
+@media(max-width:480px){
+    #trend{padding:0 8px;font-size:13px}
+    #history{max-height:min(42vh,calc(8lh + 105px))}
+    #trend :is(td,th){padding:7px 3px}
+    #trend th span{display:block}
+    #samples .warn svg{margin-right:2px}
+}

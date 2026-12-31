@@ -117,6 +117,8 @@ A lock timeout rolls back the entire batch. Schedule one maintenance runner for 
 
 ## Operator dashboard
 
+**Recent health** compares writer utilisation, ready pools and waiting jobs across the last 20 successful checks since unlock. The latest check appears first. Flags mark writer use at or above 90% and unavailable pools. Focus the history table and use Page Down to inspect older readings without scrolling past Support tools. Locking the dashboard clears this history. Exports contain only the current snapshot.
+
 The visible console rechecks aggregate health every 30 seconds and when it returns to the foreground. The refresh icon checks immediately. Background reads never submit a support action or keep an idle login alive. Look up records again for updated details.
 
 Run a separate `quill_server --dashboard` process on the administration host.
@@ -148,6 +150,10 @@ cannot unlock this console using an application token.
    Rotate the key by changing its digest and restarting this process.
 
 Read the health figures together before deciding on a support action.
+
+The **operational checks** panel points to unavailable probes, writer pressure, jobs waiting without recent workers, waits over ten minutes, expired leases and overdue intelligence runs. These checks use the current sample only. They do not restart work or change permissions.
+
+Use **Export anonymous health counts** to save a JSON snapshot for troubleshooting. It includes the observation time and numeric pool, connection, worker and queue totals. It omits endpoint names, identifiers, support lookups and credentials. A delayed update disables export until a fresh overview arrives.
 
 - **Server pools** probe each configured endpoint. A successful response from a load balancer can hide a failed replica. Check the [private gauges and smoke tests](monitoring.md#check-a-rollout) for the individual replica, event listener and optional bucket probe.
 - **PostgreSQL** compares the writer's [connections across all databases](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-DATABASE-VIEW) with its [ordinary connection capacity](https://www.postgresql.org/docs/17/runtime-config-connection.html#GUC-MAX-CONNECTIONS). Reserved slots are excluded from capacity. The dashboard warns at 90% of ordinary capacity. The count includes other clients and privileged connections, so it can exceed that threshold. Inspect each application pool separately before scaling.

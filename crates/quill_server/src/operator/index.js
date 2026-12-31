@@ -1,16 +1,22 @@
 'use strict'
 const el=id=>document.getElementById(id)
-let key='', idle, view='campaign', generation=0, refreshId=0
+let key='', idle, view='campaign', generation=0, refreshId=0, snapshot
 const dialog=document.querySelector('dialog')
 function lock(){
     key=''; generation++; refreshId++; clearTimeout(idle)
+    snapshot=null
+    el('export').disabled=true
+    el('attention').open=false
+    el('history').scrollTop=0
+    el('trend').open=false
+    el('samples').replaceChildren()
     el('refresh').disabled=false
     el('poolHint').hidden=el('stale').hidden=true
     dialog.close()
     el('app').hidden=el('lock').hidden=true
     el('login').hidden=false
     for(const input of document.querySelectorAll('input'))input.value=''
-    for(const id of ['notice','details','pools','health','queues','time'])el(id).replaceChildren()
+    for(const id of ['notice','details','pools','health','queues','time','status','guidance','title','explain'])el(id).replaceChildren()
 }
 function activity(){
     clearTimeout(idle)
@@ -53,7 +59,7 @@ function glyph(name){
     icon.setAttribute('aria-hidden','true')
     return icon
 }
-for(const id of ['lock','refresh'])el(id).append(glyph(id))
+for(const id of ['lock','refresh','export'])el(id).append(glyph(id))
 function statusCard(title,current,total,summary,warn=false){
     const card=node('div','')
     card.append(node('span',title))
@@ -85,11 +91,89 @@ function queue(title,stats){
     item('Expired leases',stats.expired,stats.expired>0)
     return section
 }
+// Construct a new, numeric-only projection. Never export the response,
+// named pools, support lookups, form values or operator identifiers.
+function counts(data){
+    const count=value=>Number.isSafeInteger(value)&&value>=0?value:null
+    const jobs=source=>({
+        waiting:count(source.queued),running:count(source.running),
+        oldestSeconds:count(source.oldest_seconds),expired:count(source.expired)
+    })
+    return {
+        captured:new Date().toISOString(),
+        database:{connections:count(data.database.connected),capacity:count(data.database.capacity)},
+        workers:{recent:count(data.workers),registered:count(data.workers_registered)},
+        pools:{ready:data.pools.filter(pool=>pool.ready===true).length,total:data.pools.length},
+        inference:{...jobs(data),scheduled:count(data.scheduled)},
+        intelligence:{...jobs(data.intelligence),overdue:count(data.intelligence.overdue)}
+    }
+}
+el('export').onclick=()=>{
+    if(!key || !snapshot || el('app').hidden || el('export').disabled)return
+    const link=document.createElement('a')
+    link.download='PWQ-health.json'
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}))
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+
+function guidance(data,pressure){
+    const issues=[]
+    if(pressure)issues.push('Writer near capacity. Check idle connections and pool sizes before adding replicas.')
+    if(data.pools.some(pool=>!pool.ready))issues.push('Pool unavailable. Check individual readiness probes and the event listener.')
+    if(data.queued && !data.workers)issues.push('Jobs waiting without recent workspace workers. Check worker registration and model availability.')
+    if(data.queued && data.oldest_seconds>600)issues.push('Jobs waiting over 10 minutes. Check model and hardware requirements.')
+    if(data.expired)issues.push('Expired job leases. Check worker health before reviewing campaign cleanup.')
+    if(data.intelligence.queued && data.intelligence.oldest_seconds>600)issues.push('Intelligence waiting over 10 minutes. Check provider capacity and worker availability.')
+    if(data.intelligence.expired || data.intelligence.overdue)issues.push('Interrupted intelligence runs. Review the affected run before retrying. Campaign cleanup does not restart it.')
+    const attention=el('attention')
+    const status=el('status')
+    if(!status.textContent || !attention.classList.contains('warn') && issues.length)attention.open=issues.length>0
+    attention.classList.toggle('warn',issues.length>0)
+    status.replaceChildren(glyph(issues.length?'flag':'check'),node('span',issues.length?
+        issues.length+' operational '+(issues.length===1?'check':'checks'):'No active warnings'))
+    if(!issues.length)issues.push(data.pools.length?'Checks use this snapshot only. Verify individual replica health separately.':'Readiness checks are unavailable until pool probes are configured.')
+    el('guidance').replaceChildren(...issues.map(issue=>node('li',issue)))
+}
+
+// Keep only the four displayed aggregates. Never retain the response,
+// operator lookups, names, keys or health history after locking.
+function sample({captured,database,pools,inference,intelligence}){
+    const history=el('samples'), viewport=el('history')
+    const offset=viewport.scrollTop
+    const row=node('tr','')
+    const time=new Date(captured).toTimeString().slice(0,8)
+    const writer=database.capacity && database.connections!=null ?
+        Math.round(database.connections*100/database.capacity)+'%' : '—'
+    const waiting=inference.waiting==null || intelligence.waiting==null ?
+        '—' : inference.waiting+intelligence.waiting
+    function reading(value,warning){
+        const cell=node('td',value,warning?'warn':'')
+        if(warning){
+            cell.title=warning
+            cell.prepend(glyph('flag'),node('span',warning+'. ','sr'))
+        }
+        row.append(cell)
+    }
+    reading(time)
+    reading(writer,database.capacity && database.connections>=database.capacity*.9?'Writer near capacity':'')
+    reading(pools.total?pools.ready+' / '+pools.total:'—',pools.ready<pools.total?'Pool unavailable':'')
+    reading(waiting)
+    history.prepend(row)
+    while(history.childElementCount>20)history.lastElementChild.remove()
+    // Follow live samples at the top, otherwise anchor the row under review.
+    if(offset>0)viewport.scrollTop=offset+row.getBoundingClientRect().height
+}
+
 function health(data){
     const {connected,capacity}=data.database
     const pressure=connected>=capacity*.9
     const message=connected>=capacity?'Ordinary limit reached':
         pressure?'Near ordinary limit':'PostgreSQL · ordinary slot limit'
+    guidance(data,pressure)
+    snapshot=counts(data)
+    sample(snapshot)
+    el('export').disabled=false
     const pg=statusCard('Writer connections',connected,capacity,message,pressure)
     const workers=statusCard('Workspace workers',data.workers,data.workers_registered,
         'Recent / registered · 5 min or live lease')
@@ -116,11 +200,16 @@ async function refresh(background=false){
     el('refresh').disabled=false
     if(current!==generation)return
     el('stale').hidden=!!data
-    if(!data)return
+    if(!data){snapshot=null;el('export').disabled=true;return}
     if(!data.database||!data.intelligence){
         lock()
         el('notice').textContent='Reapply deployment/operator.sql on the writer before using this dashboard.'
         return
+    }
+    if(data.support!==true && !el('tools').hidden){
+        reset()
+        dialog.close()
+        for(const id of ['target','username','workspace'])el(id).value=''
     }
     el('tools').hidden=data.support!==true
     el('login').hidden=true

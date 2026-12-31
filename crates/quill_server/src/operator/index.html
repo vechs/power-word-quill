@@ -7,6 +7,7 @@
 <template id="glyph-refresh"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M20 10a8.5 8.5 0 1 0-.5 5"/></svg></template>
 <template id="glyph-check"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></template>
 <template id="glyph-flag"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4c6-5 10 5 16 0v11c-6 5-10-5-16 0"/></svg></template>
+<template id="glyph-export"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M3 13v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6"/></svg></template>
 <!-- End generated operator icons -->
 <header><img src="logo.svg" width="39" alt=""><strong>Power Word Quill</strong><span>Operations</span><button id="lock" class="icon" aria-label="Lock dashboard" title="Lock dashboard" hidden></button></header>
 <main>
@@ -15,12 +16,19 @@
 <div class="bar">
 <h1>Instance health</h1>
 <div id="updated"><small id="time"></small><small id="stale" hidden role="status">Update delayed</small></div>
+<button id="export" class="icon" aria-label="Export anonymous health counts" title="Export anonymous health counts" disabled></button>
 <button id="refresh" class="icon" aria-label="Refresh health" title="Refresh health"></button>
 </div>
+<details id="attention"><summary><span id="status"></span></summary><ul id="guidance"></ul></details>
 <div id="health" class="grid"></div>
 <section id="servers" aria-labelledby="poolTitle"><h2 id="poolTitle">Server pools</h2><div id="pools"></div>
 <p id="poolHint" hidden>Check the pool’s readiness probe, then inspect the writer, storage and event listener for each replica.</p></section>
 <section aria-labelledby="queueTitle"><h2 id="queueTitle">Worker queues</h2><div id="queues"></div></section>
+<details id="trend"><summary id="trend-title">Recent health</summary>
+<p id="trend-help">Last 20 successful checks, newest first. Cleared on lock.</p>
+<div id="history" tabindex="0" role="region" aria-labelledby="trend-title" aria-describedby="trend-help">
+<table><thead><tr><th scope="col">Time</th><th scope="col">Writer</th><th scope="col">Ready <span>pools</span></th><th scope="col">Waiting <span>jobs</span></th></tr></thead>
+<tbody id="samples"></tbody></table></div></details>
 <div id="tools" hidden><h2>Support tools</h2>
 <p>Look up an exact ID. Campaign titles, dialogue, audio and credentials stay private.</p>
 <nav aria-label="Support tools"><button data-view="campaign">Campaign</button><button data-view="workspace">Workspace</button><button data-view="account">Account</button><button data-view="recovery">Password reset</button></nav>
