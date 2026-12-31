@@ -640,6 +640,10 @@ impl Portal {
             container = container.child(n.text.clone());
         }
         for child in &n.children {
+            // Wide Notebook layouts already show the index beside the note.
+            if !compact && n.has("note-page") && child.has("index-return") {
+                continue;
+            }
             // The same Rust controls are hosted above the scrolling page.
             #[cfg(target_family = "wasm")]
             if child.has("section-tabs") || child.has("knowledge-nav") {

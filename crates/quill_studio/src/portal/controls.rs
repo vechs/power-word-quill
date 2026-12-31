@@ -144,6 +144,22 @@ impl Portal {
                         .child(title.to_owned()),
                 )
                 .when(!sub.is_empty(), |b| b.child(ui.caption(sub).truncate()))
+                .when_some(
+                    n.children.iter().find(|child| child.has("note-audience")),
+                    |b, audience| {
+                        b.flex_none().child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap_1()
+                                .min_w_0()
+                                .when_some(symbol(audience), |row, icon| {
+                                    row.child(ui.glyph(icon.path(), 14., p.muted))
+                                })
+                                .child(ui.caption(audience.text.clone()).min_w_0().flex_1()),
+                        )
+                    },
+                )
         } else if n.has("swatch")
             && let Some(chip) = n.value.parse().ok().and_then(|number| {
                 quill_design::transcript::Swatch::new(number, vision_profile(), p.panel)
