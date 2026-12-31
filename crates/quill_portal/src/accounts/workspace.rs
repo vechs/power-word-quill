@@ -3,19 +3,6 @@
 use super::*;
 const ROLES: &[&str] = &["viewer", "player", "editor", "gm"];
 
-fn size(bytes: &Value) -> String {
-    bytes.as_u64().map_or_else(
-        || "Unlimited".into(),
-        |n| {
-            if n < 1048576 {
-                format!("{n} bytes")
-            } else {
-                format!("{:.2} MiB", n as f64 / 1048576.)
-            }
-        },
-    )
-}
-
 fn selector(title: &str, key: &str, value: &str, choices: Vec<(String, String)>) -> Node {
     label(title, select(key, value, choices))
 }
@@ -172,33 +159,60 @@ impl App {
         }
         choices
     }
+    fn usage_size(&self, bytes: &Value) -> String {
+        bytes.as_u64().map_or_else(
+            || self.message("Unlimited").to_owned(),
+            |n| {
+                if n < 1048576 {
+                    self.message_with("{} bytes", &[&n])
+                } else {
+                    format!("{:.2} MiB", n as f64 / 1048576.)
+                }
+            },
+        )
+    }
+
     fn usage_card(&self) -> Node {
         let usage = &self.accounts.usage;
         let limit = match usage.get("effective_limit") {
-            Some(Value::Null) => "Unlimited".to_owned(),
+            Some(Value::Null) => self.message("Unlimited").to_owned(),
             Some(value) if value.is_u64() && usage["available"].is_u64() => {
-                format!("{} · {} available", size(value), size(&usage["available"]))
+                format!(
+                    "{} · {}",
+                    self.usage_size(value),
+                    self.message_with("{} available", &[&self.usage_size(&usage["available"])])
+                )
             }
-            _ => "Unavailable".to_owned(),
+            _ => self.message("Unavailable").to_owned(),
         };
         let mut entries = vec![
             text(
                 "p",
                 format!(
-                    "Members {} · Sessions {} · Tracks {}",
-                    usage["members"], usage["sessions"], usage["tracks"]
+                    "{} {} · {} {} · {} {}",
+                    self.message("Members"),
+                    usage["members"],
+                    self.message("Sessions"),
+                    usage["sessions"],
+                    self.message("Tracks"),
+                    usage["tracks"]
                 ),
             ),
             text(
                 "p",
-                format!(
+                self.message_with(
                     "{} stored · {} reserved · Incomplete uploads {}",
-                    size(&usage["received"]),
-                    size(&usage["reserved"]),
-                    usage["pending"]
+                    &[
+                        &self.usage_size(&usage["received"]),
+                        &self.usage_size(&usage["reserved"]),
+                        &usage["pending"],
+                    ],
                 ),
             ),
-            text("strong", format!("Recording limit · {limit}")),
+            text(
+                "strong",
+                format!("{} · {limit}", self.message("Recording limit")),
+            ),
         ];
         match s(usage, "pressure") {
             "high" => entries.push(caption(
@@ -214,16 +228,16 @@ impl App {
         if usage["retired_bytes"].as_u64().is_some_and(|n| n > 0) {
             entries.push(text(
                 "small",
-                format!(
+                self.message_with(
                     "{} in retired recordings. Ask the operator about cleanup.",
-                    size(&usage["retired_bytes"])
+                    &[&self.usage_size(&usage["retired_bytes"])],
                 ),
             ));
         }
         let advanced = self.get("usage-advanced") == "true";
         entries.push(row(vec![
             command("Recording limit", "a:limit"),
-            disclosure("Advanced", "a:usage-advanced", advanced),
+            disclosure(self.message("Advanced"), "a:usage-advanced", advanced),
         ]));
         if advanced {
             entries.push(
@@ -382,7 +396,7 @@ impl App {
                         "small",
                         format!(
                             "Server limit · {}. The lower limit applies. Clear to remove your limit, or enter zero to prevent new uploads.",
-                            size(&a.usage["operator_limit"])
+                            self.usage_size(&a.usage["operator_limit"])
                         ),
                     ),
                     primary("Save limit", "a:limit-save"),

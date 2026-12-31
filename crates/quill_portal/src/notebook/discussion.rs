@@ -425,7 +425,7 @@ impl App {
         let mut body = vec![
             text(
                 "small",
-                format!("Discussion · {}", destination(m, self.demo)),
+                format!("{} · {}", self.message("Discussion"), self.destination(m)),
             ),
             row(buttons),
             self.reactions_row(data, ""),

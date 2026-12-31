@@ -90,8 +90,9 @@ impl App {
         let id = s(item, "id");
         let index = collection(item);
         let name = collection_name(index);
-        let mut card = KnowledgeCard::compact(name, collection_glyph(name), s(item, "title"));
-        card.origin = origin(item, self.demo).into();
+        let mut card =
+            KnowledgeCard::compact(self.message(name), collection_glyph(name), s(item, "title"));
+        card.origin = self.message(origin(item, self.demo)).into();
         let mut class = format!("entry tint-{index}");
         if compact {
             class.push_str(" compact-card");
@@ -232,7 +233,7 @@ impl App {
         match self.tab.as_str() {
             "Prepare" => self.desk_view(),
             "Timeline" => self.timeline_view(&items, &visible),
-            "Graph" => k.graph_view(&items, page, self.demo),
+            "Graph" => k.graph_view(&items, page, self.demo, |key| self.message(key)),
             _ => self.board_view(&items, &visible),
         }
     }

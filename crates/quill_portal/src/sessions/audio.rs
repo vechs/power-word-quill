@@ -92,7 +92,7 @@ impl App {
         let duration = audio["total"].as_f64().unwrap_or(0.).max(0.);
         let mut seek = field("range", "playback", at.to_string())
             .class("pwq-seek")
-            .hint("Playback position")
+            .hint(self.message("Playback position"))
             .action("s:seek")
             .disabled(duration <= 0.);
         seek.min = "0".into();
@@ -103,7 +103,7 @@ impl App {
         let paused = active.is_none() || audio["paused"] == true;
         let mut volume = field("range", "playback-volume", transport.volume.to_string())
             .class("audio-volume")
-            .hint("Volume")
+            .hint(self.message("Volume"))
             .action("s:volume");
         volume.min = "0".into();
         volume.max = "100".into();
@@ -121,12 +121,12 @@ impl App {
                     })
                     .collect(),
             )
-            .hint("Recording")
+            .hint(self.message("Recording"))
             .action("s:choose-track")
         } else {
             text("strong", name)
         };
-        let playback = if paused { "Play" } else { "Pause" };
+        let playback = self.message(if paused { "Play" } else { "Pause" });
         let mut controls = vec![
             button(playback, "s:toggle")
                 .glyph(if paused { Glyph::Play } else { Glyph::Pause }.path())
@@ -152,7 +152,7 @@ impl App {
                     .collect(),
             )
             .class("audio-speed")
-            .hint("Playback speed")
+            .hint(self.message("Playback speed"))
             .action("s:rate"),
         ];
         let mut settings = vec![
@@ -167,8 +167,9 @@ impl App {
         ];
         if active.is_some() {
             settings.extend([
-                button(format!("−{} s", prefs.backward), "s:back").hint("Skip back"),
-                button(format!("+{} s", prefs.forward), "s:forward").hint("Skip forward"),
+                button(format!("−{} s", prefs.backward), "s:back").hint(self.message("Skip back")),
+                button(format!("+{} s", prefs.forward), "s:forward")
+                    .hint(self.message("Skip forward")),
                 command("Restart", "s:restart")
                     .glyph(Glyph::Refresh.path())
                     .class("tool-icon")
@@ -267,7 +268,7 @@ impl App {
                             .glyph(Glyph::Check.path())
                     } else {
                         command("Play", format!("s:play:{i}"))
-                            .hint(format!("Play {name}"))
+                            .hint(format!("{} {name}", self.message("Play")))
                             .class("cue")
                     },
                 ],
@@ -526,6 +527,20 @@ mod tests {
         assert!(!contains(&app.sessions_view(), "s:audio"));
         app.sessions_action("s:mic-open", "");
         assert!(!app.sessions.room.watching);
+    }
+
+    #[test]
+    fn player_localises_controls_without_translating_track_names() {
+        let mut app = App {
+            labels: crate::runtime::labels(&[json!("de")]),
+            ..App::default()
+        };
+        app.sessions.tracks = json!([{"track":"Play","upload_id":"track"}]);
+        let player = app.player_view();
+        let controls = &player.children[0].children;
+        assert_eq!(controls[0].hint, "Abspielen Play");
+        assert_eq!(controls[1].text, "Play");
+        assert_eq!(controls[3].hint, app.labels["Playback position"]);
     }
 
     #[test]

@@ -94,7 +94,13 @@ impl Knowledge {
         }
     }
 
-    pub(super) fn graph_view(&self, items: &[&Value], page: Node, demo: bool) -> Node {
+    pub(super) fn graph_view<'a>(
+        &self,
+        items: &[&Value],
+        page: Node,
+        demo: bool,
+        message: impl Fn(&'static str) -> &'a str,
+    ) -> Node {
         let f = self.filter.view;
         let index: HashMap<_, _> = items
             .iter()
@@ -220,12 +226,12 @@ impl Knowledge {
         let link_label = |i| {
             Direction::from_edges(edges.contains(&(i, root)), edges.contains(&(root, i)))
                 .map_or_else(
-                    || "Shared source".to_owned(),
+                    || message("Shared source").to_owned(),
                     |direction| {
                         format!(
                             "{} {}",
                             direction.symbol(),
-                            GraphAction::Direction(direction).label_key()
+                            message(GraphAction::Direction(direction).label_key())
                         )
                     },
                 )
@@ -243,20 +249,27 @@ impl Knowledge {
                     && !f.expanded
                     && f.layers == 0
                 {
-                    "Shared source"
+                    message("Shared source")
                 } else {
-                    origin(item, demo)
+                    message(origin(item, demo))
                 };
-                let GraphCard { mut card, action } =
-                    GraphCard::new(n, collection(item), title, source);
+                let index = collection(item);
+                let GraphCard { mut card, action } = GraphCard::new(n, index, title, source);
+                message(GraphCard::label_key(index)).clone_into(&mut card.category);
                 let (action, class) = match action {
                     ActivateCard::Read => (format!("read:{key}"), "hub"),
                     ActivateCard::Follow => (format!("k:node:{key}"), "neighbour"),
                 };
                 card.excerpt = if n == 0 {
-                    format!("{explicit} linked · {} shared sources", total - explicit)
+                    let count = message("{} linked · {} shared sources");
+                    quill_design::messages::interpolate(
+                        count,
+                        &[],
+                        &[&explicit, &(total - explicit)],
+                    )
+                    .unwrap_or_else(|| count.to_owned())
                 } else if depth(i) > 1 {
-                    "Indirect link".into()
+                    message("Indirect link").into()
                 } else {
                     link_label(i)
                 };
@@ -315,14 +328,15 @@ impl Knowledge {
                             ""
                         },
                     )
-                    .hint(action.label_key())
+                    .hint(message(action.label_key()))
                     .disabled(!self.filter.enabled(action))
             };
             inspector.children.push(row(vec![
                 step(GraphAction::Fewer),
                 text(
                     "small",
-                    self.filter.depth_label(GraphAction::Layers.label_key()),
+                    self.filter
+                        .depth_label(message(GraphAction::Layers.label_key())),
                 ),
                 step(GraphAction::Deeper),
                 step(GraphAction::ZoomOut),

@@ -453,6 +453,7 @@ impl App {
         let generation = self.generation + 1;
         let user = explicit.then(|| self.workspace["user_id"].clone());
         *self = Self {
+            labels: std::mem::take(&mut self.labels),
             demo,
             generation,
             route_scope: self.route_scope.wrapping_add(1),

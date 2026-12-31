@@ -259,7 +259,7 @@ impl App {
         let owner = self.owned_note(m);
         let mut children = vec![text(
             "small",
-            format!("Version {} · {}", version(m), destination(m, self.demo)),
+            format!("Version {} · {}", version(m), self.destination(m)),
         )];
         if m["visibility"] != "private" {
             let mut controls = vec![

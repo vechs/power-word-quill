@@ -8,6 +8,7 @@ pub mod graph;
 pub mod handout;
 pub mod journal;
 pub mod knowledge;
+pub mod messages;
 pub mod navigation;
 mod palette;
 pub mod pf2e;

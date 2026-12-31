@@ -14,7 +14,6 @@ struct Binding {
 #[derive(Default)]
 pub struct Controller {
     app: App,
-    labels: Value,
     languages: Vec<Value>,
     locale: String,
     sequence: u32,
@@ -36,7 +35,7 @@ impl std::fmt::Debug for Controller {
 }
 // Reuse the server catalogues and match browser language preference order.
 // Keep only the active language, and avoid parsing for the English default.
-fn labels(languages: &[Value]) -> Value {
+pub(super) fn labels(languages: &[Value]) -> Value {
     for code in languages.iter().filter_map(Value::as_str) {
         let code = code
             .split('-')
@@ -60,7 +59,10 @@ impl Controller {
     /// Construct one host. A demo never reads an authenticated server session.
     pub fn start(boot: Value) -> Self {
         let mut this = Self {
-            labels: labels(arr(&boot, "languages")),
+            app: App {
+                labels: labels(arr(&boot, "languages")),
+                ..App::default()
+            },
             languages: arr(&boot, "languages").to_vec(),
             ..Self::default()
         };
@@ -121,7 +123,7 @@ impl Controller {
         let prefs = self.preferences();
         if self.locale != prefs.language {
             self.locale = prefs.language;
-            self.labels = if self.locale.is_empty() {
+            self.app.labels = if self.locale.is_empty() {
                 labels(&self.languages)
             } else {
                 labels(&[json!(self.locale)])
@@ -196,19 +198,19 @@ impl Controller {
         next.insert(name, id);
         n.id = id;
         if let Some(key) = n.message
-            && let Some(label) = self.labels[key].as_str()
+            && let Some(label) = self.app.labels[key].as_str()
         {
             label.clone_into(&mut n.text);
         }
         if n.message == Some("Home") && n.action == "tab:Home" {
             // The shared Home message names a physical keyboard key.
-            self.labels["Campaign home"]
+            self.app.labels["Campaign home"]
                 .as_str()
                 .unwrap_or("Home")
                 .clone_into(&mut n.text);
         }
         if (n.kind == "search" || n.kind == "button" && n.message.is_some())
-            && let Some(label) = self.labels[n.hint.as_str()].as_str()
+            && let Some(label) = self.app.labels[n.hint.as_str()].as_str()
         {
             label.clone_into(&mut n.hint);
         }
@@ -219,10 +221,10 @@ impl Controller {
             n.hint = format!("{} · {}", n.text, n.value);
             n.text.clear();
         } else if n.has("swatch-reset") {
-            let theme = self.labels[n.hint.as_str()].as_str().unwrap_or(&n.hint);
+            let theme = self.app.labels[n.hint.as_str()].as_str().unwrap_or(&n.hint);
             n.hint = format!("{} · {theme}", n.text);
         } else if n.has("swatch-grid")
-            && let Some(label) = self.labels[n.hint.as_str()].as_str()
+            && let Some(label) = self.app.labels[n.hint.as_str()].as_str()
         {
             label.clone_into(&mut n.hint);
         }
@@ -231,11 +233,18 @@ impl Controller {
         if n.kind == "select"
             && matches!(
                 n.key.as_str(),
-                "n:kind" | "n:visibility" | "visibility" | "vision" | "light" | "language"
+                "k:group"
+                    | "journal-status"
+                    | "n:kind"
+                    | "n:visibility"
+                    | "visibility"
+                    | "vision"
+                    | "light"
+                    | "language"
             )
         {
             for choice in &mut n.options {
-                if let Some(label) = self.labels[choice.label.as_str()].as_str() {
+                if let Some(label) = self.app.labels[choice.label.as_str()].as_str() {
                     label.clone_into(&mut choice.label);
                 }
             }
@@ -958,14 +967,14 @@ mod tests {
         c.app.selected["campaign"] = json!("Notebook");
         let page = c.view();
         let tab = find(&page, "tab:Notebook").expect("notebook tab");
-        assert_eq!(tab.text, c.labels["Notebook"]);
+        assert_eq!(tab.text, c.app.labels["Notebook"]);
         assert_ne!(tab.text, "Notebook");
         let mut name = text("h2", "Notebook");
         c.bind(&mut name, &mut HashMap::new(), &mut 0);
         assert_eq!(name.text, "Notebook");
         let mut kind = select("n:kind", "note", vec![("note".into(), "Note".into())]);
         c.bind(&mut kind, &mut HashMap::new(), &mut 0);
-        assert_eq!(kind.options[0].label, c.labels["Note"]);
+        assert_eq!(kind.options[0].label, c.app.labels["Note"]);
         assert_eq!(kind.options[0].value, "note");
         let mut line = select("n:line", "id", vec![("id".into(), "Note".into())]);
         c.bind(&mut line, &mut HashMap::new(), &mut 0);
@@ -978,6 +987,69 @@ mod tests {
         let reset = find(&page, "s:swatch:0").expect("theme colour");
         assert!(reset.hint.starts_with("Zurücksetzen"));
     }
+    #[test]
+    fn translated_metadata_keeps_user_titles_and_filters_in_their_original_domain() {
+        let mut c = Controller::start(json!({"demo":true,"auto":true,"languages":["de-AT"]}));
+        c.app.go("Notebook");
+        let page = c.view();
+        assert_eq!(
+            find(&page, "n:unread").expect("unread").text,
+            "Ungelesen · 0"
+        );
+        c.app.go("Board");
+        let page = c.view();
+        let group = find(&page, "k:group").expect("group");
+        assert_eq!(group.hint, "Gruppieren nach");
+        assert!(
+            group
+                .options
+                .iter()
+                .any(|c| c.value == "Status" && c.label == "Nach Status gruppieren")
+        );
+        let lane = find(&page, "k:lane").expect("lane");
+        assert!(
+            lane.options
+                .iter()
+                .any(|c| c.value == "Open questions" && c.label.starts_with("Offene Fragen · "))
+        );
+        assert!(c.input(lane.id, "change", "Open questions"));
+        assert_eq!(
+            find(&c.view(), "k:lane").expect("focused").value,
+            "Open questions"
+        );
+
+        c.app.go("Graph");
+        c.app.items = vec![
+            json!({"id":"a","title":"Sources","kind":"knowledge","category":"Lore","related":["b"]}),
+            json!({"id":"b","title":"Incoming","kind":"knowledge","category":"Location"}),
+        ];
+        c.app.graph_start();
+        let page = c.view();
+        let card = find(&page, "k:node:b").expect("connected card");
+        let view = card.card.as_ref().expect("presentation");
+        assert_eq!(view.title, "Incoming");
+        assert_eq!(view.category, "Ort");
+        assert_eq!(view.excerpt, "→ Ausgehend");
+        assert!(card.text.contains("Incoming, Ort, → Ausgehend"));
+        assert_eq!(
+            find(&page, "k:focus").expect("names").options[0].label,
+            "Sources"
+        );
+        assert!(c.input(card.id, "click", ""));
+        let page = c.view();
+        assert_eq!(
+            find(&page, "k:node:a")
+                .expect("reverse")
+                .card
+                .as_ref()
+                .expect("card")
+                .excerpt,
+            "← Eingehend"
+        );
+        c.app.end_session(true);
+        assert_eq!(c.app.message("Sources"), "Quellen");
+    }
+
     #[test]
     fn expired_tour_is_not_restored() {
         let c =

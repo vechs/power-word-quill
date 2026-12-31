@@ -1,5 +1,6 @@
 //! Localise UI copy at the point of use. Never translate arbitrary values
 //! such as a speaker called "Save", paths, feed fields or model input.
+use quill_design::messages::interpolate;
 use std::{
     collections::HashMap,
     fmt::Display,
@@ -98,31 +99,6 @@ fn localized_date(locale: &str, date: jiff::civil::Date, style: DateLabel) -> St
         }
     };
     date.strftime(pattern).to_string()
-}
-
-// Treat interpolation values as opaque. A value containing braces cannot
-// introduce another placeholder. Named values can move within the sentence.
-fn interpolate(
-    mut text: &str,
-    named: &[(&str, &dyn Display)],
-    args: &[&dyn Display],
-) -> Option<String> {
-    use std::fmt::Write;
-    let mut result = String::with_capacity(text.len());
-    let mut args = args.iter();
-    while let Some((prefix, after)) = text.split_once('{') {
-        let (key, rest) = after.split_once('}')?;
-        let value = if key.is_empty() {
-            *args.next()?
-        } else {
-            named.iter().find(|(name, _)| *name == key)?.1
-        };
-        result.push_str(prefix);
-        write!(result, "{value}").ok()?;
-        text = rest;
-    }
-    result.push_str(text);
-    args.next().is_none().then_some(result)
 }
 
 pub fn render(source: &str, named: &[(&str, &dyn Display)], args: &[&dyn Display]) -> String {

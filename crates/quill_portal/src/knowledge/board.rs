@@ -194,20 +194,24 @@ impl App {
             .collect();
         controls.push(
             select("k:group", group_id(kind), options)
-                .hint("Group by")
+                .hint(self.message("Group by"))
                 .action("k:group"),
         );
         // The same focus and per-lane pages survive switching between columns.
         let mut choices = vec![(
             "".to_string(),
             format!(
-                "All columns · {}",
+                "{} · {}",
+                self.message("All columns"),
                 columns.iter().map(Vec::len).sum::<usize>()
             ),
         )];
         for (i, entries) in columns.iter().enumerate() {
             let name = heading(kind, i);
-            choices.push((name.to_string(), format!("{name} · {}", entries.len())));
+            choices.push((
+                name.to_string(),
+                format!("{} · {}", self.message(name), entries.len()),
+            ));
         }
         controls.push(
             select(
@@ -215,7 +219,7 @@ impl App {
                 board.focus.map(|i| heading(kind, i)).unwrap_or_default(),
                 choices,
             )
-            .hint("Show column")
+            .hint(self.message("Show column"))
             .action("k:lane"),
         );
         let mut lanes = vec![];

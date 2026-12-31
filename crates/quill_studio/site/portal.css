@@ -141,8 +141,10 @@ body.hybrid #pwq-reader > div button.refresh-action[data-glyph] {
         }
     }
     @media (max-width:720px) {
-        &:has(> h2) > button[aria-pressed] {flex:1 1 30%; min-width:0; overflow-wrap:anywhere}
-        &:has(> h2) > button:not([aria-pressed]) {flex:1 1 42%; margin-inline-start:0}
+        /* Size primary tabs by their translated labels. Three tabs reserve
+           at least 60% so even short names leave actions on their own row. */
+        &:has(> h2) > button[aria-pressed] {flex:1 1 auto; min-width:20%; overflow-wrap:anywhere}
+        &:has(> h2) > button:not([aria-pressed]) {flex:1 1 42%; align-self:stretch; margin-inline-start:0}
     }
 }
 #pwq-reader header {position:relative}

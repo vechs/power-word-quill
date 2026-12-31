@@ -24,12 +24,17 @@ pub struct GraphCard {
 }
 
 impl GraphCard {
-    /// The first card is always the centre of the current diagram.
-    pub fn new(index: usize, collection: usize, title: &str, origin: &str) -> Self {
-        let label = journal::COLLECTIONS
+    /// Fixed name shared by translated cards and the default presentation.
+    pub fn label_key(collection: usize) -> &'static str {
+        journal::COLLECTIONS
             .get(collection)
             .copied()
-            .unwrap_or("Notebook");
+            .unwrap_or("Notebook")
+    }
+
+    /// The first card is always the centre of the current diagram.
+    pub fn new(index: usize, collection: usize, title: &str, origin: &str) -> Self {
+        let label = Self::label_key(collection);
         let mut card = KnowledgeCard::compact(label, collection_glyph(label), title);
         card.origin = origin.into();
         Self {

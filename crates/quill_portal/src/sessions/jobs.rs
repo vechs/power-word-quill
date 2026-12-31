@@ -119,7 +119,7 @@ impl App {
                 text(
                     "h3",
                     [
-                        task_label(s(job, "kind")),
+                        self.message(task_label(s(job, "kind"))),
                         s(job, "track"),
                         status,
                         s(job, "phase"),
@@ -182,17 +182,23 @@ impl App {
                 .find(|t| t["track"] == self.get("track"))
                 .and_then(|t| t["size"].as_f64())
                 .map_or_else(
-                    || "Full track".to_owned(),
-                    |size| format!("Full track · {:.1} MiB", size / 1048576.),
+                    || self.message("Full track").to_owned(),
+                    |size| {
+                        format!(
+                            "{} · {:.1} MiB",
+                            self.message("Full track"),
+                            size / 1048576.
+                        )
+                    },
                 )
         } else if let Some((a, b)) = interval(start, end) {
             format!("{}–{} s", f64::from(a) / 1000., f64::from(b) / 1000.)
         } else {
-            "Check times".to_owned()
+            self.message("Check times").to_owned()
         };
         let expanded = self.get("job-range") == "true";
         fields.push(disclosure(
-            format!("Audio range · {summary}"),
+            format!("{} · {summary}", self.message("Audio range")),
             "s:job-range",
             expanded,
         ));
@@ -210,7 +216,10 @@ impl App {
             if let Some((from, to)) = interval(start, end) {
                 fields.push(text(
                     "small",
-                    format!("{:.1} minutes of audio", f64::from(to - from) / 60_000.),
+                    self.message_with(
+                        "{} minutes of audio",
+                        &[&format!("{:.1}", f64::from(to - from) / 60_000.)],
+                    ),
                 ));
             }
         }
@@ -219,20 +228,20 @@ impl App {
     fn worker_fields(&self, fields: &mut Vec<Node>) {
         let schedule = self.get("schedule");
         let when = if schedule.is_empty() {
-            "As soon as available".to_owned()
+            self.message("As soon as available").to_owned()
         } else {
-            format!("{} local", schedule.replace('T', " "))
+            self.message_with("{} local", &[&schedule.replace('T', " ")])
         };
         let speech = self.get("kind") != "llm";
         let summary = if speech {
             let worker = match self.get("compute") {
                 "cpu" => "CPU",
                 "gpu" => "GPU",
-                _ => "Any worker",
+                _ => self.message("Any worker"),
             };
             format!("{worker} · {when}")
         } else {
-            format!("Schedule · {when}")
+            format!("{} · {when}", self.message("Schedule"))
         };
         let expanded = self.get("job-plan") == "true";
         fields.push(disclosure(summary, "s:job-plan", expanded));
@@ -240,7 +249,15 @@ impl App {
             if speech {
                 fields.push(labelled(
                     "Worker",
-                    select("compute", self.get("compute"), opt(&["any", "cpu", "gpu"])),
+                    select(
+                        "compute",
+                        self.get("compute"),
+                        vec![
+                            ("any".into(), self.message("Any worker").into()),
+                            ("cpu".into(), "CPU".into()),
+                            ("gpu".into(), "GPU".into()),
+                        ],
+                    ),
                 ));
             }
             fields.push(labelled(
@@ -271,7 +288,7 @@ impl App {
                     &["whisper", "rewhisper", "llm"][..]
                 }
                 .iter()
-                .map(|&k| (k.to_owned(), task_label(k).to_owned()))
+                .map(|&k| (k.to_owned(), self.message(task_label(k)).to_owned()))
                 .collect();
                 let mut fields = vec![
                     labelled("Task", select("kind", self.get("kind"), options)),
@@ -288,7 +305,7 @@ impl App {
                         caption("small","The worker can access the complete recording even for a selected range."),
                         labelled("Recording",select("track",self.get("track"),tracks.iter().map(|v|{let t=s(v,"track");(t.into(),t.into())}).collect()).action("s:clear-diarise")),
                         labelled("Speech model",select("model",self.get("model"),opt(&["default","small","medium","turbo","large"]))),
-                        indicator("diarise","Group voices for this job (diarisation)",self.get("diarise")=="true").class("voice-group"),
+                        indicator("diarise",self.message("Group voices for this job (diarisation)"),self.get("diarise")=="true").class("voice-group"),
                         caption("small","Anonymous suggestions only. Leave off for separate tracks or existing speaker labels."),
                     ]);
                     self.audio_range_fields(&mut fields);
@@ -627,6 +644,14 @@ mod tests {
                 "Any worker · As soon as available"
             ]
         );
+        app.labels = crate::runtime::labels(&[json!("de")]);
+        assert_eq!(
+            summaries(&app),
+            [
+                "Audiobereich · Ganze Spur · 1.0 MiB",
+                "Beliebiger Worker · Sobald verfügbar"
+            ]
+        );
         app.sessions_action("s:job-range", "");
         app.sessions_action("s:job-plan", "");
         assert!(summaries(&app).is_empty());
@@ -643,7 +668,10 @@ mod tests {
         app.sessions_action("s:job-range", "");
         assert_eq!(
             summaries(&app),
-            ["Audio range · 10–31.75 s", "GPU · 2027-02-01 09:15 local"]
+            [
+                "Audiobereich · 10–31.75 s",
+                "GPU · 2027-02-01 09:15 Ortszeit"
+            ]
         );
         app.sessions_action("s:submit", "");
         assert_eq!(app.effects.len(), 1);
@@ -665,7 +693,7 @@ mod tests {
         assert_eq!(summaries(&app).len(), 2);
         assert!(app.get("schedule").is_empty());
         app.set("kind", "llm");
-        assert_eq!(summaries(&app), ["Schedule · As soon as available"]);
+        assert_eq!(summaries(&app), ["Zeitplan · Sobald verfügbar"]);
     }
 
     #[test]

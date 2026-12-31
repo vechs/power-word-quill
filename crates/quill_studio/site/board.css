@@ -63,9 +63,10 @@ body.hybrid #pwq-reader > div .board-page {
     @media (max-width:829px) {
         & .board-tools h2, & .desktop-default {display:none}
         & .board-tools {position:sticky; top:0; padding-block:4px; background:var(--pwq-paper); z-index:1}
-        & .board-tools :is(button,select), & .lane-header button {min-height:44px}
+        & .board-tools :is(button,select), & .lane-header button {min-height:var(--pwq-touch)}
+        & :is(.board-tools,.lane-header) button[data-compact] {min-width:var(--pwq-touch)}
         & .board-tools select {flex:1 1 auto}
-        & .phone-default {display:inline-flex}
+        & .phone-default {display:inline-flex; justify-content:center; align-items:center}
         & .lane {width:100%; flex-basis:auto; min-width:0}
         & .lanes {height:auto; overflow:visible}
         & .auto-density button[data-tile].entry {padding:var(--pwq-gap); row-gap:4px}

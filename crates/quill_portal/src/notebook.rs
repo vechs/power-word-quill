@@ -54,18 +54,6 @@ fn version(item: &Value) -> u64 {
 fn has(item: &Value, key: &str, id: &str) -> bool {
     arr(item, key).iter().any(|x| x == id)
 }
-fn destination(item: &Value, demo: bool) -> String {
-    let local = item["local"] == true;
-    let place = Destination::new(local, demo).label_key();
-    if !local
-        && let Some(audience) = Audience::ALL
-            .into_iter()
-            .find(|a| a.key() == s(item, "visibility"))
-    {
-        return join(&[place, audience.label_key()]);
-    }
-    place.to_owned()
-}
 fn join(values: &[&str]) -> String {
     values
         .iter()
@@ -101,6 +89,26 @@ fn image_key(item: &Value, slot: &str) -> String {
 }
 
 impl App {
+    fn kind_label<'a>(&'a self, material: &'a Value) -> &'a str {
+        let wire = s(material, "kind");
+        quill_design::composer::Kind::choices(true)
+            .find(|kind| kind.key() == wire)
+            .map_or(wire, |kind| self.message(kind.label_key()))
+    }
+
+    fn destination(&self, item: &Value) -> String {
+        let local = item["local"] == true;
+        let place = self.message(Destination::new(local, self.demo).label_key());
+        if !local
+            && let Some(audience) = Audience::ALL
+                .into_iter()
+                .find(|a| a.key() == s(item, "visibility"))
+        {
+            return join(&[place, self.message(audience.label_key())]);
+        }
+        place.to_owned()
+    }
+
     fn note_scope(&self) -> String {
         json!([
             self.workspace["user_id"],
@@ -282,7 +290,7 @@ impl App {
             field("search", "n:filter", self.get("n:filter"))
                 .hint("Search notebook")
                 .action("n:filter"),
-            button(format!("Unread · {unread}"), "n:unread").checked(filter),
+            button(format!("{} · {unread}", self.message("Unread")), "n:unread").checked(filter),
         ];
         let matches = self
             .entries()
@@ -293,10 +301,10 @@ impl App {
             .find(|m| m["id"] == self.notebook.current)
             .or_else(|| matches.first());
         for m in &matches {
-            let mut subtitle = join(&[s(m, "kind"), &destination(m, self.demo)]);
-            for (key, label) in [("unread", "unread"), ("pending_edits", "pending")] {
+            let mut subtitle = join(&[self.kind_label(m), &self.destination(m)]);
+            for (key, label) in [("unread", "Unread"), ("pending_edits", "Pending")] {
                 if let Some(n) = m[key].as_u64().filter(|n| *n > 0) {
-                    subtitle.push_str(&format!(" · {n} {label}"));
+                    subtitle.push_str(&format!(" · {n} {}", self.message(label)));
                 }
             }
             side.push(
@@ -353,9 +361,9 @@ impl App {
             text(
                 "p",
                 join(&[
-                    s(m, "kind"),
+                    self.kind_label(m),
                     s(m, "category"),
-                    &destination(m, self.demo),
+                    &self.destination(m),
                     s(m, "status"),
                 ]),
             )

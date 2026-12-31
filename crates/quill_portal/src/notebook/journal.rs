@@ -248,10 +248,22 @@ impl App {
                 .action("n:journal:select"),
             );
         } else if let Some(status) = j.status {
-            index.push(button(format!("{} ×", status.label_key()), "n:journal:select").value(""));
+            index.push(
+                button(
+                    format!("{} ×", self.message(status.label_key())),
+                    "n:journal:select",
+                )
+                .value(""),
+            );
         }
         if unread > 0 {
-            index.push(button(format!("Unread · {unread}"), "n:journal:unread").checked(j.unread));
+            index.push(
+                button(
+                    format!("{} · {unread}", self.message("Unread")),
+                    "n:journal:unread",
+                )
+                .checked(j.unread),
+            );
         }
         for filter in std::iter::once(None).chain((0..=ATLAS).map(Some)) {
             let summary = if filter == Some(ATLAS) {
@@ -271,7 +283,11 @@ impl App {
             index.push(
                 row(vec![
                     command(summary.label, format!("n:journal:collection:{key}"))
-                        .hint(format!("{} · {}", summary.label, summary.count))
+                        .hint(format!(
+                            "{} · {}",
+                            self.message(summary.label),
+                            summary.count
+                        ))
                         .glyph(summary.glyph.path())
                         .checked(active),
                     text("small", summary.count.to_string()),
@@ -282,7 +298,7 @@ impl App {
                 for m in &entries {
                     index.push(
                         button(
-                            format!("{}\n{}", s(m, "title"), destination(m, self.demo)),
+                            format!("{}\n{}", s(m, "title"), self.destination(m)),
                             format!("n:journal:read:{}", s(m, "id")),
                         )
                         .class("journal-entry")
@@ -484,7 +500,7 @@ impl App {
         ];
         if sources {
             aside.push(caption("h2", "Evidence"));
-            aside.push(text("small", destination(m, self.demo)));
+            aside.push(text("small", self.destination(m)));
             aside.extend(self.journal_sources(m, actions));
             self.note_links(m, &mut aside);
         } else {

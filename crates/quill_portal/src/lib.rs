@@ -27,6 +27,7 @@ fn arr<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 
 #[derive(Default)]
 pub(crate) struct App {
+    labels: Value,
     accounts: accounts::State,
     collections: collections::Library,
     notebook: notebook::State,
@@ -60,6 +61,19 @@ pub(crate) struct App {
     effects: Vec<Value>,
 }
 impl App {
+    // Compose mixed labels at presentation time from static message keys.
+    // User content and wire values must never become catalogue lookups.
+    fn message(&self, key: &'static str) -> &str {
+        self.labels[key].as_str().unwrap_or(key)
+    }
+
+    fn message_with(&self, key: &'static str, args: &[&dyn std::fmt::Display]) -> String {
+        use quill_design::messages::interpolate;
+        interpolate(self.message(key), &[], args)
+            .or_else(|| interpolate(key, &[], args))
+            .unwrap_or_else(|| key.to_owned())
+    }
+
     fn get(&self, key: &str) -> &str {
         self.fields.get(key).map_or("", String::as_str)
     }

@@ -103,4 +103,6 @@ The desktop, Wayland probe and Linux screen reader adapter share one version of 
 
 Use the same English key in the desktop and phone code. Edit the seven JSON files in `crates/quill/locales` together. Run `python3 tests/build/test_translations.py` to check literal `tr("…")` calls, duplicate keys and missing translations. Dynamic labels still need specific tests. The desktop Rust catalogue tests also check placeholder names.
 
-For the server, wrap fixed text in `tr('…')` in its browser client, or mark an initial label with `data-message` in the HTML. Run `python3 scripts/server-locales.py` and include the generated `crates/quill_server/web/messages.json`. This small subset comes from the same seven JSON files. Invite codes, protocol values and user content stay unchanged.
+For the Rust portal, put fixed display strings in the shared catalogues. The server generator recognises literal keys in `caption`, `command`, `labelled`, `refresh_button` and `tool_icon`. Register static choices returned by helper functions in the generator. Keep submitted values and imported titles separate from their translated surroundings.
+
+For the classic server UI, wrap fixed text in `tr('…')` in its browser client, or mark an initial label with `data-message` in the HTML. Run `python3 scripts/server-locales.py` and include the generated `crates/quill_server/web/messages.json`. This small subset comes from the same seven JSON files. Invite codes, protocol values and user content stay unchanged.

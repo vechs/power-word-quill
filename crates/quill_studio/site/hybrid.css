@@ -260,8 +260,11 @@ body.hybrid #pwq-reader > div {
     body.hybrid #pwq-reader > div {
         & button[aria-pressed=true] {outline:2px solid Highlight; text-decoration:underline}
         & [data-glyph]::before {forced-color-adjust:none; background:ButtonText}
-        & [data-compact] {font-size:inherit; width:auto; height:auto}
-        & [data-compact]::before {display:none}
+        /* Keep the built-in SVG mask and its system colour at touch widths.
+           Long labels can split inside a 44px button. Keep the localised
+           accessible name and tooltip, and use text if a mask is unavailable. */
+        & [data-compact][data-glyph]::before {display:inline-block}
+        & [data-compact]:not([data-glyph]) {font-size:inherit; width:auto; height:auto}
         & :focus-visible {outline-color:Highlight}
     }
 }

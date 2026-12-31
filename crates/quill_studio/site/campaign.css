@@ -55,6 +55,10 @@ body.hybrid #pwq-reader > div {
         &::after, &::before {content:""; display:block; position:absolute; top:50%; right:2px; width:18px; height:18px; transform:translateY(-50%); border-radius:50%}
         &::after {background:var(--pwq-accent)}
         &::before {width:14px; height:14px; margin:0 2px; z-index:1; background:var(--pwq-paper); mask:var(--glyph) center/contain no-repeat}
+        @media (forced-colors:active) {
+            &::before {background:ButtonText}
+            &::after {background:ButtonFace}
+        }
     }
     &[data-theme=light] header button[data-theme-cycle]::before,
     &[data-theme=light] header button[data-theme-cycle]::after {left:2px;right:auto}
