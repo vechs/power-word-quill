@@ -178,6 +178,8 @@ export PATH="$PWD/target/publication/release:$PATH"
 python3 tests/server/publication_scale.py --samples 10 --sessions 24 64 104 144 --queries
 ```
 
+Add `--backup` to measure the final PostgreSQL database and a gzip base archive after all publications. The independent archive measurement excludes WAL. It cannot restore a database on its own. Repeat with `--varied` for thirteen synthetic words per line drawn from a deterministic 4,096-token vocabulary. Neither distribution represents a production corpus. Compare different compression assumptions and budget for WAL, daily copies, retention overlap and remote transfer. Keep measured archive sizes distinct from live database bytes. Allow at least 6 GiB of free temporary space for the larger run.
+
 For a paired comparison put the baseline binary on `PATH` and add `--compare-bin /path/to/candidate/release` to the Python command. Both binaries must support the same schema. They share one disposable campaign, alternate request order and retry each other's writes. Leave room for both groups of samples and one warm-up per server before the first checkpoint.
 
 Each session defaults to 7,200 short lines. The timer starts after the client serialises its request and stops once it has read the complete response. Compare the median and tail times for a new session, an exact retry, a stale base, a full replacement with unchanged dialogue, browser catalogue and revision catalogue. Repeat under comparable host load. With ten samples the reported p95 is the maximum.

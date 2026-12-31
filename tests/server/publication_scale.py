@@ -59,6 +59,13 @@ def stats(node):
 
 def exercise(node, hosts, password, args):
     rng = random.Random(17)
+    words = random.Random(31)
+    vocabulary = ["".join(words.choices("abcdefghijklmnopqrstuvwxyz", k=6)) for _ in range(4096)]
+
+    def phrase(n):
+        if args.varied:
+            return " ".join(words.choices(vocabulary, k=13))
+        return f"The ferry left the harbour {n}."
 
     def uid():
         return str(uuid.UUID(int=rng.getrandbits(128), version=4))
@@ -88,7 +95,7 @@ def exercise(node, hosts, password, args):
     def publish(side, index):
         session = dict(campaign_id=cid, id=uid(), campaign="Harbour", name=f"Trial {index}", live=False,
                        revision="1", operation_id=uid(), base=0, references=[], lines=[
-                           dict(id=uid(), speaker="Robin", text=f"The ferry left the harbour {n}.",
+                           dict(id=uid(), speaker="Robin", text=phrase(n),
                                 actor=None, tag="ic", time="12:01", notes=[]) for n in range(args.lines)])
         duration, actual = measure(side, "/publish", session)
         assert actual == {"version": 1}
@@ -170,6 +177,8 @@ def main():
     parser.add_argument("--lines", type=int, default=7200)
     parser.add_argument("--sessions", nargs="+", type=int, default=[20, 60, 100])
     parser.add_argument("--samples", type=int, default=8)
+    parser.add_argument("--varied", action="store_true", help="Use 13 synthetic words from 4096 tokens per line")
+    parser.add_argument("--backup", action="store_true", help="Measure a final gzip base backup, excluding WAL")
     parser.add_argument("--queries", action="store_true", help="Require pg_stat_statements and pgstattuple")
     parser.add_argument("--compare-bin", type=Path, help="Directory containing another trusted quill_server")
     parser.add_argument("--gin-pending-mb", type=int, choices=GIN_EXPERIMENTS,
@@ -211,6 +220,16 @@ def main():
                     other = dict(env, PATH=str(args.compare_bin.resolve()) + os.pathsep + env["PATH"])
                     hosts.append(stack.enter_context(server(other)))
                 exercise(node, hosts, password, args)
+            if args.backup:
+                # This forces a checkpoint. Keep it outside all timed requests.
+                directory = root / "archive"
+                subprocess.run(["pg_basebackup", "-h", node, "-U", "test", "-c", "fast", "-F", "tar",
+                                "-z", "-X", "none", "-D", directory], env=env, check=True, timeout=240)
+                database = int(sql(node, "SELECT pg_database_size('postgres')"))
+                archive = (directory / "base.tar.gz").stat().st_size
+                # The base tar is deliberately incomplete without the separate WAL archive.
+                print(json.dumps(dict(varied=args.varied, sessions=args.sessions[-1], lines=args.lines,
+                                      database_bytes=database, gzip_base_bytes=archive)), flush=True)
 
 
 if __name__ == "__main__":
