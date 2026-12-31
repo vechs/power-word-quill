@@ -12,6 +12,7 @@ enum Phase {
     Review,
     CheckServer,
     CheckBrowser,
+    Reserving,
     Publishing,
     Saving,
 }
@@ -51,7 +52,7 @@ fn status(local: &Value, server: &Value, key: &str) -> &'static str {
     if local[key] == server[key] {
         return "In sync";
     }
-    if local["only_me"].is_null() {
+    if local["only_me"].is_null() || version(&local["only_me"]) == 0 {
         return "Different copies";
     }
     match (
@@ -62,6 +63,19 @@ fn status(local: &Value, server: &Value, key: &str) -> &'static str {
         (true, false) => "Changed on the server",
         _ => "Both changed · choose a version",
     }
+}
+
+// Store the destination in the private note before creating a server row.
+// Advancing the local revision makes simultaneous tabs contend on the same
+// IndexedDB version. A new browser visit can only reuse this destination.
+fn reserve(local: &Value, server: &Value, scope: &str) -> Value {
+    let mut item = local.clone();
+    item["version"] = json!(version(local) + 1);
+    item["only_me"] = json!({
+        "scope":scope, "local":local["id"], "author":local["author"],
+        "server":server["id"], "version":0, "pending":true,
+    });
+    item
 }
 
 impl App {
@@ -106,8 +120,23 @@ impl App {
             return;
         };
         let binding = &local["only_me"];
+        let pending = binding["pending"] == true && binding["version"] == 0;
+        if !binding.is_null()
+            && (binding["scope"] != self.note_scope()
+                || binding["local"] != local["id"]
+                || binding["author"] != local["author"]
+                || binding["server"] != target
+                || !valid_id(target)
+                || (!pending && version(binding) == 0))
+        {
+            return;
+        }
         let server = if target == "new" && binding.is_null() {
             json!({"id":self.uid(),"version":0})
+        } else if pending && !self.items.iter().any(|m| m["id"] == target) {
+            // A missing response is ambiguous. The create-only write checks
+            // authorisation, collisions and tombstones under the same lock.
+            json!({"id":target,"version":0})
         } else {
             let Some(server) = self
                 .items
@@ -117,12 +146,7 @@ impl App {
                 return;
             };
             if !binding.is_null()
-                && (binding["scope"] != self.note_scope()
-                    || binding["local"] != local["id"]
-                    || binding["author"] != local["author"]
-                    || binding["server"] != target
-                    || version(binding) == 0
-                    || version(server) < version(binding)
+                && (version(server) < version(binding)
                     || (version(server) == version(binding)
                         && FIELDS.iter().any(|k| binding[*k] != digest(server, k))))
             {
@@ -179,6 +203,15 @@ impl App {
                 "Only the title and body can move. Attachments, sources, tags, links, secret blocks and discussion stay where they are.",
             ),
         ];
+        if local["only_me"]["pending"] == true
+            && self
+                .notebook
+                .binding
+                .as_ref()
+                .is_none_or(|r| r.phase == Phase::Review)
+        {
+            body.push(caption("p", "Previous save interrupted. Review this destination before confirming. Unlinking keeps any server copy."));
+        }
         if linked
             && self
                 .notebook
@@ -327,29 +360,61 @@ impl App {
                     self.notice = STALE.into();
                     return;
                 }
-                let mut body = json!({"base":version(&r.server),"kind":"note","visibility":"private","create_only":version(&r.server)==0,
-                    "recipients":[],"tags":[],"related":[],"images":[],"png":"","expected_related":[],"private_relations":{}});
-                for (key, choice) in FIELDS.into_iter().zip(r.choices) {
-                    body[key] = if choice == Some(true) {
-                        local[key].clone()
-                    } else {
-                        r.server[key].clone()
-                    };
+                if version(&r.server) == 0 && local["only_me"].is_null() {
+                    let scope = self.note_scope();
+                    let item = reserve(local, &r.server, &scope);
+                    let change = json!({"id":local["id"],"base":version(local),"item":item});
+                    let tag = format!("n:bind:reserved:{}", r.ticket);
+                    self.set_phase(Phase::Reserving);
+                    self.effect(json!({"kind":"n:local","scope":scope,"change":change,"tag":tag}));
+                    return;
                 }
-                if FIELDS.iter().all(|k| body[*k] == r.server[*k]) {
-                    self.save_binding(version(&r.server));
-                } else {
-                    let path = format!(
-                        "{}/{}/private-sync",
-                        self.materials_path(),
-                        s(&r.server, "id")
-                    );
-                    let tag = format!("n:binding:saved:{}", r.ticket);
-                    self.set_phase(Phase::Publishing);
-                    self.note_request(&tag, "PUT", &path, body);
-                }
+                self.publish_binding();
+            }
+            Phase::Reserving if op == "reserved" && arg == r.ticket && value == "[]" => {
+                // Acknowledge the successful compare-and-swap before any HTTP
+                // write. Ignore late replies after a switch, edit or dismissal.
+                let item = reserve(local, &r.server, &self.note_scope());
+                let Some(row) = self
+                    .notebook
+                    .private
+                    .iter_mut()
+                    .find(|v| v["id"] == item["id"])
+                else {
+                    return;
+                };
+                self.notebook.anchor.base = version(&item);
+                *row = item;
+                self.publish_binding();
             }
             _ => {}
+        }
+    }
+
+    fn publish_binding(&mut self) {
+        let Some((local, r)) = self.checked_review() else {
+            return;
+        };
+        let mut body = json!({"base":version(&r.server),"kind":"note","visibility":"private","create_only":version(&r.server)==0,
+                    "recipients":[],"tags":[],"related":[],"images":[],"png":"","expected_related":[],"private_relations":{}});
+        for (key, choice) in FIELDS.into_iter().zip(r.choices) {
+            body[key] = if choice == Some(true) {
+                local[key].clone()
+            } else {
+                r.server[key].clone()
+            };
+        }
+        if FIELDS.iter().all(|k| body[*k] == r.server[*k]) {
+            self.save_binding(version(&r.server));
+        } else {
+            let path = format!(
+                "{}/{}/private-sync",
+                self.materials_path(),
+                s(&r.server, "id")
+            );
+            let tag = format!("n:binding:saved:{}", r.ticket);
+            self.set_phase(Phase::Publishing);
+            self.note_request(&tag, "PUT", &path, body);
         }
     }
 

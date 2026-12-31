@@ -1,6 +1,23 @@
 //! Explicitly project only fields reviewed by the author into the save request.
 use super::*;
-use quill_design::composer::{Audience, Destination, Kind, MAX_SECRETS};
+use quill_design::composer::{Audience, Destination, Kind, MAX_SECRETS, ReaderAccess};
+use quill_design::graph::Relation;
+
+fn edge_key(kind: Relation) -> String {
+    if kind == Relation::Link {
+        "true".into()
+    } else {
+        json!(kind).as_str().unwrap_or_default().into()
+    }
+}
+
+fn private_entry(item: &Value) -> bool {
+    item["private_sync"] == true
+        && item["visibility"] == "private"
+        && item["local"] != true
+        && item["kind"] == "knowledge"
+}
+
 #[derive(Default)]
 pub(super) struct Draft {
     secrets: Vec<String>,
@@ -8,12 +25,20 @@ pub(super) struct Draft {
     pub(super) saved: bool,
     advanced: bool,
     related: bool,
+    link_first: bool,
+    link_limit: usize,
     preview: bool,
     policy: Value,
     selection: (usize, usize),
     evidence: bool,
-    reviewed: Option<Value>,
+    reviewed: Option<Publication>,
 }
+// This roster stays in memory and is never attached to a publication.
+struct Publication {
+    payload: Value,
+    readers: Vec<ReaderAccess<String>>,
+}
+
 // One volatile draft only. Never persist editor fields to browser storage or
 // offer them in a different account, campaign, session, role or revision.
 pub(super) struct Parked {
@@ -28,7 +53,7 @@ fn choices(values: &[&str]) -> Vec<(String, String)> {
         .map(|v| (v.to_string(), v.to_string()))
         .collect()
 }
-fn selected(app: &App, k: &str) -> bool {
+pub(super) fn selected(app: &App, k: &str) -> bool {
     app.get(k) == "true"
 }
 pub(super) fn flag(app: &App, k: &str, l: &str) -> Node {
@@ -168,6 +193,14 @@ impl App {
                 self.set(&format!("n:{k}:{id}"), true);
             }
         }
+        if self.can_type_links(m) {
+            for id in arr(m, "related").iter().filter_map(Value::as_str) {
+                let relation = s(&m["private_relations"], id);
+                if !relation.is_empty() {
+                    self.set(&format!("n:related:{id}"), relation);
+                }
+            }
+        }
         for b in arr(m, "secrets") {
             let id = s(b, "id");
             self.notebook.draft.secrets.push(id.into());
@@ -286,6 +319,112 @@ impl App {
         view.extend(self.note_prose(&preview));
         view
     }
+    // Look up only static, localised prompts. Never derive an outline from
+    // campaign content or replace an existing draft on a stale click.
+    fn draft_outline(&self) -> Option<Kind> {
+        if self.modal != "n:edit"
+            || self.notebook.anchor.base != 0
+            || self.notebook.draft.preview
+            || self.notebook.draft.evidence
+            || !self.get("n:text").is_empty()
+            || !self.get("n:line").is_empty()
+            || self.campaign_paused()
+            || self.role() == "viewer"
+        {
+            return None;
+        }
+        Kind::choices(self.editor()).find(|kind| {
+            kind.key() == self.get("n:kind") && !kind.outline(self.get("n:category")).is_empty()
+        })
+    }
+
+    fn visible_blocks<'a>(&'a self, old: Option<&'a Value>) -> impl Iterator<Item = &'a Value> {
+        old.into_iter()
+            .flat_map(|m| arr(m, "secrets"))
+            .filter(|block| {
+                let id = s(block, "id");
+                block["revealed"] == true
+                    && (self.role() != "gm"
+                        || self.notebook.draft.secrets.iter().any(|v| v == id)
+                            && self.get(&format!("n:block:{id}")) == s(block, "text"))
+            })
+    }
+
+    fn effective_readers(&self, old: Option<&Value>, payload: &Value) -> Vec<ReaderAccess<String>> {
+        // Index each selection once instead of scanning both lists for every account.
+        fn eligible(item: &Value) -> impl Fn(&str, bool) -> bool + '_ {
+            let audience = Audience::ALL
+                .into_iter()
+                .find(|a| a.key() == item["visibility"])
+                .unwrap_or_default();
+            let selected: std::collections::HashSet<_> = arr(item, "recipients")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            move |id, gm| audience.includes_reader(gm, selected.contains(id))
+        }
+        let current = eligible(old.unwrap_or(&Value::Null));
+        let proposed = eligible(payload);
+        self.recipients()
+            .filter_map(|member| {
+                let id = s(member, "user_id");
+                let gm = member["role"] == "gm";
+                let before = current(id, gm);
+                let after = proposed(id, gm);
+                ReaderAccess::between(id.to_owned(), s(member, "name"), before, after)
+            })
+            .collect()
+    }
+
+    pub(super) fn publication_impact(&self) -> Option<Vec<Node>> {
+        let review = self.notebook.draft.reviewed.as_ref()?;
+        let anchor = &self.notebook.anchor;
+        if self.campaign_paused()
+            || anchor.scope != self.note_scope()
+            || anchor.role != self.role()
+            || (anchor.base > 0 && self.anchored().is_none())
+            || review.readers != self.effective_readers(self.anchored(), &review.payload)
+        {
+            return None;
+        }
+        let mut nodes = vec![];
+        let old = self.anchored();
+        if self.notebook.members.is_empty() {
+            nodes.push(caption(
+                "small",
+                "Reader list unavailable. Check the audience before saving.",
+            ));
+        } else {
+            for (label, summary) in ReaderAccess::summary(
+                &review.readers,
+                old.is_some_and(|v| v["visibility"] == "selected"),
+                review.payload["visibility"] == "selected",
+            ) {
+                nodes.push(row(vec![caption("strong", label), text("span", summary)]));
+            }
+        }
+        if review.payload["visibility"] != "private" {
+            if self.visible_blocks(old).next().is_some() {
+                nodes.push(caption(
+                    "p",
+                    "Previously revealed blocks stay visible to all readers.",
+                ));
+            }
+            if !arr(&review.payload, "images").is_empty()
+                || !s(&review.payload, "png").is_empty()
+                || review.payload.get("png").is_none()
+                    && old.is_some_and(|m| m["has_image"] == true)
+            {
+                nodes.push(caption("p", "Every reader can access all attached images."));
+            }
+        }
+        Some(nodes)
+    }
+
+    pub(super) fn clear_publication(&mut self) {
+        self.notebook.draft.reviewed = None;
+    }
+
     pub(super) fn note_editor(&self) -> Node {
         if self.modal == "n:reference" {
             return self.references();
@@ -341,16 +480,8 @@ impl App {
             view.extend(self.note_preview(old));
             // Edited secrets become hidden on save. Unedited, previously revealed
             // blocks remain visible to the current audience.
-            if let Some(item) = old {
-                for block in arr(item, "secrets") {
-                    let id = s(block, "id");
-                    if block["revealed"] == true
-                        && draft.secrets.iter().any(|v| v == id)
-                        && self.get(&format!("n:block:{id}")) == s(block, "text")
-                    {
-                        view.push(text("p", s(block, "text")).class("note-secret"));
-                    }
-                }
+            for block in self.visible_blocks(old) {
+                view.push(text("p", s(block, "text")).class("note-secret"));
             }
             return sheet("Preview", view);
         }
@@ -401,6 +532,9 @@ impl App {
         ];
         top.extend(audience);
         form.push(group("composer-heading", top));
+        if draft.link_first {
+            self.related_fields(&mut form);
+        }
         form.extend(self.writing_controls());
         if self.demo {
             form.push(caption(
@@ -429,7 +563,16 @@ impl App {
             "Type",
             select("n:kind", kind.key(), kinds).disabled(editing || draft.evidence),
         ));
-        form.push(prose::toolbar("n", false));
+        let mut toolbar = prose::toolbar("n", false);
+        if self.draft_outline().is_some() {
+            toolbar.children.insert(
+                0,
+                command("Insert outline", "n:outline")
+                    .glyph(quill_design::Glyph::Template.path())
+                    .class("format-tool"),
+            );
+        }
+        form.push(toolbar);
         let mut body = field("textarea", "n:text", self.get("n:text"));
         (body.start, body.end) = draft.selection;
         form.push(labelled("Text", body));
@@ -460,19 +603,9 @@ impl App {
         } else if old.is_some_and(|m| m["has_image"] == true) {
             form.push(flag(self, "n:remove-cover", "Remove current image"));
         }
-        form.push(command("Related entries", "n:related").checked(draft.related));
-        if draft.related {
-            for other in self
-                .items
-                .iter()
-                .filter(|o| o["id"] != self.notebook.anchor.id)
-            {
-                form.push(flag(
-                    self,
-                    &format!("n:related:{}", s(other, "id")),
-                    s(other, "title"),
-                ));
-            }
+        self.marker_controls(&mut form);
+        if !draft.link_first {
+            self.related_fields(&mut form);
         }
         if !knowledge {
             for id in &draft.illustrations {
@@ -593,6 +726,78 @@ impl App {
         ));
         sheet(kind.title_key(editing), form)
     }
+    // The mirror endpoint replaces every attachment. Never use it for a
+    // source with a cover that is not part of this editor's reviewed payload.
+    fn can_type_links(&self, m: &Value) -> bool {
+        !self.demo
+            && self.owned_note(m)
+            && private_entry(m)
+            && m["has_image"] != true
+            && arr(m, "images").is_empty()
+            && arr(m, "related").iter().all(|id| {
+                id.as_str()
+                    .and_then(|k| self.note(k))
+                    .is_some_and(private_entry)
+            })
+            && m["private_relations"].as_object().is_none_or(|map| {
+                map.iter().all(|(id, key)| {
+                    has(m, "related", id)
+                        && Relation::ALL
+                            .into_iter()
+                            .skip(1)
+                            .any(|r| edge_key(r) == *key)
+                })
+            })
+    }
+
+    fn related_fields(&self, form: &mut Vec<Node>) {
+        let draft = &self.notebook.draft;
+        form.push(command("Related entries", "n:related").checked(draft.related));
+        if !draft.related {
+            return;
+        }
+        let query = self.get("n:find-link").trim().to_lowercase();
+        form.push(
+            field("search", "n:find-link", self.get("n:find-link"))
+                .hint("Search campaign")
+                .action("n:find-link"),
+        );
+        let mut matches = self.items.iter().filter(|o| {
+            o["id"] != self.notebook.anchor.id
+                && (query.is_empty() || s(o, "title").to_lowercase().contains(&query))
+        });
+        let mut rows = vec![];
+        let typed = self.anchored().is_some_and(|m| self.can_type_links(m));
+        for other in matches.by_ref().take(draft.link_limit.max(24)) {
+            if typed && private_entry(other) {
+                let key = format!("n:related:{}", s(other, "id"));
+                let options = std::iter::once(("".into(), self.message("None").into()))
+                    .chain(
+                        Relation::ALL
+                            .into_iter()
+                            .map(|r| (edge_key(r), self.message(r.label_key()).into())),
+                    )
+                    .collect();
+                rows.push(label(
+                    s(other, "title"),
+                    select(&key, self.get(&key), options),
+                ));
+                continue;
+            }
+            rows.push(flag(
+                self,
+                &format!("n:related:{}", s(other, "id")),
+                s(other, "title"),
+            ));
+        }
+        if rows.is_empty() {
+            rows.push(caption("small", "No matches"));
+        }
+        if matches.next().is_some() {
+            rows.push(command("Show more", "n:more-links"));
+        }
+        form.push(group("link-choices", rows));
+    }
     pub(super) fn recipients(&self) -> impl Iterator<Item = &Value> {
         let mut seen = std::collections::HashSet::new();
         let mut ambiguous = std::collections::HashSet::new();
@@ -615,6 +820,13 @@ impl App {
         match op {
             "writing" => self.writing_action(id),
             "new" => self.new_note("", ""),
+            "outline" => {
+                if let Some(kind) = self.draft_outline() {
+                    let text =
+                        kind.outline_text(self.get("n:category"), |k| self.message(k).to_owned());
+                    self.set("n:text", text);
+                }
+            }
             "resume" if self.resume_action().is_some() => {
                 let Some(parked) = self.notebook.parked.take() else {
                     return;
@@ -630,12 +842,31 @@ impl App {
                 self.notebook.draft.saved = true;
                 self.close();
             }
+            "markers" | "pin" | "unpin" => self.marker_action(op, id),
             "advanced" => self.notebook.draft.advanced = !self.notebook.draft.advanced,
             "override" => {
                 self.set("n:audience-chosen", true);
                 toggle(self, "n:inherit");
             }
             "audience" => self.set("n:audience-chosen", true),
+            "find-link" => self.notebook.draft.link_limit = 0,
+            "more-links" => {
+                let limit = &mut self.notebook.draft.link_limit;
+                *limit = (*limit).max(24).saturating_add(24);
+            }
+            "links" if self.modal.is_empty() => {
+                if let Some(item) = self
+                    .note(id)
+                    .filter(|m| self.link_editor(m).is_some())
+                    .cloned()
+                {
+                    self.edit_note(&item, "");
+                    if self.modal == "n:edit" {
+                        self.notebook.draft.related = true;
+                        self.notebook.draft.link_first = true;
+                    }
+                }
+            }
             "edit" => {
                 if let Some(item) = self.note(id).cloned() {
                     self.edit_note(&item, "");
@@ -708,8 +939,8 @@ impl App {
                     self.get("n:text").replace(&format!("![[image:{id}]]"), ""),
                 );
             }
-            "save" | "publish" => {
-                if let Err(error) = self.save_note(op == "publish") {
+            "save" => {
+                if let Err(error) = self.save_note(false) {
                     self.notice = error.into();
                 }
             }
@@ -722,10 +953,11 @@ impl App {
         }
     }
 
-    fn save_note(&mut self, approved: bool) -> Result<(), &'static str> {
+    pub(super) fn save_note(&mut self, approved: bool) -> Result<(), &'static str> {
         if self.campaign_paused() {
             return Err("Resume sync before publishing.");
         }
+        let reviewed = self.notebook.draft.reviewed.take();
         let anchor = &self.notebook.anchor;
         let old = self.anchored();
         let editing = anchor.base > 0;
@@ -793,17 +1025,72 @@ impl App {
                 "Use up to 32 tags of up to 64 UTF-8 bytes each, without control characters.",
             );
         }
+        let mut linked = std::collections::HashSet::new();
+        let mut edges = serde_json::Map::new();
+        let mut typed = false;
+        let allowed = old.filter(|m| self.can_type_links(m));
+        for (k, value) in &self.fields {
+            let Some(id) = k.strip_prefix("n:related:") else {
+                continue;
+            };
+            if matches!(value.as_str(), "" | "false") {
+                continue;
+            }
+            let target = self
+                .note(id)
+                .ok_or("This entry changed. Copy your draft and reopen it.")?;
+            if value != "true" {
+                if allowed.is_none()
+                    || !private_entry(target)
+                    || !Relation::ALL
+                        .into_iter()
+                        .skip(1)
+                        .any(|r| edge_key(r) == *value)
+                {
+                    return Err("This entry changed. Copy your draft and reopen it.");
+                }
+                edges.insert(id.into(), json!(value));
+            }
+            if let Some(m) = allowed {
+                let previous = s(&m["private_relations"], id);
+                typed |= if value == "true" {
+                    !previous.is_empty()
+                } else {
+                    previous != value
+                };
+            }
+            linked.insert(id);
+        }
         let related = self
             .items
             .iter()
             .map(|m| s(m, "id"))
-            .filter(|id| selected(self, &format!("n:related:{id}")))
+            .filter(|id| linked.contains(id))
             .collect::<Vec<_>>();
         if related.len() > 64 {
             return Err("Choose up to 64 related entries.");
         }
         let mut payload = json!({"title":title,"text":body,"kind":kind,"visibility":audience,"recipients":recipients,"tags":tags,"related":related,"base":anchor.base});
         let line = self.get("n:line");
+        if typed {
+            let source = allowed.ok_or("This entry changed. Copy your draft and reopen it.")?;
+            if audience != "private"
+                || home
+                || selected(self, "n:inherit")
+                || !line.is_empty()
+                || !self.get("n:cover").is_empty()
+                || !related
+                    .iter()
+                    .all(|id| self.note(id).is_some_and(private_entry))
+            {
+                return Err(
+                    "Save typed relationships separately between Only Me knowledge entries.",
+                );
+            }
+            payload["expected_related"] = json!(arr(source, "related"));
+            payload["private_relations"] = Value::Object(edges);
+            payload["png"] = json!("");
+        }
         if !line.is_empty() {
             if let Some(m) =
                 old.filter(|v| v["line"] == line && v["session"] != self.transcript["id"])
@@ -906,7 +1193,11 @@ impl App {
         let illustrated = !images.is_empty();
         let uploaded = images.iter().any(|i| i["png"].is_string());
         payload["images"] = Value::Array(images);
-        if approved && self.notebook.draft.reviewed.as_ref() != Some(&payload) {
+        if approved
+            && !reviewed.is_some_and(|review| {
+                review.payload == payload && review.readers == self.effective_readers(old, &payload)
+            })
+        {
             return Err("The draft or its permissions changed. Review it before saving.");
         }
         let changed = old.is_some_and(|v| {
@@ -918,30 +1209,21 @@ impl App {
             && !home
             && (changed || (audience != "private" && (!editing || !cover.is_empty() || uploaded)))
         {
-            let who = if audience == "selected" {
-                self.recipients()
-                    .filter(|v| recipients.contains(&s(v, "user_id")))
-                    .map(|v| s(v, "name"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                Audience::ALL
-                    .into_iter()
-                    .find(|v| v.key() == audience)
-                    .unwrap_or_default()
-                    .label_key()
-                    .to_owned()
-            };
+            let who = Audience::ALL
+                .into_iter()
+                .find(|a| a.key() == audience)
+                .unwrap_or_default()
+                .label_key();
             let warning = if changed {
                 " This clears all comments and reactions."
             } else {
                 ""
             };
-            self.notebook.draft.reviewed = Some(payload);
-            self.confirm_note(
-                format!("Save for {who}? Every reader can access all attached images.{warning}"),
-                "n:publish",
-            );
+            self.notebook.draft.reviewed = Some(Publication {
+                readers: self.effective_readers(old, &payload),
+                payload,
+            });
+            self.confirm_note(format!("Save for {who}?{warning}"), "n:publish");
             return Ok(());
         }
         if home {
@@ -956,7 +1238,9 @@ impl App {
             self.local_note(&json!({"id":anchor.id,"base":anchor.base,"item":payload}));
         } else {
             let mut path = self.note_endpoint();
-            if illustrated {
+            if typed {
+                path.push_str("/private-sync");
+            } else if illustrated {
                 path.push_str("/illustrated");
             }
             self.note_request("n:saved", "PUT", &path, payload);

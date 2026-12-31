@@ -1,6 +1,6 @@
 //! Campaign connection indicators derive from current work, not optimistic timers.
 use super::*;
-use quill_design::Glyph;
+use quill_design::{Glyph, sync::State};
 
 // Use the same route boundaries for transfer arrows and explicit pause.
 // A session ID or document name elsewhere in a path cannot select a campaign.
@@ -26,6 +26,8 @@ pub(super) struct Connection {
     pub(super) paused: Vec<String>,
     pub(super) sending: usize,
     receiving: usize,
+    // Aggregate ephemeral categories only. Never retain URLs, IDs or payloads.
+    transfers: Vec<(&'static str, State, usize)>,
 }
 impl Connection {
     pub(super) fn restore(&mut self, value: &Value) {
@@ -48,6 +50,7 @@ impl Connection {
     ) {
         self.sending = 0;
         self.receiving = 0;
+        self.transfers.clear();
         let Some(cid) = selected["campaign_id"].as_str() else {
             return;
         };
@@ -55,10 +58,32 @@ impl Connection {
             r["workspace"] == workspace["id"]
                 && campaign_route(s(r, "path"), workspace, |id| id == cid)
         }) {
-            if request["method"] == "GET" {
+            let state = if request["method"] == "GET" {
                 self.receiving += 1;
+                State::Reading
             } else {
                 self.sending += 1;
+                State::Sending
+            };
+            let path = s(request, "path").split('?').next().unwrap_or_default();
+            let mut route = path.split('/').skip(3);
+            let resource = match route.next() {
+                Some("sessions") => match route.nth(2) {
+                    Some("audio" | "microphone") => "Audio",
+                    Some("intelligence") => "Campaign Intelligence",
+                    _ => "Sessions",
+                },
+                Some("campaigns") if route.nth(1) == Some("materials") => "Documents",
+                _ => "Campaign",
+            };
+            if let Some((_, _, count)) = self
+                .transfers
+                .iter_mut()
+                .find(|(r, d, _)| *r == resource && *d == state)
+            {
+                *count += 1;
+            } else {
+                self.transfers.push((resource, state, 1));
             }
         }
     }
@@ -73,7 +98,7 @@ impl Connection {
 impl App {
     // The browser keys the list by server origin and base path. Only a fresh
     // workspace and catalogue can select an account and a campaign.
-    fn pause_key(&self, campaign: &str) -> Option<String> {
+    pub(super) fn campaign_key(&self, campaign: &str) -> Option<String> {
         let user = self.workspace["user_id"].as_str()?;
         let wid = self.workspace["id"].as_str()?;
         (self.logged_in
@@ -86,17 +111,17 @@ impl App {
         .then(|| format!("{user}/{wid}/{campaign}"))
     }
     pub(super) fn campaign_paused(&self) -> bool {
-        self.pause_key(s(&self.selected, "campaign_id"))
+        self.campaign_key(s(&self.selected, "campaign_id"))
             .is_some_and(|key| self.connection.paused.contains(&key))
     }
     pub(super) fn paused_path(&self, path: &str) -> bool {
         campaign_route(path, &self.workspace, |id| {
-            self.pause_key(id)
+            self.campaign_key(id)
                 .is_some_and(|key| self.connection.paused.contains(&key))
         })
     }
     pub(super) fn set_campaign_paused(&mut self, paused: bool) {
-        let Some(key) = self.pause_key(s(&self.selected, "campaign_id")) else {
+        let Some(key) = self.campaign_key(s(&self.selected, "campaign_id")) else {
             return;
         };
         if self.modal != "x:status" || paused == self.campaign_paused() {
@@ -202,6 +227,9 @@ impl App {
             caption("strong", self.status().1),
             text("p", format!("{} · {count} {unit}", self.role())),
         ];
+        if self.tab == "Transcript" {
+            items.extend(self.offline_bar());
+        }
         if self.campaign_paused() {
             items.push(caption("p", "Campaign transfers are paused on this browser. Account and access checks continue."));
             items.push(
@@ -211,7 +239,26 @@ impl App {
             );
             return sheet("Campaign connection", items);
         }
-        if self.pause_key(s(&self.selected, "campaign_id")).is_some() {
+        items.extend(self.writing_overview());
+        if self.connection.online != Some(false) {
+            items.extend(
+                self.connection
+                    .transfers
+                    .iter()
+                    .map(|&(name, state, count)| {
+                        let (glyph, status) = state.presentation();
+                        row(vec![
+                            caption("strong", name),
+                            caption("span", status).glyph(glyph.path()),
+                            text("small", count.to_string()),
+                        ])
+                    }),
+            );
+        }
+        if self
+            .campaign_key(s(&self.selected, "campaign_id"))
+            .is_some()
+        {
             items.push(command("Work offline", "x:pause").glyph(Glyph::CloudOffline.path()));
             items.push(caption("small","Keep this completed transcript open. Audio and document transfers stop. Requests already sent may finish."));
             if matches!(self.tab.as_str(), "Notebook" | "Knowledge") {
@@ -264,12 +311,27 @@ mod tests {
             c.measure(requests.into_iter(), &workspace, &selected);
             assert_eq!(c.state(false).0, icon);
         }
+        let audio = json!({"workspace":"a","method":"GET","path":"/workspaces/a/sessions/id/first/audio?start=0"});
+        c.measure(
+            [&reads, &audio, &stale, &other, &writes, &reads].into_iter(),
+            &workspace,
+            &selected,
+        );
+        assert_eq!(
+            c.transfers,
+            vec![
+                ("Sessions", State::Reading, 2),
+                ("Audio", State::Reading, 1),
+                ("Documents", State::Sending, 1)
+            ]
+        );
         c.measure(
             [&reads].into_iter(),
             &workspace,
             &json!({"campaign_id":"other"}),
         );
         assert_eq!(c.state(false).0, Glyph::CloudConnected);
+        assert!(c.transfers.is_empty());
         c.online = Some(false);
         assert_eq!(c.state(false).0, Glyph::CloudOffline);
     }

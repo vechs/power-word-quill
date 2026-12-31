@@ -16,6 +16,34 @@ fn app() -> App {
     app
 }
 
+#[test]
+fn notebook_tools_expose_fixed_names_and_respect_authority() {
+    fn tool<'a>(n: &'a Node, action: &str) -> Option<&'a Node> {
+        if n.action == action {
+            return Some(n);
+        }
+        n.children.iter().find_map(|c| tool(c, action))
+    }
+    let mut a = app();
+    for shown in [false, true] {
+        a.items[0]["secrets"][0]["revealed"] = json!(shown);
+        let view = a.notebook_view();
+        for (id, kind) in [
+            ("n:secret:item:hidden", Tool::Visibility(shown)),
+            ("n:edit:item", Tool::Edit),
+        ] {
+            let button = tool(&view, id).expect("GM author action");
+            let (name, glyph) = kind.presentation();
+            assert_eq!(button.message, Some(name));
+            assert_eq!(button.text, name);
+            assert_eq!(button.glyph, glyph.path());
+            assert!(button.has("tool-icon"));
+        }
+    }
+    a.workspace["role"] = json!("viewer");
+    assert!(tool(&a.notebook_view(), "n:secret:item:hidden").is_none());
+}
+
 fn link_app() -> App {
     let mut a = app();
     a.logged_in = true;
@@ -207,6 +235,76 @@ fn publication_requires_the_audience_that_was_confirmed() {
     a.new_note("", "A separate draft");
     a.notebook_reply(&tag, json!({"version":1}));
     assert_eq!(a.get("n:text"), "A separate draft");
+}
+
+#[test]
+fn permission_impact_shows_current_reader_deltas_and_rejects_changed_membership() {
+    let mut a = app();
+    a.items[0]["visibility"] = json!("selected");
+    a.items[0]["recipients"] = json!(["one", "two"]);
+    a.items[0]["secrets"][0]["revealed"] = json!(true);
+    a.notebook_action("n:edit:item", "");
+    a.notebook.members = vec![
+        json!({"user_id":"one","name":"Robin","role":"player"}),
+        json!({"user_id":"two","name":"Mira","role":"gm"}),
+        json!({"user_id":"three","name":"Sam","role":"gm"}),
+        json!({"user_id":"other","name":"Keeper","role":"gm","campaign_id":"hills"}),
+    ];
+    a.set("n:visibility", "gm");
+    a.effects.clear();
+    a.notebook_action("n:save", "");
+    let view = a.notebook_modal();
+    for part in [
+        "Gain access",
+        "Sam",
+        "Lose access",
+        "Robin",
+        "Keep access",
+        "Mira",
+        "Previously revealed",
+        "clears all comments",
+    ] {
+        assert!(contains_text(&view, part), "{part}");
+    }
+    for part in ["Bell", "Keeper", "attached images"] {
+        assert!(!contains_text(&view, part), "{part}");
+    }
+    a.notebook.members[2]["role"] = json!("player");
+    let stale = a.notebook_modal();
+    assert!(!contains_text(&stale, "Sam"));
+    assert!(contains_text(&stale, "permissions changed"));
+    a.notebook_action("n:yes", "");
+    assert!(a.effects.is_empty());
+    a.set("n:block:hidden", "Hidden until explicitly revealed again");
+    a.notebook_action("n:save", "");
+    assert!(!contains_text(&a.notebook_modal(), "Previously revealed"));
+    a.notebook_action("n:publish", "");
+    assert!(a.effects.is_empty());
+    a.notebook_action("n:yes", "");
+    a.notebook_action("n:yes", "");
+    assert_eq!(a.effects.len(), 1);
+    let body = &a.effects[0]["body"];
+    assert_eq!(body["visibility"], "gm");
+    assert_eq!(body["recipients"], json!([]));
+    assert!(!body.to_string().contains("Mira"));
+}
+
+#[test]
+fn cancelled_permission_review_cannot_publish_or_retain_recipient_names() {
+    let mut a = app();
+    a.new_note("", "Storm at the pier");
+    a.set("n:title", "Tides");
+    a.set("n:visibility", "selected");
+    a.notebook.members = vec![json!({"user_id":"one","name":"Fern","role":"player"})];
+    a.set("n:recipients:one", true);
+    a.effects.clear();
+    a.notebook_action("n:save", "");
+    assert!(contains_text(&a.notebook_modal(), "Fern"));
+    a.notebook_action("n:cancel", "");
+    assert!(a.publication_impact().is_none());
+    a.notebook_action("n:publish", "");
+    a.notebook_action("n:yes", "");
+    assert!(a.effects.is_empty());
 }
 
 #[test]
@@ -542,6 +640,29 @@ fn contains_text(node: &Node, label: &str) -> bool {
 }
 
 #[test]
+fn atlas_routes_follow_visible_links_and_stop_after_revocation() {
+    let mut a = app();
+    a.tab = "Knowledge".into();
+    a.items = vec![
+        json!({"kind":"knowledge","id":"town","title":"Town","category":"Location","has_image":true,"version":1,"related":["pier"]}),
+        json!({"kind":"handout","id":"pier","title":"Pier","has_image":true,"version":1}),
+        json!({"kind":"handout","id":"cellar","title":"Cellar","has_image":true,"version":1}),
+    ];
+    a.notebook_action(&link_action(&a, "Atlas"), "");
+    a.notebook_action("n:journal:map:cellar", "");
+    assert_eq!(a.current_journal_id(), "town");
+    a.notebook_action("n:journal:map:pier", "");
+    assert_eq!(a.current_journal_id(), "pier");
+    a.notebook_action("n:journal:map:town", "");
+    assert_eq!(a.current_journal_id(), "town");
+    a.items[0]["related"] = json!([]);
+    a.notebook_action("n:journal:map:pier", "");
+    assert_eq!(a.current_journal_id(), "town");
+    a.items.remove(1);
+    assert!(!contains_text(&a.notebook_view(), "Pier"));
+}
+
+#[test]
 fn journal_atlas_limits_zoom_and_drops_images_when_grants_or_revisions_change() {
     fn has_class(node: &Node, name: &str) -> bool {
         node.has(name) || node.children.iter().any(|n| has_class(n, name))
@@ -556,18 +677,25 @@ fn journal_atlas_limits_zoom_and_drops_images_when_grants_or_revisions_change() 
         .push(json!({"kind":"handout","id":"pier","title":"Pier","has_image":true,"version":8}));
     a.notebook_action(&link_action(&a, "Atlas"), "");
     assert_eq!(a.current_journal_id(), "bay");
+    a.items[1]["text"] = json!("@map(24,70) Lighthouse");
+    a.items[1]["secrets"] = json!([{"text":"@map(44,60) Hidden", "revealed":true}]);
     assert!(contains_text(&a.notebook_view(), "View image · Bay"));
+    assert!(!has_class(&a.notebook_view(), "atlas-note"));
     assert!(!has_class(&a.notebook_view(), "atlas-window"));
     a.notebook
         .images
         .insert(image_key(&a.items[1], "cover"), "synthetic".into());
     assert!(has_class(&a.notebook_view(), "zoom-1"));
+    assert!(has_class(&a.notebook_view(), "atlas-note"));
+    assert!(contains_text(&a.notebook_view(), "M1 · Lighthouse"));
+    assert!(!contains_text(&a.notebook_view(), "M2 · Hidden"));
     a.notebook_action(&link_action(&a, "3×"), "");
     assert!(has_class(&a.notebook_view(), "zoom-3"));
     a.notebook_action("n:journal:zoom:99", "");
     assert!(has_class(&a.notebook_view(), "zoom-3"));
     a.items[1]["version"] = json!(5);
     assert!(!has_class(&a.notebook_view(), "atlas-window"));
+    assert!(!has_class(&a.notebook_view(), "atlas-note"));
     a.items.remove(1);
     assert_eq!(a.current_journal_id(), "pier");
     a.items.pop();
@@ -878,6 +1006,97 @@ fn verify_note(a: &mut App) -> String {
     s(&read, "tag").into()
 }
 
+fn reserve_destination() -> (App, Value) {
+    let mut a = private_pair();
+    a.notebook_action("n:bind:target:new", "");
+    a.notebook_action("n:bind:browser:0", "");
+    a.notebook_action("n:bind:browser:1", "");
+    let check = verify_note(&mut a);
+    a.notebook_action(&check, &json!(a.notebook.private).to_string());
+    let reservation = a.effects.pop().expect("reserve destination");
+    assert_eq!(reservation["kind"], "n:local");
+    assert_eq!(reservation["change"]["base"], 3);
+    assert_eq!(reservation["change"]["item"]["version"], 4);
+    assert!(a.effects.is_empty());
+    (a, reservation)
+}
+
+#[test]
+fn browser_link_private_copy_reuses_the_same_uuid_after_an_interruption() {
+    for committed in [false, true] {
+        let (mut a, reservation) = reserve_destination();
+        let saved = &reservation["change"]["item"];
+        let id = s(&saved["only_me"], "server");
+        a.notebook_action(s(&reservation, "tag"), "[]");
+        let first = a.effects.pop().expect("first publication");
+        assert_eq!(
+            first["path"],
+            format!("{}/{id}/private-sync", a.materials_path())
+        );
+        // The browser closes without a response. Only IndexedDB survives.
+        a.close();
+        assert_eq!(a.notebook.private[0], *saved);
+        if committed {
+            let mut found = a.items[0].clone();
+            found["id"] = json!(id);
+            found["version"] = json!(1);
+            found["text"] = saved["text"].clone();
+            found["private_pull"] = json!(false);
+            a.items.push(found);
+        }
+        a.notebook_action(&link_action(&a, "Review private copy"), "");
+        assert!(contains_text(
+            &a.notebook_modal(),
+            "Previous save interrupted"
+        ));
+        assert!(!contains_text(&a.notebook_modal(), "New Only Me note"));
+        assert!(a.effects.is_empty());
+        a.notebook_action("n:bind:target:new", "");
+        if !committed {
+            a.notebook_action("n:bind:browser:0", "");
+            a.notebook_action("n:bind:browser:1", "");
+        }
+        let check = verify_note(&mut a);
+        a.notebook_action(&check, &json!(a.notebook.private).to_string());
+        let result = a.effects.pop().expect("resume");
+        if committed {
+            assert_eq!(result["kind"], "n:local");
+            let binding = &result["change"]["item"]["only_me"];
+            assert_eq!(binding["server"], id);
+            assert_eq!(binding["version"], 1);
+            assert!(binding.get("pending").is_none());
+        } else {
+            assert_eq!(result["path"], first["path"]);
+            assert_eq!(result["body"], first["body"]);
+        }
+        assert!(a.effects.is_empty());
+    }
+}
+
+#[test]
+fn browser_link_private_copy_reservation_is_single_use_and_scoped() {
+    for changed in [
+        "account", "role", "copy", "campaign", "closed", "failed", "ok",
+    ] {
+        let (mut a, reservation) = reserve_destination();
+        let tag = s(&reservation, "tag");
+        match changed {
+            "account" => a.workspace["user_id"] = json!("other"),
+            "role" => a.workspace["role"] = json!("viewer"),
+            "copy" => a.selected["access"]["copy"] = json!(false),
+            "campaign" => a.selected["campaign_id"] = json!("other"),
+            "closed" => a.close(),
+            "failed" => a.notebook_action("n:error", "Unavailable"),
+            _ => {}
+        }
+        if changed != "failed" {
+            a.notebook_action(tag, "[]");
+            a.notebook_action(tag, "[]");
+        }
+        assert_eq!(a.effects.len(), usize::from(changed == "ok"), "{changed}");
+    }
+}
+
 #[test]
 fn browser_link_private_copy_is_explicit_and_preserves_local_exclusions() {
     let mut a = private_pair();
@@ -888,6 +1107,9 @@ fn browser_link_private_copy_is_explicit_and_preserves_local_exclusions() {
     a.notebook_action("n:bind:browser:1", "");
     let check = verify_note(&mut a);
     a.notebook_action(&check, &json!(a.notebook.private).to_string());
+    let reserved = a.effects.pop().expect("destination");
+    assert_eq!(reserved["kind"], "n:local");
+    a.notebook_action(s(&reserved, "tag"), "[]");
     let write = a.effects.pop().expect("publish");
     let body = &write["body"];
     assert_eq!(body["create_only"], true);
@@ -904,7 +1126,7 @@ fn browser_link_private_copy_is_explicit_and_preserves_local_exclusions() {
     }
     a.notebook_reply(s(&write, "tag"), json!({"version":1}));
     let change = a.effects.pop().expect("bind")["change"].clone();
-    assert_eq!(change["base"], 3);
+    assert_eq!(change["base"], 4);
     let item = &change["item"];
     assert_eq!(item["secrets"], a.notebook.private[0]["secrets"]);
     let link = &item["only_me"];
@@ -1037,4 +1259,378 @@ fn empty_knowledge_distinguishes_loading_restrictions_and_filter_results() {
         assert!(app.get("k:query").is_empty());
         assert!(contains_text(&page(&app), "A lighthouse"));
     }
+}
+
+#[test]
+fn empty_notebook_keeps_status_in_the_phone_index() {
+    let mut a = app();
+    a.set("n:filter", "not here");
+    a.notebook.detail = true;
+    a.notebook.unread = true;
+    let view = a.notebook_view();
+    assert!(!view.has("reading-note"));
+    let side = &view.children[0];
+    assert!(side.has("note-index"));
+    assert!(side.children.iter().any(|v| v.action == "n:clear-filters"));
+    a.notebook_action("n:clear-filters", "");
+    assert!(!a.notebook.unread && !a.notebook.detail);
+    assert_eq!(a.get("n:filter"), "");
+    assert!(
+        a.notebook_view().children[0]
+            .children
+            .iter()
+            .any(|v| v.has("note-result"))
+    );
+    a.items.clear();
+    use knowledge::LibraryStatus::*;
+    for (status, expected) in [
+        (Loading, "Loading campaign entries…"),
+        (
+            Unavailable,
+            "Campaign entries are unavailable. Check your connection and access.",
+        ),
+        (Ready, "No visible entries yet."),
+    ] {
+        a.knowledge.status = status;
+        let view = a.notebook_view();
+        let notice = view.children[0].children.last().expect("status");
+        assert_eq!(notice.message, Some(expected));
+        assert!(notice.has("library-notice"));
+        assert!(!notice.glyph.is_empty());
+    }
+}
+
+#[test]
+fn browser_outlines_use_the_current_category_without_overwriting_drafts() {
+    let mut a = app();
+    a.new_note("", "");
+    a.set("n:kind", "knowledge");
+    a.set("n:category", "Quest");
+    a.labels = json!({"Objectives": "Ziele"});
+    a.notebook_action("n:outline", "");
+    assert_eq!(a.get("n:text"), "## Ziele\n\n## Progress\n\n## Rewards\n\n");
+    a.set("n:text", "A private paragraph");
+    a.set("n:category", "Location");
+    a.notebook_action("n:outline", "");
+    assert_eq!(a.get("n:text"), "A private paragraph");
+    a.set("n:text", "");
+    a.set("n:category", "Unknown");
+    a.notebook_action("n:outline", "");
+    assert_eq!(a.get("n:text"), "");
+    a.set("n:category", "Quest");
+    a.notebook.anchor.base = 1;
+    a.notebook_action("n:outline", "");
+    assert_eq!(a.get("n:text"), "");
+}
+
+#[test]
+fn outlines_for_notes_and_handouts_preserve_the_existing_audience_and_draft() {
+    for (kind, key) in [("note", "Summary"), ("handout", "Description")] {
+        let mut a = app();
+        a.new_note("", "");
+        a.set("n:kind", kind);
+        a.set("n:visibility", "private");
+        a.notebook_action("n:outline", "");
+        assert!(a.get("n:text").starts_with(&format!("## {key}")));
+        assert_eq!(a.get("n:visibility"), "private");
+        a.set("n:text", "Work in progress");
+        a.notebook_action("n:outline", "");
+        assert_eq!(a.get("n:text"), "Work in progress");
+    }
+}
+
+#[test]
+fn notebook_kinds_intersect_search_and_unread_and_never_trap_a_link_target() {
+    let mut a = app();
+    a.items
+        .push(json!({"kind":"handout","title":"The harbour chart","id":"chart","unread":1}));
+    a.items
+        .push(json!({"kind":"knowledge","title":"The harbour master","id":"master","unread":1}));
+    a.workspace["role"] = json!("viewer");
+    a.notebook_action("n:kind:handout", "");
+    let view = a.notebook_view();
+    assert!(contains_text(&view, "The harbour chart"));
+    assert!(!contains_text(&view, "The harbour master"));
+    assert!(!contains_text(&view, "On the pier"));
+    a.notebook_action("n:unread", "");
+    a.set("n:filter", "pier");
+    assert!(contains_text(&a.notebook_view(), "No matching materials."));
+    a.notebook_action("n:clear-filters", "");
+    assert!(contains_text(&a.notebook_view(), "The harbour master"));
+    a.notebook_action("n:kind:note", "");
+    assert!(!contains_text(&a.notebook_view(), "The harbour chart"));
+    a.notebook_action("n:link:chart", "");
+    assert!(a.notebook.detail);
+    assert_eq!(a.notebook.kind, None);
+    assert_eq!(a.notebook.current, "chart");
+    a.notebook_action("n:kind:handout", "");
+    let items = a.items.clone();
+    a.open_note("item");
+    a.reply("items", json!(items));
+    assert!(contains_text(&a.notebook_view(), "On the pier"));
+}
+
+#[test]
+fn notebook_citation_excerpts_require_the_current_authorised_recording_revision() {
+    let mut a = app();
+    let note = &mut a.items[0];
+    note["session"] = json!("session");
+    note["source_version"] = json!(3);
+    note["citations"] = json!([{"line":"line","time":"19:10"}]);
+    assert!(contains_text(&a.notebook_view(), "The pier."));
+    assert!(contains_text(&a.notebook_view(), "Noor"));
+    for permission in ["copy", "transcript"] {
+        a.selected["access"][permission] = json!(false);
+        assert!(!contains_text(&a.notebook_view(), "The pier."));
+        a.selected["access"][permission] = json!(true);
+    }
+    for version in [json!(4), Value::Null] {
+        a.transcript["version"] = version;
+        assert!(!contains_text(&a.notebook_view(), "The pier."));
+    }
+    a.transcript["version"] = json!(3);
+    a.transcript["id"] = json!("different");
+    assert!(!contains_text(&a.notebook_view(), "The pier."));
+}
+
+#[test]
+fn writing_index_lists_only_authorised_drafts_without_reading_bodies() {
+    let mut a = app();
+    a.logged_in = true;
+    a.items = (0..8)
+        .map(|i| {
+            json!({
+                "author":"author","id":format!("entry{i}"),"version":7,
+                "visibility":"private","kind":if i == 7 { "knowledge" } else { "note" },
+                "title":format!("Post {i}"),"text":"Hidden body"
+            })
+        })
+        .collect();
+    a.prune_writing();
+    let purge = a.effects.pop().expect("Reconcile current document keys");
+    assert!(!purge.to_string().contains("Hidden body"));
+    let ids = purge["keep"].clone();
+    a.offline_result(&json!({"ticket":purge["ticket"],"ok":true,"data":ids}).to_string());
+    a.action("x:status", "");
+    let page = a.writing_overview();
+    assert_eq!(page[0].children[1].text, "Post 0");
+    assert_eq!(page[0].children[6].text, "Post 5");
+    a.action("n:writing:next", "");
+    let page = a.writing_overview();
+    assert_eq!(page[0].children[1].text, "Post 6");
+    assert_eq!(page[0].children.len(), 3);
+    a.tab = "Knowledge".into();
+    assert_eq!(a.writing_overview()[0].children[1].text, "Post 7");
+    a.items[7]["author"] = json!("someone else");
+    assert!(a.writing_overview().is_empty());
+    a.tab = "Notebook".into();
+    a.selected["campaign_id"] = json!("other");
+    assert!(a.writing_overview().is_empty());
+    a.selected["campaign_id"] = json!("coast");
+    a.selected["access"]["copy"] = json!(false);
+    assert!(a.writing_overview().is_empty());
+    assert!(a.effects.is_empty());
+}
+
+#[test]
+fn same_revision_draft_cannot_replace_unreviewed_typing() {
+    for timing in ["read", "confirmation"] {
+        let mut a = app();
+        a.logged_in = true;
+        a.items[0]["visibility"] = json!("private");
+        a.action("n:edit:item", "");
+        let ticket = a
+            .effects
+            .iter()
+            .find(|e| e["op"] == "read")
+            .expect("draft request")["ticket"]
+            .clone();
+        a.effects.clear();
+        let data = json!({"stamp":"saved","base":7,
+            "original":{"title":"Harbour","text":"On the pier"},
+            "title":"Harbour","text":"Secure the pier"});
+        if timing == "read" {
+            a.set("n:title", "New title");
+        }
+        a.offline_result(&json!({"ticket":ticket,"ok":true,"data":data}).to_string());
+        a.action("n:writing:restore", "");
+        if timing == "confirmation" {
+            assert!(a.notebook.confirmation.is_some());
+            a.set("n:title", "New title");
+        } else {
+            assert!(a.notebook.confirmation.is_none());
+        }
+        a.action("n:yes", "");
+        assert_eq!(a.get("n:title"), "New title");
+        assert_eq!(a.get("n:text"), "On the pier");
+        assert!(contains_text(&a.notebook_modal(), "Use draft"));
+        a.action("n:writing:text", "");
+        a.action("n:writing:stage", "");
+        assert!(a.notebook.confirmation.is_some());
+        a.set("n:text", "Later edit");
+        a.action("n:yes", "");
+        assert_eq!(a.get("n:text"), "Later edit");
+        a.action("n:writing:text", "");
+        a.action("n:writing:stage", "");
+        a.action("n:yes", "");
+        assert_eq!(a.get("n:text"), "Secure the pier");
+        assert_eq!(a.get("n:title"), "New title");
+        assert!(a.effects.is_empty());
+    }
+}
+
+#[test]
+fn three_way_private_draft_stages_only_reviewed_fields_at_the_authorised_revision() {
+    for invalidate in ["", "version", "copy", "account", "visibility"] {
+        let mut a = app();
+        a.logged_in = true;
+        a.items[0]["title"] = json!("Updated title");
+        a.items[0]["visibility"] = json!("private");
+        a.action("n:edit:item", "");
+        let read = a
+            .effects
+            .iter()
+            .rev()
+            .find(|e| e["op"] == "read")
+            .expect("authorised draft read");
+        let data = json!({
+            "stamp":"saved","base":6,
+            "original":{"title":"Harbour","text":"Keep watch"},
+            "title":"Harbour","text":"Secure the pier"
+        });
+        a.offline_result(&json!({"ticket":read["ticket"],"ok":true,"data":data}).to_string());
+        a.effects.clear();
+        a.action("n:writing:title", "");
+        a.action("n:writing:stage", "");
+        assert!(a.notebook.confirmation.is_none());
+        a.action("n:writing:text", "");
+        a.action("n:writing:stage", "");
+        assert!(a.notebook.confirmation.is_some());
+        assert_eq!(a.get("n:text"), "On the pier");
+        match invalidate {
+            "version" => a.items[0]["version"] = json!(8),
+            "copy" => a.selected["access"]["copy"] = json!(false),
+            "account" => a.workspace["user_id"] = json!("another"),
+            "visibility" => a.items[0]["visibility"] = json!("campaign"),
+            _ => {}
+        }
+        a.action("n:yes", "");
+        assert_eq!(
+            a.get("n:text"),
+            if invalidate.is_empty() {
+                "Secure the pier"
+            } else {
+                "On the pier"
+            }
+        );
+        assert_eq!(a.get("n:title"), "Updated title");
+        assert!(a.effects.is_empty());
+    }
+}
+
+#[test]
+fn table_cells_remain_plain_text_and_do_not_swallow_images() {
+    let note = json!({"text":"| Port | Toll |\n|---|---|\n| <b>Quay</b> | 3 |\nAfter"});
+    let prose = app().note_prose(&note);
+    let table = &prose[0].children[0];
+    assert_eq!(table.kind, "table");
+    assert_eq!(table.children[0].children[0].children[0].kind, "th");
+    assert_eq!(
+        table.children[1].children[0].children[0].text,
+        "<b>Quay</b>"
+    );
+    assert_eq!(prose[1].text, "After");
+}
+
+#[test]
+fn graph_links_stage_only_the_authors_visible_choices_across_search_and_pages() {
+    fn count(n: &Node, prefix: &str) -> usize {
+        usize::from(n.key.starts_with(prefix))
+            + n.children.iter().map(|c| count(c, prefix)).sum::<usize>()
+    }
+    let mut a = app();
+    a.tab = "Graph".into();
+    for i in 0..40 {
+        a.items
+            .push(json!({"id":format!("k{i}"), "title":format!("Place {i}")}));
+    }
+    a.items[0]["related"] = json!(["k39"]);
+    let action = a.link_editor(&a.items[0]).expect("own note").action;
+    a.action(&action, "");
+    assert_eq!(a.modal, "n:edit");
+    assert_eq!(count(&a.notebook_modal(), "n:related:"), 24);
+    a.action("n:more-links", "");
+    assert_eq!(count(&a.notebook_modal(), "n:related:"), 40);
+    a.set("n:find-link", "place 12");
+    assert_eq!(count(&a.notebook_modal(), "n:related:"), 1);
+    assert_eq!(a.get("n:related:k39"), "true");
+    a.action("n:discard", "");
+    assert_eq!(a.tab, "Graph");
+    a.items[0]["author"] = json!("other");
+    assert!(a.link_editor(&a.items[0]).is_none());
+    a.action(&action, "");
+    assert!(a.modal.is_empty());
+}
+
+#[test]
+fn graph_saves_typed_relationships_only_on_reviewed_private_knowledge() {
+    let mut a = app();
+    a.tab = "Graph".into();
+    a.items = vec![
+        json!({"id":"item","author":"author","version":7,"visibility":"private","kind":"knowledge","title":"Harbour","text":"Protected","private_sync":true,"related":["bay"],"private_relations":{"bay":"appearsIn"}}),
+        json!({"id":"bay","author":"author","title":"Bay","visibility":"private","kind":"knowledge","private_sync":true}),
+    ];
+    let action = a.link_editor(&a.items[0]).expect("link").action;
+    a.action(&action, "");
+    assert_eq!(a.get("n:related:bay"), "appearsIn");
+    a.labels = json!({"None":"Keine", "Owns":"Besitzt"});
+    fn has_option(node: &Node, expected: &str) -> bool {
+        node.options.iter().any(|choice| choice.label == expected)
+            || node
+                .children
+                .iter()
+                .any(|child| has_option(child, expected))
+    }
+    let modal = a.notebook_modal();
+    assert!(has_option(&modal, "Keine") && has_option(&modal, "Besitzt"));
+    assert!(contains_text(&a.notebook_modal(), "Bay"));
+    a.set("n:related:bay", "owns");
+    a.set("n:visibility", "campaign");
+    assert!(a.save_note(false).is_err());
+    a.set("n:visibility", "private");
+    a.items[1]["private_sync"] = json!(false);
+    assert!(a.save_note(false).is_err());
+    a.items[1]["private_sync"] = json!(true);
+    a.save_note(false).expect("save reviewed type");
+    let effect = a.effects.pop().expect("request");
+    assert!(s(&effect, "path").ends_with("/item/private-sync"));
+    assert_eq!(effect["body"]["base"], 7);
+    assert_eq!(effect["body"]["expected_related"], json!(["bay"]));
+    assert_eq!(effect["body"]["private_relations"], json!({"bay":"owns"}));
+}
+
+#[test]
+fn markers_stage_body_only_and_recheck_the_cover_revision() {
+    let mut a = app();
+    a.items[0]["kind"] = json!("handout");
+    a.items[0]["has_image"] = json!(true);
+    a.notebook_action("n:edit:item", "");
+    a.notebook_action("n:advanced", "");
+    a.notebook_action("n:markers", "");
+    a.set("n:map-label", "Wharf");
+    a.set("n:point", "21,63");
+    a.notebook_action("n:pin", "");
+    assert_eq!(a.get("n:text"), "On the pier");
+    a.notebook
+        .images
+        .insert(image_key(&a.items[0], "cover"), "aA==".into());
+    a.notebook_action("n:pin", "");
+    assert_eq!(a.get("n:text"), "On the pier\n@map(21,63) Wharf");
+    assert!(contains_text(&a.notebook_modal(), "M1 · Wharf"));
+    a.items[0]["version"] = json!(8);
+    a.notebook_action("n:unpin:0", "");
+    assert_eq!(a.get("n:text"), "On the pier\n@map(21,63) Wharf");
+    a.items[0]["version"] = json!(7);
+    a.notebook_action("n:unpin:0", "");
+    assert_eq!(a.get("n:text"), "On the pier\n");
 }

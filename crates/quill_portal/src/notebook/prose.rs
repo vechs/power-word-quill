@@ -19,9 +19,40 @@ impl App {
         text("img", alt).value(value)
     }
     pub(crate) fn note_prose(&self, item: &Value) -> Vec<Node> {
+        self.prose_lines(item, s(item, "text"))
+    }
+    pub(super) fn prose_lines(&self, item: &Value, body: &str) -> Vec<Node> {
         let mut images = arr(item, "images").iter().collect::<Vec<_>>();
         let mut out = vec![];
-        for line in s(item, "text").lines() {
+        let mut lines = body.lines();
+        while let Some(line) = lines.next() {
+            if let Some(rows) = quill_design::composer::pipe_table(line, &mut lines) {
+                let mut rows = rows.into_iter();
+                let row = |cells: Vec<&str>, header| {
+                    node("tr").children(
+                        cells
+                            .into_iter()
+                            .map(|cell| {
+                                if header {
+                                    text("th", cell).class("column prose-head")
+                                } else {
+                                    text("td", cell)
+                                }
+                            })
+                            .collect(),
+                    )
+                };
+                if let Some(header) = rows.next() {
+                    out.push(group(
+                        "prose-grid",
+                        vec![node("table").children(vec![
+                            node("thead").children(vec![row(header, true)]),
+                            node("tbody").children(rows.map(|cells| row(cells, false)).collect()),
+                        ])],
+                    ));
+                }
+                continue;
+            }
             if let Some(i) = images
                 .iter()
                 .position(|v| line.trim() == format!("![[image:{}]]", s(v, "id")))
@@ -36,6 +67,13 @@ impl App {
     }
 }
 fn paragraph(line: &str) -> Node {
+    let task;
+    let line = if let Some((marker, text)) = quill_design::composer::task_preview(line) {
+        task = format!("- {marker} {text}");
+        &task
+    } else {
+        line
+    };
     let (kind, mut body) = [
         ("# ", "h2"),
         ("## ", "h2"),
@@ -87,4 +125,6 @@ pub(crate) fn toolbar(prefix: &str, preview: bool) -> Node {
 #[test]
 fn handles_blocks() {
     assert_eq!(paragraph("> **Hero**").children[0].kind, "strong");
+    assert_eq!(paragraph("- [x] **Bell**").children[0].text, "☑ ");
+    assert_eq!(paragraph("- [ ] Pier").text, "☐ Pier");
 }

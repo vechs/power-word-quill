@@ -7,11 +7,64 @@ use quill_design::graph::{
 };
 use std::collections::{BTreeSet, HashMap};
 
-use quill_design::graph::GraphAction;
+use quill_design::graph::{GraphAction, Relation};
+use serde::Deserialize;
 
-// Server documents have untyped 'related' ids. Typed relationship commands
-// stay private to hosts that can supply the corresponding edge metadata.
-const COMMANDS: [(&str, GraphAction); 11] = [
+// A typed link must still be in the visible related list. Only a server-authorised
+// private source may supply a type. Unknown and ordinary links remain generic.
+fn relation(item: &Value, target: &str) -> Relation {
+    if item["private_sync"] != true {
+        return Relation::Link;
+    }
+    item["private_relations"]
+        .get(target)
+        .and_then(|v| Relation::deserialize(v).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn has_typed_links(items: &[Value]) -> bool {
+    if !items.iter().any(|i| {
+        i["private_sync"] == true
+            && i["private_relations"]
+                .as_object()
+                .is_some_and(|m| !m.is_empty())
+    }) {
+        return false;
+    }
+    let allowed: HashSet<_> = items
+        .iter()
+        .map(|i| s(i, "id"))
+        .filter(|id| !id.is_empty())
+        .collect();
+    items.iter().any(|i| {
+        arr(i, "related")
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|id| id != s(i, "id") && allowed.contains(id) && relation(i, id) != Relation::Link)
+    })
+}
+
+const COMMANDS: [(&str, GraphAction); 19] = [
+    ("k:all-links", GraphAction::Relation(None)),
+    ("k:generic", GraphAction::Relation(Some(Relation::Link))),
+    (
+        "k:member-of",
+        GraphAction::Relation(Some(Relation::MemberOf)),
+    ),
+    ("k:leads", GraphAction::Relation(Some(Relation::Leads))),
+    ("k:owns", GraphAction::Relation(Some(Relation::Owns))),
+    (
+        "k:appears-in",
+        GraphAction::Relation(Some(Relation::AppearsIn)),
+    ),
+    (
+        "k:investigates",
+        GraphAction::Relation(Some(Relation::Investigates)),
+    ),
+    (
+        "k:depends-on",
+        GraphAction::Relation(Some(Relation::DependsOn)),
+    ),
     ("k:hops", GraphAction::TwoHops),
     ("k:layers", GraphAction::Layers),
     ("k:fit", GraphAction::Fit),
@@ -47,32 +100,55 @@ impl Knowledge {
     pub(super) fn graph_action(&mut self, items: &[Value], action: &str, value: &str) {
         let valid = |id: &str| items.iter().any(|i| i["id"] == id);
         if let Some((_, change)) = COMMANDS.into_iter().find(|(id, _)| *id == action) {
+            if matches!(change, GraphAction::Relation(Some(_))) && !has_typed_links(items) {
+                return;
+            }
             self.filter.apply(change, &mut self.offset);
             return;
         }
         let limit = self.filter.view.limit();
         match action {
             "k:back" | "k:forward" => {
-                if let Some(target) = self.history.step(
+                if let Some(mut target) = self.history.step(
                     (self.center.clone(), self.filter, self.offset),
                     action == "k:forward",
                     |id| valid(id),
                 ) {
+                    if target.1.view.relation.is_some() && !has_typed_links(items) {
+                        target.1.view.relation = None;
+                    }
                     self.restore(target);
                 }
             }
             "k:more" => self.offset = self.offset.saturating_add(limit),
             "k:prev" => self.offset = self.offset.saturating_sub(limit),
-            "k:list" => self.list_mode = !self.list_mode,
+            "k:list" => {
+                self.list_mode = !self.list_mode;
+                self.explore_diagram = !self.list_mode;
+                self.inspect = false;
+            }
+            "k:diagram" => {
+                self.list_mode = false;
+                self.explore_diagram = true;
+                self.inspect = false;
+            }
             "k:inspect" => self.inspect = !self.inspect,
             "k:paths" => self.paths = !self.paths,
             "k:destination" if valid(value) => value.clone_into(&mut self.destination),
             "k:home" if valid(&self.home) => self.visit((self.home.clone(), self.filter, 0)),
-            "k:save" if valid(&self.center) => {
-                let here = (self.center.clone(), self.filter, self.offset);
+            _ if action.starts_with("k:save:") && valid(&action[7..]) => {
+                // A search can show a different centre from the unfiltered diagram.
+                let here = (action[7..].into(), self.filter, self.offset);
                 self.saved.retain(|v| *v != here);
                 self.saved.insert(0, here);
-                self.saved.truncate(16);
+                self.saved.truncate(bookmarks::PER_CAMPAIGN);
+            }
+            _ if action.starts_with("k:forget:") => {
+                if let Ok(i) = action[9..].parse::<usize>()
+                    && i < self.saved.len()
+                {
+                    self.saved.remove(i);
+                }
             }
             _ if action.starts_with("k:saved:") => {
                 if let Ok(index) = action[8..].parse::<usize>()
@@ -99,6 +175,7 @@ impl Knowledge {
         items: &[&Value],
         page: Node,
         demo: bool,
+        edit_links: impl FnOnce(&Value) -> Option<Node>,
         message: impl Fn(&'static str) -> &'a str,
     ) -> Node {
         let f = self.filter.view;
@@ -112,10 +189,16 @@ impl Knowledge {
         let id = s(center, "id");
         let mut adj = vec![BTreeSet::new(); items.len()];
         let mut edges = BTreeSet::new();
+        let mut typed = false;
         for (a, v) in items.iter().enumerate() {
             for key in arr(v, "related").iter().filter_map(Value::as_str) {
                 let Some(&b) = index.get(key) else { continue };
                 if a == b {
+                    continue;
+                }
+                let kind = relation(v, key);
+                typed |= kind != Relation::Link;
+                if f.relation.is_some_and(|required| required != kind) {
                     continue;
                 }
                 edges.insert((a, b));
@@ -128,7 +211,7 @@ impl Knowledge {
             }
         }
         let explicit = adj[root].len();
-        if f.direction == Direction::Both && f.layers == 0 && !f.expanded {
+        if f.relation.is_none() && f.direction == Direction::Both && f.layers == 0 && !f.expanded {
             for (n, v) in items.iter().enumerate() {
                 if n != root && shared_source(center, v) {
                     adj[root].insert(n);
@@ -224,17 +307,27 @@ impl Knowledge {
         // Describe the actual links in the authorised subset, even when a
         // direction filter hides one of the arrows in the drawing.
         let link_label = |i| {
-            Direction::from_edges(edges.contains(&(i, root)), edges.contains(&(root, i)))
-                .map_or_else(
-                    || message("Shared source").to_owned(),
-                    |direction| {
-                        format!(
-                            "{} {}",
-                            direction.symbol(),
-                            message(GraphAction::Direction(direction).label_key())
-                        )
-                    },
-                )
+            let incoming = edges.contains(&(i, root));
+            let outgoing = edges.contains(&(root, i));
+            let Some(direction) = Direction::from_edges(incoming, outgoing) else {
+                return message("Shared source").to_owned();
+            };
+            let to = relation(center, s(items[i], "id"));
+            let from = relation(items[i], id);
+            if incoming && outgoing && to != from {
+                return format!(
+                    "→ {} · ← {}",
+                    message(to.label_key()),
+                    message(from.label_key())
+                );
+            }
+            let kind = if outgoing { to } else { from };
+            let key = if kind == Relation::Link {
+                GraphAction::Direction(direction).label_key()
+            } else {
+                kind.label_key()
+            };
+            format!("{} {}", direction.symbol(), message(key))
         };
         let nodes = visible
             .iter()
@@ -283,6 +376,8 @@ impl Knowledge {
         let mut field = group(
             if self.list_mode {
                 "graph-list"
+            } else if self.explore_diagram {
+                "constellation exploring"
             } else {
                 "constellation"
             },
@@ -314,7 +409,8 @@ impl Knowledge {
                 row(vec![
                     option(GraphAction::TwoHops),
                     option(GraphAction::Layers),
-                    command("Save view", "k:save").hint("Save view for this visit"),
+                    command("Save view", format!("k:save:{id}"))
+                        .glyph(quill_design::Glyph::Bookmark.path()),
                 ]),
             ],
         );
@@ -350,11 +446,35 @@ impl Knowledge {
         }
         if !self.saved.is_empty() {
             inspector.children.push(caption("h3", "Saved views"));
-            for (i, (key, _, _)) in self.saved.iter().enumerate() {
+            for (i, (key, filter, offset)) in self.saved.iter().enumerate() {
                 if let Some(&n) = index.get(key.as_str()) {
-                    inspector
-                        .children
-                        .push(button(s(items[n], "title"), format!("k:saved:{i}")));
+                    let view = filter.view;
+                    let title = s(items[n], "title");
+                    let mut label = format!("{title} · {}", view.direction.symbol());
+                    if let Some(kind) = view.relation {
+                        label.push_str(&format!(" {}", message(kind.label_key())));
+                    }
+                    if view.layers > 0 {
+                        label.push_str(&format!(
+                            " {} · {}",
+                            filter.depth_label(message("Layers")),
+                            view.zoom_label()
+                        ));
+                    } else if view.expanded {
+                        label.push_str(message("Two hops"));
+                    }
+                    if *offset > 0 {
+                        label.push_str(&format!(" · #{}", offset / view.limit() + 1));
+                    }
+                    inspector.children.push(row(vec![
+                        button(&label, format!("k:saved:{i}")),
+                        button(
+                            format!("{} · {label}", message("Remove")),
+                            format!("k:forget:{i}"),
+                        )
+                        .glyph(quill_design::Glyph::Remove.path())
+                        .class("tool-icon"),
+                    ]));
                 }
             }
         }
@@ -364,15 +484,21 @@ impl Knowledge {
                 .into_iter()
                 .map(option)
                 .collect()));
+            if typed || f.relation.is_some() {
+                inspector.children.push(row(std::iter::once(None)
+                    .chain(Relation::ALL.into_iter().map(Some))
+                    .map(|r| option(GraphAction::Relation(r)))
+                    .collect()));
+            }
         }
         let mut actions = vec![
-            command("Read entry", format!("read:{id}"))
-                .class("primary")
-                .glyph("book.svg"),
+            tool_command(quill_design::tools::Tool::ReadEntry, format!("read:{id}"))
+                .class("primary"),
         ];
         if center["local"] != true {
             actions.push(command("Discuss", format!("n:discussion:{id}")).glyph("note"));
         }
+        actions.extend(edit_links(center));
         inspector.children.push(row(actions));
         if center["session"].is_string() && center["local"] != true {
             let sources = if arr(center, "citations").is_empty() {
@@ -436,12 +562,8 @@ impl Knowledge {
             controls.push(command("Forward", "k:forward"));
         }
         controls.extend([
-            command("Recenter", "k:home")
-                .glyph("pin.svg")
-                .class("diagram-only"),
-            command("Find path", "k:paths")
-                .glyph("link.svg")
-                .checked(self.paths),
+            tool_command(quill_design::tools::Tool::Recenter, "k:home").class("diagram-only"),
+            tool_command(quill_design::tools::Tool::FindPath, "k:paths").checked(self.paths),
         ]);
         if total > limit {
             controls.extend([
@@ -476,6 +598,15 @@ impl Knowledge {
                 row(controls),
             ],
         );
+        // The narrow browser defaults to the reading list without loading the SVG module.
+        if !self.list_mode && !self.explore_diagram {
+            stage.children[0].children.insert(
+                1,
+                command("Diagram", "k:diagram")
+                    .class("explore-graph")
+                    .glyph(quill_design::Glyph::Graph.path()),
+            );
+        }
         if self.paths {
             let edges = &edges;
             let paths = trace(root, |i| {
@@ -584,7 +715,10 @@ mod tests {
 
         let mut app = App {
             tab: "Graph".into(),
-            items: vec![json!({"id":"root","title":"Lighthouse"})],
+            items: vec![
+                json!({"id":"root","title":"Lighthouse","private_sync":true,"related":["b"],"private_relations":{"b":"owns"}}),
+                json!({"id":"b","title":"Key"}),
+            ],
             ..App::default()
         };
         app.graph_start();
@@ -644,6 +778,56 @@ mod tests {
     }
 
     #[test]
+    fn typed_links_filter_cards_paths_and_restored_views_only_when_authorised() {
+        let mut app = App {
+            tab: "Graph".into(),
+            logged_in: true,
+            workspace: json!({"id":"workspace","user_id":"account"}),
+            selected: json!({"campaign_id":"campaign"}),
+            items: vec![
+                json!({"id":"a","title":"Keeper","related":["b","c","hidden"],"private_sync":true,
+                    "private_relations":{"b":"owns","hidden":"leads","d":"memberOf"}}),
+                json!({"id":"b","title":"Key","related":["a"],"private_sync":true,"private_relations":{"a":"appearsIn"}}),
+                json!({"id":"c","title":"Gate","related":["d"],"private_relations":{"d":"owns"}}),
+                json!({"id":"d","title":"Lamp"}),
+            ],
+            ..App::default()
+        };
+        app.graph_start();
+        app.knowledge_action("k:relationships", "");
+        let labels = format!("{:?}", app.knowledge_view());
+        assert!(labels.contains("→ Owns · ← Appears in"));
+        app.knowledge_action("k:owns", "");
+        app.knowledge_action("k:save:a", "");
+        app.knowledge_action("k:all-links", "");
+        app.graph_start();
+        app.knowledge_action("k:saved:0", "");
+        assert_eq!(app.knowledge.filter.view.relation, Some(Relation::Owns));
+        app.knowledge_action("k:layers", "");
+        let page = app.knowledge_view();
+        let graph = find_graph(&page)
+            .expect("scene")
+            .graph
+            .as_ref()
+            .expect("layout");
+        assert_eq!(graph.edges, [(0, 1)]);
+        assert_eq!(graph.positions.len(), 2);
+        app.knowledge_action("k:paths", "");
+        app.knowledge_action("k:destination", "d");
+        assert!(format!("{:?}", app.knowledge_view()).contains("No path within eight steps."));
+        app.knowledge_action("k:all-links", "");
+        assert!(!format!("{:?}", app.knowledge_view()).contains("No path within eight steps."));
+        app.knowledge_action("k:owns", "");
+        app.items.remove(1);
+        app.graph_start();
+        assert_eq!(app.knowledge.filter.view.relation, None);
+        assert_eq!(app.knowledge.saved[0].1.view.relation, None);
+        assert!(!format!("{:?}", app.knowledge_view()).contains("k:owns"));
+        app.knowledge_action("k:owns", "");
+        assert_eq!(app.knowledge.filter.view.relation, None);
+    }
+
+    #[test]
     fn only_explicit_visible_links_reach_layers_and_routes() {
         let mut app = App {
             tab: "Graph".into(),
@@ -676,7 +860,7 @@ mod tests {
         assert!(format!("{:?}", app.knowledge_view()).contains("No path within eight steps."));
         app.knowledge_action("k:destination", "c");
         assert!(format!("{:?}", app.knowledge_view()).contains("k:follow:c"));
-        app.knowledge_action("k:save", "");
+        app.knowledge_action("k:save:a", "");
         app.knowledge_action("k:node:c", "");
         app.knowledge_action("k:back", "");
         assert_eq!(app.knowledge.center, "a");

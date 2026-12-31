@@ -1,9 +1,9 @@
 //! Authorised projections of the shared desktop columns.
 use super::*;
 use quill_design::{
-    Glyph,
     board::{self, Group},
     journal::{CATEGORIES, COLLECTIONS, ClaimStatus, collection_name},
+    tools::Tool,
 };
 
 #[derive(Default)]
@@ -147,7 +147,7 @@ impl App {
         let mut controls = vec![text("h2", s(&self.selected, "campaign"))];
         if board.compact != Some(true) {
             controls.push(
-                tool_icon("Compact cards", "k:compact", Glyph::CollapseVertical).class(
+                named_tool(Tool::CardDensity { compact: false }, "k:compact").class(
                     if board.compact.is_none() {
                         "tool-icon desktop-default"
                     } else {
@@ -158,7 +158,7 @@ impl App {
         }
         if board.compact != Some(false) {
             controls.push(
-                tool_icon("Detailed cards", "k:detailed", Glyph::ExpandVertical).class(
+                named_tool(Tool::CardDensity { compact: true }, "k:detailed").class(
                     if board.compact.is_none() {
                         "tool-icon phone-default"
                     } else {
@@ -169,14 +169,11 @@ impl App {
         }
         if board.focus.is_none() {
             controls.push(
-                tool_icon(
-                    if board.hide_empty {
-                        "Show empty columns"
-                    } else {
-                        "Hide empty columns"
+                named_tool(
+                    Tool::EmptyColumns {
+                        hidden: board.hide_empty,
                     },
                     "k:empty",
-                    Glyph::Panel,
                 )
                 .checked(board.hide_empty),
             );
@@ -231,22 +228,10 @@ impl App {
             let mut bar = vec![
                 caption("h3", heading(kind, i)),
                 text("small", entries.len().to_string()),
-                tool_icon(
-                    if focused {
-                        "Restore columns"
-                    } else {
-                        "Focus column"
-                    },
-                    format!("k:focus-column:{i}"),
-                    if focused {
-                        Glyph::WindowRestore
-                    } else {
-                        Glyph::WindowMax
-                    },
-                ),
+                named_tool(Tool::ColumnFocus { focused }, format!("k:focus-column:{i}")),
             ];
             if can_add(self, kind, i) {
-                bar.push(tool_icon("New entry", format!("k:add:{i}"), Glyph::Add));
+                bar.push(named_tool(Tool::NewEntry, format!("k:add:{i}")));
             }
             let per = kind.per_page();
             let last = entries.len().saturating_sub(1) / per;
@@ -314,6 +299,38 @@ mod tests {
         app.board_action("k:add:1", "");
         assert_eq!(app.get("n:progress"), "active");
         assert_eq!(app.get("n:category"), "Quest");
+    }
+
+    #[test]
+    fn board_commands_keep_the_shared_label_and_glyph_after_each_action() {
+        fn find<'a>(node: &'a Node, action: &str) -> Option<&'a Node> {
+            if node.action == action {
+                return Some(node);
+            }
+            node.children.iter().find_map(|child| find(child, action))
+        }
+        let mut app = App::default();
+        for (action, tool) in [
+            ("k:compact", Tool::CardDensity { compact: false }),
+            ("k:detailed", Tool::CardDensity { compact: true }),
+            ("k:empty", Tool::EmptyColumns { hidden: false }),
+            ("k:empty", Tool::EmptyColumns { hidden: true }),
+            ("k:focus-column:0", Tool::ColumnFocus { focused: false }),
+            ("k:focus-column:0", Tool::ColumnFocus { focused: true }),
+        ] {
+            let view = app.board_view(&[], &HashSet::new());
+            let button = find(&view, action).expect("board action");
+            let (name, glyph) = tool.presentation();
+            assert_eq!(button.message, Some(name));
+            assert_eq!(button.glyph, glyph.path());
+            assert!(
+                button
+                    .class
+                    .split_whitespace()
+                    .any(|part| part == "tool-icon")
+            );
+            app.board_action(action, "");
+        }
     }
 
     #[test]

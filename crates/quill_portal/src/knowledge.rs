@@ -1,6 +1,8 @@
 //! Derive the board, timeline and linked pages from one authorised collection.
 use super::*;
+mod bookmarks;
 mod graph;
+pub(super) use bookmarks::Bookmarks;
 use quill_design::graph::{GraphHistory, GraphInspector, Visit};
 use quill_design::journal::{collection_index, collection_name};
 use quill_design::knowledge::{Direction, KnowledgeCard, collection_glyph};
@@ -27,6 +29,7 @@ pub(super) struct Knowledge {
     saved: Vec<Visit<String, GraphInspector>>,
     paths: bool,
     list_mode: bool,
+    explore_diagram: bool,
     inspect: bool,
     destination: String,
     home: String,
@@ -154,10 +157,16 @@ impl App {
             {
                 self.board_action(action, value)
             }
-            _ => k.graph_action(&self.items, action, value),
+            _ => {
+                k.graph_action(&self.items, action, value);
+                if action.starts_with("k:save:") || action.starts_with("k:forget:") {
+                    self.store_graph_bookmarks();
+                }
+            }
         }
     }
     pub(super) fn graph_start(&mut self) {
+        self.resolve_graph_bookmarks();
         let valid = |id: &str| self.items.iter().any(|i| i["id"] == id);
         self.knowledge.history.retain(|id| valid(id));
         self.knowledge.saved.retain(|(id, _, _)| valid(id));
@@ -175,37 +184,44 @@ impl App {
             self.knowledge.home.clone_from(&self.knowledge.center);
         }
     }
+    pub(crate) fn library_notice(state: quill_design::journal::LibraryNotice) -> Node {
+        let (message, glyph) = state.presentation();
+        caption("p", message)
+            .class("library-notice")
+            .glyph(glyph.path())
+    }
+
     pub(crate) fn empty_knowledge(&self, filters: bool) -> Node {
+        use quill_design::journal::LibraryNotice;
         if self.items.is_empty() {
-            return match self.knowledge.status {
-                LibraryStatus::Unavailable => caption(
-                    "p",
-                    "Campaign entries are unavailable. Check your connection and access.",
-                ),
-                LibraryStatus::Loading => caption("p", "Loading campaign entries…"),
-                LibraryStatus::Ready if self.journal_creation_allowed() => group(
-                    "",
-                    vec![
-                        caption("p", "No visible entries yet."),
-                        caption(
-                            "p",
-                            "Choose New entry to create a page. You can add sources later.",
-                        ),
-                    ],
-                ),
-                LibraryStatus::Ready => {
-                    caption("p", "No entries are visible to you in this campaign.")
-                }
+            let state = match self.knowledge.status {
+                LibraryStatus::Unavailable => LibraryNotice::Unavailable,
+                LibraryStatus::Loading => LibraryNotice::Loading,
+                LibraryStatus::Ready if self.journal_creation_allowed() => LibraryNotice::Empty,
+                LibraryStatus::Ready => LibraryNotice::ReadOnly,
             };
+            if state != LibraryNotice::Empty {
+                return Self::library_notice(state);
+            }
+            return group(
+                "library-feedback",
+                vec![
+                    Self::library_notice(state),
+                    caption(
+                        "p",
+                        "Choose New entry to create a page. You can add sources later.",
+                    ),
+                ],
+            );
         }
-        let mut body = vec![caption("p", "No matching materials.")];
+        let mut body = vec![Self::library_notice(LibraryNotice::Filtered)];
         if filters {
             body.push(
                 command("Clear filters", "k:clear-filters")
                     .glyph(quill_design::Glyph::Close.path()),
             );
         }
-        group("", body)
+        group("library-feedback", body)
     }
 
     pub(super) fn knowledge_view(&self) -> Node {
@@ -233,7 +249,13 @@ impl App {
         match self.tab.as_str() {
             "Prepare" => self.desk_view(),
             "Timeline" => self.timeline_view(&items, &visible),
-            "Graph" => k.graph_view(&items, page, self.demo, |key| self.message(key)),
+            "Graph" => k.graph_view(
+                &items,
+                page,
+                self.demo,
+                |m| self.link_editor(m),
+                |key| self.message(key),
+            ),
             _ => self.board_view(&items, &visible),
         }
     }

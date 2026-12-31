@@ -11,6 +11,7 @@ pub(super) struct Journal {
     current: String,
     collection: Option<usize>,
     zoom: u8,
+    trail: Vec<(String, u64)>,
     expanded: bool,
     browse: bool,
     inspect: bool,
@@ -72,7 +73,7 @@ impl App {
     }
     pub(crate) fn journal_new_entry(&self) -> Option<Node> {
         self.journal_creation_allowed()
-            .then(|| command("New entry", "n:new").glyph("add").class("primary"))
+            .then(|| tool_command(quill_design::tools::Tool::NewEntry, "n:new").class("primary"))
     }
     pub(super) fn journal_category(&self) -> &'static str {
         if self.tab == "Knowledge" {
@@ -98,6 +99,40 @@ impl App {
         };
     }
     pub(super) fn journal_action(&mut self, op: &str, arg: &str, value: &str) {
+        if op == "map" {
+            if self.notebook.journal.collection != Some(ATLAS) {
+                return;
+            }
+            // The button's opaque handle can outlive a search, revision or role change.
+            let entries = self.journal_entries();
+            let Some(current) = entries.selected.filter(|v| is_map(v)) else {
+                return;
+            };
+            let Some(next) = entries
+                .entries
+                .iter()
+                .copied()
+                .find(|v| is_map(v) && s(v, "id") == arg)
+            else {
+                return;
+            };
+            let mut trail = self.map_trail(current);
+            if !trail.contains(&(arg.to_owned(), version(next)))
+                && !has(current, "related", arg)
+                && !has(next, "related", s(current, "id"))
+            {
+                return;
+            }
+            journal::visit_map(&mut trail, (arg.to_owned(), version(next)));
+            let j = &mut self.notebook.journal;
+            j.trail = trail;
+            arg.clone_into(&mut j.current);
+            j.zoom = 1;
+            j.browse = false;
+            j.inspect = false;
+            self.notebook.images.clear();
+            return;
+        }
         let j = &mut self.notebook.journal;
         match op {
             "clear-filters" => {
@@ -118,7 +153,7 @@ impl App {
                 j.inspect = !j.inspect || j.sources != sources;
                 j.sources = sources;
             }
-            "zoom" if j.collection == Some(ATLAS) => {
+            "zoom" => {
                 if let Ok(zoom) = arg.parse::<u8>()
                     && MAP_ZOOM.contains(&zoom)
                 {
@@ -126,6 +161,7 @@ impl App {
                 }
             }
             "collection" => {
+                j.trail.clear();
                 let filter = arg.parse::<usize>().ok().filter(|i| *i <= ATLAS);
                 if j.collection != filter {
                     j.zoom = 1;
@@ -137,6 +173,7 @@ impl App {
                 }
             }
             "read" | "link" if self.items.iter().any(|m| m["id"] == arg) => {
+                j.trail.clear();
                 if op == "link" {
                     *j = Journal::default();
                     self.fields.remove("k:query");
@@ -358,6 +395,31 @@ impl App {
         )
     }
 
+    fn map_trail(&self, current: &Value) -> Vec<(String, u64)> {
+        let mut path = vec![(s(current, "id").to_owned(), version(current))];
+        let saved = &self.notebook.journal.trail;
+        if saved.last() != path.last() {
+            return path;
+        }
+        let mut child = current;
+        for (id, rev) in saved.iter().rev().skip(1) {
+            let Some(parent) = self
+                .items
+                .iter()
+                .find(|m| m["id"] == *id && version(m) == *rev && is_map(m))
+            else {
+                break;
+            };
+            if !has(parent, "related", s(child, "id")) && !has(child, "related", id) {
+                break;
+            }
+            path.push((id.clone(), *rev));
+            child = parent;
+        }
+        path.reverse();
+        path
+    }
+
     fn journal_article(&self, m: &Value, actions: &[Node]) -> Node {
         let mut bar = vec![
             caption("small", if self.demo { "PWQ" } else { "Server copy" }),
@@ -404,14 +466,12 @@ impl App {
             ],
         );
         let mut body = vec![heading];
-        self.note_body(m, &mut body);
+        self.note_body(m, &mut body, is_map(m));
         // Preserve the normal revision-bound View image action until the
         // authorised cover is available. No private pins travel with it.
+        // A location or handout uses the same controls in every collection.
         let journal = &self.notebook.journal;
-        if journal.collection == Some(ATLAS)
-            && is_map(m)
-            && body.get(1).is_some_and(|cover| cover.kind == "img")
-        {
+        if is_map(m) && body.get(1).is_some_and(|cover| cover.kind == "img") {
             let zoom = journal.zoom.max(1);
             let controls = MAP_ZOOM
                 .into_iter()
@@ -420,9 +480,44 @@ impl App {
                         .checked(level == zoom)
                 })
                 .collect();
-            let cover = body.remove(1);
+            let mut layers = vec![body.remove(1)];
+            let mut labels = vec![];
+            for (i, point) in journal::map_annotations(s(m, "text")).enumerate() {
+                let name = format!("M{}", i + 1);
+                let description = format!("{name} · {}", point.label);
+                let mut marker = text("span", name).hint(&description).class("atlas-note");
+                marker.atlas_position = Some((point.x, point.y));
+                layers.push(marker);
+                labels.push(text("small", description));
+            }
+            let cover = group("atlas-cover", layers);
             body.insert(1, row(controls).class("row atlas-zoom"));
             body.insert(2, group(&format!("atlas-window zoom-{zoom}"), vec![cover]));
+            if !labels.is_empty() {
+                body.insert(3, row(labels).class("row atlas-labels"));
+            }
+        }
+        if journal.collection == Some(ATLAS) && is_map(m) {
+            let entries = self.journal_entries();
+            let path = self.map_trail(m);
+            let mut adjacent = vec![];
+            for other in entries.entries {
+                let id = s(other, "id");
+                if id == s(m, "id") {
+                    continue;
+                }
+                let previous = path.iter().any(|(key, _)| key == id);
+                if previous || has(m, "related", id) || has(other, "related", s(m, "id")) {
+                    let glyph = if previous { Glyph::Back } else { Glyph::Link };
+                    adjacent.push(
+                        button(s(other, "title"), format!("n:journal:map:{id}"))
+                            .glyph(glyph.path()),
+                    );
+                }
+            }
+            if !adjacent.is_empty() {
+                body.insert(1, row(adjacent).class("row atlas-routes"));
+            }
         }
         let mut titles = self
             .entries()
@@ -437,7 +532,7 @@ impl App {
                 link_mentions(block, &titles);
             }
         }
-        let sources = self.journal_sources(m, actions);
+        let sources = self.note_sources(m, actions);
         body.extend(sources);
         body.push(node("hr"));
         body.push(caption("h2", "Connections"));
@@ -457,7 +552,7 @@ impl App {
         node("article").class("journal-article").children(body)
     }
 
-    fn journal_sources(&self, m: &Value, actions: &[Node]) -> Vec<Node> {
+    pub(super) fn note_sources(&self, m: &Value, actions: &[Node]) -> Vec<Node> {
         actions
             .iter()
             .filter(|n| n.action.starts_with("n:source:"))
@@ -471,7 +566,9 @@ impl App {
                     && self.selected["access"]["copy"] != false
                     && m["session"].is_string()
                     && self.transcript["id"] == m["session"]
-                    && (self.demo || m["source_version"] == self.transcript["version"])
+                    && (self.demo
+                        || (m["source_version"].is_u64()
+                            && m["source_version"] == self.transcript["version"]))
                     && let Some((i, line)) = line
                 {
                     group(
@@ -501,7 +598,7 @@ impl App {
         if sources {
             aside.push(caption("h2", "Evidence"));
             aside.push(text("small", self.destination(m)));
-            aside.extend(self.journal_sources(m, actions));
+            aside.extend(self.note_sources(m, actions));
             self.note_links(m, &mut aside);
         } else {
             self.journal_discussion(m, actions, &mut aside);

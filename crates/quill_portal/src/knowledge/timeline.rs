@@ -147,6 +147,15 @@ impl App {
         if let Some(action) = action.strip_prefix("custom:") {
             return self.calendar_action(action);
         }
+        // The compact clock selector dispatches the same commands as the segment buttons.
+        let action = if action == "clock" {
+            match value {
+                "all" | "story" | "recording" => value,
+                _ => return,
+            }
+        } else {
+            action
+        };
         let t = &mut self.knowledge.timeline;
         if matches!(
             action,
@@ -300,11 +309,11 @@ impl App {
         content.extend([
             row(links),
             node("hr"),
-            command("Read entry", format!("read:{id}"))
-                .glyph(Glyph::Book.path())
+            tool_command(quill_design::tools::Tool::ReadEntry, format!("read:{id}"))
                 .class("primary"),
             command("Explore connections", format!("k:time:graph:{id}")).glyph(Glyph::Graph.path()),
         ]);
+        content.extend(self.link_editor(item));
         group("story-inspector", content)
     }
 
@@ -454,7 +463,11 @@ impl App {
                     )
             },
         );
-        let title = format!("{} · {}", month, s(&self.selected, "campaign"));
+        let title = if self.compact {
+            month
+        } else {
+            format!("{} · {}", month, s(&self.selected, "campaign"))
+        };
         let mut header = vec![text("h2", title)];
         if last > 0 {
             header.extend([
@@ -466,7 +479,7 @@ impl App {
             select(
                 "k:order",
                 ORDER[usize::from(t.reverse)],
-                ORDER.map(|v| (v.into(), v.into())).into(),
+                ORDER.map(|v| (v.into(), self.message(v).to_owned())).into(),
             )
             .action("k:time:order")
             .hint("Order"),
@@ -518,15 +531,45 @@ impl App {
                 command("Filter by month", "k:time:calendar").checked(t.calendar),
             );
         }
-        header.push(button(format!("Filters · {count}"), "k:time:filters").checked(t.filters));
+        let clock_options = Clock::CHOICES
+            .into_iter()
+            .zip(["all", "story", "recording"]);
+        if self.compact {
+            let current = clock_options
+                .clone()
+                .find(|((clock, _), _)| *clock == t.clock)
+                .map_or("all", |(_, code)| code);
+            header.push(
+                select(
+                    "k:clock",
+                    current,
+                    clock_options
+                        .map(|((_, label), key)| (key.into(), self.message(label).to_owned()))
+                        .collect(),
+                )
+                .action("k:time:clock")
+                .hint("Dates"),
+            );
+        }
+        header.push(
+            button(
+                format!("{} · {count}", self.message("Filters")),
+                "k:time:filters",
+            )
+            .checked(t.filters),
+        );
         if !date_summary.is_empty() {
             header.push(text("small", date_summary));
         }
-        let mut list = vec![
-            group("row timeline-header", header),
-            self.calendar_controls(),
-            row(clocks),
-        ];
+        let mut list = vec![group("row timeline-header", header)];
+        if self.compact {
+            if t.filters {
+                filters.splice(0..0, clocks.into_iter().skip(Clock::CHOICES.len()));
+                filters.push(self.calendar_controls());
+            }
+        } else {
+            list.extend([self.calendar_controls(), row(clocks)]);
+        }
         if t.filters {
             filters.extend(more);
             filters.push(command("Done", "k:time:filters").class("primary"));
@@ -652,6 +695,25 @@ mod tests {
         let clicked = "k:time:pick:2024-03-01:doc:a";
         app.knowledge_action(clicked, "");
         assert_eq!(checked(&app.knowledge_view()), Some(clicked));
+    }
+
+    #[test]
+    fn compact_date_source_is_limited_to_clock_choices() {
+        let mut app = App {
+            tab: "Timeline".into(),
+            compact: true,
+            ..Default::default()
+        };
+        for (key, clock) in [
+            ("story", Clock::Story),
+            ("recording", Clock::Recording),
+            ("filters", Clock::Recording),
+            ("all", Clock::Mixed),
+        ] {
+            app.knowledge_action("k:time:clock", key);
+            assert_eq!(app.knowledge.timeline.clock, clock);
+            assert!(!app.knowledge.timeline.filters);
+        }
     }
 
     #[test]

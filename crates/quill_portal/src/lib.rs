@@ -46,6 +46,7 @@ pub(crate) struct App {
     form_epoch: u64,
     demo: bool,
     knowledge: knowledge::Knowledge,
+    graph_bookmarks: knowledge::Bookmarks,
     logged_in: bool,
     tab: String,
     profile: Value,

@@ -1,11 +1,13 @@
 //! Campaign notebook. Browser storage and server publications are disjoint.
 use super::*;
-use quill_design::composer::{Audience, Destination};
+use quill_design::composer::{Audience, Destination, Kind};
+use quill_design::tools::Tool;
 use std::collections::HashMap;
 
 mod discussion;
 mod editor;
 mod journal;
+mod markers;
 mod private_copy;
 pub(crate) mod prose;
 #[path = "../../quill_server/src/material_protocol.rs"]
@@ -26,10 +28,12 @@ pub(crate) struct State {
     detail: bool,
     journal: journal::Journal,
     unread: bool,
+    kind: Option<Kind>,
     members: Vec<Value>,
     images: HashMap<String, String>,
     draft: editor::Draft,
     vault: vault::Vault,
+    writing_index: vault::Index,
     parked: Option<editor::Parked>,
     discussion: discussion::Discussion,
     review: review::Review,
@@ -236,6 +240,15 @@ impl App {
             version(m) == a.base && m["author"] == a.author && (m["local"] == true) == a.local
         })
     }
+    pub(crate) fn link_editor(&self, item: &Value) -> Option<Node> {
+        let id = s(item, "id");
+        (item["author"].is_string()
+            && !id.is_empty()
+            && self.owned_note(item)
+            && item["local"] != true
+            && self.note(id) == Some(item))
+        .then(|| command("Edit links", format!("n:links:{id}")).glyph("link"))
+    }
     pub(crate) fn owned_note(&self, item: &Value) -> bool {
         self.role() != "viewer" && item["author"] == self.workspace["user_id"]
     }
@@ -252,6 +265,12 @@ impl App {
         }
     }
 
+    fn reset_notebook_filters(&mut self) {
+        self.notebook.unread = false;
+        self.notebook.kind = None;
+        self.set("n:filter", "");
+    }
+
     pub(crate) fn open_note(&mut self, id: &str) {
         if self.journal_tab() {
             self.open_journal(id);
@@ -260,8 +279,7 @@ impl App {
         self.go("Notebook");
         self.notebook.current = id.to_owned();
         self.notebook.detail = true;
-        self.notebook.unread = false;
-        self.set("n:filter", "");
+        self.reset_notebook_filters();
     }
     pub(crate) fn notebook_actions(&self) -> Vec<Node> {
         if self.role() == "viewer" {
@@ -286,14 +304,26 @@ impl App {
         let q = self.get("n:filter").trim().to_lowercase();
         let unread: u64 = self.entries().filter_map(|m| m["unread"].as_u64()).sum();
         let filter = self.notebook.unread && unread > 0;
+        let by_kind = self.notebook.kind;
+        let kinds = Kind::NOTEBOOK_FILTERS
+            .into_iter()
+            .map(|(kind, label)| {
+                command(label, format!("n:kind:{}", kind.map_or("all", Kind::key)))
+                    .checked(kind == by_kind)
+            })
+            .collect();
         let mut side = vec![
             field("search", "n:filter", self.get("n:filter"))
                 .hint("Search notebook")
                 .action("n:filter"),
-            button(format!("{} · {unread}", self.message("Unread")), "n:unread").checked(filter),
+            group("row note-kinds", kinds),
+            button(format!("{} · {unread}", self.message("Unread")), "n:unread")
+                .checked(filter)
+                .disabled(unread == 0),
         ];
         let matches = self
             .entries()
+            .filter(|m| by_kind.is_none_or(|kind| m["kind"] == kind.key()))
             .filter(|m| (!filter || m["unread"].as_u64().unwrap_or(0) > 0) && matches_query(m, &q))
             .collect::<Vec<_>>();
         let active = matches
@@ -322,29 +352,43 @@ impl App {
                     .checked(active.is_some_and(|v| v["id"] == m["id"])),
             );
         }
-        let card = active.map_or_else(
-            || {
-                text(
-                    "p",
-                    if q.is_empty() {
-                        "Add a personal note or share a handout."
-                    } else {
-                        "No matching materials."
-                    },
-                )
-            },
-            |m| self.note_card(m),
-        );
-        group(
-            if self.notebook.detail && active.is_some() {
-                "notebook reading-note"
+        // The narrow layout hides the detail pane until an entry is opened.
+        // Keep empty and recovery actions in the visible list on every host.
+        let Some(item) = active else {
+            if self.items.is_empty() && self.knowledge.status != knowledge::LibraryStatus::Ready {
+                side.push(self.empty_knowledge(false));
             } else {
-                "notebook"
+                use quill_design::journal::LibraryNotice;
+                side.push(Self::library_notice(
+                    if q.is_empty() && !filter && by_kind.is_none() {
+                        LibraryNotice::Empty
+                    } else {
+                        LibraryNotice::Filtered
+                    },
+                ));
+            }
+            if !q.is_empty() || filter || by_kind.is_some() {
+                side.push(
+                    command("Clear filters", "n:clear-filters")
+                        .glyph(quill_design::Glyph::Close.path()),
+                );
+            }
+            return group(
+                "notebook notebook-browser",
+                vec![group("note-index journal-collections", side)],
+            );
+        };
+        let card = self.note_card(item);
+        group(
+            if self.notebook.detail {
+                "notebook notebook-browser reading-note"
+            } else {
+                "notebook notebook-browser"
             },
             vec![
-                group("note-index", side),
+                group("note-index journal-collections", side),
                 group(
-                    "note-page",
+                    "note-page journal-page",
                     vec![
                         command("All notes", "n:index")
                             .class("index-return")
@@ -357,35 +401,66 @@ impl App {
     }
 
     fn note_card(&self, m: &Value) -> Node {
-        let mut body = vec![
+        let mut actions = self.note_actions(m);
+        let sources = self.note_sources(m, &actions);
+        actions.retain(|a| !a.action.starts_with("n:source:"));
+        let mut heading = vec![
+            text("small", self.kind_label(m)).class("note-kind"),
             text(
-                "p",
-                join(&[
-                    self.kind_label(m),
-                    s(m, "category"),
-                    &self.destination(m),
-                    s(m, "status"),
-                ]),
+                "small",
+                join(&[s(m, "category"), &self.destination(m), s(m, "status")]),
             )
-            .class("kicker"),
-            text("h1", s(m, "title")),
+            .class("note-owner"),
+        ];
+        // Keep thread notifications and secondary sharing controls below the
+        // article. The same action list supplies the Journal and Notebook.
+        let mut secondary = vec![];
+        for action in actions {
+            if action.action.starts_with("n:edit:")
+                || action.action == format!("n:discussion:{}", s(m, "id"))
+            {
+                heading.push(action);
+            } else if action.action.starts_with("n:delete:") {
+                heading.push(named_tool(Tool::Remove, action.action));
+            } else if action.action.starts_with("n:review:") && self.owned_note(m) {
+                heading.push(
+                    action
+                        .glyph(quill_design::Glyph::History.path())
+                        .class("tool-icon"),
+                );
+            } else {
+                secondary.push(action);
+            }
+        }
+        let mut body = vec![
+            group("row note-heading", heading),
+            text("h1", s(m, "title")).class("journal-title"),
         ];
         body.extend(self.public_link_view(m));
         let dates = join(&[s(m, "event_date"), s(m, "event_end"), s(m, "progress")]);
         if !dates.is_empty() {
             body.push(text("small", dates));
         }
-        self.note_body(m, &mut body);
+        self.note_body(m, &mut body, false);
+        body.extend(sources);
         self.note_links(m, &mut body);
-        body.push(row(self.note_actions(m)));
-        node("article").children(body)
+        if !secondary.is_empty() {
+            body.push(group("row note-secondary", secondary));
+        }
+        node("article")
+            .class("journal-article notebook-article")
+            .children(body)
     }
-    fn note_body(&self, m: &Value, body: &mut Vec<Node>) {
+    fn note_body(&self, m: &Value, body: &mut Vec<Node>, map: bool) {
         let id = s(m, "id");
         if m["has_image"] == true {
             body.push(self.note_image(m, None));
         }
-        body.extend(self.note_prose(m));
+        if map && body.last().is_some_and(|cover| cover.kind == "img") {
+            body.extend(self.prose_lines(m, &quill_design::journal::map_prose(s(m, "text"))));
+        } else {
+            body.extend(self.note_prose(m));
+        }
         let tags = arr(m, "tags")
             .iter()
             .filter_map(Value::as_str)
@@ -397,7 +472,7 @@ impl App {
         for block in arr(m, "secrets") {
             let shown = block["revealed"] == true;
             let mut header = vec![
-                caption("strong", "Secret block"),
+                caption("strong", "Secret block").class("secret-title"),
                 text(
                     "small",
                     if shown {
@@ -408,13 +483,10 @@ impl App {
                 ),
             ];
             if self.can_reveal(m) {
-                header.push(
-                    button(
-                        if shown { "Hide" } else { "Reveal" },
-                        format!("n:secret:{id}:{}", s(block, "id")),
-                    )
-                    .glyph(if shown { "eye" } else { "eye-closed" }),
-                );
+                header.push(named_tool(
+                    Tool::Visibility(shown),
+                    format!("n:secret:{id}:{}", s(block, "id")),
+                ));
             }
             body.push(group(
                 "note-secret",
@@ -500,7 +572,7 @@ impl App {
             actions.push(command(label, format!("n:bind:open:{id}")).glyph("link"));
         }
         if self.owned_note(m) {
-            actions.push(command("Edit", format!("n:edit:{id}")).glyph("edit"));
+            actions.push(named_tool(Tool::Edit, format!("n:edit:{id}")));
             actions.push(command("Remove", format!("n:delete:{id}")).glyph("delete"));
         }
         actions
@@ -509,17 +581,28 @@ impl App {
 
 impl App {
     pub(crate) fn notebook_modal(&self) -> Node {
-        if let Some((msg, _)) = &self.notebook.confirmation {
-            return sheet(
-                "Confirm",
-                vec![
-                    text("p", msg),
-                    row(vec![
-                        command("Cancel", "n:cancel"),
-                        command("Confirm", "n:yes").class("primary"),
-                    ]),
-                ],
-            );
+        if let Some((msg, action)) = &self.notebook.confirmation {
+            let mut body = vec![text("p", msg)];
+            if action == "n:publish" {
+                let Some(impact) = self.publication_impact() else {
+                    return sheet(
+                        "Confirm",
+                        vec![
+                            caption(
+                                "p",
+                                "The draft or its permissions changed. Review it before saving.",
+                            ),
+                            command("Cancel", "n:cancel"),
+                        ],
+                    );
+                };
+                body.extend(impact);
+            }
+            body.push(row(vec![
+                command("Cancel", "n:cancel"),
+                command("Confirm", "n:yes").class("primary"),
+            ]));
+            return sheet("Confirm", body);
         }
         match self.modal.as_str() {
             "n:confirm" => sheet(
@@ -592,12 +675,19 @@ impl App {
     pub(crate) fn notebook_action(&mut self, action: &str, value: &str) {
         if action == "n:yes" {
             if let Some((_, a)) = self.notebook.confirmation.take() {
-                self.notebook_action(&a, "");
+                if a == "n:publish" {
+                    if let Err(error) = self.save_note(true) {
+                        self.notice = error.into();
+                    }
+                } else {
+                    self.notebook_action(&a, "");
+                }
             }
             return;
         }
         if action == "n:cancel" {
             self.notebook.confirmation = None;
+            self.clear_publication();
             if self.modal == "n:confirm" {
                 self.close();
             }
@@ -627,7 +717,10 @@ impl App {
             parts.next().unwrap_or_default(),
             parts.next().unwrap_or_default(),
         );
-        if matches!(op, "index" | "filter" | "read" | "link" | "unread") {
+        if matches!(
+            op,
+            "index" | "filter" | "kind" | "clear-filters" | "read" | "link" | "unread"
+        ) {
             self.notebook.public_link = None;
         }
         match op {
@@ -636,11 +729,23 @@ impl App {
             "journal" if self.tab == "Knowledge" => self.journal_action(id, arg, value),
             "link" if self.tab == "Knowledge" => self.journal_action("link", id, value),
             "index" => self.notebook.detail = false,
+            "kind" => {
+                if let Some((kind, _)) = Kind::NOTEBOOK_FILTERS
+                    .into_iter()
+                    .find(|(kind, _)| kind.map_or("all", Kind::key) == id)
+                {
+                    self.notebook.kind = kind;
+                    self.notebook.detail = false;
+                }
+            }
+            "clear-filters" => {
+                self.reset_notebook_filters();
+                self.notebook.detail = false;
+            }
             "unread" => self.notebook.unread = !self.notebook.unread,
             "link" | "read" => {
                 if op == "link" {
-                    self.set("n:filter", "");
-                    self.notebook.unread = false;
+                    self.reset_notebook_filters();
                 }
                 self.notebook.detail = true;
                 self.notebook.current = id.into();

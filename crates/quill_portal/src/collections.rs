@@ -363,7 +363,8 @@ impl App {
             toolbar.push(command("Campaign wizard drafts", "a:wizard").glyph(Glyph::Spark.path()));
         }
         if scope.writable(self) && scope != Campaign {
-            toolbar.push(command("New entry", "c:new").class("primary"));
+            toolbar
+                .push(tool_command(quill_design::tools::Tool::NewEntry, "c:new").class("primary"));
         }
         if scope == Personal {
             toolbar.push(command("Import documents", "c:choose").glyph(Glyph::Import.path()));
