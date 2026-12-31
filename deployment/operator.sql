@@ -16,14 +16,61 @@ DECLARE
  current_cap bigint;
 BEGIN
  IF op='overview' THEN
+   -- Begin shared queue definitions
+   WITH active AS (
+       SELECT worker_id, status, expires, greatest(created_at,not_before) AS ready_at
+       FROM public.inference_jobs WHERE status IN ('queued','running')
+   ), jobs AS (
+       SELECT count(*) FILTER (WHERE status='queued' AND ready_at<=now()) AS queued,
+              count(*) FILTER (WHERE status='queued' AND ready_at>now()) AS scheduled,
+              count(*) FILTER (WHERE status='running' AND expires>now()) AS running,
+              count(*) FILTER (WHERE status='running' AND (expires IS NULL OR expires<=now())) AS expired,
+              coalesce(floor(extract(epoch FROM now()-min(ready_at)
+                  FILTER (WHERE status='queued' AND ready_at<=now()))),0)::bigint AS oldest_queue_seconds
+       FROM active
+   ), reviews AS (
+       -- "updated" is reset on every new step and manual retry. The original
+       -- creation time would count time spent successfully processing evidence.
+       SELECT workspace_id, worker_hash, updated, location='workspace' AS local_worker,
+              CASE WHEN deadline<=now() THEN 'overdue'
+                   WHEN status='queued' THEN 'queued'
+                   WHEN expires>now() AND lease IS NOT NULL AND worker_hash IS NOT NULL THEN 'running'
+                   ELSE 'expired' END AS state
+       FROM public.intelligence_runs WHERE status IN ('queued','running')
+   ), intelligence AS (
+       SELECT count(*) FILTER (WHERE state='queued') AS intelligence_queued,
+              count(*) FILTER (WHERE state='running') AS intelligence_running,
+              count(*) FILTER (WHERE state='expired') AS intelligence_expired,
+              count(*) FILTER (WHERE state='overdue') AS intelligence_overdue,
+              count(*) FILTER (WHERE state='running' AND local_worker) AS intelligence_workspace,
+              count(*) FILTER (WHERE state='running' AND NOT local_worker) AS intelligence_managed,
+              greatest(0,floor(extract(epoch FROM now()-min(updated)
+                   FILTER (WHERE state='queued'))))::bigint AS intelligence_oldest_queue_seconds
+       FROM reviews
+   ), workers AS (
+       SELECT count(*) AS workers_registered,
+              count(*) FILTER (WHERE last_seen>=now()-interval '5 minutes' OR
+                    id IN (SELECT worker_id FROM active WHERE status='running' AND expires>now()) OR
+                    (workspace_id,token_hash) IN (SELECT workspace_id,worker_hash FROM reviews
+                         WHERE local_worker AND state='running')) AS workers_recent
+       FROM public.inference_workers WHERE token_hash IS NOT NULL
+   )
+   -- End shared queue definitions
    SELECT jsonb_build_object(
      'schema',(SELECT max(version) FROM public.schema_versions),
-     'workers',(SELECT count(*) FROM public.inference_workers WHERE last_seen>now()-interval '5 minutes'),
-     'queued',count(*) FILTER(WHERE status='queued'),
-     'running',count(*) FILTER(WHERE status='running' AND expires>=now()),
-     'expired',count(*) FILTER(WHERE status='running' AND expires<now()),
-     'oldest_seconds',coalesce(extract(epoch FROM now()-min(created_at) FILTER(WHERE status='queued'))::bigint,0)
-   ) INTO result FROM public.inference_jobs WHERE status IN ('queued','running');
+     'database',jsonb_build_object(
+       'connected',(SELECT sum(numbackends) FROM pg_catalog.pg_stat_database),
+       'capacity',current_setting('max_connections')::int
+         - current_setting('superuser_reserved_connections')::int
+         - coalesce(current_setting('reserved_connections',true)::int,0)),
+     'workers',workers_recent,'workers_registered',workers_registered,
+     'queued',queued,'scheduled',scheduled,'running',running,'expired',expired,
+     'oldest_seconds',oldest_queue_seconds,
+     'intelligence',jsonb_build_object(
+       'queued',intelligence_queued,'running',intelligence_running,
+       'expired',intelligence_expired,'overdue',intelligence_overdue,
+       'oldest_seconds',intelligence_oldest_queue_seconds)
+   ) INTO result FROM jobs CROSS JOIN intelligence CROSS JOIN workers;
    RETURN result;
  ELSIF NOT pg_has_role(session_user,'pwq_operator','USAGE') THEN
    RAISE insufficient_privilege;
@@ -48,7 +95,8 @@ BEGIN
        'invites',(SELECT count(*) FROM public.invitations WHERE workspace_id=wid AND campaign_id=target_id AND expires>now()),
        'reserved_bytes',(SELECT coalesce(sum(CASE WHEN retired THEN received ELSE size END),0) FROM public.audio_uploads WHERE workspace_id=wid AND campaign_id=target_id),
        'expired',count(*) FILTER (WHERE status='running' AND expires<now()),
-       'queued',count(*) FILTER (WHERE status='queued'))
+       'queued',count(*) FILTER (WHERE status='queued' AND greatest(created_at,not_before)<=now()),
+       'scheduled',count(*) FILTER (WHERE status='queued' AND greatest(created_at,not_before)>now()))
        INTO result FROM public.inference_jobs WHERE workspace_id=wid AND campaign_id=target_id AND status IN ('queued','running');
    ELSIF op='invites' THEN
      DELETE FROM public.invitations WHERE workspace_id=wid AND campaign_id=target_id AND expires>now();

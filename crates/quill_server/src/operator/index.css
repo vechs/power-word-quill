@@ -9,11 +9,11 @@ h1,h2{margin:0}p,footer,small{color:var(--sub)}p{margin:8px 0 16px}
 button,input{padding:10px 14px;border-radius:8px;font:inherit;color:inherit;background:#43333b;border:1px solid transparent;min-height:44px}
 button{cursor:pointer;font-weight:550}button:hover,button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 button:disabled{opacity:.6;cursor:wait}.primary,.primary:hover{background:var(--gold);color:#37211c}.primary:hover{background:#ffe7a4}
-:focus-visible{outline:2px solid var(--gold);outline-offset:3px}#refresh,#lock{margin-left:auto}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}#lock{margin-left:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:12px;margin-top:18px}
 section,.grid>div,#login,dialog{border:1px solid var(--line);padding:20px;background:#33242e;border-radius:13px}
-section{margin:16px 0 30px}.grid>div{padding:14px 18px;color:var(--sub)}.number{display:block;font-size:32px;font-weight:bold;color:var(--ink)}
-#pools{margin-top:16px}#pools span{background:#241822;border-radius:7px;padding:8px 14px}
+section{margin-block:14px}.grid>div{padding:14px 18px;color:var(--sub)}.number{display:block;font-size:32px;font-weight:bold;color:var(--ink)}
+#pools span{background:#241822;border-radius:7px;padding:8px 14px}
 .ready{color:#79ddba}.warn,#notice{color:#ffbe92}.actions{margin-top:16px}
 label{flex:1;min-width:0;color:var(--sub)}input{display:block;width:100%;background:#241822;border-color:var(--line);margin-top:6px;color:var(--ink)}
 #lookup,.actions{align-items:end}#login,dialog{width:min(100%,410px);margin:12vh auto;display:block;padding:28px}
@@ -21,6 +21,52 @@ label{flex:1;min-width:0;color:var(--sub)}input{display:block;width:100%;backgro
 #notice{font-weight:600}footer{font-size:13px}
 @media(max-width:720px){main{margin-top:20px}header span{display:none}header{gap:8px}strong{font-size:18px}h1{font-size:25px}
 .grid{grid-template-columns:repeat(2,1fr);gap:8px}.grid>div{padding:10px}#lookup label,.actions label{min-width:100%}nav{gap:6px}button{font-size:14px;padding:8px 10px}
-section{padding:14px;margin-bottom:20px}}
+section{padding:14px}}
 #workspace,#target{font:14px ui-monospace,monospace;padding-inline:9px}
 @media(max-width:420px){#workspace,#target{font-size:13px}}
+#updated{margin-left:auto;text-align:right}
+#updated small{display:block}
+#stale,#poolHint{color:#ffbe92}
+.icon{display:grid;place-items:center;width:44px;height:44px;padding:0}
+svg{stroke:currentColor;width:20px;height:20px;flex-shrink:0}
+#health,.number,#queues,#time{font-variant-numeric:tabular-nums}
+#health,#queues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#health>div{font-weight:600;color:var(--ink);display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0}
+#health small{font-weight:400;font-size:14px}
+#health .number{color:var(--gold);line-height:1.25;margin:4px 0}
+#health .number small{font:500 21px system-ui,sans-serif}
+.grid>div,.number,dd{overflow-wrap:anywhere}
+#pools span{display:inline-flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+#pools svg{width:17px;height:17px}
+#poolHint{margin:0;font-size:14px}
+#servers{display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+#queues{margin-top:12px;gap:24px}
+#queues>div+div{border-left:1px solid var(--line);padding-left:24px}
+h3{font:600 16px system-ui,sans-serif;margin:0;color:var(--gold)}
+dl{display:grid;grid-template-columns:1fr 1fr 1.1fr 1.1fr minmax(94px,1.25fr);gap:8px;margin:12px 0 0}
+dl>div{min-width:0;display:flex;flex-direction:column;justify-content:space-between}
+dt{color:var(--sub);font-size:13px}
+dd{margin:2px 0 0;font-size:17px;font-weight:600}
+#tools{margin-top:24px}footer{margin:24px 0}
+@media(max-width:1100px){
+    #queues{grid-template-columns:1fr;gap:16px}
+    #queues>div+div{border:none;padding:14px 0 0;border-top:1px solid var(--line)}
+    #lookup label{min-width:100%}
+}
+@media(max-width:640px){
+    .bar{gap:6px}
+    #refresh{margin-left:auto}
+    #updated{order:1;width:100%;text-align:left;display:flex;gap:8px;flex-wrap:wrap}
+    #health{margin-top:12px}
+    #health small{font-size:12px;display:block}
+    #health .number small{display:inline;font-size:16px}
+    #health .number{font-size:26px}
+    #health>div{font-size:14px}
+    #servers{gap:10px}
+    #pools{gap:8px}
+    #pools span{padding:6px 10px;font-size:14px}
+    dl{grid-template-columns:repeat(3,minmax(0,1fr))}
+    dt{font-size:12px}
+    dd{font-size:16px}
+    nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -543,3 +543,7 @@ Keep workspace tests, the disposable desktop/server round trip and unsigned Andr
 ### Operator dashboard
 
 Keep operator actions in a separate loopback-only process and require an unprivileged, individually attributable database login. Keep the SQL permission boundary in deployment/operator.sql. Exclude content, application credentials, contact details, media and raw worker results. Require confirmation and transactional audit on changes. Exercise tests/server/dashboard.py with disposable grants and synthetic data before extending the console.
+
+Keep queue eligibility and lease counts aligned with the server sampler. After an intentional sampler change, regenerate the marked block with `python3 tests/server/dashboard.py --write-queues`, inspect the SQL diff and run the disposable dashboard tests. Derive the operator icons from the shared catalogue with `PWQ_WRITE_OPERATOR_ICONS=1 cargo test --locked -p quill_design --test operator_icons`, then rerun without the variable to check drift. Distinguish total writer capacity from application pool limits. Keep operator warnings aggregate-only.
+
+For changes to database routing, write acknowledgements or readiness, exercise `python3 tests/server/physical_failover.py --crash` as well as the controlled failover suite. Keep writer selection explicit and measure synchronous and asynchronous replay separately. Never route authorisation or payment decisions to an asynchronously lagging replica.

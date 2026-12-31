@@ -11,7 +11,7 @@ import time
 # PostgreSQL sockets and media directories, and requests ephemeral TCP ports.
 SUITES = (
     "cluster_metrics", "replicas", "worker", "intelligence", "intelligence_worker", "media", "shared_media", "operations", "dashboard",
-    "consistency", "object_reads", "recovery", "failover", "signin", "lifecycle", "smoke", "library",
+    "consistency", "object_reads", "recovery", "failover", "physical_failover", "signin", "lifecycle", "smoke", "library",
     "accounts", "invitations", "invitation_mail", "hierarchy", "search", "access", "microphone", "upgrade", "opaque_backup",
     "deployment", "replication", "capabilities", "public_handouts", "foundry_relay", "roll_clock", "wizard", "wizard_mcp", "pf2e_cache",
 )

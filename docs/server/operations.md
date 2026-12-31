@@ -147,8 +147,14 @@ cannot unlock this console using an application token.
    `http://127.0.0.1:8810/` and enter the key. Lock the page after use.
    Rotate the key by changing its digest and restarting this process.
 
-The console shows readiness, recent worker contact, queue age and lease
-counts. Lookups require an exact account, workspace or workspace/campaign ID.
+Read the health figures together before deciding on a support action.
+
+- **Server pools** probe each configured endpoint. A successful response from a load balancer can hide a failed replica. Check the [private gauges and smoke tests](monitoring.md#check-a-rollout) for the individual replica, event listener and optional bucket probe.
+- **PostgreSQL** compares the writer's [connections across all databases](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-DATABASE-VIEW) with its [ordinary connection capacity](https://www.postgresql.org/docs/17/runtime-config-connection.html#GUC-MAX-CONNECTIONS). Reserved slots are excluded from capacity. The dashboard warns at 90% of ordinary capacity. The count includes other clients and privileged connections, so it can exceed that threshold. Inspect each application pool separately before scaling.
+- **Workers** counts registered workspace workers seen within five minutes or holding a live lease. A busy worker can count as recent. A worker without the requested model cannot serve that request.
+- **Worker queues** measure wait from eligibility, or from the current intelligence step. Scheduled jobs are waiting for their start time. Expired leases and intelligence runs past their deadline are separate. Campaign cleanup applies only to expired inference jobs. It does not restart intelligence runs.
+
+Lookups require an exact account, workspace or workspace/campaign ID.
 Use a support ticket to obtain the IDs. Operators can revoke devices, revoke
 open campaign invites, set a workspace recording ceiling and resolve up to
 50 expired jobs per confirmation. Model calls never replay. The dashboard
@@ -159,4 +165,13 @@ The schema owner should restrict and periodically prune `pwq_ops.audit`
 according to local retention policy. It records the database principal,
 timestamp, action, target IDs where applicable and affected count. It contains
 no message bodies or usernames. Run `python3 tests/server/dashboard.py --browser`
-with the built server on PATH for the disposable integration test.
+with the built server on PATH for the disposable integration test. Add
+`--bench` to time the overview on a synthetic history with a quiet and a busy
+queue. After changing the sampler's queue definitions, regenerate the
+standalone SQL with `python3 tests/server/dashboard.py --write-queues` and
+review the schema-qualified table names before deployment.
+
+The console embeds its own copy of the shared SVGs so it works without the
+portal. Regenerate them with
+`PWQ_WRITE_OPERATOR_ICONS=1 cargo test --locked -p quill_design --test operator_icons`
+and run the same test without the variable to check for drift.

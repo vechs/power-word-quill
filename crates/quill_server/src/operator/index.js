@@ -1,14 +1,16 @@
 'use strict'
 const el=id=>document.getElementById(id)
-let key='', idle, view='campaign', generation=0
+let key='', idle, view='campaign', generation=0, refreshId=0
 const dialog=document.querySelector('dialog')
 function lock(){
-    key=''; generation++; clearTimeout(idle)
+    key=''; generation++; refreshId++; clearTimeout(idle)
+    el('refresh').disabled=false
+    el('poolHint').hidden=el('stale').hidden=true
     dialog.close()
     el('app').hidden=el('lock').hidden=true
     el('login').hidden=false
     for(const input of document.querySelectorAll('input'))input.value=''
-    for(const id of ['notice','details','pools','health'])el(id).replaceChildren()
+    for(const id of ['notice','details','pools','health','queues','time'])el(id).replaceChildren()
 }
 function activity(){
     clearTimeout(idle)
@@ -46,24 +48,84 @@ function cards(container,fields){
         container.append(card)
     }
 }
+function glyph(name){
+    const icon=el('glyph-'+name).content.firstElementChild.cloneNode(true)
+    icon.setAttribute('aria-hidden','true')
+    return icon
+}
+for(const id of ['lock','refresh'])el(id).append(glyph(id))
+function statusCard(title,current,total,summary,warn=false){
+    const card=node('div','')
+    card.append(node('span',title))
+    const count=node('span',current.toLocaleString(),'number')
+    count.append(node('small',' / '+total.toLocaleString()))
+    card.append(count,node('small',summary,warn?'warn':''))
+    return card
+}
+function waitingTime({queued,oldest_seconds:seconds}){
+    if(!queued)return '—'
+    if(seconds<60)return '<1 min'
+    if(seconds<3600)return Math.floor(seconds/60)+' min'
+    return Math.floor(seconds/3600)+' h '+Math.floor(seconds%3600/60)+' min'
+}
+function queue(title,stats){
+    const section=node('div','')
+    const list=node('dl','')
+    section.append(node('h3',title),list)
+    function item(label,value,warning=false){
+        const pair=node('div','')
+        pair.append(node('dt',label),node('dd',value.toLocaleString(),warning?'warn':''))
+        list.append(pair)
+    }
+    item('Waiting',stats.queued)
+    item('Running',stats.running)
+    item('Oldest wait',waitingTime(stats))
+    if(stats.scheduled!=null)item('Scheduled',stats.scheduled)
+    else item('Overdue',stats.overdue,stats.overdue>0)
+    item('Expired leases',stats.expired,stats.expired>0)
+    return section
+}
+function health(data){
+    const {connected,capacity}=data.database
+    const pressure=connected>=capacity*.9
+    const message=connected>=capacity?'Ordinary limit reached':
+        pressure?'Near ordinary limit':'PostgreSQL · ordinary slot limit'
+    const pg=statusCard('Writer connections',connected,capacity,message,pressure)
+    const workers=statusCard('Workspace workers',data.workers,data.workers_registered,
+        'Recent / registered · 5 min or live lease')
+    el('health').replaceChildren(pg,workers)
+    el('queues').replaceChildren(queue('Speech & model jobs',data),queue('Campaign intelligence',data.intelligence))
+    el('pools').replaceChildren(...data.pools.map(p=>{
+        const chip=node('span',p.name+(p.ready?' · Ready':' · Unavailable'),p.ready?'ready':'warn')
+        chip.prepend(glyph(p.ready?'check':'flag'))
+        return chip
+    }))
+    el('poolHint').hidden=!data.pools.some(p=>!p.ready)
+    if(!data.pools.length)el('pools').textContent='No readiness probes configured.'
+    el('go').disabled=view==='recovery'&&!data.pools.length
+    el('time').textContent='Schema '+data.schema+' · Updated '+new Date().toLocaleTimeString()
+}
 async function refresh(background=false){
     if(background&&(!key||el('app').hidden||document.hidden||dialog.open))return
     if(el('refresh').disabled)return
     const current=generation
+    const request=++refreshId
     el('refresh').disabled=true
     const data=await send({op:'overview'},background)
+    if(request!==refreshId)return
     el('refresh').disabled=false
     if(current!==generation)return
     el('stale').hidden=!!data
     if(!data)return
+    if(!data.database||!data.intelligence){
+        lock()
+        el('notice').textContent='Reapply deployment/operator.sql on the writer before using this dashboard.'
+        return
+    }
     el('tools').hidden=data.support!==true
     el('login').hidden=true
     el('app').hidden=el('lock').hidden=false
-    cards(el('health'),{'Workers · 5 min':data.workers,Queued:data.queued,Running:data.running,
-        'Expired leases':data.expired,'Oldest wait':data.queued?Math.ceil(data.oldest_seconds/60)+' min':'—',Schema:data.schema})
-    el('pools').replaceChildren(...data.pools.map(p=>node('span',p.name+(p.ready?'   • Ready':'   • Unavailable'),p.ready?'ready':'warn')))
-    if(!data.pools.length)el('pools').textContent='No readiness probes configured.'
-    el('go').disabled=view==='recovery'&&!data.pools.length
+    health(data)
 }
 el('refresh').onclick=()=>refresh()
 setInterval(()=>refresh(true),30000)
@@ -123,7 +185,7 @@ el('lookup').onsubmit=async e=>{
         actions.append(b)
     }
     if(view==='campaign'){
-        cards(grid,{Sessions:data.sessions,'Open invites':data.invites,'Reserved bytes':data.reserved_bytes,Queued:data.queued,'Expired leases':data.expired})
+        cards(grid,{Sessions:data.sessions,'Open invites':data.invites,'Reserved bytes':data.reserved_bytes,Waiting:data.queued,Scheduled:data.scheduled,'Expired leases':data.expired})
         if(data.invites)action('invites','Revoke open invites','All current invitation links scoped to this campaign will stop working. Members keep their access.')
         if(data.expired)action('sweep','Resolve expired leases','Process up to 50 expired jobs. Speech with attempts left returns to the queue. Model jobs and exhausted attempts fail without replay.')
     }

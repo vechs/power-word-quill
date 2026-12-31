@@ -1,6 +1,5 @@
 """Rehearse physical streaming replication and a fenced promotion on disposable sockets."""
 import argparse
-import contextlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import tempfile
 import time
 
 from accounts import api
+from failover import cluster
 from media import server, uid
 from replicas import probe
 
@@ -32,24 +32,6 @@ def wait(check, label, seconds=40):
             raise TimeoutError(label)
         time.sleep(0.05)
     return round(1000 * (time.monotonic() - start))
-
-
-@contextlib.contextmanager
-def cluster(node, parent=None):
-    node.mkdir()
-    data = node / "data"
-    if parent:
-        command("pg_basebackup", "-h", parent, "-U", "test", "-D", data, "-R",
-                "--wal-method=stream", "--checkpoint=fast")
-    else:
-        command("initdb", "-A", "trust", "-U", "test", "-D", data, "-E", "UTF8", "--no-locale")
-    try:
-        command("pg_ctl", "-D", data, "-l", node / "server.log", "-o",
-                f"-c listen_addresses='' -k '{node}' -c wal_keep_size=128MB", "start")
-        yield
-    finally:
-        if (data / "postmaster.pid").exists():
-            command("pg_ctl", "-D", data, "stop", "-m", "fast")
 
 
 def durability(writer, synchronous):
@@ -118,8 +100,12 @@ def exercise(root, primary, standby, hosts, password, args):
                               db_bytes=int(sql(primary, "SELECT pg_database_size('postgres')")))), flush=True)
     # Keep synchronous replication active until the old writer is fenced.
     caught_up(primary, standby)
+    fingerprint = """SELECT encode(sha256(convert_to(string_agg(
+        id::text || ':' || version::text || ':' || encode(sha256(convert_to(body::text,'UTF8')),'hex'),
+        ',' ORDER BY id), 'UTF8')), 'hex') FROM sessions"""
+    original = sql(primary, fingerprint)
     before = time.monotonic()
-    command("pg_ctl", "-D", primary / "data", "stop", "-m", "fast")
+    command("pg_ctl", "-D", primary / "data", "stop", "-m", "immediate" if args.crash else "fast")
     for host in hosts:
         assert probe(host + "/health") == 204
         assert probe(host + "/ready") == 503
@@ -131,6 +117,7 @@ def exercise(root, primary, standby, hosts, password, args):
     wait(lambda: all(probe(host + "/ready") == 204 for host in hosts), "writer recovery")
     outage = round(1000 * (time.monotonic() - before))
     assert int(sql(standby, count)) == len(saved)
+    assert sql(standby, fingerprint) == original
     for host in hosts:
         api(host, "/workspaces", phone["token"], status=401)
         assert api(host, saved[-1] + "?version_only=true", token) == {"version": 1}
@@ -138,7 +125,7 @@ def exercise(root, primary, standby, hosts, password, args):
     assert int(sql(standby, count)) == len(saved)
     publish(len(saved), 1)
     print(json.dumps(dict(acknowledged=len(saved) - 1, outage_ms=outage,
-                          revoked=True, idempotent=True, writable=True)), flush=True)
+                          verified=True, crash=args.crash, revoked=True, idempotent=True, writable=True)), flush=True)
 
 
 def main():
@@ -146,7 +133,10 @@ def main():
     parser.add_argument("--lines", type=int, default=50)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--interval", type=float, default=0)
+    parser.add_argument("--crash", action="store_true", help="Stop the disposable writer immediately")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("Run this rehearsal with Python assertions enabled")
     if not (1 <= args.lines <= 10000 and 1 <= args.samples <= 500 and 0 <= args.interval <= 120):
         parser.error("Choose 1–10000 lines, 1–500 samples and 0–120 seconds between samples")
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
@@ -158,7 +148,9 @@ def main():
         env.update(PWQ_DATABASE_URL=f"postgresql://test@localhost/postgres?host={root}/rw",
                    PWQ_LISTEN="127.0.0.1:0", PWQ_MEDIA_DIR=str(root / "media"),
                    PWQ_ADMIN_PASSWORD=password)
-        with cluster(primary), server(env) as first, server(env) as second, cluster(standby, primary):
+        env.update(PWQ_DB_MAX_CONNECTIONS="8", PWQ_DRAIN_SECONDS="3")
+        with cluster(primary, env), server(env) as first, server(env) as second, cluster(
+                standby, env, source=primary):
             exercise(root, primary, standby, (first, second), password, args)
 
 

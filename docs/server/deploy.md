@@ -299,6 +299,10 @@ Run `python3 tests/server/failover.py` in the [server test environment](api.md) 
 
 The test waits for the standby to replay acknowledged writes and shuts down the primary. Both PWQ processes must stay live but unready while the writer address reaches a read-only standby. After promotion, both must accept the existing login again. The fixture retries the original publish operation, resumes a partial upload on another replica, then drains a server and verifies playback and edits on the survivor.
 
+For a durability comparison, run `python3 tests/server/physical_failover.py --lines 7200 --samples 10 --crash`. It pauses replay to demonstrate a stale device grant, resumes, measures HTTP publication with asynchronous and synchronous replay, then fences the temporary primary and promotes its standby. Both PWQ processes must reject the revoked credential, recognise the previous publish receipt and accept a new write. An ordered digest verifies all committed session bodies. Remove `--crash` for a fast, clean shutdown. Use `--interval 30` for spaced samples. Run this only on disposable test infrastructure. Large values consume temporary disk space and WAL.
+
+These local timings include HTTP, serialisation, database work and polling. They do not measure cross-zone network latency. Require independent fencing before remote failover. An asynchronous recovery point can predate revocations, grants or payments. Before serving, reconcile those changes using an independent log or invalidate affected sessions and require reauthorisation. Read permissions, quotas and active job leases on the writer.
+
 In production, let the database operator fence the former writer and promote a synchronised standby. Keep PWQ pointed at the stable writer endpoint. Confirm that each region recovers readiness, subscriptions and media reads before restoring traffic. The fixture tests application recovery after a controlled promotion. It does not exercise DNS propagation, measure data loss on an asynchronous standby or establish any provider’s recovery time.
 
 ### Drain a replica during a rollout
