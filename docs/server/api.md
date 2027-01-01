@@ -276,6 +276,8 @@ A campaign holds up to 100 library entries across both statuses. Edits, deletion
 
 Send `system` as `pf2e`, a `kind` of `item`, `monster` or `encounter`, a plain `name` of 1–80 characters and a plain `description` of up to 3,000 characters. The complete draft must fit within 30,000 UTF-8 bytes of compact JSON. Omit optional fields and empty lists. Component lists allow up to 256 entries each unless a smaller limit applies. Unknown fields, scripts, HTML and Foundry enrichers are rejected.
 
+Descriptions accept plain item references such as `[[Fireball]]` and `[[Fireball|Spell]]`. The optional suffix is the Item type. Do not send UUIDs, roll expressions or a trailing label. Only the reviewing Foundry client resolves these names. Missing or ambiguous links become plain text.
+
 For items, set `item_type` to `equipment` (default) or `treasure`. Include `level`, `price_gp`, `rarity` and `bulk`. You can add `traits` and `rules`. For monsters, supply the base values shown in this example. The optional `adjustment` is `weak`, `normal` or `elite`. No strike is required.
 
 ```json
@@ -311,7 +313,7 @@ For items, set `item_type` to `equipment` (default) or `treasure`. Include `leve
 | `immunities`, `resistances`, `weaknesses` | Objects with `name`. The latter two also require a `value` from 1 to 999. |
 | `speeds`, `senses` | Each speed has a `name` of `fly`, `swim`, `climb` or `burrow` and `value` of 1–500 feet. Each sense has a `name`, `acuity` of `precise`, `imprecise` or `vague`, and optional `range` of 1–5,000 feet. |
 | `items`, `passives`, `effects`, `actions` | Each has `name`, `description` of up to 500 characters and optional `rules`. Actions require a nonblank description and `cost` of integer 0 for free, 1–3 for ordinary actions or string `reaction`. Optional action fields are `trigger`, `requirements` (1–500 characters each) and `frequency` with `max` of 1–100 and `per` of `turn`, `round`, `minute`, `10-minutes`, `hour`, `day`, `week`, `month` or `year`. |
-| `spellcasting` | Each entry has `name`, `mode` of `prepared`, `spontaneous`, `innate`, `focus` or `ritual`, `tradition` of `arcane`, `divine`, `occult` or `primal` (optional for rituals), `dc` of 0–100 and `attack` of −10 to 60. Optional `slots` are 1–11 counts of 0–99, starting at rank 0. Each optional `spells` entry has `name`, `rank` of 0–10 and optional `uses` of 1–99. |
+| `spellcasting` | Each entry has `name`, `mode` of `prepared`, `spontaneous`, `innate`, `focus` or `ritual`, `tradition` of `arcane`, `divine`, `occult` or `primal` (optional for rituals), `dc` of 0–100 and `attack` of −10 to 60. Optional `slots` are 1–11 counts of 0–99, starting at rank 0. Each optional `spells` entry has `name`, `rank` of 0–10 and optional `uses` of 1–99. For prepared spells, uses count individual preparations at that rank, bounded by the slot count. |
 
 Damage strings accept a flat 1–999 or 1–50 dice with 4, 6, 8, 10 or 12 faces and an optional signed offset of up to 100. Types are `acid`, `bleed`, `bludgeoning`, `cold`, `electricity`, `fire`, `force`, `mental`, `piercing`, `poison`, `slashing`, `sonic`, `spirit`, `untyped`, `vitality` and `void`.
 
@@ -373,7 +375,7 @@ Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1`
 
 ### Campaign wizard tools
 
-Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered list. Add `&page=1` for the second page. Pages start at zero, accept up to 1999 and contain up to 20 templates. Check `more` before advancing. Only monster template requests accept `remaster=true`. The filter runs before paging and excludes unknown editions. Omit it or set it to `false` to see all editions. Optional result properties `publication` and `remaster` identify the source book and explicit edition flag. Leave them outside the draft. Review the optional `omitted` list for incomplete mechanics and fill in any missing action descriptions before saving. The other kinds are `item`, `encounter` and `reference`. See the [operator setup](collaboration.md#optional-pf2e-pack-cache).
+Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered list. Add `&page=1` for the second page. Pages start at zero, accept up to 1999 and contain up to 20 templates. Check `more` before advancing. Only monster template requests accept `remaster=true`. The filter runs before paging and excludes unknown editions. Omit it or set it to `false` to see all editions. Optional result properties `publication` and `remaster` identify the source book and explicit edition flag. Leave them outside the draft. Monster templates may include bounded public descriptions. MCP template searches omit that prose. Review the optional `omitted` list for incomplete mechanics and fill in any missing action descriptions before saving. The other kinds are `item`, `encounter` and `reference`. See the [operator setup](collaboration.md#optional-pf2e-pack-cache).
 
 For component search, use `GET /choices?kind=actions&q=signal`. Valid kinds are `actions`, `attacks`, `passives`, `effects`, `items`, `skills`, `traits` and `languages`. The response includes up to 20 matches under `choices[kind]`. Names may lack costs, descriptions or modifiers. Missing data needs a GM decision. Only the configured PF2e index is searched. A connected Foundry library stays local to its client.
 

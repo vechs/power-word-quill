@@ -25,8 +25,8 @@ On desktop, select the **Campaign wizard** tab or press **⌘5** on macOS or **C
 1. In a PF2e campaign, open the destination collection and choose **Browse templates**. The server needs a [PF2e pack index](../server/collaboration.md#optional-pf2e-pack-cache).
 2. Select **monster**. Search by name or leave it blank and choose **Search packs**. The book title or pack name helps distinguish creatures with the same name. **Remaster Only** includes only creatures explicitly marked as Remaster in the source. Turn it off to include Legacy and unlabelled creatures. Use **Next page** to see more.
 3. Choose a monster. Review **Missing or partial mechanics** when shown. Select a checked component to drop it, or select it again to restore it. **Back to results** lets you try a different monster.
-4. Check **Action descriptions needed**. The index excludes original descriptions, artwork and scripts. Keep actions to describe them yourself or choose **Skip undescribed actions** to deselect them and their rules. You can reselect individual actions before copying.
-5. Choose **Use as template**. Rename the creature, check its statistics and write descriptions for the actions you kept. Include triggers for reactions when known.
+4. Check **Action descriptions needed**. The preview includes available public text and spell counts. An ellipsis can indicate shortened text. For actions without source text, supply your own description or choose **Skip undescribed actions** to deselect them and their rules. You can reselect individual actions before copying.
+5. Choose **Use as template**. Rename the creature, check its statistics and review the copied descriptions, casting entries, ranks and uses. Include triggers for reactions when known.
 6. Choose **Save to library** to store an independent copy. If any descriptions are missing, the wizard opens **Actions** and names the first one to complete or remove. The indexed creature stays unchanged. Future index refreshes leave your copy alone.
 
 If an older template shows a bow as melee, ask the operator to [refresh the index](../server/collaboration.md#optional-pf2e-pack-cache), then select the monster again. For a saved copy, verify each strike against the original or its preserved mechanics and enter the range manually. The wizard cannot reliably match older preserved ranges to renamed or reordered attacks.
@@ -47,6 +47,14 @@ Choose **Monster** and enter the base statistics. Set **normal**, **weak** or **
 | **Spellcasting** | Choose prepared, spontaneous, innate, focus or ritual. Set tradition, DC and attack. Rituals may omit tradition. Enter slot counts starting at rank zero. For example, `0,2,1` gives two rank-one slots and one rank-two slot. Use **Add spell** for each name, rank and optional number of uses. |
 
 [Save a reusable monster](../server/collaboration.md#reuse-a-monster-across-campaigns) in your personal or workspace collection, or [choose monsters for an encounter](../server/collaboration.md#choose-monsters-for-an-encounter) from all available sources.
+
+### Link to Foundry items
+
+In a description, write `[[Fireball]]` to link an item by name. Use `[[Fireball|Spell]]` to distinguish a spell from an action with the same name. The GM sees the proposed sources during Foundry review. Only Foundry inserts the actual UUID, so the same draft can travel between worlds. Missing or ambiguous references remain readable as plain text.
+
+- The connector checks eligible world items and enabled Item compendiums. It prefers a unique world match of the right type. For a standalone item, **Use existing** opens the matching sheet unchanged. Rename your draft to create a separate item.
+- Monsters need their own embedded items. The connector copies matching mechanics into the NPC, applies the reviewed values and leaves the sources alone. For custom features with no match it uses the wizard fields.
+- Matched spells appear under their casting entry. Check prepared slots and repeated uses on the sheet. Unresolved spells remain in the GM notes for manual completion. A partial receipt means you should inspect the created NPC before doing anything else.
 
 ### Find a component
 
