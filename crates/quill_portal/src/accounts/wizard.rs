@@ -34,6 +34,7 @@ enum Step {
 #[derive(Default)]
 pub(super) struct Wizard {
     source_ids: Vec<String>,
+    show_notices: bool,
     campaign: String,
     workspace: String,
     user: String,
@@ -125,8 +126,14 @@ impl Wizard {
             && !s(target, "world").is_empty())
         .then_some(target)
     }
+    fn can_export(&self) -> bool {
+        arr(self.selected(), "game_sources")
+            .iter()
+            .all(|source| source["export"] == true)
+    }
     fn ready_to_publish(&self, secure: bool) -> bool {
         secure
+            && self.can_export()
             && (!self.attached() || self.paired_target().is_some())
             && self.publication_destination().is_some()
             && self.sources_reviewed()
@@ -268,6 +275,7 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.step = Step::List;
         w.source_ids.clear();
+        w.show_notices = false;
         w.parts = fields::Parts::default();
         w.art_png.clear();
         w.mcp.clear();
@@ -430,6 +438,7 @@ impl App {
                     self.accounts.wizard.step = Step::Review;
                 }
             }
+            "a:wizard-notices" => self.accounts.wizard.show_notices = !w.show_notices,
             "a:wizard-edit" if step == Step::Review => {
                 let draft = selected["draft"].clone();
                 self.library_edit(s(&draft, "kind"), &draft);
@@ -556,7 +565,9 @@ impl App {
                     json!({"base":base,"id":selected["id"]}),
                 );
             }
-            "a:wizard-destinations" if step == Step::Review && w.sources_reviewed() => {
+            "a:wizard-destinations"
+                if step == Step::Review && w.sources_reviewed() && w.can_export() =>
+            {
                 self.wizard_request(action, "GET", "/destinations", Value::Null);
             }
             a if step == Step::Destinations && a.starts_with("a:wizard-target:") => {

@@ -9,6 +9,8 @@ impl App {
         let wizard = &self.accounts.wizard;
         let status = if wizard.data["system"] != "pf2e" {
             "5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."
+        } else if !wizard.can_export() {
+            "Source terms prevent copying or exporting this entry."
         } else if !self.accounts.secure {
             "Use HTTPS to request Foundry review. You can still save drafts."
         } else if !wizard.can_publish() {
@@ -307,13 +309,7 @@ impl App {
             Step::Review => {
                 rows.push(back());
                 rows.push(placement(w.selected()));
-                for source in arr(w.selected(), "game_sources") {
-                    rows.push(text(
-                        "strong",
-                        format!("{} · {}", s(source, "publication"), s(source, "license")),
-                    ));
-                    rows.push(text("small", s(source, "notice")));
-                }
+                w.notice_controls(&mut rows);
                 if w.selected()["origin"] == "mcp" {
                     rows.push(caption(
                         "strong",
@@ -381,7 +377,7 @@ impl App {
                 let mut controls = vec![
                     command("Edit", "a:wizard-edit"),
                     command("Copy via Transfer", "a:wizard-destinations")
-                        .disabled(!w.sources_reviewed()),
+                        .disabled(!w.sources_reviewed() || !w.can_export()),
                     command("Delete", "a:wizard-delete").class("danger"),
                 ];
                 rows.push(self.wizard_readiness());
@@ -446,13 +442,7 @@ impl App {
                     rows.push(caption("h3", "Copy this library entry?"));
                     rows.push(text("strong", s(&w.selected()["draft"], "name")));
                     rows.push(placement(w.selected()));
-                    for source in arr(w.selected(), "game_sources") {
-                        rows.push(text(
-                            "strong",
-                            format!("{} · {}", s(source, "publication"), s(source, "license")),
-                        ));
-                        rows.push(text("small", s(source, "notice")));
-                    }
+                    w.notice_controls(&mut rows);
                     rows.push(text(
                         "p",
                         format!("To {} · {}", s(dest, "workspace"), s(dest, "campaign")),
@@ -653,6 +643,25 @@ impl Wizard {
                     .class("foundry-entry")
                     .glyph(glyph.path()),
                 );
+            }
+        }
+    }
+}
+
+impl Wizard {
+    fn notice_controls(&self, rows: &mut Vec<Node>) {
+        let sources = arr(self.selected(), "game_sources");
+        if sources.is_empty() {
+            return;
+        }
+        rows.push(command("Licenses", "a:wizard-notices").glyph(Glyph::Book.path()));
+        for source in sources {
+            rows.push(text(
+                "strong",
+                format!("{} · {}", s(source, "publication"), s(source, "license")),
+            ));
+            if self.show_notices {
+                rows.push(text("small", s(source, "notice")));
             }
         }
     }

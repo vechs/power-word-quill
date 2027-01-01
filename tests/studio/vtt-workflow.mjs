@@ -323,7 +323,11 @@ async function exerciseWorkspace(host,url,password){
     const warning='Warn the harbour patrol of a sudden [[Swell]].'
     await fill('Action description',warning)
     await click('Save to library')
-    await wait(has('Suggest rules · Harbour cry'))
+    await wait(has('Coastal Creatures · ORC'))
+    assert.equal(await evaluate(has('Suggest rules · Harbour cry')),false)
+    await click('Licenses')
+    await wait(has('TX 9-307-067 Attribution Notice Reserved Material'))
+    await click('Licenses')
     await wait(has(warning))
     assert.equal(await evaluate(has('Gale')),false)
     assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),['Harbour cry, 1 action'])

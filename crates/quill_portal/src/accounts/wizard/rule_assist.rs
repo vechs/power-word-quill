@@ -9,6 +9,7 @@ impl Wizard {
         let draft = &entry["draft"];
         if draft["system"] == "pf2e"
             && draft["kind"] == "monster"
+            && arr(entry, "game_sources").iter().all(|s| s["ai"] == true)
             && entry["citation_count"].as_u64().unwrap_or_default() == 0
         {
             arr(draft, "actions")

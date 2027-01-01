@@ -184,6 +184,7 @@ def generate():
         'History',
         'Leadership',
         'Next turn',
+        'Source terms prevent copying or exporting this entry.',
         'No review destination. Check the campaign relay and GM access, then refresh.',
         'Objectives',
         'Owned campaigns exceed this plan',
