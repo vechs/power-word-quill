@@ -263,6 +263,9 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 | `DELETE /{id}?base=2` | Delete one library entry using the current revision. |
 | `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
 | `POST /copy` | Send the source `base` and draft `id`, the destination `workspace_id` and `campaign_id`, and its `target_base` revision. Receive a fresh destination draft `id` and its campaign's updated `revision`. |
+| `PUT /{id}/artwork?base=2` | Attach or replace a saved PF2e monster or item image using a raw `image/png` body. Returns the updated wizard snapshot. |
+| `GET /{id}/artwork?base=3` | Read an authorised preview as a JSON string containing the normalised PNG in standard base64. |
+| `POST /artwork` | Remove the artwork with `{"id":"<draft UUID>","base":3,"png":""}`. Returns the updated wizard snapshot. |
 | `POST /sources` | Send `base` and `id` to review the permitted excerpts for a cited proposal. Requires a full browser sign-in. |
 | `POST /review` | Send `base` and `id` to validate a saved draft and obtain the campaign’s browser-enabled relay destination visible to the GM. For paired exports, echo the complete snapshot `review_target` as `destination`. The server checks the relay revision, world and origin and returns `approval.ticket` and `approval.wire`. Send the ticket on the approved wizard socket, wait for `wizard_grant` and required feature flags, then send the exact wire string once. Never log, persist or retry a grant. The server never writes to Foundry. |
 
@@ -271,6 +274,12 @@ Each entry includes `status` (`draft` or `saved`) and `collection` (for example 
 Copying creates an independent entry marked `detached_copy`, retaining status, collection and the original manual or MCP attribution. The server omits relay settings, secrets, linked documents and source IDs. A copy leaves the original intact and requires a separate review to send to Foundry. Both campaigns must use the same game system and grant the signed-in user the GM role and copy permission. The destination must also allow editing and have space for another draft. The server checks both grants, plans and revisions together on submission. Relay review also requires copy permission in the original campaign.
 
 A campaign holds up to 100 library entries across both statuses. Edits, deletions and system selections each advance one campaign-wide revision and return the updated list. On a revision conflict, fetch the current list and review changes before resubmitting. The server assigns draft IDs, preserves the original manual or MCP attribution and derives balance on every read. Never include credentials, a destination or a calculated balance in the draft.
+
+### Campaign artwork
+
+Enable uploads by setting the server’s HTTPS `PWQ_PUBLIC_ORIGIN`. Check the snapshot’s `artwork` flag and the campaign owner’s `monster_upload_bytes` and `item_upload_bytes` before selecting a file. The self-hosted limits are 50 MiB and 2 MiB respectively. Use a static PNG up to 4096 pixels per side. The server strips metadata and retains only a re-encoded image up to 2048 pixels per side and 2 MiB. A campaign copy includes the image. Changing the document kind removes it.
+
+A saved entry with artwork includes `artwork_sha256` outside its draft. Never supply artwork URLs in draft writes. Only paired review can export the image. Check the signed `draft.artwork.sha256` against the saved hash. The connector may retrieve `draft.artwork.url` without credentials and must verify the content before importing. The link expires after two minutes. New review of the same artwork, campaign library edits, relay changes and loss of the issuing GM’s access invalidate it. Keep the link out of logs, history and permanent Foundry paths. See [proxy protections](security.md).
 
 ### PF2e v14 creations
 

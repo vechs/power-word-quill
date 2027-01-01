@@ -392,10 +392,113 @@ def transfers(env, west, east):
     api(east, x + "/copy", gm, copy, status=404)
 
 
+def artwork(env, host):
+    import struct
+    import zlib
+
+    def chunk(key, payload):
+        return struct.pack(">I",len(payload))+key+payload+struct.pack(">I",zlib.crc32(key+payload))
+
+    def sample(side):
+        return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",side,side,8,2,0,0,0))
+                +chunk(b"tEXt",b"Comment\0private metadata")
+                +chunk(b"IDAT",zlib.compress((b"\x00"+b"\x10\x20\x30"*side)*side,0))+chunk(b"IEND",b""))
+
+    owner=api(host,"/login",body=dict(username="admin",password=env["PWQ_ADMIN_PASSWORD"]))["token"]
+    wid=api(host,"/workspaces",owner,dict(name="Gallery"))["id"]
+    path="/workspaces/"+wid+"/campaigns"
+    cid=api(host,path,owner,dict(name="Gallery"))["id"]
+    path+="/"+cid
+    api(host,path+"/owner-gm",owner,dict(enabled=True,expected=False,confirmation="GM"),"PUT",204)
+    relay=dict(world="gallery",relay_url="https://relay.example")
+    api(host,path+"/foundry-relay",owner,dict(relay,base=0,shared=False),"PUT")
+    cfg=dict(env,PWQ_BASE_PATH="/prefix",PWQ_PUBLIC_ORIGIN="https://wizard.example",
+             PWQ_WIZARD_BINDINGS=json.dumps([dict(relay,workspace=wid,campaign=cid,secret="a"*64)]))
+    path+="/wizard"
+    with server(cfg) as base, server(cfg) as replica:
+        west,east=base+"/prefix",replica+"/prefix"
+        initial=api(west,path,owner,dict(base=0,system="pf2e"),"PUT")
+        assert initial["artwork"] and initial["item_upload_bytes"]==2097152 and initial["monster_upload_bytes"]==52428800
+        gear=dict(system="pf2e",kind="item",name="Lantern",description="Light",rarity="common",level=1,price_gp=1,bulk="L")
+        api(west,path,owner,dict(base=1,draft=dict(gear,artwork={"url":"https://bad.invalid"})),status=400)
+        saved=api(west,path,owner,dict(base=1,draft=gear))
+        key=saved["drafts"][0]["id"]
+        endpoint=path+"/"+key+"/artwork"
+
+        def put(image,status,version=2):
+            req=urllib.request.Request(west+"/api/v1"+endpoint+"?base="+str(version),image,
+                    {"Content-Type":"image/png","Authorization":"Bearer "+owner},method="PUT")
+            try:
+                response=urllib.request.urlopen(req,timeout=15)
+            except urllib.error.HTTPError as error:
+                response=error
+            with response:
+                assert response.status==status,response.status
+                if status==200:
+                    return json.load(response)
+
+        def fetch(url,status):
+            assert url.startswith("https://wizard.example/prefix/api/v1/wizard/artwork/")
+            req=urllib.request.Request(replica+urllib.parse.urlparse(url).path,headers={"Origin":"https://foundry.example"})
+            try:
+                response=urllib.request.urlopen(req,timeout=10)
+            except urllib.error.HTTPError as error:
+                response=error
+            with response:
+                assert response.status==status,response.status
+                if status==200:
+                    assert response.headers["Content-Type"]=="image/png"
+                    assert response.headers["Cache-Control"]=="no-store"
+                    assert response.headers["Access-Control-Allow-Origin"]=="*"
+                    assert response.headers["Cross-Origin-Resource-Policy"]=="cross-origin"
+                    assert response.read()==preview
+                else:
+                    assert response.headers.get("Access-Control-Allow-Origin") is None
+
+        put(b"invalid",400)
+        put(sample(5)+b"other data",400)
+        put(sample(850),413)
+        state=put(sample(340),200)
+        put(sample(5),409)
+        preview=base64.b64decode(api(east,endpoint+"?base=3",owner))
+        assert b"private metadata" not in preview
+        assert state["revision"]==3 and state["drafts"][0]["draft"]==gear
+        digest=hashlib.sha256(preview).hexdigest()
+        assert state["drafts"][0]["artwork_sha256"]==digest
+        api(east,path+"/review",owner,dict(base=3,id=key),status=409)
+        body=dict(base=3,id=key,destination=state["review_target"])
+        signed=api(west,path+"/review",owner,body)
+        image=signed["draft"]["artwork"]
+        assert image["sha256"]==digest and json.loads(signed["approval"]["wire"])["draft"]["artwork"]==image
+        fetch(image["url"],200)
+        replacement=api(west,path+"/review",owner,body)["draft"]["artwork"]
+        fetch(image["url"],404)
+        fetch(replacement["url"],200)
+        clear=api(east,path+"/artwork",owner,dict(base=3,id=key,png=""))
+        assert "artwork_sha256" not in clear["drafts"][0]
+        fetch(replacement["url"],404)
+        api(west,endpoint+"?base=4",owner,status=404)
+        monster=dict(system="pf2e",kind="monster",name="Owl",description="Bird",level=1,hp=20,ac=13,
+                     speed=25,fortitude=1,will=1,reflex=1,perception=2)
+        api(west,path,owner,dict(base=4,id=key,draft=monster))
+        assert put(sample(850),200,5)["revision"]==6
+        final=api(west,path+"/review",owner,dict(body,base=6))["draft"]["artwork"]
+        api(west,path,owner,dict(base=6,id=key,draft=dict(monster,name="Changed")))
+        fetch(final["url"],404)
+        # A library revision invalidates transfers but preserves the image.
+        assert api(west,endpoint+"?base=7",owner)
+        signed=api(west,path+"/review",owner,dict(body,base=7))
+        api(host,path.removesuffix("/wizard")+"/owner-gm",owner,
+            dict(enabled=False,expected=True,confirmation="GM"),"PUT",204)
+        fetch(signed["draft"]["artwork"]["url"],404)
+        api(east,endpoint+"?base=7",owner,status=403)
+
+
 if __name__ == "__main__":
     with database() as fixture:
         fixture.update(PWQ_RELAY_ORIGINS="https://relay.example")
         with server(fixture) as first, server(fixture) as second:
             exercise(fixture, first, second)
             transfers(fixture, first, second)
+            artwork(fixture, first)
     print("Wizard GM grants, typed drafts, concurrent transfers, entitlement, relay review and deletion passed")

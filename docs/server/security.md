@@ -28,6 +28,7 @@ https://cloud.pwq.app {
 	}
 	import pwq_edge
 	log_skip /api/v1/oauth/*
+	log_skip /api/v1/wizard/artwork/*
 	reverse_proxy 127.0.0.1:8700 {
 		header_up X-Real-IP {remote_host}
 	}
@@ -50,6 +51,8 @@ https://pwq.app {
 Validate the merged file with your installed Caddy before reloading. Preserve the demo path and WebSocket upgrades. The server already sends the browser policy. Caddy's [default headers](https://caddyserver.com/docs/caddyfile/directives/header) fill gaps without appending another CSP or a permissive CORS rule. HSTS lasts one year and affects the entire hostname, including the main site when a visitor opens `/demo`. Enable it only on hosts that will continue to support HTTPS. Subdomain inheritance and preload are off.
 
 [Limit request bodies](https://caddyserver.com/docs/caddyfile/directives/request_body) to at least 64 MiB at every intermediary to allow the largest session publications. Set finite header-read and idle timeouts at the public listener. Keep the proxy response-header timeout above 180 seconds and avoid a short overall timeout on playback or WebSockets. Suppress OAuth query strings in all proxy, tracing and WAF logs. Never record bodies, credentials, cookies or authorisation headers.
+
+Omit temporary artwork URLs from all access logs and traces. With `PWQ_BASE_PATH`, prefix the `log_skip` paths accordingly. Preserve the cross-origin headers on successful artwork transfers. Only the temporary PNG response allows credential-free cross-origin reads. Normal previews require GM authorisation.
 
 ### Browser sign-in returns 403
 
