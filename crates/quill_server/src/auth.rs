@@ -125,8 +125,24 @@ pub(super) struct User {
     pub(super) id: Uuid,
     pub(super) device: Uuid,
     login: bool,
+    metadata: bool,
 }
 impl User {
+    /// Only interactive bearers may sync metadata. A playback cookie or
+    /// purpose-limited wizard principal never inherits the issuing login's grant.
+    pub(crate) fn can_sync_metadata(&self) -> bool {
+        self.metadata
+    }
+
+    fn bearer(id: Uuid, device: Uuid, login: bool, native_sync: bool) -> Self {
+        Self {
+            id,
+            device,
+            login,
+            metadata: login || native_sync,
+        }
+    }
+
     pub(super) fn account(&self) -> ApiResult<()> {
         if self.login { Ok(()) } else { Err(DENIED) }
     }
@@ -156,6 +172,7 @@ impl FromRequestParts<AppState> for User {
                 id,
                 device,
                 login: false,
+                metadata: false,
             });
         }
         let key = parts
@@ -206,6 +223,7 @@ pub(super) async fn playback_user(
         id,
         device,
         login: false,
+        metadata: false,
     })
 }
 
@@ -249,13 +267,14 @@ pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
     if key.len() != 64 {
         return Err(UNAUTH);
     }
-    let (id, device, login) =
-        sqlx::query_as("SELECT user_id,id,is_login FROM devices WHERE digest=$1 AND expires>now()")
-            .bind(digest(key))
-            .fetch_optional(pool)
-            .await?
-            .ok_or(UNAUTH)?;
-    Ok(User { id, device, login })
+    let (id, device, login, native_sync) = sqlx::query_as(
+        "SELECT user_id,id,is_login,native_sync FROM devices WHERE digest=$1 AND expires>now()",
+    )
+    .bind(digest(key))
+    .fetch_optional(pool)
+    .await?
+    .ok_or(UNAUTH)?;
+    Ok(User::bearer(id, device, login, native_sync))
 }
 
 // Only the originally authenticated browser account can authorise a
@@ -271,6 +290,7 @@ pub(super) async fn artwork_issuer(pool: &PgPool, device: Uuid) -> ApiResult<Use
         id,
         device,
         login: true,
+        metadata: false,
     })
 }
 
@@ -495,17 +515,50 @@ pub(super) async fn bootstrap(pool: &PgPool) -> ApiResult<()> {
     tx.commit().await?;
     Ok(())
 }
+/// Assigned at issuance, never derived from a user-supplied label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeviceGrant {
+    Browser,
+    Native,
+    Limited,
+}
+
+impl DeviceGrant {
+    fn interactive(browser: bool) -> Self {
+        if browser { Self::Browser } else { Self::Native }
+    }
+
+    fn qr(browser: bool, parent_sync: bool) -> Self {
+        if !browser && parent_sync {
+            Self::Native
+        } else {
+            Self::Limited
+        }
+    }
+}
+
 async fn make_device(
     pool: &mut sqlx::PgConnection,
     uid: Uuid,
     label: &str,
-    login: bool,
+    grant: DeviceGrant,
 ) -> ApiResult<Json<Value>> {
     if label.trim().is_empty() || label.len() > 120 {
         return Err(INVALID);
     }
     let (token, id) = (secret(), Uuid::new_v4());
-    sqlx::query("INSERT INTO devices(id,user_id,digest,label,expires,is_login) VALUES($1,$2,$3,$4,now()+CASE WHEN $5 THEN interval '12 hours' ELSE interval '180 days' END,$5)").bind(id).bind(uid).bind(digest(&token)).bind(label).bind(login).execute(pool).await?;
+    sqlx::query(
+        "INSERT INTO devices(id,user_id,digest,label,expires,is_login,native_sync)
+         VALUES($1,$2,$3,$4,now()+CASE WHEN $5 THEN interval '12 hours' ELSE interval '180 days' END,$5,$6)",
+    )
+    .bind(id)
+    .bind(uid)
+    .bind(digest(&token))
+    .bind(label)
+    .bind(grant == DeviceGrant::Browser)
+    .bind(grant == DeviceGrant::Native)
+    .execute(pool)
+    .await?;
     Ok(Json(json!({"token":token,"id":id,"user_id":uid})))
 }
 const BUSY: ApiError = ApiError(StatusCode::TOO_MANY_REQUESTS, "Please retry later");
@@ -532,7 +585,7 @@ async fn check_password(
         &mut tx,
         uid,
         platform.map_or("Browser", signin::Platform::label),
-        platform.is_none(),
+        DeviceGrant::interactive(platform.is_none()),
     )
     .await?;
     activity::record(
@@ -785,7 +838,7 @@ async fn register(
         crate::changes::workspace(&mut tx, wid).await?;
         admin::audit(&mut tx, wid, uid, "Joined workspace", None, None, None).await?;
     }
-    let device = make_device(&mut tx, uid, "Browser", true).await?;
+    let device = make_device(&mut tx, uid, "Browser", DeviceGrant::Browser).await?;
     activity::record(&mut tx, uid, "Account registered").await?;
     tx.commit().await?;
     Ok(device)
@@ -818,7 +871,7 @@ async fn issue(
         &mut tx,
         user.id,
         body["label"].as_str().ok_or(INVALID)?,
-        false,
+        DeviceGrant::Limited,
     )
     .await?;
     activity::record(&mut tx, user.id, "Created device token").await?;
@@ -1037,6 +1090,7 @@ pub(super) async fn wizard_subject(pool: &PgPool, hash: &[u8]) -> ApiResult<(Use
             id,
             device,
             login: true,
+            metadata: false,
         },
         w,
         c,
@@ -1045,6 +1099,35 @@ pub(super) async fn wizard_subject(pool: &PgPool, hash: &[u8]) -> ApiResult<(Use
 
 #[cfg(test)]
 mod account_tests {
+    use super::{DeviceGrant, User, Uuid};
+
+    #[test]
+    fn interactive_sync_never_implies_account_administration() {
+        let bearer =
+            |login, native_sync| User::bearer(Uuid::nil(), Uuid::nil(), login, native_sync);
+        let native = bearer(false, true);
+        assert!(native.can_sync_metadata());
+        assert!(native.account().is_err());
+
+        let web = bearer(true, false);
+        assert!(web.can_sync_metadata());
+        assert!(web.account().is_ok());
+
+        let limited = bearer(false, false);
+        assert!(!limited.can_sync_metadata());
+        assert!(limited.account().is_err());
+    }
+
+    #[test]
+    fn only_native_qr_can_inherit_sync_from_a_signed_in_parent() {
+        assert_eq!(DeviceGrant::interactive(true), DeviceGrant::Browser);
+        assert_eq!(DeviceGrant::interactive(false), DeviceGrant::Native);
+        assert_eq!(DeviceGrant::qr(false, true), DeviceGrant::Native);
+        assert_eq!(DeviceGrant::qr(false, false), DeviceGrant::Limited);
+        assert_eq!(DeviceGrant::qr(true, true), DeviceGrant::Limited);
+        assert_eq!(DeviceGrant::qr(true, false), DeviceGrant::Limited);
+    }
+
     #[test]
     fn signups_require_an_invitation_unless_explicitly_open() {
         use super::invitation_policy;

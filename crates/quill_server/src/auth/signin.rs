@@ -151,8 +151,16 @@ async fn redeem(s: &AppState, req: Exchange, browser: bool) -> ApiResult<Json<Va
             let Some(parent) = parent else {
                 return Ok(Json(json!({"pending":true})));
             };
-            let uid:Uuid=sqlx::query_scalar("SELECT user_id FROM devices WHERE id=$1 AND expires>clock_timestamp() AND approved_by IS NULL FOR SHARE")
-                .bind(parent).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
+            // Delegation cannot upgrade a manual or pre-migration token. Read
+            // its capability under the same lock that pins the parent's expiry.
+            let (uid, parent_sync): (Uuid, bool) = sqlx::query_as(
+                "SELECT user_id,native_sync FROM devices WHERE id=$1 AND expires>clock_timestamp()
+                 AND approved_by IS NULL AND NOT is_login FOR SHARE",
+            )
+            .bind(parent)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(UNAUTH)?;
             sqlx::query("DELETE FROM desktop_requests WHERE id=$1 AND challenge=$2 AND approver=$3 AND expires>clock_timestamp() RETURNING id")
                 .bind(id).bind(hash).bind(parent).fetch_one(&mut *tx).await?;
             let label = if browser {
@@ -160,7 +168,8 @@ async fn redeem(s: &AppState, req: Exchange, browser: bool) -> ApiResult<Json<Va
             } else {
                 "PWQ Desktop (QR)"
             };
-            let issued = make_device(&mut tx, uid, label, false).await?;
+            let issued =
+                make_device(&mut tx, uid, label, DeviceGrant::qr(browser, parent_sync)).await?;
             sqlx::query("UPDATE devices SET approved_by=$1,browser_qr=$3,expires=least(expires,(SELECT expires FROM devices WHERE id=$1),CASE WHEN $3 THEN now()+interval '12 hours' ELSE expires END) WHERE id=$2")
                 .bind(parent).bind(issued["id"].as_str().and_then(|id|Uuid::parse_str(id).ok()).ok_or(INVALID)?).bind(browser).execute(&mut *tx).await?;
             activity::record(&mut tx, uid, "QR sign-in").await?;
@@ -169,7 +178,8 @@ async fn redeem(s: &AppState, req: Exchange, browser: bool) -> ApiResult<Json<Va
         Exchange::Oauth { code, verifier } => {
             let (uid,label):(Uuid,String)=sqlx::query_as("DELETE FROM oauth_grants WHERE code=$1 AND challenge=$2 AND platform <> 'Wizard' AND (platform='Browser')=$3 AND expires>clock_timestamp() RETURNING user_id,platform")
                 .bind(digest(&code)).bind(B64.encode(digest(&verifier))).bind(browser).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
-            let issued = make_device(&mut tx, uid, &label, browser).await?;
+            let issued =
+                make_device(&mut tx, uid, &label, DeviceGrant::interactive(browser)).await?;
             activity::record(&mut tx, uid, "Provider sign-in").await?;
             issued
         }

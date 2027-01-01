@@ -7,7 +7,10 @@ mod extras;
 #[path = "../../quill_core/src/speaker_replica.rs"]
 mod speaker_replica;
 mod views;
-use axum::extract::{Path, Query};
+use axum::{
+    extract::{FromRequestParts, Path, Query},
+    http::request::Parts,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -134,7 +137,8 @@ async fn manifest(
             activity.unwrap_or_default().to_string(),
         );
     }
-    if user.account().is_ok() {
+    let metadata_allowed = user.can_sync_metadata();
+    if metadata_allowed {
         let prefs: Vec<(String, i64)> = sqlx::query_as(
             "SELECT kind,version FROM campaign_preferences
           WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3 AND (kind<>'searches' OR $4)",
@@ -149,7 +153,7 @@ async fn manifest(
             heads.insert(kind, v.to_string());
         }
     }
-    if member.owns(c) && user.account().is_ok() {
+    if member.owns(c) && metadata_allowed {
         let extras:Vec<(String,i64)>=sqlx::query_as("SELECT kind,version FROM campaign_resources WHERE workspace_id=$1 AND campaign_id=$2 AND author=$3")
           .bind(w).bind(c).bind(user.id).fetch_all(&mut *tx).await?;
         for (kind, v) in extras {
@@ -157,9 +161,22 @@ async fn manifest(
         }
     }
     tx.commit().await?;
-    let encoded =
-        serde_json::to_vec(&(1, w, c, user.id, grant, role, &name, &heads)).map_err(|_| INVALID)?;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    // A denied section should be tried again on an access change, not on each
+    // transcript or document edit. Cover credential scope even for empty inventories.
+    let rights = serde_json::to_vec(&(
+        1,
+        w,
+        c,
+        user.id,
+        grant,
+        role,
+        metadata_allowed,
+        policy.transcript,
+    ))
+    .map_err(|_| INVALID)?;
+    let access = URL_SAFE_NO_PAD.encode(Sha256::digest(rights));
+    let encoded = serde_json::to_vec(&(&access, &name, &heads)).map_err(|_| INVALID)?;
     let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(encoded));
     let same = cursor.as_ref() == Some(&digest);
     let removed: Vec<_> = if let Some(known) = previous {
@@ -178,8 +195,34 @@ async fn manifest(
     }
     Ok(private(
         json!({"version":1,"account":user.id,"workspace":w,"campaign":c,"name":name,"cursor":digest,
-      "create_only":true,"unchanged":same,"resources":heads,"removed":removed}),
+      "access":access,"metadata_allowed":metadata_allowed,"create_only":true,"unchanged":same,"resources":heads,"removed":removed}),
     ))
+}
+
+// A valid session-only token can still fetch an inventory for ordinary
+// publication. Only interactive sign-ins may exchange private metadata.
+struct MetadataUser(User);
+
+impl FromRequestParts<AppState> for MetadataUser {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let user = User::from_request_parts(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        if !user.can_sync_metadata() {
+            let mut denied = ApiError(
+                StatusCode::FORBIDDEN,
+                "Sign in again to sync campaign data.",
+            )
+            .into_response();
+            denied.headers_mut().insert(
+                "pwq-sync-denied",
+                header::HeaderValue::from_static("credential"),
+            );
+            return Err(denied);
+        }
+        Ok(Self(user))
+    }
 }
 
 type Resource = (Uuid, Uuid, String);
@@ -191,7 +234,6 @@ async fn authorised_resource(
     user: &User,
     (w, c, kind): &Resource,
 ) -> ApiResult<auth::Tx> {
-    user.account()?;
     if !matches!(
         kind.as_str(),
         "roster"
@@ -227,7 +269,7 @@ async fn authorised_resource(
 }
 async fn fetch(
     State(state): State<AppState>,
-    user: User,
+    MetadataUser(user): MetadataUser,
     Path(scope): Path<Resource>,
 ) -> ApiResult<Response> {
     let mut tx = authorised_resource(&state, &user, &scope).await?;
@@ -257,7 +299,7 @@ struct Change {
 }
 async fn write(
     State(state): State<AppState>,
-    user: User,
+    MetadataUser(user): MetadataUser,
     Path(scope): Path<Resource>,
     Json(req): Json<Change>,
 ) -> ApiResult<Response> {

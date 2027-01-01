@@ -296,6 +296,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         include_str!("../migrations/0080_campaign_transfers.sql"),
     ),
     (81, include_str!("../migrations/0081_owner_is_gm.sql")),
+    (82, include_str!("../migrations/0082_native_sync.sql")),
 ];
 
 #[tokio::main]

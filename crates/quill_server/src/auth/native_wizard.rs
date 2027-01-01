@@ -108,7 +108,12 @@ impl WizardUser {
             "SELECT user_id,id,is_login FROM devices WHERE digest=$1 AND expires>clock_timestamp() AND (is_login OR NOT browser_qr) FOR SHARE")
             .bind(&self.0).fetch_optional(&mut *tx).await?;
         let user = if let Some((id, device, login)) = login {
-            User { id, device, login }
+            User {
+                id,
+                device,
+                login,
+                metadata: false,
+            }
         } else {
             let (id,device)=sqlx::query_as(
                 "SELECT d.user_id,d.id FROM native_wizard_sessions w JOIN devices d ON d.id=w.device
@@ -119,6 +124,7 @@ impl WizardUser {
                 id,
                 device,
                 login: false,
+                metadata: false,
             }
         };
         Ok((tx, user))
