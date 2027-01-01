@@ -572,11 +572,28 @@ impl World {
 impl Desktop {
     // Offer a browser handoff only for a linked GM. The browser selects
     // its own campaign and the server authorises every operation afresh.
+    // A signed-in GM may open Foundry before ever opening Notebook. Only
+    // infer a workspace from one explicit campaign grant, never a display name.
+    fn wizard_selection(&self, campaign: Uuid) -> Option<Uuid> {
+        self.materials.selection.or_else(|| {
+            let mut matches = self.server.material_options().iter().filter(|w| {
+                !w.departed_campaigns.contains(&campaign)
+                    && w.campaign_roles
+                        .get(&campaign)
+                        .is_some_and(|role| quill_design::vtt::can_design(role))
+            });
+            let id = matches.next()?.id;
+            matches.next().is_none().then_some(id)
+        })
+    }
+
     pub(super) fn wizard_browser(&self) -> Option<String> {
         let campaign = self.active?;
-        let (url, workspace, _) =
-            self.server
-                .material_link(&self.settings.root, campaign, self.materials.selection)?;
+        let (url, workspace, _) = self.server.material_link(
+            &self.settings.root,
+            campaign,
+            self.wizard_selection(campaign),
+        )?;
         let role = workspace
             .campaign_roles
             .get(&campaign)

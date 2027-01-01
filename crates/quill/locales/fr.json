@@ -2907,5 +2907,7 @@
   "Save typed relationships separately between Only Me knowledge entries.": "Enregistrez séparément les relations typées entre les entrées de connaissances privées.",
   "Position (%)": "Position (%)",
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "Choisissez un point ou indiquez les pourcentages depuis la gauche et le haut. Tous les lecteurs voient les libellés.",
-  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "Vérifiez les coordonnées (0–100), le libellé (1–80 caractères), les blocs de code et la limite de 32 repères."
+  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "Vérifiez les coordonnées (0–100), le libellé (1–80 caractères), les blocs de code et la limite de 32 repères.",
+  "Choose a component": "Choisir un composant",
+  "Campaign Library": "Bibliothèque de campagne"
 }

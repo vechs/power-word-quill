@@ -25,11 +25,94 @@ pub(super) async fn list(
     Ok(Json(rows))
 }
 
+pub(super) async fn choices(
+    State(state): State<AppState>,
+    user: WizardUser,
+    Path((wid, cid)): Path<(Uuid, Uuid)>,
+    Query(filter): Query<Filter>,
+) -> ApiResult<Json<Value>> {
+    let (mut tx, _) = design(&state.pool, &user, wid, cid).await?;
+    if current(&mut tx, wid, cid).await?.0 != "pf2e" {
+        return Err(STALE);
+    }
+    let data = lookup(&filter.kind, &filter.q).await?;
+    tx.commit().await?;
+    Ok(Json(data))
+}
+
+fn choice(kind: &str, row: &Value) -> bool {
+    if matches!(kind, "traits" | "languages") {
+        return row.as_str().is_some_and(|s| pf2e::plain(s, false));
+    }
+    let Some(fields) = row.as_object() else {
+        return false;
+    };
+    if !row["name"].as_str().is_some_and(|s| pf2e::plain(s, false)) {
+        return false;
+    }
+    if kind == "attacks" {
+        return fields.len() == 4
+            && row["attack"]
+                .as_i64()
+                .is_some_and(|n| (-10..=60).contains(&n))
+            && row["damage"].as_str().is_some_and(pf2e::damage)
+            && matches!(
+                row["damage_type"].as_str(),
+                Some("slashing" | "piercing" | "bludgeoning" | "fire" | "cold" | "electricity")
+            );
+    }
+    fields.iter().all(|(k, v)| match k.as_str() {
+        "name" => true,
+        "cost" if kind == "actions" => v.as_i64().is_some_and(|n| (1..=3).contains(&n)),
+        "rules" if kind != "skills" => pf2e::validate_rules(v),
+        _ => false,
+    })
+}
+pub(crate) async fn lookup(kind: &str, q: &str) -> ApiResult<Value> {
+    if !matches!(
+        kind,
+        "actions"
+            | "passives"
+            | "effects"
+            | "items"
+            | "skills"
+            | "attacks"
+            | "traits"
+            | "languages"
+    ) || q.chars().count() > 80
+    {
+        return Err(INVALID);
+    }
+    let kind = kind.to_owned();
+    let query = q.trim().to_lowercase();
+    tokio::task::spawn_blocking(move || {
+        let index = read_index();
+        let rows = index
+            .as_ref()
+            .and_then(|i| i.choices.get(&kind))
+            .into_iter()
+            .flatten()
+            .filter(|row| {
+                row.as_str()
+                    .or_else(|| row["name"].as_str())
+                    .is_some_and(|s| s.to_lowercase().contains(&query))
+                    && choice(&kind, row)
+            })
+            .take(20)
+            .collect::<Vec<_>>();
+        json!({"choices":{(kind):rows}})
+    })
+    .await
+    .map_err(|_| INVALID)
+}
+
 #[derive(Deserialize)]
 struct Index {
     system: String,
     revision: String,
     entries: Vec<Value>,
+    #[serde(default)]
+    choices: std::collections::HashMap<String, Vec<Value>>,
 }
 struct Cached {
     stamp: (SystemTime, u64),
@@ -130,6 +213,7 @@ mod tests {
         let index = Index {
             revision: "r1".into(),
             system: "pf2e".into(),
+            choices: Default::default(),
             entries: vec![
                 valid,
                 json!({"pack":"pf2e.equipment","title":"Lens","draft":draft}),

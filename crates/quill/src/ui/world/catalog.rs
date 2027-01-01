@@ -67,6 +67,8 @@ pub(super) struct Document {
     pub subtype: Option<JournalType>,
     #[serde(default)]
     pub category: String,
+    #[serde(default, rename = "pf2eKind")]
+    pub pf2e_kind: Option<String>,
     pub name: String,
     pub parent: String,
     pub access: Access,

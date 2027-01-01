@@ -3,6 +3,8 @@
 use super::*;
 #[path = "../../../quill_design/src/pf2e.rs"]
 mod combat;
+mod mechanics;
+use mechanics::{Adjustment, Attack, Feature, Rule, Skill, labels, nonempty, rules};
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -17,6 +19,10 @@ enum Draft {
         bulk: String,
         #[serde(default)]
         item_type: ItemType,
+        #[serde(default, deserialize_with = "nonempty")]
+        traits: Vec<String>,
+        #[serde(default, deserialize_with = "nonempty")]
+        rules: Vec<Rule>,
     },
     Monster {
         system: String,
@@ -35,7 +41,23 @@ enum Draft {
         damage: String,
         damage_type: String,
         #[serde(default)]
+        adjustment: Adjustment,
+        #[serde(default, deserialize_with = "nonempty")]
         actions: Vec<Action>,
+        #[serde(default, deserialize_with = "nonempty")]
+        traits: Vec<String>,
+        #[serde(default, deserialize_with = "nonempty")]
+        languages: Vec<String>,
+        #[serde(default, deserialize_with = "nonempty")]
+        skills: Vec<Skill>,
+        #[serde(default, deserialize_with = "nonempty")]
+        attacks: Vec<Attack>,
+        #[serde(default, deserialize_with = "nonempty")]
+        items: Vec<Feature>,
+        #[serde(default, deserialize_with = "nonempty")]
+        passives: Vec<Feature>,
+        #[serde(default, deserialize_with = "nonempty")]
+        effects: Vec<Feature>,
     },
     Encounter {
         system: String,
@@ -52,6 +74,8 @@ enum Draft {
 struct Action {
     name: String,
     cost: i32,
+    #[serde(default, deserialize_with = "nonempty")]
+    rules: Vec<Rule>,
     description: String,
 }
 
@@ -137,7 +161,14 @@ fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> 
     )
 }
 
+pub(crate) fn validate_rules(value: &Value) -> bool {
+    Vec::<Rule>::deserialize(value).is_ok_and(|rows| !rows.is_empty() && rules(&rows))
+}
+
 pub(super) fn validate(value: &Value) -> ApiResult<Value> {
+    if serde_json::to_vec(value).map_err(|_| INVALID)?.len() > 30_000 {
+        return Err(INVALID);
+    }
     let draft = Draft::deserialize(value).map_err(|_| INVALID)?;
     match &draft {
         Draft::Item {
@@ -169,9 +200,13 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             price_gp,
             rarity,
             bulk,
+            traits,
+            rules: elements,
             item_type: ItemType::Equipment | ItemType::Treasure,
             ..
-        } if (0..=30).contains(&level)
+        } if labels(&traits)
+            && rules(&elements)
+            && (0..=30).contains(&level)
             && (0..=1_000_000).contains(&price_gp)
             && matches!(rarity.as_str(), "common" | "uncommon" | "rare" | "unique")
             && matches!(bulk.as_str(), "0" | "L" | "1" | "2" | "3" | "4" | "5") =>
@@ -192,6 +227,14 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             damage: roll,
             damage_type,
             actions,
+            adjustment: Adjustment::Elite | Adjustment::Weak | Adjustment::Normal,
+            traits,
+            languages,
+            skills,
+            attacks,
+            items,
+            passives,
+            effects,
             ..
         } if (-1..=25).contains(&level)
             && (1..=5000).contains(&hp)
@@ -200,10 +243,19 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
             && [fortitude, reflex, will, perception, attack]
                 .into_iter()
                 .all(|x| (-10..=60).contains(&x))
-            && actions.len() <= 3
-            && (value.get("actions").is_none() || !actions.is_empty())
+            && labels(&traits)
+            && labels(&languages)
+            && skills.len() <= 12
+            && skills.iter().all(Skill::valid)
+            && attacks.len() <= 6
+            && attacks.iter().all(Attack::valid)
+            && [&items, &passives, &effects]
+                .into_iter()
+                .all(|rows| rows.len() <= 8 && rows.iter().all(Feature::valid))
+            && actions.len() <= 8
             && actions.iter().all(|action| {
-                plain(&action.name, false)
+                rules(&action.rules)
+                    && plain(&action.name, false)
                     && (1..=3).contains(&action.cost)
                     && !action.description.trim().is_empty()
                     && action.description.chars().count() <= 500
@@ -287,7 +339,7 @@ mod tests {
         monster["actions"] = json!([action, action, action]);
         assert!(validate_draft(&monster).is_ok());
         for invalid in [
-            json!([action, action, action, action]),
+            json!(vec![action; 9]),
             json!([]),
             json!(null),
             json!([{"name":"Flare","cost":1,"description":"@UUID[Actor.secret]"}]),
@@ -298,6 +350,21 @@ mod tests {
             assert!(validate_draft(&monster).is_err());
         }
         monster.as_object_mut().expect("object").remove("actions");
+        monster["adjustment"] = json!("elite");
+        monster["skills"] = json!([{"name":"Stealth","modifier":12}]);
+        monster["attacks"] =
+            json!([{"name":"Claw","attack":4,"damage":"1d6","damage_type":"slashing"}]);
+        monster["passives"] = json!([{"name":"Ward","description":"","rules":[{"key":"Resistance","type":"cold","value":5},{"key":"FlatModifier","selector":"ac","type":"status","value":1}]}]);
+        assert!(validate_draft(&monster).is_ok());
+        for bad in [
+            json!({"key":"Resistance","type":"cold","value":0}),
+            json!({"key":"FlatModifier","selector":"ac","type":"item","value":"@actor"}),
+            json!({"key":"Weakness","type":"cold","value":5,"predicate":[]}),
+        ] {
+            let mut altered = monster.clone();
+            altered["passives"][0]["rules"][0] = bad;
+            assert!(validate_draft(&altered).is_err());
+        }
         monster["attack"] = json!(61);
         assert!(validate_draft(&monster).is_err());
     }

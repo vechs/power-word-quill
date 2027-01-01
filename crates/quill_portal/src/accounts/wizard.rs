@@ -3,6 +3,8 @@
 use super::*;
 mod fields;
 mod panel;
+mod rule_assist;
+mod world;
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 enum Step {
@@ -12,6 +14,7 @@ enum Step {
     Edit,
     Balance,
     Review,
+    RuleReview,
     Destinations,
     ConfirmCopy,
     Delete,
@@ -27,9 +30,14 @@ pub(super) struct Wizard {
     step: Step,
     pending: String,
     selected: Option<usize>,
+    folder: String,
+    filter: String,
+    action_index: usize,
+    suggestion: Value,
     kind: String,
     creatures: usize,
-    actions: usize,
+    parts: fields::Parts,
+    world: Option<world::Lookup>,
     templates: Value,
     sources: Vec<Value>,
     destinations: Vec<Value>,
@@ -44,6 +52,22 @@ impl Wizard {
     }
     fn drafts(&self) -> &[Value] {
         arr(&self.data, "drafts")
+    }
+    fn library(&self) -> quill_design::vtt::CampaignLibrary<'_> {
+        quill_design::vtt::CampaignLibrary::at(
+            &self.folder,
+            self.drafts()
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| {
+                    self.filter.is_empty()
+                        || (entry["status"] == "saved") == (self.filter == "saved")
+                })
+                .map(|(i, entry)| {
+                    let d = &entry["draft"];
+                    (i, s(entry, "collection"), s(d, "kind"), s(d, "name"))
+                }),
+        )
     }
     fn can_publish(&self) -> bool {
         quill_design::vtt::supports(
@@ -62,6 +86,20 @@ impl Wizard {
             .and_then(|i| self.drafts().get(i))
             .unwrap_or(&Value::Null)
     }
+}
+
+fn pack_query(raw: &str) -> String {
+    use std::fmt::Write;
+    let mut query = String::new();
+    let raw = raw.trim();
+    for b in raw[..raw.floor_char_boundary(raw.len().min(150))].bytes() {
+        if b.is_ascii_alphanumeric() {
+            query.push(char::from(b));
+        } else {
+            write!(query, "%{b:02X}").expect("write to String");
+        }
+    }
+    query
 }
 
 impl App {
@@ -96,7 +134,9 @@ impl App {
         self.fields.clear();
         let w = &mut self.accounts.wizard;
         w.step = Step::List;
+        w.parts = fields::Parts::default();
         w.mcp.clear();
+        w.suggestion = Value::Null;
         w.templates = Value::Null;
         w.sources.clear();
         w.destinations.clear();
@@ -111,6 +151,17 @@ impl App {
         .to_owned();
         self.set("wizard-system", system);
     }
+    fn library_edit(&mut self, kind: &str, draft: &Value) {
+        let w = &self.accounts.wizard;
+        let path = if w.selected.is_some() {
+            s(w.selected(), "collection").to_owned()
+        } else {
+            w.folder.clone()
+        };
+        self.wizard_edit(kind, draft);
+        self.set("wizard-collection", path);
+    }
+
     pub(super) fn wizard_action(&mut self, action: &str, value: &str) {
         if action == "a:wizard" && self.modal.is_empty() {
             self.open("a:wizard");
@@ -133,6 +184,10 @@ impl App {
                 self.close();
                 return;
             }
+            if matches!(s(&msg, "status"), "choices" | "expired") {
+                self.world_status(&msg);
+                return;
+            }
             let w = &mut self.accounts.wizard;
             if w.step == Step::Sending {
                 w.outcome = s(&msg, "status").to_owned();
@@ -144,12 +199,17 @@ impl App {
         if !w.pending.is_empty() || w.step == Step::Sending {
             return;
         }
+        if w.world.is_some() || action == "a:wizard-world" {
+            self.world_action(action);
+            return;
+        }
         let step = w.step;
         let selected = w.selected();
         let base = &w.data["revision"];
         let configured = !s(&w.data, "system").is_empty();
         self.notice.clear();
         match action {
+            a if a.starts_with("a:wizard-rules-") => self.rule_action(a),
             "a:wizard-mcp" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Mcp
             }
@@ -167,6 +227,30 @@ impl App {
                 self.effect(json!({"kind":"a:copy","value":key}));
             }
             "a:wizard-back" => self.wizard_list(),
+            "a:wizard-up" if step == Step::List => {
+                self.accounts.wizard.folder = w
+                    .folder
+                    .rsplit_once('/')
+                    .map_or("", |(parent, _)| parent)
+                    .to_owned();
+            }
+            a if step == Step::List && a.starts_with("a:wizard-folder:") => {
+                if let Ok(i) = a.trim_start_matches("a:wizard-folder:").parse::<usize>()
+                    && let Some(child) = w.library().folders.keys().nth(i)
+                {
+                    self.accounts.wizard.folder = if w.folder.is_empty() {
+                        (*child).to_string()
+                    } else {
+                        format!("{}/{child}", w.folder)
+                    };
+                }
+            }
+            a if step == Step::List && a.starts_with("a:wizard-filter:") => {
+                let filter = a.trim_start_matches("a:wizard-filter:");
+                if matches!(filter, "" | "draft" | "saved") {
+                    filter.clone_into(&mut self.accounts.wizard.filter);
+                }
+            }
             "a:wizard-refresh" if step == Step::List => {
                 self.wizard_request("a:wizard-load", "GET", "", Value::Null)
             }
@@ -193,15 +277,7 @@ impl App {
                 if !matches!(kind, "item" | "monster" | "encounter" | "reference") {
                     return;
                 }
-                let mut query = String::new();
-                for b in self.get("wizard-q").trim().bytes().take(150) {
-                    if b.is_ascii_alphanumeric() {
-                        query.push(char::from(b));
-                    } else {
-                        use std::fmt::Write;
-                        write!(query, "%{b:02X}").expect("write to String");
-                    }
-                }
+                let query = pack_query(self.get("wizard-q"));
                 self.wizard_request(
                     "a:wizard-find",
                     "GET",
@@ -219,11 +295,11 @@ impl App {
                     && t["draft"].is_object()
                 {
                     let draft = t["draft"].clone();
-                    self.wizard_edit(s(&draft, "kind"), &draft);
+                    self.library_edit(s(&draft, "kind"), &draft);
                 }
             }
             a if step == Step::List && configured && a.starts_with("a:wizard-new:") => {
-                self.wizard_edit(a.trim_start_matches("a:wizard-new:"), &Value::Null);
+                self.library_edit(a.trim_start_matches("a:wizard-new:"), &Value::Null);
             }
             a if step == Step::List && a.starts_with("a:wizard-view:") => {
                 if let Ok(index) = a.trim_start_matches("a:wizard-view:").parse::<usize>()
@@ -235,7 +311,7 @@ impl App {
             }
             "a:wizard-edit" if step == Step::Review => {
                 let draft = selected["draft"].clone();
-                self.wizard_edit(s(&draft, "kind"), &draft);
+                self.library_edit(s(&draft, "kind"), &draft);
             }
             "a:wizard-add" if step == Step::Edit && w.creatures < 12 => {
                 self.accounts.wizard.creatures += 1
@@ -243,15 +319,12 @@ impl App {
             "a:wizard-remove" if step == Step::Edit && w.creatures > 1 => {
                 self.accounts.wizard.creatures -= 1
             }
-            "a:wizard-add-action" | "a:wizard-remove-action"
-                if step == Step::Edit && w.data["system"] == "pf2e" && w.kind == "monster" =>
+            a if step == Step::Edit
+                && w.data["system"] == "pf2e"
+                && matches!(w.kind.as_str(), "monster" | "item")
+                && a.starts_with("a:wizard-pf:") =>
             {
-                let n = w.actions;
-                if action == "a:wizard-add-action" && n < 3 {
-                    self.accounts.wizard.actions = n + 1;
-                } else if action == "a:wizard-remove-action" && n > 0 {
-                    self.accounts.wizard.actions = n - 1;
-                }
+                self.pf_action(a.trim_start_matches("a:wizard-pf:"));
             }
             "a:wizard-balance"
                 if step == Step::Edit && w.kind == "encounter" && w.data["system"] == "pf2e" =>
@@ -279,7 +352,17 @@ impl App {
                     self.accounts.wizard.step = Step::Edit;
                 }
             }
-            "a:wizard-save" if step == Step::Edit => {
+            "a:wizard-draft" | "a:wizard-save" if step == Step::Edit => {
+                let collection = self.get("wizard-collection").trim();
+                if !quill_design::library_path::valid(collection) {
+                    self.notice = "Use up to six collection names separated by /, 48 characters each and 256 bytes in total. Leave blank for the root.".into();
+                    return;
+                }
+                let status = if action == "a:wizard-save" {
+                    "saved"
+                } else {
+                    "draft"
+                };
                 let draft = match self.wizard_draft() {
                     Ok(d) => d,
                     Err(message) => {
@@ -287,11 +370,12 @@ impl App {
                         return;
                     }
                 };
-                let mut body = json!({"base":base,"draft":draft});
+                let mut body =
+                    json!({"base":base,"draft":draft,"collection":collection,"status":status});
                 if w.selected.is_some() {
                     body["id"] = selected["id"].clone();
                 }
-                self.wizard_request(action, "POST", "", body);
+                self.wizard_request("a:wizard-save", "POST", "", body);
             }
             "a:wizard-sources" if step == Step::Review && !w.sources_reviewed() => {
                 self.wizard_request(
@@ -373,6 +457,10 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.pending.clear();
         match tag {
+            "a:wizard-rules-check" | "a:wizard-rules-submit" => {
+                w.suggestion = data;
+                w.step = Step::RuleReview;
+            }
             "a:wizard-sources" => {
                 w.sources = arr(&data, "sources").to_vec();
                 if !w.sources_reviewed() {
@@ -416,9 +504,13 @@ impl App {
             }
             "a:wizard-transfer" => {
                 self.wizard_list();
-                self.notice = "Draft copied. Open the destination campaign to review it.".into();
+                self.notice = "Copied to the destination campaign library.".into();
+            }
+            "a:wizard-world" | "a:wizard-world-start" | "a:wizard-world-use" => {
+                self.world_reply(tag, &data)
             }
             "a:wizard-find" => w.templates = data,
+            "a:wizard-choices" => w.parts.packs = data,
             "a:wizard-issue" => {
                 w.mcp = s(&data, "token").to_owned();
                 self.fields.remove("wizard-context");
@@ -442,6 +534,13 @@ impl App {
                         })
                     })
                     .flatten();
+                if let Some(i) = index {
+                    w.folder = s(&data["drafts"][i], "collection").to_owned();
+                    w.filter.clear();
+                } else if matches!(tag, "a:wizard-load" | "a:wizard-confirm") {
+                    w.folder.clear();
+                    w.filter.clear();
+                }
                 w.data = data;
                 self.wizard_list();
                 if let Some(index) = index {
@@ -449,7 +548,12 @@ impl App {
                     self.accounts.wizard.step = Step::Review;
                 }
                 if saved {
-                    self.notice = "Draft saved. Review it before sending to Foundry.".into();
+                    self.notice = if self.accounts.wizard.selected()["status"] == "saved" {
+                        "Saved to the campaign library."
+                    } else {
+                        "Draft saved in the campaign library."
+                    }
+                    .into();
                 }
             }
         }
@@ -459,12 +563,21 @@ impl App {
             return;
         }
         self.accounts.wizard.pending.clear();
+        if tag.starts_with("a:wizard-world") {
+            self.end_world();
+        }
         self.accounts.wizard.sources.clear();
         self.fields.remove("wizard-token");
-        if tag == "a:wizard-load" || tag == "a:wizard-transfer" || status == 403 {
+        if tag == "a:wizard-load"
+            || tag == "a:wizard-transfer"
+            || status == 403
+            || (tag.starts_with("a:wizard-rules-") && status == 409)
+        {
             self.close();
         }
-        self.notice = if tag == "a:wizard-find" {
+        self.notice = if tag == "a:wizard-choices" && status != 403 {
+            "Pack search unavailable. You can still add a custom component."
+        } else if tag == "a:wizard-find" {
             "No templates available. Start a manual draft instead."
         } else {
             message

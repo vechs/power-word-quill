@@ -252,13 +252,14 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
     app.accounts_action("a:wizard-back", "");
     app.accounts_action("a:wizard-new:monster", "");
     app.set("wizard-name", "Heron");
-    for _ in 0..4 {
-        app.accounts_action("a:wizard-add-action", "");
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    for _ in 0..9 {
+        app.accounts_action("a:wizard-pf:add:actions", "");
     }
-    assert_eq!(app.accounts.wizard.actions, 3);
+    assert!(format!("{:?}", app.accounts_modal()).contains("Actions · 8"));
     assert!(app.wizard_draft().is_err());
-    for _ in 0..2 {
-        app.accounts_action("a:wizard-remove-action", "");
+    for i in 1..8 {
+        app.accounts_action(&format!("a:wizard-pf:remove:action-{i}"), "");
     }
     app.set("wizard-action-0-name", "Flare");
     app.set("wizard-action-0-cost", "2");
@@ -270,7 +271,8 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
     );
     app.wizard_edit("monster", &monster);
     assert_eq!(app.wizard_draft().expect("copy"), monster);
-    app.accounts_action("a:wizard-remove-action", "");
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    app.accounts_action("a:wizard-pf:remove:action-0", "");
     assert!(
         app.wizard_draft()
             .expect("monster")
@@ -320,4 +322,272 @@ fn drafts_remain_editable_without_a_publication_target() {
         app.accounts_action("a:wizard-edit", "");
         assert_eq!(app.get("wizard-name"), "Lantern");
     }
+}
+
+#[test]
+fn library_save_and_draft_status_are_independent_of_publication() {
+    let mut app = open();
+    app.accounts.wizard.data["review_provider"] = json!("none");
+    app.accounts_action("a:wizard-new:item", "");
+    app.set("wizard-name", "Whistle");
+    app.set("wizard-collection", "Coast//Pier");
+    app.accounts_action("a:wizard-save", "");
+    assert!(app.effects.is_empty());
+    app.set("wizard-collection", "Coast/Pier");
+    app.accounts_action("a:wizard-save", "");
+    let save = last(&app);
+    assert_eq!(save["path"], "/workspaces/w/campaigns/c/wizard");
+    assert_eq!(save["body"]["status"], "saved");
+    assert_eq!(save["body"]["collection"], "Coast/Pier");
+    let draft = save["body"]["draft"].clone();
+    assert!(draft.get("status").is_none() && draft.get("collection").is_none());
+    app.accounts_reply("a:wizard-save",json!({"revision":3,"system":"pf2e","drafts":[{"id":"x","status":"saved","collection":"Coast/Pier","draft":draft}]}));
+    assert_eq!(app.accounts.wizard.folder, "Coast/Pier");
+    app.accounts_action("a:wizard-edit", "");
+    assert_eq!(app.get("wizard-collection"), "Coast/Pier");
+    app.set("wizard-collection", "");
+    app.accounts_action("a:wizard-draft", "");
+    let change = &last(&app)["body"];
+    assert_eq!(change["base"], 3);
+    assert_eq!(change["id"], "x");
+    assert_eq!(change["status"], "draft");
+    assert_eq!(change["collection"], "");
+}
+
+#[test]
+fn collection_navigation_is_local_and_uses_authorised_snapshot_indices() {
+    let mut app = open();
+    app.accounts.wizard.data["drafts"] = json!([
+        {"id":"first","status":"draft","draft":{"kind":"item","name":"Bell"}},
+        {"id":"second","status":"saved","collection":"Coast/Pier","draft":{"kind":"item","name":"Bell"}},
+        {"id":"third","status":"draft","collection":"Coast/Pier","draft":{"kind":"monster","name":"Eel"}}
+    ]);
+    app.accounts_action("a:wizard-filter:saved", "");
+    assert_eq!(app.accounts.wizard.library().folders["Coast"], 1);
+    app.accounts_action("a:wizard-folder:0", "");
+    app.accounts_action("a:wizard-folder:0", "");
+    let view = format!("{:?}", app.accounts_modal());
+    assert!(view.contains("Bell") && !view.contains("Eel"));
+    app.accounts_action("a:wizard-view:1", "");
+    assert_eq!(app.accounts.wizard.selected()["id"], "second");
+    app.accounts_action("a:wizard-back", "");
+    app.accounts_action("a:wizard-up", "");
+    app.accounts_action("a:wizard-new:monster", "");
+    assert_eq!(app.get("wizard-collection"), "Coast");
+    assert!(app.effects.is_empty());
+}
+
+#[test]
+fn pf2e_components_round_trip_with_nested_rules_and_review() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Beacon warden");
+    let mut monster = app.wizard_draft().expect("basic monster");
+    let resist = json!({"key":"Resistance","type":"fire","value":4});
+    let modifier = json!({"key":"FlatModifier","selector":"ac","type":"status","value":-1});
+    monster["adjustment"] = json!("elite");
+    monster["traits"] = json!(["construct"]);
+    monster["languages"] = json!(["common"]);
+    monster["skills"] = json!([{"name":"athletics","modifier":8}]);
+    monster["items"] = json!([{"name":"Lantern","description":"","rules":[resist]}]);
+    monster["attacks"] =
+        json!([{"name":"Snap","attack":7,"damage":"1d6+2","damage_type":"piercing"}]);
+    monster["actions"] =
+        json!([{"name":"Dazzle","cost":2,"description":"Flash light.","rules":[modifier]}]);
+    monster["passives"] = json!([{"name":"Glow","description":"Sheds light."}]);
+    monster["effects"] = json!([{"name":"Dim","description":"","rules":[resist]}]);
+    app.wizard_edit("monster", &monster);
+    assert_eq!(app.wizard_draft().expect("round trip"), monster);
+    let mut entries = Vec::new();
+    fields::details(&mut entries, &json!({"draft":monster}));
+    let view = format!("{entries:?}");
+    for text in [
+        "elite",
+        "construct",
+        "common",
+        "athletics",
+        "Lantern",
+        "Resistance",
+        "Snap",
+        "Dazzle",
+        "Flat modifier",
+        "Glow",
+        "Dim",
+    ] {
+        assert!(view.contains(text), "{text}");
+    }
+    assert!(app.effects.is_empty());
+}
+
+#[test]
+fn item_automation_is_bounded_and_unknown_rule_types_are_inert() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:item", "");
+    app.set("wizard-name", "Lens");
+    app.accounts_action("a:wizard-pf:rule:item:Script", "");
+    app.accounts_action("a:wizard-pf:rule:item:FlatModifier", "");
+    app.set("wizard-rule-0-value", "0");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-rule-0-value", "2");
+    for _ in 0..8 {
+        app.accounts_action("a:wizard-pf:rule:item:Weakness", "");
+    }
+    let draft = app.wizard_draft().expect("rules");
+    assert_eq!(arr(&draft, "rules").len(), 6);
+    assert_eq!(
+        draft["rules"][0],
+        json!({"key":"FlatModifier","type":"status","selector":"ac","value":2})
+    );
+    app.wizard_edit("item", &draft);
+    assert_eq!(app.wizard_draft().expect("item"), draft);
+}
+
+#[test]
+fn filter_component_sources_locally_and_copy_only_typed_mechanics() {
+    let mut app = open();
+    app.accounts.wizard.data["choices"] = json!({"actions":[{"name":"Flash","description":"Reaction.","cost":null,"uuid":"private-id"}, {"name":"Claw","cost":1}]});
+    app.accounts.wizard.data["drafts"] = json!([
+        {"status":"saved","draft":{"system":"pf2e","kind":"monster","name":"Leviathan","actions":[{"name":"Flash","description":"Quick light.","cost":2}]}},
+        {"status":"draft","draft":{"system":"pf2e","kind":"monster","name":"Hidden","actions":[{"name":"Flash","description":"Draft only.","cost":3}]}}
+    ]);
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Cave worm");
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    app.set("wizard-component-query", "flAS");
+    app.accounts_action("a:wizard-pf:filter:actions", "");
+    let view = format!("{:?}", app.accounts_modal());
+    assert!(view.contains("Flash · Foundry") && view.contains("Flash · Saved · Leviathan"));
+    assert!(
+        !view.contains("private-id")
+            && !view.contains("Hidden")
+            && !view.contains("Claw · Foundry")
+    );
+    app.set("wizard-component-choice", "Foundry-0");
+    app.accounts_action("a:wizard-pf:pick:actions", "");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-action-0-cost", "1");
+    app.set("wizard-component-choice", "Saved-0");
+    app.accounts_action("a:wizard-pf:pick:actions", "");
+    assert_eq!(
+        app.wizard_draft().expect("components")["actions"],
+        json!([
+           {"name":"Flash","description":"Reaction.","cost":1},
+           {"name":"Flash","description":"Quick light.","cost":2}
+        ])
+    );
+    assert!(app.effects.is_empty());
+}
+
+#[test]
+fn pack_lookup_is_explicit_and_never_replaces_manual_edits() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:item", "");
+    app.set("wizard-name", "Bracer");
+    app.accounts_action("a:wizard-pf:open:traits", "");
+    app.accounts_action("a:wizard-pf:add:traits", "");
+    app.set("wizard-trait-0-name", "rare");
+    app.set("wizard-component-query", "ice & ash");
+    app.accounts_action("a:wizard-pf:packs:traits", "");
+    assert_eq!(
+        last(&app)["path"],
+        "/workspaces/w/campaigns/c/wizard/choices?kind=traits&q=ice%20%26%20ash"
+    );
+    app.accounts_reply("a:wizard-choices", json!({"choices":{"traits":["fire"]}}));
+    app.set("wizard-component-choice", "Pack-0");
+    app.accounts_action("a:wizard-pf:pick:traits", "");
+    assert_eq!(
+        app.wizard_draft().expect("edited traits")["traits"],
+        json!(["rare", "fire"])
+    );
+    app.accounts_action("a:wizard-pf:open:traits", "");
+    app.accounts_action("a:wizard-pf:open:traits", "");
+    assert!(!format!("{:?}", app.accounts_modal()).contains("fire · Pack"));
+}
+
+#[test]
+fn library_rules_with_conditions_are_never_imported_as_unconditional_effects() {
+    let mut app = open();
+    app.accounts.wizard.data["choices"] = json!({"passives":[{"name":"Flame guard","rules":[{"key":"Resistance","type":"cold","value":3,"predicate":["target:trait:fire"]}]}]});
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Crab");
+    app.accounts_action("a:wizard-pf:open:passives", "");
+    app.set("wizard-component-choice", "Foundry-0");
+    app.accounts_action("a:wizard-pf:pick:passives", "");
+    assert!(app.notice.contains("Skipped unsupported"));
+    assert_eq!(
+        app.wizard_draft().expect("plain component")["passives"],
+        json!([{"name":"Flame guard","description":""}])
+    );
+}
+
+#[test]
+fn action_suggestions_require_opt_in_and_stage_only_new_rules() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Heron");
+    let mut monster = app.wizard_draft().expect("valid monster");
+    let first = json!({"key":"Weakness","type":"fire","value":2});
+    let extra = json!({"key":"Resistance","type":"cold","value":3});
+    monster["actions"] =
+        json!([{"name":"Ward","cost":1,"description":"Cold resistance 3","rules":[first]}]);
+    app.accounts_action("a:wizard-back", "");
+    app.accounts.wizard.data["drafts"] = json!([{"id":"key","draft":monster,"collection":"Pier"}]);
+    app.accounts_action("a:wizard-view:0", "");
+    app.accounts_action("a:wizard-rules-open:0", "");
+    assert_eq!(
+        last(&app)["path"],
+        "/workspaces/w/campaigns/c/wizard/rules/check"
+    );
+    assert_eq!(last(&app)["body"], json!({"base":2,"id":"key","index":0}));
+    app.accounts_reply(
+        "a:wizard-rules-check",
+        json!({"models":["swift"],"managed":true}),
+    );
+    app.effects.clear();
+    app.accounts_action("a:wizard-rules-workspace", "");
+    assert!(app.effects.is_empty());
+    app.set("wizard-rule-model", "swift");
+    app.accounts_action("a:wizard-rules-managed", "");
+    assert_eq!(
+        last(&app)["body"],
+        json!({"selection":{"base":2,"id":"key","index":0},"location":"managed","model":"swift"})
+    );
+    app.accounts_reply(
+        "a:wizard-rules-submit",
+        json!({"run":{"status":"queued","location":"managed"}}),
+    );
+    assert!(format!("{:?}", app.accounts_modal()).contains("Managed AI · personal allowance"));
+    assert!(app.waiting_for_rules());
+    app.accounts_action("a:wizard-rules-check", "");
+    app.accounts_reply(
+        "a:wizard-rules-check",
+        json!({"run":{"status":"completed","rules":[first,extra]}}),
+    );
+    assert!(!app.waiting_for_rules());
+    app.effects.clear();
+    app.accounts_action("a:wizard-rules-stage", "");
+    assert!(app.effects.is_empty());
+    assert_eq!(app.get("wizard-collection"), "Pier");
+    assert_eq!(
+        app.wizard_draft().expect("editable")["actions"][0]["rules"],
+        json!([first, extra])
+    );
+    assert_eq!(app.accounts.wizard.selected()["draft"], monster);
+}
+
+#[test]
+fn oversized_creature_stays_in_the_editor() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Sentinel");
+    let mut draft = app.wizard_draft().expect("basic monster");
+    let part = json!({"name":"Glare","description":"灯".repeat(500)});
+    for key in ["items", "passives", "effects"] {
+        draft[key] = json!(vec![&part; 8]);
+    }
+    app.wizard_edit("monster", &draft);
+    app.accounts_action("a:wizard-save", "");
+    assert!(app.effects.is_empty());
+    assert!(app.notice.contains("30,000"));
+    assert_eq!(app.get("wizard-name"), "Sentinel");
 }

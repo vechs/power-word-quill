@@ -12,7 +12,9 @@ use std::sync::OnceLock;
 pub(crate) mod citations;
 mod copy;
 mod dnd5e;
-mod pf2e;
+#[path = "../../quill_design/src/library_path.rs"]
+mod library_path;
+pub(crate) mod pf2e;
 pub(crate) mod templates;
 
 struct Ruleset {
@@ -36,7 +38,7 @@ const SYSTEMS: &[Ruleset] = &[
 
 const STALE: ApiError = ApiError(
     StatusCode::CONFLICT,
-    "Wizard drafts changed. Refresh and review the latest version.",
+    "The campaign library changed. Refresh and review the latest version.",
 );
 pub(super) static REQUIRE_PLAN: OnceLock<bool> = OnceLock::new();
 
@@ -60,6 +62,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
         .route(&format!("{ROOT}/review"), post(review))
         .route(&format!("{ROOT}/sources"), post(citations::read))
+        .route(&format!("{ROOT}/choices"), get(templates::choices))
         .route(&format!("{ROOT}/templates"), get(templates::list))
 }
 
@@ -88,7 +91,7 @@ async fn design(
     Ok((tx, actor.id))
 }
 
-async fn edit(
+pub(crate) async fn edit(
     pool: &PgPool,
     user: &WizardUser,
     wid: Uuid,
@@ -159,12 +162,12 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
 async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
     let provider = relay::review_provider(&mut tx, wid, cid, gm).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
-    let rows:Vec<(Uuid,Value,String,i32,bool)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
+    let rows:Vec<(Uuid,Value,String,i32,bool,String,String)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
     let mut drafts = Vec::with_capacity(rows.len());
-    for (id, draft, origin, count, copied) in rows {
+    for (id, draft, origin, count, copied, status, collection) in rows {
         let balance = validate_draft(&draft)?;
-        let mut entry = json!({"id":id,"draft":draft,"origin":origin,"balance":balance});
+        let mut entry = json!({"id":id,"draft":draft,"origin":origin,"balance":balance,"status":status,"collection":collection});
         if count > 0 {
             entry["citation_count"] = json!(count);
         }
@@ -213,7 +216,7 @@ async fn select(
     if system != body.system && count(&mut tx, wid, cid).await? > 0 {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "Remove the existing drafts before changing game system.",
+            "Empty the campaign library before changing game system.",
         ));
     }
     sqlx::query("INSERT INTO campaign_wizards(workspace_id,campaign_id,system,revision) VALUES($1,$2,$3,1)
@@ -245,6 +248,12 @@ async fn advance(
     Ok(())
 }
 
+pub(crate) struct Placement<'a> {
+    pub(crate) origin: &'a str,
+    pub(crate) status: &'a str,
+    pub(crate) collection: &'a str,
+}
+
 /// Caller holds the campaign lock and must roll back on any error. This path
 /// is shared with authenticated proposals. HTTP clients cannot set origin.
 pub(crate) async fn insert_draft(
@@ -253,20 +262,23 @@ pub(crate) async fn insert_draft(
     cid: Uuid,
     base: i64,
     draft: &Value,
-    origin: &str,
+    placement: Placement<'_>,
 ) -> ApiResult<Uuid> {
+    if !library_path::valid(placement.collection) {
+        return Err(INVALID);
+    }
     validate_draft(draft)?;
     let system = draft["system"].as_str().ok_or(INVALID)?;
     advance(tx, wid, cid, base, Some(system)).await?;
     if count(tx, wid, cid).await? >= 100 {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "Remove a draft before adding another. Each campaign can have 100 drafts.",
+            "The campaign library is full. Remove an entry before adding another.",
         ));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(wid).bind(cid).bind(id).bind(system).bind(draft).bind(origin).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin,status,collection) VALUES($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(wid).bind(cid).bind(id).bind(system).bind(draft).bind(placement.origin).bind(placement.status).bind(placement.collection).execute(&mut **tx).await?;
     Ok(id)
 }
 
@@ -275,12 +287,18 @@ pub(crate) async fn insert_draft(
 struct Edit {
     base: i64,
     draft: Value,
-    #[serde(default, deserialize_with = "identifier")]
+    #[serde(default, deserialize_with = "provided")]
+    status: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
+    collection: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
     id: Option<Uuid>,
 }
 
-fn identifier<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
-    Uuid::deserialize(d).map(Some)
+fn provided<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 async fn save(
@@ -290,15 +308,32 @@ async fn save(
     Json(body): Json<Edit>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, gm) = edit(&state.pool, &user, wid, cid).await?;
+    if !matches!(body.status.as_deref(), None | Some("draft" | "saved"))
+        || !body.collection.as_deref().is_none_or(library_path::valid)
+    {
+        return Err(INVALID);
+    }
     if let Some(id) = body.id {
         validate_draft(&body.draft)?;
         let system = body.draft["system"].as_str().ok_or(INVALID)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
         // Editing an MCP proposal preserves its original attribution.
-        sqlx::query("UPDATE wizard_drafts SET draft=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
-            .bind(wid).bind(cid).bind(id).bind(body.draft).fetch_one(&mut *tx).await?;
+        sqlx::query("UPDATE wizard_drafts SET draft=$4,status=COALESCE($5,status),collection=COALESCE($6,collection) WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
+            .bind(wid).bind(cid).bind(id).bind(body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;
     } else {
-        insert_draft(&mut tx, wid, cid, body.base, &body.draft, "manual").await?;
+        insert_draft(
+            &mut tx,
+            wid,
+            cid,
+            body.base,
+            &body.draft,
+            Placement {
+                origin: "manual",
+                status: body.status.as_deref().unwrap_or("draft"),
+                collection: body.collection.as_deref().unwrap_or_default(),
+            },
+        )
+        .await?;
     }
     snapshot((tx, gm), wid, cid).await
 }

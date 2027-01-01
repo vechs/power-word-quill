@@ -2907,5 +2907,7 @@
   "Save typed relationships separately between Only Me knowledge entries.": "自分のみの知識項目間の関係を種類別に保存します。",
   "Position (%)": "位置 (%)",
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "地図を選択するか左端と上端からの位置を割合で入力します。ラベルは全読者に表示されます。",
-  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "座標 (0–100)、ラベル (1–80文字)、コードブロック、上限32件を確認してください。"
+  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "座標 (0–100)、ラベル (1–80文字)、コードブロック、上限32件を確認してください。",
+  "Choose a component": "構成要素を選択",
+  "Campaign Library": "キャンペーンライブラリ"
 }

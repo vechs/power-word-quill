@@ -54,7 +54,11 @@ Keep email verification, password recovery and authenticator enrolment single-us
 
 Keep campaign VTT selection independent of the game system. Share journal navigation through `quill_design::vtt` and index only the current authorised directory. Preserve provider order through edits, clear on invalidation and never group by title. Check both the original relay endpoint and the typed campaign VTT endpoint against the same revision.
 
+Keep Campaign Library status and collection outside the ruleset payload. Preserve both on detached transfers and older-client edits. Ask for action automation only after explicit GM confirmation of the processing location. Recheck the exact campaign revision, grants and funding before worker access. Send only a single action’s name, cost and description. Validate model output through the same PF2e rule validator, preserve existing rules and require a separate save. Exercise the disposable `tests/server/wizard.py` and `tests/server/intelligence.py` fixtures.
+
 Require the actual campaign GM role and full sign-in for wizard drafts, MCP access and both sides of a transfer. Keep MCP context opt-in. Android wizard browser callbacks may return a one-use proof during suspension. Require a fresh foreground confirmation with the original GM, campaign and account before exchange. End access synchronously on pause and never persist the proof or grant. Require a separate GM library credential for a single reviewed Foundry creation. Recheck the saved draft and approved relay before submission. Never retry on an ambiguous receipt. Exercise the isolated browser boundary with `node tests/studio/wizard-host.mjs`.
+
+Keep the hybrid wizard’s temporary GM component reader separate from player browsing and Foundry publication. Use only the approved browser relay, check its revision at connection and selection, expire the name list on invalidation or closure and copy only a single selected name. Do not simplify conditional rules into unconditional ones. Exercise synthetic reader revocation with `node tests/studio/wizard-host.mjs`.
 
 Project Atlas annotations from the current ordinary body only, with the same revision-bound cover. Never derive them from private pins, links or secret blocks. Keep the shared parser in `quill_design::journal`.
 

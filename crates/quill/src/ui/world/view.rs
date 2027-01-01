@@ -213,7 +213,15 @@ impl Desktop {
             .child(div().flex_1());
         if w.draft.is_none() && self.wizard_browser().is_some() {
             bar = bar.child(
-                button("world-wizard", wizard::TITLE)
+                button("world-wizard", tr("Campaign Library"))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(glyph("spark.svg", 16., ACCENT))
+                    .tooltip(|_, cx| {
+                        cx.new(|_| ReferenceTooltip(tr("Campaign wizard").into()))
+                            .into()
+                    })
                     .on_click(cx.listener(|app, _, _, cx| app.begin_wizard(cx))),
             );
         }

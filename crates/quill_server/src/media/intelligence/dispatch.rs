@@ -111,7 +111,7 @@ pub(in crate::media) async fn update(
 ) -> ApiResult<bool> {
     let mut tx = s.pool.begin().await?;
     let lease: Uuid = header(headers, "job-lease")?.parse().map_err(|_| DENIED)?;
-    let Some(row)=sqlx::query("SELECT requester,workspace_id,region,status,worker_hash,lease,expires>clock_timestamp() AND deadline>now() AS current,
+    let Some(row)=sqlx::query("SELECT requester,workspace_id,region,status,worker_hash,lease,wizard_entry IS NOT NULL AS wizard,expires>clock_timestamp() AND deadline>now() AS current,
  pwq_run_current(r) AND pwq_run_funded(r) AS allowed FROM intelligence_runs r WHERE id=$1 FOR UPDATE")
     .bind(id).fetch_optional(&mut *tx).await? else{return Ok(false)};
     if row.try_get::<&str, _>("status")? != "running"
@@ -152,7 +152,11 @@ pub(in crate::media) async fn update(
                 return Err(INVALID);
             }
         }
-        complete(&mut tx, id, text, usage).await?;
+        if row.try_get::<bool, _>("wizard")? {
+            super::action_rules::complete(&mut tx, id, text, usage).await?;
+        } else {
+            complete(&mut tx, id, text, usage).await?;
+        }
         crate::changes::account(&mut tx, user).await?;
     } else {
         sqlx::query("UPDATE intelligence_runs SET expires=now()+interval '2 minutes' WHERE id=$1")
@@ -178,15 +182,7 @@ async fn complete(
     let question: &str = row.try_get("question")?;
     let completed: i32 = row.try_get("completed")?;
     let previous: bool = row.try_get("previous")?;
-    let (input, output, model) = usage.map_or((0, 0, None), |v| {
-        (
-            v.input_tokens.min(1_000_000_000) as i64,
-            v.output_tokens.min(1_000_000_000) as i64,
-            v.model
-                .as_deref()
-                .filter(|m| m.len() <= 160 && !m.chars().any(char::is_control)),
-        )
-    });
+    let (input, output, model) = counters(usage);
     let Some(mut new) = text
         .and_then(|v| batches.first()?.proposals(v).ok())
         .filter(|items| {
@@ -229,4 +225,16 @@ async fn complete(
  .bind(id).bind(sqlx::types::Json(&batches)).bind(drafts).bind(synthesis).bind(batches.len() as i32)
  .bind(if done{"completed"}else{"queued"}).bind(input).bind(output).bind(model).execute(&mut **tx).await?;
     Ok(())
+}
+
+pub(super) fn counters(usage: Option<&Usage>) -> (i64, i64, Option<&str>) {
+    usage.map_or((0, 0, None), |v| {
+        (
+            v.input_tokens.min(1_000_000_000) as i64,
+            v.output_tokens.min(1_000_000_000) as i64,
+            v.model
+                .as_deref()
+                .filter(|m| m.len() <= 160 && !m.chars().any(char::is_control)),
+        )
+    })
 }

@@ -2907,5 +2907,7 @@
   "Save typed relationships separately between Only Me knowledge entries.": "나만 보기 지식 항목의 관계 유형을 별도로 저장하세요.",
   "Position (%)": "위치 (%)",
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "지도에서 선택하거나 왼쪽과 위쪽 기준 백분율을 입력하세요. 모든 독자에게 레이블이 표시됩니다.",
-  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "좌표(0–100), 레이블(1–80자), 코드 블록 및 32개 제한을 확인하세요."
+  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "좌표(0–100), 레이블(1–80자), 코드 블록 및 32개 제한을 확인하세요.",
+  "Choose a component": "구성 요소 선택",
+  "Campaign Library": "캠페인 자료실"
 }

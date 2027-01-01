@@ -1,7 +1,8 @@
 use super::*;
+use quill_design::Glyph;
 
 fn back() -> Node {
-    command("Back to drafts", "a:wizard-back")
+    command("Back to library", "a:wizard-back")
 }
 impl App {
     fn wizard_readiness(&self) -> Node {
@@ -15,9 +16,9 @@ impl App {
         } else if !wizard.sources_reviewed() {
             "Review the cited sources before copying or sending."
         } else {
-            "Drafts stay in PWQ until you send one for a separate review in Foundry."
+            "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review."
         };
-        caption("small", status)
+        caption("small", status).class("wizard-destination")
     }
 
     pub(crate) fn wizard_modal(&self) -> Node {
@@ -27,8 +28,13 @@ impl App {
         if !self.wizard_active() {
             return sheet("Campaign wizard", vec![caption("p", "GM access required.")]);
         }
-        if !w.pending.is_empty() {
+        if !w.pending.is_empty()
+            && !(w.pending == "a:wizard-rules-check" && self.waiting_for_rules())
+        {
             return sheet("Campaign wizard", vec![caption("p", "Checking campaign…")]);
+        }
+        if let Some(lookup) = &w.world {
+            return self.world_panel(lookup);
         }
         match w.step {
             Step::List => {
@@ -52,10 +58,10 @@ impl App {
                 if system.is_empty() {
                     rows.push(caption(
                         "p",
-                        "Choose the game system before creating campaign drafts.",
+                        "Choose the game system before creating library entries.",
                     ));
                 } else {
-                    rows.push(caption("h3", "New draft"));
+                    rows.push(caption("h3", "Create"));
                     rows.push(row(vec![
                         command("Item", "a:wizard-new:item"),
                         command("Monster", "a:wizard-new:monster"),
@@ -63,29 +69,12 @@ impl App {
                         command("Browse templates", "a:wizard-templates").disabled(!pf),
                     ]));
                     rows.push(row(vec![
-                        caption("h3", "Drafts"),
+                        caption("h3", "Campaign Library"),
                         refresh_button("Refresh", "a:wizard-refresh"),
                         command("MCP access", "a:wizard-mcp").disabled(!pf),
                     ]));
                     rows.push(self.wizard_readiness());
-                    if w.drafts().is_empty() {
-                        rows.push(caption("small", "No drafts yet."));
-                    }
-                    for (i, entry) in w.drafts().iter().enumerate() {
-                        let d = &entry["draft"];
-                        let origin = if entry["origin"] == "mcp" {
-                            "MCP suggestion"
-                        } else {
-                            "Manual"
-                        };
-                        rows.push(
-                            button(
-                                format!("{} · {} · {origin}", s(d, "name"), s(d, "kind")),
-                                format!("a:wizard-view:{i}"),
-                            )
-                            .class("foundry-entry"),
-                        );
-                    }
+                    w.library_rows(&mut rows);
                 }
             }
             Step::Templates => {
@@ -137,16 +126,22 @@ impl App {
                     "Name",
                     field("textinput", "wizard-name", self.get("wizard-name")),
                 ));
+                rows.push(labelled(
+                    "Collection",
+                    field(
+                        "textinput",
+                        "wizard-collection",
+                        self.get("wizard-collection"),
+                    )
+                    .hint("Coast/Beacon Hill"),
+                ));
+                rows.push(caption(
+                    "small",
+                    "Use / for nested collections. Leave blank for the library root.",
+                ));
                 rows.push(self.wizard_grid(&w.kind, ""));
-                if pf && w.kind == "monster" {
-                    rows.push(caption("h3", "Creature actions"));
-                    for i in 0..w.actions {
-                        rows.push(self.wizard_grid("action", &format!("action-{i}")));
-                    }
-                    rows.push(row(vec![
-                        command("Add action", "a:wizard-add-action").disabled(w.actions >= 3),
-                        command("Remove last", "a:wizard-remove-action").disabled(w.actions == 0),
-                    ]));
+                if pf && matches!(w.kind.as_str(), "monster" | "item") {
+                    self.pf_editor(&mut rows);
                 }
                 if w.kind == "encounter" {
                     rows.push(caption("h3", "Creatures"));
@@ -174,11 +169,19 @@ impl App {
                 ));
                 rows.push(row(vec![
                     command("Discard edits", "a:wizard-back"),
+                    command(
+                        if w.selected()["status"] == "saved" {
+                            "Return to draft"
+                        } else {
+                            "Save draft"
+                        },
+                        "a:wizard-draft",
+                    ),
                     primary(
                         if pf && w.kind == "encounter" {
                             "Save and evaluate"
                         } else {
-                            "Save draft"
+                            "Save to library"
                         },
                         "a:wizard-save",
                     ),
@@ -236,8 +239,10 @@ impl App {
                     }
                 }
             }
+            Step::RuleReview => self.rule_panel(&mut rows),
             Step::Review => {
                 rows.push(back());
+                rows.push(placement(w.selected()));
                 if w.selected()["origin"] == "mcp" {
                     rows.push(caption(
                         "strong",
@@ -251,6 +256,7 @@ impl App {
                     ));
                 }
                 fields::details(&mut rows, w.selected());
+                w.rule_buttons(&mut rows);
                 if !w.sources_reviewed() {
                     rows.push(
                         command("Review cited sources", "a:wizard-sources")
@@ -310,8 +316,9 @@ impl App {
             Step::ConfirmCopy => {
                 rows.push(back());
                 if let Some(dest) = w.destination() {
-                    rows.push(caption("h3", "Copy this saved draft?"));
+                    rows.push(caption("h3", "Copy this library entry?"));
                     rows.push(text("strong", s(&w.selected()["draft"], "name")));
+                    rows.push(placement(w.selected()));
                     rows.push(text(
                         "p",
                         format!("To {} · {}", s(dest, "workspace"), s(dest, "campaign")),
@@ -324,11 +331,11 @@ impl App {
                 rows.push(text("strong", s(&w.selected()["draft"], "name")));
                 rows.push(caption(
                     "p",
-                    "Delete this PWQ draft? This does not remove anything in Foundry.",
+                    "Delete this campaign library entry? This does not remove anything in Foundry.",
                 ));
                 rows.push(row(vec![
                     back(),
-                    command("Delete draft", "a:wizard-confirm").class("danger"),
+                    command("Delete entry", "a:wizard-confirm").class("danger"),
                 ]));
             }
             Step::Authorise => {
@@ -352,7 +359,7 @@ impl App {
             }
             Step::Result => {
                 rows.push(caption("strong",match w.outcome.as_str(){
-                    "created"=>"Created in Foundry. Your PWQ draft is still available.",
+                    "created"=>"Created in Foundry. Your campaign library entry is unchanged.",
                     "rejected"=>"The GM declined the request.",
                     "conflict"=>"Foundry reported a conflict. Check the world before continuing.",
                     "unavailable"=>"Could not connect. Check the relay and GM library token.",
@@ -394,5 +401,75 @@ impl App {
             rows.push(command("Copy new key", "a:wizard-copy"));
         }
         rows.push(command("Revoke key", "a:wizard-revoke").class("danger"));
+    }
+}
+
+fn status(entry: &Value) -> &'static str {
+    if entry["status"] == "saved" {
+        "Saved"
+    } else {
+        "Draft"
+    }
+}
+fn placement(entry: &Value) -> Node {
+    let path = s(entry, "collection");
+    let (category, _) = quill_design::vtt::creation_category(s(&entry["draft"], "kind"));
+    let mut labels = vec![status(entry), "Campaign Library"];
+    if !path.is_empty() {
+        labels.push(path);
+    }
+    labels.push(category);
+    text("small", labels.join(" · "))
+}
+
+impl Wizard {
+    fn library_rows(&self, rows: &mut Vec<Node>) {
+        if self.drafts().is_empty() {
+            rows.push(caption("small", "No creations yet."));
+            return;
+        }
+        rows.push(row([("", "All"), ("saved", "Saved"), ("draft", "Drafts")]
+            .into_iter()
+            .map(|(filter, label)| {
+                command(label, format!("a:wizard-filter:{filter}")).disabled(filter == self.filter)
+            })
+            .collect()));
+        if !self.folder.is_empty() {
+            rows.push(row(vec![
+                command("Up one level", "a:wizard-up").glyph(Glyph::Back.path()),
+                text("strong", &self.folder),
+            ]));
+        }
+        let library = self.library();
+        if library.categories.is_empty() && library.folders.is_empty() {
+            rows.push(caption("small", "No matching entries in this collection."));
+        }
+        for (i, (label, count)) in library.folders.into_iter().enumerate() {
+            rows.push(
+                button(format!("{label} · {count}"), format!("a:wizard-folder:{i}"))
+                    .class("foundry-entry")
+                    .glyph(Glyph::Folder.path()),
+            );
+        }
+        for (kind, entries) in library.categories {
+            let (label, glyph) = quill_design::vtt::creation_category(kind);
+            rows.push(caption("strong", label));
+            for i in entries {
+                let entry = &self.drafts()[i];
+                let origin = if entry["origin"] == "mcp" {
+                    " · MCP suggestion"
+                } else {
+                    ""
+                };
+                rows.push(
+                    button(
+                        format!("{} · {}{origin}", s(&entry["draft"], "name"), status(entry)),
+                        format!("a:wizard-view:{i}"),
+                    )
+                    .class("foundry-entry")
+                    .glyph(glyph.path()),
+                );
+            }
+        }
     }
 }

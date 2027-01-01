@@ -1,4 +1,7 @@
 use super::*;
+mod components;
+pub(super) use components::{Parts, rule_details, supported_rule};
+use quill_design::pf2e_editor::DAMAGE;
 pub(super) enum Field {
     Number(i32, i32, i32),
     Text(&'static str),
@@ -71,18 +74,53 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("strike", "Strike", Text("Claw")),
             ("attack", "Attack", Number(-10, 60, 7)),
             ("damage", "Damage dice", Text("1d6+2")),
+            ("damage_type", "Damage type", Choice(DAMAGE)),
             (
-                "damage_type",
-                "Damage type",
+                "adjustment",
+                "Adjustment",
+                Choice(&["normal", "weak", "elite"]),
+            ),
+        ],
+        "trait" => &[("name", "Trait", Text(""))],
+        "language" => &[("name", "Language", Text(""))],
+        "skill" => &[
+            ("name", "Skill", Text("")),
+            ("modifier", "Modifier", Number(-10, 60, 0)),
+        ],
+        "attack" => &[
+            ("name", "Attack name", Text("")),
+            ("attack", "Attack bonus", Number(-10, 60, 7)),
+            ("damage", "Damage dice", Text("1d6+2")),
+            ("damage_type", "Damage type", Choice(DAMAGE)),
+        ],
+        "equipment" | "passive" | "effect" => &[
+            ("name", "Name", Text("")),
+            ("description", "Description", Description),
+        ],
+        "FlatModifier" => &[
+            (
+                "selector",
+                "Applies to",
                 Choice(&[
-                    "slashing",
-                    "piercing",
-                    "bludgeoning",
-                    "fire",
-                    "cold",
-                    "electricity",
+                    "ac",
+                    "fortitude",
+                    "reflex",
+                    "will",
+                    "perception",
+                    "attack-roll",
+                    "damage",
                 ]),
             ),
+            (
+                "type",
+                "Modifier type",
+                Choice(&["status", "circumstance", "item", "untyped"]),
+            ),
+            ("value", "Modifier", Number(-20, 20, 1)),
+        ],
+        "Resistance" | "Weakness" => &[
+            ("type", "Damage type", Choice(DAMAGE)),
+            ("value", "Amount", Number(1, 50, 1)),
         ],
         "action" => &[
             ("name", "Action name", Text("")),
@@ -136,16 +174,13 @@ impl App {
                 self.wizard_seed("creature", &i.to_string(), &draft["creatures"][i]);
             }
         }
-        if kind == "monster" && self.accounts.wizard.data["system"] == "pf2e" {
-            for i in 0..3 {
-                self.wizard_seed("action", &format!("action-{i}"), &draft["actions"][i]);
-            }
+        if self.accounts.wizard.data["system"] == "pf2e" {
+            self.pf_seed(kind, draft);
         }
         let w = &mut self.accounts.wizard;
         w.step = Step::Edit;
         kind.clone_into(&mut w.kind);
         w.creatures = arr(draft, "creatures").len().clamp(1, 12);
-        w.actions = arr(draft, "actions").len().min(3);
     }
     pub(super) fn wizard_grid(&self, kind: &str, prefix: &str) -> Node {
         group(
@@ -187,8 +222,11 @@ impl App {
                 Text(_) if raw.is_empty() || raw.chars().count() > 80 => {
                     return Err(format!("Use 1–80 characters for {title}."));
                 }
-                Description if raw.is_empty() || raw.chars().count() > 500 => {
+                Description if kind == "action" && raw.is_empty() => {
                     return Err("Use 1–500 characters for each action description.".into());
+                }
+                Description if raw.chars().count() > 500 => {
+                    return Err("Use up to 500 characters for component descriptions.".into());
                 }
                 Choice(c) if !c.contains(&raw) => {
                     return Err(format!("Choose a value for {title}."));
@@ -239,18 +277,16 @@ impl App {
             );
         }
         if w.data["system"] == "pf2e" {
-            if w.kind == "monster" && w.actions > 0 {
-                draft["actions"] = Value::Array(
-                    (0..w.actions)
-                        .map(|i| self.wizard_values("action", &format!("action-{i}")))
-                        .collect::<Result<_, _>>()?,
-                );
-            } else if w.kind == "item" && draft["item_type"] == "equipment" {
+            self.pf_save(&mut draft)?;
+            if w.kind == "item" && draft["item_type"] == "equipment" {
                 // Older relays already accept the implicit default.
                 draft
                     .as_object_mut()
                     .expect("wizard fields")
                     .remove("item_type");
+            }
+            if draft.to_string().len() > 30_000 {
+                return Err("This creation exceeds 30,000 bytes. Shorten descriptions or remove components before saving.".into());
             }
         }
         Ok(draft)
@@ -277,6 +313,8 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
                             "strong",
                             if *k == "item_type" && d[k].is_null() {
                                 "equipment".into()
+                            } else if *k == "adjustment" && d[k].is_null() {
+                                "normal".into()
                             } else {
                                 val(&d[k])
                             },
@@ -286,12 +324,8 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
             })
             .collect(),
     ));
-    for action in arr(d, "actions") {
-        rows.push(text(
-            "strong",
-            format!("{} · Cost {}", s(action, "name"), action["cost"]),
-        ));
-        rows.push(text("p", s(action, "description")).class("foundry-body"));
+    if d["system"] == "pf2e" {
+        components::details(rows, d);
     }
     for c in arr(d, "creatures") {
         rows.push(text(

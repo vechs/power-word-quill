@@ -2907,5 +2907,7 @@
   "Save typed relationships separately between Only Me knowledge entries.": "单独保存仅自己可见的知识条目之间的关系类型。",
   "Position (%)": "位置 (%)",
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "选择地图位置或输入距左侧和顶部的百分比。所有读者都能看到标签。",
-  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "请检查坐标（0–100）、标签（1–80 个字符）、代码块和 32 个标记上限。"
+  "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "请检查坐标（0–100）、标签（1–80 个字符）、代码块和 32 个标记上限。",
+  "Choose a component": "选择组件",
+  "Campaign Library": "战役资料库"
 }

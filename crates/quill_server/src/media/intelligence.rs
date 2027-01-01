@@ -5,6 +5,7 @@ use crate::{DENIED, INVALID};
 use quill_intelligence::{Batch, Claim};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
+mod action_rules;
 pub(super) mod dispatch;
 mod funding;
 type Key = (Uuid, Uuid, Uuid);
@@ -13,6 +14,7 @@ const MAX_STEPS: usize = 512;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
+        .merge(action_rules::routes())
         .route(
             "/workspaces/{wid}/review-budget",
             axum::routing::put(funding::budget),

@@ -22,6 +22,20 @@ class PackTests(unittest.TestCase):
         item["system"]["price"]["value"]={"sp":5}
         self.assertEqual(cache["project"](item)["kind"],"reference")
 
+    def test_v14_embedded_actions_and_conditional_rules(self):
+        collect = cache["collect"]
+        rows = {k:{} for k in cache["KINDS"]}
+        source = dict(key="FlatModifier", selector=["ac"], type="status", value=1)
+        action = dict(type="action",name="Guard",system=dict(actionType=dict(value="action"),
+            actions=dict(value=1), description=dict(value="private prose"),rules=[source]))
+        collect(rows,action)
+        self.assertEqual(rows["actions"]["guard"],dict(name="Guard",cost=1,rules=[dict(source,selector="ac")]))
+        source["predicate"]=["daylight"]
+        action["name"]="Day guard"
+        collect(rows,action)
+        self.assertEqual(rows["actions"]["day guard"],dict(name="Day guard",cost=1))
+        self.assertNotIn("private prose",json.dumps(rows))
+
     def test_atomic_publication_and_manifest_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

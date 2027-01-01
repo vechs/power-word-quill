@@ -138,6 +138,7 @@ def exercise(env, west, east):
     saved = api(east, path, gm)
     assert saved["revision"] == 2 and len(saved["drafts"]) == 1
     entry = saved["drafts"][0]
+    assert entry["status"] == "draft" and entry["collection"] == ""
     assert entry["draft"] == draft and entry["origin"] == "manual"
     assert entry["balance"]["xp"] == 80 and entry["balance"]["difficulty"] == "Moderate"
     key = entry["id"]
@@ -243,7 +244,15 @@ def transfers(env, west, east):
     api(west, x, token, select, "PUT")
     draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
                  rarity="common", bulk="L", price_gp=5, description="A small coin.")
-    key = api(west, x, token, dict(draft=draft, base=1))["drafts"][0]["id"]
+    for bad in [dict(status="published"), dict(collection="/Coast"), dict(collection="A//B"),
+                dict(collection="A/.."), dict(collection="a/b/c/d/e/f/g")]:
+        api(west, x, token, dict(draft=draft, base=1, **bad), status=400)
+    api(west, x, token, dict(draft=draft, base=1, collection=None), status=422)
+    location = dict(status="saved", collection="Coast/Ferry")
+    entry = api(west, x, token, dict(draft=draft, base=1, **location))["drafts"][0]
+    key = entry["id"]
+    assert entry["status"] == "saved" and entry["collection"] == "Coast/Ferry"
+    assert api(east, x, gm)["drafts"] == [entry]
     copy = dict(target, base=2, id=key, target_base=1)
     api(west, x + "/destinations", owner, status=403)
     api(west, x + "/copy", owner, copy, status=403)
@@ -292,7 +301,7 @@ def transfers(env, west, east):
     api(east, x, token, status=401)
     assert result["id"] != key and result["revision"] == 2
     assert api(west, x, gm)["revision"] == 2
-    assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None, detached_copy=True)]
+    assert api(west, y, gm)["drafts"] == [dict(id=result["id"], draft=draft, origin="manual", balance=None, detached_copy=True, **location)]
     api(west, x + "/copy", gm, copy, status=409)
     # Simultaneously swap campaigns. Whichever commits first invalidates
     # the other request's source version and neither can deadlock.
@@ -301,6 +310,14 @@ def transfers(env, west, east):
         writes = [pool.submit(api, west, x + "/copy", gm, dict(copy, target_base=2), "POST", None),
                   pool.submit(api, east, y + "/copy", gm, back, "POST", None)]
         assert sorted(w.result() for w in writes) == [200, 409]
+    # Old native clients still round-trip the payload alone, without resetting placement.
+    version = api(west, x, gm)["revision"]
+    update = dict(id=key, draft=draft, base=version)
+    edited = api(west, x, gm, update)
+    assert entry in edited["drafts"]
+    api(east, x, gm, dict(update, status="draft"), status=409)
+    moved = api(east, x, gm, dict(update, status="draft", collection="", base=version+1))
+    assert dict(entry, status="draft", collection="") in moved["drafts"]
     api(west, b + "/leave", gm, dict(action="leave"), status=204)
     assert not api(west, x + "/destinations", gm)
     api(east, x + "/copy", gm, copy, status=404)

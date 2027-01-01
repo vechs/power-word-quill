@@ -621,6 +621,7 @@ impl Controller {
                                 | "a:relay-refresh"
                                 | "a:wizard-open"
                                 | "a:wizard-send"
+                                | "a:wizard-world-start"
                                 | "a:relay-request"
                         ))
                 {

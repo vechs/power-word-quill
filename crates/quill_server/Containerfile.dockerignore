@@ -1,4 +1,5 @@
 *
+!crates/quill_design/src/library_path.rs
 !crates/quill_design/src/pf2e.rs
 !crates/quill_design/src/preferences.rs
 !crates/quill_core/src/speaker_replica.rs

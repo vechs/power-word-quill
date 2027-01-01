@@ -181,6 +181,53 @@ def test(env, base, replica):
     resumed=worker()
     assert task['prompt']!=resumed['prompt']==next_task['prompt']
     worker(next_task,'{"claims":[]}',status=403)
+    # A metered Rule Element suggestion must not inherit this session's evidence.
+    campaign = w + '/campaigns/' + cid
+    grant = campaign + '/owner-gm'
+    wizard = campaign + '/wizard'
+    rules = wizard + '/rules'
+    api(base, grant, admin, dict(enabled=True, expected=False, confirmation='GM'), 'PUT', 204)
+    api(base, wizard, admin, dict(base=0, system='pf2e'), 'PUT')
+    action = dict(name="Cold ward", description="Resistance 3 to cold.", cost=2)
+    monster = dict(system="pf2e", kind="monster", name="Secret creature", description="GM ONLY",
+                   level=2, ac=14, hp=30, speed=20, fortitude=3, reflex=4, will=5, perception=6,
+                   strike="Beak", damage="1d6+1", damage_type="piercing", attack=5, actions=[action])
+    saved = api(base, wizard, admin, dict(base=1, draft=monster, status="saved"))
+    entry = saved['drafts'][0]['id']
+    selection = dict(base=2, id=entry, index=0)
+    request = dict(selection=selection, location="managed", model="swift")
+    api(base, rules, player, request, status=403)
+    api(base, rules, admin, dict(request, prompt="arbitrary"), status=422)
+    api(base, rules, admin, dict(request, model="wrong"), status=400)
+    api(base, rules, admin, dict(request, selection=dict(selection, index=5)), status=409)
+    assert api(base, rules+'/check', admin, selection)['run'] is None
+    for host in (base, replica):
+        assert api(host, rules, admin, request)["run"]["status"] == "queued"
+    task = worker(key=managed, model="swift")
+    assert "Cold ward" in task['prompt']
+    for private in ("Secret creature", "GM ONLY", "Ferry", "HIDDEN", entry, sid, cid):
+        assert private not in task["prompt"]
+    assert worker(key=managed, model="swift") is None
+    worker(task, '[{"key":"Script","code":"blocked"}]', key=managed)
+    assert api(replica, rules+'/check', admin, selection)['run']['status'] == "failed"
+    api(base, rules, admin, request)
+    task = worker(key=managed, model="swift")
+    result = [dict(key="Resistance", type="cold", value=3)]
+    worker(task, json.dumps(result), key=managed)
+    assert api(replica, rules+'/check', admin, selection)['run']['rules'] == result
+    assert api(base, wizard, admin) == saved
+    assert sql("SELECT settled FROM intelligence_usage WHERE run='"+task['id']+"'") == 't'
+    assert all(run["id"] != task["id"] for run in api(base,path,admin)["runs"])
+    # Editing the underlying source cancels the queue entry and invalidates old results.
+    api(base, wizard, admin, dict(base=2, id=entry, draft=monster))
+    api(base, rules+'/check', admin, selection, status=409)
+    selection['base']=3
+    api(base, rules, admin, dict(location='workspace', selection=selection))
+    task = worker()
+    api(replica, grant, admin, dict(enabled=False, expected=True, confirmation='GM'), 'PUT', 204)
+    worker(task, json.dumps(result), status=403)
+    api(base, rules+'/check', admin, selection, status=403)
+    print('Rule Element scope, opt-in metering, validation, revision and grant changes passed')
     print('Full review, two replicas, typed citations, approval, retries, invalidation and monthly allowance race passed')
 
 

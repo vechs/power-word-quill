@@ -17,17 +17,24 @@ fn available(node: &Node, action: &str) -> bool {
 }
 
 fn native(node: &mut Node) {
+    if node.has("wizard-destination") {
+        *node = caption(
+            "small",
+            "Save your creations here. A Foundry connection is optional.",
+        );
+        return;
+    }
     if node.action == "a:wizard-review" {
         *node = caption(
             "small",
-            "To send this saved draft, open Campaign settings → Campaign wizard in the browser. Choose this campaign and draft, then Review for Foundry.",
+            "To send this library entry, open Campaign settings → Campaign wizard in the browser. Choose this campaign and entry, then Review for Foundry.",
         );
         return;
     }
     if node.action == "a:wizard-sources" {
         *node = caption(
             "small",
-            "Open Campaign settings in the browser to review cited sources before copying this draft.",
+            "Open Campaign settings in the browser to review cited sources before copying this library entry.",
         );
         return;
     }
@@ -89,6 +96,29 @@ impl NativeWizard {
         }
     }
 
+    /// Refresh the visible component picker from a live, authorised GM catalogue.
+    /// Only matching names cross the presentation boundary. Revocation clears a
+    /// pending selection before its positional handle can be reused.
+    pub fn live_components<'a>(&mut self, rows: impl Iterator<Item = (&'a str, &'a str)>) {
+        let labels = if let Some((kind, query)) = self.0.native_component_query() {
+            let names = rows
+                .filter(|(family, name)| {
+                    *family == kind
+                        && !name.trim().is_empty()
+                        && name.chars().count() <= 80
+                        && !name.contains(char::is_control)
+                        && (query.is_empty() || name.to_lowercase().contains(query))
+                })
+                .take(20)
+                .map(|(_, name)| json!({"name":name}))
+                .collect::<Vec<_>>();
+            json!({(kind):names})
+        } else {
+            Value::Null
+        };
+        self.0.native_component_labels(labels);
+    }
+
     /// Dispatch only a visible, enabled control.
     pub fn activate(&mut self, action: &str) {
         if action.starts_with("a:wizard-") && available(&self.view(), action) {
@@ -132,6 +162,7 @@ mod tests {
                     "drafts":[{"id":id, "draft":{"name":"Key","kind":"item","system":"pf2e"}}]
                 }),
             );
+            assert!(!format!("{:?}", w.view()).contains("Use HTTPS"));
             w.activate("a:wizard-view:0");
             let view = w.view();
             assert_eq!(
@@ -142,6 +173,28 @@ mod tests {
             w.activate("a:wizard-review");
             assert!(w.request().is_none());
         }
+    }
+
+    #[test]
+    fn revoking_the_catalogue_drops_selected_names_before_reuse() {
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        w.request().expect("load");
+        w.reply(
+            "a:wizard-load",
+            json!({"revision":1,"system":"pf2e","drafts":[]}),
+        );
+        w.activate("a:wizard-new:monster");
+        w.activate("a:wizard-pf:open:actions");
+        w.live_components([("items", "Private item"), ("actions", "Flare")].into_iter());
+        let view = format!("{:?}", w.view());
+        assert!(view.contains("Flare"));
+        assert!(!view.contains("Private item"));
+        w.edit("wizard-component-choice", "Foundry-0");
+        w.live_components([("actions", "Replacement")].into_iter());
+        assert!(w.0.get("wizard-component-choice").is_empty());
+        w.live_components(std::iter::empty());
+        assert!(!format!("{:?}", w.view()).contains("Replacement"));
     }
 
     #[test]

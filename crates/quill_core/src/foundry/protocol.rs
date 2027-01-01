@@ -86,6 +86,9 @@ pub(super) fn handshake(
             #[cfg(not(target_os = "android"))]
             req.headers_mut()
                 .insert("x-pwq-journal-preview", HeaderValue::from_static("1"));
+            #[cfg(not(target_os = "android"))]
+            req.headers_mut()
+                .insert("x-pwq-pf2e-kinds", HeaderValue::from_static("1"));
             // The Android importer shares the protocol but has no scene selector.
             #[cfg(not(target_os = "android"))]
             req.headers_mut()
@@ -145,6 +148,10 @@ mod tests {
         assert!(encode(&json!({"text":token}), &token).is_err());
         let uri = endpoint("https://relay.invalid", &token, "v2/library").expect("valid endpoint");
         let live = handshake(uri.clone(), &token, "2", false).expect("live headers");
+        assert_eq!(
+            live.headers().contains_key("x-pwq-pf2e-kinds"),
+            !cfg!(target_os = "android")
+        );
         assert_eq!(live.headers()["x-pwq-documents"], "1");
         assert_eq!(live.headers()["x-pwq-book-pages"], "1");
         assert_eq!(live.headers()["x-pwq-directory-cursor"], "1");
@@ -163,6 +170,7 @@ mod tests {
         let req = handshake(uri, &token, "2", true).expect("valid headers");
         assert!(req.headers()[AUTHORIZATION].is_sensitive());
         assert_eq!(req.headers()["x-pwq-offline"], "1");
+        assert!(!req.headers().contains_key("x-pwq-pf2e-kinds"));
         assert!(!req.headers().contains_key("x-pwq-documents"));
         assert!(!req.headers().contains_key("x-pwq-book-pages"));
         assert!(!req.headers().contains_key("x-pwq-directory-cursor"));

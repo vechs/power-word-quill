@@ -323,6 +323,21 @@ impl Desktop {
                             }))
                     })),
             )
+            .when(self.wizard_browser().is_some(), |bar| {
+                bar.child(
+                    action_button(
+                        "knowledge-campaign-library",
+                        "anvil.svg",
+                        tr("Campaign Library"),
+                    )
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        if app.wizard_browser().is_some() {
+                            app.open_world(cx);
+                            app.begin_wizard(cx);
+                        }
+                    })),
+                )
+            })
             .child(div().flex_1())
             .child(
                 div()

@@ -6,6 +6,8 @@ pub use capabilities::{Capability, can_design, supports};
 mod contents;
 pub use contents::Contents;
 mod directory;
+mod library;
+pub use library::{CampaignLibrary, creation_category};
 mod sections;
 pub use sections::LibrarySection;
 mod volume;

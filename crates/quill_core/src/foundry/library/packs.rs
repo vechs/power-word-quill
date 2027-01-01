@@ -116,12 +116,18 @@ impl Cache {
             && reply["docs"].as_array().is_some_and(|docs| {
                 docs.iter().all(|d| {
                     d.as_object().is_some_and(|m| {
-                        m.keys().all(|k| {
+                        m.get("pf2eKind").is_none_or(|v| {
+                            matches!(
+                                v.as_str(),
+                                Some("actions" | "attacks" | "passives" | "items" | "effects")
+                            )
+                        }) && m.keys().all(|k| {
                             matches!(
                                 k.as_str(),
                                 "uuid"
                                     | "name"
                                     | "kind"
+                                    | "pf2eKind"
                                     | "parent"
                                     | "access"
                                     | "revision"

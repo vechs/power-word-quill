@@ -14,8 +14,9 @@ import time
 LIMIT = 16 * 1024 * 1024
 REFERENCE = {"ancestry", "class", "feat", "spell", "action", "heritage", "background"}
 DAMAGE = {"slashing", "piercing", "bludgeoning", "fire", "cold", "electricity"}
-FOLDERS = {"equipment", "pathfinder-monster-core", "pathfinder-monster-core-2", "ancestries",
-           "classes", "feats", "spells", "actions", "heritages", "backgrounds", "class-features"}
+PHYSICAL = {"armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
+KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
+FORMAT = 2
 
 
 def label(value):
@@ -93,20 +94,98 @@ def project(doc):
     return dict(kind=draft['kind'], title=title, draft=draft)
 
 
+def simple_rules(data):
+    # Never turn a conditional modifier into an unconditional one by dropping fields.
+    source = data.get("rules")
+    if not isinstance(source, list) or not 1 <= len(source) <= 6:
+        return []
+    result = []
+    for raw in source:
+        if not isinstance(raw, dict):
+            return []
+        rule = raw.copy()
+        for key in ("selector", "type"):
+            if isinstance(rule.get(key), list) and len(rule[key]) == 1:
+                rule[key] = rule[key][0]
+        if rule.get("key") == "FlatModifier" and set(rule) == {"key", "selector", "type", "value"}:
+            if (rule["selector"] not in ("ac","fortitude","reflex","will","perception","attack-roll","damage")
+                    or rule["type"] not in ("item","status","circumstance","untyped")
+                    or not number(rule["value"], -20, 20)):
+                return []
+        elif (rule.get("key") in ("Resistance", "Weakness") and set(rule) == {"key","type","value"}
+              and rule["type"] in DAMAGE):
+            number(rule["value"], 1, 50)
+        else:
+            return []
+        result.append(rule)
+    return result
+
+
+def collect(by_kind, doc):
+    """Index labels and supported numeric facts, never secrets, UUIDs or source prose."""
+    try:
+        kind, data, name = doc["type"], doc["system"], label(doc["name"])
+        for key, field in [("traits", data.get("traits")), ("languages", data.get("details", {}).get("languages"))]:
+            if isinstance(field, dict):
+                for entry in field.get("value", []):
+                    if isinstance(entry, str):
+                        by_kind[key][label(entry).casefold()] = entry
+        for skill in data.get("skills", {}):
+            by_kind["skills"][label(skill).casefold()] = {"name":skill}
+        row = dict(name=name)
+        if kind == "melee":
+            hits = list(data["damageRolls"].values())
+            if len(hits) != 1 or hits[0]["damageType"] not in DAMAGE or not re.fullmatch(
+                    r'(?:[1-9]|10)d(?:4|6|8|10|12)(?:[+](?:0|[1-9][0-9]?|100))?', hits[0]["damage"]):
+                return
+            row.update(attack=number(data["bonus"]["value"]), damage=hits[0]["damage"], damage_type=hits[0]["damageType"])
+            group = "attacks"
+        elif kind == "action":
+            group = "passives" if data["actionType"]["value"] == "passive" else "actions"
+            cost = data.get("actions", {}).get("value")
+            if group == "actions" and type(cost) is int and 1 <= cost <= 3:
+                row["cost"] = cost
+        elif kind == "effect":
+            group = "effects"
+        elif kind in PHYSICAL:
+            group = "items"
+        else:
+            return
+        if group != "attacks":
+            try:
+                rules = simple_rules(data)
+                if rules:
+                    row["rules"] = rules
+            except (TypeError, ValueError):
+                pass
+        by_kind[group].setdefault(name.casefold(), row)
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return
+
+
 def build(root, revision):
     manifest = json.loads((root/'system.pf2e.json').read_text(encoding='utf8'))
     if manifest['id'] != 'pf2e':
         raise ValueError('Expected PF2e')
     rows = []
-    for pack in manifest['packs']:
+    by_kind = {key: {} for key in KINDS}
+    # Prefer standalone documents to embedded NPC variants with the same name.
+    for pack in sorted(manifest["packs"], key=lambda p: p.get("type") == "Actor"):
         folder = pack['path'].removeprefix('packs/')
-        if folder not in FOLDERS or pack['path'] != 'packs/' + folder:
+        if (not re.fullmatch(r"[A-Za-z0-9_-]+", folder) or pack["path"] != "packs/" + folder
+                or pack.get("type", "Item") not in ("Item", "Actor")):
             continue
         src = root/'packs'/'pf2e'/folder
         for path in sorted(src.rglob('*.json')):
             if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or path.stat().st_size > 2**20:
                 continue
             doc = json.loads(path.read_text(encoding='utf8'))
+            if not isinstance(doc, dict):
+                continue
+            collect(by_kind, doc)
+            if isinstance(doc.get("items"), list):
+                for item in doc["items"]:
+                    collect(by_kind, item)
             try:
                 row = project(doc)
                 if row:
@@ -115,7 +194,8 @@ def build(root, revision):
                 continue
     if not rows or len(rows)>40000:
         raise ValueError('No compatible records or index too large')
-    return dict(system='pf2e', revision=label(revision), entries=rows)
+    choices = {key: [values[k] for k in sorted(values)] for key, values in by_kind.items()}
+    return dict(system='pf2e', revision=label(revision), entries=rows, choices=choices, format=FORMAT)
 
 
 def publish(index, path, *, container_readable=False):
@@ -153,14 +233,14 @@ def refresh(args):
                 current = None
             # Replace a damaged cache or one produced for a different deployment mode.
             if (isinstance(current, dict) and current.get('system') == 'pf2e'
-                    and current.get('revision') == rev and current.get('entries')
+                    and current.get('format') == FORMAT and current.get('revision') == rev and current.get('entries')
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
                 return
         with tempfile.TemporaryDirectory() as folder:
             git('clone','--quiet','--depth=1','--filter=blob:none','--sparse','--branch',args.ref,upstream,folder)
             if git('-C',folder,'rev-parse','HEAD')!=rev:
                 raise ValueError('Upstream revision changed during refresh')
-            git('-C',folder,'sparse-checkout','set',*['packs/pf2e/'+p for p in sorted(FOLDERS)])
+            git('-C',folder,'sparse-checkout','set','packs/pf2e')
             index=build(Path(folder),rev)
     else:
         index=build(args.source, args.revision)

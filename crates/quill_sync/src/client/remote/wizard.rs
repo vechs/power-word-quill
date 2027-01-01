@@ -310,7 +310,26 @@ impl WizardSession {
     #[must_use]
     pub fn permits(method: &str, suffix: &str) -> bool {
         match (method, suffix) {
-            ("GET" | "POST" | "PUT", "") | ("GET", "/destinations") | ("POST", "/copy") => true,
+            ("GET" | "POST" | "PUT", "")
+            | ("GET", "/destinations")
+            | ("POST", "/copy" | "/rules" | "/rules/check") => true,
+            ("GET", s) if s.starts_with("/choices?kind=") => s
+                .strip_prefix("/choices?kind=")
+                .and_then(|s| s.split_once("&q="))
+                .is_some_and(|(kind, q)| {
+                    matches!(
+                        kind,
+                        "actions"
+                            | "items"
+                            | "passives"
+                            | "attacks"
+                            | "effects"
+                            | "skills"
+                            | "traits"
+                            | "languages"
+                    ) && q.len() <= 960
+                        && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+                }),
             ("GET", s) => s
                 .strip_prefix("/templates?kind=")
                 .and_then(|s| s.split_once("&q="))
@@ -396,11 +415,17 @@ mod tests {
             "DELETE",
             "/00112233-4455-6677-8899-aabbccddeeff?base=4"
         ));
+        assert!(WizardSession::permits(
+            "GET",
+            "/choices?kind=actions&q=Flare"
+        ));
         for suffix in [
             "/sources",
             "/mcp",
             "/review",
             "/../wizard",
+            "/choices?kind=other&q=bad",
+            "/choices?kind=actions&q=bad&secret=1",
             "/templates?kind=item&q=ok&secret=1",
             "/copy#x",
             "//other",

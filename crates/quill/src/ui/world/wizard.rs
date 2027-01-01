@@ -45,6 +45,7 @@ pub(super) struct Editor {
     deadline: Option<Instant>,
     model: NativeWizard,
     values: BTreeMap<String, Field>,
+    menu: Option<String>,
     busy: bool,
     error: bool,
 }
@@ -66,7 +67,11 @@ impl Editor {
             && app.active == Some(s.campaign)
             && app
                 .server
-                .material_link(&app.settings.root, s.campaign, app.materials.selection)
+                .material_link(
+                    &app.settings.root,
+                    s.campaign,
+                    app.wizard_selection(s.campaign),
+                )
                 .is_some_and(|(url, w, stop)| {
                     url == s.url
                         && w.id == s.workspace
@@ -90,6 +95,7 @@ impl Editor {
             "button" => {
                 let a = n.action;
                 let icon = match a.as_str() {
+                    "a:wizard-refresh" => None,
                     "a:wizard-new:item" => Some("sword.svg"),
                     "a:wizard-new:monster" => Some("group-add.svg"),
                     "a:wizard-new:encounter" => Some("pin.svg"),
@@ -102,7 +108,10 @@ impl Editor {
                     key if key.starts_with("a:wizard-adjust:") => {
                         Some(quill_design::Glyph::Next.path())
                     }
-                    _ => None,
+                    _ => quill_design::Glyph::ALL
+                        .iter()
+                        .find(|g| g.path() == n.glyph)
+                        .map(|g| g.path()),
                 };
                 let id = SharedString::from(a.clone());
                 let mut b = if a == "a:wizard-refresh" {
@@ -158,6 +167,31 @@ impl Editor {
             }
             "select" => {
                 let mut list = view::row().flex_wrap().gap_1();
+                if n.options.len() > 4 || n.key == "wizard-component-choice" {
+                    let selected = n
+                        .options
+                        .iter()
+                        .find(|opt| opt.selected)
+                        .or_else(|| n.options.first());
+                    let key = n.key.clone();
+                    let expanded = self.menu.as_ref() == Some(&key);
+                    let title = selected.map(|opt| opt.label.clone()).unwrap_or_default();
+                    list = list.flex_col().items_start().child(
+                        button(
+                            SharedString::from(format!("pick-{key}")),
+                            format!("{title}  ▾"),
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if let Some(e) = app.world.wizard.as_mut() {
+                                e.menu = (!expanded).then(|| key.clone());
+                                cx.notify();
+                            }
+                        })),
+                    );
+                    if !expanded {
+                        return list.into_any_element();
+                    }
+                }
                 for (i, opt) in n.options.into_iter().enumerate() {
                     let key = n.key.clone();
                     let mut b = button(SharedString::from(format!("{key}-{i}")), opt.label);
@@ -170,6 +204,7 @@ impl Editor {
                     if !opt.disabled {
                         b = b.on_click(cx.listener(move |app, _, _, cx| {
                             if let Some(e) = app.world.wizard.as_mut() {
+                                e.menu = None;
                                 e.model.edit(&key, &opt.value);
                                 cx.notify();
                             }
@@ -177,18 +212,34 @@ impl Editor {
                     }
                     list = list.child(b);
                 }
-                list.into_any_element()
+                if self.menu.as_ref() == Some(&n.key) {
+                    div()
+                        .id(SharedString::from(format!("choices-{}", n.key)))
+                        .max_h(px(250.))
+                        .overflow_y_scroll()
+                        .child(list)
+                        .into_any_element()
+                } else {
+                    list.into_any_element()
+                }
             }
             "div" | "label" | "dialog" => {
                 let cells = n.class == "wizard-grid";
                 let mut group = div().flex().gap_3();
+                if n.class == "wizard-panel" {
+                    group = group.gap_2();
+                }
                 if cells || n.class == "row" {
                     group = group.flex_row().flex_wrap().items_center();
                 } else {
                     group = group.flex_col();
                 }
                 if grid {
-                    group = group.w(px(190.));
+                    group = if n.class == "wizard-stat" {
+                        group.w(px(136.)).gap_1()
+                    } else {
+                        group.w(px(190.))
+                    };
                 }
                 if n.kind == "label" {
                     group = group.gap_1();
@@ -207,8 +258,8 @@ impl Editor {
     }
 }
 impl Desktop {
-    pub(super) fn begin_wizard(&mut self, cx: &mut Context<Self>) {
-        if self.wizard_browser().is_none() {
+    pub(in crate::ui) fn begin_wizard(&mut self, cx: &mut Context<Self>) {
+        if self.wizard_browser().is_none() || self.world.draft.is_some() {
             return;
         }
         let Some(c) = self.current_campaign() else {
@@ -216,7 +267,7 @@ impl Desktop {
         };
         let Some((url, w, stop)) =
             self.server
-                .material_link(&self.settings.root, c.id, self.materials.selection)
+                .material_link(&self.settings.root, c.id, self.wizard_selection(c.id))
         else {
             return;
         };
@@ -248,6 +299,7 @@ impl Desktop {
             grant: None,
             deadline: None,
             values: BTreeMap::new(),
+            menu: None,
             busy: false,
             error: false,
         });
@@ -346,6 +398,29 @@ impl Desktop {
         })
         .detach();
     }
+    fn refresh_wizard_components(&mut self) {
+        let w = &mut self.world;
+        let Some(editor) = &mut w.wizard else {
+            return;
+        };
+        let entries = w
+            .catalog
+            .iter()
+            .filter(|c| {
+                c.gm && !c.offline
+                    && w.client.is_some()
+                    && w.campaign == Some(editor.scope.campaign)
+            })
+            .flat_map(|c| {
+                c.docs
+                    .iter()
+                    .chain(c.index.iter().flat_map(|p| p.docs.iter()))
+            })
+            .filter_map(|d| {
+                (d.tab() == Kind::Item).then_some((d.pf2e_kind.as_deref()?, d.name.as_str()))
+            });
+        editor.model.live_components(entries);
+    }
     fn wizard_action(&mut self, action: &str, cx: &mut Context<Self>) {
         if !self
             .world
@@ -355,7 +430,9 @@ impl Desktop {
         {
             return;
         }
+        self.refresh_wizard_components();
         if let Some(e) = &mut self.world.wizard {
+            e.menu = None;
             for (k, f) in std::mem::take(&mut e.values) {
                 e.model.edit(&k, f.read(cx).as_str());
             }
@@ -419,6 +496,7 @@ impl Desktop {
             self.world.wizard = None;
             return label("Campaign access changed. Reopen the wizard.").into_any_element();
         }
+        self.refresh_wizard_components();
         let mut bar = view::row()
             .gap_3()
             .child(label("Foundry  /  GM tools"))
@@ -493,10 +571,20 @@ impl Desktop {
         )
         .expect("synthetic GM");
         let req = model.request().expect("load wizard");
-        model.reply(req["tag"].as_str().expect("request tag"),json!({"revision":3,"system":"pf2e","drafts":[
-        {"id":Uuid::new_v4(),"draft":{"name":"The Tide Key","kind":"item","description":"Opens the old sea gate."}},
-        {"id":Uuid::new_v4(),"origin":"mcp","draft":{"name":"Lantern Warden","kind":"monster"}},
-        {"id":Uuid::new_v4(),"draft":{"name":"Glass Harbour at dusk","kind":"encounter"}}]}));
+        model.reply(req["tag"].as_str().expect("request tag"),json!({"revision":3,"system":"pf2e","review_provider":"foundry","drafts":[
+            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Relics","draft":{"system":"pf2e","name":"The Tide Key","kind":"item","description":"Opens the old sea gate."}},
+            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Guardians","draft":{"system":"pf2e","name":"Tidewatch Sentinel","kind":"monster","description":"",
+            "adjustment":"elite","level":3,"hp":48,"ac":19,"fortitude":10,"reflex":8,"will":7,"perception":9,"speed":25,
+            "strike":"Claw","attack":12,"damage":"1d8+5","damage_type":"slashing",
+            "actions":[{"name":"Sound the bell","cost":1,"description":"Alert the harbour patrol."}],
+            "passives":[{"name":"Shell armour","description":"","rules":[{"key":"FlatModifier","selector":"ac","type":"status","value":1}]}]}},
+            {"id":Uuid::new_v4(),"status":"draft","origin":"mcp","draft":{"system":"pf2e","name":"Glass Harbour at dusk","kind":"encounter"}},
+            {"id":Uuid::new_v4(),"status":"saved","draft":{"system":"pf2e","name":"Beacon keeper","kind":"monster"}}]}));
+        if name == "Monster" {
+            model.activate("a:wizard-folder:0");
+            model.activate("a:wizard-folder:0");
+            model.activate("a:wizard-view:1");
+        }
         if matches!(name, "Encounter" | "Balance") {
             model.activate("a:wizard-new:encounter");
             model.activate("a:wizard-add");
@@ -532,6 +620,7 @@ impl Desktop {
             deadline: None,
             model,
             values: BTreeMap::new(),
+            menu: None,
             busy: false,
             error: false,
         });

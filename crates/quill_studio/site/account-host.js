@@ -123,6 +123,11 @@ export async function accountEffect(effect,send) {
             stopWizard()
             wizard={epoch:effect.epoch,send}
             break
+        case 'a:wizard-world-start':
+            return worldChoices(effect)
+        case 'a:wizard-world-stop':
+            if(wizard?.epoch===effect.epoch)stopChoices()
+            break
         case 'a:wizard-send':
             return sendWizard(effect)
         case 'a:wizard-stop':
@@ -339,7 +344,63 @@ function connectRelay({epoch,relay,world},send,protocol) {
 // Separate GM library token and short-lived connection. A missing receipt is
 // uncertain, even when the WebSocket closes cleanly. Never replay the draft.
 let wizard
+// This GM reader may only list PF2e component names. Keep the socket alive
+// through the pick so revocation, invalidation and timeouts clear the names.
+function stopChoices() {
+    const reader=wizard?.reader
+    if(!reader)return
+    wizard.reader=undefined
+    clearTimeout(reader.timer)
+    reader.socket?.close()
+}
+function worldChoices({epoch,relay,world,token}) {
+    const current=wizard
+    if(!current || current.epoch!==epoch || current.socket || current.reader)return
+    const reader=current.reader={}
+    const active=()=>wizard===current && current.reader===reader
+    const expire=()=>{
+        if(!active())return
+        stopChoices()
+        current.send('a:wizard-status',JSON.stringify({epoch,status:'expired'}))
+    }
+    try {
+        const origin=new URL(relay)
+        if(origin.protocol!=='https:' || origin.origin!==relay || !world ||
+           !/^[a-f0-9]{64}$/.test(token))return expire()
+        const socket=reader.socket=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-choices')
+        reader.timer=setTimeout(expire,10000)
+        socket.onclose=socket.onerror=expire
+        socket.onopen=()=>{
+            if(!active())return
+            try {socket.send(JSON.stringify({world,token}))} catch {expire()}
+            finally {token=''}
+        }
+        socket.onmessage=({data})=>{
+            if(!active())return
+            if(typeof data!=='string' || data.length>2097152)return expire()
+            try {
+                const frame=JSON.parse(data)
+                if(!reader.requested && frame.op==='ready'){
+                    reader.requested=true
+                    socket.send(JSON.stringify({op:'list'}))
+                    return
+                }
+                if(!reader.requested || reader.loaded || frame.op!=='choices' ||
+                   !Array.isArray(frame.choices) || frame.choices.length>2048)return expire()
+                reader.loaded=true
+                clearTimeout(reader.timer)
+                reader.timer=setTimeout(expire,50000)
+                const choices=frame.choices.map(({name,pf2eKind})=>{
+                    if(typeof name!=='string' || typeof pf2eKind!=='string')throw Error()
+                    return {name,pf2eKind}
+                })
+                current.send('a:wizard-status',JSON.stringify({epoch,status:'choices',choices,truncated:frame.truncated===true}))
+            } catch {expire()}
+        }
+    } catch {expire()}
+}
 function stopWizard() {
+    stopChoices()
     const old=wizard
     wizard=undefined
     clearTimeout(old?.timeout)
@@ -347,7 +408,7 @@ function stopWizard() {
 }
 function sendWizard({epoch,relay,world,token,draft}) {
     const current=wizard
-    if(!current || current.epoch!==epoch || current.socket)return
+    if(!current || current.epoch!==epoch || current.socket || current.reader)return
     let submitted=false
     function finish(status) {
         if(wizard!==current)return

@@ -33,6 +33,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 break;
             }
         }
+        let wizard_only = std::env::var_os("PWQ_CAPTURE_WIZARD_ONLY").is_some();
         for (name, page) in std::iter::once(("Sessions", None))
             .chain([
                 ("References", None),
@@ -71,6 +72,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Usage", None),
                 ("JournalBook", None),
                 ("Wizard", None),
+                ("Monster", None),
                 ("Encounter", None),
                 ("Balance", None),
                 ("Campaign", None),
@@ -78,6 +80,9 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Identities", None),
             ])
         {
+            if wizard_only && !matches!(name, "Wizard" | "Monster" | "Encounter" | "Balance") {
+                continue;
+            }
             let mut list = None;
             if let Some(tab) = page {
                 weak.update(cx, |v, cx| v.capture_tab(tab, cx))
@@ -144,7 +149,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             } else if name == "JournalBook" {
                 weak.update(cx, |v, cx| v.capture_journal_book(cx))
                     .expect("show authorised book");
-            } else if matches!(name, "Wizard" | "Encounter" | "Balance") {
+            } else if matches!(name, "Wizard" | "Monster" | "Encounter" | "Balance") {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");
             } else if name == "Usage" {

@@ -6,6 +6,7 @@ use super::*;
 enum Panel {
     Jobs,
     Offers,
+    RuleReview,
     Plan,
     Review,
     Focus,
@@ -26,6 +27,9 @@ impl Controller {
         let app = &self.app;
         if !app.logged_in || app.demo {
             return None;
+        }
+        if !app.campaign_paused() && app.waiting_for_rules() {
+            return Some(Panel::RuleReview);
         }
         if app.modal.is_empty() {
             if app.tab == "Jobs" && app.worker_access() && !app.campaign_paused() {
@@ -63,6 +67,7 @@ impl Controller {
                     {
                         false
                     }
+                    Panel::RuleReview => tag.starts_with("a:wizard-rules-"),
                     Panel::Offers => tag == "s:offers",
                     Panel::Review => matches!(tag, "s:reviews" | "s:reviewed"),
                     Panel::Focus => tag.starts_with("s:focus-"),
@@ -74,7 +79,12 @@ impl Controller {
     pub(super) fn refresh_result(&mut self, tag: &str, status: u16) {
         if matches!(
             tag,
-            "s:jobs" | "s:offers" | "s:reviews" | "s:focus-status" | "s:receipt"
+            "s:jobs"
+                | "s:offers"
+                | "s:reviews"
+                | "s:focus-status"
+                | "s:receipt"
+                | "a:wizard-rules-check"
         ) || self.app.plan_current(tag)
         {
             self.refresh.failures = if (200..300).contains(&status) {
@@ -96,6 +106,7 @@ impl Controller {
             self.refresh.wake = false;
             self.refresh.checks = self.refresh.checks.saturating_add(1);
             match panel {
+                Panel::RuleReview => self.app.accounts_action("a:wizard-rules-check", ""),
                 Panel::Jobs => self.app.refresh_jobs(),
                 Panel::Offers => self.app.refresh_worker_offers(),
                 Panel::Plan => self.app.check_plan(),
@@ -127,7 +138,7 @@ impl Controller {
                 Panel::Jobs => self.app.job_interval(),
                 Panel::Offers if self.refresh.checks == 0 => 100,
                 Panel::Offers => 30_000,
-                Panel::Focus => 5_000,
+                Panel::RuleReview | Panel::Focus => 5_000,
                 Panel::Review => self.app.review_interval(),
                 // Catch settlement after returning from checkout, including
                 // accounts without a workspace socket. Ease off on quiet tabs.

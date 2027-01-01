@@ -18,7 +18,18 @@ In the hybrid server app, check **Campaign settings → Your role**. Use a full 
 
 Campaign owners who run the game can confirm **Become a GM** in the hybrid browser’s Campaign settings. Return to the linked campaign and refresh your server access.
 
-On desktop, open **Foundry → Campaign wizard**. On Android, open **Knowledge → Campaign wizard**. Verify your PWQ password and second factor if enabled, or use a provider linked to the same account. On desktop choose **Sign in with browser**. On Android choose **Verify in browser**, then return to the app within a minute of sign-in and choose **Verify GM access**. A design session lasts up to 15 minutes. Save drafts before closing. You can create, edit, evaluate or copy supported drafts without an active Foundry world. Local-only campaigns have no server wizard. Use the hybrid browser for reviewing cited excerpts, managing MCP access and submitting a draft for GM approval.
+On desktop, open **Foundry → Campaign Library** or use the anvil in **Knowledge**. The library appears for a linked campaign GM. When the campaign has one explicit GM workspace grant, PWQ can identify it without opening Notebook first. On Android, open **Knowledge → Campaign wizard**. Verify your PWQ password and second factor if enabled, or use a provider linked to the same account. On desktop choose **Sign in with browser**. On Android choose **Verify in browser**, then return to the app within a minute of sign-in and choose **Verify GM access**. A design session lasts up to 15 minutes. Save drafts before closing. You can create, edit, evaluate or copy supported drafts without an active Foundry world. Local-only campaigns have no server wizard. Use the hybrid browser for reviewing cited excerpts, managing MCP access and submitting a draft for GM approval.
+
+### Build a Pathfinder creature or item
+
+Open a monster in the Campaign wizard and choose **normal**, **weak** or **elite**. Expand a section such as **Actions**. The count beside each section includes components you have already added. Collapsing a section keeps your edits.
+
+- **Add custom** opens blank fields for an entry of your own. Complete the action cost and description before saving.
+- **Filter library** searches available Campaign Library components locally. **Search packs** sends the search term to your PWQ server to check its configured pack index. Choose a match and **Add selected**, then check the copied fields. A name alone gives no action cost. A reaction or free action needs manual adaptation to the supported one-to-three-action format.
+- On desktop, connect the updated Foundry library as the active GM. **Filter library** includes names in the live directory, actor inventories and the currently opened compendium. Closing the connection removes those options. A label is a starting point for a new component. Check the mechanics before saving.
+- **Live Foundry** in the hybrid browser can retrieve names for actions, attacks, items, passives and effects. Use an updated connector and a browser-enabled relay with a GM active in the world. Close any other reader using that GM library credential. Check the relay and world, enter the separate GM library token and choose **Read names**. Select a result and choose **Use name**. This copies only that name into your edit. Supply the mechanics yourself. The list expires within a minute and closes on selection or loss of access.
+
+Items and a monster’s actions, equipment, passives and effects support up to six **Rule Elements** each. You can add a flat modifier, resistance or weakness. Conditional automation and scripts are unsupported. Check all modifiers and targets before saving. Saving to PWQ and requesting a creation in Foundry are separate actions.
 
 ## Browse the world
 

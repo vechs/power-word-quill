@@ -85,8 +85,8 @@ pub(super) async fn transfer(
     if revision != body.base {
         return Err(STALE);
     }
-    let (draft, origin): (Value, String) = sqlx::query_as(
-        "SELECT draft,origin FROM wizard_drafts
+    let (draft, origin, status, collection): (Value, String, String, String) = sqlx::query_as(
+        "SELECT draft,origin,status,collection FROM wizard_drafts
          WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4",
     )
     .bind(wid)
@@ -104,7 +104,11 @@ pub(super) async fn transfer(
         target.1,
         body.target_base,
         &draft,
-        &origin,
+        Placement {
+            origin: &origin,
+            status: &status,
+            collection: &collection,
+        },
     )
     .await?;
     sqlx::query("UPDATE wizard_drafts SET detached_copy=true WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3")

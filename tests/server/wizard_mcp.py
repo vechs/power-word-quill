@@ -33,6 +33,13 @@ def exercise(env, west, east):
     assert call('read_dialogue',session=uid(),offset=0) is None
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
+    choices={"choices":{"actions":[{"name":"Signal","cost":1}]}}
+    assert call('wizard_components',kind="actions",query="SiG")==choices
+    assert api(east,path+"/choices?kind=actions&q=Signal",gm)==choices
+    api(east,path+"/choices?kind=actions&q=Signal",owner,status=403)
+    rules=[dict(key="Resistance",type="cold",value=5)]
+    assert call('validate_rule_elements',rules=rules)=={"valid":True}
+    assert call('validate_rule_elements',rules=[dict(rules[0],predicate=[])]) is None
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
     balance=call('balance_encounter',**encounter)
     assert balance['xp']==80 and balance['per_creature']==[40]
@@ -47,21 +54,29 @@ def exercise(env, west, east):
     assert call('wizard_status')['revision']==1
     proposal=dict(base=1,name='Roadblock',description='At the ferry.',**encounter)
     assert call('suggest_encounter',**proposal,citations=[]) is None
-    assert call('suggest_encounter',**proposal)['status']=='awaiting_gm_review'
+    assert call('suggest_encounter',**proposal,status="saved") is None
+    assert call('suggest_encounter',**proposal,collection="a/../b") is None
+    assert call('suggest_encounter',**proposal,collection="Coast/Ferry")['status']=='awaiting_gm_review'
+    summary=call('wizard_status')['drafts'][0]
+    assert summary['collection']=='Coast/Ferry' and summary['status']=='draft'
     assert call('suggest_encounter',**proposal) is None
     assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
     assert call('suggest_item',base=2,name='Key',item_type='treasure',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
     monster=dict(base=3,name='Heron',description='',level=2,ac=14,hp=30,speed=20,
                  fortitude=3,reflex=4,will=5,perception=6,strike='Beak',damage='1d6+1',damage_type='piercing',attack=5)
     assert call('suggest_monster',**monster,script='no') is None
-    action=dict(name='Gust',cost=2,description='A flap of wings.')
+    action=dict(name='Gust',cost=2,description='A flap of wings.',rules=rules)
     assert call('suggest_monster',**monster,actions=[dict(action, rules=[])]) is None
     assert call('suggest_monster',**monster,actions=[action])['revision']==4
     drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
     assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==[action]
+    mid=next(r['id'] for r in call("wizard_status")["drafts"] if r["kind"]=="monster")
+    assert call('read_wizard_action',id=mid,index=0,base=4) is None
     old=key
     key=api(west,path+'/mcp',gm,dict(context=True))['token']
     rpc(old,status=401)
+    assert call('read_wizard_action',id=mid,index=0,base=4)==action
+    assert call('read_wizard_action',id=mid,index=0,base=3) is None
     sid,line=uid(),uid()
     def sql(text):
         subprocess.run(['psql','-Xq','-v','ON_ERROR_STOP=1',env['PWQ_DATABASE_URL'],'-c',text],check=True)
@@ -101,6 +116,9 @@ def exercise(env, west, east):
     saved=subprocess.check_output(["psql","-At",env["PWQ_DATABASE_URL"],"-c",
          f"""SELECT citations->0->>'line' FROM wizard_drafts WHERE id='{result["draft_id"]}'"""],text=True)
     assert saved.strip()==line
+    sql(f"UPDATE wizard_drafts SET citations=(SELECT citations FROM wizard_drafts WHERE id='{result['draft_id']}') WHERE id='{mid}'")
+    assert call('read_wizard_action',id=mid,index=0,base=5) is None
+    sql(f"UPDATE wizard_drafts SET citations='[]' WHERE id='{mid}'")
     body=dict(id=result["draft_id"],base=5)
     snapshot=api(west,path,gm)
     assert not any(v in json.dumps(snapshot) for v in [sid,doc,"Ebb and flow"])
@@ -123,7 +141,7 @@ def exercise(env, west, east):
 if __name__=='__main__':
     with database() as fixture:
         path=Path(fixture['PWQ_MEDIA_DIR']).parent/'data.json'
-        path.write_text(json.dumps(dict(system='pf2e',revision='test',entries=[
+        path.write_text(json.dumps(dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
             dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
         fixture['PWQ_PF2E_CACHE']=str(path)
         with server(fixture) as first,server(fixture) as second:
