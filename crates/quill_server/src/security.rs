@@ -45,19 +45,23 @@ impl KeyExtractor for ClientIp {
     }
 }
 
-pub(super) fn limit<S: Clone + Send + Sync + 'static>(
-    app: Router<S>,
-    millis: u64,
-    burst: u32,
-) -> Result<Router<S>, &'static str> {
-    let proxies = env::var("PWQ_TRUSTED_PROXY_IPS")
+pub(super) fn trusted_proxies() -> Result<Vec<IpAddr>, &'static str> {
+    env::var("PWQ_TRUSTED_PROXY_IPS")
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::parse::<IpAddr>)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "PWQ_TRUSTED_PROXY_IPS must contain IP addresses")?;
+        .map_err(|_| "PWQ_TRUSTED_PROXY_IPS must contain IP addresses")
+}
+
+pub(super) fn limit<S: Clone + Send + Sync + 'static>(
+    app: Router<S>,
+    millis: u64,
+    burst: u32,
+) -> Result<Router<S>, &'static str> {
+    let proxies = trusted_proxies()?;
     let config = GovernorConfigBuilder::default()
         .key_extractor(ClientIp(proxies.into()))
         .per_millisecond(millis)

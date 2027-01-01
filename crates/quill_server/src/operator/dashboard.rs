@@ -45,6 +45,26 @@ fn endpoint(raw: &str) -> Result<url::Url, &'static str> {
     Ok(url)
 }
 
+pub(crate) fn configured_pools() -> Result<Vec<(String, url::Url)>, &'static str> {
+    let mut pools = Vec::new();
+    for entry in env::var("PWQ_OPERATOR_POOLS")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+    {
+        let (name, url) = entry.split_once('=').ok_or("Expected pool=URL")?;
+        if pools.len() >= 12
+            || name.is_empty()
+            || name.len() > 32
+            || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        {
+            return Err("Invalid operator pool name or count");
+        }
+        pools.push((name.to_owned(), endpoint(url)?));
+    }
+    Ok(pools)
+}
+
 pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>> {
     let addr: SocketAddr = env::var("PWQ_OPERATOR_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8810".into())
@@ -75,22 +95,7 @@ pub(crate) async fn serve(pool: PgPool) -> Result<(), Box<dyn std::error::Error>
     )
     .fetch_one(&pool)
     .await?;
-    let mut pools = Vec::new();
-    for entry in env::var("PWQ_OPERATOR_POOLS")
-        .unwrap_or_default()
-        .split(',')
-        .filter(|s| !s.is_empty())
-    {
-        let (name, url) = entry.split_once('=').ok_or("Expected pool=URL")?;
-        if pools.len() >= 12
-            || name.is_empty()
-            || name.len() > 32
-            || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        {
-            return Err("Invalid operator pool name or count".into());
-        }
-        pools.push((name.to_owned(), endpoint(url)?));
-    }
+    let pools = configured_pools()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
     let mut bytes = [0u8; 32];

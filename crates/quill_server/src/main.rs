@@ -599,6 +599,36 @@ fn check_configuration() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Invalid PWQ_DATABASE_URL")?;
     portal::configure_base("")?;
     let _router = security::protect(Router::new())?;
+    security::trusted_proxies()?;
+    operator::dashboard::configured_pools()?;
+    if let Ok(addr) = env::var("PWQ_OPERATOR_BIND")
+        && !addr.parse::<std::net::SocketAddr>()?.ip().is_loopback()
+    {
+        return Err("PWQ_OPERATOR_BIND must use loopback".into());
+    }
+    if let Ok(digest) = env::var("PWQ_OPERATOR_KEY_SHA256")
+        && (digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err("Invalid PWQ_OPERATOR_KEY_SHA256".into());
+    }
+    if let Ok(issuer) = env::var("PWQ_OIDC_ISSUER")
+        && !url::Url::parse(&issuer).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+    {
+        return Err("Invalid PWQ_OIDC_ISSUER".into());
+    }
+    if let Ok(token) = env::var("PWQ_MANAGED_WORKER_TOKEN")
+        && (token.len() < 39
+            || !token.starts_with("worker_")
+            || env::var("PWQ_INFERENCE_REGION").is_err())
+    {
+        return Err("Check PWQ_MANAGED_WORKER_TOKEN and PWQ_INFERENCE_REGION".into());
+    }
     let _mailer = mail::Mailer::configured()?;
     let _key = auth::factor_key()?;
     auth::hints::validate()?;
