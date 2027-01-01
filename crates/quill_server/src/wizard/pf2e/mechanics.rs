@@ -165,7 +165,10 @@ impl Action {
         plain(&self.name, false)
             && valid_action_cost(&self.cost)
             && rules(&self.rules)
-            && (detail(&self.description, 500) || template && self.description.is_empty())
+            && (!self.description.trim().is_empty()
+                && self.description.chars().count() <= 500
+                && prose(&self.description)
+                || template && self.description.is_empty())
             && self.trigger.as_deref().is_none_or(|s| detail(s, 500))
             && self.requirements.as_deref().is_none_or(|s| detail(s, 500))
             && self.frequency.as_ref().is_none_or(Frequency::valid)
@@ -184,7 +187,7 @@ impl Feature {
     pub(super) fn valid(&self) -> bool {
         plain(&self.name, false)
             && self.description.chars().count() <= 500
-            && plain(&self.description, true)
+            && prose(&self.description)
             && rules(&self.rules)
     }
 }

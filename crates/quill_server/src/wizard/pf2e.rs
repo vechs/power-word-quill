@@ -58,6 +58,52 @@ struct Creature {
 // Mirror the connector's plain-text boundary, including hidden format controls,
 // token-shaped strings and enrichers such as @UUID[...] or @Check [...].
 pub(super) fn plain(s: &str, description: bool) -> bool {
+    text(s, description, false)
+}
+
+// Only the local GM connector can convert these names to Foundry UUIDs.
+// Never permit inline rolls, raw enrichers or wiki tokens in names or rules.
+fn prose(s: &str) -> bool {
+    text(s, true, true)
+}
+
+fn wiki_links(mut s: &str) -> bool {
+    use unicode_properties::{
+        GeneralCategoryGroup::{Letter, Mark, Number},
+        UnicodeGeneralCategory,
+    };
+    while let Some((before, tail)) = s.split_once("[[") {
+        let Some((token, after)) = tail.split_once("]]") else {
+            return false;
+        };
+        let (name, hint) = token
+            .split_once('|')
+            .map_or((token, None), |(name, hint)| (name, Some(hint)));
+        if before.contains("]]")
+            || after.starts_with([']', '{'])
+            || name.trim() != name
+            || name.chars().count() > 80
+            || !name.starts_with(|c: char| c.general_category_group() == Letter)
+            || (name.starts_with(['D', 'd'])
+                && name.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
+            || !name.chars().all(|c| {
+                matches!(c.general_category_group(), Letter | Mark | Number)
+                    || " '’‘-–—&.,:()".contains(c)
+            })
+            || hint.is_some_and(|kind| {
+                kind.len() > 32
+                    || !kind.starts_with(|c: char| c.is_ascii_alphabetic())
+                    || !kind.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        {
+            return false;
+        }
+        s = after;
+    }
+    !s.contains("]]")
+}
+
+fn text(s: &str, description: bool, links: bool) -> bool {
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
     let enriches = |after: &str| {
         let suffix = after.trim_start_matches(|c: char| c.is_alphanumeric() || "_.:-".contains(c));
@@ -70,7 +116,12 @@ pub(super) fn plain(s: &str, description: bool) -> bool {
                 || c.general_category() == GeneralCategory::Format
                 || matches!(c, '<' | '>')
         })
-        && !["[[", "]]", "{{"].iter().any(|marker| s.contains(marker))
+        && !s.contains("{{")
+        && (if links {
+            wiki_links(s)
+        } else {
+            !s.contains("[[") && !s.contains("]]")
+        })
         && !s.split('@').skip(1).any(enriches)
         && !s
             .split(|c: char| !c.is_ascii_hexdigit())
@@ -116,7 +167,7 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
     validate_fields(value, false)
 }
 
-/// Pack indexes exclude prose. An empty action description is only valid
+/// A template may lack source prose. An empty action description is only valid
 /// while prefilling an editor, never on a save, transfer or publication.
 pub(super) fn valid_template(value: &Value) -> bool {
     validate_fields(value, true).is_ok()
@@ -141,7 +192,7 @@ fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
             description,
             ..
         } => {
-            if system != "pf2e" || !plain(name, false) || !plain(description, true) {
+            if system != "pf2e" || !plain(name, false) || !prose(description) {
                 return Err(INVALID);
             }
         }
@@ -179,6 +230,30 @@ fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wiki_references_are_only_names_in_descriptions() {
+        let text = "Uses [[Fireball|Spell]] or [[Dragon’s Breath]].";
+        assert!(prose(text));
+        assert!(!plain(text, false));
+        assert!(!plain(text, true));
+        for invalid in [
+            "[[2d6]]",
+            "[[d20]]",
+            "[[/r 1d6]]",
+            "[[Fireball|]]",
+            "[[Fireball|A|B]]",
+            "[[Fireball]]{x}",
+            "[[[Fireball]]]",
+            "[[ Fireball ]]",
+            "[[Fireball",
+            "[[x]] @UUID[Item.x]",
+            "[[x]]]]",
+            "[[a@x]]",
+        ] {
+            assert!(!prose(invalid), "{invalid}");
+        }
+    }
 
     #[test]
     fn equipment_requires_exact_schema_and_plain_text() {

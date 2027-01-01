@@ -54,7 +54,7 @@ pub(super) fn catalogue(context: bool) -> Value {
         ),
         tool(
             "wizard_templates",
-            "Look up PF2e templates by name. A blank action description needs GM input. preserved_count records omitted GM-only data. When more is true, increment page from zero.",
+            "Look up PF2e mechanics by name. Source descriptions are omitted. Supply original action descriptions for GM review. preserved_count records omitted GM-only data. When more is true, increment page from zero.",
             json!({"kind":{"enum":["monster","item","encounter","reference"]},"query":{"type":"string","maxLength":80}}),
         ),
     ];
@@ -80,7 +80,7 @@ pub(super) fn catalogue(context: bool) -> Value {
         ("encounter", encounter),
     ] {
         fields["name"] = label.clone();
-        fields["description"] = json!({"type":"string","maxLength":3000});
+        fields["description"] = json!({"type":"string","maxLength":3000,"description":"Use [[Fireball]] or [[Fireball|Spell]] for a Foundry Item reference. Never include raw UUIDs, HTML or inline dice rolls."});
         fields["base"] = json!({"type":"integer","minimum":1});
         let mut proposal = tool(
             &format!("suggest_{kind}"),
@@ -159,6 +159,34 @@ pub(super) fn catalogue(context: bool) -> Value {
 /// Preserve the same activation guard as managed suggestions. Existing GM
 /// creations may contain independently authored passive automation, so this
 /// restriction is specific to model proposals.
+// Keep indexed publication prose out of model context even when a
+// template page contains twenty complete NPCs. Preserve draft structure.
+fn template_mechanics(row: &mut Value) {
+    wizard::exclude_archive(row);
+    let Some(draft) = row.get_mut("draft") else {
+        return;
+    };
+    if let Some(description) = draft.get_mut("description") {
+        *description = json!("");
+    }
+    for key in ["actions", "passives", "effects", "items"] {
+        if let Some(rows) = draft.get_mut(key).and_then(Value::as_array_mut) {
+            for feature in rows {
+                feature["description"] = json!("");
+            }
+        }
+    }
+}
+
+#[test]
+fn indexed_prose_stays_out_of_model_context() {
+    let mut row = json!({"draft":{"name":"Test","description":"Book text","actions":[{"name":"Flash","description":"Book text","cost":1}],"preserved":[{}]}});
+    template_mechanics(&mut row);
+    assert!(!row.to_string().contains("Book text"));
+    assert_eq!(row["draft"]["actions"][0]["cost"], 1);
+    assert_eq!(row["preserved_count"], 1);
+}
+
 fn proposal_balance(draft: &Value) -> ApiResult<Value> {
     let balance = wizard::validate_draft(draft)?;
     if let Some(actions) = draft["actions"].as_array() {
@@ -266,7 +294,7 @@ impl Scope {
                 )
                 .await?;
                 for row in result["templates"].as_array_mut().ok_or(INVALID)? {
-                    wizard::exclude_archive(row);
+                    template_mechanics(row);
                 }
                 Ok(result)
             }

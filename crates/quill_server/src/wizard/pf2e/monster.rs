@@ -99,7 +99,7 @@ impl Monster {
         }
         if self.system == "pf2e"
             && plain(&self.name, false)
-            && plain(&self.description, true)
+            && prose(&self.description)
             && (-1..=25).contains(&self.level)
             && (1..=5000).contains(&self.hp)
             && (1..=80).contains(&self.ac)
