@@ -260,6 +260,22 @@ pub(super) async fn authenticate(pool: &PgPool, key: &str) -> ApiResult<User> {
     Ok(User { id, device, login })
 }
 
+// Only the originally authenticated browser account can authorise a
+// temporary Foundry image transfer. The caller locks this device next.
+pub(super) async fn artwork_issuer(pool: &PgPool, device: Uuid) -> ApiResult<User> {
+    let id = sqlx::query_scalar(
+        "SELECT user_id FROM devices WHERE id=$1 AND is_login AND expires>clock_timestamp()",
+    )
+    .bind(device)
+    .fetch_one(pool)
+    .await?;
+    Ok(User {
+        id,
+        device,
+        login: true,
+    })
+}
+
 pub(super) struct Membership {
     pub(super) role: String,
     pub campaign: Option<Uuid>,

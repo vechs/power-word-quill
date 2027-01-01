@@ -125,7 +125,18 @@ async fn headers(req: Request, next: Next) -> Response {
     } else {
         "no-store"
     };
+    let artwork = status.is_success()
+        && response
+            .extensions()
+            .get::<wizard::artwork::Transfer>()
+            .is_some();
     let h = response.headers_mut();
+    if artwork {
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        );
+    }
     for (key, value) in [
         ("cache-control", cache),
         ("x-content-type-options", "nosniff"),
@@ -136,7 +147,14 @@ async fn headers(req: Request, next: Next) -> Response {
             "permissions-policy",
             "camera=(), geolocation=(), microphone=(self)",
         ),
-        ("cross-origin-resource-policy", "same-origin"),
+        (
+            "cross-origin-resource-policy",
+            if artwork {
+                "cross-origin"
+            } else {
+                "same-origin"
+            },
+        ),
         (
             "content-security-policy",
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; base-uri 'none'",

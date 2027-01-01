@@ -284,6 +284,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         75,
         include_str!("../migrations/0075_monster_collections.sql"),
     ),
+    (76, include_str!("../migrations/0076_wizard_artwork.sql")),
 ];
 
 #[tokio::main]

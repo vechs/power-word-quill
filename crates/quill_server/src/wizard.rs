@@ -9,6 +9,7 @@ use axum::{
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+pub(super) mod artwork;
 pub(crate) mod citations;
 mod copy;
 mod dnd5e;
@@ -62,6 +63,12 @@ pub(super) fn routes() -> Router<AppState> {
         .route(&format!("{ROOT}/copy"), post(copy::transfer))
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
         .route(&format!("{ROOT}/review"), post(review))
+        .route(&format!("{ROOT}/artwork"), post(artwork::remove))
+        .route(
+            &format!("{ROOT}/{{id}}/artwork"),
+            get(artwork::preview).put(artwork::upload),
+        )
+        .route("/wizard/artwork/{code}", get(artwork::transfer))
         .route(&format!("{ROOT}/sources"), post(citations::read))
         .route(
             &format!("{ROOT}/monsters"),
@@ -169,10 +176,23 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
     let (system, revision) = current(&mut tx, wid, cid).await?;
     let rows:Vec<(Uuid,Value,String,i32,bool,String,String)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
+    let (monster_limit, item_limit) = artwork::limits(&mut tx, wid, cid).await?;
+    let artwork: std::collections::HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id,sha256 FROM wizard_artwork WHERE workspace_id=$1 AND campaign_id=$2",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
     let mut drafts = Vec::with_capacity(rows.len());
     for (id, draft, origin, count, copied, status, collection) in rows {
         let balance = validate_draft(&draft)?;
         let mut entry = json!({"id":id,"draft":draft,"origin":origin,"balance":balance,"status":status,"collection":collection});
+        if let Some(hash) = artwork.get(&id) {
+            entry["artwork_sha256"] = json!(hash);
+        }
         if count > 0 {
             entry["citation_count"] = json!(count);
         }
@@ -187,7 +207,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"review_provider":provider,"review_target":target,"strike_ranges":true,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -350,6 +370,20 @@ async fn save(
                 .bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
             require_legacy_safe_edit(&stored)?;
         }
+        // Artwork belongs to one kind of object. Do not carry it through
+        // a change of kind made by a client without artwork controls.
+        sqlx::query(
+            "DELETE FROM wizard_artwork a USING wizard_drafts d
+            WHERE (a.workspace_id,a.campaign_id,a.id)=($1,$2,$3)
+            AND (d.workspace_id,d.campaign_id,d.id)=(a.workspace_id,a.campaign_id,a.id)
+            AND d.draft->>'kind'<>$4",
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(id)
+        .bind(body.draft["kind"].as_str().ok_or(INVALID)?)
+        .execute(&mut *tx)
+        .await?;
         // Editing an MCP proposal preserves its original attribution.
         sqlx::query("UPDATE wizard_drafts SET draft=$4,status=COALESCE($5,status),collection=COALESCE($6,collection) WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
             .bind(wid).bind(cid).bind(id).bind(body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;
@@ -428,6 +462,7 @@ async fn review(
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     let mut output = json!({"draft":draft,"balance":balance});
     exclude_archive(&mut output);
+    artwork::attach(&mut tx, (wid, cid), &body, &user, &mut output["draft"]).await?;
     let (world, relay_url, approval) = relay::wizard_target(
         &mut tx,
         wid,

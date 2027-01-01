@@ -2,7 +2,7 @@
 mod citations;
 mod discussion;
 mod emojis;
-mod gallery;
+pub(crate) mod gallery;
 mod notebook;
 mod presence;
 mod preview;

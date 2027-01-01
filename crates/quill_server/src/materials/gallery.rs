@@ -21,30 +21,32 @@ pub(super) async fn validate(input: &str) -> ApiResult<()> {
     let encoded = input.to_owned();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        decode(&encoded)
+        if encoded.len() > 699_052 {
+            return Err(INVALID);
+        }
+        let bytes = STANDARD.decode(&encoded).map_err(|_| INVALID)?;
+        if bytes.len() > 524_288 {
+            return Err(INVALID);
+        }
+        decode(&bytes, 2048).map(|_| ())
     })
     .await
     .map_err(|_| INVALID)?
 }
 
-fn decode(encoded: &str) -> ApiResult<()> {
-    if encoded.len() > 699_052 {
-        return Err(INVALID);
-    }
-    let bytes = STANDARD.decode(encoded).map_err(|_| INVALID)?;
-    if bytes.len() > 512 * 1024
-        || bytes.len() < 45
+fn decode(bytes: &[u8], side: u32) -> ApiResult<(png::OutputInfo, Vec<u8>)> {
+    if bytes.len() < 45
         || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
         || !bytes[16..24]
             .as_chunks::<4>()
             .0
             .iter()
-            .all(|n| (1..=2048).contains(&u32::from_be_bytes(*n)))
+            .all(|n| (1..=side).contains(&u32::from_be_bytes(*n)))
     {
         return Err(INVALID);
     }
     // Reject trailing payloads, truncated streams, animation and corrupt pixels.
-    let mut cursor = std::io::Cursor::new(bytes.as_slice());
+    let mut cursor = std::io::Cursor::new(bytes);
     let mut decoder = png::Decoder::new(&mut cursor);
     decoder.set_limits(png::Limits {
         bytes: 32 * 1024 * 1024,
@@ -58,15 +60,61 @@ fn decode(encoded: &str) -> ApiResult<()> {
     }
     let size = reader
         .output_buffer_size()
-        .filter(|n| *n <= 16 * 1024 * 1024)
+        .filter(|n| *n <= 64 * 1024 * 1024)
         .ok_or(INVALID)?;
-    reader.next_frame(&mut vec![0; size]).map_err(|_| INVALID)?;
+    let mut pixels = vec![0; size];
+    let frame = reader.next_frame(&mut pixels).map_err(|_| INVALID)?;
     reader.finish().map_err(|_| INVALID)?;
     drop(reader);
     if cursor.position() != bytes.len() as u64 {
         return Err(INVALID);
     }
-    Ok(())
+    Ok((frame, pixels))
+}
+
+// Re-encode pixels without metadata. Halve large images until both Foundry
+// bounds hold, including noisy images whose PNGs compress poorly.
+pub(crate) fn portrait(bytes: &[u8]) -> ApiResult<Vec<u8>> {
+    let (frame, mut pixels) = decode(bytes, 4096)?;
+    let channels = frame.color_type.samples();
+    let (mut width, mut height) = (frame.width as usize, frame.height as usize);
+    loop {
+        if width.max(height) <= 2048 {
+            let mut output = Vec::new();
+            let mut encoder = png::Encoder::new(&mut output, width as u32, height as u32);
+            encoder.set_color(frame.color_type);
+            encoder.set_depth(frame.bit_depth);
+            let mut writer = encoder.write_header().map_err(|_| INVALID)?;
+            writer.write_image_data(&pixels).map_err(|_| INVALID)?;
+            writer.finish().map_err(|_| INVALID)?;
+            if output.len() <= 2_097_152 {
+                return Ok(output);
+            }
+        }
+        let (w, h) = (width.div_ceil(2), height.div_ceil(2));
+        let mut reduced = Vec::with_capacity(w * h * channels);
+        for y in (0..height).step_by(2) {
+            let below = (y + 1).min(height - 1);
+            for x in (0..width).step_by(2) {
+                let right = (x + 1).min(width - 1);
+                for i in 0..channels {
+                    let sample =
+                        |y: usize, x: usize| u16::from(pixels[(y * width + x) * channels + i]);
+                    reduced.push(
+                        ((sample(y, x)
+                            + sample(y, right)
+                            + sample(below, x)
+                            + sample(below, right)
+                            + 2)
+                            / 4) as u8,
+                    );
+                }
+            }
+        }
+        width = w;
+        height = h;
+        pixels = reduced;
+    }
 }
 
 pub(super) async fn prepare(
