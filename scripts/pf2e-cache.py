@@ -811,7 +811,8 @@ def projection(doc, pack, glossary, targets, prose=False):
             # Archived mechanics have no place in a redistributable catalogue.
             draft.pop('preserved',None)
             if not prose:
-                for part in [draft, *draft.get('actions',[]), *draft.get('passives',[])]:
+                for part in [draft, *draft.get('actions',[]), *draft.get('passives',[]),
+                             *draft.get('effects',[]), *draft.get('items',[])]:
                     if 'description' in part:
                         part['description']=''
         parts = {key:{} for key in KINDS}
@@ -826,8 +827,17 @@ def projection(doc, pack, glossary, targets, prose=False):
         return
 
 
-def build(root, revision, policy=(), inventory=False):
+def build(root, revision, policy=(), inventory=False, *, observer=None, registered=None):
     decisions = approved(policy,revision)
+    if registered:
+        for grant in registered["grants"]:
+            source = dict(system="pf2e", revision=revision,
+                          **{k:v for k,v in grant.items() if k!="records"})
+            source["id"] = digest(source)
+            for key in grant["records"]:
+                if key in decisions:
+                    raise ValueError("Duplicate generated approval")
+                decisions[key] = source
     sources = {}
     candidates = []
 
@@ -856,6 +866,9 @@ def build(root, revision, policy=(), inventory=False):
                 remember_item(targets, pack["name"], doc)
             for prose in (False,True):
                 candidate = projection(doc,pack,glossary,targets,prose)
+                if observer:
+                    observer(doc, pack, candidate)
+                    break
                 if not candidate:
                     break
                 key = digest(candidate)
@@ -865,6 +878,8 @@ def build(root, revision, policy=(), inventory=False):
                     continue
                 grant = decisions.get(key)
                 if grant is None:
+                    if registered:
+                        break
                     continue
                 if any(grant[k]!=candidate[k] for k in ('publication','license')):
                     raise ValueError('Record does not match the reviewed publication')
@@ -905,6 +920,33 @@ def publish(index, path, *, container_readable=False):
 
 
 def refresh(args):
+    mode = getattr(args, "policy", None)
+    discover = getattr(args, "discover", False)
+    manifest = getattr(args, "manifest", None)
+    if manifest and not mode:
+        raise ValueError("--manifest requires --policy")
+    if discover and (args.container_readable or args.daily):
+        raise ValueError("Discovery is a private, one-shot report")
+    paths = [path.resolve() for path in (args.output, mode, args.review, manifest) if path]
+    if len(paths)!=len(set(paths)):
+        raise ValueError("Keep review inputs, manifest and cache separate")
+    if mode or discover:
+        import runpy
+        compiler = runpy.run_path(str(Path(__file__).with_name("pf2e_policy.py")))
+        config = compiler["read"](mode) if mode else {}
+    def generate(root, revision):
+        if not (mode or discover):
+            return build(root,revision,policy,args.inventory)
+        old = None
+        if mode and args.output.is_file() and args.output.stat().st_size<=LIMIT:
+            try:
+                old=json.loads(args.output.read_bytes())
+            except (ValueError, RecursionError):
+                pass
+        data, grants=compiler["compile_index"](root,revision,config,globals(),old,discover)
+        if manifest:
+            publish(grants,manifest)
+        return data
     policy=json.loads(args.review.read_text(encoding='utf8')) if args.review else []
     if not isinstance(policy,list):
         raise ValueError('Expected a JSON array of reviewed publications')
@@ -926,19 +968,23 @@ def refresh(args):
             except (ValueError, RecursionError):
                 current = None
             # Replace a damaged cache or one produced for a different deployment mode.
-            if (isinstance(current, dict) and current.get('system') == 'pf2e'
-                    and current.get('format') == FORMAT and current.get('projection') == PROJECTION
-                    and current.get('revision') == rev and current.get('review')==digest(policy)
+            if (not discover and not manifest and isinstance(current, dict) and current.get('system') == 'pf2e'
+                    and current.get('format') == (7 if mode else FORMAT) and current.get('projection') == ('policy-mechanics-v1' if mode else PROJECTION)
+                    and current.get('revision') == rev and current.get('review')==digest(config if mode else policy)
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
                 return
         with tempfile.TemporaryDirectory() as folder:
             git('clone','--quiet','--depth=1','--filter=blob:none','--sparse','--branch',args.ref,upstream,folder)
             if git('-C',folder,'rev-parse','HEAD')!=rev:
                 raise ValueError('Upstream revision changed during refresh')
-            git('-C',folder,'sparse-checkout','set','packs/pf2e','static/lang')
-            index=build(Path(folder),rev,policy,args.inventory)
+            git('-C',folder,'sparse-checkout','set','packs/pf2e','static/lang','static/licenses')
+            index=generate(Path(folder),rev)
     else:
-        index=build(args.source, args.revision,policy,args.inventory)
+        index=generate(args.source, args.revision)
+    if discover:
+        publish(index,args.output)
+        print("Private publication groups",len(index["publications"]))
+        return
     if args.inventory:
         publish(index,args.output)
         print('Private review candidates',len(index['candidates']))
@@ -957,6 +1003,9 @@ if __name__ == '__main__':
     parser.add_argument('--container-readable', action='store_true',
                         help='Make the generated pack index readable by the container UID (0644)')
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--policy",type=Path,help="Reviewed PF2e publication policy in YAML")
+    mode.add_argument("--discover",action="store_true",help="Private publication, credit and label inventory")
+    parser.add_argument("--manifest",type=Path,help="Write the exact private generated approval manifest")
     mode.add_argument('--review',type=Path,help='Approved publication and content manifest')
     mode.add_argument('--inventory',action='store_true',help='Private review candidates only. Never mount this file.')
     parser.add_argument('--daily',action='store_true')
