@@ -11,7 +11,7 @@ cache = runpy.run_path('scripts/pf2e-cache.py')
 
 
 class PackTests(unittest.TestCase):
-    def test_only_numeric_data_enters_cache(self):
+    def test_standalone_equipment_keeps_only_mechanics(self):
         item = dict(type="equipment",name="Lantern",system={
             "description":{"value":"private prose"}, "price":{"value":{"gp":2}},
             "bulk":{"value":0.1},"level":{"value":0},"traits":{"rarity":"common"},
@@ -151,7 +151,7 @@ class PackTests(unittest.TestCase):
             root = Path(tmp)
             output = root / "cache.json"
             rev = "a" * 40
-            index = dict(system="pf2e", revision=rev, format=5, entries=[cache["project"](self.monster())])
+            index = dict(system="pf2e", revision=rev, format=5, projection="monster-range-v2", entries=[cache["project"](self.monster())])
             cache["publish"](index, output)
             args = SimpleNamespace(output=output, ref="v14-dev", container_readable=False)
             git_results = [rev, "", rev, "", rev]
@@ -161,6 +161,75 @@ class PackTests(unittest.TestCase):
                 self.assertEqual(json.loads(output.read_bytes())["projection"], cache["PROJECTION"])
                 cache["refresh"](args)  # Only ls-remote on subsequent unchanged revisions.
 
+    def test_public_monster_text_is_inert_and_excludes_hidden_subtrees(self):
+        npc = self.monster()
+        npc["system"]["details"].update(
+            privateNotes="secret notes",
+            publicNotes=('<p><strong>Gate</strong> &amp; bell.</p><section class="secret revealed">'
+                         '<p>secret</p><section>nested</section>secret tail</section>'
+                         '<p data-visibility="gm">secret</p><span hidden>secret</span>'
+                         '<script>secret()</script><style>secret</style>'
+                         '<p><a href="secret">Alarm</a> @Check[will|dc:21|options:secret].</p>'
+                         '<p>@Damage[2d8[fire]] damage.</p>'))
+        npc["items"].append(dict(type="action", name="Watch", system={
+            "actionType": {"value": "passive"},
+            "description": {"value": "@Localize[PF2E.NPC.Abilities.Glossary.Guard]", "gm": "secret"}}))
+        row = cache["project"](npc, {"Guard": "<p>Watch for danger.</p>"})
+        self.assertNotIn("secret", json.dumps(row))
+        self.assertEqual(row["draft"]["description"], "Gate & bell.\nAlarm DC 21 Will.\n2d8 fire damage.")
+        self.assertEqual(row["draft"]["passives"][0]["description"], "Watch for danger.")
+        npc["system"]["details"].update(publicNotes="", blurb="Watchman")
+        self.assertEqual(cache["project"](npc)["draft"]["description"], "Watchman")
+
+    def test_item_refs_use_actual_pack_types_and_discard_ids_and_raw_enrichers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packs = root / "packs/pf2e"
+            (packs / "guards").mkdir(parents=True)
+            (packs / "magic").mkdir()
+            (root / "system.pf2e.json").write_text(json.dumps(dict(id="pf2e", packs=[
+                dict(type="Actor", name="guards", path="packs/guards"),
+                dict(type="Item", name="arcana", path="packs/magic")])))
+            spell = dict(type="spell", name="Misty Light", _id="A123456789abcdef", system={})
+            (packs / "magic/light.json").write_text(json.dumps(spell))
+            npc = self.monster()
+            npc["system"]["details"]["publicNotes"] = (
+                "See @UUID[Compendium.pf2e.arcana.Item.Misty Light]. "
+                "Cast @UUID[Compendium.pf2e.arcana.Item.A123456789abcdef]. "
+                "@UUID[Item.A123456789abcdef]{Local item}. "
+                "@UUID[Compendium.pf2e.other.Item.A123456789abcdef] "
+                "@UUID[Compendium.pf2e.other.Item.A123456789abcdef.ActiveEffect.A123456789abcdef] "
+                "[[/r 1d6]] @Macro[secret] {{template}}")
+            (packs / "guards/guard.json").write_text(json.dumps(npc))
+            result = cache["build"](root, "test")
+            doc = next(r["draft"] for r in result["entries"] if r["kind"] == "monster")
+            self.assertTrue(doc["description"].startswith(
+                "See [[Misty Light|Spell]]. Cast [[Misty Light|Spell]]. Local item."))
+            for unsafe in ("A123456789abcdef", "Compendium", "@", "[[/", "{{", "secret"):
+                self.assertNotIn(unsafe, json.dumps(result))
+
+    def test_text_budget_preserves_mechanics_and_truncates_only_at_whole_links(self):
+        npc = self.monster()
+        npc["system"]["details"]["publicNotes"] = "ž" * 4000
+        npc["items"].extend([
+            dict(type="spellcastingEntry", name="Study", _id="entry", system=dict(
+                prepared=dict(value="prepared"), tradition=dict(value="arcane"),
+                spelldc=dict(dc=18, value=7), slots={"slot2": dict(max=2, prepared=[dict(id="spell")] * 2)})),
+            dict(type="spell", name="Flash", _id="spell", system=dict(location=dict(value="entry"))),
+        ])
+        npc["items"].extend(dict(type="action", name=f"Move {i}", system={
+            "actionType": {"value": "free"},
+            "description": {"value": "é" * 493 + " @UUID[Compendium.pf2e.arcana.Item.Flash]"}})
+            for i in range(64))
+        row = cache["project"](npc, targets={("arcana", "Flash"): "[[Flash|Spell]]"})
+        draft = row["draft"]
+        self.assertEqual(len(draft["description"]), 3000)
+        self.assertIn(npc["name"], row["omitted"])
+        self.assertEqual(len(draft["actions"]), 64)
+        self.assertEqual(draft["actions"][0]["description"], "é" * 493 + "…")
+        self.assertEqual(draft["spellcasting"][0]["spells"], [dict(name="Flash", rank=2, uses=2)])
+        self.assertLess(len(json.dumps(draft, ensure_ascii=False, separators=(',', ':')).encode()), 30000)
+
     def test_monster_retains_its_own_numeric_components(self):
         npc = self.monster()
         rule = dict(key="Resistance", type="cold", value=4)
@@ -168,10 +237,10 @@ class PackTests(unittest.TestCase):
             dict(type="melee", name="Fist", system={
                 "bonus": {"value": 8}, "damageRolls": {"one": {"damageType": "bludgeoning", "damage": "1d4"}}}),
             dict(type="action", name="Call", system={"actionType": {"value": "action"},
-                 "actions": {"value": 3}, "description": {"value": "private prose"}, "rules": [rule]}),
+                 "actions": {"value": 3}, "description": {"value": "<p>Signal.</p>", "gm": "private prose"}, "rules": [rule]}),
             dict(type="action", name="Lookout", system={"actionType": {"value": "passive"}}),
             dict(type="lore", name="Harbour lore", system={"mod": {"value": 9}}),
-            dict(type="weapon", name="Sword", system={"description": {"value": "private prose"}}),
+            dict(type="weapon", name="Sword", system={"description": {"value": "Sharp.", "gm": "private prose"}}),
             dict(type="effect", name="Salt spray", system={"rules": [rule]}, _id="source-id")
         ])
         row = cache["project"](npc)
@@ -185,9 +254,9 @@ class PackTests(unittest.TestCase):
         self.assertEqual(d["languages"], ["common"])
         self.assertEqual(d["traits"], ["humanoid"])
         self.assertEqual(d["skills"], [dict(name="stealth", modifier=5), dict(name="Harbour lore", modifier=9)])
-        self.assertEqual(d["actions"], [dict(name="Call", cost=3, description="", rules=[rule])])
+        self.assertEqual(d["actions"], [dict(name="Call", cost=3, description="Signal.", rules=[rule])])
         self.assertEqual(d["passives"], [dict(name="Lookout", description="")])
-        self.assertEqual(d["items"], [dict(name="Sword", description="")])
+        self.assertEqual(d["items"], [dict(name="Sword", description="Sharp.")])
         self.assertEqual(d["effects"], [dict(name="Salt spray", description="", rules=[rule])])
 
     def test_unsupported_components_do_not_corrupt_other_fields(self):

@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Build an optional PWQ numeric index from an authorised PF2e source checkout.
+"""Build an optional PWQ template index from an authorised PF2e source checkout.
 
 Use a local source tree or an explicit upstream Git ref. Never execute game code.
 """
 import argparse
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
 import time
+import unicodedata
 
-LIMIT = 32 * 1024 * 1024
+LIMIT = 48 * 1024 * 1024
 REFERENCE = {"ancestry", "class", "feat", "spell", "action", "heritage", "background"}
 DAMAGE = {"bludgeoning", "piercing", "slashing", "bleed", "acid", "cold", "electricity",
           "fire", "sonic", "force", "vitality", "void", "mental", "poison", "spirit", "untyped"}
@@ -22,7 +24,7 @@ ISO_PERIODS = {"PT1M": "minute", "PT10M": "10-minutes", "PT1H": "hour", "P1D": "
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
 FORMAT = 5
 # Rebuild stale indexes after adding optional fields without breaking older readers.
-PROJECTION = "monster-range-v2"
+PROJECTION = "monster-descriptions-v3"
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -61,7 +63,130 @@ def reference(title, kind, data):
     return dict(kind="reference", title=title, summary=' · '.join(facts)[:320])
 
 
-def project(doc):
+# Transport only the visible, plain-language part of an NPC description.
+# Raw Foundry enrichers, rolls, secret sections and document IDs never cross
+# into an editable draft. Rebuild optional links from named PF2e Item targets.
+ENRICHER = re.compile(r'@(\w+)\[((?:[^\[\]]|\[[^\[\]]*\])*)\](?:\{([^{}]*)\})?')
+SECRET = re.compile(r'(?i)\b(?:secret|gm-only|gm-notes|hidden)\b')
+GLOSSARY = re.compile(r'@Localize\[PF2E\.NPC\.Abilities\.Glossary\.(\w+)\]')
+
+
+class PublicText(HTMLParser):
+    """Extract visible text, ignoring all attributes and opaque subtrees."""
+    blocks = {"p", "div", "li", "section", "tr", "hr", "br", "h1", "h2", "h3", "h4"}
+    void = {"br", "hr", "img", "input", "source", "link", "meta", "wbr"}
+    opaque = {"script", "style", "template", "iframe", "object", "svg", "noscript", "head"}
+
+    def __init__(self):
+        super().__init__()
+        self.text = []
+        self.hidden = []
+
+    def handle_starttag(self, tag, attrs):
+        if not self.hidden and tag in self.blocks:
+            self.text.append("\n")
+        if tag in self.void:
+            return
+        if self.hidden or tag in self.opaque or any(
+            key in ("hidden", "data-secret", "style") or
+            key == "class" and SECRET.search(value or "") or
+            key in ("data-visibility", "data-whose") and value not in ("all", "public") or
+            key == "aria-hidden" and value == "true" for key, value in attrs
+        ):
+            self.hidden.append(tag)
+
+    def handle_endtag(self, tag):
+        if self.hidden:
+            if tag == self.hidden[-1]:
+                self.hidden.pop()
+        elif tag in self.blocks:
+            self.text.append("\n")
+        elif tag in ("td", "th"):
+            self.text.append(" ")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.text.append(data)
+
+
+def plain_text(text):
+    return ''.join(' ' if c in '<>[]{}@' or (c != '\n' and not c.isprintable()) else c for c in text)
+
+
+def remember_item(targets, pack, doc):
+    """Resolve PF2e source names and built IDs locally, before reading NPC packs."""
+    kind, name = doc.get('type'), doc.get('name')
+    if not (isinstance(kind, str) and re.fullmatch('[A-Za-z][A-Za-z0-9-]{0,31}', kind)
+            and isinstance(name, str) and 1 <= len(name) <= 80 and name.strip() == name
+            and name[0].isalpha() and not re.match(r'[dD]\d', name)
+            and all(unicodedata.category(c)[0] in 'LMN' or c in " '’‘-–—&.,:()" for c in name)):
+        return
+    link = f'[[{name}|{kind.capitalize()}]]'
+    for key in (name, doc.get('_id')):
+        if isinstance(key, str) and key:
+            # Conflicting identities must not silently pick one type.
+            if targets.setdefault((pack, key), link) != link:
+                targets[pack, key] = ''
+
+
+def enriched_text(match, targets):
+    kind, body, caption = match.groups()
+    if kind == 'UUID':
+        target = re.fullmatch(r'Compendium\.pf2e\.([\w-]+)\.Item\.(.{1,80})', body)
+        if target:
+            pack, key = target.groups()
+            link = targets.get((pack, key))
+            if link:
+                return link
+            if not caption and not re.match(r'[a-zA-Z0-9]{16}(?:\.|$)', key):
+                return plain_text(key)
+        return plain_text(caption or '')
+    if caption:
+        return plain_text(caption)
+    if kind == 'Check':
+        check, *options = body.split('|')
+        dc = next((s[3:] for s in options if s.startswith('dc:') and s[3:].isdigit()), None)
+        return plain_text((f'DC {dc} ' if dc else '') + check.title())
+    if kind in ('Template', 'Damage'):
+        return plain_text(body.split('|')[0])
+    return ''
+
+
+def description(source, glossary, targets):
+    if not isinstance(source, str) or not source or len(source) > 65536:
+        return ''
+    parser = PublicText()
+    try:
+        parser.feed(GLOSSARY.sub(lambda m: glossary.get(m[1], ''), source, count=12))
+        parser.close()
+    except (AssertionError, ValueError):
+        return ''
+    text = ''.join(parser.text)
+    parts, start = [], 0
+    for match in ENRICHER.finditer(text):
+        parts.extend((plain_text(text[start:match.start()]), enriched_text(match, targets)))
+        start = match.end()
+    parts.append(plain_text(text[start:]))
+    lines = (' '.join(line.split()) for line in ''.join(parts).splitlines())
+    result = '\n'.join(line for line in lines if line)
+    return '' if PRIVATE.search(result) else result
+
+
+def glossary_for(root):
+    # PF2e stores common NPC abilities as references to its English glossary.
+    path = root / 'static/lang/en.json'
+    if (path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root.resolve())
+            and path.stat().st_size <= 2**20):
+        data = json.loads(path.read_text(encoding='utf8'))
+        try:
+            rows = data['PF2E']['NPC']['Abilities']['Glossary']
+            return {k: v for k, v in rows.items() if isinstance(v, str) and len(v) <= 8192}
+        except INVALID:
+            pass
+    return {}
+
+
+def project(doc, glossary=None, targets=None):
     title, kind, data = label(doc['name']), doc['type'], doc['system']
     draft = dict(system='pf2e', name=title, description='')
     omitted = []
@@ -100,7 +225,7 @@ def project(doc):
                      hp=number(attr['hp']['max'], 1, 5000), ac=number(attr['ac']['value'], 1, 80),
                      speed=0 if land is None else number(land, 0, 200), perception=number(data['perception']['mod']),
                      **{key:number(data['saves'][key]['value']) for key in ('fortitude','reflex','will')})
-        monster_components(doc, draft, omitted)
+        monster_components(doc, draft, omitted, glossary or {}, targets or {})
     elif kind in REFERENCE:
         return reference(title, kind, data)
     else:
@@ -475,7 +600,7 @@ def spellcasting(items, add, skip, archive):
         add("spellcasting", rituals, rituals["name"])
 
 
-def monster_components(doc, draft, omitted):
+def monster_components(doc, draft, omitted, glossary, targets):
     """Preserve embedded variants, never a name match from another pack."""
     def skip(name):
         if len(omitted) < 16 and name not in omitted:
@@ -549,6 +674,8 @@ def monster_components(doc, draft, omitted):
                 except INVALID:
                     skip(name)
     spellcasting(doc["items"], add, skip, archive)
+    details = data['details']
+    descriptions = [(draft, details.get("publicNotes") or details.get("blurb"), 3000)]
     for item in doc["items"]:
         try:
             if item["type"] in ("spellcastingEntry", "spell"):
@@ -585,9 +712,29 @@ def monster_components(doc, draft, omitted):
         else:
             if group in ("items", "actions", "passives", "effects"):
                 row["description"] = ""
+                source = item["system"].get("description")
+                if isinstance(source, dict):
+                    descriptions.append((row, source.get("value"), 500))
             add(group, row, name)
     for row in retained:
         add("preserved", row, row["name"])
+
+    # Add text last. Even a verbose template must never displace mechanics.
+    remaining = 29000 - len(json.dumps(draft, ensure_ascii=False, separators=(',', ':')).encode())
+    for row, source, limit in descriptions:
+        body = description(source, glossary, targets)
+        if len(body) > limit:
+            body = body[:limit - 1]
+            if body.rfind("[[") > body.rfind("]]"):
+                body = body[:body.rfind("[[")]
+            body = body.rstrip("[ ") + "…"
+            skip(row["name"])
+        size = len(json.dumps(body, ensure_ascii=False).encode()) - 2
+        if size <= remaining:
+            row["description"] = body
+            remaining -= size
+        elif size:
+            skip(row["name"])
 
 
 def collect(by_kind, doc):
@@ -614,7 +761,10 @@ def build(root, revision):
     if manifest['id'] != 'pf2e':
         raise ValueError('Expected PF2e')
     rows = []
+    glossary = glossary_for(root)
+    targets = {}
     by_kind = {key: {} for key in KINDS}
+    # Index standalone Item names and types before converting NPC links.
     # Prefer standalone documents to embedded NPC variants with the same name.
     for pack in sorted(manifest["packs"], key=lambda p: p.get("type") == "Actor"):
         folder = pack['path'].removeprefix('packs/')
@@ -628,12 +778,14 @@ def build(root, revision):
             doc = json.loads(path.read_text(encoding='utf8'))
             if not isinstance(doc, dict):
                 continue
+            if pack.get("type", "Item") == "Item":
+                remember_item(targets, pack["name"], doc)
             collect(by_kind, doc)
             if isinstance(doc.get("items"), list):
                 for item in doc["items"]:
                     collect(by_kind, item)
             try:
-                row = project(doc)
+                row = project(doc, glossary, targets)
                 if row:
                     rows.append(dict(row, pack='pf2e.'+label(pack['name'])))
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -688,7 +840,7 @@ def refresh(args):
             git('clone','--quiet','--depth=1','--filter=blob:none','--sparse','--branch',args.ref,upstream,folder)
             if git('-C',folder,'rev-parse','HEAD')!=rev:
                 raise ValueError('Upstream revision changed during refresh')
-            git('-C',folder,'sparse-checkout','set','packs/pf2e')
+            git('-C',folder,'sparse-checkout','set','packs/pf2e','static/lang')
             index=build(Path(folder),rev)
     else:
         index=build(args.source, args.revision)
