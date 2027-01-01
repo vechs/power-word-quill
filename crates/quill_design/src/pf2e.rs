@@ -1,6 +1,98 @@
 //! Pathfinder 2e GM Core pp. 75–76 encounter estimates for editors and the server.
 //! XP is a threat budget. It is not the award for each party member.
 
+/// Resource ceiling per list. The encoded creation has its own byte budget.
+pub const COMPONENT_LIMIT: usize = 256;
+/// Includes the optional primary strike on older drafts.
+pub const ATTACK_LIMIT: usize = 10;
+/// Common modifiers for every strike damage roll.
+pub const CATEGORIES: &[&str] = &["persistent", "precision", "splash"];
+
+/// Rule Elements per embedded PF2e document.
+pub const RULE_LIMIT: usize = 32;
+/// Time periods for limited-use PF2e actions.
+pub const ACTION_PERIODS: &[&str] = &[
+    "turn",
+    "round",
+    "minute",
+    "10-minutes",
+    "hour",
+    "day",
+    "week",
+    "month",
+    "year",
+];
+/// Strike damage also supports untyped damage.
+pub const DAMAGE: &[&str] = &[
+    "slashing",
+    "piercing",
+    "bludgeoning",
+    "fire",
+    "cold",
+    "electricity",
+    "acid",
+    "bleed",
+    "sonic",
+    "force",
+    "vitality",
+    "void",
+    "mental",
+    "poison",
+    "spirit",
+    "untyped",
+];
+/// Valid FlatModifier targets.
+pub const SELECTORS: &[&str] = &[
+    "ac",
+    "fortitude",
+    "reflex",
+    "will",
+    "perception",
+    "attack-roll",
+    "damage",
+    "saving-throw",
+    "skill-check",
+    "initiative",
+    "speed",
+    "strike-attack-roll",
+    "strike-damage",
+];
+/// Supported RollOption domains.
+pub const DOMAINS: &[&str] = &["all", "attack-roll", "damage", "skill-check"];
+/// Validate a literal option or trait.
+#[must_use]
+pub fn slug(s: &str, separators: &[u8]) -> bool {
+    let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    s.len() <= 80
+        && s.as_bytes().first().is_some_and(alnum)
+        && s.as_bytes()
+            .iter()
+            .all(|b| alnum(b) || separators.contains(b))
+}
+
+/// Validate one flat amount or dice term without evaluating expressions.
+#[must_use]
+pub fn damage(s: &str) -> bool {
+    fn decimal(raw: &str, min: u16, max: u16) -> bool {
+        raw.len() <= 3
+            && raw.as_bytes().iter().all(u8::is_ascii_digit)
+            && !(raw.len() > 1 && raw.starts_with('0'))
+            && raw.parse::<u16>().is_ok_and(|x| (min..=max).contains(&x))
+    }
+    let Some((n, rest)) = s.split_once('d') else {
+        return decimal(s, 1, 999);
+    };
+    let die = if let Some((die, bonus)) = rest.split_once(['+', '-']) {
+        if !decimal(bonus, 0, 100) {
+            return false;
+        }
+        die
+    } else {
+        rest
+    };
+    decimal(n, 1, 50) && matches!(die, "4" | "6" | "8" | "10" | "12")
+}
+
 /// A single proposed change to one group. Never remove a named group or change
 /// its level, since a level can be tied to an exact creature at GM review.
 #[derive(Debug, PartialEq, Eq)]

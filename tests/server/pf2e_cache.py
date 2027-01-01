@@ -4,6 +4,8 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 cache = runpy.run_path('scripts/pf2e-cache.py')
 
@@ -100,6 +102,43 @@ class PackTests(unittest.TestCase):
         }, items=[dict(type="melee", name="Sword", system={
             "bonus": {"value": 10}, "damageRolls": {"one": {"damageType": "slashing", "damage": "1d8+2"}}
         })])
+
+    def test_publication_is_source_metadata_and_only_exact_booleans_set_edition(self):
+        npc = self.monster()
+        title = "Harbour Adventures " + "X" * 70
+        source = dict(title=title, authors="private", license="ORC")
+        npc["system"]["details"]["publication"] = source
+        for value in (True, False, 1, 0, "true", None):
+            source["remaster"] = value
+            row = cache["project"](npc)
+            self.assertEqual(row["publication"], title)
+            self.assertNotIn("private", json.dumps(row))
+            self.assertNotIn("publication", row["draft"])
+            self.assertNotIn("remaster", row["draft"])
+            if type(value) is bool:
+                self.assertIs(row["remaster"], value)
+            else:
+                self.assertNotIn("remaster", row)
+        source.update(title="<script>", remaster=False)
+        row = cache["project"](npc)
+        self.assertNotIn("publication", row)
+        self.assertIs(row["remaster"], False)
+        self.assertNotIn("remaster", cache["project"](self.monster()))
+
+    def test_old_format_five_index_refreshes_once_without_upstream_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "cache.json"
+            rev = "a" * 40
+            index = dict(system="pf2e", revision=rev, format=5, entries=[cache["project"](self.monster())])
+            cache["publish"](index, output)
+            args = SimpleNamespace(output=output, ref="v14-dev", container_readable=False)
+            git_results = [rev, "", rev, "", rev]
+            with patch("subprocess.check_output", side_effect=git_results), patch.dict(
+                    cache["refresh"].__globals__, build=lambda path, revision: dict(index, projection=cache["PROJECTION"])):
+                cache["refresh"](args)
+                self.assertEqual(json.loads(output.read_bytes())["projection"], cache["PROJECTION"])
+                cache["refresh"](args)  # Only ls-remote on subsequent unchanged revisions.
 
     def test_monster_retains_its_own_numeric_components(self):
         npc = self.monster()

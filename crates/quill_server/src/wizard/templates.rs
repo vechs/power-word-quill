@@ -9,6 +9,7 @@ pub(super) struct Filter {
     kind: String,
     q: String,
     page: usize,
+    remaster: Option<bool>,
 }
 
 pub(super) async fn list(
@@ -21,7 +22,7 @@ pub(super) async fn list(
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
     }
-    let rows = search(&filter.kind, &filter.q, filter.page).await?;
+    let rows = search(&filter.kind, &filter.q, filter.page, filter.remaster).await?;
     tx.commit().await?;
     Ok(Json(rows))
 }
@@ -36,7 +37,7 @@ pub(super) async fn choices(
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
     }
-    if filter.page != 0 {
+    if filter.page != 0 || filter.remaster.is_some() {
         return Err(INVALID);
     }
     let data = lookup(&filter.kind, &filter.q).await?;
@@ -169,7 +170,19 @@ impl Index {
 }
 
 const PAGE_SIZE: usize = 20;
-fn project(index: &Index, kind: &str, query: &str, page: usize) -> Value {
+// Source books may be longer than draft labels. Treat optional metadata
+// from older caches or unknown editions as absent, never as Remaster.
+fn publication(row: &Value) -> Option<&str> {
+    row["publication"].as_str().filter(|s| {
+        !s.is_empty()
+            && s.trim() == *s
+            && !s.contains(['\n', '\u{2028}', '\u{2029}'])
+            && s.chars().count() <= 160
+            && pf2e::plain(s, true)
+    })
+}
+
+fn project(index: &Index, kind: &str, query: &str, page: usize, remaster_only: bool) -> Value {
     let mut matches = index
         .entries
         .iter()
@@ -180,6 +193,7 @@ fn project(index: &Index, kind: &str, query: &str, page: usize) -> Value {
             };
             let target = if kind == "encounter" { "monster" } else { kind };
             source_kind == target
+                && (!remaster_only || row["remaster"] == true)
                 && (query.is_empty()
                     || row["title"]
                         .as_str()
@@ -191,6 +205,14 @@ fn project(index: &Index, kind: &str, query: &str, page: usize) -> Value {
         let title = &row["title"];
         let mut result = json!({"title": title, "pack": row["pack"]});
         let source = &row["draft"];
+        if kind == "monster" {
+            if let Some(book) = publication(row) {
+                result["publication"] = json!(book);
+            }
+            if let Some(remaster) = row["remaster"].as_bool() {
+                result["remaster"] = json!(remaster);
+            }
+        }
         match kind {
             "reference" => result["summary"] = row["summary"].clone(),
             "encounter" => {
@@ -215,8 +237,14 @@ fn project(index: &Index, kind: &str, query: &str, page: usize) -> Value {
     }
     json!({"templates":templates,"revision":index.revision,"page":page,"more":matches.next().is_some()})
 }
-pub(crate) async fn search(kind: &str, q: &str, page: usize) -> ApiResult<Value> {
+pub(crate) async fn search(
+    kind: &str,
+    q: &str,
+    page: usize,
+    remaster: Option<bool>,
+) -> ApiResult<Value> {
     if page >= 40000 / PAGE_SIZE
+        || (remaster.is_some() && kind != "monster")
         || q.chars().count() > 80
         || !matches!(kind, "item" | "monster" | "encounter" | "reference")
     {
@@ -227,7 +255,7 @@ pub(crate) async fn search(kind: &str, q: &str, page: usize) -> ApiResult<Value>
     tokio::task::spawn_blocking(move || {
         read_index().map_or_else(
             || json!({"templates":[]}),
-            |i| project(&i, &kind, &query, page),
+            |i| project(&i, &kind, &query, page, remaster == Some(true)),
         )
     })
     .await
@@ -253,6 +281,11 @@ mod tests {
                 assert!(choice(kind, row), "Rejected {kind} choice {i}");
             }
         }
+        for row in &original.entries {
+            if row["draft"]["kind"] == "monster" && row.get("publication").is_some() {
+                assert!(publication(row).is_some(), "Rejected source book");
+            }
+        }
         let index = read_index().expect("loaded");
         if index.entries.len() != original.entries.len() {
             for (i, row) in original.entries.iter().enumerate() {
@@ -265,11 +298,48 @@ mod tests {
         assert!(count > 0);
         let mut total = 0;
         for page in 0..count.div_ceil(PAGE_SIZE) {
-            let response = project(&index, "monster", "", page);
+            let response = project(&index, "monster", "", page, false);
             total += response["templates"].as_array().expect("page").len();
         }
         assert_eq!(count, total);
         println!("Reached all {total} monsters");
+    }
+
+    #[test]
+    fn remaster_filter_precedes_pagination_and_keeps_metadata_out_of_drafts() {
+        let draft = json!({"system":"pf2e","kind":"monster","name":"Warden","description":"",
+            "level":2,"hp":28,"ac":16,"fortitude":8,"reflex":5,"will":7,"perception":7,"speed":25});
+        let mut entries = vec![
+            json!({"pack":"pf2e.coast","title":"Warden unknown","draft":draft}),
+            json!({"pack":"pf2e.coast","title":"Warden malformed","draft":draft,"publication":"<script>","remaster":"true"}),
+            json!({"pack":"pf2e.coast","title":"Warden legacy","draft":draft,"publication":"Previous edition","remaster":false}),
+            json!({"pack":"pf2e.coast","title":"Other","draft":draft,"remaster":true}),
+        ];
+        let book = "W".repeat(88);
+        entries.extend((0..=PAGE_SIZE).map(|i|json!({"pack":"pf2e.coast","title":format!("Warden {i}"),"draft":draft,"publication":book,"remaster":true})));
+        let mut index = Index {
+            revision: "r1".into(),
+            system: "pf2e".into(),
+            choices: Default::default(),
+            entries,
+        };
+        index.retain_templates();
+        let all = project(&index, "monster", "ward", 0, false);
+        for i in [0, 1] {
+            assert!(all["templates"][i].get("publication").is_none());
+            assert!(all["templates"][i].get("remaster").is_none());
+        }
+        assert_eq!(all["templates"][2]["remaster"], false);
+        let first = project(&index, "monster", "ward", 0, true);
+        let last = project(&index, "monster", "ward", 1, true);
+        assert_eq!(first["more"], true);
+        assert_eq!(first["templates"][0]["title"], "Warden 0");
+        assert_eq!(first["templates"][0]["publication"], book);
+        assert_eq!(first["templates"][0]["draft"], draft);
+        assert_eq!(last["more"], false);
+        assert_eq!(last["templates"].as_array().expect("templates").len(), 1);
+        assert_eq!(last["templates"][0]["title"], format!("Warden {PAGE_SIZE}"));
+        assert_eq!(last["templates"][0]["remaster"], true);
     }
 
     #[test]
@@ -287,10 +357,13 @@ mod tests {
             ],
         };
         index.retain_templates();
-        let result = project(&index, "item", "ens", 0);
+        let result = project(&index, "item", "ens", 0, false);
         assert_eq!(result["templates"].as_array().expect("array").len(), 1);
         assert!(!result.to_string().contains("hidden"));
-        assert_eq!(project(&index, "item", "nope", 0)["templates"], json!([]));
+        assert_eq!(
+            project(&index, "item", "nope", 0, false)["templates"],
+            json!([])
+        );
     }
 
     #[test]
@@ -303,8 +376,8 @@ mod tests {
         index.entries[0]["draft"]["actions"][0]["cost"] = json!(4);
         index.entries.push(index.entries[1].clone());
         index.retain_templates();
-        let first = project(&index, "monster", "ward", 0);
-        let last = project(&index, "monster", "ward", 1);
+        let first = project(&index, "monster", "ward", 0, false);
+        let last = project(&index, "monster", "ward", 1, false);
         assert_eq!(first["more"], true);
         assert_eq!(first["templates"][0]["title"], "Warden 1");
         assert_eq!(last["more"], false);
@@ -314,8 +387,10 @@ mod tests {
         assert_eq!(last["templates"][0]["draft"], draft);
         assert!(validate_draft(&draft).is_err());
         assert!(
-            validate_draft(&project(&index, "encounter", "ward", 1)["templates"][0]["draft"])
-                .is_ok()
+            validate_draft(
+                &project(&index, "encounter", "ward", 1, false)["templates"][0]["draft"]
+            )
+            .is_ok()
         );
     }
 }

@@ -719,7 +719,11 @@ fn ten_strikes_share_one_budget_and_keep_independent_damage() {
     ] {
         app.accounts_action(&format!("a:wizard-pf:{a}"), "");
     }
+    app.set("wizard--damage", "1 2");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard--damage", "2d6 + 3");
     let edited = app.wizard_draft().expect("primary + nine");
+    assert_eq!(edited["damage"], "2d6+3");
     assert_eq!(arr(&edited, "attacks").len(), 9);
     assert_eq!(
         edited["attacks"][0]["extra_damage"],
@@ -842,4 +846,28 @@ fn local_index_round_trip() {
         checked += 1;
     }
     assert!(checked > 0);
+}
+
+#[test]
+fn remaster_filter_restarts_and_scopes_each_page() {
+    let mut app = open();
+    app.accounts_action("a:wizard-templates", "");
+    app.set("wizard-q", "Guard");
+    app.accounts_action("a:wizard-remaster", "");
+    let suffix = "/templates?kind=monster&q=Guard&remaster=true";
+    assert!(s(last(&app), "path").ends_with(suffix));
+    app.accounts_reply("a:wizard-find",json!({"templates":[{"title":"Guard","pack":"example","publication":"Coastal Creatures","remaster":true}],"more":true}));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Coastal Creatures · Remaster"));
+    app.accounts_action("a:wizard-next", "");
+    assert!(s(last(&app), "path").ends_with(&format!("{suffix}&page=1")));
+    app.accounts_reply(
+        "a:wizard-find",
+        json!({"templates":[{"title":"Legacy result","pack":"example"}]}),
+    );
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("Legacy result"));
+    app.accounts_action("a:wizard-remaster", "");
+    assert!(s(last(&app), "path").ends_with("monster&q=Guard"));
+    app.accounts_reply("a:wizard-find", json!({"templates":[]}));
+    app.set("wizard-pack-kind", "item");
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("Remaster Only"));
 }

@@ -90,6 +90,10 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
                 && speed <= 500
                 && (-10..=50).contains(&attack)
                 && pf2e::damage(&damage)
+                && !damage.contains('-')
+                && damage
+                    .split_once('d')
+                    .is_some_and(|(n, _)| n.parse::<u8>().is_ok_and(|n| n <= 10))
         }
         Draft::Encounter {
             system,

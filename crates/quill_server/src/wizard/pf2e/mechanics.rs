@@ -1,64 +1,11 @@
 //! Mechanical data is parsed, never evaluated. Permit only literal AND
 //! predicates and one validated level expression shared with the relay.
+pub(super) use super::combat::slug;
+pub(crate) use super::combat::{
+    ACTION_PERIODS as PERIODS, CATEGORIES, COMPONENT_LIMIT as MAX_COMPONENTS,
+    DAMAGE as DAMAGE_TYPES, DOMAINS, RULE_LIMIT as MAX_RULES, SELECTORS,
+};
 use super::*;
-
-pub(crate) const MAX_COMPONENTS: usize = 256;
-pub(crate) const MAX_RULES: usize = 32;
-pub(crate) const DAMAGE_TYPES: &[&str] = &[
-    "bludgeoning",
-    "piercing",
-    "slashing",
-    "bleed",
-    "acid",
-    "cold",
-    "electricity",
-    "fire",
-    "sonic",
-    "force",
-    "vitality",
-    "void",
-    "mental",
-    "poison",
-    "spirit",
-    "untyped",
-];
-pub(crate) const SELECTORS: &[&str] = &[
-    "ac",
-    "fortitude",
-    "reflex",
-    "will",
-    "perception",
-    "attack-roll",
-    "damage",
-    "saving-throw",
-    "skill-check",
-    "initiative",
-    "speed",
-    "strike-attack-roll",
-    "strike-damage",
-];
-pub(crate) const DOMAINS: &[&str] = &["all", "attack-roll", "damage", "skill-check"];
-pub(crate) const CATEGORIES: &[&str] = &["persistent", "precision", "splash"];
-pub(crate) const PERIODS: &[&str] = &[
-    "turn",
-    "round",
-    "minute",
-    "10-minutes",
-    "hour",
-    "day",
-    "week",
-    "month",
-    "year",
-];
-
-pub(super) fn slug(s: &str, separators: &[u8]) -> bool {
-    let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    s.len() <= 80
-        && s.as_bytes().first().is_some_and(alnum)
-        && s.as_bytes()
-            .iter()
-            .all(|b| alnum(b) || separators.contains(b))
-}
 
 #[derive(Deserialize)]
 #[serde(tag = "key", deny_unknown_fields)]

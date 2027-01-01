@@ -1,5 +1,10 @@
 //! Shared PF2e component and automation controls for creation editors.
 
+pub use crate::pf2e::{
+    ACTION_PERIODS, ATTACK_LIMIT, CATEGORIES, COMPONENT_LIMIT, DAMAGE, RULE_LIMIT,
+};
+/// Resistances and weaknesses exclude the final untyped choice.
+pub const TYPED_DAMAGE: &[&str] = DAMAGE.split_at(DAMAGE.len() - 1).0;
 /// Shared action symbols. Regular actions overlap by half a diamond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionPips {
@@ -49,13 +54,6 @@ impl ActionPips {
         }
     }
 }
-
-/// Resource ceiling per list. The encoded creation has its own byte budget.
-pub const COMPONENT_LIMIT: usize = 256;
-/// Includes the optional primary strike on older drafts.
-pub const ATTACK_LIMIT: usize = 10;
-/// Common modifiers for every strike damage roll.
-pub const CATEGORIES: &[&str] = &["persistent", "precision", "splash"];
 
 /// Component families exposed by the PF2e editor. The server independently
 /// validates everything on save and the connector before Foundry review.
@@ -209,39 +207,4 @@ pub const RULES: &[(&str, &str)] = &[
     ("Weakness", "Weakness"),
     ("RollOption", "Roll option"),
     ("DamageDice", "Damage dice"),
-];
-/// Rule Elements per embedded PF2e document.
-pub const RULE_LIMIT: usize = 32;
-/// Time periods for limited-use PF2e actions.
-pub const ACTION_PERIODS: &[&str] = &[
-    "turn",
-    "round",
-    "minute",
-    "10-minutes",
-    "hour",
-    "day",
-    "week",
-    "month",
-    "year",
-];
-/// Resistances and weaknesses exclude the final untyped choice.
-pub const TYPED_DAMAGE: &[&str] = DAMAGE.split_at(DAMAGE.len() - 1).0;
-/// Strike damage also supports untyped damage.
-pub const DAMAGE: &[&str] = &[
-    "slashing",
-    "piercing",
-    "bludgeoning",
-    "fire",
-    "cold",
-    "electricity",
-    "acid",
-    "bleed",
-    "sonic",
-    "force",
-    "vitality",
-    "void",
-    "mental",
-    "poison",
-    "spirit",
-    "untyped",
 ];

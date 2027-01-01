@@ -62,7 +62,11 @@ pub(super) fn catalogue(context: bool) -> Value {
         .iter_mut()
         .find(|entry| entry["name"] == "wizard_templates")
     {
-        templates["inputSchema"]["properties"]["page"] = number(0, 1999);
+        let schema = &mut templates["inputSchema"];
+        schema["properties"]["page"] = number(0, 1999);
+        schema["properties"]["remaster"] = json!({"type":"boolean","description":"Monster templates only. True selects confirmed Remaster books. False or omission includes legacy and unknown editions. Source metadata stays outside the draft."});
+        schema["if"] = json!({"required":["remaster"]});
+        schema["then"] = json!({"properties":{"kind":{"const":"monster"}}});
     }
     for (kind, mut fields) in [
         (
@@ -230,17 +234,24 @@ impl Scope {
                 action.ok_or(INVALID)
             }
             "wizard_templates"
-                if fields.len() == 2 || fields.len() == 3 && fields.contains_key("page") =>
+                if fields
+                    .keys()
+                    .all(|f| matches!(f.as_str(), "kind" | "query" | "page" | "remaster")) =>
             {
                 let page = fields
                     .get("page")
                     .map_or(Some(0), Value::as_u64)
                     .and_then(|v| usize::try_from(v).ok())
                     .ok_or(INVALID)?;
+                let remaster = fields
+                    .get("remaster")
+                    .map(|v| v.as_bool().ok_or(INVALID))
+                    .transpose()?;
                 let mut result = crate::wizard::templates::search(
                     fields.get("kind").and_then(Value::as_str).ok_or(INVALID)?,
                     fields.get("query").and_then(Value::as_str).ok_or(INVALID)?,
                     page,
+                    remaster,
                 )
                 .await?;
                 for row in result["templates"].as_array_mut().ok_or(INVALID)? {

@@ -560,7 +560,18 @@ impl App {
             "a:wizard-world" | "a:wizard-world-start" | "a:wizard-world-use" => {
                 self.world_reply(tag, &data)
             }
-            "a:wizard-find" => w.templates = data,
+            "a:wizard-find" => {
+                if w.pack.remaster
+                    && arr(&data, "templates")
+                        .iter()
+                        .any(|t| t["remaster"] != true)
+                {
+                    w.templates = Value::Null;
+                    self.notice = "Update the server and PF2e index to filter by edition.".into();
+                } else {
+                    w.templates = data;
+                }
+            }
             "a:wizard-choices" => w.parts.packs = data,
             "a:wizard-issue" => {
                 w.mcp = s(&data, "token").to_owned();

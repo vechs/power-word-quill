@@ -20,12 +20,7 @@ use Field::{
     OptionalText, Slots, Text, Tokens,
 };
 fn valid_slug(term: &str, colon: bool) -> bool {
-    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    term.len() <= 80
-        && term.bytes().next().is_some_and(plain)
-        && term
-            .bytes()
-            .all(|b| plain(b) || matches!(b, b'-' | b'_') || (colon && b == b':'))
+    quill_design::pf2e::slug(term, if colon { b":_-" } else { b"_-" })
 }
 pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'static str, Field)] {
     if system == "dnd5e" && kind != "encounter" {
@@ -181,21 +176,7 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             (
                 "selector",
                 "Applies to",
-                Choice(&[
-                    "ac",
-                    "fortitude",
-                    "reflex",
-                    "will",
-                    "perception",
-                    "attack-roll",
-                    "saving-throw",
-                    "skill-check",
-                    "initiative",
-                    "speed",
-                    "strike-attack-roll",
-                    "strike-damage",
-                    "damage",
-                ]),
+                Choice(quill_design::pf2e::SELECTORS),
             ),
             (
                 "type",
@@ -215,11 +196,7 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("predicate", "All conditions (comma-separated)", Tokens),
         ],
         "RollOption" => &[
-            (
-                "domain",
-                "Domain",
-                Choice(&["all", "attack-roll", "damage", "skill-check"]),
-            ),
+            ("domain", "Domain", Choice(quill_design::pf2e::DOMAINS)),
             ("option", "Option", Text("")),
             ("predicate", "All conditions (comma-separated)", Tokens),
         ],
@@ -369,10 +346,32 @@ impl App {
             {
                 continue;
             }
+            if *k == "damage" && matches!(kind, "primary" | "attack" | "damage_row") {
+                let roll = if let Some((dice, rest)) = raw.split_once(['+', '-']) {
+                    format!(
+                        "{}{}{}",
+                        dice.trim_end(),
+                        &raw[dice.len()..=dice.len()],
+                        rest.trim_start()
+                    )
+                } else {
+                    raw.to_owned()
+                };
+                if !quill_design::pf2e::damage(&roll) {
+                    return Err("Use a flat amount or one roll such as 2d6+4. Add a damage component for another roll.".into());
+                }
+                row[k] = json!(roll);
+                continue;
+            }
             let value = match spec {
                 Slots => {
-                    let counts=raw.split(',').map(|s|s.trim().parse::<u8>().ok().filter(|n|*n<=99)).collect::<Option<Vec<_>>>()
-                    .filter(|a|a.len()<=11).ok_or("Enter up to 11 slot counts from 0 to 99, separated by commas starting at rank 0.")?;
+                    let counts = raw.split(',')
+                        .map(|s| s.trim().parse::<u8>().ok().filter(|n| *n<=99))
+                        .collect::<Option<Vec<_>>>()
+                    .filter(|a|a.len()<=11)
+                    .ok_or(
+                        "Enter up to 11 slot counts from 0 to 99, separated by commas starting at rank 0.",
+                    )?;
                     json!(counts)
                 }
                 Tokens => {

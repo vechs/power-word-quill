@@ -27,7 +27,7 @@ function syntheticIndex(){
             actions:[{name:'Harbour cry',cost:1,description:''},{name:'Gale',cost:2,description:''}],
             passives:[{name:'Wind sense',description:''}]
         }
-        return {title,kind:'monster',pack:'pf2e.coast',draft}
+        return {title,kind:'monster',pack:'pf2e.coast',publication:index===20?'Coastal Creatures':'Tales of the Old Pier',remaster:index===20,draft}
     })
     return {format:5,system:'pf2e',revision:'synthetic',entries}
 }
@@ -64,6 +64,12 @@ async function exerciseWorkspace(host,url,password){
             if(host.resize)await host.resize(width,height)
             else await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1})
             await delay(200)
+            const focus={strikes:'Attack name',casting:'Casting entry','monster-automation':'Applies to'}[name]
+            if(focus){
+                await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent===${JSON.stringify(focus)}).scrollIntoView({block:'center'})`)
+                await delay(100)
+            }
+            if(name==='remaster')await evaluate('document.querySelector(".wizard-header").scrollIntoView()')
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true)
             if(name!=='role'){
                 await checkWorkspace()
@@ -126,7 +132,6 @@ async function exerciseWorkspace(host,url,password){
     await fill('Damage dice','2d6')
     await fill('Damage type','spirit')
     await fill('Only when','In fog')
-    await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent==='Attack name').scrollIntoView({block:'center'})`)
     await shots('strikes')
     await click('Spellcasting · 0')
     await click('Add custom')
@@ -136,7 +141,6 @@ async function exerciseWorkspace(host,url,password){
     await click('Add spell')
     await fill('Spell name','Sea light')
     await fill('Uses','2')
-    await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent==='Casting entry').scrollIntoView({block:'center'})`)
     await shots('casting')
     await click('Actions · 0')
     let totalActions=0
@@ -162,7 +166,6 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('Applies to'))
     await fill('All conditions (comma-separated)','self:in-water')
     await fill('Modifier or @actor.level','@actor.level')
-    await evaluate(`[...document.querySelectorAll('button[data-control]')].find(el=>el.textContent==='Flat modifier').scrollIntoView({block:'center'})`)
     await shots('monster-automation')
     await click('Save to library')
     await wait(has('Suggest rules · Sound the bell'))
@@ -193,12 +196,19 @@ async function exerciseWorkspace(host,url,password){
     await click('Search packs')
     await wait(has('Beacon guard 20'))
     assert.equal(await evaluate(has(templateTitle)),false)
+    await wait(has('Tales of the Old Pier · Legacy'))
     await click('Next page')
     await wait(has(templateTitle))
     assert.equal(await evaluate(has('Beacon guard 20')),false)
     const option=(scope,name)=>`[...document.querySelectorAll("button[data-control]")].find(el=>
         el.closest(${JSON.stringify(scope)}) && el.textContent.includes(${JSON.stringify(name)}))`
+    await wait(has('Coastal Creatures · Remaster'))
+    await click('Remaster Only')
+    await wait(`[...document.querySelectorAll('button')].some(el=>el.textContent==='Remaster Only' && el.getAttribute('aria-pressed')==='true')`)
     await wait(option('.wizard-workspace',templateTitle)+'!=null')
+    assert.equal(await evaluate(has('Tales of the Old Pier')),false)
+    assert.equal(await evaluate(has('Previous page')),false)
+    await shots('remaster')
     await evaluate(option('.wizard-workspace',templateTitle)+'.click()')
     await wait(has('Use as template'))
     await wait(option('.wizard-template-pick','Harbour cry')+'!=null')

@@ -8,10 +8,22 @@ use std::collections::BTreeSet;
 pub(super) struct Selection {
     query: String,
     kind: String,
+    pub(super) remaster: bool,
     pub(super) selected: Option<usize>,
     excluded: BTreeSet<(&'static str, usize)>,
 }
 
+fn source(t: &Value) -> String {
+    let source = t["publication"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| s(t, "pack"));
+    match t["remaster"].as_bool() {
+        Some(true) => format!("{source} · Remaster"),
+        Some(false) => format!("{source} · Legacy"),
+        None => source.to_owned(),
+    }
+}
 impl App {
     fn current_results(&self) -> bool {
         let w = &self.accounts.wizard;
@@ -35,6 +47,10 @@ impl App {
             return;
         }
         let mut path = format!("/templates?kind={kind}&q={}", pack_query(&query));
+        let remaster = kind == "monster" && self.accounts.wizard.pack.remaster;
+        if remaster {
+            path.push_str("&remaster=true");
+        }
         if page != 0 {
             use std::fmt::Write;
             write!(path, "&page={page}").expect("write to string");
@@ -43,6 +59,7 @@ impl App {
         w.pack = Selection {
             query,
             kind,
+            remaster,
             ..Selection::default()
         };
         w.templates = Value::Null;
@@ -51,6 +68,16 @@ impl App {
 
     pub(super) fn template_action(&mut self, action: &str) {
         let w = &self.accounts.wizard;
+        if action == "a:wizard-remaster"
+            && w.pack.selected.is_none()
+            && self.get("wizard-pack-kind") == "monster"
+        {
+            let flag = !w.pack.remaster;
+            self.accounts.wizard.pack.remaster = flag;
+            self.accounts.wizard.templates = Value::Null;
+            self.search_templates(0);
+            return;
+        }
         if w.pack.selected.is_none() && action == "a:wizard-find" {
             self.search_templates(0);
             return;
@@ -146,7 +173,7 @@ impl App {
             rows.push(command("Back to results", "a:wizard-results").glyph(Glyph::Back.path()));
             let mut picker = vec![
                 text("h3", s(t, "title")),
-                text("small", s(t, "pack")),
+                text("small", source(t)),
                 caption(
                     "small",
                     "Choose components to copy. You can edit the base statistics and attacks afterwards.",
@@ -196,7 +223,23 @@ impl App {
             "Template name",
             field("textinput", "wizard-q", self.get("wizard-q")),
         ));
-        rows.push(primary("Search packs", "a:wizard-find"));
+        let mut controls = vec![primary("Search packs", "a:wizard-find")];
+        if self.get("wizard-pack-kind") == "monster" {
+            controls.push(
+                command("Remaster Only", "a:wizard-remaster")
+                    .class("template-component")
+                    .checked(w.pack.remaster)
+                    .glyph(
+                        if w.pack.remaster {
+                            Glyph::Check
+                        } else {
+                            Glyph::Checklist
+                        }
+                        .path(),
+                    ),
+            );
+        }
+        rows.push(row(controls));
         if !self.current_results() {
             return;
         }
@@ -228,7 +271,7 @@ impl App {
             } else {
                 rows.push(
                     button(
-                        format!("{} · {}", s(t, "title"), s(t, "pack")),
+                        format!("{} · {}", s(t, "title"), source(t)),
                         format!("a:wizard-template:{i}"),
                     )
                     .class("foundry-entry"),

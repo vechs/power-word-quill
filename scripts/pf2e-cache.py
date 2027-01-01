@@ -21,6 +21,8 @@ ISO_PERIODS = {"PT1M": "minute", "PT10M": "10-minutes", "PT1H": "hour", "P1D": "
                "P1W": "week", "P1M": "month", "P1Y": "year"}
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
 FORMAT = 5
+# Rebuild stale indexes after adding optional fields without breaking older readers.
+PROJECTION = "monster-publication-v1"
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -104,6 +106,17 @@ def project(doc):
     else:
         return
     row = dict(kind=draft['kind'], title=title, draft=draft)
+    if kind == "npc":
+        # Book and rules edition describe the source, never the editable draft.
+        # Do not infer an edition from a pack, licence or book title.
+        source = data["details"].get("publication")
+        if isinstance(source, dict):
+            if isinstance(source.get("remaster"), bool):
+                row["remaster"] = source["remaster"]
+            try:
+                row["publication"] = label(source.get("title"), 160)
+            except ValueError:
+                pass  # Keep the monster even when the book title is unsafe.
     if omitted:
         row["omitted"] = omitted
     return row
@@ -617,7 +630,8 @@ def build(root, revision):
     if not rows or len(rows)>40000:
         raise ValueError('No compatible records or index too large')
     choices = {key: [values[k] for k in sorted(values)] for key, values in by_kind.items()}
-    return dict(system='pf2e', revision=label(revision), entries=rows, choices=choices, format=FORMAT)
+    return dict(system='pf2e', revision=label(revision), entries=rows, choices=choices,
+                format=FORMAT, projection=PROJECTION)
 
 
 def publish(index, path, *, container_readable=False):
@@ -655,7 +669,8 @@ def refresh(args):
                 current = None
             # Replace a damaged cache or one produced for a different deployment mode.
             if (isinstance(current, dict) and current.get('system') == 'pf2e'
-                    and current.get('format') == FORMAT and current.get('revision') == rev and current.get('entries')
+                    and current.get('format') == FORMAT and current.get('projection') == PROJECTION
+                    and current.get('revision') == rev and current.get('entries')
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
                 return
         with tempfile.TemporaryDirectory() as folder:

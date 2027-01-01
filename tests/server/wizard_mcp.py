@@ -44,6 +44,29 @@ def exercise(env, west, east):
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
     response=call('wizard_templates',kind='monster',query='Sentinel')['templates'][0]
     assert response['preserved_count']==1 and 'preserved' not in response['draft']
+    assert schemas["wizard_templates"]["properties"]["remaster"]["type"]=="boolean"
+    url=path+"/templates?kind=monster&q=Sentinel"
+    for flag in (True,False):
+        for page in (0,1):
+            data=api(east,url+f"&remaster={str(flag).lower()}&page={page}",gm)
+            model=call("wizard_templates",kind="monster",query="Sentinel",remaster=flag,page=page)
+            assert data["more"] == model["more"] == (page==0)
+            assert len(data["templates"]) == len(model["templates"]) == (20 if page==0 else 1 if flag else 3)
+            for row, projected in zip(data["templates"],model["templates"]):
+                assert row["title"]==projected["title"]
+                assert row.get("publication")==projected.get("publication")
+                assert row.get("remaster")==projected.get("remaster")
+                assert "publication" not in row["draft"] and "remaster" not in row["draft"]
+                assert projected["preserved_count"]==1 and "preserved" not in projected["draft"]
+                if flag:
+                    assert row["publication"]=="Revised bestiary" and row["remaster"] is True
+            if not flag and page==0:
+                assert "remaster" not in data["templates"][0] and data["templates"][1]["remaster"] is False
+    assert call("wizard_templates",kind="item",query="",remaster=True) is None
+    assert call("wizard_templates",kind="monster",query="",remaster="true") is None
+    api(east,path+"/templates?kind=encounter&remaster=true",gm,status=400)
+    api(east,path+"/choices?kind=actions&remaster=true",gm,status=400)
+    api(east,url+"&remaster=no",gm,status=400)
     original=api(east,path+"/templates?kind=monster&q=Sentinel",gm)['templates'][0]['draft']
     assert original['preserved']==archive
     original.pop('system')
@@ -176,6 +199,10 @@ if __name__=='__main__':
                       hp=30,speed=20,fortitude=3,reflex=4,will=5,perception=6,preserved=archive)
         path.write_text(json.dumps(dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
             dict(title='Sentinel',pack='pf2e.synthetic',draft=template),
+            dict(title="Sentinel legacy",pack="pf2e.synthetic",draft=template,
+                 remaster=False,publication="Early bestiary"),
+            *(dict(title=f"Sentinel {i}",pack="pf2e.synthetic",draft=template,
+                   remaster=True,publication="Revised bestiary") for i in range(21)),
             dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
         fixture['PWQ_PF2E_CACHE']=str(path)
         with server(fixture) as first,server(fixture) as second:

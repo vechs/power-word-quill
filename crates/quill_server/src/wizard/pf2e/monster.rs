@@ -106,7 +106,7 @@ impl Monster {
             && labels(&self.traits)
             && labels(&self.languages)
             && self.skills.iter().all(Skill::valid)
-            && self.attacks.len() <= 10
+            && self.attacks.len() <= combat::ATTACK_LIMIT
             && self.attacks.iter().all(Attack::valid)
             && [&self.items, &self.passives, &self.effects]
                 .into_iter()

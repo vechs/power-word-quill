@@ -334,8 +334,7 @@ impl WizardSession {
                 .strip_prefix("/templates?kind=")
                 .and_then(|s| s.split_once("&q="))
                 .is_some_and(|(kind, q)| {
-                    // Page zero has no suffix. Accept only the canonical decimal
-                    // page emitted by the wizard, never another query option.
+                    // Require the canonical option order, including the optional page.
                     let q = match q.split_once("&page=") {
                         Some((query, page))
                             if !page.starts_with('0')
@@ -346,6 +345,11 @@ impl WizardSession {
                         }
                         Some(_) => return false,
                         None => q,
+                    };
+                    let q = if kind == "monster" {
+                        q.strip_suffix("&remaster=true").unwrap_or(q)
+                    } else {
+                        q
                     };
                     matches!(kind, "item" | "monster" | "encounter" | "reference")
                         && q.len() <= 450
@@ -451,7 +455,21 @@ mod tests {
     #[test]
     fn native_template_pages_are_bounded_and_read_only() {
         let root = "/templates?kind=monster&q=Glass%20Harbour";
-        for suffix in ["", "&page=1", "&page=1999"] {
+        for path in [
+            format!("{root}&remaster=true&remaster=true"),
+            format!("{root}&remaster=false"),
+            format!("{root}&page=1&remaster=true"),
+            "/templates?kind=item&q=&remaster=true".into(),
+        ] {
+            assert!(!WizardSession::permits("GET", &path));
+        }
+        for suffix in [
+            "",
+            "&page=1",
+            "&page=1999",
+            "&remaster=true",
+            "&remaster=true&page=1999",
+        ] {
             let path = format!("{root}{suffix}");
             assert!(WizardSession::permits("GET", &path));
             for method in ["POST", "PUT", "DELETE"] {

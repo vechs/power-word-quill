@@ -3,6 +3,7 @@
 use super::*;
 #[path = "../../../quill_design/src/pf2e.rs"]
 mod combat;
+pub(super) use combat::damage;
 pub(crate) mod mechanics;
 mod monster;
 mod preservation;
@@ -74,27 +75,6 @@ pub(super) fn plain(s: &str, description: bool) -> bool {
         && !s
             .split(|c: char| !c.is_ascii_hexdigit())
             .any(|run| run.len() >= 64)
-}
-
-pub(super) fn damage(s: &str) -> bool {
-    fn decimal(raw: &str, min: u16, max: u16) -> bool {
-        raw.len() <= 3
-            && raw.as_bytes().iter().all(u8::is_ascii_digit)
-            && !(raw.len() > 1 && raw.starts_with('0'))
-            && raw.parse::<u16>().is_ok_and(|x| (min..=max).contains(&x))
-    }
-    let Some((n, rest)) = s.split_once('d') else {
-        return decimal(s, 1, 999);
-    };
-    let die = if let Some((die, bonus)) = rest.split_once(['+', '-']) {
-        if !decimal(bonus, 0, 100) {
-            return false;
-        }
-        die
-    } else {
-        rest
-    };
-    decimal(n, 1, 50) && matches!(die, "4" | "6" | "8" | "10" | "12")
 }
 
 fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> {

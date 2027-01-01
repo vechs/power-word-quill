@@ -776,11 +776,11 @@ impl Desktop {
             {"id":Uuid::new_v4(),"status":"saved","draft":{"system":"pf2e","name":"Beacon keeper","kind":"monster"}}]}));
         if name == "Template" {
             model.activate("a:wizard-templates");
-            model.activate("a:wizard-find");
+            model.activate("a:wizard-remaster");
             let request = model.request().expect("synthetic pack search");
             model.reply(
                 request["tag"].as_str().expect("pack search tag"),
-                json!({"templates":[{"title":"Windwatch Guardian","pack":"pf2e.coast","draft":{
+                json!({"templates":[{"title":"Windwatch Guardian","pack":"pf2e.coast","publication":"Coastal Creatures","remaster":true,"draft":{
                     "name":"Windwatch Guardian","kind":"monster","system":"pf2e",
                     "traits":["elemental"],"languages":["common"],"skills":[{"name":"stealth","modifier":8}],
                     "actions":[{"name":"Harbour cry","cost":1,"description":""},{"name":"Gale","cost":2,"description":""}],

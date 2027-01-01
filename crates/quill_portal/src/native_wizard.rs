@@ -276,7 +276,11 @@ mod tests {
         w.activate("a:wizard-find");
         let find = w.request().expect("pack search");
         assert!(s(&find, "path").ends_with("/templates?kind=monster&q=Guard"));
-        w.reply("a:wizard-find",json!({"templates":[{"title":"Guard","pack":"pf2e.coast","draft":{
+        w.reply("a:wizard-find", json!({"templates":[]}));
+        w.activate("a:wizard-remaster");
+        let filtered = w.request().expect("filtered templates");
+        assert!(s(&filtered, "path").ends_with("/templates?kind=monster&q=Guard&remaster=true"));
+        w.reply("a:wizard-find",json!({"templates":[{"title":"Guard","pack":"pf2e.coast","publication":"Coastal Creatures","remaster":true,"draft":{
             "name":"Guard","kind":"monster","system":"pf2e","level":3,"hp":48,"ac":19,"speed":25,
             "fortitude":10,"reflex":8,"will":7,"perception":9,"strike":"Claw","attack":12,
             "damage":"1d8+5","damage_type":"slashing","traits":["water","elemental"],
