@@ -3020,6 +3020,7 @@
   "Update the Foundry module if its preview omits the export folder.": "Update the Foundry module if its preview omits the export folder.",
   "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.": "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.",
   "Check for duplicate names or a changed destination in Foundry before sending again.": "Check for duplicate names or a changed destination in Foundry before sending again.",
+  "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.": "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.",
   "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.": "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
   "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.": "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.",
   "Review for Foundry": "Review for Foundry",

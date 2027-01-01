@@ -3020,6 +3020,7 @@
   "Update the Foundry module if its preview omits the export folder.": "如果预览中未显示导出文件夹，请更新 Foundry 模块。",
   "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.": "请输入单独的 GM 资料库令牌，切勿使用中继的 GM 注册密钥。当前在线的 GM 须在 Foundry 中批准创建。",
   "Check for duplicate names or a changed destination in Foundry before sending again.": "再次发送前，请在 Foundry 中检查是否有重名或目标变更。",
+  "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.": "导出未完成。请在重新发送前检查 Foundry 中的 PWQ Exports 和 pwq-artwork 文件夹。",
   "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.": "部分文档可能已存在。再次发送前，请检查 Foundry 中的场景、日志和战斗追踪器。",
   "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.": "检查场景和日志中的 PWQ Exports，然后查看战斗追踪器。旧版模块可能只创建了日志。",
   "Review for Foundry": "为 Foundry 审核",

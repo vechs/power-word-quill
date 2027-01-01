@@ -3020,6 +3020,7 @@
   "Update the Foundry module if its preview omits the export folder.": "미리보기에 내보내기 폴더가 없으면 Foundry 모듈을 업데이트하세요.",
   "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.": "별도의 GM 라이브러리 토큰을 입력하세요. 릴레이의 GM 등록 키는 절대 사용하지 마세요. 현재 활동 중인 GM이 Foundry에서 생성을 승인해야 합니다.",
   "Check for duplicate names or a changed destination in Foundry before sending again.": "다시 보내기 전에 Foundry에서 이름이 중복되거나 대상이 변경되었는지 확인하세요.",
+  "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.": "내보내기가 완료되지 않았습니다. 다시 보내기 전에 Foundry에서 PWQ Exports와 pwq-artwork 폴더를 확인하세요.",
   "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.": "일부 문서가 이미 있을 수 있습니다. 다시 보내기 전에 Foundry의 장면, 저널, 전투 추적기를 확인하세요.",
   "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.": "장면과 저널에서 PWQ Exports를 확인한 다음 전투 추적기를 확인하세요. 이전 모듈은 저널만 만들었을 수 있습니다.",
   "Review for Foundry": "Foundry 검토",

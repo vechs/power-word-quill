@@ -180,7 +180,8 @@ fn revoked_review_destination_cannot_use_a_pending_approval() {
 fn wizard_receipts_are_final_and_never_trigger_retries() {
     for (kind, status, message) in [
         ("item", "reused", "GM chose an existing Foundry item"),
-        ("monster", "partial", "Check its spellcasting"),
+        ("monster", "partial", "pwq-artwork"),
+        ("item", "partial", "pwq-artwork"),
         (
             "encounter",
             "created",

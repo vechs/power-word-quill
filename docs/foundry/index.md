@@ -60,9 +60,9 @@ In a description, write `[[Fireball]]` to link an item by name. Use `[[Fireball|
 
 Save a monster or item and choose **Upload artwork** in the desktop or web wizard. Choose a static PNG up to 4096 pixels on each side. The wizard shows your campaign’s limit. Choosing a file uploads it immediately. PWQ retains a resized copy for the entry and lets you preview, replace or remove it. See [server setup](../server/api.md#campaign-artwork).
 
-Exporting artwork requires a paired relay and an updated connector. The connector copies the reviewed portrait into Foundry before creating the document. For a monster without an upload it looks for a unique exact name in enabled compendium artwork and then in supported Paizo galleries. Check the proposed source in Foundry. Ambiguous names are left alone.
+Exporting artwork requires a paired relay and an updated connector. The connector copies the reviewed portrait into Foundry before creating the document. If Media Optimizer converts the PNG to WebP in the same folder with the same filename stem, the connector uses that WebP. For incomplete exports, check both **PWQ Exports** and the `pwq-artwork` folder before resending. For a monster without an upload it looks for a unique exact name in enabled compendium artwork and then in supported Paizo galleries. Check the proposed source in Foundry. Ambiguous names are left alone.
 
-A matching token keeps its existing frame. For a portrait without a token, the connector prefers Tokenizer 2 and falls back to Tokenizer when available. Neither module is required. A partial result can mean the portrait or actor was saved before token creation failed. Inspect the world before trying again.
+A matching token keeps its existing frame. For a portrait without a token, the connector prefers Tokenizer 2. It draws the configured frame directly into the new token image so the world’s dynamic ring stays off for that token. Existing actors and placed tokens keep their previous settings. If Tokenizer 2 is unavailable, the connector can use the original Tokenizer. Neither module is required. A partial result can mean the portrait or actor was saved before token creation failed. Inspect the world before trying again.
 
 ### Prepare an encounter
 

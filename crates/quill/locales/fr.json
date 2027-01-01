@@ -3020,6 +3020,7 @@
   "Update the Foundry module if its preview omits the export folder.": "Mettez le module Foundry à jour si l’aperçu ne mentionne pas le dossier d’exportation.",
   "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.": "Saisissez le jeton distinct de la bibliothèque du MJ. N’utilisez jamais la clé d’enregistrement du MJ auprès du relais. Le MJ actif doit approuver la création dans Foundry.",
   "Check for duplicate names or a changed destination in Foundry before sending again.": "Avant de renvoyer, vérifiez dans Foundry si des noms sont en double ou si la destination a changé.",
+  "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.": "Export incomplet. Vérifiez PWQ Exports et le dossier pwq-artwork dans Foundry avant de renvoyer.",
   "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.": "Certains documents existent peut-être déjà. Consultez les scènes, les journaux et le suivi des combats dans Foundry avant de renvoyer.",
   "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.": "Vérifiez PWQ Exports dans Scènes et Journaux, puis le suivi des combats. Les anciennes versions du module peuvent n’avoir créé que le journal.",
   "Review for Foundry": "Vérifier pour Foundry",

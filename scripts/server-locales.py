@@ -124,6 +124,7 @@ def generate():
         'Actors → PWQ Exports · New private NPC',
         'Scenes and Journals → PWQ Exports · An inactive scene links to a private journal and an unstarted combat.',
         'Check for duplicate names or a changed destination in Foundry before sending again.',
+        'Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.',
         'Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.',
         'GM library token',
         'Created in Foundry. Your campaign library entry is unchanged.',

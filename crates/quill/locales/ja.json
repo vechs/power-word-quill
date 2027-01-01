@@ -3020,6 +3020,7 @@
   "Update the Foundry module if its preview omits the export folder.": "プレビューにエクスポート先のフォルダーが表示されない場合は、Foundry モジュールを更新してください。",
   "Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry.": "専用の GM ライブラリトークンを入力してください。リレーの GM 登録キーは絶対に使用しないでください。作成には Foundry でアクティブな GM の承認が必要です。",
   "Check for duplicate names or a changed destination in Foundry before sending again.": "再送する前に Foundry で名前の重複や送信先の変更を確認してください。",
+  "Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.": "エクスポートが完了しませんでした。再送信する前に、Foundry の PWQ Exports と pwq-artwork フォルダーを確認してください。",
   "Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.": "一部のドキュメントはすでに作成されている可能性があります。再送する前に Foundry のシーン、ジャーナル、戦闘トラッカーを確認してください。",
   "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal.": "シーンとジャーナルの PWQ Exports を確認し、次に戦闘トラッカーを確認してください。古いモジュールではジャーナルしか作成されていない可能性があります。",
   "Review for Foundry": "Foundry 用に確認",

@@ -498,7 +498,7 @@ impl App {
                     "reused" if w.approved["draft"]["kind"] == "item"=>"The GM chose an existing Foundry item. No copy was created and no edits were applied.",
                     "rejected"=>"The GM declined the request.",
                     "conflict"=>"Check for duplicate names or a changed destination in Foundry before sending again.",
-                    "partial" if w.approved["draft"]["kind"] == "monster"=>"The NPC was created, but some spell links could not be confirmed. Check its spellcasting in Foundry before sending again.",
+                    "partial" if w.approved["draft"]["kind"] != "encounter"=>"Export incomplete. Check PWQ Exports and the pwq-artwork folder in Foundry before sending again.",
                     "partial"=>"Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
                     "created_legacy"=>"Foundry confirmed creation. This connection did not report full encounter support. Check Scenes, Journals and the combat tracker before taking further action.",
                     "unsupported_artwork"=>"Nothing sent. Update the relay and Foundry connector to support artwork, then reconnect the GM.",
