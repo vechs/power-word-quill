@@ -32,7 +32,7 @@ fn native(node: &mut Node) {
     if node.action == "a:wizard-review" {
         *node = caption(
             "small",
-            "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.",
+            "Open Campaign wizard in the browser to send this entry for GM approval.",
         );
         return;
     }
@@ -196,7 +196,7 @@ mod tests {
             w.activate("a:wizard-view:0");
             let view = w.view();
             assert_eq!(
-                format!("{view:?}").contains("Review for Foundry"),
+                format!("{view:?}").contains("send this entry for GM approval"),
                 provider == "foundry"
             );
             assert_eq!(

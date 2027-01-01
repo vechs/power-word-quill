@@ -96,6 +96,14 @@ const wire=JSON.stringify({op:'wizard',draft:ranged})
 const ticket={nonce:'a'.repeat(32),digest:'b'.repeat(64),proof:'c'.repeat(64),expires:1919191919,world}
 const approval={wire,ticket}
 const paired=()=>run('send',{token:undefined,draft:ranged,approval})
+for(const features of [undefined,['strike_range']]) {
+    await paired()
+    socket.onopen()
+    socket.frame({op:'ready',features})
+    assert.deepEqual(socket.messages,[ticket])
+    assert.equal(outcomes.pop().status,'unavailable')
+    assert.ok(socket.closed)
+}
 await paired()
 socket.onopen()
 assert.deepEqual(socket.messages,[ticket])

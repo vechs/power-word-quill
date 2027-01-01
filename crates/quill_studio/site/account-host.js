@@ -447,6 +447,7 @@ function sendWizard({epoch,relay,world,token,draft,approval}) {
                 const message=JSON.parse(data)
                 if(!submitted && message.op==='ready') {
                     const features=Array.isArray(message.features)?message.features:null
+                    if(approval && !features?.includes('wizard_grant'))return failed()
                     if([draft,...(draft.attacks||[])].some(a=>a.range_increment!=null || a.range_max!=null)
                         && !features?.includes('strike_range'))return finish('unsupported_range')
                     if(draft.kind==='encounter' && features && !features.includes('encounter_set'))return finish('unsupported_encounter')
