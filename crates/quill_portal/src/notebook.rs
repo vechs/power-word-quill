@@ -281,6 +281,20 @@ impl App {
         self.notebook.detail = true;
         self.reset_notebook_filters();
     }
+    fn empty_notebook(&self) -> bool {
+        self.tab == "Notebook"
+            && self.knowledge.status == knowledge::LibraryStatus::Ready
+            && self.get("n:filter").trim().is_empty()
+            && self.notebook.kind.is_none()
+            && self.entries().next().is_none()
+    }
+
+    fn create_note() -> Node {
+        command(Kind::Note.title_key(false), "n:new")
+            .glyph(quill_design::Glyph::Add.path())
+            .class("primary")
+    }
+
     pub(crate) fn notebook_actions(&self) -> Vec<Node> {
         if self.role() == "viewer" {
             return vec![];
@@ -288,7 +302,10 @@ impl App {
         if self.journal_tab() {
             return self.journal_new_entry().into_iter().collect();
         }
-        let mut actions = vec![command("New note", "n:new").glyph("add").class("primary")];
+        let mut actions = Vec::new();
+        if !self.empty_notebook() {
+            actions.push(Self::create_note());
+        }
         actions.extend(self.resume_action());
         if !arr(&self.transcript, "references").is_empty()
             && self.selected["access"]["copy"] != false
@@ -300,6 +317,26 @@ impl App {
     pub(crate) fn notebook_view(&self) -> Node {
         if self.tab == "Knowledge" {
             return self.journal_view();
+        }
+        if self.empty_notebook() {
+            let mut body = vec![caption("h2", "Notebook")];
+            if self.role() != "viewer" {
+                let mut actions = vec![Self::create_note()];
+                if self.editor() {
+                    actions.push(
+                        command(Kind::Handout.title_key(false), "n:new:handout")
+                            .glyph(quill_design::Glyph::Book.path()),
+                    );
+                }
+                body.push(row(actions));
+            }
+            body.push(Self::library_notice(
+                quill_design::journal::LibraryNotice::Empty,
+            ));
+            return group(
+                "notebook notebook-browser notebook-empty",
+                vec![group("note-index", body)],
+            );
         }
         let q = self.get("n:filter").trim().to_lowercase();
         let unread: u64 = self.entries().filter_map(|m| m["unread"].as_u64()).sum();

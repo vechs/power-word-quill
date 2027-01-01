@@ -17,7 +17,7 @@ impl App {
 
     pub(super) fn theme_options(&self) -> Vec<Node> {
         let mut draft = self.theme_draft();
-        let mut options = vec![caption("h3", "Preview")];
+        let mut options = vec![caption("h3", "Appearance")];
         if draft.contrast {
             options.push(caption(
                 "small",
@@ -32,7 +32,12 @@ impl App {
             let mut preview = group(
                 "theme-preview",
                 vec![
-                    caption("strong", mode).class(if light { "theme-light" } else { "theme-dark" }),
+                    node("strong")
+                        .class(if light { "theme-light" } else { "theme-dark" })
+                        .child(
+                            command(mode, if light { "a:pref-light" } else { "a:pref-dark" })
+                                .checked(selected == light),
+                        ),
                     group(
                         "theme-example",
                         vec![
@@ -76,7 +81,11 @@ mod tests {
         app.start_preferences();
         let saved = app.profile.clone();
         app.set("theme", quill_design::CUSTOM);
-        app.set("light", "true");
+        app.tab = "Preferences".into();
+        app.set("pref-tab", "1");
+        app.accounts_action("a:pref-dark", "");
+        assert!(!app.theme_draft().light);
+        app.accounts_action("a:pref-light", "");
         app.set("rgb2", "#ffbbcc");
         app.set("rgb6", "#005599");
         let view = app.theme_options();

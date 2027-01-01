@@ -117,6 +117,11 @@ impl App {
             return;
         }
         self.open("a:relay");
+        // Opening the Library from Foundry selects its pane. Pairing only
+        // copies setup. The reader socket still needs a separate user action.
+        if tag == "a:relay-browse" {
+            self.set("relay-browse", "true");
+        }
         self.set(
             "relay-provider",
             if data["provider"] == "owlbear" {
@@ -161,9 +166,11 @@ impl App {
         }
     }
     pub(super) fn relay_action(&mut self, action: &str, value: &str) {
-        if action == "a:relay" && self.selected["campaign_id"].is_string() {
+        if (action == "a:relay" || (action == "a:relay-browse" && self.tab == "Foundry"))
+            && self.selected["campaign_id"].is_string()
+        {
             self.open("a:loading");
-            self.request("a:relay", "GET", &self.relay_path(), Value::Null);
+            self.request(action, "GET", &self.relay_path(), Value::Null);
             return;
         }
         if self.modal != "a:relay" || self.accounts.relay.busy {
@@ -370,7 +377,10 @@ impl App {
             }
             ("setup-check", "" | "paired") => self.accounts.relay.setup.receive(&msg),
             ("suspended", _) => self.close(),
-            ("paired", "copying") => self.set("relay-stream", "paired"),
+            ("paired", "copying") => {
+                self.set("relay-stream", "paired");
+                self.accounts.relay.library.visible = self.get("relay-browse") == "true";
+            }
             ("error", "copying") => {
                 self.set("relay-stream", "");
                 self.notice = "Could not copy setup. Check clipboard access.".into();

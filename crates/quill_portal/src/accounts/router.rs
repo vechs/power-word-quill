@@ -76,6 +76,17 @@ impl App {
                 return;
             }
             match action {
+                "a:pref-light" | "a:pref-dark" if self.get("pref-tab") == "1" => {
+                    self.set(
+                        "light",
+                        if action == "a:pref-light" {
+                            "true"
+                        } else {
+                            "false"
+                        },
+                    );
+                    return;
+                }
                 "a:preferences" => return,
                 "a:signout" | "a:profile" | "a:security" | "a:handoffs" => self.exit_preferences(),
                 "a:cancel-preferences" => {

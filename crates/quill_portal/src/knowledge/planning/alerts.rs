@@ -15,6 +15,7 @@ const EVENTS: [&str; 4] = [
 pub(super) struct State {
     scope: Option<Scope>,
     pending: String,
+    configured: bool,
     options: Vec<Proposal>,
     deliveries: Vec<Delivery>,
     review: Option<(Uuid, Proposal)>,
@@ -263,6 +264,7 @@ impl App {
         }
         self.knowledge.desk.alerts = State {
             scope: Some(scope),
+            configured: !arr(data, "destinations").is_empty(),
             options,
             changed: a.checking.is_some(),
             deliveries: arr(data, "deliveries")
@@ -317,7 +319,14 @@ impl App {
             ));
         }
         if a.options.is_empty() {
-            main.push(caption("p", "No results"));
+            main.push(caption(
+                "p",
+                if a.configured {
+                    "No eligible announcements. Check the event settings and upcoming session time."
+                } else {
+                    "No announcement destinations configured for this campaign."
+                },
+            ));
         }
         let mut index = 0;
         for dest in a.options.chunk_by(|a, b| a.destination == b.destination) {
@@ -394,6 +403,34 @@ mod tests {
         assert!(app.effects.is_empty());
         format!("k:desk:alerts:confirm:{}", review.0)
     }
+    #[test]
+    fn missing_destinations_differ_from_empty_events_and_unavailable_service() {
+        let (mut app, mut data) = fixture();
+        for (response, message) in [
+            (
+                json!({"version":1, "destinations":[], "deliveries":[]}),
+                "No announcement destinations configured for this campaign.",
+            ),
+            (
+                {
+                    data["destinations"][0]["events"] = json!({});
+                    data
+                },
+                "No eligible announcements. Check the event settings and upcoming session time.",
+            ),
+            (Value::Null, "Unavailable"),
+        ] {
+            app.action("k:desk:alerts:load", "");
+            reply(&mut app, &response);
+            assert!(find(&app.desk_view(), message).is_some());
+        }
+        app.workspace["role"] = json!("editor");
+        app.catalog = json!({});
+        assert!(find(&app.desk_view(), "Announcements").is_none());
+        app.action("k:desk:alerts:load", "");
+        assert!(app.effects.is_empty());
+    }
+
     #[test]
     fn approval_sends_only_reviewed_fields_once() {
         let (mut app, data) = fixture();

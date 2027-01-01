@@ -17,9 +17,26 @@ struct Bookmark {
 }
 
 #[derive(Default)]
-pub(crate) struct Bookmarks(Vec<Bookmark>);
+pub(crate) struct Bookmarks(Vec<Bookmark>, Vec<Position>);
+
+#[derive(Serialize, Deserialize)]
+struct Position {
+    scope: Key,
+    centre: Key,
+    list: bool,
+    diagram: bool,
+}
 
 impl Bookmarks {
+    pub(crate) fn load_positions(&mut self, data: &Value) {
+        self.1 = data
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(32)
+            .filter_map(|v| serde_json::from_value(v.clone()).ok())
+            .collect();
+    }
     pub(crate) fn load(&mut self, data: &Value) {
         self.0 = data
             .as_array()
@@ -70,10 +87,48 @@ impl App {
         self.effect(json!({"kind":"graph-bookmarks","list":self.graph_bookmarks.0}));
     }
 
+    pub(super) fn remember_graph_position(&mut self) {
+        let Some(scope) = self.graph_scope() else {
+            return;
+        };
+        let k = &self.knowledge;
+        if k.center.is_empty() {
+            return;
+        }
+        let list = &mut self.graph_bookmarks.1;
+        list.retain(|p| p.scope != scope);
+        list.insert(
+            0,
+            Position {
+                scope,
+                centre: digest(scope, &k.center),
+                list: k.list_mode,
+                diagram: k.explore_diagram,
+            },
+        );
+        list.truncate(32);
+        self.effect(json!({"kind":"graph-positions","list":self.graph_bookmarks.1}));
+    }
+
     pub(super) fn resolve_graph_bookmarks(&mut self) {
         let Some(scope) = self.graph_scope() else {
             return;
         };
+        // A saved centre is a hint only. Resolve it against newly granted items.
+        if self.knowledge.center.is_empty()
+            && let Some(position) = self.graph_bookmarks.1.iter().find(|p| p.scope == scope)
+        {
+            self.knowledge.list_mode = position.list;
+            self.knowledge.explore_diagram = !position.list && position.diagram;
+            if let Some(id) = self
+                .items
+                .iter()
+                .filter_map(|v| v["id"].as_str())
+                .find(|id| digest(scope, id) == position.centre)
+            {
+                id.clone_into(&mut self.knowledge.center);
+            }
+        }
         let typed = graph::has_typed_links(&self.items);
         if !typed {
             self.knowledge.filter.view.relation = None;
@@ -128,6 +183,29 @@ mod tests {
         };
         app.graph_start();
         app
+    }
+
+    #[test]
+    fn position_survives_reload_without_ids_or_revealing_hidden_nodes() {
+        let mut app = sample();
+        app.knowledge_action("k:node:entry-47", "");
+        app.knowledge_action("k:list", "");
+        let state = &app.effects.last().expect("saved")["list"];
+        assert!(!state.to_string().contains("entry-47"));
+        let mut fresh = sample();
+        fresh.graph_bookmarks.load_positions(state);
+        fresh.knowledge = Knowledge::default();
+        fresh.graph_start();
+        assert!(fresh.knowledge.list_mode);
+        assert_eq!(fresh.knowledge.center, "entry-47");
+        fresh.items.pop();
+        fresh.knowledge = Knowledge::default();
+        fresh.graph_start();
+        assert_eq!(fresh.knowledge.center, "first");
+        fresh.workspace["user_id"] = json!("another");
+        fresh.knowledge = Knowledge::default();
+        fresh.graph_start();
+        assert!(!fresh.knowledge.list_mode);
     }
 
     #[test]

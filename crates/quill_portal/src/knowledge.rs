@@ -22,6 +22,7 @@ pub(super) enum LibraryStatus {
 
 #[derive(Default)]
 pub(super) struct Knowledge {
+    pub(super) last_page: Option<quill_design::navigation::Page>,
     pub(super) status: LibraryStatus,
     center: String,
     history: GraphHistory<String, GraphInspector>,
@@ -158,7 +159,12 @@ impl App {
                 self.board_action(action, value)
             }
             _ => {
+                let before = (k.center.clone(), k.list_mode, k.explore_diagram);
                 k.graph_action(&self.items, action, value);
+                if before.0 != k.center || before.1 != k.list_mode || before.2 != k.explore_diagram
+                {
+                    self.remember_graph_position();
+                }
                 if action.starts_with("k:save:") || action.starts_with("k:forget:") {
                     self.store_graph_bookmarks();
                 }

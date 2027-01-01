@@ -819,7 +819,13 @@ impl App {
     pub(super) fn editor_action(&mut self, op: &str, id: &str, _: &str, value: &str) {
         match op {
             "writing" => self.writing_action(id),
-            "new" => self.new_note("", ""),
+            "new" if id == "handout" => {
+                if self.empty_notebook() && self.editor() && self.modal.is_empty() {
+                    self.new_note("", "");
+                    self.set("n:kind", Kind::Handout.key());
+                }
+            }
+            "new" if id.is_empty() => self.new_note("", ""),
             "outline" => {
                 if let Some(kind) = self.draft_outline() {
                     let text =

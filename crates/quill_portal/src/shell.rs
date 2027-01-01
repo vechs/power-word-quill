@@ -163,7 +163,7 @@ impl App {
                 &link.text
             };
             let translated = self.labels[title].as_str().unwrap_or(&link.text);
-            let journal_alias = link.action == "tab:Knowledge"
+            let journal_alias = link.action == "tab:Journal"
                 && (page_matches("Knowledge", query)
                     || page_matches(self.message("Knowledge"), query));
             if !journal_alias
@@ -174,7 +174,7 @@ impl App {
             }
             if query.trim().is_empty() {
                 let group = match link.action.as_str() {
-                    "tab:Knowledge"
+                    "tab:Journal"
                     | "tab:Graph"
                     | "tab:Board"
                     | "tab:Timeline"
@@ -250,6 +250,12 @@ impl App {
         if !self.demo {
             self.effect(json!({"kind":"s:stop"}));
         }
+        if let Some(
+            page @ (Page::Journal | Page::Graph | Page::Board | Page::Timeline | Page::Prepare),
+        ) = Page::from_tab(tab)
+        {
+            self.knowledge.last_page = Some(page);
+        }
         tab.clone_into(&mut self.tab);
         self.knowledge.status = knowledge::LibraryStatus::Unavailable;
         if self.demo {
@@ -298,12 +304,7 @@ impl App {
             let button = if page == KnowledgePage::Transfer {
                 command(mode, "collection:campaign").checked(self.current_route() == "transfer")
             } else {
-                let route = if page == KnowledgePage::Journal {
-                    "Knowledge"
-                } else {
-                    mode
-                };
-                command(mode, format!("tab:{route}")).checked(route == self.tab)
+                command(mode, format!("tab:{mode}")).checked(page.page().tab() == self.tab)
             };
             tools.push(button.glyph(page.icon().path()).hint(mode));
         }
@@ -580,6 +581,22 @@ impl App {
             _ if action.starts_with("k:") => self.knowledge_action(action, value),
             _ if action.starts_with("home:") => self.home_action(action),
             _ if action.starts_with("read:") => self.open_note(&action[5..]),
+            "tab:Knowledge" | "tab:Journal" => {
+                if self.tabs().contains(&"Knowledge") {
+                    let target = if action == "tab:Journal" || self.campaign_paused() {
+                        Page::Journal
+                    } else {
+                        self.knowledge.last_page.unwrap_or(Page::Journal)
+                    };
+                    if target == Page::Transfer && !self.demo {
+                        if self.tab != "Collections" {
+                            self.collections_action("collection:campaign", "");
+                        }
+                    } else if self.tab != target.tab() {
+                        self.go(target.tab());
+                    }
+                }
+            }
             _ if action.starts_with("tab:") => self.go(&action[4..]),
             _ if action.starts_with("a:") => self.accounts_action(action, value),
             _ if action.starts_with("s:") => self.sessions_action(action, value),
@@ -720,6 +737,25 @@ mod navigation_tests {
                     "collection:campaign" | "a:security" | "a:plan"
                 ))
         );
+    }
+
+    #[test]
+    fn knowledge_resumes_last_view_while_journal_is_explicit_and_campaign_scoped() {
+        let mut app = App {
+            demo: true,
+            ..Default::default()
+        };
+        app.enter_demo();
+        app.action("tab:Graph", "");
+        app.action("tab:Notebook", "");
+        app.action("tab:Knowledge", "");
+        assert_eq!(app.current_route(), "graph");
+        app.action("tab:Journal", "");
+        assert_eq!(app.current_route(), "journal");
+        app.action("tab:Timeline", "");
+        app.select_session(json!({"id":"other","campaign_id":"other"}));
+        app.action("tab:Knowledge", "");
+        assert_eq!(app.current_route(), "journal");
     }
 
     #[test]

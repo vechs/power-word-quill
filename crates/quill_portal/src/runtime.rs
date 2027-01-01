@@ -73,6 +73,9 @@ impl Controller {
         }
         if boot["authenticated"] == true || boot["demo"] == true {
             this.app.graph_bookmarks.load(&boot["graphBookmarks"]);
+            this.app
+                .graph_bookmarks
+                .load_positions(&boot["graphPositions"]);
         }
         this.app.compact = boot["compact"] == true;
         this.app.demo = boot["demo"] == true;

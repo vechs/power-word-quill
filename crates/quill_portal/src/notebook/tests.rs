@@ -1634,3 +1634,27 @@ fn markers_stage_body_only_and_recheck_the_cover_revision() {
     a.notebook_action("n:unpin:0", "");
     assert_eq!(a.get("n:text"), "On the pier\n");
 }
+
+#[test]
+fn empty_reader_has_one_scoped_creation_action_per_allowed_kind() {
+    let mut a = app();
+    a.items.clear();
+    a.knowledge.status = knowledge::LibraryStatus::Ready;
+    for role in ["viewer", "player", "editor", "owner"] {
+        a.workspace["role"] = json!(role);
+        let view = a.notebook_view();
+        assert!(view.has("notebook-empty"));
+        assert_eq!(contains_text(&view, "New note"), role != "viewer");
+        assert!(!a.notebook_actions().iter().any(|n| n.action == "n:new"));
+        assert_eq!(contains_text(&view, "New handout"), a.editor());
+        a.notebook_action("n:new:handout", "");
+        if a.editor() {
+            assert_eq!(a.get("n:kind"), "handout");
+            a.close();
+        } else {
+            assert!(a.modal.is_empty());
+        }
+    }
+    a.knowledge.status = knowledge::LibraryStatus::Unavailable;
+    assert!(!a.notebook_view().has("notebook-empty"));
+}

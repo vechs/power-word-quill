@@ -208,7 +208,14 @@ impl App {
                 grouped.len() - 1
             });
             let (target, sessions) = &mut grouped[i];
-            if session["id"] == self.selected["id"] {
+            if session["id"] == self.selected["id"]
+                || (self.selected["campaign_id"] != cid
+                    && self
+                        .accounts
+                        .last_sessions
+                        .get(cid)
+                        .is_some_and(|id| id == s(session, "id")))
+            {
                 *target = session;
             }
             // Notebook-only grants are campaign handles, never real sessions.
@@ -288,6 +295,7 @@ impl App {
         let a = &mut self.accounts;
         a.filter.clear();
         a.expanded_campaign.clear();
+        a.last_sessions.clear();
         a.limit = 50;
         a.menu = false;
         a.members = Value::Null;
@@ -384,6 +392,10 @@ impl App {
             && self.administration_available()
             && selected["campaign_id"].is_string()
             && selected["campaign_id"] == self.selected["campaign_id"];
+        if selected["campaign_id"] != self.selected["campaign_id"] {
+            self.knowledge = Default::default();
+            self.set("k:query", "");
+        }
         self.selected = selected;
         self.catalog = catalog;
         self.prune_offline(false);
@@ -506,6 +518,18 @@ impl App {
         else {
             return;
         };
+        // Retain only in-memory hints per workspace. Resolve every return
+        // against the current catalogue so a revoked session cannot reappear.
+        if self.selected["notebook"] != true
+            && let (Some(campaign), Some(session)) = (
+                self.selected["campaign_id"].as_str(),
+                self.selected["id"].as_str(),
+            )
+        {
+            self.accounts
+                .last_sessions
+                .insert(campaign.into(), session.into());
+        }
         self.select_session(selection.clone());
         self.go(if home {
             "Home"
@@ -663,5 +687,31 @@ impl App {
             }
         }
         group("campaign-home", groups)
+    }
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    #[test]
+    fn campaign_switcher_resumes_the_last_still_granted_session() {
+        let mut app = App {
+            logged_in: true,
+            catalog: json!({"sessions":[
+            {"campaign_id":"one","id":"a","name":"Opening"},
+            {"campaign_id":"one","id":"b","name":"Return"},
+            {"campaign_id":"two","id":"c","name":"Departure"}]}),
+            ..Default::default()
+        };
+        app.choose("b", false);
+        app.choose("c", false);
+        assert!(format!("{:?}", app.campaign_choices()).contains("a:home:b"));
+        app.catalog["sessions"]
+            .as_array_mut()
+            .expect("sessions")
+            .remove(1);
+        let controls = format!("{:?}", app.campaign_choices());
+        assert!(controls.contains("a:home:a"));
+        assert!(!controls.contains("a:home:b"));
     }
 }

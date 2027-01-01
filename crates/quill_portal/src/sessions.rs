@@ -195,9 +195,10 @@ impl App {
         if events {
             if self.administration_available() && self.selected["campaign_id"].is_string() {
                 let mut actions = vec![
-                    command("Library and live events", "a:relay")
+                    command("Library", "a:relay-browse")
                         .glyph(quill_design::Glyph::Book.path())
                         .class("primary"),
+                    command("Live events", "a:relay").glyph(quill_design::Glyph::History.path()),
                 ];
                 if self.compact && self.wizard_available() {
                     actions.push(
@@ -929,6 +930,8 @@ mod toolbar_tests {
             ..App::default()
         };
         assert!(has_intent(&app.sessions_view(), "a:relay"));
+        assert!(!has_intent(&app.sessions_view(), "a:wizard"));
+        app.compact = true;
         assert!(has_intent(&app.sessions_view(), "a:wizard"));
         app.catalog = json!({"campaign_roles":{"coast":"viewer"}});
         assert!(!has_intent(&app.sessions_view(), "a:wizard"));

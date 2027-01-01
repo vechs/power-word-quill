@@ -192,6 +192,7 @@ impl App {
             "a:relay-library-hide" => lib.visible = false,
             "a:relay-library" => {
                 lib.visible = true;
+                self.fields.remove("relay-browse");
                 if !lib.connected && lib.pending.is_empty() {
                     lib.pending = "connecting".into();
                     let d = &relay.preset;
@@ -499,7 +500,11 @@ impl App {
         } else if !lib.pending.is_empty() {
             rows.push(caption("p", "Loading from Foundry…"));
         } else if !lib.connected {
-            rows.push(command("Reconnect library", "a:relay-library"));
+            rows.push(if self.get("relay-browse") == "true" {
+                primary("Connect after approval", "a:relay-library")
+            } else {
+                command("Reconnect library", "a:relay-library")
+            });
         } else if lib.doc.is_object() {
             let workspace = rows;
             let mut rows = vec![command("Back to library", "a:relay-library-back")];

@@ -71,8 +71,14 @@
         & > [data-row] button {padding-inline:var(--pwq-gap)}
         & [data-pref-tabs] button[role=tab] {flex-direction:column; gap:4px; font-size:var(--pwq-caption)}
         & [data-pref-fields][role=tabpanel] {padding-inline:var(--pwq-gap)}
-        & table[data-shortcut] :is(th,td):not(:first-child) {padding-inline-start:4px}
-        & table[data-shortcut] input[type=text] {font-size:var(--pwq-caption); padding-inline:3px}
+        & table[data-shortcut] {
+            &, & thead, & tbody {display:block}
+            & tr {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--pwq-gap)}
+            & thead th:first-child {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+            & tbody th {grid-column:1/-1; padding-block-end:0}
+            & :is(th,td):not(:first-child) {padding-inline-start:0}
+            & input[type=text] {font-size:var(--pwq-body)}
+        }
     }
 }
 

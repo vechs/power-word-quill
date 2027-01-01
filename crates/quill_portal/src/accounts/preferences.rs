@@ -255,11 +255,6 @@ impl App {
                 options.push(caption("small", "Text zoom applies only to this browser."));
             }
             1 => {
-                options.push(choice(
-                    "light",
-                    "Appearance",
-                    &[("true", "Light"), ("false", "Dark")],
-                ));
                 let names = quill_design::themes()
                     .iter()
                     .map(|t| t.name)

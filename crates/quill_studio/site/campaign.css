@@ -155,3 +155,15 @@ body.hybrid #pwq-reader .campaign-home {
     & button.menu-destination {scroll-margin-block-start:4rem; overflow-wrap:anywhere}
 
 }
+
+/* Source and permitted destinations stay together above the document preview. */
+body.hybrid #pwq-reader > div .transfer-endpoints {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:var(--space); margin-bottom:var(--space);
+    & .transfer-source {min-width:0;align-self:center}
+    & .transfer-heading h2 {font-size:var(--pwq-heading,1.15rem)}
+    & .transfer-scopes {margin-bottom:0}
+    & .transfer-destinations {align-content:center}
+    & .transfer-destinations small {overflow-wrap:anywhere}
+    @media (max-width:900px) {grid-template-columns:minmax(0,1fr);gap:var(--pwq-gap)}
+}

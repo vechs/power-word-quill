@@ -40,8 +40,8 @@ await withPreviews(async(origin,_,password)=>{
                 f.requestSubmit()
             })()`)
             const avatar='document.querySelector("#pwq-reader .avatar.transfers-pending")'
-            await wait(avatar)
             if(width>=700){
+                await wait(avatar)
                 await evaluate(avatar+'.click()')
                 await activate(host,'Campaign transfers · 1')
             }

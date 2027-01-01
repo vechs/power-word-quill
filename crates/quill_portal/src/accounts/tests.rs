@@ -527,8 +527,11 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     app.selected = app.catalog["sessions"][0].clone();
     app.accounts.secure = true;
     app.tab = "Foundry".into();
-    assert!(contains(&app.sessions_view(), "Library and live events"));
-    app.accounts_reply("a:relay",json!({"revision":3,"configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
+    assert!(contains(&app.sessions_view(), "Library"));
+    assert!(contains(&app.sessions_view(), "Live events"));
+    app.accounts_action("a:relay-browse", "");
+    assert_eq!(request(&app)["tag"], "a:relay-browse");
+    app.accounts_reply("a:relay-browse",json!({"revision":3,"configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
     let epoch = app.form_epoch;
     let notify = |app: &mut App, state: &str, data: Value| {
         app.accounts_action(
@@ -538,6 +541,12 @@ fn browser_library_pages_searches_and_discards_documents_on_revocation() {
     };
     app.accounts_action("a:relay-copy", "");
     notify(&mut app, "paired", Value::Null);
+    assert!(contains(&app.accounts_modal(), "Connect after approval"));
+    assert!(
+        !app.effects
+            .iter()
+            .any(|effect| effect["kind"] == "a:relay-library")
+    );
     app.accounts_action("a:relay-library", "");
     assert_eq!(
         app.effects.last().expect("connect")["kind"],

@@ -175,6 +175,7 @@ impl App {
             positions[scope as usize].clone()
         };
         self.go("Collections");
+        self.knowledge.last_page = Some(quill_design::navigation::Page::Transfer);
         self.collections = Library {
             scope,
             focus: specific,
@@ -342,10 +343,17 @@ impl App {
             heading.push(tool_icon("Home", "tab:Home", Glyph::Home));
         }
         heading.push(refresh_button("Refresh", "c:refresh"));
-        let mut content = vec![
-            group("row transfer-heading", heading),
-            group("row transfer-scopes", tabs),
-        ];
+        let source = group(
+            "transfer-source",
+            vec![
+                group("row transfer-heading", heading),
+                group("row transfer-scopes", tabs),
+            ],
+        );
+        let mut content = vec![group(
+            "transfer-endpoints",
+            vec![source, self.transfer_destinations()],
+        )];
         if library.data.is_null() {
             if self.notice.is_empty() {
                 content.push(caption("p", "Loading library…"));
@@ -427,9 +435,51 @@ impl App {
         ));
         group("notebook-screen", content)
     }
+    // Resolve both endpoints against the current grant before rendering the
+    // document. The existing review forms still recheck the document version.
+    fn transfer_destinations(&self) -> Node {
+        let scope = self.collections.scope;
+        let mut destinations = vec![];
+        let mut panel = vec![caption("strong", "Destination")];
+        if let Some(page) = self.collections.page() {
+            panel.push(text("small", s(page, "title")));
+            if page["own"] == true && scope.writable(self) {
+                if let Some(next) = scope.next(self) {
+                    destinations.push(
+                        button(format!("Promote to {}", next.name(self)), "c:promote")
+                            .glyph(Glyph::Transfer.path())
+                            .class("primary"),
+                    );
+                }
+            }
+            if self.can_transfer(page) {
+                if scope != Personal {
+                    destinations.push(
+                        command("Clone to My knowledge", "c:clone").glyph(Glyph::Copy.path()),
+                    );
+                }
+                destinations
+                    .push(command("Export to File", "c:export").glyph(Glyph::Export.path()));
+            }
+            if destinations.is_empty() {
+                panel.push(caption(
+                    "small",
+                    "No permitted destinations for this entry.",
+                ));
+            } else {
+                panel.push(row(destinations));
+            }
+        } else {
+            panel.push(caption(
+                "small",
+                "Choose a source entry to see available destinations.",
+            ));
+        }
+        group("transfer-destinations", panel)
+    }
+
     fn collection_detail(&self, page: &Value) -> Node {
         let mut actions = vec![];
-        let mut destinations = vec![];
         if self.collections.scope == Campaign {
             actions.push(command("Notebook", "c:note"));
             if page["kind"] == "knowledge" {
@@ -451,13 +501,6 @@ impl App {
                 actions.push(command("Edit", "c:edit").glyph("edit"));
             }
             actions.push(tool_icon("Permissions", "c:permissions", Glyph::Lock));
-            if let Some(next) = scope.next(self) {
-                destinations.push(
-                    button(format!("Promote to {}", next.name(self)), "c:promote")
-                        .glyph(Glyph::Transfer.path())
-                        .class("primary"),
-                );
-            }
             if scope != Campaign {
                 actions.push(
                     command("Remove", "c:delete")
@@ -466,23 +509,10 @@ impl App {
                 );
             }
         }
-        if self.can_transfer(page) {
-            if scope != Personal {
-                destinations
-                    .push(command("Clone to My knowledge", "c:clone").glyph(Glyph::Copy.path()));
-            }
-            destinations.push(command("Export to File", "c:export").glyph(Glyph::Export.path()));
-        }
-        let mut article = node("article")
+        let article = node("article")
             .child(text("p", category(page)).class("kicker"))
             .child(text("h1", s(page, "title")))
             .child(text("small", format!("Audience · {}", description(page))));
-        if !destinations.is_empty() {
-            article = article.child(group(
-                "transfer-destinations",
-                vec![caption("strong", "Destination"), row(destinations)],
-            ));
-        }
         article.children(self.note_prose(page)).child(row(actions))
     }
     fn transfer_context(&self, destination: &str, audience: &str) -> Node {

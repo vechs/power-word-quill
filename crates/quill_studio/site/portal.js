@@ -44,6 +44,7 @@ const base = document.body.dataset.base || ''
 const page = route => base+'/'+(route==='home'?'campaigns':route==='transcript'?'sessions':route)
 const initial = location.pathname.slice(base.length+1).replace(/\/$/,'')
 const routeToken = path => path==='sessions'?'transcript':path==='campaigns'?'home':path
+const positionKey='pwq.graph.position.v1'+base
 const graphKey='pwq.graph.v1'+base
 const selectionKey='pwq.selection'+base
 const loading = document.getElementById('pwq-loading')
@@ -299,8 +300,8 @@ async function effect(e,deliver){
         catch{deliver('error','The offline setting will only last until reload.')}
         return
     }
-    if(e.kind==='graph-bookmarks'){
-        try{sessionStorage.setItem(graphKey,JSON.stringify(e.list))}
+    if(e.kind==='graph-bookmarks'||e.kind==='graph-positions'){
+        try{sessionStorage.setItem(e.kind==='graph-positions'?positionKey:graphKey,JSON.stringify(e.list))}
         catch{deliver('error','Saved views will only last until reload.')}
         return
     }
@@ -323,6 +324,7 @@ async function effect(e,deliver){
             await sessionEffect({kind:'s:stop'},()=>{},'')
         }
         sessionStorage.removeItem(graphKey)
+        sessionStorage.removeItem(positionKey)
         sessionStorage.removeItem(selectionKey)
         location.replace(base+'/')
         return
@@ -399,6 +401,7 @@ globalThis.studio_open = async ok => {
             try{boot.paused=JSON.parse(localStorage.getItem(pauseKey))}catch{ /* private browser */ }
             if(token())try{boot.selection=JSON.parse(sessionStorage.getItem(selectionKey))}catch{ /* use the first permitted session */ }
         }
+        try{boot.graphPositions=JSON.parse(sessionStorage.getItem(positionKey))}catch{ /* no recent graph */ }
         try{boot.graphBookmarks=JSON.parse(sessionStorage.getItem(graphKey))}catch{ /* fresh view */ }
         boot.route=routeToken(boot.returnRoute || initial)
         try{boot.deviceZoom=JSON.parse((demo?sessionStorage:localStorage).getItem(zoomKey))}catch{ /* default zoom */ }

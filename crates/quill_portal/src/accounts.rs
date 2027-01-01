@@ -60,6 +60,7 @@ pub(crate) struct State {
     spaces: Vec<Value>,
     preferred: String,
     preferred_session: String,
+    last_sessions: std::collections::HashMap<String, String>,
     new_campaign: String,
     limit: usize,
     filter: String,
@@ -134,7 +135,10 @@ impl App {
         if self.demo {
             return;
         }
-        if boot["authenticated"] == true && !self.initial_route.is_empty() {
+        if boot["authenticated"] == true
+            && s(&boot, "invite").is_empty()
+            && s(&boot, "mic").is_empty()
+        {
             self.accounts.preferred = s(&boot["selection"], "workspace").into();
             self.accounts.preferred_session = s(&boot["selection"], "session").into();
         }

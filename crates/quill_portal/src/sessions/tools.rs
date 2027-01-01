@@ -324,7 +324,7 @@ impl App {
         }
         if self.can_copy_session() {
             panel.push(caption("h3", "Campaign knowledge"));
-            panel.push(command("Journal", "tab:Knowledge").glyph(Glyph::Book.path()));
+            panel.push(command("Journal", "tab:Journal").glyph(Glyph::Book.path()));
             if self.demo {
                 for (index, item) in self
                     .items

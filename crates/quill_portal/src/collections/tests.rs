@@ -211,3 +211,20 @@ fn a_partial_destination_preview_never_means_only_me() {
         assert!(a.effects.iter().all(|effect| effect["method"] == "GET"));
     }
 }
+
+#[test]
+fn endpoint_picker_uses_the_selected_pages_current_grants() {
+    let mut app = loaded(Workspace);
+    let choices = format!("{:?}", app.transfer_destinations());
+    for expected in ["Harbour", "c:promote", "c:clone", "c:export"] {
+        assert!(choices.contains(expected), "{expected}");
+    }
+    app.collections_action("c:page:b", "");
+    let restricted = format!("{:?}", app.transfer_destinations());
+    assert!(restricted.contains("Market"));
+    assert!(
+        !restricted.contains("c:promote")
+            && !restricted.contains("c:clone")
+            && !restricted.contains("c:export")
+    );
+}
