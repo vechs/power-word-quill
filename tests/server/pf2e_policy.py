@@ -67,6 +67,22 @@ class PublicationReview(unittest.TestCase):
         (self.packs/"A.json").unlink()
         self.assertEqual(self.process()["game_review"]["changes"]["removed"],1)
 
+    def test_large_ogl_and_distinct_groups(self):
+        text="OPEN GAME LICENSE Version 1.0a Open Game Content 15. COPYRIGHT NOTICE\n"+("x"*65000)
+        (self.licenses/"OpenGameLicense.md").write_text(text)
+        self.rules["licenses"]["OGL"]=dict(sha256=policy["sha"](text.encode()),attribution="Open Game Content designation. Sample credit")
+        self.item(key="B",license_id="OGL")
+        self.item(key="C",license_id="OGL",level=4)
+        self.rules["publications"].append(dict(self.rules["publications"][0],license="OGL"))
+        self.assertEqual(self.process()["game_review"]["pending"][0]["reasons"],{"credit":2})
+        self.rules["publications"][-1]["credit"]="Sample credit"
+        data=self.process()
+        self.assertEqual(len(data["sources"]),2)
+        self.assertEqual(len(data["entries"]),3)
+        self.assertEqual(len(data["notices"]),2)
+        self.assertTrue(any(text in v for v in data["notices"].values()))
+        self.assertNotIn("notice",next(iter(data["sources"].values())))
+
     def test_unapproved_and_changed_notice(self):
         self.item(book="Other",key="B")
         self.item(license_id="unknown",key="C")

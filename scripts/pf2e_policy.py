@@ -7,7 +7,7 @@ import re
 import unicodedata
 
 VERSION = 1
-FILES = {"ORC": "ORCLicense.md"}
+FILES = {"ORC": "ORCLicense.md", "OGL":"OpenGameLicense.md"}
 HEX = re.compile("[a-f0-9]{64}")
 LIMIT = 128 * 1024
 
@@ -52,8 +52,10 @@ def read(path):
         require(type(spec["attribution"]) is str and spec["attribution"].strip() and "\0" not in spec["attribution"])
     seen = set()
     for item in config["publications"]:
-        require(type(item) is dict and set(item) == {"title","license","approved","projection","ai","export","labels"})
+        require(type(item) is dict and set(item)-{"credit"} == {"title","license","approved","projection","ai","export","labels"})
         strings([item["title"]])
+        if "credit" in item:
+            strings([item["credit"]])
         require(item["license"] in config["licenses"] and item["projection"] == "mechanics-only")
         require(all(type(item[k]) is bool for k in ("approved","ai","export")))
         key = (item["license"], item["title"])
@@ -93,6 +95,11 @@ def complete(license_id, text, credit):
         require(all(tag in text for tag in ("TX 9-307-067", "ATTRIBUTION NOTICE", "RESERVED MATERIAL")),
                 "Incomplete upstream ORC declaration")
         return text.strip() + "\n\nAttribution Notice\n" + credit + "\nReserved Material remains reserved."
+    if license_id == "OGL":
+        require(all(tag in text for tag in ("OPEN GAME LICENSE Version 1.0a", "15. COPYRIGHT NOTICE", "Open Game Content")),
+                "Incomplete OGL or missing Section 15")
+        require("Open Game Content" in credit, "Identify the contributed Open Game Content")
+        return text.strip() + "\n\n" + credit
     raise ValueError("Unsupported licence")
 
 
@@ -170,6 +177,9 @@ def compile_index(root, revision, config, cache, previous=None, discover=False):
             reason = "publication"
         elif license_id not in approvals:
             reason = "notice"
+        elif (len(upstream[license_id][2].get(normal(title),[]))!=1 and
+              ("credit" not in spec or spec["credit"] not in config["licenses"][license_id]["attribution"])):
+            reason = "credit"
         elif any(normal(word).find(term) >= 0 for term in reserved for word in [title,*words]):
             reason = "reserved"
         elif any(word not in approved_labels[key] for word in words):
