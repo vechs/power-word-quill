@@ -93,6 +93,7 @@ def exercise(env, west, east):
     assert call('validate_rule_elements',rules=[dict(rules[0],predicate=[])]) is None
     encounter=dict(party_level=5,party_size=4,creatures=[dict(name='Scout',level=5,count=2)])
     balance=call('balance_encounter',**encounter)
+    assert balance['loot_suggestion']=='Loot · [[Healing Potion (Lesser)|Consumable]] and 96 gp (108 gp total)'
     assert balance['xp']==80 and balance['per_creature']==[40]
     assert dict(group=0,count=3,xp=120,difficulty="Severe") in balance['alternatives']
     assert call('plan_encounter',target='severe',**encounter)['matched'] is False

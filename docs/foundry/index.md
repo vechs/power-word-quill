@@ -56,11 +56,19 @@ In a description, write `[[Fireball]]` to link an item by name. Use `[[Fireball|
 - Monsters need their own embedded items. The connector copies matching mechanics into the NPC, applies the reviewed values and leaves the sources alone. For custom features with no match it uses the wizard fields.
 - Matched spells appear under their casting entry. Check prepared slots and repeated uses on the sheet. Unresolved spells remain in the GM notes for manual completion. A partial receipt means you should inspect the created NPC before doing anything else.
 
+### Portraits and tokens
+
+Save a monster or item and choose **Upload artwork** in the desktop or web wizard. Choose a static PNG up to 4096 pixels on each side. The wizard shows your campaign’s limit. Choosing a file uploads it immediately. PWQ retains a resized copy for the entry and lets you preview, replace or remove it. See [server setup](../server/api.md#campaign-artwork).
+
+Exporting artwork requires a paired relay and an updated connector. The connector copies the reviewed portrait into Foundry before creating the document. For a monster without an upload it looks for a unique exact name in enabled compendium artwork and then in supported Paizo galleries. Check the proposed source in Foundry. Ambiguous names are left alone.
+
+A matching token keeps its existing frame. For a portrait without a token, the connector prefers Tokenizer 2 and falls back to Tokenizer when available. Neither module is required. A partial result can mean the portrait or actor was saved before token creation failed. Inspect the world before trying again.
+
 ### Prepare an encounter
 
 Set the levels of active characters under **Campaigns → Characters**. When all levels are present for a party of one to twelve, **Use party** fills in the size and level. For mixed levels PWQ uses the median rounded up. Adjust both values for the actual participants.
 
-Choose **Check balance** for a treasure suggestion. PWQ estimates a share of the [PF2e treasure budget for the level](https://2e.aonprd.com/Rules.aspx?ID=2656) using the encounter XP divided by 1,000, capped at the extreme budget for this party size. This is a planning estimate. Adjust for rewards already distributed and the pace of advancement. A suitable healing potion can replace part of the coin value. **Add to description** appends the editable suggestion to the draft. No inventory changes happen automatically.
+Choose **Check balance** for a treasure suggestion. The GM’s scoped `balance_encounter` MCP tool provides the same estimate as `loot_suggestion`. PWQ estimates a share of the [PF2e treasure budget for the level](https://2e.aonprd.com/Rules.aspx?ID=2656) using the encounter XP divided by 1,000, capped at the extreme budget for this party size. This is a planning estimate. Adjust for rewards already distributed and the pace of advancement. A suitable healing potion can replace part of the coin value. **Add to description** appends the editable suggestion to the draft. No inventory changes happen automatically.
 
 If Monk’s Enhanced Journal has registered its Encounter sheet, the connector offers it for the private encounter journal with the NPCs you linked in the Foundry preview. Without the module you get a regular journal. Both paths keep the linked inactive Scene and unstarted Combat.
 

@@ -39,7 +39,7 @@ pub(super) fn catalogue(context: bool) -> Value {
         ),
         tool(
             "balance_encounter",
-            "Calculate PF2e encounter cost, party-adjusted budgets and single-group alternatives (zero-based group index). Use creature levels within four levels of party. No changes.",
+            "Calculate PF2e encounter cost, party-adjusted budgets, estimated loot and single-group alternatives (zero-based group index). Use creature levels within four levels of party. No changes.",
             encounter.clone(),
         ),
         tool(

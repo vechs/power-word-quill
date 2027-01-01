@@ -147,6 +147,7 @@ fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> 
     })).collect::<Vec<_>>();
     Ok(
         json!({"xp":report.xp,"difficulty":report.difficulty,"budgets":budgets,
+        "loot_suggestion":combat::loot(level,size,report.xp),
         "per_creature":report.per_creature,"alternatives":alternatives}),
     )
 }
