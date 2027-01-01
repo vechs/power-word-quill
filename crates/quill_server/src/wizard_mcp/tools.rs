@@ -269,9 +269,13 @@ impl Scope {
                     .and_then(Value::as_u64)
                     .filter(|n| *n < MAX_COMPONENTS as u64)
                     .ok_or(INVALID)? as i32;
-                let action:Option<Value>=sqlx::query_scalar("SELECT draft->'actions'->($4::int) FROM wizard_drafts WHERE pwq_game_ai_allowed(game_sources) AND workspace_id=$1 AND campaign_id=$2 AND id=$3 AND draft->>'kind'='monster' AND draft->>'system'='pf2e' AND citations='[]'")
-                    .bind(w).bind(c).bind(id).bind(idx).fetch_optional(&mut **tx).await?.flatten();
-                action.ok_or(INVALID)
+                let action:Option<(Option<Value>,Value)>=sqlx::query_as("SELECT draft->'actions'->($4::int),game_sources FROM wizard_drafts WHERE pwq_game_ai_allowed(game_sources) AND workspace_id=$1 AND campaign_id=$2 AND id=$3 AND draft->>'kind'='monster' AND draft->>'system'='pf2e' AND citations='[]'")
+                    .bind(w).bind(c).bind(id).bind(idx).fetch_optional(&mut **tx).await?;
+                let (Some(mut action), notices) = action.ok_or(INVALID)? else {
+                    return Err(INVALID);
+                };
+                action["game_sources"] = notices;
+                Ok(action)
             }
             "wizard_templates"
                 if fields

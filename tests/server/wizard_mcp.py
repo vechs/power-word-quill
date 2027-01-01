@@ -50,6 +50,7 @@ def exercise(env, west, east):
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
     response=call('wizard_templates',kind='monster',query='Sentinel')['templates'][0]
+    assert 'game_sources' not in response and 'Attribution Notice' not in json.dumps(response)
     assert response['preserved_count']==1 and 'preserved' not in response['draft']
     assert schemas["wizard_templates"]["properties"]["remaster"]["type"]=="boolean"
     url=path+"/templates?kind=monster&q=Sentinel"
@@ -117,6 +118,7 @@ def exercise(env, west, east):
     assert summary['collection']=='Coast/Ferry' and summary['status']=='draft'
     assert call('suggest_encounter',**proposal) is None
     assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
+    assert api(west,path,gm)['drafts'][0]['game_sources'][0]['publication']=='Synthetic source'
     assert call('suggest_item',base=2,name='Key',item_type='treasure',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
     monster=dict(base=3,name='Heron',description='',level=2,ac=14,hp=30,speed=20,
                  fortitude=3,reflex=4,will=5,perception=6,strike='Beak',damage='1d6+1',damage_type='piercing',attack=5)
@@ -205,6 +207,19 @@ def exercise(env, west, east):
     api(west,path+'/mcp',gm,method='DELETE')
     rpc(key,status=401)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']
+    # A client can claim only operator-approved sources. Omitted fields
+    # on a later edit cannot shed the source or opt it into AI processing.
+    source=api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]
+    base=api(west,path,gm)["revision"]
+    entry=dict(base=base,draft=dict(template,name="Reviewed sample"))
+    api(west,path,gm,dict(entry,source_ids=["f"*64]),status=409)
+    api(west,path,gm,dict(entry,game_sources=[source]),status=422)
+    snapshot=api(west,path,gm,dict(entry,source_ids=[source["id"]]))
+    saved=next(r for r in snapshot["drafts"] if r["draft"]["name"]=="Reviewed sample")
+    assert saved["game_sources"]==[source]
+    updated=api(east,path,gm,dict(entry,id=saved["id"],base=base+1))
+    assert next(r for r in updated["drafts"] if r["id"]==saved["id"])["game_sources"]==[source]
+    assert all(r["id"]!=saved["id"] for r in call("wizard_status")["drafts"])
     api(west,'/logout',gm,{},status=204)
     rpc(key,status=401)
 

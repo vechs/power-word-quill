@@ -174,11 +174,11 @@ async fn search(
             let tier = row["tier"].as_i64().ok_or(INVALID)?;
             let mut projected = json!({"name":row["name"],"scope":match tier {1=>"personal",2=>"workspace",_=>"campaign"}});
             add_level(&mut projected, &row)?;
+            if row["game_sources"] != json!([]) {
+                projected["game_sources"] = row["game_sources"].take();
+            }
             if let Some(v) = &viewer {
                 projected["collection"] = row["collection"].take();
-                if row["game_sources"] != json!([]) {
-                    projected["game_sources"] = row["game_sources"].take();
-                }
                 if tier != 3 {
                     validate_draft(&row["draft"])?;
                     projected["editable"] =

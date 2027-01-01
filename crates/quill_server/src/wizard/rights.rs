@@ -54,18 +54,27 @@ pub(super) async fn merge(existing: Value, keys: Vec<String>) -> ApiResult<Value
             continue;
         }
         let row = index.sources.get(&key).ok_or(STALE)?;
-        if rows.len() >= 32 || rows.first().is_some_and(|r| r["license"] != row["license"]) {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "Use a separate creation for material under a different game license.",
-            ));
-        }
-        rows.push(row.clone());
+        add(&mut rows, row)?;
     }
+    Ok(Value::Array(rows))
+}
+
+// Only server-projected publication records may enter this union.
+pub(crate) fn add(rows: &mut Vec<Value>, row: &Value) -> ApiResult<()> {
+    if rows.iter().any(|r| r["id"] == row["id"]) {
+        return Ok(());
+    }
+    if rows.len() >= 32 || rows.first().is_some_and(|r| r["license"] != row["license"]) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Use a separate creation for material under a different game license.",
+        ));
+    }
+    rows.push(row.clone());
     if serde_json::to_vec(&rows).map_err(|_| INVALID)?.len() > 24000 {
         return Err(INVALID);
     }
-    Ok(Value::Array(rows))
+    Ok(())
 }
 
 pub(super) fn export(rows: &Value) -> ApiResult<()> {

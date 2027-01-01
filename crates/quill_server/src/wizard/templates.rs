@@ -105,13 +105,11 @@ pub(crate) async fn lookup(kind: &str, q: &str, ai: bool) -> ApiResult<Value> {
             .take(20)
             .collect::<Vec<_>>();
         let mut data = json!({"choices":{(kind):rows.iter().map(|(v,_)| v).collect::<Vec<_>>() }});
-        if !ai {
-            data["choice_sources"] = json!(
-                rows.iter()
-                    .map(|(_, source)| json!({"game_sources":[source]}))
-                    .collect::<Vec<_>>()
-            );
-        }
+        data["choice_sources"] = json!(
+            rows.iter()
+                .map(|(_, source)| json!({"game_sources":[source]}))
+                .collect::<Vec<_>>()
+        );
         data
     })
     .await
@@ -273,10 +271,7 @@ pub(super) async fn roster(
             .map(|row| {
                 let mut item = json!({"scope":"index","pack":row["pack"],"name":row["title"]});
                 add_source(&mut item, row);
-                if !ai {
-                    item["game_sources"] =
-                        json!([index.as_ref().and_then(|i| i.source(row, false))]);
-                }
+                item["game_sources"] = json!([index.as_ref().and_then(|i| i.source(row, ai))]);
                 monsters::add_level(&mut item, &row["draft"])?;
                 Ok(item)
             })
@@ -308,7 +303,7 @@ fn project_for(
     for row in matches.by_ref().take(PAGE_SIZE) {
         let title = &row["title"];
         let mut result = json!({"title": title, "pack": row["pack"]});
-        if !ai && let Some(source) = index.source(row, false) {
+        if let Some(source) = index.source(row, ai) {
             result["game_sources"] = json!([source]);
         }
         let source = &row["draft"];

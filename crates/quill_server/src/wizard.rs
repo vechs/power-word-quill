@@ -17,7 +17,7 @@ mod dnd5e;
 mod library_path;
 pub(crate) mod monsters;
 pub(crate) mod pf2e;
-mod rights;
+pub(crate) mod rights;
 pub(crate) mod templates;
 
 struct Ruleset {
