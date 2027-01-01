@@ -119,7 +119,8 @@ struct Cached {
     index: Arc<Index>,
 }
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
-const MAX: u64 = 32 * 1024 * 1024;
+// v14 NPC public notes and embedded text increase the source index beyond 32 MiB.
+const MAX: u64 = 48 * 1024 * 1024;
 
 fn read_index() -> Option<Arc<Index>> {
     let path = env::var_os("PWQ_PF2E_CACHE")?;
