@@ -15,6 +15,8 @@ impl App {
             "No review destination. Check the campaign relay and GM access, then refresh."
         } else if !wizard.sources_reviewed() {
             "Review the cited sources before copying or sending."
+        } else if wizard.paired_target().is_some() {
+            "The active GM approves each copy in Foundry. Your original stays in PWQ."
         } else {
             "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review."
         };

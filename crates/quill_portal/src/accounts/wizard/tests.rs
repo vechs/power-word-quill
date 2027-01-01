@@ -1183,7 +1183,10 @@ fn paired_review_is_one_action_and_never_exposes_a_ticket_or_accepts_changed_con
         let (mut app, mut review) = review_creation("monster");
         let target = json!({"world":"coast","relay_url":"https://relay.example","revision":9});
         app.accounts.wizard.data["review_target"] = target.clone();
-        assert!(format!("{:?}", app.wizard_workspace()).contains("Send for GM approval"));
+        let panel = format!("{:?}", app.wizard_workspace());
+        assert!(panel.contains("Send for GM approval"));
+        assert!(panel.contains("active GM approves each copy in Foundry"));
+        assert!(!panel.contains("GM library token"));
         app.accounts_action("a:wizard-review", "");
         assert_eq!(last(&app)["body"]["destination"], target);
         app.effects.clear();
