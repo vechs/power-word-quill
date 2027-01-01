@@ -2,6 +2,8 @@
 //! archive layout nor the UI. A standalone host can implement [Library].
 use serde::{Deserialize, Serialize};
 use std::{io, sync::Arc};
+#[cfg(feature = "server-client")]
+pub mod compatibility;
 pub mod knowledge;
 pub mod replication;
 
@@ -129,6 +131,8 @@ pub enum Status {
     Connected,
     /// Invalid, rejected or expired invitation.
     PairingFailed,
+    /// The account server explicitly advertises an incompatible API.
+    Incompatible,
     /// Local changes could not be safely stored.
     StorageError,
 }

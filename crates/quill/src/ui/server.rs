@@ -144,6 +144,10 @@ fn sign_out_status(removed: bool, revoked: bool) -> &'static str {
 }
 
 impl Panel {
+    pub(super) fn connected_origin(&self) -> Option<&str> {
+        self.client.as_ref().and_then(Api::connected_origin)
+    }
+
     fn rejected(&self) -> bool {
         self.client.as_ref().is_some_and(Api::rejected)
     }
@@ -577,6 +581,8 @@ impl Desktop {
             };
             let cancel = Arc::clone(&stop);
             let base = url.clone();
+            let mismatch = Arc::new(AtomicBool::new(false));
+            let incompatible = Arc::clone(&mismatch);
             let job = runtime.spawn_blocking(move || {
                 let api = match method? {
                     Login::Resume(api) => api,
@@ -593,7 +599,13 @@ impl Desktop {
                         Api::new(&base, token, Arc::clone(&cancel))?
                     }
                 };
-                let choices = api.workspaces().ok();
+                let choices = api.workspaces().inspect_err(|error| {
+                    if error.downcast_ref::<io::Error>()
+                        .is_some_and(|e| e.kind() == io::ErrorKind::Unsupported)
+                    {
+                        incompatible.store(true, Ordering::Release);
+                    }
+                }).ok();
                 if choices.is_none() || cancel.load(Ordering::Acquire) {
                     if fresh {
                         let _ = api.revoke();
@@ -635,6 +647,9 @@ impl Desktop {
                         v.server.current.status = "";
                     }
                     Some(choices) => v.remember_account(choices, fresh, cx),
+                    None if mismatch.load(Ordering::Acquire) => {
+                        v.server.current.status = "This desktop and server use different API versions. Check for a compatible release.";
+                    }
                     None => {
                         v.server.current.status =
                             "Sign-in failed or expired. Check your server and try again."

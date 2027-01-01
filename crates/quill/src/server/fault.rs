@@ -23,6 +23,12 @@ impl Fault {
             Some(StatusCode(413)) => Self::TooLarge,
             Some(StatusCode(408 | 429 | 500..=599)) => Self::Busy,
             Some(_) => Self::Rejected,
+            None if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::Unsupported) =>
+            {
+                Self::Rejected
+            }
             None => Self::Data,
         }
     }

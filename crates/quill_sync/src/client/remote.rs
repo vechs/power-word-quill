@@ -79,6 +79,7 @@ fn fetch<T: serde::de::DeserializeOwned>(
     if !response.status().is_success() {
         return Err(invalid());
     }
+    crate::compatibility::check(response.headers())?;
     let bytes = response
         .body_mut()
         .with_config()
@@ -293,7 +294,12 @@ impl Remote {
                 self.reader.ui.loading = false;
                 self.suspend_materials();
                 if self.reader.ui.status != Status::StorageError {
-                    if error.kind() == io::ErrorKind::PermissionDenied && self.account.is_some() {
+                    if error.kind() == io::ErrorKind::Unsupported {
+                        self.reader.ui.status = Status::Incompatible;
+                        self.refresh = Instant::now() + Duration::from_secs(60);
+                    } else if error.kind() == io::ErrorKind::PermissionDenied
+                        && self.account.is_some()
+                    {
                         // Do not mistake a transient connection failure for revocation.
                         if self.action(Action::Forget).is_ok()
                             && self.reader.ui.status != Status::StorageError

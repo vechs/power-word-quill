@@ -293,6 +293,10 @@ impl Api {
             && !stop.load(Ordering::Acquire)
     }
 
+    pub(crate) fn connected_origin(&self) -> Option<&str> {
+        self.check_active().ok().map(|()| self.url.as_str())
+    }
+
     pub(crate) fn rejected(&self) -> bool {
         self.rejected.load(Ordering::Acquire)
     }
@@ -340,6 +344,7 @@ impl Api {
         if !response.status().is_success() {
             return Err(invalid().into());
         }
+        quill_sync::compatibility::check(response.headers())?;
         let bytes = response
             .body_mut()
             .with_config()

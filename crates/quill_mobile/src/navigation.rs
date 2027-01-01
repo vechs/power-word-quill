@@ -709,7 +709,8 @@ impl Reader {
 
     pub(super) fn server_page(&self, cx: &Context<Self>) -> Div {
         let state = &self.state;
-        let body = div().flex().flex_col().gap_3();
+        let body = div().flex().flex_col().gap_3().when(state.status==Status::Incompatible,|v|
+            v.child(label("This app and server use different API versions. Check for a compatible release.")));
         if self.client.is_none() {
             return body.child(
                 card()
@@ -850,6 +851,7 @@ impl Reader {
         let info = match state.status {
             Status::AwaitingApproval => "Compare the device ID below and approve on your desktop.",
             Status::Connecting => "Connecting to Power Word Quill…",
+            Status::Incompatible => "Check the server and app versions.",
             Status::PairingFailed => {
                 "Pairing failed. Generate a new code and try again on the same Wi-Fi network."
             }
