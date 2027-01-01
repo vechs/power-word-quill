@@ -293,6 +293,7 @@ mod tests {
             channel_members: vec!["Robin".into(), "Fern".into()],
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         let id = "123456789012345678";
         let mut settings = Settings::default();

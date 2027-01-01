@@ -437,6 +437,7 @@ impl Plan {
                 channel_members: Vec::new(),
                 gm: None,
                 default_actors: BTreeMap::new(),
+                character_levels: Default::default(),
             },
         })
     }

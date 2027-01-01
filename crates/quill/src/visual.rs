@@ -545,6 +545,7 @@ mod tests {
             channel_members: vec![],
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         let mut games = vec![campaign(""), campaign(" — ")];
         assert_eq!(campaign_from_header(&games, || unreachable!())?, None);

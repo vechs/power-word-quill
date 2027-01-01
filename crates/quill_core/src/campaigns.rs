@@ -1,6 +1,7 @@
 use crate::{archive, exists, invalid, StorageResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -43,7 +44,10 @@ pub struct Campaign {
     pub gm: Option<String>,
     /// Initial actor assignments keyed by speaker.
     #[serde(default)]
-    pub default_actors: std::collections::BTreeMap<String, String>,
+    pub default_actors: BTreeMap<String, String>,
+    /// Optional player character levels keyed by the canonical speaker, never an account.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub character_levels: BTreeMap<String, u8>,
 }
 
 impl Campaign {
@@ -98,6 +102,7 @@ impl Catalog {
         };
         for campaign in &result.campaigns {
             validate_name(&campaign.name)?;
+            validate_levels(&campaign.channel_members, &campaign.character_levels)?;
         }
         Ok(result)
     }
@@ -237,6 +242,7 @@ pub fn create(root: &Path, name: &str, server_name: &str) -> StorageResult<Campa
         channel_members: Vec::new(),
         gm: None,
         default_actors: Default::default(),
+        character_levels: Default::default(),
     };
     catalog.campaigns.push(campaign.clone());
     // The archive initializes the folder before use. Writing the registry first
@@ -272,7 +278,17 @@ pub fn update_roster(
     members: Vec<String>,
     default_actors: Option<&std::collections::BTreeMap<String, String>>,
 ) -> StorageResult<Campaign> {
-    save_roster(root, id, name, server_name, members, default_actors, None)
+    save_roster(
+        root,
+        id,
+        name,
+        server_name,
+        members,
+        RosterAssignments {
+            default_actors,
+            ..Default::default()
+        },
+    )
 }
 
 /// Save all roster assignments, replacing any previous game master.
@@ -294,8 +310,11 @@ pub fn update_speakers(
         name,
         server_name,
         members,
-        Some(default_actors),
-        Some(gm),
+        RosterAssignments {
+            default_actors: Some(default_actors),
+            gm: Some(gm),
+            character_levels: None,
+        },
     )
 }
 
@@ -304,16 +323,57 @@ fn canonical_member(members: &[String], requested: Option<&str>) -> Option<Strin
     members.iter().find(|name| folded(name) == key).cloned()
 }
 
-fn save_roster(
+fn validate_levels(members: &[String], levels: &BTreeMap<String, u8>) -> StorageResult<()> {
+    if levels.is_empty() {
+        return Ok(());
+    }
+    let names = members.iter().collect::<BTreeSet<_>>();
+    if levels
+        .iter()
+        .all(|(speaker, level)| names.contains(speaker) && (1..=20).contains(level))
+    {
+        Ok(())
+    } else {
+        Err(invalid(
+            "Enter a level from 1 to 20 for an existing speaker.",
+        ))
+    }
+}
+
+/// Changes to save atomically alongside the edited speaker list. Omitted fields are retained.
+#[derive(Clone, Copy, Default)]
+pub struct RosterAssignments<'a> {
+    /// Replace default actors when supplied.
+    pub default_actors: Option<&'a BTreeMap<String, String>>,
+    /// Replace character levels when supplied. An empty map clears all levels.
+    pub character_levels: Option<&'a BTreeMap<String, u8>>,
+    /// Use Some(None) to explicitly remove the game master.
+    pub gm: Option<Option<&'a str>>,
+}
+
+impl std::fmt::Debug for RosterAssignments<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RosterAssignments").finish_non_exhaustive()
+    }
+}
+
+/// Save the roster, validating character levels against the final speaker names.
+///
+/// # Errors
+/// Returns validation and storage failures as in [`update_roster`].
+pub fn save_roster(
     root: &Path,
     id: Uuid,
     name: &str,
     server_name: &str,
     members: Vec<String>,
-    default_actors: Option<&std::collections::BTreeMap<String, String>>,
-    // A roster-only edit preserves the current GM. An explicit empty selection clears it.
-    gm: Option<Option<&str>>,
+    assignments: RosterAssignments<'_>,
 ) -> StorageResult<Campaign> {
+    let RosterAssignments {
+        default_actors,
+        character_levels,
+        gm,
+    } = assignments;
     let name = name.trim();
     validate_name(name)?;
     let mut catalog = Catalog::read(root)?;
@@ -335,6 +395,20 @@ fn save_roster(
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty() && seen.insert(folded(name)))
         .collect();
+    let character_levels = if let Some(levels) = character_levels {
+        validate_levels(&channel_members, levels)?;
+        levels.clone()
+    } else {
+        let prior = catalog.campaigns[index]
+            .character_levels
+            .iter()
+            .map(|(name, level)| (folded(name), *level))
+            .collect::<BTreeMap<_, _>>();
+        channel_members
+            .iter()
+            .filter_map(|name| prior.get(&folded(name)).map(|val| (name.clone(), *val)))
+            .collect()
+    };
     let requested = default_actors.unwrap_or(&catalog.campaigns[index].default_actors);
     let default_actors = channel_members
         .iter()
@@ -370,6 +444,7 @@ fn save_roster(
         ),
         channel_members,
         default_actors,
+        character_levels,
     };
     catalog.campaigns[index] = campaign.clone();
     if let Err(error) = catalog.write(root) {
@@ -519,6 +594,7 @@ pub fn migrate_legacy(root: &Path, old_archive: &Path, old_feeds: &Path) -> Stor
             channel_members: Vec::new(),
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         let destination = root.join(&campaign.name);
         catalog.campaigns.push(campaign);
@@ -694,6 +770,7 @@ pub fn install_recovery(
     mut campaign: Campaign,
 ) -> StorageResult<Campaign> {
     validate_name(&campaign.name)?;
+    validate_levels(&campaign.channel_members, &campaign.character_levels)?;
     campaign.server_name = server_label(&campaign.server_name).to_owned();
     let mut catalog = Catalog::read(root)?;
     campaign.gm = canonical_member(&campaign.channel_members, campaign.gm.as_deref());
@@ -867,6 +944,38 @@ mod tests {
         assert_eq!(campaign.speech_actor("You", Some("Lark"), false), None);
         campaign.gm = Some("You".into());
         assert_eq!(campaign.speech_actor("You", Some("GM"), false), Some("GM"));
+        Ok(())
+    }
+
+    #[test]
+    fn levels_follow_the_edited_row_and_expire_with_removed_speakers() -> StorageResult<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let id = create(root, "Coast", "")?.id;
+        let edit = |name: &str, level: u8| {
+            save_roster(
+                root,
+                id,
+                "Coast",
+                "",
+                vec![name.to_owned()],
+                RosterAssignments {
+                    character_levels: Some(&BTreeMap::from([(name.to_owned(), level)])),
+                    ..Default::default()
+                },
+            )
+        };
+        edit("Sam", 1)?;
+        assert_eq!(load(root)?[0].character_levels["Sam"], 1);
+        let renamed = edit("Jo", 1)?;
+        assert_eq!(renamed.character_levels, BTreeMap::from([("Jo".into(), 1)]));
+        assert_eq!(
+            update(root, id, "Coast", "", vec!["JO".into()])?.character_levels["JO"],
+            1
+        );
+        assert!(update(root, id, "Coast", "", vec![])?
+            .character_levels
+            .is_empty());
         Ok(())
     }
 

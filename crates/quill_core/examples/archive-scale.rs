@@ -105,6 +105,7 @@ fn portable_copy(folder: &Path, lines: usize, mode: &str) -> StorageResult<()> {
             channel_members: vec!["Alex".into()],
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         let notes = (0..sessions)
             .map(|session| transfer::Note {

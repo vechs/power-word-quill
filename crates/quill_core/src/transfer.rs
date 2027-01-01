@@ -756,6 +756,7 @@ fn legacy_index(names: &[String], start: f64) -> StorageResult<Index> {
             channel_members: vec![],
             gm: None,
             default_actors: BTreeMap::new(),
+            character_levels: Default::default(),
         },
         actors: vec![],
         cast: Cast::default(),

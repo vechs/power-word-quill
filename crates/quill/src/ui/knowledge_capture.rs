@@ -186,6 +186,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                         members.push(rename::Member {
                             speaker: field("Robin", cx),
                             actor: field("Finch", cx),
+                            level: field("5", cx),
                             original: "Robin".into(),
                             existing: true,
                             aliases: Vec::new(),

@@ -283,6 +283,8 @@
   "Obsidian Vault": "Obsidian 保管庫",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "空の保管庫を保存するとキャンペーン用フォルダーが作成されます。この保管庫をセッションノート、資料の同期、Whisper のヒントに使用します。",
   "Default Actor": "既定のキャラクター",
+  "Character level for {member}": "{member} のキャラクターレベル",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "{member} のレベルを 1～20 で入力するか、空欄にしてください。",
   "Default Actor for {member}": "{member} の既定のキャラクター",
   "Display name in Discord": "Discord での表示名",
   "Campaign settings": "キャンペーン設定",

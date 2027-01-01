@@ -1711,6 +1711,14 @@ impl Desktop {
                             original: speaker.clone(),
                             speaker: field(speaker, cx),
                             actor,
+                            level: field(
+                                campaign
+                                    .character_levels
+                                    .get(speaker)
+                                    .map(u8::to_string)
+                                    .unwrap_or_default(),
+                                cx,
+                            ),
                             existing: true,
                         }
                     })
@@ -1813,6 +1821,7 @@ impl Desktop {
         let mut bindings = crate::identity::Bindings::default();
         let mut speaker_ids = BTreeMap::new();
         let mut default_actors = BTreeMap::new();
+        let mut character_levels = BTreeMap::new();
         let mut renamed = Vec::new();
         let mut new_gm = None;
         let mut seen = BTreeSet::new();
@@ -1839,6 +1848,23 @@ impl Desktop {
                 speaker.clone(),
                 row.actor.read(cx).as_str().trim().to_owned(),
             );
+            let value = row.level.read(cx).as_str().trim();
+            if !value.is_empty() {
+                let Some(level) = value
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|v| (1..=20).contains(v) && value.bytes().all(|b| b.is_ascii_digit()))
+                else {
+                    let member = &speaker;
+                    self.error = Some(crate::i18n::tr_format!(
+                        "Enter a level from 1 to 20 for {member} or leave it blank.",
+                        [member]
+                    ));
+                    cx.notify();
+                    return;
+                };
+                character_levels.insert(speaker.clone(), level);
+            }
             if !row.aliases.is_empty() {
                 bindings.insert(speaker.clone(), row.aliases.clone());
             }
@@ -1876,14 +1902,17 @@ impl Desktop {
         let has_members = !names.is_empty();
         let root = &self.settings.root;
         let update = |id| {
-            campaigns::update_speakers(
+            campaigns::save_roster(
                 root,
                 id,
                 name,
                 server,
                 names,
-                &default_actors,
-                new_gm.as_deref(),
+                campaigns::RosterAssignments {
+                    default_actors: Some(&default_actors),
+                    character_levels: Some(&character_levels),
+                    gm: Some(new_gm.as_deref()),
+                },
             )
         };
         let result = if let Some(id) = existing {
@@ -4986,7 +5015,9 @@ impl Desktop {
                     .child(div().flex().items_center().gap_2().font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(div().w(px(34.)).flex_none().text_center().child(tr("GM")))
                         .child(div().w(px(140.)).flex_none().child(tr("Speaker")))
-                        .child(div().min_w_0().child(tr("Default Actor"))))
+                        .child(div().min_w_0().flex_1().child(tr("Default Actor")))
+                        .child(div().w(px(56.)).flex_none().child(tr("Level")))
+                        .child(div().w(px(54.)).flex_none()))
                     .when(!members.is_empty(), |form| form.child(
                         div()
                             .id("campaign-members")
@@ -5027,6 +5058,11 @@ impl Desktop {
                                         .flex_1()
                                         .min_w_0()
                                         .aria_label(crate::i18n::tr_format!("Default Actor for {member}", [member])),
+                                    )
+                                    .child(
+                                        input(("campaign-level",index), &row.level,"1–20")
+                                            .w(px(56.)).flex_none()
+                                            .aria_label(crate::i18n::tr_format!("Character level for {member}", [member])),
                                     )
                                     .child(
                                         tool_button(("speaker-identities",index), quill_design::Glyph::UserTag.path(), tr("Discord aliases and IDs"))
@@ -5070,7 +5106,7 @@ impl Desktop {
                                                     !row.original.eq_ignore_ascii_case(&name) && !row.speaker.read(cx).as_str().trim().eq_ignore_ascii_case(&name)
                                                 })
                                             {
-                                                members.push(rename::Member{aliases:Vec::new(),speaker:field(&name,cx),original:name,actor:field("",cx),existing:false});
+                                                members.push(rename::Member{aliases:Vec::new(),speaker:field(&name,cx),original:name,actor:field("",cx),level:field("",cx),existing:false});
                                                 member
                                                     .update(cx, |field, cx| field.emplace("", cx));
                                             }
@@ -5086,7 +5122,7 @@ impl Desktop {
                         button(("promote-guest",index),format!("{} · {guest}",tr("Add guest to roster")))
                             .on_click(cx.listener(move |v,_,_,cx| {
                                 if let Some(Dialog::Campaign{members,..})=&mut v.dialog {
-                                    members.push(rename::Member{aliases:Vec::new(),speaker:field(&guest,cx),original:guest.clone(),actor:field("",cx),existing:false});
+                                    members.push(rename::Member{aliases:Vec::new(),speaker:field(&guest,cx),original:guest.clone(),actor:field("",cx),level:field("",cx),existing:false});
                                     cx.notify();
                                 }
                             }))

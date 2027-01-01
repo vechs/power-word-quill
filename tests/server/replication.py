@@ -29,6 +29,9 @@ def check(env, a, b):
     route = sync+"/roster"
     api(a,route,player,upload,"PUT",403)
     api(a,route,token,dict(upload,body=dict(body,path="private")),"PUT",400)
+    for values in ({"Other": 3},{"Robin": 0},{"Robin":21},{"Robin":"10"},{"Robin":True},None):
+        api(a,route,token,dict(upload,body=dict(body,character_levels=values)),"PUT",400)
+    body["character_levels"]={"Robin":20}
     for host in (a,b):
         assert api(host,route,token,upload,"PUT")=={"version":1}
     assert api(b,route,token)["body"] == body

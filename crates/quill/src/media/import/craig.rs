@@ -441,6 +441,7 @@ binary"#;
             channel_members: vec!["Guide".into()],
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         assert!(
             first

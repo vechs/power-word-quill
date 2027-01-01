@@ -283,6 +283,8 @@
   "Obsidian Vault": "Obsidian 보관함",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "빈 보관함을 저장하면 캠페인 폴더가 생성됩니다. 세션 노트, 참고 자료 동기화 및 Whisper 힌트에 이 캠페인의 보관함을 사용합니다.",
   "Default Actor": "기본 캐릭터",
+  "Character level for {member}": "{member}의 캐릭터 레벨",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "{member}의 레벨을 1에서 20 사이로 입력하거나 비워 두세요.",
   "Default Actor for {member}": "{member}의 기본 캐릭터",
   "Display name in Discord": "Discord 표시 이름",
   "Campaign settings": "캠페인 설정",

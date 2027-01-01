@@ -283,6 +283,8 @@
   "Obsidian Vault": "Obsidian 仓库",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "保存空仓库时会创建战役文件夹。场次笔记、参考资料同步和 Whisper 提示都使用本战役的仓库。",
   "Default Actor": "默认角色",
+  "Character level for {member}": "{member} 的角色等级",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "请输入 {member} 的等级（1 至 20），或留空。",
   "Default Actor for {member}": "{member} 的默认角色",
   "Display name in Discord": "Discord 显示名称",
   "Campaign settings": "战役设置",

@@ -283,6 +283,8 @@
   "Obsidian Vault": "Coffre Obsidian",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "L’enregistrement d’un coffre vide crée les dossiers de campagne. Les notes de séance, la synchronisation des références et les indices de Whisper utilisent le coffre de cette campagne.",
   "Default Actor": "Personnage par défaut",
+  "Character level for {member}": "Niveau du personnage de {member}",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "Saisissez un niveau entre 1 et 20 pour {member} ou laissez le champ vide.",
   "Default Actor for {member}": "Personnage par défaut de {member}",
   "Display name in Discord": "Nom affiché sur Discord",
   "Campaign settings": "Paramètres de campagne",

@@ -94,6 +94,7 @@ mod tests {
             channel_members: vec!["Robin".into(), "Sam".into()],
             gm: None,
             default_actors: Default::default(),
+            character_levels: Default::default(),
         };
         let mut s = Settings::default();
         s.speaker_bindings.insert(

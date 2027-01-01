@@ -283,6 +283,8 @@
   "Obsidian Vault": "Obsidian-Vault",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "Beim Speichern eines leeren Vaults werden Kampagnenordner angelegt. Sitzungsnotizen, Referenzabgleich und Whisper-Hinweise nutzen den Vault dieser Kampagne.",
   "Default Actor": "Standardfigur",
+  "Character level for {member}": "Charakterstufe für {member}",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "Gib für {member} eine Stufe von 1 bis 20 ein oder lass das Feld leer.",
   "Default Actor for {member}": "Standardfigur für {member}",
   "Display name in Discord": "Discord-Anzeigename",
   "Campaign settings": "Kampagneneinstellungen",

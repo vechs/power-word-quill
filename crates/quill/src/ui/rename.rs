@@ -7,6 +7,7 @@ pub(super) struct Member {
     pub aliases: Vec<String>,
     pub speaker: Field,
     pub actor: Field,
+    pub level: Field,
     pub existing: bool,
 }
 

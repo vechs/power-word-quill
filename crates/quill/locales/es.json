@@ -283,6 +283,8 @@
   "Obsidian Vault": "Bóveda de Obsidian",
   "Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.": "Al guardar una bóveda vacía se crean las carpetas de la campaña. Las notas de sesión, la sincronización de referencias y las pistas de Whisper usan la bóveda de esta campaña.",
   "Default Actor": "Personaje predeterminado",
+  "Character level for {member}": "Nivel del personaje de {member}",
+  "Enter a level from 1 to 20 for {member} or leave it blank.": "Introduce un nivel del 1 al 20 para {member} o deja el campo vacío.",
   "Default Actor for {member}": "Personaje predeterminado de {member}",
   "Display name in Discord": "Nombre visible en Discord",
   "Campaign settings": "Ajustes de la campaña",

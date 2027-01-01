@@ -376,8 +376,23 @@ fn valid(kind: &str, body: &Value, campaign: Uuid) -> bool {
         "identities" => speaker_replica::valid(body),
         "vocabulary" | "attribution" => extras::valid(kind, body),
         "roster" => {
-            keys(body, &["members", "gm", "defaults"])
+            keys(body, &["members", "gm", "defaults", "character_levels"])
                 && names(&body["members"])
+                && body.get("character_levels").is_none_or(|values| {
+                    let members = body["members"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect::<std::collections::BTreeSet<_>>();
+                    values.as_object().is_some_and(|levels| {
+                        levels.len() <= members.len()
+                            && levels.iter().all(|(member, level)| {
+                                members.contains(member.as_str())
+                                    && matches!(level.as_u64(), Some(1..=20))
+                            })
+                    })
+                })
                 && (body["gm"].is_null() || name(&body["gm"]))
                 && body["defaults"].as_object().is_some_and(|o| {
                     o.iter()

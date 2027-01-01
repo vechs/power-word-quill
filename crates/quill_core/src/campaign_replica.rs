@@ -121,7 +121,14 @@ pub fn snapshot(
         }
         "vocabulary" => Memory::load(folder)?.approved(),
         "attribution" => attribution::snapshot(folder, selected),
-        "roster" => Ok(json!({"members":c.channel_members,"defaults":c.default_actors,"gm":c.gm})),
+        "roster" => {
+            let mut body =
+                json!({"members":c.channel_members,"defaults":c.default_actors,"gm":c.gm});
+            if !c.character_levels.is_empty() {
+                body["character_levels"] = json!(c.character_levels);
+            }
+            Ok(body)
+        }
         "actors" => {
             let mut s = actors::state(folder, None, None, "", "", "")?;
             s.stages.retain(|id, _| selected.contains(id));
@@ -206,14 +213,23 @@ pub fn apply(
             let members = serde_json::from_value(body["members"].clone())?;
             let defaults = serde_json::from_value(body["defaults"].clone())?;
             let gm: Option<String> = serde_json::from_value(body["gm"].clone())?;
-            campaigns::update_speakers(
+            let levels = body
+                .get("character_levels")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default();
+            campaigns::save_roster(
                 root,
                 c.id,
                 &c.name,
                 &c.server_name,
                 members,
-                &defaults,
-                gm.as_deref(),
+                campaigns::RosterAssignments {
+                    default_actors: Some(&defaults),
+                    gm: Some(gm.as_deref()),
+                    character_levels: Some(&levels),
+                },
             )?;
         }
         "actors" => {
@@ -374,6 +390,25 @@ mod tests {
         let saved = campaigns::load(dir.path())?.remove(0);
         assert_eq!(saved.server_name, c.server_name);
         assert_eq!(snapshot(&saved, &folder, &ids, "roster")?, body);
+        let mut upgraded = body.clone();
+        upgraded["character_levels"] = json!({"Jo":20});
+        apply(dir.path(), &saved, &folder, &ids, "roster", &upgraded)?;
+        let leveled = campaigns::load(dir.path())?.remove(0);
+        assert_eq!(snapshot(&leveled, &folder, &ids, "roster")?, upgraded);
+        for invalid in [
+            json!({"Jo":0}),
+            json!({"Jo":21}),
+            json!({"Jo":"1"}),
+            json!({"Other":2}),
+            Value::Null,
+        ] {
+            let mut broken = upgraded.clone();
+            broken["character_levels"] = invalid;
+            assert!(apply(dir.path(), &leveled, &folder, &ids, "roster", &broken).is_err());
+            assert_eq!(campaigns::load(dir.path())?[0], leveled);
+        }
+        apply(dir.path(), &leveled, &folder, &ids, "roster", &body)?;
+        assert_eq!(campaigns::load(dir.path())?[0], saved);
         Ok(())
     }
 }
