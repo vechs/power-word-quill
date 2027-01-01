@@ -22,6 +22,8 @@ On desktop, select the **Campaign wizard** tab or press **⌘5** on macOS or **C
 
 ### Start from an indexed monster
 
+Templates require an operator-reviewed catalogue. Check **Licenses → Game content** for the active publications and review the saved credits before exporting. A permitted new creation includes its credits in the Item description, NPC GM notes or Encounter journal. Existing Foundry items stay unchanged. Premium pack portraits and tokens stay in Foundry. Use only artwork you have permission to upload or share.
+
 1. In a PF2e campaign, open the destination collection and choose **Browse templates**. The server needs a [PF2e pack index](../server/collaboration.md#optional-pf2e-pack-cache).
 2. Select **monster**. Search by name or leave it blank and choose **Search packs**. The book title or pack name helps distinguish creatures with the same name. **Remaster Only** includes only creatures explicitly marked as Remaster in the source. Turn it off to include Legacy and unlabelled creatures. Use **Next page** to see more.
 3. Choose a monster. Review **Missing or partial mechanics** when shown. Select a checked component to drop it, or select it again to restore it. **Back to results** lets you try a different monster.
