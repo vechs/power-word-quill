@@ -34,6 +34,14 @@ jobs:
         with:
           name: server-hybrid
           path: dist/hybrid
+      - name: Stamp the image compatibility manifest
+        id: contract
+        env:
+          PWQ_BUILD_REVISION: ${{ inputs.commit }}
+          PWQ_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          doc=$(bash scripts/image-compatibility.sh)
+          echo "manifest=$doc" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -42,6 +50,7 @@ jobs:
           context: ${{ matrix.component == 'server' && '.' || 'crates/quill_worker' }}
           file: crates/quill_${{ matrix.component }}/Containerfile
           build-args: |
+            PWQ_COMPATIBILITY=${{ steps.contract.outputs.manifest }}
             PWQ_BUILD_REVISION=${{ inputs.commit }}
             PWQ_RELEASE_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
           platforms: linux/${{ matrix.arch }}
@@ -54,6 +63,8 @@ jobs:
           cache-from: ${{ vars.PWQ_CLEAN_BUILD != 'true' && format('type=gha,scope=pwq-{0}-{1}', matrix.component, matrix.arch) || '' }}
           cache-to: ${{ vars.PWQ_CLEAN_BUILD != 'true' && format('type=gha,scope=pwq-{0}-{1},mode=max,ignore-error=true', matrix.component, matrix.arch) || '' }}
       - name: Smoke test and save the native image
+        env:
+          PWQ_EXPECTED_COMPATIBILITY: ${{ steps.contract.outputs.manifest }}
         run: |
           bash tests/server/image.sh "$COMPONENT" "$ARCH"
           docker save -o "$RUNNER_TEMP/$COMPONENT-$ARCH.tar" "pwq-$COMPONENT:test-$ARCH"

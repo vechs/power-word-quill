@@ -28,5 +28,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=build /build/target/release/quill_worker /usr/local/bin/quill_worker
 COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=whisper /build/LICENSE /usr/share/doc/quill_worker/whisper-LICENSE.txt
+# The image workflow supplies the same public metadata to both architectures.
+ARG PWQ_COMPATIBILITY
+RUN if [ -n "$PWQ_COMPATIBILITY" ]; then mkdir -p /usr/share/pwq && printf '%s\n' "$PWQ_COMPATIBILITY" > /usr/share/pwq/compatibility.json; fi
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/quill_worker"]

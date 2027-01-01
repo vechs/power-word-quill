@@ -16,7 +16,7 @@ pub struct Release {
     filename: String,
     bytes: u64,
     digest: [u8; 32],
-    contract: Option<String>,
+    desktop_api: Option<u64>,
 }
 
 fn version(s: &str) -> Option<[u32; 3]> {
@@ -61,6 +61,30 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid release metadata")
 }
 
+// Official releases carry only the required major, alongside the generated
+// notes. Read exactly one standalone marker and never follow links in the body.
+fn desktop_api(metadata: &Value) -> io::Result<Option<u64>> {
+    let mut values = metadata["body"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("<!-- pwq-desktop-api"));
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let number = value
+        .strip_prefix('=')
+        .and_then(|v| v.strip_suffix(" -->"))
+        .ok_or_else(invalid)?;
+    if values.next().is_some()
+        || number.starts_with('0')
+        || !number.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    number.parse::<u64>().map(Some).map_err(|_| invalid())
+}
+
 impl Release {
     /// Return a newer stable release for this specific CPU and OS, if available.
     ///
@@ -102,31 +126,8 @@ impl Release {
         for (i, byte) in digest.iter_mut().enumerate() {
             *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| invalid())?;
         }
-        let mut contracts = metadata["assets"]
-            .as_array()
-            .ok_or_else(invalid)?
-            .iter()
-            .filter(|a| a["name"] == "compatibility.json");
-        let contract = if let Some(file) = contracts.next() {
-            if contracts.next().is_some()
-                || file["state"] != "uploaded"
-                || !matches!(file["size"].as_u64(), Some(1..=16384))
-            {
-                return Err(invalid());
-            }
-            Some(
-                file["digest"]
-                    .as_str()
-                    .and_then(|s| s.strip_prefix("sha256:"))
-                    .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                    .ok_or_else(invalid)?
-                    .to_ascii_lowercase(),
-            )
-        } else {
-            None
-        };
         Ok(Some(Self {
-            contract,
+            desktop_api: desktop_api(metadata)?,
             version: tag.into(),
             filename,
             bytes,
@@ -152,17 +153,9 @@ impl Release {
         )
     }
 
-    /// Fixed upstream contract URL and GitHub digest, absent on legacy releases.
-    pub fn contract(&self) -> Option<(String, &str)> {
-        self.contract.as_deref().map(|hash| {
-            (
-                format!(
-                    "{REPOSITORY}/releases/download/{}/compatibility.json",
-                    self.version
-                ),
-                hash,
-            )
-        })
+    /// Wire major declared by the candidate desktop build in its release metadata.
+    pub fn required_api(&self) -> Option<u64> {
+        self.desktop_api
     }
 
     /// Download size reported by GitHub for the exact platform archive.
@@ -243,31 +236,29 @@ mod tests {
     }
 
     #[test]
-    fn contract_is_optional_but_must_be_unique_bounded_and_hashed() -> io::Result<()> {
+    fn desktop_requirement_does_not_need_a_release_attachment() -> io::Result<()> {
         let mut m = metadata();
         let parse =
             |m: &Value| Release::newer(m, "0.9.99", "linux", "aarch64")?.ok_or_else(invalid);
-        assert!(parse(&m)?.contract().is_none());
-        let mut asset = m["assets"][0].clone();
-        asset["name"] = json!("compatibility.json");
+        m["body"] = json!("<!-- pwq-desktop-api=2 -->\r\n\r\n## Changes\n- New reader");
+        let candidate = parse(&m)?;
+        assert_eq!(candidate.required_api(), Some(2));
         m["assets"]
             .as_array_mut()
             .ok_or_else(invalid)?
-            .push(asset.clone());
-        let (url, hash) = parse(&m)?
-            .contract()
-            .map(|(url, h)| (url, h.to_owned()))
-            .ok_or_else(invalid)?;
-        assert_eq!(
-            url,
-            format!("{REPOSITORY}/releases/download/0.10.1/compatibility.json")
-        );
-        assert_eq!(hash.len(), 64);
-        m["assets"][1]["size"] = json!(16385);
-        assert!(parse(&m).is_err());
-        m["assets"][1] = asset.clone();
-        m["assets"].as_array_mut().ok_or_else(invalid)?.push(asset);
-        assert!(parse(&m).is_err());
+            .push(json!({"name": "compatibility.json", "state": "unavailable"}));
+        assert_eq!(parse(&m)?, candidate);
+        for bad in [
+            "0",
+            "01",
+            "-1",
+            "1.5",
+            "18446744073709551616",
+            "2 -->\n<!-- pwq-desktop-api=1",
+        ] {
+            m["body"] = json!(format!("<!-- pwq-desktop-api={bad} -->"));
+            assert!(parse(&m).is_err());
+        }
         Ok(())
     }
 

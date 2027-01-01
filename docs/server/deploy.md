@@ -255,12 +255,14 @@ If Caddy itself is containerised, attach Caddy and the server to a shared privat
 
 ## Build and run individual images
 
-Run these commands at the repository root with the [browser build tools](../development/shared-ui.md#build-and-run), including Node, Binaryen and the matching wasm-bindgen CLI. Build the portal from the same revision as the server. The server build uses the repository root so it can copy `dist/hybrid/`. The worker uses its own crate directory.
+Run these commands at the repository root with the [browser build tools](../development/shared-ui.md#build-and-run), including Node, Binaryen and the matching wasm-bindgen CLI. Build the portal from the same revision as the server. The server build uses the repository root so it can copy `dist/hybrid/`. The worker uses its own crate directory. The image metadata script requires Bash and `jq`. The commands below bundle `/usr/share/pwq/compatibility.json` in both images.
 
 ```sh
 ./scripts/build-studio.sh --hybrid
-docker build -t localhost/pwq-server:local -f crates/quill_server/Containerfile .
-docker build -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile crates/quill_worker
+export PWQ_BUILD_REVISION="$(git rev-parse HEAD)" PWQ_RELEASE_TAG=
+manifest=$(bash scripts/image-compatibility.sh)
+docker build --build-arg PWQ_BUILD_REVISION --build-arg PWQ_RELEASE_TAG --build-arg "PWQ_COMPATIBILITY=$manifest" -t localhost/pwq-server:local -f crates/quill_server/Containerfile .
+docker build --build-arg "PWQ_COMPATIBILITY=$manifest" -t localhost/pwq-worker:local -f crates/quill_worker/Containerfile crates/quill_worker
 ```
 
 To use these local images with Compose, set `PWQ_IMAGE_PREFIX=localhost` and `PWQ_IMAGE_TAG=local` in `.env` and skip the pull step. Both recipes support `podman build`. For the server, pass `--ignorefile crates/quill_server/Containerfile.dockerignore` to use the same file list as Docker. Use a native builder on each target or a configured cross-architecture builder with `--platform linux/amd64` or `--platform linux/arm64`. Reduce parallelism on memory-constrained builders with `--build-arg CARGO_BUILD_JOBS=1`.

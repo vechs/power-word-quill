@@ -68,7 +68,9 @@ This exercises the browser, Android and desktop **protocols**. For a device test
 
 A session GET with `?version_only=true` returns only the numeric version after the usual access checks. The server editor checks this stamp every 30 seconds while visible and when returning online or to the foreground. An open draft, review, attached recording or active confidence overlay pauses automatic replacement. Standalone files and desktop shares do not poll.
 
-Read the public `GET /compatibility.json` or `GET /api/v1/compatibility.json` under the server base path. Schema 1 reports the server’s supported API majors, the desktop and Android requirements for the same build, and the relevant relay routes and connector capabilities. Untagged images can report a Git revision with a null release. The response contains no account, campaign or installed device inventory. API responses advertise supported majors in `PWQ-API-Versions`.
+Every PWQ Server, including a standalone demo, serves `GET {base}/compatibility.json` without a sign-in. For example, use `https://table.example/compatibility.json` at the root or `https://table.example/games/pwq/compatibility.json` with `PWQ_BASE_PATH=/games/pwq`. Forward this path through any reverse proxy without a login redirect. The regular server also retains `GET {base}/api/v1/compatibility.json` as an alias.
+
+Schema 1 reports the server’s supported API majors, the desktop and Android requirements for the same build, and the relevant relay routes and connector capabilities. Untagged images can report a Git revision with a null release. The response contains no account, campaign or installed device inventory. API responses advertise supported majors in `PWQ-API-Versions`.
 
 Read the configured relay’s own `/compatibility.json` for the relay build. A shared relay can return a null connector version. Use the authorised wizard socket’s `ready` message for the live world's capabilities. Never treat public discovery as permission to publish.
 

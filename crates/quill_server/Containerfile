@@ -28,6 +28,9 @@ COPY --from=build /build/quill_server/target/release/quill_server /usr/local/bin
 COPY dist/hybrid/ /usr/share/pwq/hybrid/
 ENV PWQ_PORTAL_DIR=/usr/share/pwq/hybrid
 ENV PWQ_MEDIA_DIR=/var/lib/pwq/media PWQ_LISTEN=0.0.0.0:8700
+# The image workflow supplies the same public metadata to both architectures.
+ARG PWQ_COMPATIBILITY
+RUN if [ -n "$PWQ_COMPATIBILITY" ]; then mkdir -p /usr/share/pwq && printf '%s\n' "$PWQ_COMPATIBILITY" > /usr/share/pwq/compatibility.json; fi
 USER 10001:10001
 EXPOSE 8700
 ENTRYPOINT ["/usr/local/bin/quill_server"]

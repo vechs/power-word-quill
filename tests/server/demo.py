@@ -23,6 +23,9 @@ standalone = {k: v for k, v in os.environ.items() if not k.startswith("PWQ_")}
 standalone["PWQ_LISTEN"] = "127.0.0.1:0"
 logo = Path("crates/quill/assets/power-word-quill.svg").read_bytes()
 with server(standalone, "--demo-only") as base:
+    contract = json.loads(expect(base + "/demo/compatibility.json", 200))
+    assert contract["server"]["apis"] == [1]
+    expect(base + "/compatibility.json", 404)
     endpoint = base + "/demo/api/v1/native/snapshot"
     def login(**fields):
         return Request(endpoint, data=json.dumps(fields).encode(), headers={"Content-Type":"application/json"})

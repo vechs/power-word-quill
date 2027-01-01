@@ -167,11 +167,11 @@ impl Servers {
             .map_or_else(|| url.to_owned(), |s| s.location().label())
     }
 
-    /// Only successful connections qualify for compatibility checks.
+    /// Probe only dated connections. The updater checks the active address separately.
     pub fn previous(&self, active: Option<&str>) -> impl Iterator<Item = &String> {
         self.0
             .iter()
-            .filter(move |s| s.connected && Some(s.url.as_str()) != active)
+            .filter(move |s| s.last_connected_ms.is_some() && Some(s.url.as_str()) != active)
             .map(|s| &s.url)
     }
 }
@@ -260,6 +260,8 @@ mod tests {
         ] {
             assert!(list.save(url, "a").is_none());
         }
+        assert_eq!(list.previous(None).count(), 0);
+        list.connected("https://table.example/game", None);
         assert_eq!(list.previous(None).count(), 1);
     }
 }

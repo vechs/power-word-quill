@@ -5,6 +5,10 @@ engine=${CONTAINER_ENGINE:-docker}
 image="pwq-$1:test-$2"
 test "$("$engine" image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "linux/$2"
 test "$("$engine" image inspect --format '{{.Config.User}}' "$image")" = 10001:10001
+if [[ -n ${PWQ_EXPECTED_COMPATIBILITY:-} ]]; then
+    manifest=$("$engine" run --rm --network none --entrypoint cat "$image" /usr/share/pwq/compatibility.json)
+    test "$manifest" = "$PWQ_EXPECTED_COMPATIBILITY"
+fi
 case "$1" in
     server)
         expected=PWQ_DATABASE_URL

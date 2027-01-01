@@ -52,6 +52,10 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>(
 ) -> Router<S> {
     super::portal::page(portal, prefix, true)
         .route(
+            &format!("{prefix}/compatibility.json"),
+            get(super::compatibility::read),
+        )
+        .route(
             &format!("{prefix}/api/v1/native/snapshot"),
             post(snapshot).layer(DefaultBodyLimit::max(1024)),
         )

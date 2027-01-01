@@ -1,5 +1,7 @@
 //! Native clients negotiate wire support independently of release numbers.
+mod update;
 use std::io;
+pub use update::{Issue, update_warnings};
 
 /// API major spoken by the current native clients.
 pub const API: u64 = 1;

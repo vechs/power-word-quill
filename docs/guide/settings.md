@@ -18,10 +18,11 @@ Choose **About** at the bottom left to check the version, Git revision when avai
 
 Under **General → Updates**, **Check now** looks for a newer stable desktop release on GitHub. Official desktop archives enable **Check GitHub daily at launch** by default. Disable it and save to stop future automatic checks. Local and distribution builds default to manual checks. When built from a Git checkout with tags, PWQ skips stable releases already included in that checkout, even if Cargo reports an older version. Each check requests public release metadata from GitHub over HTTPS. GitHub sees the connection address and an application identifier. No campaign, server address or account details are sent.
 
-When you choose **Download & Install** for a release with a compatibility manifest, PWQ checks the public API information of your connected server and [previously connected servers](../server/signin.md#save-a-server-on-this-device). Routine release checks do not contact those servers.
+When you choose **Download & Install**, PWQ checks your active server and every [saved server](../server/signin.md#save-a-server-on-this-device) with a last connection time. PWQ requests each server’s public `compatibility.json` at its saved address, including any subpath. Routine release checks do not contact those servers.
 
-- An incompatible connected server blocks installation. Update the server first.
-- If a previous server advertises an incompatible API, PWQ names it and offers **Install anyway** or **Cancel**. A previous server that is unreachable or lacks a readable manifest is skipped. An unavailable connected server produces a warning.
+- **Incompatible with this update** means the server does not support the API this version needs. Updating may prevent reconnection until that server is upgraded.
+- **Server unreachable** means PWQ could not contact that server. **Could not verify compatibility** means the public file was missing or unreadable.
+- Choose **Install anyway** to proceed even if your current server is affected, or **Cancel** to stay on this version. PWQ repeats the checks and asks again if a new warning appears.
 - **Clear server history** forgets past connections and their dates while keeping saved destinations and the active connection. To remove a custom address too, use its bin in the sign-in menu.
 
 Finish any recording, import or Rewhisper job first. When PWQ finds a newer release, choose **Download & Install** and leave Settings open. The progress bar tracks the download of the archive for your OS and CPU. It reaches 100% after PWQ verifies the size and SHA-256 against [GitHub’s asset metadata](https://docs.github.com/en/rest/releases/assets). PWQ then checks the unpacked application before saving settings and restarting. Closing Settings cancels the pending installation, even if you reopen it. The digest checks the bytes against GitHub’s copy. It does not independently authenticate the publisher.

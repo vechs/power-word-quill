@@ -24,7 +24,7 @@ function lanternDemo() {
     function enter(previous){
         slot=period()
         save(previous?.slot===slot ? previous.data : structuredClone(lanternCoast))
-        workspace={id:'sample',user_id:'demo',role:'gm'}
+        workspace={id:'sample',user_id:'demo',role:'owner'}
         avatarLabel(state.profile?.display_name||'demo')
         selected={campaign_id:'coast',id:'coast/'+state.id,campaign:state.campaign,name:state.name}
         catalog={sessions:[selected]}

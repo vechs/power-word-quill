@@ -1,7 +1,7 @@
 //! Opt-out checks in official desktop packages. Source builds default to manual.
 use super::*;
-use crate::installer::compatibility::{self, Decision, Warnings};
 use quill_core::releases::Release;
+use quill_sync::compatibility::{Issue, update_warnings};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400;
@@ -20,25 +20,21 @@ pub(super) enum Status {
 pub(super) enum Installation {
     Initial,
     Preparing(u8),
-    Incompatible(String),
-    Warning(Warnings),
-    Unverified,
+    Warning(Vec<(String, Issue)>),
     Failed,
     Busy,
 }
 
-fn allow_install(decision: Decision, confirmed: &Installation) -> Result<(), Installation> {
-    match decision {
-        Decision::Blocked(url) => Err(Installation::Incompatible(url)),
-        Decision::Warn(warnings) => {
-            let warning = Installation::Warning(warnings);
-            if confirmed == &warning {
-                Ok(())
-            } else {
-                Err(warning)
-            }
-        }
-        Decision::Ready => Ok(()),
+fn allow_install(
+    warnings: Vec<(String, Issue)>,
+    confirmed: &Installation,
+) -> Result<(), Installation> {
+    if warnings.is_empty()
+        || matches!(confirmed, Installation::Warning(accepted) if warnings.iter().all(|warning| accepted.contains(warning)))
+    {
+        Ok(())
+    } else {
+        Err(Installation::Warning(warnings))
     }
 }
 
@@ -148,11 +144,7 @@ impl Desktop {
 
     fn install_release(&mut self, cx: &mut Context<Self>) {
         let origin = self.server.connected_origin().map(str::to_owned);
-        let previous: Vec<_> = self
-            .saved_servers
-            .previous(origin.as_deref())
-            .cloned()
-            .collect();
+        let servers = self.saved_servers.clone();
         let safe = self.ready_for_transition();
         let Status::Available(release, state) = &mut self.updates else {
             return;
@@ -174,9 +166,13 @@ impl Desktop {
         let release = release.clone();
         let (send, mut progress) = tokio::sync::watch::channel(0);
         let job = self.runtime.spawn_blocking(move || {
-            let decision = compatibility::check(&release, checked_origin.as_deref(), &previous)
-                .map_err(|_| Installation::Unverified)?;
-            allow_install(decision, &confirmed)?;
+            // Releases predating the API marker use the original wire protocol.
+            let warnings = update_warnings(
+                &servers,
+                checked_origin.as_deref(),
+                release.required_api().unwrap_or(1),
+            );
+            allow_install(warnings, &confirmed)?;
             crate::installer::Pending::prepare(&release, move |value| {
                 send.send_replace(value);
             })
@@ -268,37 +264,19 @@ impl Desktop {
                     percent,
                     tr("Keep Settings open.")
                 ),
-                Installation::Incompatible(url) => format!(
-                    "{} {}\n{}",
-                    tr("Connected to"),
-                    self.saved_servers.label(url),
-                    tr(
-                        "Update this server first. It does not support the API required by this release."
-                    )
-                ),
                 Installation::Warning(warnings) => {
                     let mut lines =
                         vec![format!("{} {}", tr("Update available"), release.version())];
-                    if let Some(url) = &warnings.unreachable {
-                        lines.push(format!(
-                            "{} {}",
-                            tr("Could not verify compatibility with"),
-                            self.saved_servers.label(url)
-                        ));
+                    for (url, issue) in warnings {
+                        let label = match issue {
+                            Issue::Incompatible => tr("Incompatible with this update"),
+                            Issue::Unreachable => tr("Server unreachable"),
+                            Issue::Unverified => tr("Could not verify compatibility with"),
+                        };
+                        lines.push(format!("{label} · {}", self.saved_servers.label(url)));
                     }
-                    lines.extend(warnings.incompatible.iter().map(|url| {
-                        format!(
-                            "{} {}",
-                            tr("This update could break connectivity to"),
-                            self.saved_servers.label(url)
-                        )
-                    }));
                     lines.join("\n")
                 }
-                Installation::Unverified => tr(
-                    "Could not verify server compatibility. Check your connection and try again.",
-                )
-                .into(),
                 Installation::Failed => tr(
                     "Update failed. Check your connection and whether the app folder is writable.",
                 )
@@ -397,18 +375,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn approval_covers_only_the_named_warning_and_never_a_connected_mismatch() {
-        let warnings = |url: &str| Warnings {
-            incompatible: vec![url.into()],
-            unreachable: None,
-        };
-        let warn = |url: &str| Decision::Warn(warnings(url));
-        let previous = "https://previous.example/pwq";
-        let confirmation = Installation::Warning(warnings(previous));
-        assert!(allow_install(warn(previous), &Installation::Initial).is_err());
-        assert!(allow_install(warn(previous), &confirmation).is_ok());
-        assert!(allow_install(warn("https://other.example"), &confirmation).is_err());
-        assert!(allow_install(Decision::Blocked(previous.into()), &confirmation).is_err());
+    fn all_server_issues_can_be_overridden_but_new_issues_need_confirmation() {
+        let active = ("https://active.example".into(), Issue::Incompatible);
+        let offline = ("https://previous.example/pwq".into(), Issue::Unreachable);
+        let unknown = ("https://legacy.example".into(), Issue::Unverified);
+        let warnings = vec![active.clone(), offline, unknown];
+        assert!(allow_install(vec![], &Installation::Initial).is_ok());
+        assert!(allow_install(warnings.clone(), &Installation::Initial).is_err());
+        let confirmation = Installation::Warning(warnings.clone());
+        assert!(allow_install(warnings, &confirmation).is_ok());
+        assert!(allow_install(vec![active.clone()], &confirmation).is_ok());
+        assert!(allow_install(vec![(active.0, Issue::Unreachable)], &confirmation).is_err());
+        assert!(
+            allow_install(
+                vec![("https://other.example".into(), Issue::Incompatible)],
+                &confirmation
+            )
+            .is_err()
+        );
     }
 
     #[test]

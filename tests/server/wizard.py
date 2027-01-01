@@ -30,6 +30,9 @@ def exercise(env, west, east):
     assert contract["server"]["apis"]==[1]
     assert contract["android"]["requires_api"]==contract["desktop"]["requires_api"]==1
     with server(dict(env, PWQ_BASE_PATH="/pwq")) as prefixed:
+        with urllib.request.urlopen(prefixed+"/pwq/compatibility.json", timeout=5) as response:
+            assert json.load(response)==contract
+            assert response.headers.get("Cache-Control")=="no-store"
         with urllib.request.urlopen(prefixed+"/pwq/api/v1/compatibility.json", timeout=5) as response:
             assert json.load(response)==contract
             assert response.headers.get('pwq-api-versions')=='1'

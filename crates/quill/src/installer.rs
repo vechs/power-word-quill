@@ -52,8 +52,6 @@ pub(crate) fn check() -> io::Result<Option<Release>> {
     )
 }
 
-pub(crate) mod compatibility;
-
 // The helper owns stdout. Increasing percentages describe the archive
 // transfer only. A separate marker follows package and loader validation.
 // Require a start marker so a previous helper's single ready byte (1)
