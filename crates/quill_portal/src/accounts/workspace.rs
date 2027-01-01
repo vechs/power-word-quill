@@ -32,7 +32,7 @@ fn settings_columns(nav: Vec<Node>, detail: Vec<Node>) -> Node {
     )
 }
 
-const ROLES: &[&str] = &["viewer", "player", "editor", "gm"];
+const ROLES: &[&str] = &["viewer", "player", "editor"];
 
 fn selector(title: &str, key: &str, value: &str, choices: Vec<(String, String)>) -> Node {
     label(title, select(key, value, choices))
@@ -54,15 +54,7 @@ impl App {
             .collect()
     }
     pub(super) fn owned(&self, id: &str) -> bool {
-        self.catalog["campaign_roles"][id]
-            .as_str()
-            .or_else(|| self.workspace["campaign_roles"][id].as_str())
-            .unwrap_or_else(|| s(&self.workspace, "role"))
-            == "owner"
-            || self.catalog["owned_campaigns"]
-                .as_array()
-                .or_else(|| self.workspace["owned_campaigns"].as_array())
-                .is_some_and(|rows| rows.iter().any(|v| v == id))
+        self.campaign_role_for(id) == "owner"
     }
     pub(super) fn scope_name(&self, id: &str) -> String {
         match id {
@@ -72,24 +64,6 @@ impl App {
         }
         .into()
     }
-    /// Whether this owner can change a personal GM appointment, and its
-    /// current state. A separately invited GM keeps that independent grant.
-    pub(super) fn personal_gm(&self) -> Option<bool> {
-        let id = s(&self.selected, "campaign_id");
-        if self.tab != "CampaignAdmin"
-            || !self.administration_available()
-            || id.is_empty()
-            || !self.owned(id)
-        {
-            return None;
-        }
-        let grants = self.catalog["owner_gm_campaigns"]
-            .as_array()
-            .or_else(|| self.workspace["owner_gm_campaigns"].as_array())?;
-        let active = grants.iter().any(|v| v == id);
-        (active == (self.role() == "gm")).then_some(active)
-    }
-
     fn admin_sections(&self) -> &'static [Section] {
         use Section::{General, Members, Membership, Workers};
         if !self.administration_available() {
@@ -184,31 +158,6 @@ impl App {
                 self.role()
             ),
         )];
-        if let Some(active) = self.personal_gm() {
-            rows.push(group(
-                "card",
-                vec![
-                    caption("h3", "Game Master"),
-                    caption(
-                        "small",
-                        if active {
-                            "You own this campaign and have GM access."
-                        } else {
-                            "Become a GM to publish to Foundry, copy creations and see GM-only content."
-                        },
-                    ),
-                    command(
-                        if active {
-                            "Step down as GM"
-                        } else {
-                            "Become a GM"
-                        },
-                        "a:owner-gm",
-                    )
-                    .glyph(quill_design::Glyph::UserTag.path()),
-                ],
-            ));
-        }
         if self.owned(id) {
             rows.push(group("card", vec![
                 caption("h3", "Readers and invitations"),
@@ -435,7 +384,10 @@ impl App {
                 card.push(caption("small", "Guest access ends"));
                 card.push(local_time(expiry));
             } else if m["role"] != "owner" {
-                if let Some(hint) = list(&a.hints).iter().find(|v| v["user_id"] == id) {
+                if let Some(hint) = list(&a.hints)
+                    .iter()
+                    .find(|v| v["user_id"] == id && ROLES.contains(&s(v, "role")))
+                {
                     card.push(button(
                         format!("Review SSO · {}", s(hint, "role")),
                         format!("a:sso:{id}"),
@@ -698,7 +650,7 @@ impl App {
                     ),
                 ));
                 if self.modal == "a:transfer" {
-                    rows.push(warn("You will become an editor. The new owner can administer this workspace. Unused invitations expire."));
+                    rows.push(warn("Transfer your campaigns first. You will become an editor. The new owner can administer the workspace. Unused invitations expire."));
                     rows.push(labelled(
                         "Type TRANSFER to confirm",
                         field("textinput", "confirmation", self.get("confirmation")),
@@ -749,7 +701,7 @@ impl App {
                             format!("Transfer to {}", s(member, "name")),
                         ));
                     }
-                    fields.push(caption("p", "Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu."));
+                    fields.push(caption("p", "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu."));
                     choices.push(("delete".into(), "Delete all campaign data".into()));
                     fields.push(selector(
                         "Campaign ownership",
@@ -839,6 +791,9 @@ impl App {
             "a:worker-delete" => self.request("a:saved", "DELETE", &format!("{root}/workers/{}", s(d, "id")), Value::Null),
             "a:role-save" => {
                 let transfer = self.modal == "a:transfer";
+                if !transfer && !ROLES.contains(&self.get("role")) {
+                    return;
+                }
                 let mut patch = json!({"role":self.get("role"),"expected_role":d["role"],"campaign_id":d["campaign_id"]});
                 if transfer {
                     if self.get("confirmation") != "TRANSFER" {
@@ -854,7 +809,7 @@ impl App {
             }
             "a:remove-confirm" => self.request("a:saved", "DELETE", &format!("{root}/members/{}", s(d, "user_id")), Value::Null),
             "a:create-invitation" | "a:send-invitation" if self.modal == "a:invite" => {
-                if self.get("invite-pending") == "true" {
+                if self.get("invite-pending") == "true" || !ROLES.contains(&self.get("role")) {
                     return;
                 }
                 let scope = self.get("scope");

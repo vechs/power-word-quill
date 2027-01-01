@@ -81,7 +81,7 @@ impl App {
             if data["host"] == true {
                 panel.push(command("Open room for 24 hours", "s:mic-create").class("primary"));
             } else {
-                panel.push(caption("p", "Ask the owner or GM to open a room."));
+                panel.push(caption("p", "Ask the campaign owner to open a room."));
             }
         } else {
             let mine = room.mine();

@@ -12,7 +12,7 @@ await mkdir(dir,{recursive:true})
 const fixture={
     members:[
         {user_id:'river',role:'viewer',name:'River',role_source:'workspace'},
-        {user_id:'tide',role:'gm',name:'Tide',role_source:'campaign'}
+        {user_id:'tide',role:'owner',name:'Tide',role_source:'campaign'}
     ],
     sessions:['The Silent Beacon','The Lantern Guild','A Storm at Dusk','Fog and Fire','The Keeper',
         'A Bell in the Mist','Finch Returns'].map((name,i)=>({id:'voyage'+i,name,tracks:['Robin','Sam']})),

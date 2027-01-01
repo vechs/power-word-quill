@@ -274,7 +274,7 @@ def exercise_alerts(call, materials, item, player, gm, viewer):
     call(path + "?base=4", gm, method="DELETE", status=204)
 
 
-def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor):
+def exercise_discussion(call, materials, item, player, gm, viewer, editor):
     token = player["token"]
     path = materials + "/" + uid()
     post = dict(item, visibility="campaign")
@@ -357,16 +357,16 @@ def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor
 
     # A different note cannot link to a private or public comment by UUID.
     other = materials + "/" + uid()
-    call(other, admin, item, method="PUT")
-    call(other + "/discussion/comments/" + uid(), admin,
+    call(other, editor, item, method="PUT")
+    call(other + "/discussion/comments/" + uid(), editor,
          dict(body, reply_to=first), method="PUT", status=404)
     call(other + "/discussion?base=1", gm, status=404)
     call(other + "/discussion/reactions", gm, like, method="PUT", status=404)
-    call(other + "?base=1", admin, method="DELETE", status=204)
+    call(other + "?base=1", editor, method="DELETE", status=204)
 
     call(path + "/unshare", token, dict(base=2), method="PUT")
     assert call(thread + "?base=3", token) == empty
-    call(thread + "?base=2", admin, status=404)
+    call(thread + "?base=2", editor, status=404)
     call(entry, gm, body, method="PUT", status=404)
     call(path, token, dict(post, base=3), method="PUT")
     assert call(thread + "?base=4", gm) == empty
@@ -463,7 +463,7 @@ def test(base, env):
 
     viewer = invite("viewer")["token"]
     player = invite("player")
-    gm = invite("gm")["token"]
+    gm = admin
     editor = invite("editor")["token"]
     assert len(call(ws + "/catalog", viewer)["sessions"]) == 1
     heads = ws + "/catalog?revisions="
@@ -481,7 +481,7 @@ def test(base, env):
     me = next(row for row in members if row["user_id"] == access["user_id"])
     assert me["name"] == "player" and me["role"] == "player" and me["campaign_id"] == cid
     call(ws + "/sessions/" + other + "/" + sid, viewer, status=404)
-    call(ws + "/invitations", gm, {"role": "gm"}, status=403)
+    call(ws + "/invitations", editor, {"role": "player"}, status=403)
     call(ws + "/publish", editor, initial, method="PUT", status=403)
     mutation = dict(base=2, operation_id=uid(), changes=[dict(id=entry["id"], actor="Scout")])
     call(session + "/edit", viewer, mutation, status=403)
@@ -527,22 +527,22 @@ def test(base, env):
     call(handout, gm, dict(share, png=png), method="PUT")
     image = handout + "/image?base="
     assert call(image+"1", player["token"]) == png
-    call(image+"1", admin, status=404)
+    call(image+"1", editor, status=404)
     call(image+"1", viewer, status=404)
     assert all("png" not in m for m in call(materials, gm))
     call(handout, gm, dict(share, base=1), method="PUT")
     call(image+"1", player["token"], status=404)
     assert call(image+"2", player["token"]) == png
     revoke = handout + "/unshare"
-    call(revoke, admin, dict(base=2), method="PUT", status=404)
+    call(revoke, editor, dict(base=2), method="PUT", status=404)
     call(revoke, gm, dict(base=1), method="PUT", status=404)
     assert call(revoke, gm, dict(base=2), method="PUT") == {"version":3}
     call(image+"3", player["token"], status=404)
     assert len(call(materials, player["token"])) == 1
     call(handout, gm, dict(share, base=3, png=""), method="PUT")
     call(image+"4", gm, status=404)
-    call(handout, admin, dict(share, base=1), method="PUT", status=409)
-    assert not call(materials, admin) and not call(materials, viewer)
+    call(handout, editor, dict(share, base=1), method="PUT", status=409)
+    assert not call(materials, editor) and not call(materials, viewer)
     assert len(call(materials, player["token"])) == 2
     assert len(call(materials, gm)) == 2
     claim = dict(item, kind="knowledge", visibility="campaign", session=sid,
@@ -608,7 +608,7 @@ def test(base, env):
     exercise_combination(call, materials, item, player["token"], gm, editor)
     exercise_review(call, materials, item, player, gm, viewer, editor)
     exercise_alerts(call, materials, item, player, gm, viewer)
-    exercise_discussion(call, materials, item, player, gm, viewer, admin, editor)
+    exercise_discussion(call, materials, item, player, gm, viewer, editor)
     # Notebook secrets are withheld on the wire, even if a save forges a reveal.
     note_id, block_id = uid(), uid()
     note_path = materials + "/" + note_id
@@ -625,7 +625,7 @@ def test(base, env):
     assert read_note(gm)["secrets"][0]["revealed"] is False
     assert read_note(viewer)["related"] == [] and read_note(viewer)["secrets"] == []
     assert read_note(player["token"])["related"] == draft["related"]
-    assert "Lantern code" not in json.dumps(call(materials, admin))
+    assert "Lantern code" not in json.dumps(call(materials, editor))
     call(toggle, editor, dict(base=1, revealed=True), method="PUT", status=403)
     call(toggle, gm, dict(base=1, revealed=True), method="PUT")
     assert read_note(viewer)["changed_at"] != first_change
@@ -639,7 +639,7 @@ def test(base, env):
     call(note_path+"?base=5",gm,method="DELETE",status=204)
     thread = handout + "/discussion"
     call(thread + "/comments/" + uid(), player["token"], dict(base=4, text="Selected only"), method="PUT")
-    call(thread + "?base=4", admin, status=404)
+    call(thread + "?base=4", editor, status=404)
     # Race a member's reaction with their removal. A previously authorised
     # write may win the lock, but no reaction may outlive the old audience.
     def race_revoke():
@@ -767,7 +767,7 @@ def exercise_departures(base, env, call, login, password, initial):
     assert [m["name"] for m in call(members, admin) if m["campaign_owner"]] == ["blair"]
     call(endpoint, admin, delete, status=403)
     call(publish, admin, dict(initial, campaign_id=cid, id=uid()), method="PUT", status=403)
-    call(ws + "/invitations", admin, dict(role="gm", campaign_id=cid), status=403)
+    call(ws + "/invitations", admin, dict(role="viewer", campaign_id=cid), status=403)
     call(endpoint, admin, leave, status=204)
     call(publish, first, dict(initial, campaign_id=other), method="PUT", status=403)
     call(publish, first, dict(initial, campaign_id=cid, id=uid(), operation_id=uid()), method="PUT")

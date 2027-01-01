@@ -109,7 +109,7 @@ impl App {
             fields.push(text("h3", s(offer, "name")));
             fields.push(text("small", s(offer, "workspace_name")));
             if offer["direction"] == "incoming" {
-                fields.push(caption("p","You will own the campaign. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Previous public links will stop working. Declining returns the campaign to the sender."));
+                fields.push(caption("p","You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender."));
                 let mut choices = vec![("".to_owned(), "Choose a workspace".to_owned())];
                 choices.extend(
                     destinations(offer, &self.accounts.spaces)

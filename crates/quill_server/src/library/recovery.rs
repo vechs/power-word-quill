@@ -45,7 +45,7 @@ pub(super) async fn manifest(
                 WHERE (d.workspace_id,d.campaign_id)=(c.workspace_id,c.id)
                 AND COALESCE(p.copy, true) AND d.allow_clone
                 AND (d.author=$2 OR d.visibility='campaign'
-                    OR (d.visibility='gm' AND COALESCE($5::jsonb->>(c.id::text),$6)='gm')
+                    OR (d.visibility='gm' AND EXISTS (SELECT FROM campaign_owner_gms g WHERE (g.workspace_id,g.campaign_id,g.user_id)=(c.workspace_id,c.id,$2)))
                     OR (d.visibility='selected' AND $2=ANY(d.recipients)))
             ) allowed
          WHERE c.workspace_id=$1 AND ($3::uuid[] IS NULL OR c.id=ANY($3))
@@ -55,8 +55,6 @@ pub(super) async fn manifest(
     .bind(user)
     .bind(m.visible_campaigns())
     .bind(&m.excluded)
-    .bind(json!(m.roles))
-    .bind(&m.role)
     .fetch_all(&mut **tx)
     .await?;
     Ok(json!({"version":1, "account":user, "campaigns":campaigns}))
@@ -87,7 +85,7 @@ pub(super) async fn page(
     let mut rows: Vec<Value> = sqlx::query_scalar(
         "WITH permitted AS (
              SELECT id FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND allow_clone
-             AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm')
+             AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='owner')
                   OR (visibility='selected' AND $3=ANY(recipients)))
          )
          SELECT jsonb_strip_nulls(jsonb_build_object(

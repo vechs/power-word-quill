@@ -610,7 +610,7 @@ mod tests {
                 display_name: None,
             }),
             shared: Arc::new(quill_sync::SharedMaterials {
-                role: "gm".into(),
+                role: "owner".into(),
                 user_id: id.into(),
                 campaign: id.into(),
                 ..Default::default()

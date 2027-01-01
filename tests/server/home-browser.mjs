@@ -9,7 +9,7 @@ await checkBrowser('Campaign home',async()=>{
         await control.onclick()
     }
     const account=uid(), campaign=uid(), session=uid()
-    workspace={id:uid(),user_id:account,role:'gm'}
+    workspace={id:uid(),user_id:account,role:'owner'}
     selected={id:campaign+'/'+session,campaign_id:campaign,campaign:'Crossing',name:'Launch',revision:'1'}
     catalog={sessions:[selected,{...selected,id:'notebook/'+campaign,notebook:true,name:'Empty notebook'},
         {...selected,id:'other/other',campaign_id:'other',campaign:'Elsewhere',name:'Another campaign'}]}

@@ -131,14 +131,14 @@ impl Preset {
     fn target(&self) -> Value {
         json!({"relay_url":self.relay_url,"world":self.world,"revision":self.revision})
     }
-    fn visible(&self, owner: bool, gm: bool) -> bool {
-        self.shared || owner || (self.payer.is_none() && gm)
+    fn visible(&self, owner: bool) -> bool {
+        self.shared || owner
     }
 
-    fn view(&self, owner: bool, gm: bool, login: bool) -> Value {
+    fn view(&self, owner: bool, login: bool) -> Value {
         let managed = self.payer.is_some();
-        let editable = login && (owner || (gm && !managed));
-        let visible = self.visible(owner, gm);
+        let editable = login && owner;
+        let visible = self.visible(owner);
         let url = if visible { &self.relay_url } else { "" };
         let browser = ORIGINS.get().is_some_and(|origins| allowed(origins, url));
         json!({
@@ -221,7 +221,7 @@ pub(super) async fn catalogue_grant(
 
 fn reviewable(destination: &Preset, gm: Uuid) -> bool {
     destination.read_only_provider.is_empty()
-        && destination.visible(destination.payer == Some(gm), true)
+        && (destination.shared || destination.payer.is_none_or(|payer| payer == gm))
         && !destination.world.is_empty()
         && ORIGINS
             .get()
@@ -270,17 +270,17 @@ async fn read(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    let gm = m.check(cid, false)? == "gm";
+    let owner = m.check(cid, false)? == "owner";
     sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR SHARE")
         .bind(wid)
         .bind(cid)
         .fetch_one(&mut *tx)
         .await?;
-    Ok(Json(preset(&mut tx, wid, cid).await?.view(
-        m.owns(cid),
-        gm,
-        user.account().is_ok(),
-    )))
+    Ok(Json(
+        preset(&mut tx, wid, cid)
+            .await?
+            .view(owner, user.account().is_ok()),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -348,9 +348,7 @@ async fn save(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    let gm = m.check(cid, false)? == "gm";
-    let owner = m.owns(cid);
-    if !owner && !gm {
+    if m.check(cid, false)? != "owner" {
         return Err(DENIED);
     }
     sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
@@ -367,9 +365,7 @@ async fn save(
         ));
     }
     let managed = !body.foundry_origin.is_empty();
-    if (previous.payer.is_some() || managed) && !owner
-        || previous.payer.is_some_and(|id| id != user.id)
-    {
+    if previous.payer.is_some_and(|id| id != user.id) {
         return Err(DENIED);
     }
     if previous.revision != body.base {
@@ -438,7 +434,7 @@ async fn save(
     .await?;
     changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
-    let mut response = result.view(owner, gm, true);
+    let mut response = result.view(true, true);
     if let Some(secret) = secret {
         response["gm_secret"] = Value::String(secret);
     }

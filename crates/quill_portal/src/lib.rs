@@ -133,14 +133,14 @@ impl App {
         let grants = self.catalog["owned_campaigns"]
             .as_array()
             .or_else(|| self.workspace["owned_campaigns"].as_array());
-        if role != "gm" && grants.is_some_and(|g| g.iter().any(|v| v == id)) {
+        if grants.is_some_and(|g| g.iter().any(|v| v == id)) {
             "owner".into()
         } else {
             role.into()
         }
     }
     fn editor(&self) -> bool {
-        matches!(self.role().as_str(), "owner" | "gm" | "editor")
+        matches!(self.role().as_str(), "owner" | "editor")
     }
     fn effect(&mut self, e: Value) {
         self.effects.push(e);

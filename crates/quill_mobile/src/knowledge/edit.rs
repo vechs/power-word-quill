@@ -269,7 +269,7 @@ impl Reader {
             Input::Export(name, body) => native::export_markdown(token, name, body),
             Input::Owlbear => {
                 k.world.owlbear(&self.state)
-                    && self.state.shared.role == "gm"
+                    && self.state.shared.role == "owner"
                     && native::edit(token, "Paste Owlbear selection", "", true)
             }
             Input::Relay => native::edit(token, "HTTPS relay URL", &k.world.url, false),

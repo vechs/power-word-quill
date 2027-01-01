@@ -63,7 +63,6 @@ pub(super) enum Action {
 struct Target {
     user: Option<Uuid>,
     server: String,
-    gm: bool,
     owner: bool,
     workspace: Uuid,
     campaign: Uuid,
@@ -94,11 +93,6 @@ impl Target {
             Self {
                 user: workspace.user_id,
                 server: server.to_owned(),
-                gm: workspace
-                    .campaign_roles
-                    .get(campaign)
-                    .unwrap_or(&workspace.role)
-                    == "gm",
                 owner: workspace.owns(*campaign),
                 workspace: workspace.id,
                 campaign: *campaign,
@@ -112,7 +106,6 @@ impl Target {
     fn same(&self, other: &Self) -> bool {
         self.user == other.user
             && self.server == other.server
-            && self.gm == other.gm
             && self.owner == other.owner
             && self.field == other.field
             && self.workspace == other.workspace
@@ -191,12 +184,12 @@ impl Desktop {
             refresh_button("tabletop-refresh")
                 .on_click(cx.listener(|v, _, _, cx| v.load_relay(Action::Refresh, cx))),
         );
-        if p.target.gm || p.target.owner {
+        if p.target.owner {
             actions = actions.child(
                 action_button("tabletop-open", "link.svg", tr("Campaign settings")).on_click(
                     cx.listener(|v, _, _, cx| {
                         if let Some(p) = v.live_preset()
-                            && (p.target.gm || p.target.owner)
+                            && p.target.owner
                             && crate::server::origin(&p.target.server).as_deref()
                                 == Some(&p.target.server)
                         {
@@ -215,7 +208,7 @@ impl Desktop {
             panel = panel.child(
                 label(format!("Owlbear Rodeo · {}", tr("Read only"))).text_color(color(ACCENT)),
             );
-            if p.target.gm {
+            if p.target.owner {
                 panel=panel.child(label(tr("Paste a character selection for a private preview. Closing this window clears it.")).whitespace_normal());
                 actions = actions.child(
                     button("tabletop-paste", tr("Paste"))
@@ -301,7 +294,7 @@ impl Desktop {
         });
         if prior.loading
             || !target.same(&prior.target)
-            || action == Action::Paste && (!target.gm || !prior.relay.owlbear())
+            || action == Action::Paste && (!target.owner || !prior.relay.owlbear())
         {
             return;
         }
@@ -321,7 +314,7 @@ impl Desktop {
                         && user.is_some()
                         && s.user_id == user
                         && !s.departed_campaigns.contains(&c)
-                        && s.campaign_roles.get(&c).unwrap_or(&s.role) == "gm"
+                        && s.owns(c)
                 }) {
                     return None;
                 }
@@ -363,7 +356,7 @@ impl Desktop {
         p.copied = false;
         let same = result.as_ref() == Some(&p.relay);
         p.relay = result.unwrap_or_default();
-        if action == Action::Paste && same && target.gm && p.relay.owlbear() {
+        if action == Action::Paste && same && target.owner && p.relay.owlbear() {
             // Read only after a fresh grant check. Never send selection data
             // through the API, store it in an input, or write a private file.
             if let Some(labels) = cx

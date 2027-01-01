@@ -853,8 +853,8 @@ mod tests {
         let other = "00000000-0000-4000-8000-000000000004";
         let workspaces = json!([
             {"id":wid,"name":"Example","role":"player","user_id":cid},
-            {"id":other,"name":"Example","role":"gm","user_id":cid},
-            {"id":sid,"name":"Another account","role":"gm","user_id":sid}
+            {"id":other,"name":"Example","role":"owner","user_id":cid},
+            {"id":sid,"name":"Another account","role":"owner","user_id":sid}
         ]);
         let mut newer = catalog.clone();
         newer["sessions"][0]["revision"] = json!("3");

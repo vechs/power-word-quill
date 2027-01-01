@@ -41,7 +41,7 @@ impl App {
     pub(super) fn world_section(&self) -> Option<Section> {
         let w = &self.accounts.wizard;
         if !self.accounts.secure
-            || !self.wizard_gm()
+            || self.role() != "owner"
             || !w.can_publish()
             || w.paired_target().is_some()
             || w.step != Step::Edit
@@ -269,7 +269,7 @@ mod tests {
         let mut app = App {
             logged_in: true,
             tab: "Foundry".into(),
-            workspace: json!({"id":"w","role":"gm"}),
+            workspace: json!({"id":"w","role":"owner"}),
             selected: json!({"campaign_id":"c"}),
             ..App::default()
         };

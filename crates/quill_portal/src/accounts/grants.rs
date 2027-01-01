@@ -30,7 +30,7 @@ impl Draft {
 }
 
 fn editor(member: &Value) -> bool {
-    matches!(s(member, "role"), "editor" | "gm")
+    s(member, "role") == "editor"
 }
 
 #[derive(Default)]
@@ -329,7 +329,7 @@ impl App {
             let selected = writing["selected"][s(member, "user_id")]
                 .as_u64()
                 .unwrap_or_default();
-            let gm = if member["role"] == "gm" {
+            let gm = if member["role"] == "owner" {
                 writing["gm"].as_u64().unwrap_or_default()
             } else {
                 0
@@ -340,7 +340,7 @@ impl App {
                 format!("Your shared writing · {visible} of {total} visible"),
             ));
             let mut reasons = format!("Campaign · {everyone}    Selected directly · {selected}");
-            if member["role"] == "gm" {
+            if member["role"] == "owner" {
                 reasons.push_str(&format!("    GM only · {gm}"));
             }
             rows.push(text("small", reasons));

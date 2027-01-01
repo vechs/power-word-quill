@@ -920,7 +920,7 @@ mod toolbar_tests {
     }
 
     #[test]
-    fn foundry_navigation_scopes_design_to_fully_signed_in_owners_and_gms() {
+    fn foundry_navigation_scopes_design_to_fully_signed_in_campaign_owners() {
         let mut app = App {
             tab: "Foundry".into(),
             logged_in: true,
@@ -932,7 +932,7 @@ mod toolbar_tests {
         assert!(has_intent(&app.sessions_view(), "a:wizard"));
         app.catalog = json!({"campaign_roles":{"coast":"viewer"}});
         assert!(!has_intent(&app.sessions_view(), "a:wizard"));
-        app.catalog = json!({"campaign_roles":{"coast":"gm"}});
+        app.catalog = json!({"campaign_roles":{"coast":"owner"}});
         assert!(has_intent(&app.sessions_view(), "a:wizard"));
         app.logged_in = false;
         assert!(!has_intent(&app.sessions_view(), "a:wizard"));
@@ -942,7 +942,7 @@ mod toolbar_tests {
     #[test]
     fn whole_turn_previews_filtered_labels_and_stops_at_markers() {
         let mut app = App {
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             tab: "Transcript".into(),
             transcript: json!({"version":2,"lines":[
                 {"id":"a","speaker":"Robin","text":"Away","tag":"ic"},

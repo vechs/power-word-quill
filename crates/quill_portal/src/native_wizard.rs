@@ -3,7 +3,7 @@
 //! approval workflow. Drop this state whenever the authorised scope changes.
 use super::*;
 
-/// One volatile editor for a signed-in campaign owner or GM. The server authorises every request.
+/// One volatile editor for a signed-in campaign owner. The server authorises every request.
 pub struct NativeWizard(App, bool);
 
 impl std::fmt::Debug for NativeWizard {
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn only_picker_hosts_can_attach_a_file_and_cancellation_never_posts() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
-        let mut wizard = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        let mut wizard = NativeWizard::open(id, id, "Test", "owner").expect("GM");
         wizard.request().expect("load");
         wizard.reply(
             "a:wizard-load",
@@ -234,7 +234,7 @@ mod tests {
     fn saved_drafts_explain_the_handoff_without_enabling_native_publication() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
         for provider in ["foundry", "owlbear", "none"] {
-            let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+            let mut w = NativeWizard::open(id, id, "Test", "owner").expect("GM");
             w.request().expect("load");
             w.reply(
                 "a:wizard-load",
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn revoking_the_catalogue_drops_selected_names_before_reuse() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
-        let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        let mut w = NativeWizard::open(id, id, "Test", "owner").expect("GM");
         w.request().expect("load");
         w.reply(
             "a:wizard-load",
@@ -287,7 +287,7 @@ mod tests {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
         assert!(NativeWizard::open(id, id, "Test", "owner").is_some());
         assert!(NativeWizard::open(id, id, "Test", "viewer").is_none());
-        let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        let mut w = NativeWizard::open(id, id, "Test", "owner").expect("GM");
         assert_eq!(
             w.request().expect("load")["path"],
             format!("/workspaces/{id}/campaigns/{id}/wizard")
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn native_template_back_returns_to_results_and_copy_keeps_selected_parts() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
-        let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        let mut w = NativeWizard::open(id, id, "Test", "owner").expect("GM");
         w.request().expect("load");
         w.reply(
             "a:wizard-load",

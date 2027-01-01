@@ -239,9 +239,7 @@ async fn write(
         }
     }
     if patch != json!({}) {
-        if (restricted && !matches!(role.as_str(), "owner" | "gm" | "editor"))
-            || (gm && role != "gm")
-        {
+        if (restricted && !matches!(role.as_str(), "owner" | "editor")) || (gm && role != "owner") {
             return Err(DENIED);
         }
         if current["source_version"]

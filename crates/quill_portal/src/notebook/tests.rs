@@ -3,7 +3,7 @@ use super::*;
 fn app() -> App {
     let mut app = App {
         tab: "Notebook".into(),
-        workspace: json!({"id":"w","user_id":"author","role":"gm"}),
+        workspace: json!({"id":"w","user_id":"author","role":"owner"}),
         selected: json!({"campaign_id":"coast","id":"coast/session"}),
         transcript: json!({"campaign_id":"coast","id":"session","version":3,"lines":[{"id":"line","speaker":"Noor","text":"The pier."}]}),
         items: vec![
@@ -110,7 +110,7 @@ fn public_handout_confirmation_pins_scope_role_revision_and_request() {
             "campaign" => a.selected["campaign_id"] = json!("other"),
             "workspace" => a.workspace["id"] = json!("other"),
             "version" => a.items[0]["version"] = json!(8),
-            "owner" => a.workspace["role"] = json!("owner"),
+            "owner" => a.workspace["role"] = json!("editor"),
             "visibility" => a.items[0]["visibility"] = json!("private"),
             "local" => a.items[0]["local"] = json!(true),
             "kind" => a.items[0]["kind"] = json!("note"),
@@ -246,9 +246,9 @@ fn permission_impact_shows_current_reader_deltas_and_rejects_changed_membership(
     a.notebook_action("n:edit:item", "");
     a.notebook.members = vec![
         json!({"user_id":"one","name":"Robin","role":"player"}),
-        json!({"user_id":"two","name":"Mira","role":"gm"}),
-        json!({"user_id":"three","name":"Sam","role":"gm"}),
-        json!({"user_id":"other","name":"Keeper","role":"gm","campaign_id":"hills"}),
+        json!({"user_id":"two","name":"Mira","role":"owner"}),
+        json!({"user_id":"three","name":"Sam","role":"owner"}),
+        json!({"user_id":"other","name":"Keeper","role":"owner","campaign_id":"hills"}),
     ];
     a.set("n:visibility", "gm");
     a.effects.clear();
@@ -320,7 +320,7 @@ fn changed_version_or_role_blocks_secret_reveal() {
     a.notebook_action("n:yes", "");
     assert!(a.effects.is_empty());
     a.close();
-    a.workspace["role"] = json!("gm");
+    a.workspace["role"] = json!("owner");
     a.notebook_action("n:secret:item:hidden", "");
     a.notebook_action("n:yes", "");
     assert_eq!(a.effects.len(), 1);
@@ -783,9 +783,9 @@ fn discussion_preview_pins_the_visible_version_and_ignores_stale_replies() {
 #[test]
 fn journal_comment_shortcuts_recheck_targets_and_never_post_immediately() {
     for (role, action, expected) in [
-        ("gm", "pick:open", "Add reaction"),
-        ("gm", "reply:open", "Replying to #2"),
-        ("gm", "pick:missing", ""),
+        ("owner", "pick:open", "Add reaction"),
+        ("owner", "reply:open", "Replying to #2"),
+        ("owner", "pick:missing", ""),
         ("viewer", "pick:open", ""),
     ] {
         let mut a = app();
@@ -846,7 +846,7 @@ fn drafts_resume_only_in_the_same_session_role_and_revision() {
     a.close();
     a.workspace["role"] = json!("member");
     assert!(a.resume_action().is_none());
-    a.workspace["role"] = json!("gm");
+    a.workspace["role"] = json!("owner");
     a.items[0]["version"] = json!(8);
     assert!(a.resume_action().is_none());
 }
@@ -957,7 +957,7 @@ fn selected_knowledge_preview_uses_a_unique_current_account_not_character_labels
     let member = json!({"user_id":"one", "name":"Fern", "role":"player", "campaign_id":"coast"});
     a.notebook.members = vec![
         member.clone(),
-        json!({"user_id":"two","name":"Fern","role":"gm"}),
+        json!({"user_id":"two","name":"Fern","role":"owner"}),
         json!({"user_id":"other","name":"Fern","campaign_id":"hills"}),
     ];
     a.effects.clear();

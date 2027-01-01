@@ -23,7 +23,7 @@ pub(super) fn routes() -> Router<AppState> {
 async fn access(s: &AppState, user: &User, (w, c, t): Session) -> ApiResult<(Tx, bool)> {
     user.account()?;
     let (mut tx, member) = user.workspace(&s.pool, w).await?;
-    let host = matches!(member.check(c, true)?, "gm" | "owner");
+    let host = member.check(c, true)? == "owner";
     let policy = Policy::load(&mut tx, w, c, user.id).await?;
     policy.session(t, true)?;
     policy.new_track()?;

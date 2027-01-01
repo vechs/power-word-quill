@@ -150,7 +150,7 @@ export async function show({path,title,request,button,el,ask,expected,valid,refr
         if(!room){
             controls.replaceChildren(data.host?action('Open room for 24 hours',async()=>{
                 room=(await request(base,'POST')).room
-            },'primary'):el('p','Ask the owner or GM to open a room.'))
+            },'primary'):el('p','Ask the campaign owner to open a room.'))
             return
         }
         const take=mine()

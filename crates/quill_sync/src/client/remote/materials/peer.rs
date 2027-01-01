@@ -27,7 +27,7 @@ impl Anchor {
         if state.status != Status::Connected
             || state.account_id.is_empty()
             || !s.writable
-            || !matches!(s.role.as_str(), "owner" | "gm" | "editor" | "player")
+            || !matches!(s.role.as_str(), "owner" | "editor" | "player")
             || !uuid(&s.user_id)
             || !uuid(&s.campaign)
             || !uuid(&item.author)
@@ -78,8 +78,8 @@ impl Anchor {
             && item.id == self.id
             && item.version == self.base
             && item.author == self.author
-            && (item.visibility != "gm" || self.role == "gm")
-            && (matches!(self.role.as_str(), "gm" | "editor" | "owner")
+            && (item.visibility != "gm" || self.role == "owner")
+            && (matches!(self.role.as_str(), "editor" | "owner")
                 || (self.role == "player" && item.kind != "handout" && item.status != "confirmed"))
     }
 

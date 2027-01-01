@@ -46,7 +46,7 @@ async fn author(
 ) -> ApiResult<(auth::Tx, i64, bool)> {
     user.account()?;
     let (mut tx, role) = allowed(state, user, w, c).await?;
-    if role != "gm" {
+    if role != "owner" {
         return Err(DENIED);
     }
     let policy = auth::access::Policy::load(&mut tx, w, c, user.id).await?;
@@ -185,7 +185,7 @@ async fn read(State(state): State<AppState>, Json(request): Json<Read>) -> ApiRe
     .fetch_one(&mut *tx)
     .await?;
     let m = auth::Membership::lock(&mut tx, w, u).await?;
-    if m.check(c, false)? != "gm" || !auth::access::Policy::load(&mut tx, w, c, u).await?.copy {
+    if m.check(c, false)? != "owner" || !auth::access::Policy::load(&mut tx, w, c, u).await?.copy {
         return Err(MISSING);
     }
     let (version, title, text): (i64, String, String) = sqlx::query_as(

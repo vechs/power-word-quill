@@ -4,7 +4,7 @@ fn gm_app() -> App {
     App {
         logged_in: true,
         tab: "Foundry".into(),
-        workspace: json!({"id":"w","role":"gm"}),
+        workspace: json!({"id":"w","role":"owner"}),
         selected: json!({"campaign_id":"c"}),
         ..App::default()
     }
@@ -24,7 +24,7 @@ fn last(app: &App) -> &Value {
     app.effects.last().expect("effect")
 }
 #[test]
-fn system_selection_requires_owner_or_gm_even_without_a_shared_session() {
+fn system_selection_requires_owner_even_without_a_shared_session() {
     for role in ["viewer", "editor", "player"] {
         let mut app = gm_app();
         app.workspace["role"] = json!(role);
@@ -295,7 +295,7 @@ fn home_offers_the_wizard_without_transcript_access_and_rechecks_campaign_role()
     assert!(app.wizard_available());
     app.catalog["campaign_roles"] = json!({"c":"player"});
     assert!(!app.wizard_available());
-    app.catalog["campaign_roles"] = json!({"c":"gm"});
+    app.catalog["campaign_roles"] = json!({"c":"owner"});
     app.accounts.qr = true;
     assert!(!app.wizard_available());
 }

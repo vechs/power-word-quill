@@ -25,7 +25,7 @@ pub(super) async fn record(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let (mut tx, member) = user.workspace(&state.pool, w).await?;
-    let gm = member.check(c, true)? == "gm";
+    let owner = member.check(c, true)? == "owner";
     let policy = auth::access::Policy::load(&mut tx, w, c, user.id).await?;
     policy.session(s, true)?;
     policy.new_track()?;
@@ -38,7 +38,7 @@ pub(super) async fn record(
         .fetch_one(&mut *tx)
         .await?;
     let target = preset(&mut tx, w, c).await?;
-    if !target.visible(member.owns(c), gm)
+    if !target.visible(owner)
         || target.revision != roll.revision
         || !ORIGINS
             .get()

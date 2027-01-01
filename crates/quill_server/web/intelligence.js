@@ -85,7 +85,7 @@ function intelligenceButton(page,data,path){
             [tr('Clues and quests'),'Quest','Identify clues, outstanding objectives and unresolved leads.'],
             [tr('Knowledge'),'Lore','Extract a single relevant campaign knowledge entry.']
         ]
-        if(role==='gm'||role==='owner')purposes.push([tr('GM preparation'),'Session','Prepare GM follow-ups. Distinguish possible developments from established events.'])
+        if(role==='owner')purposes.push([tr('GM preparation'),'Session','Prepare GM follow-ups. Distinguish possible developments from established events.'])
         const categories=['Session','Character','Monster','Lore','Location','Faction','Item','Quest','Event']
         const names=categories.map(k=>k==='Event'?['Timeline',k]:k)
         const ids=new Set(),form=$('draft')
@@ -382,7 +382,7 @@ async function sessionReviews(data,path,current){
         if(workspace.role==='owner'&&reply.managed){
             const funding=el('details'),roles=[]
             funding.append(el('summary',tr('Sponsor reviews')))
-            for(const [role,name] of [['gm','GM'],['editor','Editor'],['owner','Owner']]){
+            for(const [role,name] of [['editor','Editor'],['owner','Owner']]){
                 const label=el('label'),check=el('input')
                 check.type='checkbox';check.value=role
                 check.checked=reply.sponsor_roles?.includes(role)??false

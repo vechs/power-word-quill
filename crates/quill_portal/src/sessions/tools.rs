@@ -403,7 +403,7 @@ mod tests {
     fn pagination_preserves_source_indices_and_markers_require_current_version() {
         let mut a = app();
         a.transcript["lines"][0]["notes"] = json!(vec![json!({"text":"clock"}); PAGE + 1]);
-        a.workspace["role"] = json!("gm");
+        a.workspace["role"] = json!("owner");
         a.sessions_action("s:tools:toggle", "");
         a.sessions_action("s:tools:tab:1", "");
         let last = format!("s:highlight:0:{PAGE}");

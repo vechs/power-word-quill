@@ -15,6 +15,18 @@ CREATE TABLE campaign_transfers (
 CREATE INDEX campaign_transfers_sender ON campaign_transfers(sender);
 CREATE INDEX campaign_transfers_recipient ON campaign_transfers(recipient);
 
+-- Completed private drafts have a foreign key to the original membership.
+-- Keep each separately for rollback. No worker or recipient reads this table.
+CREATE TABLE campaign_transfer_reviews (
+    transfer uuid NOT NULL REFERENCES campaign_transfers ON DELETE CASCADE,
+    workspace_id uuid NOT NULL,
+    requester uuid NOT NULL,
+    run jsonb NOT NULL,
+    FOREIGN KEY (workspace_id,requester) REFERENCES memberships ON DELETE CASCADE
+);
+CREATE INDEX transfer_reviews_offer ON campaign_transfer_reviews(transfer);
+CREATE INDEX transfer_reviews_requester ON campaign_transfer_reviews(workspace_id,requester);
+
 -- The parent and its children change scope in one transaction. Keep the
 -- existing referential actions and make only these checks deferrable.
 DO $$
@@ -24,6 +36,7 @@ BEGIN
         SELECT conrelid::regclass AS relation, conname
         FROM pg_constraint WHERE contype='f' AND NOT condeferrable
           AND conrelid IN (
+            'inference_jobs'::regclass,'job_submissions'::regclass,
             'sessions'::regclass,'revisions'::regclass,'transcript_search'::regclass,
             'session_annotations'::regclass,'audio_uploads'::regclass,'audio_tracks'::regclass,
             'room_rolls'::regclass,'campaign_emojis'::regclass,'materials'::regclass,

@@ -11,7 +11,7 @@ fn parse(raw: &str) -> Result<Policy, &'static str> {
     let policy: Policy = serde_json::from_str(raw).map_err(|_| "Invalid PWQ_OIDC_ROLE_HINTS")?;
     for rules in policy.values() {
         for (group, role) in rules {
-            if group.is_empty() || !matches!(role.as_str(), "viewer" | "player" | "editor" | "gm") {
+            if group.is_empty() || !matches!(role.as_str(), "viewer" | "player" | "editor") {
                 return Err("Invalid group or role in PWQ_OIDC_ROLE_HINTS");
             }
         }
@@ -136,12 +136,12 @@ mod tests {
     #[test]
     fn conflicting_missing_and_malformed_groups_never_grant_a_role() {
         let rules = BTreeMap::from([
-            ("key".into(), "gm".into()),
+            ("key".into(), "editor".into()),
             ("gate".into(), "viewer".into()),
         ]);
         assert_eq!(
             suggested(&rules, &json!(["key", "key", "other"])),
-            Some("gm")
+            Some("editor")
         );
         for claims in [
             json!(["key", "gate"]),

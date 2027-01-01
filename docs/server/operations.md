@@ -123,7 +123,7 @@ The visible console rechecks aggregate health every 30 seconds and when it retur
 
 Run a separate `quill_server --dashboard` process on the administration host.
 Use one dedicated database login and one private listener per operator. Keep
-these off the application ingress. A campaign GM or application administrator
+these off the application ingress. A campaign owner or application administrator
 cannot unlock this console using an application token.
 
 1. On the migrated writer, create NOLOGIN roles `pwq_observer` and `pwq_operator`. Run

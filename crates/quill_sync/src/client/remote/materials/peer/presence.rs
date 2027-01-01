@@ -63,7 +63,7 @@ impl Anchor {
         self.current(state)
             .is_some_and(|item| match item.visibility.as_str() {
                 "campaign" | "selected" => true,
-                "gm" => self.role == "gm",
+                "gm" => self.role == "owner",
                 _ => false,
             })
     }

@@ -62,7 +62,7 @@ async fn revoke(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let (mut tx, m) = user.workspace(&state.pool, w).await?;
-    if m.check(c, false)? != "gm" {
+    if m.check(c, false)? != "owner" {
         return Err(DENIED);
     }
     sqlx::query("DELETE FROM wizard_keys WHERE workspace_id=$1 AND campaign_id=$2 AND issuer=$3")

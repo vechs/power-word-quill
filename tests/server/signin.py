@@ -277,7 +277,7 @@ def check(base, password, issuer, roles):
     change = ws+'/members/'+subject
     request(change, payload, token=owner, method='PATCH', expect=409)
     payload['suggestion'] = request(suggestions, token=owner)[0]['id']
-    request(change, dict(payload,role='gm'), token=owner, method='PATCH', expect=409)
+    request(change, dict(payload,role='player'), token=owner, method='PATCH', expect=409)
     request(change, payload, token=owner, method='PATCH', expect=204)
     assert request(ws+'/catalog', token=web)['role'] == 'editor'
     assert request(suggestions, token=owner) == []
@@ -357,7 +357,7 @@ def run(prefix=''):
                     invitation = api(base, ws+'/invitations', owner, {'role':'viewer'})
                     api(base, '/join', admin['token'], invitation)
                 env.update(config, PWQ_BASE_PATH=prefix)
-                env['PWQ_OIDC_ROLE_HINTS'] = json.dumps({wid:{'maps':'editor','stories':'gm'}})
+                env['PWQ_OIDC_ROLE_HINTS'] = json.dumps({wid:{'maps':'editor','stories':'player'}})
                 with media.server(env) as base:
                     check(base+prefix, password, server, (ws,owner,admin['user_id']))
         finally:

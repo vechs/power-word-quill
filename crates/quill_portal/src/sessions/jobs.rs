@@ -727,7 +727,7 @@ mod tests {
     fn scheduled_cards_show_absolute_time_until_the_job_is_eligible() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"a/b","revision":"3"}),
             ..Default::default()
         };
@@ -752,7 +752,7 @@ mod tests {
     fn delayed_job_uses_submitted_settings_and_drops_stale_signals() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"a/b","revision":"3"}),
             ..Default::default()
         };
@@ -773,7 +773,7 @@ mod tests {
     fn worker_signal_is_task_specific_and_legacy_jobs_still_open() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"a/b","revision":"3"}),
             ..Default::default()
         };
@@ -793,7 +793,7 @@ mod tests {
     fn availability_requires_one_compatible_offer_and_tracks_draft_changes() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon","revision":3}),
             ..App::default()
         };
@@ -840,7 +840,7 @@ mod tests {
     fn queue_cards_keep_status_separate_from_attempt_and_duration() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon","revision":3}),
             ..App::default()
         };
@@ -863,7 +863,7 @@ mod tests {
     fn missing_job_reply_can_only_check_same_receipt() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"a/b","revision":"3"}),
             ..App::default()
         };
@@ -896,7 +896,7 @@ mod tests {
     fn job_options_collapse_without_changing_or_resending_the_request() {
         let mut app = App {
             tab: "Jobs".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon","revision":3}),
             ..App::default()
         };

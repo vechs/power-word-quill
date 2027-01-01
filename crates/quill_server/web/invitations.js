@@ -92,7 +92,7 @@ async function reviewInvitation(){
     const acceptButton=form.lastElementChild,decline=button(tr('Decline'),()=>decide(false))
     const scope=info.campaign_id===workspaceOnly?tr('Workspace only'):
         info.campaign||tr('All current and future campaigns')
-    const role=({player:tr('Player'),viewer:tr('Viewer'),editor:tr('Editor'),gm:tr('GM')})[info.role]
+    const role=({player:tr('Player'),viewer:tr('Viewer'),editor:tr('Editor')})[info.role]
     form.prepend(el('p','@'+info.username,'kicker'),el('strong',info.workspace),el('p',scope+' · '+role))
     if(info.hold_sessions)acceptButton.before(el('p',tr('Notebook only until configured'),'muted'))
     acceptButton.before(el('p',tr('Expires')+' · '+new Date(info.expires).toLocaleString(),'muted'),decline)

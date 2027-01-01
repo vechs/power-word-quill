@@ -202,10 +202,7 @@ pub(super) async fn change(
         return Err(DENIED);
     }
     if update.publish
-        && !(matches!(update.role.as_str(), "editor" | "gm")
-            && update.transcript
-            && update.edit
-            && update.copy)
+        && !(update.role.as_str() == "editor" && update.transcript && update.edit && update.copy)
         || update.tracks.as_ref().is_some_and(|list| {
             list.len() > 512 || list.iter().any(|name| !media::valid_track(name))
         })

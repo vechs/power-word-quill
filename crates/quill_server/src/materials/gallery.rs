@@ -197,7 +197,7 @@ pub(super) async fn read(
 ) -> ApiResult<Json<String>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     Ok(Json(sqlx::query_scalar("SELECT body->'image_data'->>$7 FROM materials
-        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients)))
+        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='owner') OR (visibility='selected' AND $3=ANY(recipients)))
         AND id=$5 AND version=$6 AND (body->'image_data') ? $7 FOR SHARE")
         .bind(wid).bind(cid).bind(user.id).bind(role).bind(id).bind(q.base).bind(image.to_string()).fetch_one(&mut *tx).await?))
 }

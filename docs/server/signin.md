@@ -224,7 +224,9 @@ Optionally configure your custom OIDC issuer to include a `groups` array of stri
 PWQ_OIDC_ROLE_HINTS={"00000000-0000-4000-8000-000000000001":{"map-editors":"editor","readers":"viewer"}}
 ```
 
-Replace the example UUID and group names. Use identical settings on each replica. Restart the servers. Leave the value empty to disable suggestions. Supported roles are `viewer`, `player`, `editor` and `gm`. Ownership is excluded.
+Replace the example UUID and group names. Use identical settings on each replica. Restart the servers. Leave the value empty to disable suggestions. Use only `viewer`, `player` and `editor`. Remove old `gm` mappings before restarting. An unsupported role in `PWQ_OIDC_ROLE_HINTS` prevents startup.
+
+The campaign owner is the sole PWQ GM. Invitations, direct role changes and group suggestions cannot assign GM rights. To change the GM, [transfer the campaign](collaboration.md#leave-a-campaign).
 
 1. An existing member links their identity and signs in to the app through **Single sign-on**. PWQ checks the signed identity token for that linked account. Missing, malformed or conflicting group claims produce no suggestion.
 2. The workspace owner opens or reloads **Workspace settings → Members** and selects **Review SSO** beside the member. The proposal expires with the signed token or after ten minutes, whichever comes first. Unlinking, a new provider sign-in or a manual role change invalidates an older proposal. Group names from tokens are neither stored nor shown to the owner.

@@ -116,7 +116,7 @@ pub(super) async fn invite(
             || body.role != "viewer"
             || body.campaign_id.is_none_or(|id| id.is_nil())
     }) || body.hold_sessions && body.campaign_id.is_none_or(|id| id.is_nil())
-        || !matches!(body.role.as_str(), "gm" | "editor" | "player" | "viewer")
+        || !matches!(body.role.as_str(), "editor" | "player" | "viewer")
     {
         return Err(INVALID);
     }

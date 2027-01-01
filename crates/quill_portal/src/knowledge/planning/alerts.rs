@@ -361,9 +361,9 @@ mod tests {
             logged_in: true,
             tab: "Prepare".into(),
             now: "2027-02-03T00:00:00Z".into(),
-            workspace: json!({"id":Uuid::new_v4(),"user_id":Uuid::new_v4(),"role":"owner"}),
+            workspace: json!({"id":Uuid::new_v4(),"user_id":Uuid::new_v4(),"role":"editor"}),
             selected: json!({"campaign_id":campaign}),
-            catalog: json!({"campaign_roles":{campaign.to_string():"gm"}}),
+            catalog: json!({"campaign_roles":{campaign.to_string():"owner"}}),
             items: vec![plan],
             ..Default::default()
         };
@@ -428,7 +428,7 @@ mod tests {
             match case {
                 0 => app.selected["campaign_id"] = json!(Uuid::new_v4()),
                 1 => app.workspace["user_id"] = json!(Uuid::new_v4()),
-                2 => app.catalog = Value::Null, // Workspace owner alone is insufficient.
+                2 => app.catalog = Value::Null, // Campaign ownership was withdrawn.
                 3 => data["destinations"][0]["id"] = json!(Uuid::new_v4()),
                 4 => {
                     data["destinations"][0]["events"]["session_reminder"]["content"] =

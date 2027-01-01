@@ -116,7 +116,7 @@ async fn list(
                 ORDER BY c.seq LIMIT 12
             ) page
         ) inbox ON true
-        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
+        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='owner') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY body->>'title',id")
         .bind(wid).bind(cid).bind(user.id).bind(&role).fetch_all(&mut *tx).await?;
     let policy = auth::access::Policy::load(&mut tx, wid, cid, user.id).await?;
     for item in &mut rows {
@@ -152,7 +152,7 @@ async fn image(
 ) -> ApiResult<Json<String>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
     Ok(Json(sqlx::query_scalar("SELECT body->>'png' FROM materials
-        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients)))
+        WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='owner') OR (visibility='selected' AND $3=ANY(recipients)))
         AND id=$5 AND version=$6 AND body ? 'png' FOR SHARE")
         .bind(wid).bind(cid).bind(user.id).bind(role).bind(id).bind(q.base).fetch_one(&mut *tx).await?))
 }
@@ -251,10 +251,10 @@ async fn write_material(
     role: String,
     item: Material,
 ) -> ApiResult<i64> {
-    let is_editor = matches!(role.as_str(), "gm" | "editor" | "owner");
+    let is_editor = matches!(role.as_str(), "editor" | "owner");
     if role == "viewer"
         || (item.kind == "handout" && !is_editor)
-        || (item.visibility == "gm" && role != "gm")
+        || (item.visibility == "gm" && role != "owner")
     {
         return Err(DENIED);
     }

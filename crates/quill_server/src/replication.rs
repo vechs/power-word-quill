@@ -121,7 +121,7 @@ async fn manifest(
        LEFT JOIN replication_heads h ON (h.workspace_id,h.campaign_id,h.kind,h.id)=(d.workspace_id,d.campaign_id,'document',d.id)
        LEFT JOIN replication_heads a ON (a.workspace_id,a.campaign_id,a.kind,a.id)=(d.workspace_id,d.campaign_id,'discussion',d.id)
        WHERE d.workspace_id=$1 AND d.campaign_id=$2 AND d.allow_clone AND
-       (d.author=$3 OR d.visibility='campaign' OR (d.visibility='gm' AND $4='gm') OR (d.visibility='selected' AND $3=ANY(d.recipients)))")
+       (d.author=$3 OR d.visibility='campaign' OR (d.visibility='gm' AND $4='owner') OR (d.visibility='selected' AND $3=ANY(d.recipients)))")
        .bind(w).bind(c).bind(user.id).bind(role).fetch_all(&mut *tx).await?;
     for (id, v, image, stamp, activity) in documents {
         let revision = format!("{v}:{}", stamp.unwrap_or_default());

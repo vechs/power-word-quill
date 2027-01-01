@@ -25,7 +25,7 @@ fn start(role: &str, qr: bool) -> App {
 }
 
 fn open() -> App {
-    let mut app = start("gm", false);
+    let mut app = start("owner", false);
     assert_eq!(app.current_route(), "wizard");
     assert_eq!(
         app.effects
@@ -51,7 +51,7 @@ fn find<'a>(n: &'a Node, class: &str) -> Option<&'a Node> {
 
 #[test]
 fn restore_wizard_requires_current_draft_access_even_without_a_session() {
-    for (role, qr) in [("owner", true), ("viewer", false), ("gm", true)] {
+    for (role, qr) in [("owner", true), ("viewer", false), ("editor", false)] {
         let mut app = start(role, qr);
         assert!(!app.tabs().contains(&"Wizard"));
         app.action("tab:Wizard", "");
@@ -90,7 +90,7 @@ fn editing_survives_history_but_never_survives_revocation() {
     assert_eq!(app.current_route(), "wizard");
     assert!(app.protect_draft());
     assert_eq!(app.get("wizard-name"), "Harbour watch");
-    app.apply_catalog(catalogue("gm"));
+    app.apply_catalog(catalogue("owner"));
     assert_eq!(app.get("wizard-name"), "Harbour watch");
     app.apply_catalog(catalogue("viewer"));
     assert_ne!(app.current_route(), "wizard");
@@ -126,7 +126,7 @@ fn leaving_or_pausing_sync_releases_access_and_rejects_late_loads() {
     assert!(app.effects.iter().any(|e| e["kind"] == "a:wizard-stop"));
     app.restore_route("wizard");
     assert!(!app.wizard_active());
-    let mut app = start("gm", false);
+    let mut app = start("owner", false);
     let generation = app.generation;
     let epoch = app.form_epoch;
     app.go("Notebook");
@@ -136,7 +136,7 @@ fn leaving_or_pausing_sync_releases_access_and_rejects_late_loads() {
 }
 
 #[test]
-fn owner_can_draft_without_acquiring_a_gms_publication_or_mcp_access() {
+fn owner_can_use_the_wizard_and_mcp_until_the_campaign_role_changes() {
     let mut app = start("owner", false);
     assert_eq!(app.current_route(), "wizard");
     app.accounts.secure = true;
@@ -148,21 +148,11 @@ fn owner_can_draft_without_acquiring_a_gms_publication_or_mcp_access() {
         }),
     );
     app.effects.clear();
-    assert!(!format!("{:?}", app.wizard_panel()).contains("a:wizard-mcp"));
-    app.accounts_action("a:wizard-mcp", "");
-    assert!(app.accounts.wizard.step == Step::List);
+    assert!(format!("{:?}", app.wizard_panel()).contains("a:wizard-mcp"));
     app.accounts_action("a:wizard-view:0", "");
     let review = format!("{:?}", app.wizard_panel());
     assert!(review.contains("a:wizard-edit"));
-    for action in [
-        "a:wizard-destinations",
-        "a:wizard-review",
-        "a:wizard-sources",
-    ] {
-        assert!(!review.contains(action));
-        app.accounts_action(action, "");
-    }
-    assert!(app.effects.is_empty());
+    assert!(review.contains("a:wizard-destinations"));
     app.accounts_action("a:wizard-edit", "");
     assert!(app.accounts.wizard.step == Step::Edit);
     app.workspace["role"] = json!("owner");
@@ -174,9 +164,9 @@ fn owner_can_draft_without_acquiring_a_gms_publication_or_mcp_access() {
 }
 
 #[test]
-fn catalogue_requires_paired_ownership_and_rechecks_it_when_a_gm_stays_appointed() {
-    let mut app = start("gm", false);
-    let mut grants = catalogue("gm");
+fn catalogue_drops_late_replies_when_campaign_ownership_changes() {
+    let mut app = start("owner", false);
+    let mut grants = catalogue("viewer");
     grants["owned_campaigns"] = json!(["coast"]);
     app.apply_catalog(grants.clone());
     app.accounts_action("a:wizard", "");
@@ -198,7 +188,8 @@ fn catalogue_requires_paired_ownership_and_rechecks_it_when_a_gm_stays_appointed
         json!({"lease":"00112233-4455-6677-8899-aabbccddeeff", "count":1}),
     );
     assert_ne!(app.current_route(), "wizard");
-    assert_eq!(app.role(), "gm");
+    assert_eq!(app.role(), "viewer");
+    app.apply_catalog(catalogue("owner"));
     app.accounts_action("a:wizard", "");
     reply["catalogue"]["available"] = json!(false);
     app.accounts_reply("a:wizard-load", reply);

@@ -182,7 +182,7 @@ mod tests {
         };
         assert!(r.secret_value(&key).is_none());
         let state = Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared);
-        state.role = "gm".into();
+        state.role = "owner".into();
         state.items[0].secrets = vec![
             SecretBlock {
                 id: first,
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn a_late_secret_callback_cannot_cross_account_revision_or_role_boundaries() {
         let (mut r, id) = discussion::tests::editing_note();
-        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "gm".into();
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "owner".into();
         let key = Edit {
             scope: r.scope(),
             id,

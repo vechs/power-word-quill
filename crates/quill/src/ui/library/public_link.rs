@@ -301,15 +301,15 @@ mod tests {
     #[test]
     fn public_link_requires_the_same_gm_author_and_campaign_handout_revision() {
         let user = Uuid::new_v4();
-        let data = Snapshot::for_test(user, "gm", vec![]);
+        let data = Snapshot::for_test(user, "owner", vec![]);
         let mut item = Material::new(Kind::Handout, String::new(), String::new());
         item.author = Some(user);
         item.version = 1;
         assert!(Pin::new(&item, &data).is_none());
         item.visibility = Audience::Campaign;
         let pin = Pin::new(&item, &data).expect("eligible");
-        assert!(Pin::new(&item, &Snapshot::for_test(user, "owner", vec![])).is_none());
-        assert!(Pin::new(&item, &Snapshot::for_test(Uuid::new_v4(), "gm", vec![])).is_none());
+        assert!(Pin::new(&item, &Snapshot::for_test(user, "editor", vec![])).is_none());
+        assert!(Pin::new(&item, &Snapshot::for_test(Uuid::new_v4(), "owner", vec![])).is_none());
         item.version += 1;
         assert!(Pin::new(&item, &data) != Some(pin));
         item.kind = Kind::Note;

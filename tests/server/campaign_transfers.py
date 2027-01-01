@@ -32,8 +32,9 @@ def exercise(env, west, east):
     target_wid = api(east, "/workspaces", account, dict(name="New home"))["id"]
     dest = "/workspaces/" + target_wid
     neighbour = join(dest, "neighbour", account)["token"]
-    # Even a prior workspace-wide GM role must not follow the campaign.
-    api(east, "/join", owner, api(west, dest + "/invitations", account, dict(role="gm")))
+    api(west, dest + "/invitations", account, dict(role="gm"), status=400)
+    # Even workspace-wide editing rights must not follow the campaign.
+    api(east, "/join", owner, api(west, dest + "/invitations", account, dict(role="editor")))
     accept = dict(action="accept", workspace_id=target_wid)
     offer = dict(action="transfer", successor=target["user_id"])
     note = uid()
@@ -46,6 +47,18 @@ def exercise(env, west, east):
         ({prefix},'{uid()}','{admin["user_id"]}',2,'Reply','{comment}');
         INSERT INTO material_reactions(workspace_id,campaign_id,material_id,author,emoji,comment_id)
         VALUES ({prefix},'{target["user_id"]}','👍','{comment}');""")
+
+    sid, job, run = uid(), uid(), uid()
+    author = admin["user_id"]
+    sql(f"""INSERT INTO sessions(workspace_id,campaign_id,id,version,body)
+        VALUES ('{wid}','{cid}','{sid}',1,'{{}}');
+        INSERT INTO inference_jobs(id,workspace_id,campaign_id,session_id,requester,kind,version,status)
+        VALUES ('{job}','{wid}','{cid}','{sid}','{author}','llm',1,'completed');
+        INSERT INTO job_submissions VALUES ('{wid}','{cid}','{sid}','{author}','{uid()}','{job}');
+        INSERT INTO intelligence_runs(id,workspace_id,campaign_id,session_id,requester,version,
+            operation_id,fingerprint,location,question,tags,anchors,batches,total,bytes,status)
+        VALUES ('{run}','{wid}','{cid}','{sid}','{author}',1,'{uid()}','test','workspace',
+                'private question','{{}}','{{}}','[]',1,10,'completed');""")
 
     def pending():
         api(west, path + "/leave", owner, offer, status=204)
@@ -70,6 +83,8 @@ def exercise(env, west, east):
         api(west, decision, account, dict(accept, workspace_id=wid), status=400)
         api(east, decision, actor, dict(action=action), status=204)
         assert api(west, inbox, account) == []
+        assert sql(f"SELECT question FROM intelligence_runs WHERE id='{run}'") == "private question"
+        assert sql(f"SELECT workspace_id FROM job_submissions WHERE job_id='{job}'") == wid
         assert api(east, path + "/materials", account)[0]["title"] == "Log"
         assert api(west, path + "/wizard", owner)["catalogue"]["available"]
 
@@ -78,6 +93,8 @@ def exercise(env, west, east):
         statuses = list(pool.map(lambda host: api(host, decision, account, accept, status=None), [west, east]))
     assert sorted(statuses) == [200,404], statuses
     assert not api(west, inbox, owner)
+    for table in ("campaign_transfer_reviews", "inference_jobs", "job_submissions", "intelligence_runs"):
+        assert sql(f"SELECT count(*) FROM {table}") == "0", table
     assert page in api(east, dest + "/campaigns", account)
     assert page not in api(west, dest + "/campaigns", neighbour)
     moved = dest + "/campaigns/" + cid

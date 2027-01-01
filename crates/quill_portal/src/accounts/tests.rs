@@ -740,7 +740,7 @@ fn missing_or_unreliable_clocks_do_not_interrupt_the_relay_or_attach_another_ses
 fn only_single_campaign_viewers_can_receive_a_guest_duration() {
     for (role, scope, eligible) in [
         ("viewer", "c", true),
-        ("gm", "c", false),
+        ("editor", "c", false),
         ("viewer", "", false),
         ("viewer", WORKSPACE_ONLY, false),
     ] {
@@ -765,7 +765,7 @@ fn preview_reflects_the_draft_policy_and_each_members_current_audience() {
     app.accounts_action("a:access:c", "");
     app.accounts_reply("a:access", json!({
         "sessions":[{"id":"a","name":"Rain","tracks":["east","west"]},{"id":"b","name":"Solstice","tracks":["east"]}],
-        "members":[{"user_id":"u","role":"viewer","name":"River","role_source":"workspace"},{"user_id":"v","role":"gm","name":"Light","role_source":"campaign"}],
+        "members":[{"user_id":"u","role":"viewer","name":"River","role_source":"workspace"},{"user_id":"v","role":"owner","name":"Light","role_source":"campaign"}],
         "writing":{"total":8,"campaign":2,"gm":3,"selected":{"u":1}}}));
     assert!(contains(&app.grants_modal(), "Workspace role"));
     assert!(contains(&app.grants_modal(), "3 of 8 visible"));
@@ -985,47 +985,27 @@ fn licenses_use_only_public_build_data_and_preserve_the_underlying_draft() {
 }
 
 #[test]
-fn personal_gm_role_requires_confirmation_and_a_fresh_grant() {
+fn campaign_ownership_grants_gm_tools_without_a_separate_appointment() {
     let mut app = workspace();
     app.selected = app.catalog["sessions"][0].clone();
     app.accounts_action("a:campaign-admin", "");
-    // A server without the grant API must not offer this action.
-    assert!(!contains(&app.accounts_view(), "Become a GM"));
-    app.catalog["owner_gm_campaigns"] = json!([]);
-    assert!(contains(&app.accounts_view(), "Become a GM"));
-    app.accounts_action("a:owner-gm", "");
-    assert!(contains(&app.accounts_modal(), "Become a GM?"));
     assert!(app.wizard_available());
-    assert_eq!(app.role(), "owner");
-    app.accounts_action("a:confirm-gm", "");
-    let outgoing = request(&app);
-    assert_eq!(outgoing["method"], "PUT");
-    assert_eq!(outgoing["path"], "/workspaces/w/campaigns/c/owner-gm");
-    assert_eq!(
-        outgoing["body"],
-        json!({"expected":false,"enabled":true,"confirmation":"GM"})
-    );
-    app.accounts_reply("a:gm-changed", Value::Null);
-    assert!(app.wizard_available());
-    assert_eq!(app.role(), "owner");
-    let sessions = app.catalog["sessions"].clone();
-    app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":["c"],"owner_gm_campaigns":["c"],"campaign_roles":{"c":"gm"}}));
-    assert!(app.wizard_available());
-    assert_eq!(app.role(), "gm");
-    assert!(contains(&app.accounts_view(), "Step down as GM"));
     assert!(contains(&app.accounts_view(), "Session access"));
-    app.accounts_action("a:owner-gm", "");
-    app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":[],"owner_gm_campaigns":[],"campaign_roles":{}}));
+    assert!(!contains(&app.accounts_view(), "Become a GM"));
+    assert!(!contains(&app.accounts_view(), "Step down as GM"));
+    app.catalog["campaign_roles"] = json!({"c":"player"});
+    assert!(!app.wizard_available());
+    assert!(!app.owned("c"));
+    app.workspace["role"] = json!("viewer");
+    app.catalog["owned_campaigns"] = json!(["c"]);
     assert!(app.wizard_available());
+    assert!(app.owned("c"));
     assert_eq!(app.role(), "owner");
+    app.accounts_action("a:invite:c", "");
     app.effects.clear();
-    app.accounts_action("a:confirm-gm", "");
+    app.set("role", "gm");
+    app.accounts_action("a:create-invitation", "");
     assert!(app.effects.is_empty());
-    app.workspace["role"] = json!("gm");
-    assert!(app.personal_gm().is_none());
-    app.workspace["role"] = json!("owner");
-    app.accounts.qr = true;
-    assert!(app.personal_gm().is_none());
 }
 
 #[test]
@@ -1052,12 +1032,13 @@ fn tabletop_selection_never_enters_foundry_or_sends_pasted_labels() {
         "relay-selection",
         r#"{"provider":"owlbear","version":1,"labels":["Lantern Warden"]}"#,
     );
-    assert!(!contains(&app.accounts_modal(), "Lantern Warden"));
     let campaign = app.selected["campaign_id"]
         .as_str()
         .expect("campaign")
         .to_owned();
-    app.catalog["campaign_roles"][campaign] = json!("gm");
+    app.catalog["campaign_roles"][&campaign] = json!("editor");
+    assert!(!contains(&app.accounts_modal(), "Lantern Warden"));
+    app.catalog["campaign_roles"][campaign] = json!("owner");
     assert!(contains(&app.accounts_modal(), "Lantern Warden"));
     app.accounts_action("a:relay-copy", "");
     assert!(app.effects.is_empty());
@@ -1292,7 +1273,7 @@ fn admin_panels_follow_scope_role_and_open_forms_without_publishing_changes() {
     app.selected = app.catalog["sessions"][0].clone();
     app.accounts_action("a:workspace-admin", "");
     app.accounts.members = json!([
-        {"name":"Finch", "role":"gm","user_id":"finch-id"},
+        {"name":"Finch", "role":"owner","user_id":"finch-id"},
         {"name":"Rowan", "role":"player","user_id":"rowan-id"},
     ]);
     app.accounts.workers = json!([{"name":"Worker north","id":"north"}]);
@@ -1339,7 +1320,6 @@ fn campaign_controls_have_distinct_destinations_for_each_role() {
     app.selected = app.catalog["sessions"][0].clone();
     for (role, glyph) in [
         ("owner", quill_design::Glyph::Edit),
-        ("gm", quill_design::Glyph::Edit),
         ("viewer", quill_design::Glyph::Book),
     ] {
         app.workspace["role"] = json!(role);

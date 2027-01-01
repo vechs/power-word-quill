@@ -8,7 +8,7 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 | **Notebook** | [Format a note or handout](../server/collaboration.md#format-and-connect-notes), link related entries, [attach a private text file](notebook.md#link-a-private-text-file), [illustrate a page](../server/collaboration.md#illustrate-a-desktop-note), reveal GM secrets or [discuss a shared copy](../server/collaboration.md#discuss-a-material). |
 | **Knowledge** | [Start a Journal](knowledge.md#start-a-campaign-journal), compare claims on the Board, explore the Graph, follow the Timeline or [Transfer a copy](knowledge.md#copy-between-destinations). Open References, Highlights, Actors and Curate here or in Session tools. |
 | **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
-| **Campaign wizard** | For a linked campaign GM, [create and organise monsters, items and encounters](../foundry/index.md#find-the-campaign-wizard). The Campaign Library works without a live Foundry connection. |
+| **Campaign wizard** | As the owner of a linked campaign, [create and organise monsters, items and encounters](../foundry/index.md#find-the-campaign-wizard). The Campaign Library works without a live Foundry connection. |
 
 [![A private Notebook entry about Glass Harbour with a callout, a hidden secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
 
@@ -25,6 +25,8 @@ Desktop journal and browser readers display simple Markdown tables. Use a header
 **Review Queue** uses the main pane. Select an issue to see the surrounding dialogue when there is room. Open its transcript to investigate and return to continue [reviewing](review.md). The Assistant is available alongside your work.
 
 ## Choose what to share
+
+The owner of a PWQ Server campaign is its GM. To hand over the campaign, offer a [campaign transfer](../server/collaboration.md#leave-a-campaign) to a current member. While the offer is pending, the campaign waits in a private staging workspace. The recipient can accept into a workspace they own or create a new one. After acceptance, you lose access even if you own the original workspace.
 
 | Where you open a session | Access | Where edits go |
 | --- | --- | --- |

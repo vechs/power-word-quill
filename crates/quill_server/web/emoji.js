@@ -22,7 +22,7 @@ async function emojiPng(file) {
 
 function emojiPicker(parent,path,valid,select,refresh) {
     const dialog=el('dialog',null,'emoji-picker')
-    const manage=['owner','gm'].includes(effectiveRole())
+    const manage=effectiveRole()==='owner'
     const close=()=>dialog.close()
     const alive=()=>dialog.open && valid()
     const error=el('small')

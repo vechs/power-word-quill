@@ -79,10 +79,7 @@ pub(super) async fn change(
     }
     if user.id == target
         || body.role == body.expected_role
-        || !matches!(
-            body.role.as_str(),
-            "viewer" | "player" | "editor" | "gm" | "owner"
-        )
+        || !matches!(body.role.as_str(), "viewer" | "player" | "editor" | "owner")
         || (transfer && body.confirmation.as_deref() != Some("TRANSFER"))
     {
         return Err(INVALID);
@@ -121,17 +118,12 @@ pub(super) async fn change(
         if scope.is_some() {
             return Err(INVALID);
         }
-        // A previously departed successor cannot take responsibility for a
-        // campaign with no other owner without explicitly rejoining first.
-        let blocked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM campaign_departures d WHERE workspace_id=$1 AND user_id=$2
-             AND NOT EXISTS(SELECT FROM campaign_owners o WHERE o.workspace_id=$1 AND o.campaign_id=d.campaign_id))")
-            .bind(wid).bind(target).fetch_one(&mut *tx).await?;
-        if blocked {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "Resolve the successor's campaign exceptions before transferring.",
-            ));
+        // A workspace transfer must never give anyone campaign GM rights.
+        if sqlx::query_scalar::<_,bool>(
+            "SELECT EXISTS(SELECT FROM campaigns c WHERE workspace_id=$1 AND
+              NOT EXISTS(SELECT FROM campaign_owners o WHERE (o.workspace_id,o.campaign_id)=(c.workspace_id,c.id)))")
+            .bind(wid).fetch_one(&mut *tx).await? {
+            return Err(ApiError(StatusCode::CONFLICT, "Transfer your campaigns before transferring the workspace."));
         }
         // Preserve delegated campaigns and any existing narrower grants.
         sqlx::query(

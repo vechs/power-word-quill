@@ -120,7 +120,7 @@ impl App {
                 pages.retain(|node| node.action != "tab:Knowledge");
                 pages.extend(self.knowledge_links());
             }
-            if self.administration_available() && matches!(self.role().as_str(), "owner" | "gm") {
+            if self.administration_available() && self.role() == "owner" {
                 pages.push(self.campaign_control());
             }
         }
@@ -638,7 +638,7 @@ impl App {
             self.effect(json!({"kind":"save","slot":self.tour.slot,"data":self.tour.data}));
         }
         self.profile = self.tour.data["profile"].clone();
-        self.workspace = json!({"id":"sample","user_id":"demo","role":"gm"});
+        self.workspace = json!({"id":"sample","user_id":"demo","role":"owner"});
         self.selected = json!({"campaign_id":"coast","id":format!("coast/{}",s(&self.tour.data,"id")),"campaign":self.tour.data["campaign"],"name":self.tour.data["name"]});
         self.catalog = json!({"sessions":[self.selected]});
         self.go("Transcript");
@@ -684,7 +684,7 @@ mod navigation_tests {
     fn palette_reuses_available_knowledge_and_account_destinations() {
         let mut app = App {
             logged_in: true,
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon", "access":{}}),
             ..App::default()
         };
@@ -718,7 +718,7 @@ mod navigation_tests {
         let mut app = App {
             compact: true,
             logged_in: true,
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon", "access":{}}),
             ..App::default()
         };

@@ -8,6 +8,8 @@ Use **Campaigns → New Campaign** and enter a campaign name. Leave **Discord se
 
 Use the pencil beside the campaign or **Settings → General → Edit campaign…** to update a campaign. Use the **Speaker** column to manage Discord display names. Check **GM** beside a speaker to designate the game master. Checking another speaker moves the selection. Uncheck the current GM to leave the role empty. Power Word Quill uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
+The **GM** checkbox identifies a voice for transcription and the **GM Actor** picker. It never changes who owns a campaign on PWQ Server or who can run the game in Foundry. To give someone else the server campaign’s GM rights, [transfer the campaign](../server/collaboration.md#leave-a-campaign).
+
 The optional **Level** field beside **Default Actor** accepts a whole number from 1 to 20. Leave it blank if the speaker has no character or the level is unknown. The value follows a speaker rename in the editor. Clearing the field or removing the speaker clears the level. It synchronises with the private roster when roster sync is enabled. It does not change a server account or assign a player to a speaker.
 
 With a member list, automatic detection only assigns names from that list. Add one-time guests before the call as described below. Sharing a covered window can still provide frames with clipped labels or badges next to a speaking ring. If the name cannot be matched, the entry uses **Discord speaker** or is skipped under **Skip unidentified Discord audio**. Without a roster, macOS can use the name read from the screen directly.

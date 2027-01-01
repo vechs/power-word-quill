@@ -31,7 +31,7 @@ fn catalog() -> Value {
 }
 
 #[test]
-fn wizard_navigation_hints_owners_and_gms_for_visible_campaigns() {
+fn wizard_navigation_hints_only_owners_for_visible_campaigns() {
     let mut input = catalog();
     let read = |v: &Value| serde_json::from_value::<ServerCatalog>(v.clone()).expect("catalog");
     input["role"] = json!("owner");
@@ -39,13 +39,15 @@ fn wizard_navigation_hints_owners_and_gms_for_visible_campaigns() {
     input["campaign_roles"] = json!({});
     assert!(read(&input).gm_campaigns().contains(C));
     input["role"] = json!("gm");
-    assert!(read(&input).gm_campaigns().contains(C));
+    assert!(read(&input).gm_campaigns().is_empty());
     input["role"] = json!("viewer");
     input["owned_campaigns"] = json!([C]);
     input["campaign_roles"] = json!({C:"owner",S:"gm"});
     assert!(read(&input).gm_campaigns().contains(C));
     input["owned_campaigns"] = json!([]);
     input["campaign_roles"][C] = json!("gm");
+    assert!(read(&input).gm_campaigns().is_empty());
+    input["campaign_roles"][C] = json!("owner");
     assert_eq!(
         read(&input).gm_campaigns().into_iter().collect::<Vec<_>>(),
         [C]
@@ -99,7 +101,7 @@ fn campaign_overrides_take_priority_and_live_sessions_are_read_only() {
     for (role, write) in [
         ("player", false),
         ("editor", true),
-        ("gm", true),
+        ("gm", false),
         ("observer", false),
     ] {
         input["campaign_roles"][C] = json!(role);

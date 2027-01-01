@@ -6,7 +6,7 @@ async function probe(){
     $('account').hidden=$('library').hidden=false
     const original=request
     const reader=uid()
-    workspace={id:uid(),user_id:uid(),role:'gm',username:'robin'}
+    workspace={id:uid(),user_id:uid(),role:'owner',username:'robin'}
     selected={id:uid(),campaign_id:uid(),access:{copy:true}}
     const data={...selected,lines:[],references:[]}
     const writes=[]
@@ -35,8 +35,8 @@ async function probe(){
     const menu=$('account-menu'),form=$('draft')
     const submit=()=>form.onsubmit({preventDefault(){}})
     $('manage').click()
-    check(!menu.hidden && Array.from(menu.children,b=>b.textContent).join('/')==='Profile/Preferences/Security/Licenses/Sign out','Avatar menu')
-    await menu.children[3].onclick()
+    check(!menu.hidden && Array.from(menu.children,b=>b.textContent).join('/')==='Profile/Preferences/Security/Campaign transfers/Licenses/Sign out','Avatar menu')
+    await [...menu.children].find(b=>b.textContent==='Licenses').onclick()
     const search=form.querySelector('input[type=search]')
     search.value='hAnDy'
     search.dispatchEvent(new Event('input'))

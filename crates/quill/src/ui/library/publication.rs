@@ -255,11 +255,11 @@ mod tests {
         let mut item = Material::new(Kind::Note, "Letter".into(), "Hello".into());
         item.author = Some(user);
         item.visibility = Audience::Campaign;
-        let mut data = Snapshot::for_test(user, "gm", vec![item.clone()]);
+        let mut data = Snapshot::for_test(user, "owner", vec![item.clone()]);
         data.members = serde_json::from_value(serde_json::json!([
-            {"user_id":user,"role":"gm","name":"Author"},
-            {"user_id":Uuid::new_v4(),"role":"gm","name":"Robin"},
-            {"user_id":Uuid::new_v4(),"role":"owner","name":"Alex"}
+            {"user_id":user,"role":"editor","name":"Author"},
+            {"user_id":Uuid::new_v4(),"role":"owner","name":"Robin"},
+            {"user_id":Uuid::new_v4(),"role":"player","name":"Alex"}
         ]))?;
         item.visibility = Audience::Gm;
         let change = item.audience_change(&data).ok_or("expected review")?;
@@ -282,7 +282,7 @@ mod tests {
         item.author = Some(user);
         item.visibility = Audience::Selected;
         item.recipients = vec![Uuid::new_v4(), Uuid::new_v4()];
-        let mut data = Snapshot::for_test(user, "gm", vec![item.clone()]);
+        let mut data = Snapshot::for_test(user, "owner", vec![item.clone()]);
         item.recipients.reverse();
         assert!(item.audience_change(&data).is_none());
         item.recipients.pop();
@@ -318,7 +318,7 @@ mod tests {
         });
         let mut proposal = saved.clone();
         proposal.set_audience(Audience::Campaign);
-        let mut data = Snapshot::for_test(author, "gm", vec![saved]);
+        let mut data = Snapshot::for_test(author, "owner", vec![saved]);
         let change = proposal
             .audience_change(&data)
             .ok_or("no audience change")?;
@@ -363,7 +363,7 @@ mod tests {
             text: "Private".into(),
             revealed: true,
         });
-        let mut server = Snapshot::for_test(user, "gm", vec![published]);
+        let mut server = Snapshot::for_test(user, "owner", vec![published]);
         let update = local.staged_update(&server).expect("matching author");
         assert_eq!(update.text, "New");
         assert_eq!(server.items[0].text, "Old");

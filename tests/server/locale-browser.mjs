@@ -8,7 +8,7 @@ async function probe(){
     check($('login').elements.password.type==='password' && !$('login').elements.invitation,'Only username and password inputs')
     check($('login').querySelector('button').value==='login','Login operation')
     check($('filter').getAttribute('aria-label')===tr('Find a session'),'Search accessible name')
-    workspace={id:'harbour',user_id:'author',role:'gm'}
+    workspace={id:'harbour',user_id:'author',role:'owner'}
     selected={id:'book',campaign_id:'coast'}
     const line={speaker:'Edit',actor:'Sign out',text:'Settings',tag:'ic',notes:[],id:uid()}
     const page=$('view')

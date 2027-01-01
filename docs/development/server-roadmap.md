@@ -1,6 +1,6 @@
 # PWQ Server roadmap
 
-A GM can now [create a campaign](../server/collaboration.md), invite players, prepare a private note and share a handout before the first recording. The recording computer can be switched off throughout. See the [reader guide](../server/readers.md) for the signed-in browser workflow and the [API guide](../server/api.md) for permission checks and test commands.
+The campaign owner is the sole PWQ GM. A workspace owner can [create a campaign](../server/collaboration.md), invite players, prepare a private note and share a handout before the first recording. The recording computer can be switched off throughout. See the [reader guide](../server/readers.md) for the signed-in browser workflow and the [API guide](../server/api.md) for permission checks and test commands.
 
 ## Campaign synchronisation
 
@@ -76,8 +76,8 @@ The following scenarios describe the intended end state. Each combines existing 
 A user can play two characters, guest in a different campaign and run a third. A speaker may never create an account. A GM may speak as several NPCs.
 
 - Maintain separate IDs for the account, campaign membership, speaker, actor and Foundry world user. Let a GM confirm suggested mappings, review duplicates and unlink identities. Never grant permissions from a display name, Discord label, speaker designation or character assignment.
-- Add a campaign directory with nicknames, default actors, current cast, groups, co-GMs, party membership and guest access limited to selected sessions or an expiry. Preserve historical attribution after departure. Offer rename previews with affected counts and a separate choice to update history.
-- Complete invitation management across clients, including pending, redeemed, revoked and expired states. Add a guided departure flow covering ownership, outstanding tasks, authored documents and personal export. Preserve existing owner transfer and deletion confirmations.
+- Add a campaign directory with nicknames, default actors, current cast, groups, party membership and guest access limited to selected sessions or an expiry. Preserve historical attribution after departure. Offer rename previews with affected counts and a separate choice to update history.
+- Complete invitation management across clients, including pending, redeemed, revoked and expired states. Add a guided departure flow covering ownership, outstanding tasks, authored documents and personal export. Keep campaign transfers separate from role editing. Test acceptance in an existing or new workspace and restore the source after cancellation or refusal.
 - Extend [sign-in](../server/signin.md) with verified account recovery, passkeys or MFA, recovery codes, session history and identity linking with reauthentication. Plan group provisioning and offboarding for self-hosted SSO. Keep privileged administration behind appropriate account authentication.
 
 ### 3. Make access understandable and enforceable
@@ -158,7 +158,7 @@ This work can proceed alongside intelligence once P0 permissions and P1 document
 
 ### Foundry VTT
 
-- **Link accounts per world.** Keep the [existing connector and relay](../foundry/index.md) optional. Bind an authenticated campaign member to a verified Foundry user and world. A PWQ GM designation conveys no Foundry privileges. Never share a GM's cached library with the entire party.
+- **Link accounts per world.** Keep the [existing connector and relay](../foundry/index.md) optional. Bind an authenticated campaign member to a verified Foundry user and world. PWQ campaign ownership conveys no Foundry privileges. Never share a GM's cached library with the entire party.
 - **Read the library.** Offer multi-page journals and optional Enhanced Journals, rich headings, lists, tables and links, permitted actor statistics and inventory, item descriptions, scenes, maps and compendiums. Convert supported content into safe document structures. Handle unavailable modules and unknown system fields gracefully.
 - **Keep two ways to share.** A live link needs current source access. A deliberate publication creates a reviewed, independently permissioned PWQ copy with provenance and a clear warning about future revocation. Let the GM publish a cropped map or selected journal page without hidden layers, secrets or unrelated pages.
 - **Sync economically.** Reuse connector change events, version checks and bounded refresh. Load large compendiums on demand. Partition caches by world and viewer, expire access, recover from disconnects and process deletions. Defer direct access to Foundry's backing filesystem.

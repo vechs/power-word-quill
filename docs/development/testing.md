@@ -168,6 +168,10 @@ Run `python3 scripts/benchmark-archive.py target/release/examples/archive-scale 
 
 Times cover one call to the portable ZIP writer or importer at each size. Peak memory includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
 
+## Check server campaign ownership
+
+With the matching `quill_server` and PostgreSQL tools on `PATH`, run `python3 tests/server/campaign_transfers.py`. It creates disposable data and runs two replicas. Verify that a pending offer hides the campaign, cancellation and decline restore the source, and only one racing acceptance succeeds. The original workspace owner must lose access to the campaign and its wizard. Check that other members of the destination workspace do not gain access automatically.
+
 ## Measure server publication
 
 Use Python 3.9+, PostgreSQL 17 tools and a trusted release build of `quill_server`. Allow 3 GB of temporary disk for the example. The fixture starts a fresh Unix-socket database and a loopback-only server, creates synthetic sessions and removes them on exit. No hosted service or recorded audio is involved.
@@ -393,7 +397,7 @@ Use synthetic evidence. Keep source IDs in the local or server mapping and inclu
 | Desktop Review Queue, Curate and Obsidian | Numbered dialogue plus requested references, cast, adjacent context, title hints or relevant public events. | Keep read-only neighbours outside editable targets. Scope citations to exact batches. Validate and stage files locally. |
 | Notebook reads, campaign search, reference search and proposed links | Approved excerpts with navigation IDs, revision cursors or reference keys. Exact quotes support change proposals. | Require a permitted full read to cite a document. Recheck permissions, revisions and source content. Keep secrets, attachments and discussion out. |
 | External desktop MCP | `read_dialogue` sends visible speech and one page revision. `resolve_dialogue` emits only requested line IDs and available private links. | Use the same offset. Reject changed pages, hidden entries and duplicate or absent positions. External clients can still explicitly request richer reads. |
-| Wizard MCP | GM-approved context only. Speech uses numbered excerpts with one version per page. Draft proposals can cite positions. | Use the same speech filter and order on read and resolution. Recheck access and version in the draft transaction. Preserve canonical UUIDs for later review. |
+| Wizard MCP | Only context approved by the campaign owner. Speech uses numbered excerpts with one version per page. Draft proposals can cite positions. | Use the same speech filter and order on read and resolution. Recheck access and version in the draft transaction. Preserve canonical UUIDs for later review. |
 | Managed and workspace reviews, including synced clients | Server builds numbered batches and synthesises findings from original source numbers. Worker forwards only the model prompt and inference settings. | Reject invented or stale sources. Keep exact quotations for highlights. Check saved proposal links across batches and replicas. |
 | Hybrid and classic browser range review and manual Jobs | Range review projects six fields from selected speech. A manual text job sends the user-supplied prompt verbatim. | Recheck current session and selection before submission. Never append records automatically to a manual prompt. Audio transcription is a separate, explicit workflow. |
 

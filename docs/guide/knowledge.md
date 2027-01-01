@@ -244,7 +244,7 @@ Open **Transfer** or choose **Copy** in Journal. Pick a source and destination. 
 | [LegendKeeper](#legendkeeper-and-world-anvil-files) | Import Markdown pages into PWQ or Notebook. In the other direction, review a new Markdown file for manual import into LegendKeeper. |
 | [World Anvil](#legendkeeper-and-world-anvil-files) | Import local JSON files into PWQ or Notebook, one article per file. This is an import-only source. |
 | Curate | Choose **Knowledge** to [review a batch](#prepare-a-review) without a vault. In an **Obsidian Export** review you can also expand a suggestion and choose **Copy to Knowledge**. This creates a separate unverified draft with supporting passages. It leaves the approval decision unchanged and writes nothing to the vault. |
-| Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry goes through a separate GM review. |
+| Foundry | Copy a visible document to Notebook, then copy it to Knowledge. Publishing to Foundry requires review by the connected Foundry GM. |
 
 **Included / available** shows how many links, citations, media items, tags, dates and relationships the new copy keeps when the source has them. For example, **Links 2/3** means two of three targets resolve. The destination preview lists the private titles that will remain linked. Only unique private targets in this campaign qualify. The preview lists covers, inline images and map pins separately. A zero beside **Relationships** means that typed labels stay behind, even when their targets count under **Links**. Private details, progress, discussions, tool access, approvals and audience settings stay with the original. For private sources, the preview counts omitted comments and secret blocks without showing their text. Server sources must still be available to the same signed-in account when you start the copy. A new Knowledge copy from a server source starts in Lore.
 
@@ -312,7 +312,7 @@ The seal links the key to the Lantern Guild. Nobody saw who put out the light. K
 
 ## Prepare a session
 
-Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. Upcoming plans appear first, followed by undated drafts and past games. The counters beside Objectives and Attendance show progress for the open plan. The summary counts all plans that match your search. On desktop, the plan starts with the campaign roster. In the browser, a campaign GM can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
+Open **Knowledge → Prepare → Session plan** and choose **Next session**. Save the private Notebook draft when you are ready. Upcoming plans appear first, followed by undated drafts and past games. The counters beside Objectives and Attendance show progress for the open plan. The summary counts all plans that match your search. On desktop, the plan starts with the campaign roster. In the browser, the campaign owner can enter names in the plan. Mark attendance yourself at the table. Ticking a name does not send an invitation.
 
 In an editable plan, **Prepare** lists any missing basics below the title. Give the session a valid time, add at least one objective and participant, and write a line under **Opening scene**. Unchecked boxes count towards planning. **Plan basics ready** does not mean everyone has attended or all objectives are complete. Examples inside fenced code blocks are ignored.
 
@@ -349,7 +349,7 @@ Choose **Campaign recap** and select up to twelve Knowledge entries. **Review ev
 
 ### Notify the group
 
-For a linked campaign, a fully signed-in GM can open **Announcements** to review [configured Discord or webhook destinations](../server/deploy.md#optional-campaign-announcements-and-reminders). Select a destination's start, cancellation or recap notice to send it now. A dated plan also offers a reminder one hour before the next eligible start, up to 31 days ahead. Check the destination, message and delivery time before confirming.
+For a linked campaign, the fully signed-in campaign owner can open **Announcements** to review [configured Discord or webhook destinations](../server/deploy.md#optional-campaign-announcements-and-reminders). Select a destination's start, cancellation or recap notice to send it now. A dated plan also offers a reminder one hour before the next eligible start, up to 31 days ahead. Check the destination, message and delivery time before confirming.
 
 The notice uses fixed wording. Plan text, the attendance list and recap contents stay out of it. If the date changes, cancel the queued reminder and schedule it again. Signing out does not cancel it. Check the destination before repeating a delivery marked unconfirmed.
 

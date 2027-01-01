@@ -41,7 +41,7 @@ pub(super) fn routes() -> Router<AppState> {
 async fn authorise(pool: &PgPool, user: &User, (w, c): Scope) -> ApiResult<auth::Tx> {
     user.account()?;
     let (mut tx, member) = user.workspace(pool, w).await?;
-    if member.check(c, false)? != "gm" {
+    if member.check(c, false)? != "owner" {
         return Err(DENIED);
     }
     sqlx::query("SELECT 1 FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
@@ -165,7 +165,7 @@ async fn dispatch(pool: &PgPool, draining: &watch::Receiver<bool>) -> ApiResult<
     };
     let mut tx = pool.begin().await?;
     let allowed = match auth::Membership::lock(&mut tx, w, issuer).await {
-        Ok(member) => matches!(member.check(c, false), Ok("gm")),
+        Ok(member) => matches!(member.check(c, false), Ok("owner")),
         Err(ApiError(StatusCode::NOT_FOUND, _)) => false,
         Err(error) => return Err(error),
     };

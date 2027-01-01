@@ -175,7 +175,7 @@ async function privateNotes(scope,change){
 }
 
 function noteDestination(item,visibility,people,canStore){
-    const choices=sharingOptions(effectiveRole()==='gm')
+    const choices=sharingOptions(effectiveRole()==='owner')
     const label=visibility.parentElement
     const group=el('div',null,'note-destination')
     const toggle=button('',()=>{
@@ -290,7 +290,7 @@ function reviewTransfer(offer,spaces){
         submit.before(el('p',tr('Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.')))
         return
     }
-    submit.before(el('p',tr('You will own the campaign. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Previous public links will stop working. Declining returns the campaign to the sender.')))
+    submit.before(el('p',tr('You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.')))
     choice=add(tr('Destination'),allowed.length?'':'new','select',[
         [tr('Choose a workspace'),''],...allowed.map(w=>[w.name,w.id]),[tr('Create a new workspace'),'new']
     ])

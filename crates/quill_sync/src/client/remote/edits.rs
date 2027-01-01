@@ -62,7 +62,7 @@ impl ServerCatalog {
         self.selected(selected)?.access.clone()
     }
 
-    // Designer navigation includes campaign owners and explicit GMs.
+    // Only campaign owners can use the designer.
     // Intersect server roles with precisely the sessions the phone can open.
     pub(super) fn gm_campaigns(&self) -> HashSet<String> {
         self.sessions
@@ -71,12 +71,11 @@ impl ServerCatalog {
             .map(|s| &s.session.campaign_id)
             .filter(|id| {
                 self.owned_campaigns.contains(id)
-                    || (matches!(self.role.as_str(), "owner" | "gm")
-                        && !self.campaign_roles.contains_key(*id))
+                    || (self.role.as_str() == "owner" && !self.campaign_roles.contains_key(*id))
                     || self
                         .campaign_roles
                         .get(*id)
-                        .is_some_and(|r| matches!(r.as_str(), "gm" | "owner"))
+                        .is_some_and(|r| r.as_str() == "owner")
             })
             .cloned()
             .collect()
@@ -117,7 +116,7 @@ impl ServerCatalog {
         !s.live
             && row.access.as_ref().is_none_or(|access| access.edit)
             && (self.owned_campaigns.contains(&s.campaign_id)
-                || matches!(role.as_str(), "owner" | "editor" | "gm"))
+                || matches!(role.as_str(), "owner" | "editor"))
     }
 }
 

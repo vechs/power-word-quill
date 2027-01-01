@@ -97,7 +97,7 @@ fn server_materials_check_access_versions_replies_and_clear_on_revocation() {
         let mut with_peer = members.clone();
         with_peer[1]["campaign_id"] = json!(C);
         let mut gm = members.clone();
-        gm[0]["role"] = json!("gm");
+        gm[0]["role"] = json!("owner");
         let materials = json!([{"id":DOC,"title":"Beacon","text":"Dark","alerts":[{"seq":1,"id":PARENT,"mention":true}],"unread":1,"has_image":true,"images":[{"id":C,"alt":"Map","png":"untrusted"}],"related":[DOC,PARENT],"tags":["coast"],"kind":"note","visibility":"campaign","author":USER,"version":3,
             "secrets":[{"id":PARENT,"text":"GM only","revealed":false},{"id":C,"text":"Shown","revealed":true}]}]);
         let private = |can_copy| {
@@ -661,7 +661,7 @@ fn notebook_edits_keep_original_citations_and_check_owner_role_and_source() {
 fn illustrated_publications_validate_names_count_and_explicit_uploads() {
     let shared = SharedMaterials {
         writable: true,
-        role: "gm".into(),
+        role: "owner".into(),
         ..Default::default()
     };
     let mut item = SharedMaterial {
@@ -732,7 +732,7 @@ fn secret_sets_are_omitted_unless_the_gm_author_explicitly_changes_them() {
     };
     let mut shared = SharedMaterials {
         user_id: USER.into(),
-        role: "gm".into(),
+        role: "owner".into(),
         writable: true,
         items: vec![item.clone()],
         ..Default::default()
@@ -753,9 +753,9 @@ fn secret_sets_are_omitted_unless_the_gm_author_explicitly_changes_them() {
     );
     assert_eq!(change["base"], 4);
     assert_eq!(change["text"], "Public");
-    shared.role = "owner".into();
+    shared.role = "editor".into();
     assert!(shared.revision(&item).is_err());
-    shared.role = "gm".into();
+    shared.role = "owner".into();
     shared.items[0].version = 5;
     assert!(shared.revision(&item).is_err());
     shared.items[0].version = 4;
@@ -836,7 +836,7 @@ fn account_preferences_are_scoped_versioned_and_keep_identity_and_sharing() {
         origin: base,
         token: "demo-token".into(),
         workspace: serde_json::from_value(
-            json!({"id":W,"user_id":USER,"name":"Workspace","role":"gm"}),
+            json!({"id":W,"user_id":USER,"name":"Workspace","role":"owner"}),
         )
         .expect("workspace"),
     };

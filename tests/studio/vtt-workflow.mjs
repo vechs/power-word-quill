@@ -147,10 +147,8 @@ async function exerciseWorkspace(host,url,password,paired=false){
             }
             if(['remaster','bestiary'].includes(name))await evaluate('document.querySelector(".wizard-header").scrollIntoView()')
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true)
-            if(name!=='role'){
-                await checkWorkspace()
-                assert.equal(await evaluate(`[...document.querySelectorAll('#pwq-reader, .wizard-workspace, .wizard-panel, .wizard-grid, .wizard-template-pick')].every(e=>e.scrollWidth<=e.clientWidth+1)`),true,view+' '+name)
-            }
+            await checkWorkspace()
+            assert.equal(await evaluate(`[...document.querySelectorAll('#pwq-reader, .wizard-workspace, .wizard-panel, .wizard-grid, .wizard-template-pick')].every(e=>e.scrollWidth<=e.clientWidth+1)`),true,view+' '+name)
             if(dest)await capture(dest+'/'+view+'-'+name+'.png')
         }
     }
@@ -183,22 +181,19 @@ async function exerciseWorkspace(host,url,password,paired=false){
     await click('Save')
     await wait(has('New note'))
     await host.visit(url+'campaign-admin')
-    await wait(has('Become a GM'))
+    await wait(has('Session access'))
+    assert.equal(await evaluate(has('Become a GM')),false)
     await click('Campaign wizard')
     await checkWorkspace()
     await wait(has('Set game system'))
     assert.equal(await evaluate(has('MCP access')),false)
     await shots('owner')
     await host.visit(url+'campaign-admin')
-    await click('Become a GM')
-    await wait(has('This change appears'))
-    await shots('role')
-    await evaluate('[...document.querySelectorAll("[role=dialog] button")].find(b=>b.textContent==="Become a GM").click()')
-    await wait(has('Step down as GM'))
     const binding=await enableReview(url,password)
     await click('Campaign wizard')
     await checkWorkspace()
     await click('Set game system')
+    await wait(has('MCP access'))
     await click('Encounter')
     await fill('Name','Ambush on Beacon Hill')
     await fill('Creature','Lantern Warden')

@@ -86,7 +86,7 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 /// Lock membership, the campaign and any required plan in the caller's transaction.
-/// No owner override, device token or indirect campaign grant confers the GM role.
+/// Only the current owner can act as GM.
 pub(crate) async fn authorise(
     pool: &PgPool,
     user: &User,
@@ -106,7 +106,7 @@ async fn design(
     cid: Uuid,
 ) -> ApiResult<(auth::Tx, Uuid)> {
     let (mut tx, actor) = user.begin(pool).await?;
-    lock_access(&mut tx, &actor, wid, cid, Access::Design).await?;
+    lock_campaign(&mut tx, &actor, wid, cid).await?;
     Ok((tx, actor.id))
 }
 
@@ -117,7 +117,7 @@ pub(crate) async fn edit(
     cid: Uuid,
 ) -> ApiResult<(auth::Tx, Uuid)> {
     let (mut tx, actor) = user.begin(pool).await?;
-    lock_access(&mut tx, &actor, wid, cid, Access::Design).await?;
+    lock_campaign(&mut tx, &actor, wid, cid).await?;
     if !auth::access::Policy::load(&mut tx, wid, cid, actor.id)
         .await?
         .edit
@@ -128,23 +128,8 @@ pub(crate) async fn edit(
 }
 
 async fn lock_campaign(tx: &mut auth::Tx, user: &User, wid: Uuid, cid: Uuid) -> ApiResult<()> {
-    lock_access(tx, user, wid, cid, Access::Gm).await
-}
-
-enum Access {
-    Design,
-    Gm,
-}
-
-async fn lock_access(
-    tx: &mut auth::Tx,
-    user: &User,
-    wid: Uuid,
-    cid: Uuid,
-    access: Access,
-) -> ApiResult<()> {
     let m = user.lock_workspace(tx, wid).await?;
-    if m.check(cid, false)? != "gm" && !(matches!(access, Access::Design) && m.owns(cid)) {
+    if m.check(cid, false)? != "owner" {
         return Err(DENIED);
     }
     sqlx::query("SELECT id FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
@@ -194,7 +179,6 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
 }
 
 async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
-    let owned = catalogue::owns(&mut tx, wid, cid, gm).await?;
     let (provider, target) = relay::review_provider(&mut tx, wid, cid, gm).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     type DraftRow = (Uuid, Value, String, i32, bool, String, String, Value);
@@ -253,7 +237,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,owned,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"game_notices":notices,"catalogue":catalogue::provider(wid,cid,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 

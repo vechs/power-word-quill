@@ -57,7 +57,7 @@ test('avatar initials and campaign ownership remain account and campaign specifi
     assert.equal(initials('álvaro.élan'),'ÁÉ')
     assert.equal(role('forest','owner'),'player')
     assert.equal(role('harbour','viewer'),'owner')
-    assert.equal(role('harbour','gm'),'gm')
+    assert.equal(role('harbour','editor'),'owner')
     assert.equal(role('island','viewer'),'viewer')
 })
 

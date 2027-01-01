@@ -157,7 +157,7 @@ impl SharedMember {
     /// The campaign roster must explicitly grant GM access, including for owners.
     #[must_use]
     pub fn is_campaign_gm(&self) -> bool {
-        self.role == "gm"
+        self.role == "owner"
     }
 }
 
@@ -453,7 +453,7 @@ impl Client {
 impl SharedMaterials {
     fn allows_change(&self, change: &SecretChange) -> bool {
         self.campaign == change.campaign
-            && self.role == "gm"
+            && self.role == "owner"
             && self.writable
             && uuid(&change.id)
             && change.version > 0
@@ -490,7 +490,7 @@ impl SharedMaterials {
                     && v.author == self.user_id
                     && (v.kind == "note"
                         || (v.kind == "handout"
-                            && matches!(self.role.as_str(), "gm" | "editor" | "owner")))
+                            && matches!(self.role.as_str(), "editor" | "owner")))
                     && (v.session.is_none() || v.source_version.is_some_and(|v| v > 0))
             })
     }
@@ -502,7 +502,9 @@ impl SharedMaterials {
         &self,
         item: &SharedMaterial,
     ) -> Option<&[material_protocol::SecretBlock]> {
-        if !self.writable || self.role != "gm" || !matches!(item.kind.as_str(), "note" | "handout")
+        if !self.writable
+            || self.role != "owner"
+            || !matches!(item.kind.as_str(), "note" | "handout")
         {
             return None;
         }
@@ -545,7 +547,7 @@ impl SharedMaterials {
     }
 
     pub(super) fn publication(&self, item: &SharedMaterial) -> io::Result<Value> {
-        let privileged = matches!(self.role.as_str(), "editor" | "owner" | "gm");
+        let privileged = matches!(self.role.as_str(), "editor" | "owner");
         if !self.writable
             || item.title.trim().is_empty()
             || item.title.len() > 240
@@ -558,7 +560,7 @@ impl SharedMaterials {
                 item.visibility.as_str(),
                 "private" | "selected" | "campaign" | "gm"
             )
-            || (item.visibility == "gm" && self.role != "gm")
+            || (item.visibility == "gm" && self.role != "owner")
             || (item.visibility == "selected") == item.recipients.is_empty()
             || item
                 .recipients
@@ -812,7 +814,7 @@ impl Account {
                 item.images.clear();
                 item.tags.clear();
                 item.related.clear();
-            } else if role != "gm" {
+            } else if role != "owner" {
                 item.secrets.retain(|block| block.revealed);
             }
         }
@@ -840,7 +842,7 @@ impl Account {
             campaign: campaign.clone(),
             items,
             members,
-            writable: matches!(role.as_str(), "gm" | "owner" | "editor" | "player"),
+            writable: matches!(role.as_str(), "owner" | "editor" | "player"),
             role,
             ..SharedMaterials::default()
         };

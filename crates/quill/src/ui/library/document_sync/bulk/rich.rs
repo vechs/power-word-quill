@@ -376,7 +376,7 @@ mod tests {
             item.has_source = Some(false);
             item.related = std::mem::take(&mut item.links);
         }
-        Ok((p, book, Snapshot::for_test(user, "gm", items)))
+        Ok((p, book, Snapshot::for_test(user, "owner", items)))
     }
 
     #[test]

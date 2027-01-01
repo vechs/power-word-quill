@@ -58,7 +58,7 @@ impl Provider {
 /// Drafting belongs to a campaign. No active world or selected tabletop is required.
 #[must_use]
 pub fn can_design(role: &str) -> bool {
-    matches!(role, "gm" | "owner")
+    role == "owner"
 }
 
 /// Unknown and disconnected providers have no transport capabilities.
@@ -69,7 +69,7 @@ pub fn supports(id: &str, capability: Capability) -> bool {
 
 #[test]
 fn select_only_advertised_functions() {
-    assert!(can_design("gm"));
+    assert!(!can_design("gm"));
     assert!(can_design("owner"));
     for role in ["", "player", "editor"] {
         assert!(!can_design(role));

@@ -516,14 +516,14 @@ impl App {
             rows.extend([
                 labelled("Foundry world ID",field("textinput","relay-world",self.get("relay-world"))),
                 labelled("Share setup with",select("relay-scope",self.get("relay-scope"),vec![
-                    ("private".into(),if self.get("relay-mode")=="managed" {"Only me"} else {"Owner and GMs"}.into()),
+                    ("private".into(),"Only me".into()),
                     ("members".into(),"Campaign members".into())])),
                 caption("small","Only the relay address and world ID are shared. Each player must approve access in Foundry."),
                 primary("Save relay","a:relay-save")
             ]);
         } else if supports(s(d, "provider"), Capability::CharacterSelection) {
             rows.push(caption("h3", Provider::Owlbear.label()));
-            if self.role() != "gm" {
+            if self.role() != "owner" {
                 rows.push(caption(
                     "p",
                     "Only a campaign GM can preview an Owlbear selection.",

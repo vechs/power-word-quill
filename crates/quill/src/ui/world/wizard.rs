@@ -723,7 +723,7 @@ impl Desktop {
             &workspace.to_string(),
             &campaign.to_string(),
             "The Lantern Coast",
-            "gm",
+            "owner",
         )
         .expect("synthetic GM");
         let req = model.request().expect("load wizard");

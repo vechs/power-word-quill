@@ -100,7 +100,7 @@ impl App {
         self.get("purpose")
             .parse::<usize>()
             .ok()
-            .filter(|&i| i < 3 || (i == 3 && matches!(self.role().as_str(), "gm" | "owner")))
+            .filter(|&i| i < 3 || (i == 3 && self.role() == "owner"))
             .unwrap_or_default()
     }
     fn category_control(&self) -> Node {
@@ -225,11 +225,7 @@ impl App {
             }
             _ => {}
         }
-        let count = if matches!(self.role().as_str(), "gm" | "owner") {
-            4
-        } else {
-            3
-        };
+        let count = if self.role() == "owner" { 4 } else { 3 };
         let tasks = PURPOSES
             .iter()
             .take(count)
@@ -501,7 +497,7 @@ mod tests {
             {"id":"a","text":"Welcome","tag":"ic"},{"id":"b","tag":"ic","text":"Roll","foundry":true}
         ]});
         let mut app = App {
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             tab: "Transcript".into(),
             selected: json!({"revision":"5","id":"campaign/session"}),
             transcript: transcript.clone(),

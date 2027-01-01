@@ -337,12 +337,7 @@ impl App {
         let workspace_role = s(&self.workspace, "role").to_owned();
         // Refresh each whole map, including empty ones. Falling back to a
         // role from sign-in after revocation would leave GM controls visible.
-        for key in [
-            "role",
-            "campaign_roles",
-            "owner_gm_campaigns",
-            "owned_campaigns",
-        ] {
+        for key in ["role", "campaign_roles", "owned_campaigns"] {
             if let Some(value) = catalog.get(key) {
                 self.workspace[key] = value.clone();
             }
@@ -626,7 +621,7 @@ impl App {
                                 .is_some_and(|tag| tag.eq_ignore_ascii_case("prep"))
                         }));
                 let show = if prep {
-                    kind == "prep" && self.role() == "gm"
+                    kind == "prep" && self.role() == "owner"
                 } else {
                     item["kind"] == kind
                         || (item["kind"] == "knowledge"

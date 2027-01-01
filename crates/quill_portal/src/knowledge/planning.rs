@@ -49,7 +49,7 @@ impl App {
         // Most membership grants are inherited. The server only lists exceptions
         // in campaign_roles, including narrower roles for people who rejoined.
         !id.is_empty()
-            && self.role() == "gm"
+            && self.role() == "owner"
             && !arr(&self.workspace, "departed_campaigns")
                 .iter()
                 .any(|c| c == id)
@@ -568,7 +568,7 @@ mod tests {
         let mut app = App {
             tab: "Prepare".into(),
             logged_in: true,
-            workspace: json!({"role":"gm","user_id":"gm"}),
+            workspace: json!({"role":"owner","user_id":"gm"}),
             selected: json!({"campaign_id":"coast"}),
             items: vec![
                 json!({"id":"a","author":"gm","kind":"note","tags":["prep"],"text":planning::TEMPLATE}),
@@ -658,7 +658,7 @@ mod tests {
         let mut app = App {
             tab: "Prepare".into(),
             logged_in: true,
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"campaign_id":"coast"}),
             items: vec![json!({"id":"bell","kind":"knowledge","version":1})],
             ..Default::default()
@@ -673,7 +673,7 @@ mod tests {
         app.workspace["departed_campaigns"] = json!([]);
         app.workspace["campaign_id"] = json!("other");
         assert!(!app.preparation_gm());
-        app.catalog = json!({"campaign_roles":{"coast":"gm"}});
+        app.catalog = json!({"campaign_roles":{"coast":"owner"}});
         app.desk_action("pick:bell");
         assert_eq!(app.knowledge.desk.approved.len(), 1);
         app.selected["access"] = json!({"copy":false});
@@ -686,7 +686,7 @@ mod tests {
         let mut app = App {
             tab: "Prepare".into(),
             logged_in: true,
-            workspace: json!({"role":"gm","id":"w","user_id":"author"}),
+            workspace: json!({"role":"owner","id":"w","user_id":"author"}),
             selected: json!({"campaign_id":"coast"}),
             items: vec![
                 json!({"id":"bay","kind":"knowledge","title":"Bay","category":"Location","text":"Who rang the bell?","status":"unverified","version":3,"secrets":[{"text":"Hidden"}]}),

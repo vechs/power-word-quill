@@ -43,6 +43,15 @@ def seed_legacy_transfer(env, workspace, campaign, successor):
                    check=True, timeout=10)
 
 
+def cancel_handoff(base, replica, campaign, owner, successor):
+    """Offer then recall a campaign to check revoked approvals do not return."""
+    api(base, campaign + "/leave", owner, dict(action="transfer", successor=successor), status=204)
+    cid = campaign.rsplit("/", 1)[1]
+    pending, = [row for row in api(replica, "/campaign-transfers", owner) if row["campaign_id"] == cid]
+    assert pending["direction"] == "outgoing"
+    api(replica, "/campaign-transfers/" + pending["id"], owner, dict(action="cancel"), status=204)
+
+
 def accept_handoff(base, recipient, cid, **destination):
     """Accept only the matching pending campaign into a recipient-owned workspace."""
     path = "/campaign-transfers"
@@ -187,11 +196,18 @@ def administration(env):
             call(path, who, update, "PATCH", 403)
             call(ws+"/audit", who, status=403)
         call(path, admin, dict(update, role="owner"), "PATCH", 400)
+        call(path, admin, dict(update, role="gm"), "PATCH", 400)
+        call(ws+"/invitations", admin, dict(role="gm"), status=400)
+        call(ws+"/invitations", admin, dict(role="gm", campaign_id=cid), status=400)
         call(ws+"/members/"+scoped["user_id"], admin,
              dict(transfer, expected_role="viewer", campaign_id=cid), "PATCH", 400)
         call(path, admin, update, "PATCH", 204)
         assert call(ws+"/catalog", candidate["token"])["role"] == "editor"
         call(path, admin, update, "PATCH", 409)
+        # An implicit campaign owner cannot hand over GM access by transferring
+        # the workspace instead of transferring its campaigns individually.
+        call(path, admin, transfer, "PATCH", 409)
+        assert call(ws+"/catalog", admin)["role"] == "owner"
         # A legacy delegated campaign must not acquire another owner when
         # transferring ownership of its workspace.
         leave = ws+"/campaigns/"+cid+"/leave"

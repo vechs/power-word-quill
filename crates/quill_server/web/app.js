@@ -48,6 +48,7 @@ function initials(username) {
     const names = username.normalize('NFC').split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(name=>[...name])
     return (names.length > 1 ? names[0][0]+names.at(-1)[0] : names[0]?.slice(0,2).join('') || '?').toUpperCase()
 }
+const memberRoles=['viewer','player','editor']
 function campaignRole(id) {
     return (catalog?.campaign_roles ?? workspace.campaign_roles)?.[id] ?? workspace.role
 }
@@ -57,9 +58,9 @@ function ownsCampaign(id) {
 }
 function effectiveRole() {
     const id=selected?.campaign_id, role=campaignRole(id)
-    return role !== 'gm' && ownsCampaign(id) ? 'owner' : role
+    return ownsCampaign(id) ? 'owner' : role
 }
-const editor = () => ['owner','gm','editor'].includes(effectiveRole())
+const editor = () => ['owner','editor'].includes(effectiveRole())
 const notice = msg => {
     $('notice').textContent = msg || ''
     $('notice').hidden = !msg
@@ -819,11 +820,11 @@ async function materials(page,data) {
             const box=block(card,'note-secret')
             const head=block(box)
             head.append(el('strong',tr('Secret block')),el('small',secret.revealed?tr('Visible to readers'):tr('Hidden from players')))
-            if(!item.local && effectiveRole()==='gm' && item.author===workspace.user_id){
+            if(!item.local && effectiveRole()==='owner' && item.author===workspace.user_id){
                 const label=secret.revealed?tr('Hide'):tr('Reveal')
                 const toggle=actionIcon(secret.revealed?'eye':'eye-closed',label,async()=>{
                     if(!await ask(secret.revealed?tr('Hide this block again? Readers may have already saved a copy.'):tr('Reveal this block to everyone who can read the note?')))return
-                    if(!visible()||effectiveRole()!=='gm'||item.author!==workspace.user_id)return
+                    if(!visible()||effectiveRole()!=='owner'||item.author!==workspace.user_id)return
                     await request(path+'/'+item.id+'/secrets/'+secret.id,'PUT',{base:item.version,revealed:!secret.revealed})
                     await draw()
                 })
@@ -1274,7 +1275,7 @@ async function materialForm(data,item,line,copy){
         status.parentElement.hidden=category.parentElement.hidden=!knowledge
     }
     kind.onchange()
-    const choices=sharingOptions(effectiveRole()==='gm')
+    const choices=sharingOptions(effectiveRole()==='owner')
     const audience=add(tr('Who can read this?'),item?.visibility||preferences?.default_visibility||'private','select',choices)
     const people=el('fieldset')
     people.append(el('legend',tr('Selected members')))
@@ -1941,7 +1942,7 @@ async function leaveCampaign(cid,name){
     const message=el('p','You will lose access on all your devices. Shared work stays with the campaign. Local copies are unchanged.')
     submit.before(message)
     if(!me.campaign_owner)return
-    message.textContent=tr('Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu.')
+    message.textContent=tr('Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.')
     if(!others.length)message.append(' To transfer ownership, invite someone first and wait for them to join.')
     const choice=add('Campaign ownership','','select',[
         ['Choose an action',''],...others.map(m=>['Transfer to '+m.name,m.user_id]),['Delete all campaign data','delete']
@@ -1987,7 +1988,7 @@ async function campaignAccess(id,name){
     user.onchange()
 }
 function accessFields(panel,member,sessions){
-    const previous=member.policy, canEdit=['editor','gm'].includes(member.role)
+    const previous=member.policy, canEdit=member.role==='editor'
     function check(parent,title,checked){
         const field=el('input'), label=el('label')
         field.type='checkbox'
@@ -2044,7 +2045,7 @@ function inviteCampaign(path,campaigns){
         if(campaign.isConnected && $('popup').open)shareInvitation(result)
         return false
     })
-    const role=add('Role','viewer','select',['viewer','player','editor','gm'])
+    const role=add('Role','viewer','select',memberRoles)
     const campaign=add('Scope',campaigns[0][1],'select',campaigns)
     const start=add('Initial session access','hold','select',[
         ['Notebook only until configured','hold'],['All current and future sessions','all']])
@@ -2118,13 +2119,13 @@ function changeMember(space,member,transfer,hint){
             confirmation:transfer?field.value:undefined,suggestion:hint?.id})
         if(workspace===space)await settings()
     })
-    const field=transfer?add('Type TRANSFER to confirm'):add('Role',hint?.role??member.role,'select',['viewer','player','editor','gm'])
+    const field=transfer?add('Type TRANSFER to confirm'):add('Role',hint?.role??member.role,'select',memberRoles)
     if(hint){
         field.disabled=true
         field.parentElement.before(el('p','Single sign-on suggests changing '+member.role+' to '+hint.role+'. The new role will remain until changed manually, even if the provider group changes.'))
     }
     field.parentElement.before(el('p',transfer?
-        'You will become an editor. The new owner can administer the workspace and publish campaigns. Ownership does not grant GM access. Separate campaign grants remain in place. Unused invitations expire.':
+        'Transfer your campaigns first. You will become an editor. The new owner can administer the workspace. Unused invitations expire.':
         'The current scope and separate campaign grants stay in place. Switching to player or viewer cancels pending and active jobs for this member.'))
     field.required=true
 }
@@ -2406,7 +2407,7 @@ async function settings(){
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id===workspaceOnly?tr('Workspace only'):m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
             if(m.role!=='owner'){
                 const hint=proposals.get(m.user_id)
-                if(hint)row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,false,hint),'primary'))
+                if(hint&&memberRoles.includes(hint.role))row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,false,hint),'primary'))
                 row.append(button('Change role…',()=>changeMember(space,m,false)))
                 if(!m.campaign_id)row.append(button('Transfer ownership…',()=>changeMember(space,m,true)))
             }
@@ -2849,7 +2850,7 @@ function noteFields(item,text,entries,path,valid){
         picker.append(label)
     }
     if(picker.children.length>1)panel.append(picker)
-    const gm=effectiveRole()==='gm'
+    const gm=effectiveRole()==='owner'
     const blocks=new Map()
     if(gm){
         const group=block(extras,'secret-fields')

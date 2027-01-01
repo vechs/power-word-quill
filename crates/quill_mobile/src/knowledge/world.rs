@@ -52,7 +52,7 @@ impl World {
     }
     pub(super) fn preview_labels(&mut self, input: &str, state: &ClientState) {
         self.preview.clear();
-        if !self.owlbear(state) || state.shared.role != "gm" {
+        if !self.owlbear(state) || state.shared.role != "owner" {
             return;
         }
         if let Some(labels) = quill_design::vtt::owlbear_selection(input) {
@@ -524,7 +524,7 @@ impl Reader {
                         "Owlbear is a read-only preview. Select it as the source instead.",
                     ));
                 }
-                if self.state.shared.role != "gm" {
+                if self.state.shared.role != "owner" {
                     return pane.child(label(
                         "Only a campaign GM can preview an Owlbear selection.",
                     ));

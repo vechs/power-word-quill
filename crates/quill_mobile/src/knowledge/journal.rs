@@ -428,7 +428,7 @@ impl Reader {
             // Never add server secrets to Entry, its searchable text, citations,
             // transfer snapshots, Markdown, or the private journal cache.
             for (i, block) in material.secrets.iter().enumerate() {
-                if !block.revealed && server.role != "gm" {
+                if !block.revealed && server.role != "owner" {
                     continue;
                 }
                 let status = if block.revealed {

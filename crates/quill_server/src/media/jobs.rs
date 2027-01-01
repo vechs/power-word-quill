@@ -361,7 +361,7 @@ pub(super) async fn leased(
          JOIN sessions s ON (s.workspace_id,s.campaign_id,s.id)=(j.workspace_id,j.campaign_id,j.session_id)
          LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id)=(j.workspace_id,j.campaign_id,j.requester)
          WHERE j.id=$1 AND w.token_hash=$2 AND j.lease=$3 AND j.status='running' AND j.expires>clock_timestamp()
-         AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (SELECT FROM campaign_owners o
+         AND (COALESCE(d.rejoined_as,m.role) IN ('owner','editor') OR EXISTS (SELECT FROM campaign_owners o
                  WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
              AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
              AND (m.campaign_id IS NULL OR m.campaign_id=j.campaign_id OR d.rejoined_as IS NOT NULL)

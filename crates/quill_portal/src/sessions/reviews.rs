@@ -16,7 +16,7 @@ fn run_usage(app: &App, run: &Value) -> Option<Node> {
     (!usage.is_empty()).then(|| text("small", usage.join(" · ")))
 }
 
-const SPONSORS: [(&str, &str); 3] = [("gm", "GM"), ("editor", "Editor"), ("owner", "Owner")];
+const SPONSORS: [(&str, &str); 2] = [("owner", "Owner"), ("editor", "Editor")];
 impl App {
     pub(crate) fn review_readable(&self) -> bool {
         self.can_copy_session()
@@ -702,16 +702,16 @@ mod tests {
             ..App::default()
         };
         app.open_session("s:reviews");
-        app.sessions.reviews = json!({"version":3,"managed":true,"sponsor_roles":["gm"]});
+        app.sessions.reviews = json!({"version":3,"managed":true,"sponsor_roles":["owner"]});
         app.set("sponsor-editor", true);
         app.review_action("review-sponsor", "");
         assert!(app.effects.is_empty());
-        app.workspace["role"] = json!("gm");
+        app.workspace["role"] = json!("editor");
         app.review_action("review-send", "");
         assert!(app.effects.is_empty());
         app.workspace["role"] = json!("owner");
         app.review_action("review-send", "");
-        assert_eq!(app.effects[0]["body"], json!({"roles":["gm","editor"]}));
+        assert_eq!(app.effects[0]["body"], json!({"roles":["owner","editor"]}));
     }
 
     #[test]

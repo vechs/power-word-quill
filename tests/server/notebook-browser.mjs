@@ -15,7 +15,7 @@ async function probe(){
         check(control&&!control.disabled,'Missing button '+label)
         await control.onclick()
     }
-    workspace={id:'harbour',user_id:'author',role:'gm'}
+    workspace={id:'harbour',user_id:'author',role:'owner'}
     selected={id:'book',campaign_id:'coast'}
     const data={...selected,lines:[],references:[]}
     const png=document.createElement('canvas').toDataURL().split(',')[1]

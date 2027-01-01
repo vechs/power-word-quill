@@ -69,11 +69,7 @@ impl Workspace {
         {
             return None;
         }
-        if role.unwrap_or(&self.role) == "gm" {
-            Some("gm")
-        } else {
-            self.owns(campaign).then_some("owner")
-        }
+        self.owns(campaign).then_some("owner")
     }
 
     pub fn owns(&self, campaign: Uuid) -> bool {

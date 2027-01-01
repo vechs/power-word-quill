@@ -781,7 +781,7 @@ mod tests {
     fn marked_job_drafts_pin_the_playing_take_and_require_confirmation() {
         let mut app = App {
             tab: "Transcript".into(),
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/beacon","revision":3}),
             transcript: json!({"version":3}),
             ..App::default()
@@ -994,7 +994,7 @@ mod tests {
     #[test]
     fn session_audio_is_opt_in_and_respects_the_campaign_grant() {
         let mut app = App {
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/bell","access":{"audio":true,"edit":true}}),
             tab: "Transcript".into(),
             ..App::default()
@@ -1034,7 +1034,7 @@ mod tests {
     #[test]
     fn playback_labels_follow_current_grant_and_ignore_stale_failures() {
         let mut app = App {
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/bell","access":{"audio":true}}),
             tab: "Audio".into(),
             ..App::default()
@@ -1086,7 +1086,7 @@ mod tests {
     #[test]
     fn selected_track_follows_the_transport_and_never_assumes_a_grant() {
         let mut app = App {
-            workspace: json!({"role":"gm"}),
+            workspace: json!({"role":"owner"}),
             selected: json!({"id":"coast/bell","access":{"audio":true}}),
             tab: "Audio".into(),
             ..App::default()

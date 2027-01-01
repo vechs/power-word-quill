@@ -184,13 +184,13 @@ mod tests {
         assert!(!private.matches(&item));
         let pinned = FoundrySource::from_item(&item, Uuid::new_v4(), None);
         let check = |user, role, v| pinned.matches_server(&Snapshot::for_test(user, role, vec![v]));
-        assert!(check(author, "gm", item.clone()));
+        assert!(check(author, "owner", item.clone()));
         assert!(!check(author, "viewer", item.clone()));
-        assert!(!check(Uuid::new_v4(), "gm", item.clone()));
+        assert!(!check(Uuid::new_v4(), "owner", item.clone()));
         item.version += 1;
-        assert!(!check(author, "gm", item.clone()));
+        assert!(!check(author, "owner", item.clone()));
         item.version -= 1;
         item.text.push('!');
-        assert!(!check(author, "gm", item));
+        assert!(!check(author, "owner", item));
     }
 }

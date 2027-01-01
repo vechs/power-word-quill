@@ -3049,6 +3049,6 @@
   "Enter a valid workspace name.": "请输入有效的工作区名称。",
   "Transfer sent. Check Campaign transfers in your account menu.": "转移请求已发送。请在账户菜单中查看“战役转移”。",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "收件人回复前，战役访问将暂停。取消后战役将恢复到原工作区。",
-  "Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu.": "发出转移请求后，所有人将暂停访问。接受后，公开链接和集成将失效，访问权限和邀请将被移除。可在账户菜单中取消待处理的转移。",
-  "You will own the campaign. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Previous public links will stop working. Declining returns the campaign to the sender.": "您将成为战役所有者。工作区成员不会自动获得访问权限。请重新邀请玩家并重新连接集成。以前的公开链接将失效。拒绝后战役将退回给发送者。"
+  "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "发送后将暂停访问并立即撤销邀请和公开链接。接受后将清除原有访问权限、任务历史和集成。可在账户菜单中取消。",
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "你将拥有此战役。接受后将清除原有访问权限、任务历史和集成。工作区成员不会自动获得访问权限。请重新邀请玩家并重新连接集成。拒绝后战役将退还给发送者。"
 }

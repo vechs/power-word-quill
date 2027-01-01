@@ -1,11 +1,11 @@
 // Run after building dist/hybrid and the server. Only visible, enabled controls
-// in the seeded owner + GM session count. Closed menus and record-specific
+// in the seeded owner session count. Closed menus and record-specific
 // actions are outside the navigation inventory, see quick-navigation.mjs.
 import assert from 'node:assert/strict'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {setTimeout as delay} from 'node:timers/promises'
 import {withBrowser} from './browser.mjs'
-import {withPreviews,activate} from './portal-host.mjs'
+import {withPreviews} from './portal-host.mjs'
 import {seed} from './session-fixture.mjs'
 
 process.env.PWQ_PORTAL_DIR ||= 'dist/hybrid'
@@ -36,7 +36,7 @@ function category(labels){
     return 'route-alias'
 }
 
-async function ownerAsGM(host,origin,password){
+async function signInOwner(host,origin,password){
     const {wait,evaluate,visit}=host
     await wait('document.querySelector("#pwq-reader form input[autocomplete=current-password]")')
     await evaluate(`(()=>{
@@ -47,14 +47,8 @@ async function ownerAsGM(host,origin,password){
     })()`)
     await wait('location.pathname==="/campaigns" && document.querySelector("main")?.innerText.includes("Beacon")')
     await visit(origin+'campaign-admin')
-    await wait('/Become a GM|Step down as GM/.test(document.body.innerText)')
-    if(await evaluate('document.body.innerText.includes("Become a GM")')){
-        await activate(host,'Become a GM')
-        const confirm='[...document.querySelectorAll("[role=dialog] button")].find(b=>b.textContent==="Become a GM")'
-        await wait(confirm)
-        await evaluate(confirm+'.click()')
-        await wait('document.body.innerText.includes("Step down as GM")')
-    }
+    await wait('document.body.innerText.includes("Session access")')
+    assert(!await evaluate('/Become a GM|Step down as GM/.test(document.body.innerText)'))
 }
 
 // Use the same labelling and visibility rules for enumeration and activation.
@@ -105,7 +99,7 @@ const reports=[]
 await withPreviews(async(origin,_,password)=>{
     await seed(origin,password)
     await withBrowser(origin,async host=>{
-        await ownerAsGM(host,origin,password)
+        await signInOwner(host,origin,password)
         for(const width of widths){
             await host.call('Emulation.setDeviceMetricsOverride',{width,height:844,mobile:width<700,deviceScaleFactor:1})
             for(const route of routes)reports.push(await review(host,origin,route,width))

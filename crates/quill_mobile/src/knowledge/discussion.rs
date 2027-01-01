@@ -677,7 +677,7 @@ impl Reader {
                     AUDIENCES
                         .iter()
                         .enumerate()
-                        .filter(|(_, (_, v))| *v != "gm" || shared.role == "gm")
+                        .filter(|(_, (_, v))| *v != "gm" || shared.role == "owner")
                         .map(|(i, (name, _))| {
                             action(("audience", i), tr(name), k.audience == i, cx, move |r| {
                                 if r.knowledge.audience != i {
@@ -713,7 +713,7 @@ impl Reader {
             .iter()
             .position(|s| *s == e.status)
             .unwrap_or_default();
-        if status == 4 && !matches!(shared.role.as_str(), "owner" | "gm" | "editor") {
+        if status == 4 && !matches!(shared.role.as_str(), "owner" | "editor") {
             status = 0;
             panel = panel.child(label("Your role can share this claim as Unverified."));
         }
@@ -798,7 +798,7 @@ impl Reader {
                     }));
             }
         } else if note {
-            if matches!(shared.role.as_str(), "gm" | "editor" | "owner") {
+            if matches!(shared.role.as_str(), "editor" | "owner") {
                 panel = panel.child(action("post-handout", tr("Handout"), k.handout, cx, |r| {
                     r.knowledge.handout = !r.knowledge.handout
                 }));
@@ -846,7 +846,7 @@ impl Reader {
                         .iter()
                         .all(|id| shared.members.iter().any(|m| &m.user_id == id))
             }
-            3 => shared.role == "gm",
+            3 => shared.role == "owner",
             _ => false,
         };
         if !valid {
@@ -1023,9 +1023,9 @@ pub(super) mod tests {
         let shared = SharedMaterials {
             user_id: "self".into(),
             members: serde_json::from_value(serde_json::json!([
-                {"name":"Author","user_id":"self","role":"gm"},
-                {"name":"Robin","user_id":"one","role":"gm"},
-                {"name":"Sam","user_id":"two","role":"owner"}
+                {"name":"Author","user_id":"self","role":"editor"},
+                {"name":"Robin","user_id":"one","role":"owner"},
+                {"name":"Sam","user_id":"two","role":"player"}
             ]))
             .expect("roster"),
             ..Default::default()

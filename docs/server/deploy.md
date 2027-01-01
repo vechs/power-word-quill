@@ -85,7 +85,7 @@ With `PWQ_DEMO=1` on the full server, the demo lives at `/tools/pwq/demo`. A sta
 
 [Public handout links](collaboration.md#public-handout-links) are off by default. Set `PWQ_PUBLIC_HANDOUTS=true` on every HTTP replica and restart to enable the read-only page at `/handout` under the configured base path. Use HTTPS and exclude request and response bodies from proxy logs and analytics. Treat each link as a credential.
 
-Disabling the feature stops new links and anonymous reads. GM authors can still check and revoke existing grants. An unexpired link can work again if you re-enable sharing before it expires.
+Disabling the feature stops new links and anonymous reads. Campaign owners can still check and revoke links they issued. An unexpired link can work again if you re-enable sharing before it expires.
 
 ### Registration policy
 
@@ -139,11 +139,11 @@ PWQ checks DNS answers before connecting to a public host and pins the addresses
 
 #### Extension API
 
-Use an authenticated request to `/api/v1/workspaces/{wid}/campaigns/{cid}/extensions` under the configured base path. Only a fully signed-in campaign GM can list, schedule or cancel deliveries. A workspace owner without that role cannot use this endpoint.
+Use an authenticated request to `/api/v1/workspaces/{wid}/campaigns/{cid}/extensions` under the configured base path. Only the fully signed-in campaign owner can list, schedule or cancel deliveries.
 
 1. **GET** returns the API version, destinations, exact message previews and up to 100 delivery records, with pending approvals first. A destination ID changes if its label, endpoint or message templates change.
 2. Review the destination audience and payload for `session_reminder`, `session_start`, `session_cancelled` or `recap_ready`. **POST** one approval with a new UUID in `id`, the returned destination UUID in `destination`, the selected `event` and `confirm` set to `true`. Omit `at` for immediate delivery or set it to UTC Unix seconds up to 31 days ahead. PWQ sends only the fixed preview. Clients cannot supply text, campaign names, mentions or URLs. There are no automatic announcements on recording or publication.
-3. **DELETE** at `…/extensions/{id}` cancels a queued approval. An approval survives server restarts and signing out. Removing the GM role cancels pending approvals. Use at most 32 pending approvals per campaign and 64 new approvals per day.
+3. **DELETE** at `…/extensions/{id}` cancels a queued approval. An approval survives server restarts and signing out. Offering a campaign transfer clears scheduled deliveries. Review and schedule them again if the campaign returns. Use at most 32 pending approvals per campaign and 64 new approvals per day.
 
 The scheduler checks membership again and claims a delivery once across replicas. A notice more than 15 minutes late expires. A successful HTTP response marks it delivered. For an unconfirmed attempt check the receiving service before scheduling another notice. PWQ cannot recall a sent message. With extensions enabled the server removes delivery records more than 31 days past their due time.
 
@@ -464,6 +464,14 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
 
+#### Prepare for campaign transfers and GM access
+
+Before upgrading to schema 81, remove any `gm` mappings from [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on) on every replica. The server checks this setting at startup. Back up the database and stop writers as described above.
+
+- Migration 80 adds private staging workspaces for [campaign transfers](collaboration.md#leave-a-campaign). Reapply runtime grants for the new table.
+- Migration 81 makes the campaign owner the sole PWQ GM. Members with a separate GM role become editors. Reissue pending GM invitations with an appropriate member role. PWQ discards outstanding GM role suggestions and removes that role from sponsored AI access rules.
+- Review scheduled announcements, public handout links and wizard keys. Queued announcements from users who no longer own the campaign are cancelled. Their public links and wizard keys are revoked. Foundry world permissions and local recording rosters stay unchanged.
+
 #### Check PostgreSQL capacity
 
 Use one dedicated database per installation. Run the following in a fresh connection to the target cluster. A monitoring role with visibility of statistics can report other connections. With a restricted role some counters can be unavailable. The script reads PostgreSQL statistics and returns counts and table names. It avoids statement text, bind values and user identifiers.
@@ -525,6 +533,7 @@ Set `PWQ_SCHEMA_MODE=verify` in the HTTP service environment to disable automati
     GRANT EXECUTE ON FUNCTION initial_recording_limit() TO pwq_runtime;
     GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
     REVOKE UPDATE, DELETE ON workspace_audit, game_notices FROM pwq_runtime;
+    REVOKE ALL ON campaign_gm_grants FROM pwq_runtime;
     ```
 
 4. Check inherited grants, including PUBLIC, and verify the runtime role cannot create tables or modify migration markers. Use this role in the replicas' `PWQ_DATABASE_URL`. Remove bootstrap password settings. Start a single replica and check readiness, sign-in and an authorised write before adding capacity.

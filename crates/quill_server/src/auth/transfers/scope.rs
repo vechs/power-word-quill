@@ -37,7 +37,6 @@ const LOCAL: &[(&str, &str)] = &[
     reservation!("material_alerts", member!("user_id")),
     reservation!("review_budgets", member!("recipient"), member!("payer")),
     reservation!("campaign_relays", ""),
-    reservation!("campaign_gm_grants", member!("user_id")),
 ];
 
 pub(super) async fn suspend(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> {
@@ -48,6 +47,19 @@ pub(super) async fn suspend(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> 
             .execute(&mut **tx)
             .await?;
     }
+    // Return completed work to the original author only on rollback. An
+    // expired lease must never be requeued after a transfer is cancelled.
+    sqlx::query(
+        "WITH history AS (
+        DELETE FROM intelligence_runs WHERE workspace_id=$1 AND campaign_id=$2 RETURNING *)
+        INSERT INTO campaign_transfer_reviews SELECT t.id,$1,h.requester,to_jsonb(h)
+        FROM history h JOIN campaign_transfers t USING (workspace_id,campaign_id)
+        WHERE h.status NOT IN ('queued','running')",
+    )
+    .bind(wid)
+    .bind(cid)
+    .execute(&mut **tx)
+    .await?;
     // Preserve grants to other campaigns. A nil scope gives no workspace
     // default, whereas NULL would accidentally broaden access.
     for sql in [
@@ -58,9 +70,6 @@ pub(super) async fn suspend(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> 
         "DELETE FROM wizard_keys WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM extension_deliveries WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM review_presence WHERE workspace_id=$1 AND campaign_id=$2",
-        "DELETE FROM job_submissions WHERE workspace_id=$1 AND campaign_id=$2",
-        "DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2",
-        "DELETE FROM intelligence_runs WHERE workspace_id=$1 AND campaign_id=$2",
         "DELETE FROM microphone_rooms WHERE workspace_id=$1 AND campaign_id=$2",
         "UPDATE wizard_artwork SET transfer=NULL,issuer_device=NULL,expires=NULL,revision=NULL,relay_revision=NULL
             WHERE workspace_id=$1 AND campaign_id=$2",
@@ -101,6 +110,8 @@ pub(super) async fn move_content(tx: &mut Tx, from: Uuid, cid: Uuid, to: Uuid) -
     for statement in moved![
         "replication_heads",
         "sessions",
+        "inference_jobs",
+        "job_submissions",
         "revisions",
         "transcript_search",
         "session_annotations",
@@ -151,6 +162,23 @@ pub(super) async fn restore(tx: &mut Tx, wid: Uuid, cid: Uuid) -> ApiResult<()> 
             .execute(&mut **tx)
             .await?;
     }
+    sqlx::query(
+        "INSERT INTO intelligence_runs SELECT r.*
+        FROM campaign_transfers t JOIN campaign_transfer_reviews h ON h.transfer=t.id,
+        LATERAL jsonb_populate_record(NULL::intelligence_runs,h.run) r
+        WHERE t.workspace_id=$1 AND t.campaign_id=$2
+        ON CONFLICT (workspace_id,requester,operation_id) DO NOTHING",
+    )
+    .bind(wid)
+    .bind(cid)
+    .execute(&mut **tx)
+    .await?;
+    // A legacy offer may have started before the owner-only migration.
+    sqlx::query("INSERT INTO campaign_departures(workspace_id,campaign_id,user_id)
+        SELECT $1,$2,m.user_id FROM memberships m JOIN campaign_owners o ON o.workspace_id=m.workspace_id
+        WHERE m.workspace_id=$1 AND o.campaign_id=$2 AND m.role='owner' AND m.user_id<>o.user_id
+        ON CONFLICT DO NOTHING")
+        .bind(wid).bind(cid).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -161,6 +189,18 @@ pub(super) async fn finish(
     target: Uuid,
     recipient: Uuid,
 ) -> ApiResult<()> {
+    // Workers and prompts belong to the old workspace. Discard their
+    // history before the accepting transaction can make the move visible.
+    for statement in [
+        "DELETE FROM job_submissions WHERE workspace_id=$1 AND campaign_id=$2",
+        "DELETE FROM inference_jobs WHERE workspace_id=$1 AND campaign_id=$2",
+    ] {
+        sqlx::query(statement)
+            .bind(target)
+            .bind(cid)
+            .execute(&mut **tx)
+            .await?;
+    }
     // Never import a permission via the destination workspace default.
     sqlx::query("INSERT INTO campaign_departures(workspace_id,campaign_id,user_id)
        SELECT workspace_id,$2,user_id FROM memberships WHERE workspace_id=$1 AND user_id<>$3 AND campaign_id IS NULL")

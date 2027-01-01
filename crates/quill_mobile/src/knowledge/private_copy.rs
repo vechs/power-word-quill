@@ -373,7 +373,7 @@ mod tests {
         let review = r.knowledge.private_review.take().expect("review");
         assert!(r.current_private_review(&review));
         let old = Arc::clone(&r.state);
-        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "gm".into();
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "owner".into();
         assert!(!r.current_private_review(&review));
         r.state = Arc::clone(&old);
         Arc::make_mut(&mut r.state).account_id = "someone-else".into();

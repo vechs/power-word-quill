@@ -3049,6 +3049,6 @@
   "Enter a valid workspace name.": "올바른 워크스페이스 이름을 입력하세요.",
   "Transfer sent. Check Campaign transfers in your account menu.": "이전을 요청했습니다. 계정 메뉴에서 캠페인 이전을 확인하세요.",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "수신자가 응답할 때까지 접근이 중지됩니다. 취소하면 원래 워크스페이스로 돌아갑니다.",
-  "Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu.": "이전을 요청하면 모든 사용자의 접근이 중지됩니다. 수락하면 공개 링크와 연동이 비활성화되고 권한과 초대가 삭제됩니다. 대기 중인 이전은 계정 메뉴에서 취소할 수 있습니다.",
-  "You will own the campaign. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Previous public links will stop working. Declining returns the campaign to the sender.": "캠페인 소유자가 됩니다. 워크스페이스 구성원에게 자동으로 접근 권한이 부여되지 않습니다. 플레이어를 다시 초대하고 연동을 다시 연결하세요. 기존 공개 링크는 작동하지 않습니다. 거절하면 보낸 사람에게 캠페인이 반환됩니다."
+  "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "보내면 접근이 일시 중지되고 초대와 공개 링크가 즉시 취소됩니다. 수락하면 이전 접근 권한, 작업 내역과 연동이 삭제됩니다. 계정 메뉴에서 취소할 수 있습니다.",
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "캠페인 소유자가 됩니다. 수락하면 이전 접근 권한, 작업 내역과 연동이 삭제됩니다. 작업 공간 멤버에게 접근 권한이 자동으로 부여되지 않습니다. 플레이어를 다시 초대하고 연동을 다시 연결하세요. 거절하면 캠페인이 보낸 사람에게 돌아갑니다."
 }

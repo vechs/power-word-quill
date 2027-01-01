@@ -183,7 +183,7 @@ async fn list(
             'clone',allow_clone,'inherited',inherit_access,
             'source',CASE WHEN origin IS NOT NULL AND author=$3 THEN jsonb_build_object('id',origin,'version',origin_version) END))
             FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND (author=$3 OR visibility='campaign'
-            OR (visibility='gm' AND $4='gm') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY lower(body->>'title'),id")
+            OR (visibility='gm' AND $4='owner') OR (visibility='selected' AND $3=ANY(recipients))) ORDER BY lower(body->>'title'),id")
             .bind(s.workspace).bind(c).bind(user.id).bind(role).fetch_all(&mut *tx).await?
     } else {
         sqlx::query_scalar("SELECT jsonb_strip_nulls(jsonb_build_object('id',id,'version',version,'own',author=$2,
@@ -418,7 +418,7 @@ async fn transferable(
         sqlx::query_as(
             "SELECT body->>'title',body->>'text',coalesce(body->>'category','Lore') FROM materials
             WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND version=$4 AND allow_clone
-            AND (author=$5 OR visibility='campaign' OR (visibility='gm' AND $6='gm') OR
+            AND (author=$5 OR visibility='campaign' OR (visibility='gm' AND $6='owner') OR
             (visibility='selected' AND $5=ANY(recipients))) FOR SHARE",
         )
         .bind(w)

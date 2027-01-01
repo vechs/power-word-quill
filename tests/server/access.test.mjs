@@ -18,6 +18,10 @@ const controller = code => runInNewContext(app+code,{
 })
 const plain = value => JSON.parse(JSON.stringify(value))
 
+test('browser invitations and member changes offer only non-owner roles',()=>{
+    assert.deepEqual(plain(controller('\n;memberRoles')),['viewer','player','editor'])
+})
+
 test('browser tabs preserve reading without device copy or audio access',()=>{
     const views=controller('\n;sessionViews')
     assert.deepEqual(plain(views(undefined,true)),['Transcript','Materials','Audio','Jobs'])
@@ -30,15 +34,15 @@ test('access form preserves empty selections, exact tracks and version across ed
     const fields=controller('\n;accessFields')
     const panel=node()
     const policy={revision:'rev',sessions:[],tracks:['microphone'],transcript:true,audio:true,copy:true,edit:true,publish:true}
-    const member={role:'gm',policy}
+    const member={role:'editor',policy}
     const value=fields(panel,member,[{id:'first',name:'One',tracks:['microphone','speaker']}])
-    assert.deepEqual(plain(value()),{role:'gm',...policy})
+    assert.deepEqual(plain(value()),{role:'editor',...policy})
     const [sessions,,,tracks,copy]=panel.children
     sessions.children[2].children[0].children[0].checked=true
     tracks.children[1].children[0].checked=true
     copy.children[0].checked=false
     copy.children[0].onchange()
-    assert.deepEqual(plain(value()),{role:'gm',...policy,sessions:['first'],tracks:null,copy:false,publish:false})
+    assert.deepEqual(plain(value()),{role:'editor',...policy,sessions:['first'],tracks:null,copy:false,publish:false})
 })
 
 test('changing permissions clears the old page, editor and audio before rendering',async()=>{

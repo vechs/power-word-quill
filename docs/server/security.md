@@ -52,7 +52,7 @@ Validate the merged file with your installed Caddy before reloading. Preserve th
 
 [Limit request bodies](https://caddyserver.com/docs/caddyfile/directives/request_body) to at least 64 MiB at every intermediary to allow the largest session publications. Set finite header-read and idle timeouts at the public listener. Keep the proxy response-header timeout above 180 seconds and avoid a short overall timeout on playback or WebSockets. Suppress OAuth query strings in all proxy, tracing and WAF logs. Never record bodies, credentials, cookies or authorisation headers.
 
-Omit temporary artwork URLs from all access logs and traces. With `PWQ_BASE_PATH`, prefix the `log_skip` paths accordingly. Preserve the cross-origin headers on successful artwork transfers. Only the temporary PNG response allows credential-free cross-origin reads. Normal previews require GM authorisation.
+Omit temporary artwork URLs from all access logs and traces. With `PWQ_BASE_PATH`, prefix the `log_skip` paths accordingly. Preserve the cross-origin headers on successful artwork transfers. Only the temporary PNG response allows credential-free cross-origin reads. Normal previews require the campaign owner’s authorisation.
 
 ### Browser sign-in returns 403
 

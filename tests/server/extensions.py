@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 
-from accounts import api
+from accounts import api, cancel_handoff
 from media import database, server, uid
 
 
@@ -43,8 +43,8 @@ def exercise(env, endpoint, posts):
             invitation = api(host, ws + "/invitations", owner, dict(role=role, campaign_id=cid))
             return api(host, "/register", body=dict(invitation, username="sample-" + role, password=password))
 
-        guide = member("gm")
-        gm = guide["token"]
+        editor = member("editor")
+        gm = owner
         viewer = member("viewer")["token"]
         device = api(host, "/devices", gm, dict(label="Device"))["token"]
         assert api(host, path, gm)["destinations"] == []
@@ -55,14 +55,14 @@ def exercise(env, endpoint, posts):
         config.write_text(json.dumps([target]))
         configured = dict(env, PWQ_EXTENSIONS_FILE=str(config))
         with server(configured) as a, server(configured) as b:
-            for denied in [owner, viewer, device]:
+            for denied in [editor["token"], viewer, device]:
                 api(a, path, denied, status=403)
-            api(a, ws + "/campaigns/" + other + "/extensions", gm, status=404)
+            api(a, ws + "/campaigns/" + other + "/extensions", editor["token"], status=404)
             response = api(a, path, gm)
             assert endpoint not in json.dumps(response)
             destination = response["destinations"][0]
             body = dict(id=uid(), destination=destination["id"], event="session_reminder", confirm=True)
-            for denied in [owner, viewer, device]:
+            for denied in [editor["token"], viewer, device]:
                 api(a, path, denied, body, status=403)
             api(a, path, gm, dict(body, confirm=False), status=400)
             api(a, path, gm, dict(body, url=endpoint), status=422)
@@ -95,10 +95,8 @@ def exercise(env, endpoint, posts):
             assert len(posts) == 3
             revoked = dict(body, id=uid(), at=int(time.time())+3600)
             api(host, path, gm, revoked)
-            # A demotion and immediate reappointment cannot restore consent.
-            for role in ["viewer", "gm"]:
-                sql(env, f"UPDATE memberships SET role='{role}' WHERE user_id='{guide['user_id']}'")
-            assert state(host, path, gm, revoked["id"]) == "cancelled"
+            cancel_handoff(host, host, path.removesuffix("/extensions"), gm, editor["user_id"])
+            assert all(row["id"] != revoked["id"] for row in api(host, path, gm)["deliveries"])
             changed = dict(body, id=uid(), at=int(time.time())+3600)
             api(host, path, gm, changed)
         config.write_text(json.dumps([dict(target, label="Changed")]))

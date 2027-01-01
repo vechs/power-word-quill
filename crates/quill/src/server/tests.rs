@@ -1405,10 +1405,10 @@ fn wizard_inference_requires_a_campaign_link_and_respects_scoped_grants() {
     w.owned_campaigns.clear();
     w.role = "gm".into();
     w.campaign_id = Some(campaign);
-    assert!(w.explicit_designer(campaign));
+    assert!(!w.explicit_designer(campaign));
     assert_eq!(w.designer_role(other), None);
     w.campaign_roles.insert(other, "gm".into());
-    assert!(w.explicit_designer(other));
+    assert!(!w.explicit_designer(other));
     w.campaign_roles.insert(campaign, "viewer".into());
     assert_eq!(w.designer_role(campaign), None);
     w.departed_campaigns.push(other);

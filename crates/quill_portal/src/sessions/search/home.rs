@@ -32,7 +32,7 @@ impl App {
     }
 
     pub(crate) fn can_prepare_session(&self) -> bool {
-        self.home_current() && !self.campaign_paused() && self.role() == "gm"
+        self.home_current() && !self.campaign_paused() && self.role() == "owner"
     }
 
     pub(crate) fn home_action(&mut self, action: &str) {
@@ -372,7 +372,7 @@ mod tests {
             tab: "Home".into(),
             workspace: json!({"id":"w","role":"owner","user_id":"me"}),
             selected: json!({"campaign_id":"c","id":"c/s"}),
-            catalog: json!({"campaign_roles":{"c":"gm"}}),
+            catalog: json!({"campaign_roles":{"c":"owner"}}),
             profile: json!({"default_visibility":"campaign"}),
             ..Default::default()
         };
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(write["body"]["tags"], json!(["prep"]));
         assert!(write["body"]["inherit_epoch"].is_null());
         app.close();
-        app.catalog["campaign_roles"]["c"] = json!("owner");
+        app.catalog["campaign_roles"]["c"] = json!("editor");
         assert!(!has(&app.accounts_view(), "home:prepare"));
         app.action("home:prepare", "");
         assert!(app.modal.is_empty());

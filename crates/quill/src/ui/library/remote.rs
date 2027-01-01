@@ -95,7 +95,7 @@ pub(super) struct Member {
 
 impl Member {
     pub(super) fn is_gm(&self) -> bool {
-        self.role.as_deref() == Some("gm")
+        self.role.as_deref() == Some("owner")
     }
 }
 
@@ -119,10 +119,10 @@ impl Snapshot {
         }
     }
     pub fn gm(&self) -> bool {
-        self.role == "gm"
+        self.role == "owner"
     }
     pub fn editor(&self) -> bool {
-        matches!(self.role.as_str(), "gm" | "owner" | "editor")
+        matches!(self.role.as_str(), "owner" | "editor")
     }
     pub fn may_discuss(&self) -> bool {
         self.editor() || self.role == "player"
@@ -658,7 +658,7 @@ mod tests {
     fn second_campaign_uses_its_own_roster_even_for_a_workspace_gm() -> StorageResult<()> {
         let (first, second, user) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         let mut access: Access = serde_json::from_value(json!({
-            "id":Uuid::new_v4(),"campaign_id":first,"role":"gm","user_id":user,
+            "id":Uuid::new_v4(),"campaign_id":first,"role":"owner","user_id":user,
             "campaign_roles":{second.to_string():"player"}
         }))?;
         assert!(access.includes(first) && access.includes(second));
@@ -687,10 +687,10 @@ mod tests {
         assert!(data.may_edit(&item));
         item.status = Status::Confirmed;
         assert!(!data.may_edit(&item));
-        data.role = "owner".into();
+        data.role = "editor".into();
         assert!(data.may_edit(&item) && !data.gm());
         item.author = Some(Uuid::new_v4());
-        data.role = "gm".into();
+        data.role = "owner".into();
         assert!(!data.may_edit(&item));
         item.author = Some(data.user);
         assert!(data.may_edit(&item));
@@ -711,7 +711,7 @@ impl Remote {
                 campaign,
                 stop: Arc::default(),
             },
-            data: Some(Snapshot::for_test(user, "gm", vec![item])),
+            data: Some(Snapshot::for_test(user, "owner", vec![item])),
             batch: None,
             busy: false,
             request: Uuid::nil(),

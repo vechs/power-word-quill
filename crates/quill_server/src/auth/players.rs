@@ -98,7 +98,7 @@ async fn can_set_level(
     membership: &Membership,
     cid: Uuid,
 ) -> ApiResult<bool> {
-    if !matches!(membership.check(cid, false)?, "owner" | "gm") {
+    if membership.check(cid, false)? != "owner" {
         return Ok(false);
     }
     Ok(user.login

@@ -11,7 +11,7 @@ WITH candidate AS (
         AND (NOT j.diarise OR ($5 IS NOT NULL AND 'diarisation'=ANY($6)))
         AND (($5::text IS NULL AND j.start_ms IS NULL AND j.model IS NULL) OR
              ($5 IS NOT NULL AND COALESCE(j.model,j.kind)=ANY($6)))
-        AND (COALESCE(d.rejoined_as,m.role) IN ('owner','gm','editor') OR EXISTS (
+        AND (COALESCE(d.rejoined_as,m.role) IN ('owner','editor') OR EXISTS (
             SELECT FROM campaign_owners o
             WHERE (o.workspace_id,o.campaign_id,o.user_id)=(j.workspace_id,j.campaign_id,j.requester)))
         AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)

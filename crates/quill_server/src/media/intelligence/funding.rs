@@ -116,7 +116,7 @@ pub(super) async fn sponsor(
     if !spec
         .roles
         .iter()
-        .all(|v| matches!(v.as_str(), "gm" | "editor" | "owner"))
+        .all(|v| matches!(v.as_str(), "editor" | "owner"))
         || spec.roles.len() > 3
     {
         return Err(crate::INVALID);

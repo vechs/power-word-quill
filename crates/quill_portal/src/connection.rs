@@ -184,7 +184,7 @@ impl App {
     }
 
     pub(super) fn campaign_control(&self) -> Node {
-        let editable = matches!(self.role().as_str(), "owner" | "gm");
+        let editable = self.role() == "owner";
         let (label, glyph) = quill_design::navigation::campaign_control(editable);
         command(label, "a:campaign-admin").glyph(glyph.path())
     }

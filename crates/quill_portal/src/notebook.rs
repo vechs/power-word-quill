@@ -253,7 +253,7 @@ impl App {
         self.role() != "viewer" && item["author"] == self.workspace["user_id"]
     }
     fn can_reveal(&self, item: &Value) -> bool {
-        item["local"] != true && self.role() == "gm" && self.owned_note(item)
+        item["local"] != true && self.role() == "owner" && self.owned_note(item)
     }
     fn note_endpoint(&self) -> String {
         format!("{}/{}", self.materials_path(), self.notebook.anchor.id)
@@ -809,7 +809,7 @@ impl App {
                                 "selected" => {
                                     format!("{} selected readers", arr(m, "recipients").len())
                                 }
-                                "gm" => "campaign GMs".to_owned(),
+                                "gm" => "the campaign GM".to_owned(),
                                 "private" => "yourself only".to_owned(),
                                 _ => "all campaign members".to_owned(),
                             };

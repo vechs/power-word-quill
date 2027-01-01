@@ -55,7 +55,7 @@ async fn reviewers(
          LEFT JOIN campaign_access p ON (p.workspace_id,p.user_id,p.campaign_id)=($1,m.user_id,$2)
          WHERE m.workspace_id=$1 AND (m.campaign_id IS NULL OR m.campaign_id=$2 OR d.rejoined_as IS NOT NULL)
          AND (d.user_id IS NULL OR d.rejoined_as IS NOT NULL)
-         AND (o.user_id IS NOT NULL OR coalesce(d.rejoined_as,m.role) IN ('editor','owner','gm'))
+         AND (o.user_id IS NOT NULL OR coalesce(d.rejoined_as,m.role) IN ('editor','owner'))
          AND (p.user_id IS NULL OR (p.transcript AND p.edit AND (p.sessions IS NULL OR $3=ANY(p.sessions))))
          ORDER BY m.user_id FOR SHARE OF m"
     ).bind(wid).bind(cid).bind(sid).fetch_all(&mut **tx).await?;

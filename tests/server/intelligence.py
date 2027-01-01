@@ -5,7 +5,7 @@ import subprocess
 import urllib.request
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
-from accounts import api
+from accounts import api, seed_legacy_transfer
 from media import database, server, uid
 
 
@@ -183,10 +183,8 @@ def test(env, base, replica):
     worker(next_task,'{"claims":[]}',status=403)
     # A metered Rule Element suggestion must not inherit this session's evidence.
     campaign = w + '/campaigns/' + cid
-    grant = campaign + '/owner-gm'
     wizard = campaign + '/wizard'
     rules = wizard + '/rules'
-    api(base, grant, admin, dict(enabled=True, expected=False, confirmation='GM'), 'PUT', 204)
     api(base, wizard, admin, dict(base=0, system='pf2e'), 'PUT')
     action = dict(name="Cold ward", description="Resistance 3 to cold.", cost=2)
     reaction = dict(action, name="Cold shield", cost="reaction", trigger="An ally steps away.",
@@ -244,10 +242,12 @@ def test(env, base, replica):
     selection['base']=3
     api(base, rules, admin, dict(location='workspace', selection=selection))
     task = worker()
-    api(replica, grant, admin, dict(enabled=False, expected=True, confirmation='GM'), 'PUT', 204)
+    # A leased job cannot normally be transferred. Simulate an old in-place
+    # owner override to prove completion also checks present ownership.
+    seed_legacy_transfer(env, w, cid, recipient)
     worker(task, json.dumps(result), status=403)
-    api(base, rules+'/check', admin, selection, status=403)
-    print('Rule Element scope, opt-in metering, validation, revision and grant changes passed')
+    api(base, rules+'/check', admin, selection, status=404)
+    print('Rule Element scope, opt-in metering, validation, revision and ownership changes passed')
     print('Full review, two replicas, typed citations, approval, retries, invalidation and monthly allowance race passed')
 
 

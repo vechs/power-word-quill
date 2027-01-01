@@ -30,7 +30,7 @@ pub(super) fn project(rows: &mut [Value], role: &str) {
         {
             body.remove("private_relations");
         }
-        if role != "gm" {
+        if role != "owner" {
             if let Some(Value::Array(secrets)) = row.get_mut("secrets") {
                 secrets.retain(|b| b["revealed"] == true);
             } else if let Some(body) = row.as_object_mut() {
@@ -180,7 +180,7 @@ pub(super) async fn prepare(
         if ids.len() > 64 || ids.contains(&id) {
             return Err(INVALID);
         }
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND id=ANY($3) AND (author=$4 OR visibility='campaign' OR (visibility='gm' AND $5='gm') OR (visibility='selected' AND $4=ANY(recipients)))")
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM materials WHERE workspace_id=$1 AND campaign_id=$2 AND id=ANY($3) AND (author=$4 OR visibility='campaign' OR (visibility='gm' AND $5='owner') OR (visibility='selected' AND $4=ANY(recipients)))")
             .bind(wid).bind(cid).bind(ids).bind(user.id).bind(role).fetch_one(&mut **tx).await?;
         if count as usize != ids.len() {
             return Err(INVALID);
@@ -188,7 +188,7 @@ pub(super) async fn prepare(
         body["related"] = json!(ids);
     }
     if let Some(secrets) = &item.secrets {
-        if role != "gm" {
+        if role != "owner" {
             return Err(DENIED);
         }
         let mut ids = HashSet::new();
@@ -232,7 +232,7 @@ pub(super) async fn visibility(
     Json(change): Json<Visibility>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, role) = allowed(&state, &user, wid, cid).await?;
-    if role != "gm" {
+    if role != "owner" {
         return Err(DENIED);
     }
     let version:Option<i64>=sqlx::query_scalar("UPDATE materials SET body=jsonb_set(body,'{secrets}',(

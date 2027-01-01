@@ -4,7 +4,7 @@ import hashlib
 import subprocess
 import urllib.request
 from pathlib import Path
-from accounts import api
+from accounts import api, seed_legacy_transfer
 from media import database, server, uid
 
 
@@ -18,11 +18,15 @@ def exercise(env, west, east):
     wid=api(west,'/workspaces',owner)[0]['id']
     ws='/workspaces/'+wid
     cid=api(west,ws+'/campaigns',owner,dict(name='Synthetic coast'))['id']
-    invitation=api(west,ws+'/invitations',owner,dict(role='gm',campaign_id=cid))
-    gm=api(west,'/register',body=dict(invitation,username='guide',password=password))['token']
+    invitation=api(west,ws+'/invitations',owner,dict(role='editor',campaign_id=cid))
+    guide=api(west,'/register',body=dict(invitation,username='guide',password=password))
+    gm=guide['token']
+    # Exercise an existing campaign owned independently from its workspace.
+    # Only that campaign owner is the GM, even with no workspace library access.
+    seed_legacy_transfer(env, ws, cid, guide["user_id"])
     path=ws+'/campaigns/'+cid+'/wizard'
     api(west,path,gm,dict(base=0,system='pf2e'),'PUT')
-    api(west,path+'/mcp',owner,dict(context=True),status=403)
+    api(west,path+'/mcp',owner,dict(context=True),status=404)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']
     api(east,path,key,status=401)
     def rpc(token,method='tools/list',status=200,**params):
@@ -98,7 +102,7 @@ def exercise(env, west, east):
     assert response["choice_sources"][0]["game_sources"][0]["license"]=="ORC"
     assert api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]["ai"] is False
     assert call('wizard_templates',kind='reference',query='Local')['templates']==[]
-    api(east,path+"/choices?kind=actions&q=Signal",owner,status=403)
+    api(east,path+"/choices?kind=actions&q=Signal",owner,status=404)
     rules=[dict(key="Resistance",type="cold",value=5)]
     assert call('validate_rule_elements',rules=rules)=={"valid":True}
     assert call('validate_rule_elements',rules=[dict(rules[0],predicate=[])]) is None
@@ -199,7 +203,7 @@ def exercise(env, west, east):
     sources=api(west,path+"/sources",gm,body)
     assert [v["excerpt"] for v in sources["sources"]]==["The pier","Ebb and flow"]
     assert "hidden" not in json.dumps(sources)
-    api(east,path+"/sources",owner,body,status=403)
+    api(east,path+"/sources",owner,body,status=404)
     sql(f"UPDATE materials SET allow_clone=false WHERE id='{doc}'")
     api(east,path+"/sources",gm,body,status=409)
     sql(f"UPDATE materials SET allow_clone=true WHERE id='{doc}'; UPDATE sessions SET version=2 WHERE id='{sid}'")
@@ -209,7 +213,7 @@ def exercise(env, west, east):
         nonlocal key
         rpc(key,status=401)  # Workspace membership change revokes the earlier key.
         key=api(west,path+'/mcp',gm,dict(context=True))['token']
-    collections(west,east,ws,cid,owner,gm,path,call,template,renew)
+    collections(west,east,ws,owner,gm,path,call,template,renew)
     api(west,path+'/mcp',gm,method='DELETE')
     rpc(key,status=401)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']

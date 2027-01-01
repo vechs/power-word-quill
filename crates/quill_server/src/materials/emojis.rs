@@ -30,7 +30,7 @@ async fn manage(
     name: &str,
 ) -> ApiResult<auth::Tx> {
     let (mut tx, role) = allowed(state, user, wid, cid).await?;
-    if !matches!(role.as_str(), "owner" | "gm") {
+    if role.as_str() != "owner" {
         return Err(DENIED);
     }
     if !(1..=24).contains(&name.len())

@@ -29,7 +29,7 @@ class Service(BaseHTTPRequestHandler):
         pass
 
 
-def recording(west, east, ws, campaign, owner, gm, viewer, device):
+def recording(west, east, ws, campaign, owner, editor, viewer, device):
     sid = uid()
     session = ws + "/sessions/" + campaign + "/" + sid
     api(west, ws + "/publish", owner, dict(campaign_id=campaign, campaign="Lantern Coast",
@@ -41,7 +41,7 @@ def recording(west, east, ws, campaign, owner, gm, viewer, device):
     roll = dict(room=room, opened_ms=info["opened"], offset_ms=info["now"] - info["opened"],
                 revision=2, fingerprint=[1] * 32, kind="check", total=43, d20=13)
     api(west, path, owner, roll, status=404)
-    take = api(west, mic + "/" + room, gm, dict(action="consent", label="Bell", consent=True))
+    take = api(west, mic + "/" + room, editor, dict(action="consent", label="Bell", consent=True))
     for user in [viewer, device]:
         api(east, path, user, roll, status=403)
     for patch, code in [(dict(kind="chat"),400), (dict(text="private"),422), (dict(d20=23),400),
@@ -51,18 +51,18 @@ def recording(west, east, ws, campaign, owner, gm, viewer, device):
         api(west, path, owner, dict(roll, **patch), status=code)
     with ThreadPoolExecutor(2) as pool:
         writes = [pool.submit(api, host, path, user, dict(roll,offset_ms=roll["offset_ms"]+i))
-                  for i,(host,user) in enumerate([(west,owner),(east,gm)])]
+                  for i,(host,user) in enumerate([(west,owner),(east,editor)])]
         assert sorted(f.result()["saved"] for f in writes) == [False,True]
     api(west,path,owner,dict(roll,total=3),status=409)
     for i in range(2,34):
-        assert api(east,path,gm,dict(roll,fingerprint=[i]*32))["saved"]
+        assert api(east,path,editor,dict(roll,fingerprint=[i]*32))["saved"]
     assert api(west,session,owner)["version"] == 1
     for action in ("stop","approve"):
-        api(east,mic+"/"+room,gm,dict(action=action,id=take["id"]))
+        api(east,mic+"/"+room,editor,dict(action=action,id=take["id"]))
     api(west,path,owner,dict(roll,fingerprint=[6]*32),status=404)
     wav = wav_header(32044) + bytes(32000)
     req = urllib.request.Request(west+"/api/v1"+session+"/audio/"+take["track"],wav,method="PUT",
-        headers={"Authorization":"Bearer "+gm,"Content-Type":"audio/wav","Upload-Id":take["id"],
+        headers={"Authorization":"Bearer "+editor,"Content-Type":"audio/wav","Upload-Id":take["id"],
                  "Content-Range":f"bytes 0-{len(wav)-1}/{len(wav)}"})
     with urllib.request.urlopen(req) as response:
         assert json.load(response)["complete"]
@@ -102,7 +102,7 @@ def check(env, west, east, service):
     def member(name, role):
         invite = api(west, ws + "/invitations", owner, dict(role=role, campaign_id=campaign))
         return api(east, "/register", body=dict(invite, username=name, password=password))
-    gm = member("guide", "gm")["token"]
+    editor = member("guide", "editor")["token"]
     player = member("reader", "viewer")
     token = player["token"]
     device = api(west, "/devices", token, dict(label="Synthetic desktop"))["token"]
@@ -114,10 +114,11 @@ def check(env, west, east, service):
                   dict(relay_url="http://relay.example"), dict(relay_url="https://relay.example/path")]:
         api(west, path, owner, dict(original, **patch), "PUT", 400)
     api(west, vtt, token, dict(provider="foundry", **original), "PUT", 403)
-    first = api(west, vtt, gm, dict(provider="foundry", **original), "PUT")
+    api(west, vtt, editor, dict(provider="foundry", **original), "PUT", 403)
+    first = api(west, vtt, owner, dict(provider="foundry", **original), "PUT")
     assert first["provider"] == "foundry" and api(east, path, owner)["world"] == "harbour"
     assert api(east, vtt, token)["provider"] == "none"
-    api(west, vtt, gm, dict(base=0,provider="none"), "PUT", 409)
+    api(west, vtt, owner, dict(base=0,provider="none"), "PUT", 409)
     assert first["browser"] and first["editable"]
     assert not api(east, path, device)["configured"]
     assert api(east, path, token)["world"] == ""
@@ -129,13 +130,13 @@ def check(env, west, east, service):
     assert current["configured"] and current["shared"] and not current["editable"]
     assert current["world"] == "harbour" and current["revision"] == 2
     assert not service.requests
-    recording(west, east, ws, campaign, owner, gm, token, device)
+    recording(west, east, ws, campaign, owner, editor, token, device)
     managed = dict(base=2, world="harbour", foundry_origin="https://game.example", shared=True)
-    api(east, path, gm, managed, "PUT", 403)
+    api(east, path, editor, managed, "PUT", 403)
     saved = api(east, path, owner, managed, "PUT")
     assert saved["gm_secret"] == service.key and saved["managed"] and saved["browser"]
     assert service.requests == [dict(managed, workspace=workspace,campaign=campaign,payer=signed["user_id"])]
-    for account in [owner,gm,token,device]:
+    for account in [owner,editor,token,device]:
         assert "gm_secret" not in api(west, path, account)
     assert api(west,path,device)["foundry_origin"] == ""
     api(west,ws+"/campaigns/"+campaign+"/leave",owner,dict(action="delete",confirmation="DELETE"),status=409)
@@ -145,7 +146,7 @@ def check(env, west, east, service):
     assert not removed["configured"] and not service.requests[-1]["world"]
     api(east,vtt,token,dict(base=4,provider="owlbear"),"PUT",403)
     api(east,vtt,owner,dict(base=4,provider="owlbear",world="harbour"),"PUT",422)
-    selection=api(west,vtt,gm,dict(base=4,provider="owlbear"),"PUT")
+    selection=api(west,vtt,owner,dict(base=4,provider="owlbear"),"PUT")
     assert selection["provider"]=="owlbear" and not selection["configured"] and not selection["browser"]
     assert api(east,vtt,owner)["provider"]=="owlbear"
     assert api(east,vtt,token)["provider"]=="none"

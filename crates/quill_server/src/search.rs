@@ -186,7 +186,7 @@ async fn find(
     if req.documents && !f.text.is_empty() && !req.query.contains(':') {
         let ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM materials WHERE workspace_id=$1 AND campaign_id=$2
-             AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='gm')
+             AND (author=$3 OR visibility='campaign' OR (visibility='gm' AND $4='owner')
                   OR (visibility='selected' AND $3=ANY(recipients)))
              AND to_tsvector('simple',coalesce(body->>'title','') || ' ' ||
                  coalesce(body->>'text','') || ' ' || coalesce(body->>'tags',''))

@@ -70,7 +70,7 @@ impl App {
                         .all(|k| row["access"][*k] != false)
                     && matches!(
                         self.campaign_role_for(s(row, "campaign_id")).as_str(),
-                        "owner" | "gm" | "editor"
+                        "owner" | "editor"
                     )
             })
             .map(|row| s(row, "id"))

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from urllib import request
 
-from accounts import api
+from accounts import api, cancel_handoff
 from media import database, server, uid
 
 READ = "/public/handout"
@@ -27,9 +27,9 @@ def exercise(env, west, east):
         code = api(west, ws + "/invitations", owner, dict(role=role, campaign_id=cid))
         return api(east, "/register", body=dict(code, username=name, password=password))
 
-    guide = invite("guide", "gm")
-    gm = guide["token"]
-    other = invite("second", "gm")["token"]
+    gm = owner
+    editor = invite("second", "editor")
+    other = editor["token"]
     player = invite("guest", "player")["token"]
     device = api(east, "/devices", gm, dict(label="Test"))["token"]
     draft = dict(base=0, kind="handout", title="The tide <img>",
@@ -43,10 +43,12 @@ def exercise(env, west, east):
     api(west, materials + peer + "/public-link", gm, data, status=404)
     assert not api(west, share, gm)["eligible"]
     api(east, share, gm, data, status=403)
-    for token in [owner, player, device]:
+    for token in [other, player, device]:
         api(west, share, token, status=403)
         api(west, share, token, data, status=403)
-    api(west, share, other, data, status=404)
+    foreign = materials + uid()
+    api(west, foreign, other, dict(draft, secrets=[]), "PUT", 403)
+    api(west, foreign + "/public-link", gm, data, status=404)
     api(west, share, status=401)
     # Even disclosed secret blocks are never part of the public projection.
     api(east, document + "/secrets/" + secret, gm, dict(base=1, revealed=True), "PUT")
@@ -69,7 +71,7 @@ def exercise(env, west, east):
     link = api(east, share, gm)
     assert set(link) == {"enabled", "eligible", "version", "id", "expires"}
     assert link["enabled"] and link["eligible"] and link["version"] == 3
-    api(east, share + "/" + link["id"], other, method="DELETE", status=404)
+    api(east, share + "/" + link["id"], other, method="DELETE", status=403)
     api(east, share + "/" + link["id"], gm, method="DELETE", status=204)
     saved = api(west, share, gm, data)
     assert set(saved) == {"id", "expires", "version", "code"}
@@ -108,22 +110,11 @@ def exercise(env, west, east):
     api(west, document, gm, dict(draft, base=3, title="New edition"), "PUT")
     api(east, READ, body=stale, status=404)
     data["base"] = 4
-    access = campaign + "/access"
-    policy = dict(role="gm", revision=None, sessions=None, tracks=None, transcript=True,
-                  audio=True, copy=False, edit=True, publish=False)
+    # Recalling the handoff must not re-enable prior anonymous links.
     revoked = issue()
-    api(east, access + "/" + guide["user_id"], owner, policy, "PUT", 204)
+    cancel_handoff(west, east, campaign, gm, editor["user_id"])
     api(west, READ, body=revoked, status=404)
-    api(west, share, gm, data, status=403)
-    grant = next(x for x in api(east, access, owner)["members"] if x["user_id"] == guide["user_id"])
-    api(east, access + "/" + guide["user_id"], owner,
-        dict(policy, revision=grant["policy"]["revision"],copy=True), "PUT", 204)
-    api(west, READ, body=revoked, status=404)
-    demoted = issue()
-    for old,new in [("gm","editor"),("editor","gm")]:
-        api(west, ws+"/members/"+guide["user_id"], owner,
-            dict(role=new, expected_role=old, campaign_id=cid), "PATCH", 204)
-        api(east, READ, body=demoted, status=404)
+    assert not api(east, share, gm)["id"]
     hidden = issue()
     api(east, document + "/unshare", gm, dict(base=4), "PUT")
     api(west, READ, body=hidden, status=404)

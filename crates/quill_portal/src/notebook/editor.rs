@@ -172,7 +172,7 @@ impl App {
         let visibility = default(m, "visibility", s(&self.profile, "default_visibility"));
         self.set(
             "n:visibility",
-            Audience::choices(self.role() == "gm")
+            Audience::choices(self.role() == "owner")
                 .find(|a| a.key() == visibility)
                 .unwrap_or_default()
                 .key(),
@@ -344,7 +344,7 @@ impl App {
             .filter(|block| {
                 let id = s(block, "id");
                 block["revealed"] == true
-                    && (self.role() != "gm"
+                    && (self.role() != "owner"
                         || self.notebook.draft.secrets.iter().any(|v| v == id)
                             && self.get(&format!("n:block:{id}")) == s(block, "text"))
             })
@@ -368,7 +368,7 @@ impl App {
         self.recipients()
             .filter_map(|member| {
                 let id = s(member, "user_id");
-                let gm = member["role"] == "gm";
+                let gm = member["role"] == "owner";
                 let before = current(id, gm);
                 let after = proposed(id, gm);
                 ReaderAccess::between(id.to_owned(), s(member, "name"), before, after)
@@ -464,10 +464,10 @@ impl App {
                     || self.notebook.anchor.role != self.role()
                     || !self.recipients().any(|m| {
                         m["user_id"] == reader
-                            && Audience::choices(self.role() == "gm").any(|audience| {
+                            && Audience::choices(self.role() == "owner").any(|audience| {
                                 audience.key() == self.audience()
                                     && audience.includes_reader(
-                                        m["role"] == "gm",
+                                        m["role"] == "owner",
                                         selected(self, &format!("n:recipients:{reader}")),
                                     )
                             })
@@ -492,7 +492,7 @@ impl App {
                 .disabled(editing || !self.private_allowed()),
         ];
         if !home {
-            let opts = Audience::choices(self.role() == "gm")
+            let opts = Audience::choices(self.role() == "owner")
                 .map(|a| (a.key().into(), a.label_key().into()))
                 .collect();
             audience.push(
@@ -632,7 +632,7 @@ impl App {
             form.push(
                 command("Add illustration", "n:add-image").disabled(draft.illustrations.len() >= 4),
             );
-            if self.role() == "gm" {
+            if self.role() == "owner" {
                 for id in &draft.secrets {
                     let key = format!("n:block:{id}");
                     form.push(group(
@@ -916,7 +916,7 @@ impl App {
                 }
             }
             "add-block"
-                if self.role() == "gm" && self.notebook.draft.secrets.len() < MAX_SECRETS =>
+                if self.role() == "owner" && self.notebook.draft.secrets.len() < MAX_SECRETS =>
             {
                 let id = self.uid();
                 self.notebook.draft.secrets.push(id);
@@ -987,7 +987,7 @@ impl App {
         if home && !self.private_allowed() {
             return Err("Private storage is unavailable.");
         }
-        if !Audience::choices(self.role() == "gm").any(|a| a.key() == audience) {
+        if !Audience::choices(self.role() == "owner").any(|a| a.key() == audience) {
             return Err("Choose a valid audience for this entry.");
         }
         if !Kind::choices(self.editor()).any(|k| k.key() == kind) {
@@ -1155,7 +1155,7 @@ impl App {
             if old.is_some_and(|v| v["has_image"] == true) {
                 payload["reviewed_cover"] = json!(true);
             }
-        } else if self.role() == "gm" {
+        } else if self.role() == "owner" {
             let mut secrets = vec![];
             for id in &self.notebook.draft.secrets {
                 let content = self.get(&format!("n:block:{id}"));

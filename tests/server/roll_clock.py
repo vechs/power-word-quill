@@ -55,12 +55,12 @@ def exercise(env, west, east, full):
         references=[], lines=[]), "PUT")
     relay = root + "/campaigns/" + cid + "/foundry-relay"
     api(west, relay, owner, dict(base=0, world="harbour", shared=True, relay_url="https://relay.example"), "PUT")
-    invite = api(west, root + "/invitations", owner, dict(role="gm", campaign_id=cid))
-    gm = api(east, "/register", body=dict(invite, username="guide", password=env["PWQ_ADMIN_PASSWORD"]))["token"]
+    invite = api(west, root + "/invitations", owner, dict(role="editor", campaign_id=cid))
+    editor = api(east, "/register", body=dict(invite, username="guide", password=env["PWQ_ADMIN_PASSWORD"]))["token"]
     mic, path = session + "/microphone", session + "/foundry-rolls"
     room = api(west, mic, owner, {})["room"]
     url = mic + "/" + room
-    take = api(east, url, gm, dict(action="consent", label="Lantern", consent=True))
+    take = api(east, url, editor, dict(action="consent", label="Lantern", consent=True))
 
     def advance(ms):
         # Move only the fixture's wall-clock epoch and matching timestamps.
@@ -83,10 +83,10 @@ def exercise(env, west, east, full):
                     kind="attack", total=43, d20=18)
 
     def tick():
-        api(west, url, gm, dict(action="tick", id=take["id"]))
+        api(west, url, editor, dict(action="tick", id=take["id"]))
 
     offsets = []
-    opened = api(east, mic, gm)["opened"]
+    opened = api(east, mic, editor)["opened"]
     assert api(west, path, owner, roll(0, 0))["saved"]
     offsets.append(0)
     # Two ordinary breaks. A room uses elapsed wall time, including silence.
@@ -95,21 +95,21 @@ def exercise(env, west, east, full):
         stale = roll(ms, n)
         opened = advance(ms)
         event = roll(ms, n)
-        api(east, path, gm, event, status=404)
+        api(east, path, editor, event, status=404)
         tick()
         api(west, path, owner, stale, status=404)
-        assert api(east, path, gm, event)["saved"]
+        assert api(east, path, editor, event)["saved"]
         assert not api(west, path, owner, dict(event, offset_ms=ms+1))["saved"]
-        assert not api(east, path, gm, roll(ms, 0))["saved"]
+        assert not api(east, path, editor, roll(ms, 0))["saved"]
         offsets.append(ms)
     for action in ("stop", "approve"):
-        api(east, url, gm, dict(action=action, id=take["id"]))
+        api(east, url, editor, dict(action=action, id=take["id"]))
     api(west, path, owner, roll(offsets[-1], 8), status=404)
-    total = audio(west, east, session, gm, take, offsets, full)
+    total = audio(west, east, session, editor, take, offsets, full)
     api(west, url, owner, method="DELETE", status=204)
     assert api(east, mic, owner, {})["room"] != room
     api(west, path, owner, roll(offsets[-1], 9), status=404)
-    rows = api(east, path, gm)
+    rows = api(east, path, editor)
     assert [r["offset_ms"] for r in rows] == offsets
     assert all(r["event_details"] == dict(kind="attack", total=43, d20=18)
                and r["opened_ms"] == opened and r["room"] == room for r in rows)

@@ -82,8 +82,7 @@ impl Client {
     /// Open an editor under the existing device sign-in, scoped to this campaign.
     pub fn open_wizard(&self, state: &ClientState) -> mpsc::Receiver<WizardSession> {
         let (reply, rx) = mpsc::channel();
-        if let Some(scope) =
-            Scope::current(state).filter(|s| matches!(s.role.as_str(), "gm" | "owner"))
+        if let Some(scope) = Scope::current(state).filter(|s| s.role.as_str() == "owner")
             && let Some(foreground) = self.wizard_foreground()
         {
             let _ = self.actions.send(Action::Vtt(Box::new(Request {
@@ -138,8 +137,7 @@ impl Remote {
                 });
             }
             Operation::Open(foreground, reply)
-                if matches!(scope.role.as_str(), "gm" | "owner")
-                    && matches!(provider, "none" | "foundry") =>
+                if scope.role.as_str() == "owner" && matches!(provider, "none" | "foundry") =>
             {
                 let Ok(header) = crate::signin::device_authorization(&account.token) else {
                     return;
@@ -615,7 +613,7 @@ mod tests {
             shared: Arc::new(SharedMaterials {
                 campaign: id.into(),
                 user_id: id.into(),
-                role: "gm".into(),
+                role: "owner".into(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -632,9 +630,9 @@ mod tests {
             send: mpsc::sync_channel(1).0,
         };
         assert!(session.current(&state));
-        Arc::make_mut(&mut state.shared).role = "owner".into();
+        Arc::make_mut(&mut state.shared).role = "editor".into();
         assert!(!session.current(&state));
-        Arc::make_mut(&mut state.shared).role = "gm".into();
+        Arc::make_mut(&mut state.shared).role = "owner".into();
         state.account_id = "different".into();
         assert!(!session.current(&state));
         state.account_id = "active".into();

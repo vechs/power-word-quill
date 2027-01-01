@@ -216,11 +216,6 @@ fn pack_query(raw: &str) -> String {
 }
 
 impl App {
-    // Draft access does not grant the GM's publishing or delegation privileges.
-    fn wizard_gm(&self) -> bool {
-        self.role() == "gm"
-    }
-
     pub(crate) fn wizard_available(&self) -> bool {
         self.administration_available()
             && !self.campaign_paused()
@@ -354,22 +349,6 @@ impl App {
             return;
         }
         if !self.wizard_active() {
-            return;
-        }
-        if !self.wizard_gm()
-            && matches!(
-                action,
-                "a:wizard-mcp"
-                    | "a:wizard-issue"
-                    | "a:wizard-revoke"
-                    | "a:wizard-copy"
-                    | "a:wizard-sources"
-                    | "a:wizard-destinations"
-                    | "a:wizard-transfer"
-                    | "a:wizard-review"
-                    | "a:wizard-send"
-            )
-        {
             return;
         }
         if action == "a:wizard-exit" && !self.wizard_guard() {

@@ -13,7 +13,7 @@ function homeSections(items,sessions,campaign,role){
         quests:journal.filter(item=>item.category==='Quest'&&item.progress!=='done'),
         notes:sorted.filter(item=>item.kind==='note'&&!prep(item)),
         handouts:sorted.filter(item=>item.kind==='handout'&&!prep(item)),
-        preparation:role==='gm'?sorted.filter(prep):[],
+        preparation:role==='owner'?sorted.filter(prep):[],
         sessions:sessions.filter(session=>!session.notebook&&session.campaign_id===campaign),
     }
 }

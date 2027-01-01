@@ -12,7 +12,7 @@ async function probe(){
     }
     $('gate').hidden=true
     $('library').hidden=false
-    workspace={id:uid(),user_id:uid(),role:'gm'}
+    workspace={id:uid(),user_id:uid(),role:'owner'}
     const campaign=uid()
     selected={id:campaign+'/'+uid(),campaign_id:campaign,access:{audio:true,copy:false}}
     const path=sessionPath(),page=$('view')

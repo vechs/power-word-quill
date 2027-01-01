@@ -117,6 +117,54 @@ def exercise(env):
     print("Interrupted upgrade rolled back and concurrent startup preserved the existing workspace")
 
 
+def campaign_ownership(env):
+    # Exercise the actual upgrade path from schema 80, including an old
+    # in-place transfer with a missing workspace-owner departure.
+    scripts = sorted(Path("crates/quill_server/migrations").glob("*.sql"))
+    sql(env, "CREATE TABLE schema_versions(version int PRIMARY KEY);\n" + "\n".join(
+        p.read_text() + f"\nINSERT INTO schema_versions VALUES ({int(p.name[:4])});"
+        for p in scripts if int(p.name[:4]) <= 80))
+    w, own, moved, owner, successor, guide, device = (uid() for _ in range(7))
+    staging, pending = uid(), uid()
+    restore = dict(
+        campaign_departures=[dict(workspace_id=w, campaign_id=pending, user_id=guide, rejoined_as="gm")],
+        campaign_gm_grants=[dict(workspace_id=w, campaign_id=pending, user_id=owner)],
+    )
+    sql(env, f"""
+        INSERT INTO workspaces VALUES ('{w}','Synthetic coast'),('{staging}','Staging');
+        INSERT INTO users(id,username,password_hash) VALUES
+            ('{owner}','owner','disabled'),('{successor}','successor','disabled'),('{guide}','guide','disabled');
+        INSERT INTO campaigns(workspace_id,id,name) VALUES ('{w}','{own}','Coast'),('{w}','{moved}','Harbour');
+        INSERT INTO campaigns(workspace_id,id,name) VALUES ('{staging}','{pending}','In transit');
+        INSERT INTO campaign_transfers(id,workspace_id,campaign_id,staging,sender,recipient,restore)
+            VALUES (gen_random_uuid(),'{w}','{pending}','{staging}','{owner}','{successor}','{json.dumps(restore)}');
+        INSERT INTO memberships(workspace_id,user_id,role) VALUES
+            ('{w}','{owner}','owner'),('{w}','{successor}','editor'),('{w}','{guide}','gm');
+        INSERT INTO campaign_owners VALUES ('{w}','{moved}','{successor}');
+        INSERT INTO campaign_departures VALUES ('{w}','{own}','{successor}','gm');
+        INSERT INTO invitations(digest,workspace_id,role,campaign_id) VALUES
+            ('legacy','{w}','gm','{own}'),('retain','{w}','player','{moved}');
+        INSERT INTO campaign_gm_grants(workspace_id,user_id,campaign_id) VALUES ('{w}','{owner}','{own}');
+        INSERT INTO devices(id,user_id,digest,label,expires,is_login)
+            VALUES ('{device}','{guide}','synthetic','Test',now()+interval '1 hour',true);
+        INSERT INTO wizard_keys VALUES ('{w}','{own}','{guide}','{device}','legacy',false,now()+interval '1 hour');
+    """)
+    run(env, "--migrate-only", *confirm)
+    # Cancelling an in-flight offer cannot restore a retired role.
+    restore.pop("campaign_gm_grants")
+    restore["campaign_departures"][0]["rejoined_as"] = "editor"
+    assert json.loads(sql(env, "SELECT restore FROM campaign_transfers")) == restore
+    assert sql(env, "SELECT count(*) FROM campaign_gm_grants") == "0"
+    assert sql(env, "SELECT count(*) FROM wizard_keys") == "0"
+    assert sql(env, "SELECT role FROM invitations") == "player"
+    assert sql(env, f"SELECT role FROM memberships WHERE user_id='{guide}'") == "editor"
+    assert sql(env, f"SELECT rejoined_as FROM campaign_departures WHERE user_id='{successor}'") == "editor"
+    assert sql(env, f"SELECT user_id FROM campaign_departures WHERE campaign_id='{moved}' AND rejoined_as IS NULL") == owner
+    for campaign, sole in [(own, owner), (moved, successor)]:
+        assert sql(env, f"SELECT user_id FROM campaign_owner_gms WHERE campaign_id='{campaign}'") == sole
+    print("Legacy GM invitations and credentials retired, campaign ownership preserved")
+
+
 def split_roles(env):
     def reject(mode):
         result = subprocess.run(["quill_server"], env=dict(env, PWQ_SCHEMA_MODE=mode),
@@ -159,16 +207,14 @@ def split_roles(env):
     run(env, "--set-default-recording-limit", "128", "--if-current", "unlimited", *confirm)
     with server(runtime) as host:
         login = api(host, "/login", body=dict(username="crew", password=password))
-        # Exercise owner appointments, native leases and draft provenance as
+        # Exercise automatic GM access, native leases and draft provenance as
         # the restricted runtime after the operator migrated the database.
         cid = api(host, "/workspaces/"+workspace+"/campaigns", login["token"], dict(name="Tide"))["id"]
         campaign = "/workspaces/"+workspace+"/campaigns/"+cid
-        api(host, campaign+"/owner-gm", login["token"], dict(enabled=True,expected=False,confirmation="GM"), "PUT",204)
         device = api(host,"/devices",login["token"],dict(label="Foreground"))["token"]
         lease = api(host,"/native/wizard",device,dict(username="crew",password=password))["token"]
         assert api(host,campaign+"/wizard",lease)["drafts"] == []
         api(host,"/native/wizard",lease,method="DELETE",status=204)
-        api(host,campaign+"/owner-gm",login["token"],dict(enabled=False,expected=True,confirmation="GM"),"PUT",204)
         assert api(host,campaign+"/wizard",device)["catalogue"]["available"]
         new = api(host, "/workspaces", login["token"], dict(name="Second workspace"))
         assert new["operator_limit"] == 128
@@ -197,6 +243,8 @@ if __name__ == "__main__":
         exercise_integrity(instance)
     with database() as instance:
         commands(instance)
+    with database() as instance:
+        campaign_ownership(instance)
     with database() as instance:
         split_roles(instance)
     with database() as instance:
