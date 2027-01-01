@@ -589,7 +589,7 @@ fn visibility_button(id: impl Into<gpui::ElementId>, visible: bool) -> Stateful<
 fn icon_button(
     id: impl Into<gpui::ElementId>,
     icon: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let palette = theme::active();
     let tint = if icon == "play.svg" {
@@ -603,10 +603,11 @@ fn icon_button(
 fn tool_button(
     id: impl Into<gpui::ElementId>,
     icon: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
 ) -> Stateful<Div> {
-    icon_button(id, icon, description)
-        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.into())).into())
+    let description = description.into();
+    icon_button(id, icon, description.clone())
+        .tooltip(move |_, cx| cx.new(|_| ReferenceTooltip(description.to_string())).into())
 }
 
 fn refresh_button(id: impl Into<gpui::ElementId>) -> Stateful<Div> {

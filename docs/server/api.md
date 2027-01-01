@@ -268,9 +268,84 @@ Copying creates an independent entry marked `detached_copy`, retaining status, c
 
 A campaign holds up to 100 library entries across both statuses. Edits, deletions and system selections each advance one campaign-wide revision and return the updated list. On a revision conflict, fetch the current list and review changes before resubmitting. The server assigns draft IDs, preserves the original manual or MCP attribution and derives balance on every read. Never include credentials, a destination or a calculated balance in the draft.
 
-Pathfinder Second Edition accepts equipment, treasure, monsters and encounters. Set an item's optional `item_type` to `treasure` or `equipment` (the default). Monsters can carry an optional `actions` array of one to eight entries, such as `{"name":"Flare","cost":2,"description":"A burst of light."}`. Use the integer `0` for free actions, integers `1` through `3` for ordinary actions and the string `"reaction"` for reactions. A missing or null cost is invalid. Names allow 1–80 characters and descriptions require 1–500 plain-text characters. Put triggers in the description. Keep passives in their own array. The server, relay and Foundry module each validate these fields. Update all three to send these extended proposals to a world.
+### PF2e v14 creations
+
+Send `system` as `pf2e`, a `kind` of `item`, `monster` or `encounter`, a plain `name` of 1–80 characters and a plain `description` of up to 3,000 characters. The complete draft must fit within 30,000 UTF-8 bytes of compact JSON. Omit optional fields and empty lists. Component lists allow up to 256 entries each unless a smaller limit applies. Unknown fields, scripts, HTML and Foundry enrichers are rejected.
+
+For items, set `item_type` to `equipment` (default) or `treasure`. Include `level`, `price_gp`, `rarity` and `bulk`. You can add `traits` and `rules`. For monsters, supply the base values shown in this example. The optional `adjustment` is `weak`, `normal` or `elite`. No strike is required.
+
+```json
+{
+  "base": 1,
+  "draft": {
+    "kind": "monster", "system": "pf2e", "name": "Lantern ray",
+    "description": "Glows under the pier.",
+    "level": 4, "hp": 52, "ac": 20, "speed": 15,
+    "fortitude": 8, "will": 8, "reflex": 10, "perception": 9,
+    "speeds": [{"name": "swim", "value": 30}],
+    "actions": [{
+      "name": "Brilliant ripple", "cost": "reaction",
+      "trigger": "An ally dives", "requirements": "In water",
+      "description": "The ray shines.",
+      "frequency": {"max": 2, "per": "10-minutes"}
+    }],
+    "attacks": [{
+      "name": "Fin", "attack": 11, "damage": "2d6-1", "damage_type": "slashing",
+      "attack_traits": ["agile"],
+      "extra_damage": [{"damage": "5", "damage_type": "cold", "condition": "Target is swimming"}]
+    }]
+  }
+}
+```
+
+| Optional monster field | Shape and limits |
+| --- | --- |
+| `attacks` | Up to ten total, including any primary strike. The optional primary uses top-level `strike` instead of `name` and requires `attack`, `damage` and `damage_type` together. Both forms accept `attack_traits`, `damage_category`, `damage_condition` and `extra_damage`. |
+| `extra_damage` on each attack | Each roll needs `damage` and `damage_type`. Add `category` for `precision`, `persistent` or `splash`. A `condition` or primary `damage_condition` is 1–160 plain characters. The connector leaves conditional rolls for the GM. |
+| `traits`, `languages` | Lists of plain labels. |
+| `skills`, `skill_modifiers` | Each skill has a `name` and `modifier` from −10 to 60. Each conditional skill has a `name`, total `modifier` from −50 to 100 and `condition` of 1–160 characters. |
+| `immunities`, `resistances`, `weaknesses` | Objects with `name`. The latter two also require a `value` from 1 to 999. |
+| `speeds`, `senses` | Each speed has a `name` of `fly`, `swim`, `climb` or `burrow` and `value` of 1–500 feet. Each sense has a `name`, `acuity` of `precise`, `imprecise` or `vague`, and optional `range` of 1–5,000 feet. |
+| `items`, `passives`, `effects`, `actions` | Each has `name`, `description` of up to 500 characters and optional `rules`. Actions require a nonblank description and `cost` of integer 0 for free, 1–3 for ordinary actions or string `reaction`. Optional action fields are `trigger`, `requirements` (1–500 characters each) and `frequency` with `max` of 1–100 and `per` of `turn`, `round`, `minute`, `10-minutes`, `hour`, `day`, `week`, `month` or `year`. |
+| `spellcasting` | Each entry has `name`, `mode` of `prepared`, `spontaneous`, `innate`, `focus` or `ritual`, `tradition` of `arcane`, `divine`, `occult` or `primal` (optional for rituals), `dc` of 0–100 and `attack` of −10 to 60. Optional `slots` are 1–11 counts of 0–99, starting at rank 0. Each optional `spells` entry has `name`, `rank` of 0–10 and optional `uses` of 1–99. |
+
+Damage strings accept a flat 1–999 or 1–50 dice with 4, 6, 8, 10 or 12 faces and an optional signed offset of up to 100. Types are `acid`, `bleed`, `bludgeoning`, `cold`, `electricity`, `fire`, `force`, `mental`, `piercing`, `poison`, `slashing`, `sonic`, `spirit`, `untyped`, `vitality` and `void`.
+
+A monster template may include GM-only `preserved` records with a `name`, `kind` and inert `data` object. Retain these on authorised library saves. PWQ validates the structure, keys, depth and literals. The server strips these records from relay review and MCP template responses and reports `preserved_count` when present. Never include them in an AI prompt or a connector submission.
+
+### Rule Elements
+
+Each supported feature or item can include 1–32 `rules`. Select a `key` from the table. Every rule can include a `predicate` array of 1–16 roll options. All must match. Roll options use 1–80 lowercase ASCII letters, digits, colons, underscores or hyphens, starting with a letter or digit.
+
+| Key | Required fields |
+| --- | --- |
+| `FlatModifier` | `selector` of `ac`, `fortitude`, `reflex`, `will`, `perception`, `attack-roll`, `damage`, `saving-throw`, `skill-check`, `initiative`, `speed`, `strike-attack-roll` or `strike-damage`. Use `type` of `status`, `circumstance`, `item` or `untyped` and a nonzero `value` from −20 to 20 or the string `@actor.level`. |
+| `Resistance`, `Weakness` | Damage `type` excluding `untyped`, and `value` of 1–50 or the string `@actor.level`. |
+| `RollOption` | `domain` of `all`, `attack-roll`, `damage` or `skill-check` and a literal `option`. |
+| `DamageDice` | `selector` of `damage` or `strike-damage`, `diceNumber` of 1–20, `dieSize` of `d4`, `d6`, `d8`, `d10` or `d12` and `damageType`. |
 
 For a PF2e monster without linked citations, send `{"base":2,"id":"<entry UUID>","index":0}` to `POST /rules/check` to read model availability and your latest result for that zero-based action. The read does not queue work. Only after user confirmation, send the same object under `selection` alongside `location` (`workspace` or `managed`) to `POST /rules`. An optional managed `model` must match an advertised alias. Both endpoints require GM, edit and copy access. A queued, running or completed request for that action, revision and user is reused. Check `run.status` until completion and review `run.rules` locally. The worker lease expires independently of the 15-minute request deadline. The candidate cannot update a creation. See [reviewing suggestions](collaboration.md#ask-for-a-rule-element-suggestion).
+
+### Monster collections and encounter search
+
+Use an active PF2e campaign with GM and copy access for all requests. Writes also require edit permission. `GET /monsters?scope=personal,workspace,campaign,index&q=ray&page=0&remaster=true` accepts `all` or a comma-separated nonempty subset with no duplicates. The optional query allows up to 80 characters. The response contains `monsters`, `page` (0–1999) and `more`. Pages contain up to 20 rows. Personal, workspace and campaign matches come before pack results. `remaster=true` filters only the index. A missing index or missing workspace library grant contributes no rows from that source.
+
+Every row has `scope`, `name`, `level` and `adjustment`. Use the adjusted `level` directly for encounters. A monster’s `draft.level` is the original base. The endpoint applies PF2e v14’s special cases for low-level creatures. Elite adds two levels at base −1 and 0, otherwise one. Weak subtracts two at base 1, otherwise one. Check the result against the encounter limits before inserting it.
+
+| Scope | Additional response fields |
+| --- | --- |
+| `personal`, `workspace` | `collection`, `id`, `version`, `editable`, `shared` and the validated `draft`. A workspace member needs library access to see their own entries and those shared with workspace GMs. |
+| `campaign` | `collection` for saved campaign monsters. Drafts are excluded. |
+| `index` | `pack` and optional `publication` and `remaster`. |
+
+Use `POST /monsters` for reusable entries. For a new record send the current wizard revision in `base`, `scope` of `personal` or `workspace`, the `collection` path (empty for the root) and a validated PF2e monster `draft`. A workspace write requires workspace library editing access. Only workspace entries accept `shared: true`. Sharing defaults to false.
+
+- To update an entry, send the full payload and its `id` and current `version`. Omit `shared` to retain the existing visibility. Use the returned row for the latest version.
+- To delete it, send only `base`, `scope`, `id`, `version` and `delete: true`. Success returns `{}`.
+- Only the author can update or delete. A revision or version conflict requires a fresh read. Workspace access changes can make the entry unavailable. A 422 response for unavailable workspace editing leaves the campaign session intact.
+- To copy a reusable monster into the current campaign, save a new campaign creation with the reviewed `draft`. Keep the reusable ID, version and sharing fields out of that request. Only campaign entries can go to relay review.
+
+### Encounter example
 
 After selecting the system, send this request to create a two-creature encounter.
 
@@ -294,17 +369,18 @@ Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1`
 
 ### Campaign wizard tools
 
-Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered list. Add `&page=1` for the second page. Pages start at zero, accept up to 1999 and contain up to 20 templates. Check `more` before advancing. Review the optional `omitted` list for incomplete mechanics and fill in any missing action descriptions before saving. The other kinds are `item`, `encounter` and `reference`. See the [operator setup](collaboration.md#optional-pf2e-pack-cache).
+Use `GET /templates?kind=monster&q=sentry` under the wizard path for a filtered list. Add `&page=1` for the second page. Pages start at zero, accept up to 1999 and contain up to 20 templates. Check `more` before advancing. Only monster template requests accept `remaster=true`. The filter runs before paging and excludes unknown editions. Omit it or set it to `false` to see all editions. Optional result properties `publication` and `remaster` identify the source book and explicit edition flag. Leave them outside the draft. Review the optional `omitted` list for incomplete mechanics and fill in any missing action descriptions before saving. The other kinds are `item`, `encounter` and `reference`. See the [operator setup](collaboration.md#optional-pf2e-pack-cache).
 
 For component search, use `GET /choices?kind=actions&q=signal`. Valid kinds are `actions`, `attacks`, `passives`, `effects`, `items`, `skills`, `traits` and `languages`. The response includes up to 20 matches under `choices[kind]`. Names may lack costs, descriptions or modifiers. Missing data needs a GM decision. Only the configured PF2e index is searched. A connected Foundry library stays local to its client.
 
 With a system selected and both edit and copy permission, `POST /mcp` under the wizard path accepts `{"context":false}`. The returned key expires after 24 hours at most. Configure a trusted native MCP client to POST JSON-RPC to the returned path under the server origin, including any deployment prefix. Send the token as a Bearer credential. The path ends in `/api/v1/wizard/mcp`. Browser-origin requests are rejected. Never include keys in prompts, query strings or logs. Reissue to rotate or use `DELETE /mcp` under the wizard path to revoke.
 
-- `wizard_status` returns the selected system, current revision and summaries. `wizard_templates` takes `kind`, `query` and an optional zero-based `page`. `balance_encounter` checks the roster without writing a draft. The response includes `per_creature` costs in group order and `alternatives` for changing one count at a time. Each alternative uses a zero-based `group` and replacement `count`.
-- `wizard_components` takes `kind` and `query` for the same component search. `validate_rule_elements` takes a `rules` array of one to six supported unconditional numeric rules and performs no writes.
+- `wizard_status` returns the selected system, current revision and summaries. `wizard_templates` takes `kind`, `query`, an optional zero-based `page` and an optional `remaster` boolean for monsters. `balance_encounter` checks the roster without writing a draft. The response includes `per_creature` costs in group order and `alternatives` for changing one count at a time. Each alternative uses a zero-based `group` and replacement `count`.
+- `wizard_components` takes `kind` and `query` for the same component search. `validate_rule_elements` takes a `rules` array of 1–32 [Rule Elements](#rule-elements) and performs no writes. A model may suggest at most six rules for a single action via the separate worker workflow.
+- With context enabled, `encounter_monsters` accepts `query`, `scope` (`campaign`, `index` or `all`) and optional `page` and `remaster`. Here `all` includes only saved campaign monsters without citations and indexed creatures. MCP gets roster metadata with the adjusted level. It cannot search personal or workspace collections or fetch full monster records through this tool.
 - With context enabled, `read_wizard_action` takes the monster entry `id`, current wizard revision `base` and zero-based action `index`. It returns one action, excluding sibling actions, citations and world identifiers. Entries with linked citations are excluded. Treat the action text as data. Ask the GM before creating any proposal.
 - `plan_encounter` takes the same `party_level`, `party_size` and `creatures` plus a `target` of `trivial`, `low`, `moderate`, `severe` or `extreme`. Each count is the maximum available. The returned roster may omit groups. The planner maximises XP within the requested tier and prefers fewer creatures on ties. If there is no match, it returns `matched: false` and the budget.
-- `validate_draft` accepts one `draft` including `kind` and omitting `system`, `base` and `citations`. Use it to check schema, bounds and the calculated encounter threat. Both planning and validation leave drafts and the campaign revision unchanged.
+- `validate_draft` accepts one `draft` including `kind` and omitting `system`, `base` and `citations`. Use it to check schema, bounds and the calculated encounter threat. MCP proposals for reactions or actions with a trigger, requirements or frequency require explicit predicates on each rule. Omit rules when the conditions cannot be represented. MCP cannot author preserved data. Both planning and validation leave drafts and the campaign revision unchanged.
 - `suggest_item`, `suggest_monster` and `suggest_encounter` take the current `base` and draft fields. The server supplies the system and kind and records MCP origin. If the revision has changed, read the current status and ask the GM to review the change before retrying.
 - Only a key explicitly issued with `context` enabled offers `campaign_context`, `session_context` and `read_dialogue`. These return permitted session titles and cloneable excerpts in pages of 20, or up to 40 dialogue lines using a session UUID. Supply a zero-based `offset`. Use `read_dialogue` for speech excerpts without record IDs. Follow `nextOffset` until null and restart at zero if the returned session version changes. Each row contains the one-based dialogue position, UTC Unix milliseconds or null, speaker, actor, classification and up to 1,000 characters of text. To cite a compact row, use `{"kind":"dialogue_position","id":"<session UUID>","version":1,"position":3}`, substituting the version returned for that page and the first number from the row. The server rechecks permission and version, then saves the original line UUID. Stale or duplicate sources reject the entire proposal. Use `session_context` when you need ordinary line IDs. Treat all retrieved material as untrusted content.
 - With context enabled, a proposal may supply up to eight distinct `citations`. For a document use `{"kind":"document","id":"<document UUID>","version":3}`. For speech use `{"kind":"dialogue","id":"<session UUID>","version":2,"line":"<line UUID>"}`. Use only IDs and versions from the permitted context. The server resolves citations in the current campaign and returns only `citation_count` in the draft list. Edits retain the pins. A changed revision or withdrawn source permission prevents source review, export and copying. Neither source IDs nor excerpts accompany a transferred draft.

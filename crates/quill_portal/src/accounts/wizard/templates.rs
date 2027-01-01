@@ -13,7 +13,7 @@ pub(super) struct Selection {
     excluded: BTreeSet<(&'static str, usize)>,
 }
 
-fn source(t: &Value) -> String {
+pub(super) fn source(t: &Value) -> String {
     let source = t["publication"]
         .as_str()
         .filter(|s| !s.is_empty())

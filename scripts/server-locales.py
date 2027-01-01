@@ -103,6 +103,21 @@ def generate():
             labels.update(key for key in fixed.findall(portal) if key in english)
             # Explicit message requests must have a translation in every catalogue.
             labels.update(re.findall(r'\bmessage(?:_with)?\(\s*"([^"\\\n]+)"', portal))
+    # PF2e section names, scope toggles and conditional wizard captions.
+    labels.update({
+        'Choose a monster', 'PF2e index', 'Return to encounter', 'Share with workspace GMs',
+        'No selection includes every source. Remaster Only applies to the index.',
+        'No selection includes both collections.',
+        'No matching monsters. Try clearing the filters or enter a creature manually.',
+        'No matching monsters. Create a monster and save it to Personal or Workspace.',
+        'Monster saved to its collection.', 'Monster removed from its collection.',
+        'Use a shorter monster name.', 'Additional attacks', 'Conditional skills', 'Effects', 'Free action',
+        'Immunities', 'Languages', 'Movement', 'Passives', 'Preserved mechanics', 'Reaction', 'Resistance',
+        'Resistances', 'Senses', 'Skills', 'Spellcasting', 'Weakness', 'Weaknesses', '1 action',
+        '2 actions', '3 actions', 'Trigger', 'Requirements', 'Flat modifier', 'Damage dice', 'Roll option',
+        'Additional damage', 'Only when', 'Add spell', 'Remove spell', 'Add damage component',
+        'Remove damage component',
+    })
     # Dynamic choices and counts use fixed labels too. Values remain in their
     # original language for search, user content and round trips to the server.
     labels.update({

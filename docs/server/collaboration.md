@@ -64,20 +64,40 @@ For **5e**, prepare items with weight, price, rarity and attunement, monsters wi
 - Choose **Item**, **Monster** or **Encounter** to begin. **Browse templates** searches the server’s optional packs. Choose **reference** there to look up a rule without changing your draft. Manual drafts work without packs.
 - Set **Collection** to a relative path such as `Coast/Beacon Hill` or leave it blank for the library root. Create within a collection to prefill its path. Each category holds typed creations, separate from Knowledge journal notes.
 - Choose **Save draft** for work in progress or **Save to library** for a finished item or monster. **Save and evaluate** finishes a PF2e encounter. Either status persists without a relay. Use **All**, **Saved** or **Drafts** to browse. **Edit** lets you move a creation or return it to draft. Foundry publication never removes the PWQ copy or changes its status.
-- For a PF2e item choose equipment or treasure. A monster can carry traits, languages, skills, items, extra attacks, actions, passives and effects. Mark it weak, normal or elite. Use **Filter library** to search available creations and authorised Foundry components, **Search packs** for cached choices or **Add custom** to enter your own. Check values on every imported component, especially name-only matches. Use an updated module and relay to send extended proposals.
-- Select a free action, one to three actions or a reaction, and give it a plain-text description. Include reaction triggers in the description. Triggers require adjudication at the table. You can add up to six unconditional numeric Rule Elements per supported component. The editor accepts flat modifiers, resistance and weakness. Leave temporary and conditional mechanics as descriptions when the available controls cannot express them accurately.
+- For a PF2e item choose equipment or treasure. For a monster, [start from a template](../foundry/index.md#start-from-an-indexed-monster) or [enter your own mechanics](../foundry/index.md#build-a-pathfinder-creature-or-item). Review partial entries, conditional damage and Rule Elements before saving.
 - For a PF2e encounter, enter the party level and size, then the creatures’ levels and counts. **Check balance** previews the [GM Core encounter budget](https://2e.aonprd.com/Rules.aspx?ID=2716) and offers changes to one group at a time when possible. Select an alternative to adjust the unsaved form, or **Return to draft** to leave it unchanged. Complete the names and choose **Save and evaluate** for a fresh server calculation. The XP shown is the encounter cost. Party awards, hazards and terrain require separate GM judgement.
 - **MCP access** issues a key for the displayed endpoint for 24 hours. Copy it once into a trusted client and clear the clipboard. Reissuing replaces the previous key. Leave the context checkbox off unless you want to share permitted session dialogue and cloneable documents with that client. **Refresh** the draft list and check each MCP suggestion before using it. Choose **Revoke key** to stop access early.
 - For a suggestion with citations, choose **Review cited sources**. Check the excerpts against the proposal before copying it or sending it for review in Foundry. If a source has changed or you can no longer access it, prepare a new draft from current material. Editing an existing proposal preserves its source revisions.
 - To reuse work, open **Knowledge → Transfer**, select the campaign and choose **Campaign Library**. Open a creation and choose **Copy via Transfer**. Review the destination workspace and campaign, then **Confirm copy**. Both campaigns require GM access and the same game system. The destination GMs can edit their own independent copy. It keeps the status, collection and attribution but leaves source links in the original campaign. Review the actual draft text for spoilers before copying. No Foundry action occurs.
 
+### Reuse a monster across campaigns
+
+Choose **Monster** and set **Save in** before saving a new creature. A collection path such as `Coast/Reef` organises the entry within the selected library.
+
+| Save in | Who can use the monster |
+| --- | --- |
+| **Personal** | Only you, across eligible PF2e campaigns on this server. |
+| **Workspace** | Private by default. Enable **Share with workspace GMs** to let other GMs with workspace library access and campaign copy permission use and copy the full monster. Check the text for spoilers first. |
+| **Campaign** | The current campaign’s GMs. Only campaign entries support draft status and Foundry publication. |
+
+Use **Save to library**. Return to **Monster collections** in the wizard to search your personal and workspace entries. You can edit or delete entries you authored while you retain the required permissions. Choose **Copy to campaign**, review the creature and save the new entry before requesting Foundry review. Existing copies stay independent if the author changes, deletes or stops sharing the original.
+
+Each author can save up to 100 personal monsters and 100 in each workspace. A campaign invitation alone does not grant workspace library access. Losing membership can hide a workspace entry without deleting it. Deleting a workspace removes its reusable entries. Deleting an author’s account removes their reusable entries.
+
+### Choose monsters for an encounter
+
+1. Choose **Encounter** and set the party level and size. Open **Browse monsters**. Search by name or leave the field blank to browse.
+2. Use **Filter monsters** to include **Personal**, **Workspace**, **Campaign** or **PF2e index** in any combination. **Remaster Only** restricts the pack results and keeps your custom creatures. **Clear filters** returns to all available sources. A campaign creature appears here after **Save to library**.
+3. Choose a result. PWQ fills the first unnamed group or adds a new group, up to 12. You can change its count. The creature’s displayed level already includes its weak or elite adjustment. Keep it within four levels of the party.
+4. Choose **Check balance** to review XP and **Save and evaluate** to save the encounter. Each group keeps a snapshot of the name, adjusted level and count. Later changes to the monster leave the roster unchanged. The full creature stays in its original library.
+
 ### Ask for a Rule Element suggestion
 
-Save a PF2e monster and open its entry. Choose **Suggest rules** beside an action. Check the action name, cost and description. Only these three fields accompany PWQ’s fixed instructions. The server excludes other actions, the monster’s name, session text, campaign identifiers and existing rules. Creations with linked source citations are excluded from this workflow.
+Save a PF2e monster and open its entry. Choose **Suggest rules** beside an action. Check the name, cost, description and any trigger, requirements or frequency before sharing that action with the selected model. The server excludes other actions, the monster’s name, session text, campaign identifiers, preserved mechanics and existing rules. Creations with linked source citations are excluded from this workflow.
 
 Choose **Ask workspace worker** to use a language worker registered in your workspace or **Ask managed AI** to spend your own monthly allowance. Where available, select a managed model first. The two choices never fall back to each other. The browser checks for results while the suggestion is open. Use **Refresh** to check manually on a native client. You can reopen the same action later. A library revision change invalidates prior suggestions.
 
-Check the suggested values and whether they should apply at all times. A model may propose no supported rule. **Add to editor** stages new rules alongside existing ones, skipping duplicates. If the combined list exceeds six rules, edit the action manually. Saving the entry and requesting Foundry review are separate decisions.
+Review up to six suggested rules. Check every selector, value and condition. The model may return no supported rule. **Add to editor** stages new rules alongside existing ones, skipping duplicates. If the combined list exceeds 32 rules, edit the action manually. Saving the entry and requesting Foundry review are separate decisions.
 
 ### Optional PF2e pack cache
 
@@ -95,7 +115,7 @@ The [optional overlay](examples/pf2e.yaml) mounts this directory read-only. Allo
 
 - Add `--daily` to the Python command under a process supervisor or run the single refresh from a daily timer. The updater checks the upstream revision, fetches the PF2e pack tree on change and atomically replaces the index after a successful build. The server picks up replacements at the next search. A failed refresh leaves the previous file in place.
 - To read an existing checkout offline, replace `--ref v14-dev` with `--source /path/to/pf2e --revision local`.
-- Run the cache command again to upgrade to format 4 for monster component selection with free actions and reactions, even if the upstream revision is unchanged. The v14 index reads the manifest’s Item and Actor packs, including embedded actions. It keeps names and selected numeric fields. It omits source prose and skips incomplete or conditional rule sets. An older index still supports template browsing.
+- Run the cache command again after upgrading PWQ, even if the pack revision is unchanged. Format 5 with the current projection includes source books and explicit Remaster metadata. The v14 index reads the manifest’s Item and Actor packs. It keeps selected mechanics, including creatures without strikes. Older caches may lack edition metadata. Rebuild them if **Remaster Only** returns unexpected gaps.
 - Search returns up to 20 matches per page. Use **Next page** to reach the remaining templates. Use the item and monster tabs for compatible equipment and NPC statistics. Encounter templates start with a pair of creatures. Look under **reference** for compact entries such as classes, feats and spells. Pack scripts, artwork and descriptions are excluded. Check the proposed statistics against the rules and installed world before importing.
 - For campaign transfers, enable the same system in the destination first. The source requires permission to copy and the destination requires both edit and copy access. A stale revision requires a refresh. The copy remains usable if the pack cache later changes.
 
@@ -105,7 +125,11 @@ Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket up
 
 Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
 
-**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. The PWQ draft remains available. If confirmation is lost, check Foundry before trying again to avoid duplicates.
+**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. The PWQ entry remains available.
+
+**Manual damage** stays in the strike description for GM adjudication. Prepared, spontaneous, innate and focus entries carry casting statistics and slots. The connector puts named spells, ranks, uses and ritual plans into the private NPC notes. Add the actual spells from a trusted source in Foundry. Unmatched labels marked **Text only** stay in notes or the item description. Preserved records stay in PWQ. Update the connector and relay together before sending these proposals.
+
+If confirmation is lost, check Foundry before trying again to avoid duplicates.
 
 For a linked encounter with up to 24 creatures, an active full GM can also choose **Preview hidden tokens after saving** in Foundry. View a square-grid scene and select the starting column and row, counting from 1. Check the exact scene, level, NPCs, footprints and terrain in the second preview. **Keep journal only** is the default. **Place hidden tokens** adds unlinked tokens in a single batch. It leaves initiative and combat alone. If the batch is interrupted, inspect the map for partial placement before taking any further action.
 

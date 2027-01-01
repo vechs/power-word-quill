@@ -2,6 +2,7 @@
 //! explicit review in the active GM's tab, never an effect of saving a draft.
 use super::*;
 mod fields;
+mod monsters;
 mod panel;
 mod rule_assist;
 mod templates;
@@ -12,6 +13,9 @@ enum Step {
     #[default]
     List,
     Templates,
+    Monsters,
+    CollectionMonster,
+    DeleteMonster,
     Edit,
     Balance,
     Review,
@@ -27,6 +31,8 @@ enum Step {
 #[derive(Default)]
 pub(super) struct Wizard {
     campaign: String,
+    workspace: String,
+    user: String,
     previous: &'static str,
     epoch: u64,
     data: Value,
@@ -39,6 +45,7 @@ pub(super) struct Wizard {
     suggestion: Value,
     kind: String,
     creatures: usize,
+    monsters: monsters::Browser,
     parts: fields::Parts,
     world: Option<world::Lookup>,
     templates: Value,
@@ -135,6 +142,8 @@ impl App {
     pub(crate) fn start_wizard(&mut self, previous: &'static str) {
         self.accounts.wizard = Wizard {
             campaign: s(&self.selected, "campaign_id").into(),
+            workspace: s(&self.workspace, "id").into(),
+            user: s(&self.workspace, "user_id").into(),
             previous,
             // This access lease can outlast a navigation menu or profile dialog.
             epoch: self.form_epoch,
@@ -147,10 +156,12 @@ impl App {
     pub(crate) fn wizard_guard(&self) -> bool {
         let w = &self.accounts.wizard;
         self.wizard_active()
-            && (!w.pending.is_empty()
+            && ((w.step == Step::Monsters && w.kind == "encounter")
+                || !w.pending.is_empty()
                 || matches!(
                     w.step,
                     Step::Edit
+                        | Step::DeleteMonster
                         | Step::Balance
                         | Step::Authorise
                         | Step::Sending
@@ -169,6 +180,9 @@ impl App {
             Step::List if !w.folder.is_empty() => Some("a:wizard-up"),
             Step::List | Step::Edit | Step::Sending => None,
             Step::Templates if w.pack.selected.is_some() => Some("a:wizard-results"),
+            Step::Monsters | Step::CollectionMonster | Step::DeleteMonster => {
+                Some("a:wizard-monster:back")
+            }
             Step::Balance => Some("a:wizard-resume"),
             Step::RuleReview => Some("a:wizard-rules-back"),
             _ => Some("a:wizard-back"),
@@ -179,6 +193,8 @@ impl App {
         self.tab == "Wizard"
             && self.wizard_available()
             && self.selected["campaign_id"] == self.accounts.wizard.campaign
+            && s(&self.workspace, "id") == self.accounts.wizard.workspace
+            && s(&self.workspace, "user_id") == self.accounts.wizard.user
     }
     fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, body: Value) {
         let state = &mut self.accounts.wizard;
@@ -199,6 +215,8 @@ impl App {
         w.suggestion = Value::Null;
         w.templates = Value::Null;
         w.pack = Default::default();
+        w.monsters = Default::default();
+        w.kind.clear();
         w.sources.clear();
         w.destinations.clear();
         w.target = None;
@@ -274,6 +292,9 @@ impl App {
         let configured = !s(&w.data, "system").is_empty();
         self.notice.clear();
         match action {
+            a if w.data["system"] == "pf2e" && a.starts_with("a:wizard-monster:") => {
+                self.monster_action(a.trim_start_matches("a:wizard-monster:"))
+            }
             a if a.starts_with("a:wizard-rules-") => self.rule_action(a),
             "a:wizard-mcp" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Mcp
@@ -353,10 +374,11 @@ impl App {
                 let draft = selected["draft"].clone();
                 self.library_edit(s(&draft, "kind"), &draft);
             }
-            "a:wizard-add" if step == Step::Edit && w.creatures < 12 => {
+            "a:wizard-add" if step == Step::Edit && w.kind == "encounter" && w.creatures < 12 => {
                 self.accounts.wizard.creatures += 1
             }
-            "a:wizard-remove" if step == Step::Edit && w.creatures > 1 => {
+            "a:wizard-remove" if step == Step::Edit && w.kind == "encounter" && w.creatures > 1 => {
+                self.wizard_seed("creature", &(w.creatures - 1).to_string(), &Value::Null);
                 self.accounts.wizard.creatures -= 1
             }
             a if step == Step::Edit
@@ -410,6 +432,15 @@ impl App {
                         return;
                     }
                 };
+                if w.kind == "monster"
+                    && w.data["system"] == "pf2e"
+                    && self.monster_scope() != "campaign"
+                {
+                    if status == "saved" {
+                        self.save_collection_monster(&draft);
+                    }
+                    return;
+                }
                 let mut body =
                     json!({"base":base,"draft":draft,"collection":collection,"status":status});
                 if w.selected.is_some() {
@@ -559,6 +590,19 @@ impl App {
             }
             "a:wizard-world" | "a:wizard-world-start" | "a:wizard-world-use" => {
                 self.world_reply(tag, &data)
+            }
+            "a:wizard-monsters" if w.step == Step::Monsters => {
+                w.monsters.receive(data, w.kind == "encounter");
+            }
+            "a:wizard-monsters" => {}
+            "a:wizard-monster-saved" | "a:wizard-monster-deleted" => {
+                self.wizard_list();
+                self.notice = if tag == "a:wizard-monster-saved" {
+                    "Monster saved to its collection."
+                } else {
+                    "Monster removed from its collection."
+                }
+                .into();
             }
             "a:wizard-find" => {
                 if w.pack.remaster

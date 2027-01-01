@@ -169,7 +169,7 @@ impl Index {
     }
 }
 
-const PAGE_SIZE: usize = 20;
+pub(super) const PAGE_SIZE: usize = 20;
 // Source books may be longer than draft labels. Treat optional metadata
 // from older caches or unknown editions as absent, never as Remaster.
 fn publication(row: &Value) -> Option<&str> {
@@ -182,23 +182,63 @@ fn publication(row: &Value) -> Option<&str> {
     })
 }
 
+fn matches_template(row: &Value, kind: &str, query: &str, remaster_only: bool) -> bool {
+    let source_kind = match kind {
+        "reference" => &row["kind"],
+        _ => &row["draft"]["kind"],
+    };
+    let target = if kind == "encounter" { "monster" } else { kind };
+    source_kind == target
+        && (!remaster_only || row["remaster"] == true)
+        && (query.is_empty()
+            || row["title"]
+                .as_str()
+                .is_some_and(|s| s.to_lowercase().contains(query)))
+}
+
+fn add_source(result: &mut Value, row: &Value) {
+    if let Some(book) = publication(row) {
+        result["publication"] = json!(book);
+    }
+    if let Some(remaster) = row["remaster"].as_bool() {
+        result["remaster"] = json!(remaster);
+    }
+}
+
+/// Offset may start midway through a pack page after authorised custom
+/// results. Never clone whole NPCs, archived mechanics or source IDs here.
+pub(super) async fn roster(
+    query: &str,
+    remaster: bool,
+    offset: usize,
+    limit: usize,
+) -> ApiResult<Vec<Value>> {
+    let query = query.to_lowercase();
+    tokio::task::spawn_blocking(move || {
+        let index = read_index();
+        index
+            .iter()
+            .flat_map(|i| &i.entries)
+            .filter(|row| matches_template(row, "monster", &query, remaster))
+            .skip(offset)
+            .take(limit)
+            .map(|row| {
+                let mut item = json!({"scope":"index","pack":row["pack"],"name":row["title"]});
+                add_source(&mut item, row);
+                monsters::add_level(&mut item, &row["draft"])?;
+                Ok(item)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| INVALID)?
+}
+
 fn project(index: &Index, kind: &str, query: &str, page: usize, remaster_only: bool) -> Value {
     let mut matches = index
         .entries
         .iter()
-        .filter(|row| {
-            let source_kind = match kind {
-                "reference" => &row["kind"],
-                _ => &row["draft"]["kind"],
-            };
-            let target = if kind == "encounter" { "monster" } else { kind };
-            source_kind == target
-                && (!remaster_only || row["remaster"] == true)
-                && (query.is_empty()
-                    || row["title"]
-                        .as_str()
-                        .is_some_and(|s| s.to_lowercase().contains(query)))
-        })
+        .filter(|row| matches_template(row, kind, query, remaster_only))
         .skip(page * PAGE_SIZE);
     let mut templates = Vec::new();
     for row in matches.by_ref().take(PAGE_SIZE) {
@@ -206,12 +246,7 @@ fn project(index: &Index, kind: &str, query: &str, page: usize, remaster_only: b
         let mut result = json!({"title": title, "pack": row["pack"]});
         let source = &row["draft"];
         if kind == "monster" {
-            if let Some(book) = publication(row) {
-                result["publication"] = json!(book);
-            }
-            if let Some(remaster) = row["remaster"].as_bool() {
-                result["remaster"] = json!(remaster);
-            }
+            add_source(&mut result, row);
         }
         match kind {
             "reference" => result["summary"] = row["summary"].clone(),

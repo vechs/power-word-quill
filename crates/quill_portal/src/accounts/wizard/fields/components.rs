@@ -504,7 +504,14 @@ impl App {
             let count = w.parts.rows(section).count();
             let active = w.parts.open == Some(section.key);
             rows.push(disclosure(
-                format!("{} · {count}", self.message(section.label)),
+                format!(
+                    "{} · {count}",
+                    self.message(if section.key == "attacks" && !w.parts.primary {
+                        "Attacks"
+                    } else {
+                        section.label
+                    })
+                ),
                 &format!("a:wizard-pf:open:{}", section.key),
                 active,
             ));
@@ -524,7 +531,11 @@ impl App {
                     row(vec![
                         text(
                             "strong",
-                            format!("{} {}", self.message(section.label), i + 1),
+                            if section.key == "attacks" {
+                                format!("Attack {}", i + 1 + usize::from(w.parts.primary))
+                            } else {
+                                format!("{} {}", self.message(section.label), i + 1)
+                            },
                         ),
                         tool_icon(
                             "Remove component",
@@ -619,7 +630,14 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
             ));
             continue;
         }
-        rows.push(caption("h3", section.label));
+        rows.push(caption(
+            "h3",
+            if section.key == "attacks" && draft["strike"].is_null() {
+                "Attacks"
+            } else {
+                section.label
+            },
+        ));
         for (index, v) in entries.iter().enumerate() {
             let name = s(v, "name");
             rows.push(if section.key == "actions" {
@@ -643,8 +661,8 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
                         }
                         "skills" => format!("{name} · {}", v["modifier"]),
                         "attacks" => format!(
-                            "{name} · {} · {} {}",
-                            v["attack"],
+                            "{name} · {:+} · {} {}",
+                            v["attack"].as_i64().unwrap_or_default(),
                             s(v, "damage"),
                             s(v, "damage_type")
                         ),

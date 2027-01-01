@@ -85,7 +85,7 @@ impl App {
             rows.push(caption("small","Enter slot counts separated by commas from rank 0. Spell names and ranks are references, without automated spell effects."));
             ("Spell", "Add spell", "Remove spell")
         } else {
-            rows.push(caption("small","Leave Only when blank for automatic damage. The GM resolves conditional rolls manually."));
+            rows.push(caption("small","Leave “Only when” blank for automatic damage. The GM resolves conditional rolls manually."));
             (
                 "Additional damage",
                 "Add damage component",
@@ -124,21 +124,24 @@ pub(super) fn strike_details(rows: &mut Vec<Node>, v: &Value) {
                 .map(|r| (r, "category", "condition")),
         )
     {
-        if category == "damage_category"
-            && s(roll, category).is_empty()
-            && s(roll, condition).is_empty()
-        {
+        let mut parts = Vec::new();
+        if category == "category" {
+            parts.push(format!(
+                "+ {} {}",
+                s(roll, "damage"),
+                s(roll, "damage_type")
+            ));
+        }
+        if !s(roll, category).is_empty() {
+            parts.push(s(roll, category).to_string());
+        }
+        if !s(roll, condition).is_empty() {
+            parts.push(format!("Manual · {}", s(roll, condition)));
+        }
+        if parts.is_empty() {
             continue;
         }
-        let mut desc = format!(
-            "{} {} {}",
-            s(roll, "damage"),
-            s(roll, "damage_type"),
-            s(roll, category)
-        );
-        if !s(roll, condition).is_empty() {
-            desc.push_str(&format!(" · GM resolves when {}", s(roll, condition)));
-        }
+        let desc = parts.join(" · ");
         rows.push(text("small", desc));
     }
 }

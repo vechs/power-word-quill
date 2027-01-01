@@ -19,7 +19,7 @@ fn available(node: &Node, action: &str) -> bool {
 fn native(node: &mut Node) {
     if node.has("wizard-panel") {
         node.class = "wizard-panel".into();
-    } else if node.has("row") {
+    } else if node.has("row") && !node.has("wizard-filter-head") {
         node.class = "row".into();
     }
     if node.has("wizard-destination") {

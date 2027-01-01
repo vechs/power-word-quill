@@ -121,8 +121,17 @@ impl App {
                         ],
                     ));
                     rows.push(self.wizard_readiness());
+                    if pf {
+                        rows.push(
+                            command("Monster collections", "a:wizard-monster:manage")
+                                .glyph(Glyph::Book.path()),
+                        );
+                    }
                     w.library_rows(&mut rows);
                 }
+            }
+            Step::Monsters | Step::CollectionMonster | Step::DeleteMonster => {
+                self.monster_panel(&mut rows)
             }
             Step::Templates => self.template_panel(&mut rows),
             Step::Edit => {
@@ -134,6 +143,9 @@ impl App {
                     "Name",
                     field("textinput", "wizard-name", self.get("wizard-name")),
                 ));
+                if pf && w.kind == "monster" {
+                    self.monster_destination(&mut rows);
+                }
                 rows.push(labelled(
                     "Collection",
                     field(
@@ -157,6 +169,11 @@ impl App {
                 if w.kind == "encounter" {
                     rows.push(caption("h3", "Creatures"));
                     if pf {
+                        rows.push(
+                            command("Browse monsters", "a:wizard-monster:browse")
+                                .glyph(Glyph::Search.path())
+                                .disabled(self.available_group().is_none()),
+                        );
                         rows.push(caption("small","Use creatures within four levels of the party. Check XP before saving."));
                     }
                     for i in 0..w.creatures {
@@ -187,7 +204,8 @@ impl App {
                             "Save draft"
                         },
                         "a:wizard-draft",
-                    ),
+                    )
+                    .disabled(pf && w.kind == "monster" && self.monster_scope() != "campaign"),
                     primary(
                         if pf && w.kind == "encounter" {
                             "Save and evaluate"
@@ -391,7 +409,10 @@ impl App {
                 Step::List => "wizard-panel wizard-list",
                 Step::Edit => "wizard-panel wizard-edit",
                 Step::Review => "wizard-panel wizard-review",
-                Step::Templates => "wizard-panel wizard-templates",
+                Step::Monsters
+                | Step::CollectionMonster
+                | Step::DeleteMonster
+                | Step::Templates => "wizard-panel wizard-templates",
                 Step::Balance => "wizard-panel wizard-balance",
                 Step::RuleReview => "wizard-panel wizard-rules",
                 Step::Mcp => "wizard-panel wizard-mcp",

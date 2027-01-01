@@ -35,6 +35,12 @@ body.hybrid #pwq-reader > div .wizard-workspace {
     }
     & .wizard-edit > button.disclosure {align-self:stretch; text-align:start}
     & button.template-component[aria-pressed=true] {border-color:var(--pwq-accent); color:var(--pwq-accent); background:var(--pwq-selected)}
+    & button.tool-icon {min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center}
+    & .wizard-monster-filters {
+        width:min(100%,34rem); align-self:flex-start;
+        & .wizard-filter-head {justify-content:space-between}
+        & .wizard-filter-head button {margin-inline-start:auto}
+    }
     & .wizard-grid {display:grid; align-items:end; grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr)); gap:var(--space)}
     & .wizard-grid :is(input,select,label), & textarea {min-width:0; width:100%}
     & label:not(:has(input[type=checkbox])) {display:flex; flex-direction:column; gap:4px}

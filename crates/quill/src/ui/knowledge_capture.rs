@@ -76,6 +76,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Encounter", None),
                 ("Balance", None),
                 ("Template", None),
+                ("Bestiary", None),
                 ("Campaign", None),
                 ("Spellings", None),
                 ("Identities", None),
@@ -84,7 +85,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             if wizard_only
                 && !matches!(
                     name,
-                    "Wizard" | "Monster" | "Encounter" | "Balance" | "Template"
+                    "Wizard" | "Monster" | "Encounter" | "Balance" | "Template" | "Bestiary"
                 )
             {
                 continue;
@@ -157,7 +158,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     .expect("show authorised book");
             } else if matches!(
                 name,
-                "Wizard" | "Monster" | "Encounter" | "Balance" | "Template"
+                "Wizard" | "Monster" | "Encounter" | "Balance" | "Template" | "Bestiary"
             ) {
                 weak.update(cx, |v, cx| v.capture_wizard(name, cx))
                     .expect("campaign wizard");

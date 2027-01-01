@@ -14,6 +14,7 @@ mod copy;
 mod dnd5e;
 #[path = "../../quill_design/src/library_path.rs"]
 mod library_path;
+pub(crate) mod monsters;
 pub(crate) mod pf2e;
 pub(crate) mod templates;
 
@@ -62,6 +63,10 @@ pub(super) fn routes() -> Router<AppState> {
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
         .route(&format!("{ROOT}/review"), post(review))
         .route(&format!("{ROOT}/sources"), post(citations::read))
+        .route(
+            &format!("{ROOT}/monsters"),
+            get(monsters::list).post(monsters::save),
+        )
         .route(&format!("{ROOT}/choices"), get(templates::choices))
         .route(&format!("{ROOT}/templates"), get(templates::list))
 }

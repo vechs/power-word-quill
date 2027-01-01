@@ -23,21 +23,42 @@ On desktop, select the **Campaign wizard** tab or press **⌘5** on macOS or **C
 ### Start from an indexed monster
 
 1. In a PF2e campaign, open the destination collection and choose **Browse templates**. The server needs a [PF2e pack index](../server/collaboration.md#optional-pf2e-pack-cache).
-2. Leave the type on **monster**. Search by name or leave it blank and choose **Search packs** to browse all monsters. Use **Next page** to see more.
+2. Select **monster**. Search by name or leave it blank and choose **Search packs**. The book title or pack name helps distinguish creatures with the same name. **Remaster Only** includes only creatures explicitly marked as Remaster in the source. Turn it off to include Legacy and unlabelled creatures. Use **Next page** to see more.
 3. Choose a monster. Review **Missing or partial mechanics** when shown. Select a checked component to drop it, or select it again to restore it. **Back to results** lets you try a different monster.
-4. Choose **Use as template** to open a new entry. Rename it, edit the base statistics and primary strike, and add or remove traits, languages, skills, actions, attacks, items, passives or effects. Write descriptions for the actions you keep. Source prose, artwork, scripts and unsupported automation do not transfer.
+4. Choose **Use as template**. Rename the creature, check its statistics and write descriptions for the actions you keep. The index excludes original descriptions, artwork and scripts.
 5. Choose **Save to library** to store an independent copy. The indexed creature stays unchanged. Future index refreshes leave your copy alone.
 
 ### Build a Pathfinder creature or item
 
-Open a monster in the Campaign wizard and choose **normal**, **weak** or **elite**. Expand a section such as **Actions**. The count beside each section includes components you have already added. Collapsing a section keeps your edits.
+Choose **Monster** and enter the base statistics. Set **normal**, **weak** or **elite** once. Foundry applies that adjustment to the base creature. Expand a section to edit its components. Collapsing a section keeps the edits.
 
-- **Add custom** opens blank fields for an entry of your own. Choose **Free action**, **1 action**, **2 actions**, **3 actions** or **Reaction** under **Action cost**. Enter the description before saving. For a reaction, include the trigger in the description. The monster sheet and Rule Element review show a hollow diamond for a free action, overlapping filled diamonds for ordinary actions and a clockwise return arrow for a reaction. Hover to read the label.
+| Section | What to enter |
+| --- | --- |
+| **Attacks** | A creature can have zero to ten attacks. **Add primary strike** and **Remove primary strike** control the first one. Each strike counts towards ten. Enter a bonus, damage such as `2d6+3` or `5`, type and optional comma-separated traits such as `agile, finesse`. |
+| **Damage** | Use **Add damage component** for additional types or dice. Set a category for persistent, precision or splash damage. Leave **Only when** blank for an automatic roll. For example, add `1d4` cold with **Only when** set to “Target is swimming”. The GM rolls that component manually. A strike with only conditional components has no automatic damage roll. |
+| **Actions** | Choose a hollow diamond for a free action, one to three filled diamonds for ordinary actions or the clockwise return arrow for a reaction. Enter the description, then any **Trigger**, **Requirements** and frequency. Put passive abilities in **Passives**. |
+| **Defences** | List **Immunities** by type. Give each **Resistance** or **Weakness** its amount. Use system names or slugs and check any **Text only** warnings in the Foundry review. |
+| **Movement** and **Senses** | Add fly, swim, climb or burrow speeds in feet. Give each sense its acuity and optional range in feet. |
+| **Conditional skills** | Enter the total modifier that applies in that situation. For example, use `15` for Athletics when swimming if the creature rolls at +15 in water. |
+| **Spellcasting** | Choose prepared, spontaneous, innate, focus or ritual. Set tradition, DC and attack. Rituals may omit tradition. Enter slot counts starting at rank zero. For example, `0,2,1` gives two rank-one slots and one rank-two slot. Use **Add spell** for each name, rank and optional number of uses. |
+
+[Save a reusable monster](../server/collaboration.md#reuse-a-monster-across-campaigns) in your personal or workspace collection, or [choose monsters for an encounter](../server/collaboration.md#choose-monsters-for-an-encounter) from all available sources.
+
+### Find a component
+
 - **Filter library** searches available Campaign Library components locally. **Search packs** sends the search term to your PWQ server to check its configured pack index. Choose a match and **Add selected**, then check the copied fields. A name alone gives no action cost. For a name-only match, choose the cost explicitly. A passive belongs under **Passives**.
 - On desktop, connect the updated Foundry library as the active GM. **Filter library** includes names in the live directory, actor inventories and the currently opened compendium. Closing the connection removes those options. A label is a starting point for a new component. Check the mechanics before saving.
 - **Live Foundry** in the hybrid browser can retrieve names for actions, attacks, items, passives and effects. Use an updated connector and a browser-enabled relay with a GM active in the world. Close any other reader using that GM library credential. Check the relay and world, enter the separate GM library token and choose **Read names**. Select a result and choose **Use name**. This copies only that name into your edit. Supply the mechanics yourself. The list expires within a minute and closes on selection or loss of access.
 
-Items and a monster’s actions, equipment, passives and effects support up to six **Rule Elements** each. You can add a flat modifier, resistance or weakness. Conditional automation and scripts are unsupported. Check all modifiers and targets before saving. Saving to PWQ and requesting a creation in Foundry are separate actions.
+### Choose Rule Elements
+
+Open an item, or expand an action, equipment entry, passive or effect on a monster. Add up to 32 Rule Elements per entry. Choose a flat modifier, resistance, weakness, roll option or damage dice. Choose the roll or statistic it affects. Flat modifiers, resistances and weaknesses accept a number or the exact expression `@actor.level`.
+
+Under **All conditions**, enter comma-separated roll options. Every term must match. For example, `self:in-water, target:trait:fire` requires both options on the roll. Verify that the intended roll actually supplies them. A trigger, requirement or action cost alone does not switch a rule on and off. If the controls cannot express the full condition, describe it for the GM and leave the automation out.
+
+**Preserved mechanics** are read-only structured details for GMs. They can travel with an authorised PWQ copy. They never run as rules and stay out of AI requests, MCP responses and Foundry submissions. Review the omission list as well. Some mechanics cannot safely be retained at all.
+
+[Ask for a Rule Element suggestion](../server/collaboration.md#ask-for-a-rule-element-suggestion) for one saved action or [review a creation in Foundry](../server/collaboration.md#create-a-document-in-foundry). Saving a creation to the Campaign Library works without a connected world.
 
 ## Browse the world
 

@@ -38,6 +38,8 @@ def exercise(env, west, east):
     assert npc["properties"]["actions"]["items"]["properties"]["rules"]=={"$ref":"#/$defs/rules"}
     assert npc["$defs"]["rules"]==schemas["validate_draft"]["$defs"]["rules"]
     assert npc["$defs"]["rules"]["maxItems"]==32
+    assert "encounter_monsters" not in schemas
+    assert call("encounter_monsters",scope="all",query="") is None
     assert call('session_context',session=uid(),offset=0) is None
     assert call('read_dialogue',session=uid(),offset=0) is None
     assert call('publish') is None
@@ -184,6 +186,12 @@ def exercise(env, west, east):
     api(east,path+"/sources",gm,body,status=409)
     sql(f"UPDATE materials SET allow_clone=true WHERE id='{doc}'; UPDATE sessions SET version=2 WHERE id='{sid}'")
     api(west,path+"/sources",gm,body,status=409)
+    from wizard_monsters import collections
+    def renew():
+        nonlocal key
+        rpc(key,status=401)  # Workspace membership change revokes the earlier key.
+        key=api(west,path+'/mcp',gm,dict(context=True))['token']
+    collections(west,east,ws,cid,owner,gm,path,call,template,renew)
     api(west,path+'/mcp',gm,method='DELETE')
     rpc(key,status=401)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']

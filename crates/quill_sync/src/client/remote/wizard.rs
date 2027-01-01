@@ -304,6 +304,41 @@ impl WizardSession {
     }
 }
 
+// Wizard searches contain only alphanumerics and percent-encoded UTF-8 bytes.
+// Check the original string so a duplicate query key or fragment cannot pass
+// through a parser which normalizes the URL before validating it.
+fn search_value(query: &str, max: usize) -> bool {
+    if query.len() > max {
+        return false;
+    }
+    let mut bytes = query.bytes();
+    while let Some(b) = bytes.next() {
+        if !b.is_ascii_alphanumeric()
+            && !(b == b'%' && (0..2).all(|_| bytes.next().is_some_and(|v| v.is_ascii_hexdigit())))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn monster_query(params: &str) -> bool {
+    let params = params.strip_suffix("&remaster=true").unwrap_or(params);
+    let Some((scope, rest)) = params.split_once("&q=") else {
+        return false;
+    };
+    let Some((query, page)) = rest.split_once("&page=") else {
+        return false;
+    };
+    // Consume scopes in canonical order, rejecting duplicates and empty slots.
+    let mut allowed = ["personal", "workspace", "campaign", "index"].into_iter();
+    (scope == "all" || scope.split(',').all(|s| allowed.any(|a| a == s)))
+        && search_value(query, 450)
+        && (page == "0" || !page.starts_with('0'))
+        && page.bytes().all(|b| b.is_ascii_digit())
+        && matches!(page.parse::<u16>(), Ok(0..=1999))
+}
+
 impl WizardSession {
     /// Validate the method and suffix after stripping the exact campaign wizard root.
     /// A native design lease cannot review sources, publish or issue credentials.
@@ -312,7 +347,10 @@ impl WizardSession {
         match (method, suffix) {
             ("GET" | "POST" | "PUT", "")
             | ("GET", "/destinations")
-            | ("POST", "/copy" | "/rules" | "/rules/check") => true,
+            | ("POST", "/copy" | "/rules" | "/rules/check" | "/monsters") => true,
+            ("GET", s) if s.starts_with("/monsters?scope=") => s
+                .strip_prefix("/monsters?scope=")
+                .is_some_and(monster_query),
             ("GET", s) if s.starts_with("/choices?kind=") => s
                 .strip_prefix("/choices?kind=")
                 .and_then(|s| s.split_once("&q="))
@@ -327,8 +365,7 @@ impl WizardSession {
                             | "skills"
                             | "traits"
                             | "languages"
-                    ) && q.len() <= 960
-                        && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+                    ) && search_value(q, 960)
                 }),
             ("GET", s) => s
                 .strip_prefix("/templates?kind=")
@@ -352,8 +389,7 @@ impl WizardSession {
                         q
                     };
                     matches!(kind, "item" | "monster" | "encounter" | "reference")
-                        && q.len() <= 450
-                        && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+                        && search_value(q, 450)
                 }),
             ("DELETE", s) => s
                 .strip_prefix('/')
@@ -452,6 +488,65 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn monster_library_requires_canonical_scopes_and_distinct_write_route() {
+        assert!(WizardSession::permits("POST", "/monsters"));
+        for method in ["GET", "DELETE", "PUT"] {
+            assert!(!WizardSession::permits(method, "/monsters"));
+        }
+        for scope in [
+            "all",
+            "personal",
+            "workspace",
+            "campaign",
+            "index",
+            "workspace,index",
+            "personal,workspace,campaign,index",
+        ] {
+            for tail in ["&q=&page=0", "&q=Sea%20Drake&page=1999&remaster=true"] {
+                let path = format!("/monsters?scope={scope}{tail}");
+                assert!(WizardSession::permits("GET", &path), "{path}");
+                for method in ["POST", "PUT", "DELETE"] {
+                    assert!(!WizardSession::permits(method, &path));
+                }
+            }
+        }
+        for scope in [
+            "",
+            "personal,",
+            ",index",
+            "index,personal",
+            "campaign,campaign",
+            "personal%2Cworkspace",
+            "other",
+            "all,index",
+            "all&scope=index",
+        ] {
+            let path = format!("/monsters?scope={scope}&q=&page=0");
+            assert!(!WizardSession::permits("GET", &path), "{path}");
+        }
+        for tail in [
+            "&q=",
+            "&q=%&page=0",
+            "&q=%ZZ&page=1",
+            "&q=test&page=01",
+            "&q=test&page=-1",
+            "&q=&page=2000",
+            "&q=&page=0&other=1",
+            "&q=&page=0#x",
+            "&q=&page=0&remaster=false",
+            "&q=&remaster=true&page=0",
+            "&q=&page=0&remaster=true&remaster=true",
+        ] {
+            let path = format!("/monsters?scope=all{tail}");
+            assert!(!WizardSession::permits("GET", &path), "{path}");
+        }
+        assert!(!WizardSession::permits(
+            "GET",
+            &format!("/monsters?scope=all&q={}&page=0", "x".repeat(451))
+        ));
+    }
+
     #[test]
     fn native_template_pages_are_bounded_and_read_only() {
         let root = "/templates?kind=monster&q=Glass%20Harbour";

@@ -279,6 +279,10 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (72, include_str!("../migrations/0072_campaign_library.sql")),
     (73, include_str!("../migrations/0073_action_rules.sql")),
     (74, include_str!("../migrations/0074_pf2e_mechanics.sql")),
+    (
+        75,
+        include_str!("../migrations/0075_monster_collections.sql"),
+    ),
 ];
 
 #[tokio::main]

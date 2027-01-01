@@ -243,7 +243,7 @@ fn key(prefix: &str, k: &str) -> String {
     format!("wizard-{prefix}-{k}")
 }
 impl App {
-    fn wizard_seed(&mut self, kind: &str, prefix: &str, draft: &Value) {
+    pub(super) fn wizard_seed(&mut self, kind: &str, prefix: &str, draft: &Value) {
         for (k, _, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let source = if kind == "action" && matches!(*k, "max" | "per") {
                 &draft["frequency"]

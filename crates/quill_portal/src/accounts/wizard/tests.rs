@@ -871,3 +871,163 @@ fn remaster_filter_restarts_and_scopes_each_page() {
     app.set("wizard-pack-kind", "item");
     assert!(!format!("{:?}", app.wizard_workspace()).contains("Remaster Only"));
 }
+
+#[test]
+fn encounter_picker_filters_searches_and_snapshots_without_copying_documents() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:encounter", "");
+    app.set("wizard-name", "First light");
+    app.set("wizard-0-count", "3");
+    app.accounts_action("a:wizard-monster:browse", "");
+    assert!(s(last(&app), "path").ends_with("/monsters?scope=all&q=&page=0"));
+    let results = json!({"monsters":[{"scope":"workspace","id":"private-id","name":"Sentinel","adjustment":"elite","level":2,"collection":"Towers","draft":{"secret":"private"}}],"more":true,"page":0});
+    app.accounts_reply("a:wizard-monsters", results.clone());
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("private-id"));
+    app.accounts_action("a:wizard-monster:filters", "");
+    app.set("wizard-monster-search", "Sea light");
+    for (action, scope) in [
+        ("workspace", "workspace"),
+        ("index", "workspace,index"),
+        ("personal", "personal,workspace,index"),
+        ("clear", "all"),
+    ] {
+        app.accounts_action(&format!("a:wizard-monster:{action}"), "");
+        assert!(
+            s(last(&app), "path")
+                .ends_with(&format!("/monsters?scope={scope}&q=Sea%20light&page=0"))
+        );
+        app.accounts_reply("a:wizard-monsters", results.clone());
+    }
+    app.accounts_action("a:wizard-monster:remaster", "");
+    assert!(s(last(&app), "path").ends_with("page=0&remaster=true"));
+    app.accounts_reply("a:wizard-monsters", results.clone());
+    app.accounts_action("a:wizard-monster:next", "");
+    assert!(s(last(&app), "path").ends_with("page=1&remaster=true"));
+    let mut second = results.clone();
+    second["page"] = json!(1);
+    app.accounts_reply("a:wizard-monsters", second);
+    app.set("wizard-monster-search", "Changed");
+    app.accounts_action("a:wizard-monster:pick:0", "");
+    assert!(app.accounts.wizard.step == Step::Monsters);
+    app.set("wizard-monster-search", "Sea light");
+    app.accounts_action("a:wizard-monster:pick:0", "");
+    let draft = app.wizard_draft().expect("encounter");
+    assert_eq!(
+        draft["creatures"],
+        json!([{"name":"Sentinel","level":2,"count":3}])
+    );
+    app.accounts_action("a:wizard-monster:browse", "");
+    app.accounts_reply("a:wizard-monsters", results);
+    app.accounts_action("a:wizard-monster:pick:0", "");
+    assert_eq!(
+        app.wizard_draft().expect("two groups")["creatures"][1]["count"],
+        1
+    );
+    app.accounts_action("a:wizard-remove", "");
+    app.accounts_action("a:wizard-add", "");
+    assert!(app.get("wizard-1-name").is_empty());
+}
+
+#[test]
+fn reusable_monsters_are_private_by_default_and_version_bound() {
+    for scope in ["personal", "workspace"] {
+        let mut app = open();
+        app.accounts_action("a:wizard-new:monster", "");
+        app.set("wizard-name", "Sentinel");
+        app.set("wizard-scope", scope);
+        app.set("wizard-collection", "Towers");
+        app.accounts_action("a:wizard-save", "");
+        let request = last(&app);
+        assert!(s(request, "path").ends_with("/wizard/monsters"));
+        let body = &request["body"];
+        assert_eq!(body["scope"], scope);
+        assert_ne!(body["shared"], true);
+        let source = json!({"id":"secret-id","scope":scope,"editable":true,"name":"Sentinel","level":1,"version":3,"collection":"Towers","draft":body["draft"]});
+        app.accounts_reply("a:wizard-monster-saved", source.clone());
+        app.accounts_action("a:wizard-monster:manage", "");
+        app.accounts_reply("a:wizard-monsters", json!({"monsters":[source]}));
+        app.accounts_action("a:wizard-monster:pick:0", "");
+        app.accounts_action("a:wizard-monster:edit", "");
+        app.set("wizard-scope", "campaign");
+        app.accounts_action("a:wizard-monster:share", "");
+        app.accounts_action("a:wizard-save", "");
+        let edit = &last(&app)["body"];
+        assert_eq!(edit["scope"], scope);
+        assert_eq!(edit["id"], "secret-id");
+        assert_eq!(edit["version"], 3);
+        assert_eq!(edit["shared"] == true, scope == "workspace");
+    }
+}
+
+#[test]
+fn encounter_roster_is_scoped_and_never_retains_private_documents() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:encounter", "");
+    app.accounts_action("a:wizard-monster:browse", "");
+    app.accounts_reply(
+        "a:wizard-monsters",
+        json!({"page":0,"monsters":[],"more":false}),
+    );
+    app.accounts_action("a:wizard-monster:filters", "");
+    app.accounts_action("a:wizard-monster:index", "");
+    app.accounts_reply("a:wizard-monsters", json!({"monsters":[]}));
+    app.accounts_action("a:wizard-monster:remaster", "");
+    app.accounts_reply("a:wizard-monsters",json!({"page":0,"monsters":[
+        {"scope":"workspace","name":"Wrong scope","level":1},
+        {"scope":"index","name":"Legacy","level":1,"remaster":false},
+        {"scope":"index","name":"Unknown","level":1},
+        {"scope":"index","name":"Malformed","level":"1","remaster":true},
+        {"scope":"index","name":"Guard","level":1,"remaster":true,"publication":"Moonlit coast","draft":{"description":"private"},"id":"private"}
+    ],"more":true}));
+    let rows = &app.accounts.wizard.monsters.results;
+    assert_eq!(arr(rows, "monsters").len(), 1);
+    assert_eq!(rows["monsters"][0]["name"], "Guard");
+    assert!(!rows.to_string().contains("private"));
+    app.accounts_action("a:wizard-monster:next", "");
+    app.accounts_reply(
+        "a:wizard-monsters",
+        json!({"page":u64::MAX,"monsters":[],"more":true}),
+    );
+    assert!(app.accounts.wizard.monsters.results.is_null());
+}
+
+#[test]
+fn stale_monster_edits_do_not_cross_sign_ins_workspaces_or_role_changes() {
+    for (key, value) in [
+        ("user_id", "other"),
+        ("id", "different"),
+        ("role", "player"),
+    ] {
+        let mut app = open();
+        app.accounts_action("a:wizard-new:monster", "");
+        app.set("wizard-name", "Hidden Sentinel");
+        app.set("wizard-scope", "workspace");
+        app.effects.clear();
+        app.workspace[key] = json!(value);
+        assert!(!app.wizard_active());
+        assert!(!format!("{:?}", app.wizard_workspace()).contains("Hidden Sentinel"));
+        app.accounts_action("a:wizard-save", "");
+        assert!(app.effects.is_empty());
+    }
+}
+
+#[test]
+fn reopening_collection_drops_prior_approval_and_rejects_unversioned_edits() {
+    let mut app = open();
+    app.accounts.wizard.approved = json!({"relay_url":"https://example.invalid"});
+    app.set("wizard-token", "private");
+    app.accounts_action("a:wizard-back", "");
+    app.accounts_action("a:wizard-monster:manage", "");
+    assert!(app.accounts.wizard.approved.is_null());
+    assert!(app.get("wizard-token").is_empty());
+    app.accounts_reply("a:wizard-monsters", json!({"page":0,"more":false,"monsters":[
+        {"scope":"workspace","name":"Sentinel","id":"a","editable":true,"level":2,"draft":{"kind":"monster","system":"pf2e","name":"Sentinel"}},
+        {"scope":"personal","name":"Sentinel","id":"b","editable":true,"level":2,"version":1,"draft":{"kind":"monster","system":"pf2e","name":"Another"}}
+    ]}));
+    app.effects.clear();
+    for action in ["pick:0", "edit", "delete", "confirm"] {
+        app.accounts_action(&format!("a:wizard-monster:{action}"), "");
+    }
+    assert!(app.effects.is_empty());
+    assert!(app.accounts.wizard.step == Step::Monsters);
+}

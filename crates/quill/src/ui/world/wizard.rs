@@ -114,6 +114,7 @@ impl Editor {
             "button" => {
                 let entry = n.has("foundry-entry");
                 let component = n.has("template-component");
+                let compact = n.has("tool-icon");
                 let primary = n.has("primary");
                 let a = n.action;
                 let icon = match a.as_str() {
@@ -135,6 +136,10 @@ impl Editor {
                 let selected = n.disabled && a.starts_with("a:wizard-filter:");
                 let mut b = if a == "a:wizard-refresh" {
                     refresh_button(id)
+                } else if let Some(asset) = icon.filter(|_| compact) {
+                    tool_button(id, asset, n.text)
+                        .border_1()
+                        .border_color(gpui::transparent_black())
                 } else {
                     control(id)
                         .aria_label(n.text.clone())
@@ -273,6 +278,12 @@ impl Editor {
                     group = group.flex_row().flex_wrap().items_center();
                 } else {
                     group = group.flex_col();
+                }
+                if n.has("wizard-filter-head") {
+                    group = group.w_full().justify_between();
+                }
+                if n.has("wizard-monster-filters") {
+                    group = group.w_full().max_w(px(590.));
                 }
                 if grid {
                     group = if n.class == "wizard-stat" {
@@ -774,6 +785,18 @@ impl Desktop {
             {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Guardians","draft":monster},
             {"id":Uuid::new_v4(),"status":"draft","origin":"mcp","draft":{"system":"pf2e","name":"Glass Harbour at dusk","kind":"encounter"}},
             {"id":Uuid::new_v4(),"status":"saved","draft":{"system":"pf2e","name":"Beacon keeper","kind":"monster"}}]}));
+        if name == "Bestiary" {
+            model.activate("a:wizard-new:encounter");
+            model.activate("a:wizard-monster:browse");
+            let request = model.request().expect("synthetic encounter search");
+            model.reply(request["tag"].as_str().expect("roster tag"),json!({"page":0,"more":false,"monsters":[
+                {"scope":"personal","name":"Moonlit Diver","level":1,"collection":"Seafarers"},
+                {"scope":"workspace","name":"Coral Drake","level":3,"collection":"Reef"},
+                {"scope":"campaign","name":"Tidewatch Sentinel","level":4,"adjustment":"elite","collection":"Coast/Guardians"},
+                {"scope":"index","name":"Windwatch Guardian","level":3,"publication":"Coastal Creatures","remaster":true}
+            ]}));
+            model.activate("a:wizard-monster:filters");
+        }
         if name == "Template" {
             model.activate("a:wizard-templates");
             model.activate("a:wizard-remaster");

@@ -164,6 +164,17 @@ impl Panel {
             return self.node(field, &caption.text, counter, cx);
         }
         if n.kind == "button" {
+            if n.disabled
+                && n.has("tool-icon")
+                && let Some(icon) = Glyph::ALL.iter().find(|g| g.path() == n.glyph)
+            {
+                return div()
+                    .size(px(metrics::TOUCH))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Controls::new(colours(), 1.).glyph(icon.path(), 18., colours().muted));
+            }
             if n.disabled || n.action.is_empty() {
                 return label(n.text.clone())
                     .min_h(px(metrics::TOUCH))
@@ -182,7 +193,7 @@ impl Panel {
             let glyph = Glyph::ALL.iter().find(|g| g.path() == n.glyph);
             let compact = glyph.is_some() && (n.has("tool-icon") || n.action == "a:wizard-refresh");
             let component = n.has("template-component");
-            let entry = n.has("foundry-entry") || component;
+            let entry = !compact && (n.has("foundry-entry") || component);
             return div().max_w_full().when(entry, |v| v.w_full()).child(
                 action_base(
                     ("wizard-action", id),
@@ -221,16 +232,6 @@ impl Panel {
                         .px_3()
                         .bg(rgb(colours().panel))
                         .child(div().flex_1().min_w_0().py_2().child(n.text.clone()))
-                        .when(component, |v| {
-                            v.role(Role::CheckBox)
-                                .aria_toggled(n.checked.into())
-                                .border_1()
-                                .border_color(rgb(if n.checked {
-                                    colours().accent
-                                } else {
-                                    colours().border
-                                }))
-                        })
                         .when(!component, |v| {
                             v.child(Controls::new(colours(), 1.).glyph(
                                 Glyph::ChevronRight.path(),
@@ -238,6 +239,16 @@ impl Panel {
                                 colours().muted,
                             ))
                         })
+                })
+                .when(component, |v| {
+                    v.role(Role::CheckBox)
+                        .aria_toggled(n.checked.into())
+                        .border_1()
+                        .border_color(rgb(if n.checked {
+                            colours().accent
+                        } else {
+                            colours().border
+                        }))
                 })
                 .max_w_full(),
             );
@@ -337,7 +348,9 @@ impl Panel {
                 )
                 .child(Controls::new(colours(), 1.).action_pips(cost));
         }
-        let mut result = if n.has("row") {
+        let mut result = if n.has("wizard-filter-head") {
+            row().w_full().justify_between()
+        } else if n.has("row") {
             row()
         } else if n.has("wizard-grid") {
             row().items_start().gap_y_2().w_full()

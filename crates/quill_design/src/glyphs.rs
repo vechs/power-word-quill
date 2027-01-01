@@ -65,6 +65,8 @@ glyphs! {
     Export => "export.svg",
     Eye => "eye.svg",
     EyeClosed => "eye-closed.svg",
+    Filter => "filter.svg",
+    FilterCircleXmark => "filter-circle-xmark.svg",
     Fingerprint => "fingerprint.svg",
     Flag => "flag.svg",
     Folder => "folder.svg",
@@ -172,6 +174,9 @@ pub fn icons() -> std::collections::HashMap<&'static str, &'static [u8]> {
         (Glyph::EyeClosed.path(), include_str!("../../quill_server/web/eye-closed.svg")),
         outline!(Glyph::UserTag.path(), r#"<circle cx="9" cy="7" r="4"/><path d="M2 20v-1a6 6 0 0 1 6-6h2M13 12h4l5 5-5 5-5-5v-4a1 1 0 0 1 1-1ZM15.3 15.3h.1"/>"#),
         outline!(Glyph::InputText.path(), r#"<path d="M7 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3M17 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M9 2h6M12 2v20M9 22h6M10 12h4"/>"#),
+        outline!(Glyph::Filter.path(), r#"<path d="M2 4h20l-8 9v6l-4 2v-8Z"/>"#),
+        // Leave a clear seam at the badge instead of painting a theme-specific disc.
+        outline!(Glyph::FilterCircleXmark.path(), r#"<path d="M9 20v-7L2 4h19l-5 5.5"/><circle cx="17.5" cy="17.5" r="5.5"/><path d="m15.7 15.7 3.6 3.6m0-3.6-3.6 3.6"/>"#),
         outline!(Glyph::Fingerprint.path(), r#"<path d="M5 5a10 10 0 0 1 17 7M2 13v-1q0-2 .8-3.8M4 18c1.3-2 1.4-4 1.4-6a6.6 6.6 0 0 1 13.2 0q0 4-1 7M7 20q2-4 2-8a3 3 0 0 1 6 0v2M14.6 17q-.4 2.5-1.5 5M12 12c0 4-.8 7-2 10M21.8 15.5l-.5 2"/>"#),
         outline!(Glyph::Keyboard.path(), r#"<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/>"#),
         outline!(Glyph::Palette.path(), r#"<path d="M12 2a10 10 0 0 0 0 20c2 0 3-1.7 2-3.5S14 15 16 15h2c2.5 0 4-2 4-4C22 6 17.6 2 12 2Z"/><path stroke-width="3" d="M6.5 12h.01M9 7.5h.01M14 6.5h.01M18 10h.01"/>"#),
