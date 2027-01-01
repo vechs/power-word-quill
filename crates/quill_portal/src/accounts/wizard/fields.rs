@@ -1,6 +1,7 @@
 use super::*;
 mod components;
 pub(super) use components::{Parts, action_context, rule_details, supported_rule};
+use quill_design::pf2e::MAX_STRIKE_FEET;
 use quill_design::pf2e_editor::{ActionPips, CATEGORIES, DAMAGE};
 pub(super) enum Field {
     Slots,
@@ -98,6 +99,16 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("damage_category", "Category", OptionalChoice(CATEGORIES)),
             ("damage_condition", "Only when", OptionalText(160)),
             ("attack_traits", "Attack traits (comma-separated)", Tokens),
+            (
+                "range_increment",
+                "Range increment (ft)",
+                OptionalNumber(1, MAX_STRIKE_FEET),
+            ),
+            (
+                "range_max",
+                "Maximum range (ft)",
+                OptionalNumber(1, MAX_STRIKE_FEET),
+            ),
         ],
         "damage_row" => &[
             ("damage", "Additional damage", Text("1d6")),
@@ -167,6 +178,16 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("damage_category", "Category", OptionalChoice(CATEGORIES)),
             ("damage_condition", "Only when", OptionalText(160)),
             ("attack_traits", "Attack traits (comma-separated)", Tokens),
+            (
+                "range_increment",
+                "Range increment (ft)",
+                OptionalNumber(1, MAX_STRIKE_FEET),
+            ),
+            (
+                "range_max",
+                "Maximum range (ft)",
+                OptionalNumber(1, MAX_STRIKE_FEET),
+            ),
         ],
         "equipment" | "passive" | "effect" => &[
             ("name", "Name", Text("")),
@@ -432,6 +453,12 @@ impl App {
             } else {
                 row[k] = value;
             }
+        }
+        if row.get("range_increment").is_some() && row.get("range_max").is_some() {
+            return Err(
+                "Use a range increment or a maximum range, never both. Leave both blank for melee."
+                    .into(),
+            );
         }
         if row["frequency"].is_object()
             && (row["frequency"]["per"].is_null() || row["frequency"]["max"].is_null())

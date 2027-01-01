@@ -63,6 +63,27 @@ class PackTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 damage(dict(damage=unsupported, damageType="fire"))
 
+    def test_strikes_preserve_range_mode_on_templates_and_component_lookups(self):
+        npc = self.monster()
+        strike = npc["items"][0]
+        strike["system"]["range"] = dict(increment=60, max=None)
+        ray = dict(strike, name="Beam", system=dict(strike["system"], range=dict(increment=None, max=120)))
+        npc["items"].append(ray)
+        draft = cache["project"](npc)["draft"]
+        self.assertEqual(draft["range_increment"], 60)
+        self.assertNotIn("range_max", draft)
+        self.assertEqual(draft["attacks"][0]["range_max"], 120)
+        self.assertNotIn("range_increment", draft["attacks"][0])
+        rows = {k: {} for k in cache["KINDS"]}
+        cache["collect"](rows, ray)
+        self.assertEqual(rows["attacks"]["beam"]["range_max"], 120)
+        for bad in ({"max": 10, "increment": 20}, {"max": 0}, {"max": True},
+                    {"max": 10001}, {"increment": "60"}, {"unknown": 10}):
+            ray["system"]["range"] = bad
+            invalid = cache["project"](npc)
+            self.assertNotIn("attacks", invalid["draft"])
+            self.assertIn("Beam", invalid["omitted"])
+
     def test_conditional_strikes_require_known_structure(self):
         npc = self.monster()
         rolls = npc["items"][0]["system"]["damageRolls"]
@@ -273,10 +294,10 @@ class PackTests(unittest.TestCase):
         row = cache["project"](npc)
         self.assertNotIn("resistances", row["draft"])
         self.assertNotIn("rules", row["draft"]["passives"][0])
+        self.assertEqual(row["draft"]["range_increment"], 30)
         self.assertEqual(row["draft"]["preserved"], [
             dict(name="Harbour watch",kind="npc",data=dict(abilities=dict(str=dict(mod=4)))),
             dict(name="physical",kind="resistances",data=dict(type="physical",value=3,exceptions=["silver"])),
-            dict(name="Sword",kind="melee",data=dict(range=dict(increment=30))),
             dict(name="Guard",kind="action",data=dict(rules=[dict(key="Unsupported",predicate=[{"or":["wet","cold"]}])]))])
         self.assertEqual(cache["component"](item), ("passives", dict(name="Guard")))
         self.assertNotIn("hidden", json.dumps(row))

@@ -220,8 +220,15 @@ impl App {
             && s(&self.workspace, "id") == self.accounts.wizard.workspace
             && s(&self.workspace, "user_id") == self.accounts.wizard.user
     }
-    fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, body: Value) {
+    fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, mut body: Value) {
         let state = &mut self.accounts.wizard;
+        // Older servers reject unknown request fields.
+        if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved")
+            && body.get("id").is_some()
+            && state.data["strike_ranges"] == true
+        {
+            body["strike_ranges"] = json!(true);
+        }
         state.pending = tag.into();
         let path = format!(
             "{}/campaigns/{}/wizard{suffix}",
@@ -442,6 +449,18 @@ impl App {
                 let collection = self.get("wizard-collection").trim();
                 if !quill_design::library_path::valid(collection) {
                     self.notice = "Use up to six collection names separated by /, 48 characters each and 256 bytes in total. Leave blank for the root.".into();
+                    return;
+                }
+                if w.kind == "monster"
+                    && w.data["system"] == "pf2e"
+                    && let Some(first) = self.missing_descriptions().first()
+                {
+                    if w.parts.open != Some("actions") {
+                        self.pf_action("open:actions");
+                    }
+                    self.notice = format!(
+                        "Add a description for {first} under Actions or remove the action before saving."
+                    );
                     return;
                 }
                 let status = if action == "a:wizard-save" {

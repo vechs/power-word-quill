@@ -43,6 +43,10 @@ pub(super) struct Monster {
     effects: Vec<Feature>,
     #[serde(default, deserialize_with = "nonempty")]
     attack_traits: Vec<String>,
+    #[serde(default, deserialize_with = "provided")]
+    range_increment: Option<i32>,
+    #[serde(default, deserialize_with = "provided")]
+    range_max: Option<i32>,
     #[serde(default, deserialize_with = "nonempty")]
     extra_damage: Vec<ExtraDamage>,
     #[serde(default, deserialize_with = "provided")]
@@ -72,6 +76,8 @@ impl Monster {
         match (self.strike, self.attack, self.damage, self.damage_type) {
             (None, None, None, None)
                 if self.attack_traits.is_empty()
+                    && self.range_increment.is_none()
+                    && self.range_max.is_none()
                     && self.extra_damage.is_empty()
                     && self.damage_category.is_none()
                     && self.damage_condition.is_none() => {}
@@ -82,6 +88,8 @@ impl Monster {
                     damage,
                     damage_type,
                     attack_traits: self.attack_traits,
+                    range_increment: self.range_increment,
+                    range_max: self.range_max,
                     extra_damage: self.extra_damage,
                     damage_category: self.damage_category,
                     damage_condition: self.damage_condition,
@@ -238,6 +246,7 @@ mod tests {
         assert!(validate(&draft).is_ok());
         for (field, value) in [
             ("strike", json!("Beak")),
+            ("range_max", json!(30)),
             ("attack", json!(4)),
             ("damage", json!(null)),
             ("damage_category", json!("splash")),
@@ -278,6 +287,38 @@ mod tests {
         assert!(validate(&draft).is_err());
         draft["attacks"] = json!(vec![&attack; 9]);
         assert!(validate(&draft).is_ok());
+    }
+
+    #[test]
+    fn range_is_optional_but_never_ambiguous_on_either_attack_shape() {
+        let mut draft = npc();
+        let mut beam =
+            json!({"name":"Beam","attack":9,"damage":"1d8","damage_type":"fire","range_max":40});
+        for (key, value) in beam.as_object().expect("attack") {
+            draft[if key == "name" { "strike" } else { key }] = value.clone();
+        }
+        draft["attacks"] = json!([beam]);
+        assert!(validate(&draft).is_ok());
+        for v in [
+            json!(60),
+            json!(0),
+            json!(null),
+            json!(-1),
+            json!(10001),
+            json!("60"),
+        ] {
+            draft["range_increment"] = v.clone();
+            beam["range_increment"] = v;
+            assert!(validate(&draft).is_err());
+            assert!(!valid_attack(&beam));
+        }
+        beam.as_object_mut().expect("attack").remove("range_max");
+        beam["range_increment"] = json!(60);
+        assert!(valid_attack(&beam));
+        for v in [json!(0), json!(null), json!(-1), json!(10001), json!("60")] {
+            beam["range_increment"] = v;
+            assert!(!valid_attack(&beam));
+        }
     }
 
     #[test]

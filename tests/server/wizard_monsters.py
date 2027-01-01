@@ -99,3 +99,9 @@ def collections(west, east, ws, cid, owner, gm, path, call, template, renew):
     assert api(west,route,gm,delete) == {}
     api(east,route,gm,delete,status=409)
     assert not search("personal")
+    arc = dict(name="Arc", attack=5, damage="2", damage_type="fire", range_max=30)
+    for source in [private, workspace]:
+        created = api(west, route, owner, dict(source, base=base+1, draft=dict(template, attacks=[arc])))
+        legacy = dict(source, base=base+1, id=created["id"], version=1)
+        api(east, route, owner, legacy, status=409)
+        assert api(west, route, owner, dict(legacy, strike_ranges=True))["version"] == 2

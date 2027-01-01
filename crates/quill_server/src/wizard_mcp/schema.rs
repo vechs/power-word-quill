@@ -3,7 +3,8 @@
 use super::tools::{list, number, object};
 use super::*;
 use wizard::pf2e::mechanics::{
-    CATEGORIES, DAMAGE_TYPES, DOMAINS, MAX_COMPONENTS, MAX_RULES, PERIODS, SELECTORS,
+    CATEGORIES, DAMAGE_TYPES, DOMAINS, MAX_COMPONENTS, MAX_RULES, MAX_STRIKE_FEET, PERIODS,
+    SELECTORS,
 };
 
 pub(super) fn rules() -> Value {
@@ -58,12 +59,20 @@ fn attacks(schema: &mut Value, label: &Value) {
         MAX_COMPONENTS,
     );
     fields["extra_damage"] = list(extra, MAX_COMPONENTS);
+    for key in ["range_increment", "range_max"] {
+        fields[key] = number(1, MAX_STRIKE_FEET);
+        fields[key]["description"] = json!(
+            "Feet. Supply either an increment or a fixed maximum for ranged attacks. Omit both for melee."
+        );
+    }
     let mut absent = json!({});
     for (field, definition) in fields.as_object().expect("attack object") {
         let key = if field == "name" { "strike" } else { field };
         schema["properties"][key] = definition.clone();
         absent[key] = json!(false);
     }
+    attack["not"] = json!({"required":["range_increment","range_max"]});
+    schema["not"] = attack["not"].clone();
     schema["properties"]["attacks"] = list(attack, 10);
     schema["if"] = json!({"required":["strike"]});
     schema["then"] = json!({"required":["attack","damage","damage_type"],"properties":{"attacks":{"maxItems":9}}});

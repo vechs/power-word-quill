@@ -76,6 +76,7 @@ fn draft_edits_are_versioned_and_xp_comes_from_server() {
         app.set("wizard-name", "Harbour");
         app.accounts_action("a:wizard-save", "");
         assert_eq!(last(&app)["body"]["id"], "x");
+        assert!(last(&app)["body"].get("strike_ranges").is_none());
         assert_eq!(last(&app)["body"]["base"], 3);
     }
 }
@@ -774,6 +775,72 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
 }
 
 #[test]
+fn incomplete_actions_can_be_skipped_or_completed_without_losing_rules() {
+    let mut app = open();
+    let draft = json!({"name":"Watcher","system":"pf2e","kind":"monster","actions":[
+        {"name":"Flash","cost":"reaction","description":"","rules":[{"key":"Resistance","type":"cold","value":3}]},
+        {"name":"Watch","cost":1,"description":"Watch the horizon."},
+        {"name":"Bell","cost":0,"description":""}
+    ]});
+    app.accounts_action("a:wizard-templates", "");
+    app.accounts_action("a:wizard-find", "");
+    app.accounts_reply(
+        "a:wizard-find",
+        json!({"templates":[{"title":"Watcher","draft":draft}],"page":0,"more":false}),
+    );
+    app.accounts_action("a:wizard-template:0", "");
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Action descriptions needed · 2"));
+    app.accounts_action("a:wizard-skip-blank-actions", "");
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("Action descriptions needed"));
+    app.accounts_action("a:wizard-keep:actions:0", "");
+    app.accounts_action("a:wizard-use-template", "");
+    assert_eq!(app.missing_descriptions(), ["Flash"]);
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    app.accounts_action("a:wizard-save", "");
+    assert!(app.notice.contains("Flash"));
+    assert!(app.accounts.wizard.pending.is_empty());
+    assert_eq!(app.accounts.wizard.parts.open, Some("actions"));
+    app.set("wizard-action-0-description", "Emit a cold flash.");
+    assert!(app.missing_descriptions().is_empty());
+    let saved = app.wizard_draft().expect("complete");
+    assert_eq!(arr(&saved, "actions").len(), 2);
+    assert_eq!(saved["actions"][0]["rules"], draft["actions"][0]["rules"]);
+    assert_eq!(saved["actions"][1], draft["actions"][1]);
+    assert_eq!(
+        app.accounts.wizard.templates["templates"][0]["draft"],
+        draft
+    );
+}
+
+#[test]
+fn range_modes_survive_on_primary_and_extra_strikes() {
+    let mut app = open();
+    app.wizard_edit(
+        "monster",
+        &json!({"name":"Sentinel","strike":"Bow","attack":7,"damage":"1d6",
+        "damage_type":"piercing","range_increment":60,"attacks":[{"name":"Ray","attack":5,
+        "damage_type":"fire","damage":"1d4","range_max":30}]}),
+    );
+    let draft = app.wizard_draft().expect("ranged");
+    assert_eq!(draft["range_increment"], 60);
+    assert_eq!(draft["attacks"][0]["range_max"], 30);
+    let mut nodes = vec![];
+    fields::details(&mut nodes, &json!({"draft":draft}));
+    let summary = format!("{nodes:?}");
+    assert!(summary.contains("60 ft increment") && summary.contains("30 ft maximum"));
+    app.set("wizard--range_max", "15");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard--range_max", "");
+    app.set("wizard--range_increment", "");
+    app.set("wizard-attack-0-range_max", "0");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-attack-0-range_max", "");
+    let melee = app.wizard_draft().expect("converted to melee");
+    assert!(melee.get("range_increment").is_none());
+    assert!(melee["attacks"][0].get("range_max").is_none());
+}
+
+#[test]
 fn ten_strikes_share_one_budget_and_keep_independent_damage() {
     let mut app = open();
     app.accounts_action("a:wizard-new:monster", "");
@@ -1026,10 +1093,12 @@ fn reusable_monsters_are_private_by_default_and_version_bound() {
         app.accounts_action("a:wizard-monster:edit", "");
         app.set("wizard-scope", "campaign");
         app.accounts_action("a:wizard-monster:share", "");
+        app.accounts.wizard.data["strike_ranges"] = json!(true);
         app.accounts_action("a:wizard-save", "");
         let edit = &last(&app)["body"];
         assert_eq!(edit["scope"], scope);
         assert_eq!(edit["id"], "secret-id");
+        assert_eq!(edit["strike_ranges"], true);
         assert_eq!(edit["version"], 3);
         assert_eq!(edit["shared"] == true, scope == "workspace");
     }

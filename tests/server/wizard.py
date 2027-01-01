@@ -278,7 +278,7 @@ def transfers(env, west, east):
     native = api(east, "/devices", gm, dict(label="Native"))
     token = api(west, "/native/wizard", native["token"],
                 dict(username="cartographer", password=password))["token"]
-    api(west, x, token, select, "PUT")
+    assert api(west, x, token, select, "PUT")["strike_ranges"] is True
     draft = dict(system="pf2e", kind="item", name="Ferry token", level=1,
                  rarity="common", bulk="L", price_gp=5, description="A small coin.")
     for bad in [dict(status="published"), dict(collection="/Coast"), dict(collection="A//B"),
@@ -362,6 +362,7 @@ def transfers(env, west, east):
                hp=10, ac=14, speed=10, fortitude=4, reflex=4, will=4, perception=4,
                actions=[dict(name="Ward", cost="reaction", trigger="An ally falls.",
                             description="An ally is protected.")])
+    basic = npc
     # Optional cross-repository contract test with the synthetic v14 connector fixture.
     if fixture := os.environ.get("PWQ_PF2E_ROUNDTRIP"):
         npc = json.loads(Path(fixture).read_text())
@@ -377,6 +378,15 @@ def transfers(env, west, east):
     copied = api(east, x + "/copy", gm, dict(target, target_base=dest, **selected))
     assert any(row["id"] == copied["id"] and row["draft"] == monster
                for row in api(west, y, gm)["drafts"])
+    # A legacy editor never sees these fields. A rejected write must preserve
+    # both the saved strike and its version, including on a different replica.
+    ranged = dict(basic, strike="Bow", attack=6, damage="1d6", damage_type="piercing", range_increment=60)
+    existing = api(west, x, gm, dict(base=saved["revision"], draft=ranged))
+    rid = next(row["id"] for row in existing["drafts"] if row["draft"] == ranged)
+    edit = dict(base=existing["revision"], id=rid, draft=basic)
+    api(east, x, gm, edit, status=409)
+    assert api(west, x, gm) == existing
+    assert api(east, x, gm, dict(edit, strike_ranges=True))["revision"] == edit["base"] + 1
     api(west, b + "/leave", gm, dict(action="leave"), status=204)
     assert not api(west, x + "/destinations", gm)
     api(east, x + "/copy", gm, copy, status=404)

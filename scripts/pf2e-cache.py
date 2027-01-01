@@ -22,7 +22,7 @@ ISO_PERIODS = {"PT1M": "minute", "PT10M": "10-minutes", "PT1H": "hour", "P1D": "
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
 FORMAT = 5
 # Rebuild stale indexes after adding optional fields without breaking older readers.
-PROJECTION = "monster-publication-v1"
+PROJECTION = "monster-range-v2"
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -192,6 +192,17 @@ def strike(data):
     if not 1 <= len(hits) <= MAX_LIST + 1:
         raise ValueError
     attack = dict(attack=number(data["bonus"]["value"]), **damage_roll(hits[0]))
+    # PF2e v14 stores melee and ranged strikes as the same Item type.
+    # Never project an unsupported range as a melee attack.
+    distance = data.get("range")
+    if distance is not None:
+        if not isinstance(distance, dict) or set(distance) - {"increment", "max"}:
+            raise ValueError
+        modes = [key for key, value in distance.items() if value is not None]
+        if len(modes) != 1:
+            raise ValueError
+        key = modes[0]
+        attack["range_" + key] = number(distance[key], 1, 10000)
     if "condition" in attack:
         attack["damage_condition"] = attack.pop("condition")
     if "category" in attack:
@@ -307,7 +318,7 @@ def component_facts(item, row):
     if data.get("rules") and "rules" not in row:
         facts["rules"] = data["rules"]
     if kind == "melee":
-        if data.get("range"):
+        if not row and data.get("range"):
             facts["range"] = data["range"]
         if data.get("subjectToMAP") is not None:
             facts["subjectToMAP"] = data["subjectToMAP"]

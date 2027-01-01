@@ -25,8 +25,11 @@ On desktop, select the **Campaign wizard** tab or press **⌘5** on macOS or **C
 1. In a PF2e campaign, open the destination collection and choose **Browse templates**. The server needs a [PF2e pack index](../server/collaboration.md#optional-pf2e-pack-cache).
 2. Select **monster**. Search by name or leave it blank and choose **Search packs**. The book title or pack name helps distinguish creatures with the same name. **Remaster Only** includes only creatures explicitly marked as Remaster in the source. Turn it off to include Legacy and unlabelled creatures. Use **Next page** to see more.
 3. Choose a monster. Review **Missing or partial mechanics** when shown. Select a checked component to drop it, or select it again to restore it. **Back to results** lets you try a different monster.
-4. Choose **Use as template**. Rename the creature, check its statistics and write descriptions for the actions you keep. The index excludes original descriptions, artwork and scripts.
-5. Choose **Save to library** to store an independent copy. The indexed creature stays unchanged. Future index refreshes leave your copy alone.
+4. Check **Action descriptions needed**. The index excludes original descriptions, artwork and scripts. Keep actions to describe them yourself or choose **Skip undescribed actions** to deselect them and their rules. You can reselect individual actions before copying.
+5. Choose **Use as template**. Rename the creature, check its statistics and write descriptions for the actions you kept. Include triggers for reactions when known.
+6. Choose **Save to library** to store an independent copy. If any descriptions are missing, the wizard opens **Actions** and names the first one to complete or remove. The indexed creature stays unchanged. Future index refreshes leave your copy alone.
+
+If an older template shows a bow as melee, ask the operator to [refresh the index](../server/collaboration.md#optional-pf2e-pack-cache), then select the monster again. For a saved copy, verify each strike against the original or its preserved mechanics and enter the range manually. The wizard cannot reliably match older preserved ranges to renamed or reordered attacks.
 
 ### Build a Pathfinder creature or item
 
@@ -35,6 +38,7 @@ Choose **Monster** and enter the base statistics. Set **normal**, **weak** or **
 | Section | What to enter |
 | --- | --- |
 | **Attacks** | A creature can have zero to ten attacks. **Add primary strike** and **Remove primary strike** control the first one. Each strike counts towards ten. Enter a bonus, damage such as `2d6+3` or `5`, type and optional comma-separated traits such as `agile, finesse`. |
+| **Range** | Leave both fields blank for melee. Enter either **Range increment (ft)** for a weapon with range bands or **Maximum range (ft)** for a fixed limit. Use a whole number from 1 to 10,000. Check each strike individually. |
 | **Damage** | Use **Add damage component** for additional types or dice. Set a category for persistent, precision or splash damage. Leave **Only when** blank for an automatic roll. For example, add `1d4` cold with **Only when** set to “Target is swimming”. The GM rolls that component manually. A strike with only conditional components has no automatic damage roll. |
 | **Actions** | Choose a hollow diamond for a free action, one to three filled diamonds for ordinary actions or the clockwise return arrow for a reaction. Enter the description, then any **Trigger**, **Requirements** and frequency. Put passive abilities in **Passives**. |
 | **Defences** | List **Immunities** by type. Give each **Resistance** or **Weakness** its amount. Use system names or slugs and check any **Text only** warnings in the Foundry review. |

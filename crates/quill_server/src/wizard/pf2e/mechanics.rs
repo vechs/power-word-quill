@@ -3,7 +3,7 @@
 pub(super) use super::combat::slug;
 pub(crate) use super::combat::{
     ACTION_PERIODS as PERIODS, CATEGORIES, COMPONENT_LIMIT as MAX_COMPONENTS,
-    DAMAGE as DAMAGE_TYPES, DOMAINS, RULE_LIMIT as MAX_RULES, SELECTORS,
+    DAMAGE as DAMAGE_TYPES, DOMAINS, MAX_STRIKE_FEET, RULE_LIMIT as MAX_RULES, SELECTORS,
 };
 use super::*;
 
@@ -223,6 +223,10 @@ pub(super) struct Attack {
     pub(super) damage_type: String,
     #[serde(default, deserialize_with = "nonempty")]
     pub(super) attack_traits: Vec<String>,
+    #[serde(default, deserialize_with = "provided")]
+    pub(super) range_increment: Option<i32>,
+    #[serde(default, deserialize_with = "provided")]
+    pub(super) range_max: Option<i32>,
     #[serde(default, deserialize_with = "nonempty")]
     pub(super) extra_damage: Vec<ExtraDamage>,
     #[serde(default, deserialize_with = "provided")]
@@ -234,6 +238,12 @@ impl Attack {
     pub(super) fn valid(&self) -> bool {
         plain(&self.name, false)
             && (-10..=60).contains(&self.attack)
+            && matches!(
+                (self.range_increment, self.range_max),
+                (None, None)
+                    | (Some(1..=MAX_STRIKE_FEET), None)
+                    | (None, Some(1..=MAX_STRIKE_FEET))
+            )
             && valid_damage(
                 &self.damage,
                 &self.damage_type,

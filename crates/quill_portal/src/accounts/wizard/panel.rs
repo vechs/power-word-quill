@@ -160,9 +160,6 @@ impl App {
                     "Use / for nested collections. Leave blank for the library root.",
                 ));
                 rows.push(self.wizard_grid(&w.kind, ""));
-                if w.pack.selected.is_some() && w.kind == "monster" {
-                    rows.push(caption("small","Edit or remove any component. Supply descriptions for the actions you keep before saving."));
-                }
                 if pf && matches!(w.kind.as_str(), "monster" | "item") {
                     self.pf_editor(&mut rows);
                 }
