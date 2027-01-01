@@ -232,6 +232,11 @@ async fn action(
     }
     if op == "overview" {
         data["support"] = json!(console.support);
+        if std::env::var_os("PWQ_PF2E_CACHE").is_some() {
+            data["catalogue"] = tokio::task::spawn_blocking(crate::wizard::templates::review_queue)
+                .await
+                .unwrap_or(Value::Null);
+        }
         let client = &console.client;
         data["pools"] = Value::Array(
             join_all(console.pools.iter().map(|(name, url)| async move {

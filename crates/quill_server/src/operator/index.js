@@ -5,6 +5,7 @@ const dialog=document.querySelector('dialog')
 function lock(){
     key=''; generation++; refreshId++; clearTimeout(idle)
     snapshot=null
+    catalogue(null)
     el('export').disabled=true
     el('attention').open=false
     el('history').scrollTop=0
@@ -165,7 +166,44 @@ function sample({captured,database,pools,inference,intelligence}){
     if(offset>0)viewport.scrollTop=offset+row.getBoundingClientRect().height
 }
 
+let pendingBooks=[]
+const reasons={publication:'Publication needs approval',credit:'Missing or ambiguous attribution',
+    notice:'Changed or missing licence file',labels:'Unreviewed labels',metadata:'Missing publication or licence',
+    embedded:'Mixed embedded sources',unique:'Unique content',reserved:'Reserved term'}
+function listBooks(){
+    const q=el('catalogue-query').value.toLowerCase().trim()
+    const list=el('catalogue-list'), top=list.scrollTop
+    const matches=pendingBooks.map(row=>[row.publication,row.license,reasons[row.reason],row.count].join(' · '))
+        .filter(label=>label.toLowerCase().includes(q))
+    list.replaceChildren(...matches.map(label=>node('p',label)))
+    if(!matches.length)list.append(node('p',q?'No matching decisions.':'No pending decisions.'))
+    list.scrollTop=top
+}
+el('catalogue-query').oninput=listBooks
+function catalogue(data){
+    const section=el('catalogue')
+    pendingBooks=data?.pending??[]
+    section.hidden=!data
+    if(!data){
+        section.open=false
+        el('catalogue-title').textContent='Game content review'
+        el('catalogue-counts').replaceChildren()
+        el('catalogue-list').replaceChildren()
+        el('catalogue-query').value=''
+        return
+    }
+    const count=pendingBooks.reduce((n,row)=>n+row.count,0)
+    el('catalogue-title').textContent='Game content review · '+(data.changes?count+' pending':data.status)
+    const c=data.changes
+    el('catalogue-counts').textContent=c?
+        [data.approved+' approved', c.new+' new', c.changed+' changed', c.removed+' removed', c.unchanged+' unchanged'].join(' · '):
+        'No automatic review report available. Check the configured policy and cache.'
+    el('catalogue-query').parentElement.hidden=!c
+    if(c)listBooks()
+    else el('catalogue-list').replaceChildren()
+}
 function health(data){
+    catalogue(data.catalogue)
     const {connected,capacity}=data.database
     const pressure=connected>=capacity*.9
     const message=connected>=capacity?'Ordinary limit reached':

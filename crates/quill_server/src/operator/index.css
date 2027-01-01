@@ -106,3 +106,5 @@ dd{margin:2px 0 0;font-size:17px;font-weight:600}
     #trend th span{display:block}
     #samples .warn svg{margin-right:2px}
 }
+
+#catalogue-list{max-height:20rem;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}#catalogue-list p{padding:.4rem 0;margin:0}#catalogue input{max-width:100%}
