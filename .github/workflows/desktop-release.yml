@@ -60,6 +60,23 @@ jobs:
             exit 1
           fi
 
+      - name: Stamp the compatibility contract shared with server images
+        if: steps.scope.outputs.version != ''
+        env:
+          REVISION: ${{ steps.scope.outputs.commit }}
+        run: |
+          jq --arg tag "$GITHUB_REF_NAME" --arg sha "$REVISION" '
+            .server.revision=$sha | .server.release=$tag |
+            .desktop.release=$tag | .android.release=$tag' \
+            crates/quill_server/src/compatibility.json > compatibility.json
+          sha256sum compatibility.json > compatibility.json.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.scope.outputs.version != ''
+        with:
+          name: pwq-compatibility
+          path: compatibility.json*
+          if-no-files-found: error
+
   server:
     name: Server release
     needs: preflight
@@ -448,7 +465,11 @@ jobs:
           COMMIT: ${{ needs.preflight.outputs.commit }}
         run: |
           [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          assets=()
+          sha256sum compatibility.json | cmp - compatibility.json.sha256
+          jq -e --arg tag "$VERSION" --arg sha "$COMMIT" '
+            .schema==1 and .server.revision==$sha and .server.release==$tag and
+            .desktop.release==$tag and .android.release==$tag' compatibility.json
+          assets=(compatibility.json compatibility.json.sha256)
           for target in macos-arm64.zip linux-{amd64,arm64}.tar.gz windows-{amd64,arm64}.zip android-arm64.apk; do
             file="power-word-quill-$target"
             sha256sum "$file" | cmp - "$file.sha256"

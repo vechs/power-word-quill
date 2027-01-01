@@ -3,8 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
 import hmac
-import time
 import json
+import time
+import urllib.request
 import os
 from pathlib import Path
 import subprocess
@@ -23,6 +24,15 @@ def exercise(env, west, east):
         assert (process.returncode != 0) == reject, process.stderr
         return process.stdout.strip()
 
+    with urllib.request.urlopen(west+"/compatibility.json", timeout=5) as response:
+        contract=json.load(response)
+        assert response.headers.get('Cache-Control')=='no-store'
+    assert contract["server"]["apis"]==[1]
+    assert contract["android"]["requires_api"]==contract["desktop"]["requires_api"]==1
+    with server(dict(env, PWQ_BASE_PATH="/pwq")) as prefixed:
+        with urllib.request.urlopen(prefixed+"/pwq/api/v1/compatibility.json", timeout=5) as response:
+            assert json.load(response)==contract
+            assert response.headers.get('pwq-api-versions')=='1'
     password = env["PWQ_ADMIN_PASSWORD"]
     signed = api(west, "/login", body=dict(username="admin", password=password))
     owner = signed["token"]

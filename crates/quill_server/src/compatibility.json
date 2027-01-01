@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "server": { "apis": [1] },
+  "desktop": { "requires_api": 1 },
+  "android": { "requires_api": 1 },
+  "relay": {
+    "discovery": "/compatibility.json",
+    "review": "/v2/browser-wizard",
+    "paired_review": "wizard_grant"
+  },
+  "connector": {
+    "reported_by": "relay",
+    "folders": "export_folders",
+    "linked_encounter": "encounter_set",
+    "ranged_attack": "strike_range"
+  }
+}

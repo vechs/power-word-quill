@@ -41,6 +41,9 @@ jobs:
         with:
           context: ${{ matrix.component == 'server' && '.' || 'crates/quill_worker' }}
           file: crates/quill_${{ matrix.component }}/Containerfile
+          build-args: |
+            PWQ_BUILD_REVISION=${{ inputs.commit }}
+            PWQ_RELEASE_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
           platforms: linux/${{ matrix.arch }}
           tags: pwq-${{ matrix.component }}:test-${{ matrix.arch }}
           labels: |

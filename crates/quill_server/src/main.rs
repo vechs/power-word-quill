@@ -3,6 +3,7 @@ mod annotations;
 mod auth;
 mod changes;
 mod collections;
+mod compatibility;
 mod demo;
 mod entitlements;
 mod extensions;
@@ -358,14 +359,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(annotations::routes())
         .merge(search::routes())
         .merge(collections::routes())
+        .route("/compatibility.json", get(compatibility::read))
         .route("/capabilities", get(entitlements::read))
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .merge(replication::routes())
         .merge(library::routes())
-        .merge(media::routes());
+        .merge(media::routes())
+        .layer(
+            tower_http::set_header::SetResponseHeaderLayer::if_not_present(
+                header::HeaderName::from_static("pwq-api-versions"),
+                header::HeaderValue::from_str(&compatibility::api_header())?,
+            ),
+        );
     let mut app = Router::new()
         .merge(materials::public::routes(public_handouts)?)
+        .route("/compatibility.json", get(compatibility::read))
         .route("/power-word-quill.svg", get(app_logo))
         .route(
             "/invitation-tabs.js",

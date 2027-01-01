@@ -14,6 +14,8 @@ COPY crates/quill_design/src/preferences.rs /build/quill_design/src/preferences.
 COPY crates/quill_server/src/ ./src/
 COPY crates/quill_server/migrations/ ./migrations/
 COPY crates/quill_server/web/ ./web/
+ARG PWQ_RELEASE_TAG
+ARG PWQ_BUILD_REVISION
 RUN cargo build --locked --release -j "$CARGO_BUILD_JOBS"
 
 FROM docker.io/library/debian:trixie-slim
