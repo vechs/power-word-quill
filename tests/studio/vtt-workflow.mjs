@@ -16,6 +16,8 @@ const prefix=process.env.PWQ_TEST_PREFIX || ''
 // One full page and one distinct second-page creation. Never read an
 // operator's cache or import real game data into screenshots.
 const templateTitle='Windwatch Guardian'
+const templateProse='The guardian signals lost ships with [[Flare|Spell]].'
+const templateCopy='Breakwater Sentinel'
 function syntheticIndex(){
     const entries=Array.from({length:21},(_,index)=>{
         const title=index===20 ? templateTitle : 'Beacon guard '+(index+1)
@@ -25,7 +27,12 @@ function syntheticIndex(){
             strike:'Claw',attack:12,damage:'1d8+5',damage_type:'slashing',
             traits:['elemental'],languages:['common'],skills:[{name:'stealth',modifier:8}],
             actions:[{name:'Harbour cry',cost:1,description:''},{name:'Gale',cost:2,description:''}],
-            passives:[{name:'Wind sense',description:''}]
+            passives:[{name:'Wind sense',description:'Feel incoming squalls.'}]
+        }
+        if(index===20){
+            draft.description=templateProse
+            draft.spellcasting=[{name:'Beacon magic',mode:'prepared',tradition:'primal',dc:18,attack:8,
+                slots:[0,2,1],spells:[{name:'Flare',rank:1,uses:2},{name:'Swell',rank:2,uses:1}]}]
         }
         return {title,kind:'monster',pack:'pf2e.coast',publication:index===20?'Coastal Creatures':'Tales of the Old Pier',remaster:index===20,draft}
     })
@@ -83,6 +90,10 @@ async function exerciseWorkspace(host,url,password){
             const focus={strikes:'Attack name',casting:'Casting entry','monster-automation':'Applies to'}[name]
             if(focus){
                 await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent===${JSON.stringify(focus)}).scrollIntoView({block:'center'})`)
+                await delay(100)
+            }
+            if(name==='template-spells'){
+                await evaluate(`[...document.querySelectorAll('.wizard-review h3')].find(el=>el.textContent==='Spellcasting').scrollIntoView({block:'center'})`)
                 await delay(100)
             }
             if(['remaster','bestiary'].includes(name))await evaluate('document.querySelector(".wizard-header").scrollIntoView()')
@@ -278,6 +289,8 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('Use as template'))
     await wait(option('.wizard-template-pick','Harbour cry')+'!=null')
     await wait(option('.wizard-template-pick','Gale')+'!=null')
+    await wait(has(templateProse))
+    await wait(has('Beacon magic · 2 spells'))
     await wait(has('Action descriptions needed · 2'))
     await click('Skip undescribed actions')
     await wait('!'+has('Action descriptions needed'))
@@ -286,20 +299,26 @@ async function exerciseWorkspace(host,url,password){
     await shots('template')
     await click('Use as template')
     await wait(has('Actions · 1'))
+    await wait(has('Spellcasting · 1 · 2 spells'))
+    await wait(has('[[Fireball|Spell]]'))
+    await fill('Name',templateCopy)
     const descriptions=`[...document.querySelectorAll('.wizard-workspace label')].filter(el=>el.querySelector('span')?.textContent==='Action description')`
     await wait(descriptions+'.length===1')
     assert.equal(await evaluate(descriptions+'[0].querySelector("textarea,input").value'),'')
     await click('Save to library')
     await wait(has('Add a description for Harbour cry'))
-    await fill('Action description','Warn the harbour patrol of a sudden squall.')
+    const warning='Warn the harbour patrol of a sudden [[Swell]].'
+    await fill('Action description',warning)
     await click('Save to library')
     await wait(has('Suggest rules · Harbour cry'))
-    await wait(has('Warn the harbour patrol of a sudden squall.'))
+    await wait(has(warning))
     assert.equal(await evaluate(has('Gale')),false)
     assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),['Harbour cry, 1 action'])
+    for(const inherited of [templateProse,'Feel incoming squalls.','Flare · Rank 1 × 2','Swell · Rank 2 × 1'])await wait(has(inherited))
     await shots('template-copy')
+    await shots('template-spells')
     await click('Back to library')
-    await wait(has(templateTitle+' · Saved'))
+    await wait(has(templateCopy+' · Saved'))
     console.log('Campaign GM, encounter evaluation, saved monster rules, library navigation and selective template copying passed')
 }
 
