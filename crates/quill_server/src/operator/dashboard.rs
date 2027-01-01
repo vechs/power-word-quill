@@ -8,11 +8,12 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::future::join_all;
+use quill_config as env;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
-use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 struct Console {
@@ -232,7 +233,7 @@ async fn action(
     }
     if op == "overview" {
         data["support"] = json!(console.support);
-        if std::env::var_os("PWQ_PF2E_CACHE").is_some() {
+        if quill_config::var_os("PWQ_PF2E_CACHE").is_some() {
             data["catalogue"] = tokio::task::spawn_blocking(crate::wizard::templates::review_queue)
                 .await
                 .unwrap_or(Value::Null);

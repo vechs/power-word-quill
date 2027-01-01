@@ -1,10 +1,11 @@
 //! The operator chooses exactly one backend. A lease cannot select a URL,
 //! add tools, override provider limits or forward a PWQ authorisation header.
 use super::{Completion, Job, LIMIT, Result, Worker, endpoint};
+use quill_config as env;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{env, time::Duration};
+use std::time::Duration;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Usage {

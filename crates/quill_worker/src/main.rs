@@ -3,11 +3,11 @@ mod download;
 mod language;
 mod plan;
 mod speech;
+use quill_config as env;
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::Deserialize;
 use speech::Completion;
 use std::{
-    env,
     fs::File,
     io::Read,
     process::{ExitCode, Stdio},
@@ -80,7 +80,7 @@ async fn command(mut cmd: Command) -> Result<()> {
     let status = timeout(
         Duration::from_secs(6 * 3600),
         cmd.env_clear()
-            .env("PATH", env::var_os("PATH").unwrap_or_default())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -314,11 +314,24 @@ impl Worker {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    if let Err(error) = env::init("worker") {
+        eprintln!("{error}");
+        return ExitCode::FAILURE;
+    }
+    let command = std::env::args().nth(1);
+    if command.as_deref() == Some("--print-config") {
+        println!("{}", env::report("worker"));
+        return ExitCode::SUCCESS;
+    }
     let Ok(worker) = Worker::new() else {
         eprintln!("Check PWQ_SERVER_URL, PWQ_WORKER_TOKEN and the language model configuration.");
         return ExitCode::FAILURE;
     };
-    let once = env::args().nth(1).as_deref() == Some("--once");
+    if command.as_deref() == Some("--check-config") {
+        println!("Worker configuration valid. No jobs claimed.");
+        return ExitCode::SUCCESS;
+    }
+    let once = command.as_deref() == Some("--once");
     loop {
         let result = worker.once().await;
         if result.is_err() {

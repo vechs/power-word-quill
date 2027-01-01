@@ -1,5 +1,6 @@
 FROM docker.io/library/rust:1.100.0-slim-trixie AS build
 WORKDIR /build
+COPY config/ ./config/
 COPY Cargo.toml Cargo.lock ./
 # Keep compiled dependencies in a reusable layer when only PWQ changes.
 ARG CARGO_BUILD_JOBS=3

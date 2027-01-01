@@ -13,6 +13,8 @@ Usage
   --dashboard                              Run the separate loopback operator dashboard
 
 Read-only checks
+  --check-config                           Validate settings offline
+  --print-config                           Print redacted settings and sources
   --check-schema                           Print current and pending versions
   --intelligence-plan ACCOUNT              Check managed allowance and UTC monthly usage
   --usage-report                           Print private workspace storage counts

@@ -1,5 +1,6 @@
 FROM docker.io/library/rust:1.100.0-slim-trixie AS build
 WORKDIR /build/quill_server
+COPY crates/quill_worker/config/ /build/quill_worker/config/
 COPY crates/quill_intelligence/ /build/quill_intelligence/
 COPY crates/quill_server/Cargo.toml crates/quill_server/Cargo.lock ./
 # Keep compiled dependencies in a reusable layer when only PWQ changes.

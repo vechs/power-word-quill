@@ -98,7 +98,7 @@ pub(super) async fn migrate(pool: &PgPool, expected: Option<&str>) -> Result<()>
 /// The HTTP service normally bootstraps the initial account. Operators that
 /// provision separately can remove migration credentials from every replica.
 pub(super) async fn prepare(pool: &PgPool, serving: bool) -> Result<()> {
-    match std::env::var_os("PWQ_SCHEMA_MODE").as_deref() {
+    match quill_config::var_os("PWQ_SCHEMA_MODE").as_deref() {
         None => (),
         Some(raw) if raw == "auto" => (),
         Some(raw) if raw == "verify" => {

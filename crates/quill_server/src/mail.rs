@@ -5,7 +5,8 @@ use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     transport::smtp::authentication::Credentials,
 };
-use std::{env, net::IpAddr, time::Duration};
+use quill_config as env;
+use std::{net::IpAddr, time::Duration};
 use tokio::{sync::Semaphore, time::timeout};
 
 type Transport = AsyncSmtpTransport<Tokio1Executor>;

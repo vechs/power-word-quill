@@ -9,9 +9,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use quill_config as env;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{
-    env,
     fmt::Write,
     io,
     sync::{

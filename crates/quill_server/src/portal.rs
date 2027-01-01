@@ -8,8 +8,9 @@ use axum::{
     routing::get,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use quill_config as env;
 use sha2::{Digest, Sha256};
-use std::{env, fs, io, path::Path};
+use std::{fs, io, path::Path};
 
 /// Only a real, authenticated-library shell needs the same-origin referrer policy.
 #[derive(Clone)]

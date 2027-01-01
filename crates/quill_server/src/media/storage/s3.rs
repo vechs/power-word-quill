@@ -40,6 +40,9 @@ pub(super) fn open(bucket: &str) -> ApiResult<Operator> {
     }
     opendal::install_default();
     let mut config = S3::default().bucket(bucket).default_region("us-east-1");
+    if let Ok(region) = env::var("AWS_REGION").or_else(|_| env::var("AWS_DEFAULT_REGION")) {
+        config = config.region(&region);
+    }
     for name in [
         "AWS_ENDPOINT_URL_S3",
         "AWS_ENDPOINT_URL",

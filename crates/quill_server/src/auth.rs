@@ -466,11 +466,7 @@ pub(super) async fn bootstrap(pool: &PgPool) -> ApiResult<()> {
         .fetch_one(&mut *tx)
         .await?
     {
-        let password = if let Ok(file) = env::var("PWQ_ADMIN_PASSWORD_FILE") {
-            std::fs::read_to_string(file)?.trim_end().to_owned()
-        } else {
-            env::var("PWQ_ADMIN_PASSWORD").unwrap_or_default()
-        };
+        let password = env::var("PWQ_ADMIN_PASSWORD").unwrap_or_default();
         if password.is_empty() {
             return Err(ApiError(
                 StatusCode::BAD_REQUEST,
@@ -726,8 +722,11 @@ pub(super) fn invitation_policy(
     }
 }
 
+fn requires_invitation() -> bool {
+    invitation_policy(&env::var("PWQ_REQUIRE_INVITATION")).unwrap_or(true)
+}
 async fn registration(State(state): State<AppState>) -> Json<Value> {
-    let mut policy = json!({"require_invitation": state.require_invitation});
+    let mut policy = json!({"require_invitation": requires_invitation()});
     if state.mail.is_some() {
         policy["recovery"] = true.into();
     }
@@ -746,7 +745,7 @@ async fn register(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    if state.require_invitation && code.is_none() {
+    if requires_invitation() && code.is_none() {
         return Err(DENIED);
     }
     let name = username(&body.username)?;

@@ -9,9 +9,10 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::{StreamExt, stream};
+use quill_config as env;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{env, ops::Range, sync::OnceLock};
+use std::{ops::Range, sync::OnceLock};
 use uuid::Uuid;
 
 mod clip;

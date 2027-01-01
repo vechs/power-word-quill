@@ -35,9 +35,10 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
+use quill_config as env;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use std::{env, io, sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 use tokio::{
     sync::{Semaphore, broadcast, watch},
     time::timeout,
@@ -50,7 +51,6 @@ struct AppState {
     pool: PgPool,
     changes: broadcast::Sender<changes::Change>,
     login: Arc<Semaphore>,
-    require_invitation: bool,
     public_handouts: bool,
     mail: Option<Arc<mail::Mailer>>,
     factor_key: Option<Arc<ring::aead::LessSafeKey>>,
@@ -300,10 +300,22 @@ const MIGRATIONS: &[(i32, &str)] = &[
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = env::args().skip(1).collect();
+    let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(args.as_slice(), ["--help" | "-h"]) {
         println!("{}", operator::HELP);
+        return Ok(());
+    }
+    env::init("server")?;
+    if args == ["--print-config"] {
+        println!("{}", env::report("server"));
+        return Ok(());
+    }
+    if args == ["--check-config"] {
+        check_configuration()?;
+        println!(
+            "Server configuration valid. Database, network and first-run account state were not probed."
+        );
         return Ok(());
     }
     // The standalone tour exposes no account, media or administration routes.
@@ -332,7 +344,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let base = portal::configure_base("")?;
     let portal = portal::Portal::configured()?;
-    let require_invitation = auth::invitation_policy(&env::var("PWQ_REQUIRE_INVITATION"))?;
     let mail = mail::Mailer::configured()?.map(Arc::new);
     auth::hints::validate()?;
     relay::configure()?;
@@ -356,7 +367,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         metrics: Arc::clone(&metrics),
         pool,
         login: Arc::new(Semaphore::new(4)),
-        require_invitation,
         public_handouts,
         mail,
         factor_key: auth::factor_key()?,
@@ -515,6 +525,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::var("PWQ_DEMO").as_deref() == Ok("1") {
         app = app.merge(demo::routes(portal.as_ref(), &format!("{base}/demo")));
     }
+    if std::env::var_os("PWQ_CONFIG_FILE").is_some_and(|path| !path.is_empty()) {
+        tokio::spawn(async {
+            let mut failed = false;
+            loop {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let rejected =
+                    !matches!(tokio::task::spawn_blocking(env::reload).await, Ok(Ok(())));
+                if rejected && !failed {
+                    eprintln!("Configuration reload rejected. Keeping previous settings.");
+                }
+                failed = rejected;
+            }
+        });
+    }
     let monitor = operations::serve(state.clone()).await?;
     let (extension_pool, draining) = (state.pool.clone(), state.draining.clone());
     let app = app
@@ -566,4 +590,40 @@ async fn shutdown() {
         tokio::select! { _=term.recv()=>return, _=tokio::signal::ctrl_c()=>return }
     }
     let _ = tokio::signal::ctrl_c().await;
+}
+
+fn check_configuration() -> Result<(), Box<dyn std::error::Error>> {
+    let database = env::var("PWQ_DATABASE_URL").map_err(|_| "Set PWQ_DATABASE_URL")?;
+    database
+        .parse::<sqlx::postgres::PgConnectOptions>()
+        .map_err(|_| "Invalid PWQ_DATABASE_URL")?;
+    portal::configure_base("")?;
+    let _router = security::protect(Router::new())?;
+    let _mailer = mail::Mailer::configured()?;
+    let _key = auth::factor_key()?;
+    auth::hints::validate()?;
+    relay::configure()?;
+    extensions::configure()?;
+    let set = |name: &str| env::var(name).is_ok_and(|v| !v.is_empty());
+    if let Ok(pass) = env::var("PWQ_ADMIN_PASSWORD")
+        && !pass.is_empty()
+        && !(12..=512).contains(&pass.len())
+    {
+        return Err("PWQ_ADMIN_PASSWORD requires 12–512 bytes".into());
+    }
+    for provider in ["DISCORD", "GOOGLE", "FACEBOOK", "OIDC"] {
+        let id = set(&format!("PWQ_{provider}_CLIENT_ID"));
+        let secret = set(&format!("PWQ_{provider}_CLIENT_SECRET"));
+        if id != secret
+            || id && (!set("PWQ_PUBLIC_ORIGIN") || provider == "OIDC" && !set("PWQ_OIDC_ISSUER"))
+        {
+            return Err(
+                format!("Check PWQ_{provider} credentials, issuer and PWQ_PUBLIC_ORIGIN").into(),
+            );
+        }
+    }
+    if env::var_os("PWQ_S3_BUCKET").is_some() {
+        media::configure().map_err(|_| "Check S3 configuration")?;
+    }
+    Ok(())
 }

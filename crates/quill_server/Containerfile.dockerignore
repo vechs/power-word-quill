@@ -42,3 +42,6 @@
 !dist/hybrid/portal.css.br
 !dist/hybrid/quill_studio_bg.wasm
 !dist/hybrid/quill_studio_bg.wasm.br
+
+!crates/quill_worker/config/Cargo.toml
+!crates/quill_worker/config/src/**
