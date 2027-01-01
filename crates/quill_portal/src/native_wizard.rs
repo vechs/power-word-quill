@@ -288,6 +288,9 @@ mod tests {
             "name":"Guard","kind":"monster","system":"pf2e","level":3,"hp":48,"ac":19,"speed":25,
             "fortitude":10,"reflex":8,"will":7,"perception":9,"strike":"Claw","attack":12,
             "damage":"1d8+5","damage_type":"slashing","traits":["water","elemental"],
+            "description":"A warder watches the reef. See [[Gale|Spell]].",
+            "spellcasting":[{"name":"Tide","mode":"prepared","tradition":"primal","dc":18,"attack":8,
+                "slots":[0,2],"spells":[{"name":"Gale","rank":1,"uses":2}]}],
             "actions":[{"name":"Gale","cost":2,"description":""}]
         }}]}));
         w.activate("a:wizard-template:0");
@@ -305,6 +308,14 @@ mod tests {
         let save = w.request().expect("save");
         let draft = &save["body"]["draft"];
         assert_eq!(draft["name"], "Reef guard");
+        assert_eq!(
+            draft["description"],
+            "A warder watches the reef. See [[Gale|Spell]]."
+        );
+        assert_eq!(
+            draft["spellcasting"][0]["spells"],
+            json!([{"name":"Gale","rank":1,"uses":2}])
+        );
         assert_eq!(draft["traits"], json!(["water"]));
         assert!(draft.get("actions").is_none());
     }

@@ -498,6 +498,11 @@ impl App {
             .collect()
     }
 
+    pub(in super::super) fn casting_label(&self, label: &str, spells: usize) -> String {
+        let unit = self.message(if spells == 1 { "spell" } else { "spells" });
+        format!("{label} · {spells} {unit}")
+    }
+
     pub(in super::super) fn pf_editor(&self, rows: &mut Vec<Node>) {
         let w = &self.accounts.wizard;
         if w.kind == "monster" {
@@ -535,15 +540,22 @@ impl App {
         for &section in sections(&w.kind) {
             let count = w.parts.rows(section).count();
             let active = w.parts.open == Some(section.key);
+            let title = self.message(if section.key == "attacks" && !w.parts.primary {
+                "Attacks"
+            } else {
+                section.label
+            });
+            let mut label = format!("{title} · {count}");
+            if section.key == "spellcasting" && count > 0 {
+                let spells = w
+                    .parts
+                    .rows(section)
+                    .map(|p| w.parts.children(&p.prefix).len())
+                    .sum();
+                label = self.casting_label(&label, spells);
+            }
             rows.push(disclosure(
-                format!(
-                    "{} · {count}",
-                    self.message(if section.key == "attacks" && !w.parts.primary {
-                        "Attacks"
-                    } else {
-                        section.label
-                    })
-                ),
+                label,
                 &format!("a:wizard-pf:open:{}", section.key),
                 active,
             ));

@@ -194,6 +194,12 @@ impl App {
                         self.get("wizard-description"),
                     ),
                 ));
+                if pf {
+                    rows.push(caption(
+                        "small",
+                        "Link a Foundry item in a description with [[Fireball]] or specify its type with [[Fireball|Spell]]. Links resolve when you export.",
+                    ));
+                }
                 rows.push(row(vec![
                     command("Discard edits", "a:wizard-back"),
                     command(

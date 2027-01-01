@@ -13,7 +13,7 @@ impl Parts {
             _ => None,
         }
     }
-    fn children(&self, owner: &str) -> &[String] {
+    pub(super) fn children(&self, owner: &str) -> &[String] {
         self.nested.get(owner).map_or(&[], Vec::as_slice)
     }
 }
@@ -82,7 +82,7 @@ impl App {
         };
         let children = parts.children(owner);
         let (title, add, remove) = if kind == "spell" {
-            rows.push(caption("small","Enter slot counts separated by commas from rank 0. Spell names and ranks are references, without automated spell effects."));
+            rows.push(caption("small","Enter slot counts separated by commas from rank 0. Use the exact spell name so the connector can find it in Foundry."));
             ("Spell", "Add spell", "Remove spell")
         } else {
             rows.push(caption(

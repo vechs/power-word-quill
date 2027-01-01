@@ -775,6 +775,66 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
 }
 
 #[test]
+fn renamed_template_keeps_full_prose_and_selected_spells_through_foundry_review() {
+    let mut app = open();
+    let spells = (0..26)
+        .map(|i| {
+            json!({
+                "name":format!("Tide {i}"), "rank":i / 4, "uses":if i == 20 {2} else {1}
+            })
+        })
+        .collect::<Vec<_>>();
+    let draft = json!({
+        "name":"Keeper","kind":"monster","system":"pf2e",
+        "description":format!("The keeper guards {}. Cast [[Tide 20|Spell]].", "燈".repeat(220)),
+        "actions":[{"name":"Flare","cost":2,"description":"Cast [[Tide 20]]."}],
+        "spellcasting":[
+            {"name":"Water","mode":"prepared","tradition":"primal","attack":12,"dc":22,
+             "slots":[4,4,4,4,4,5,2],"spells":spells},
+            {"name":"Fire","mode":"innate","tradition":"arcane","attack":8,"dc":18,
+             "spells":[{"name":"Flame","rank":3}]}
+        ]
+    });
+    app.accounts_action("a:wizard-templates", "");
+    app.accounts_action("a:wizard-find", "");
+    app.accounts_reply(
+        "a:wizard-find",
+        json!({"templates":[{"title":"Keeper","draft":draft}],"page":0,"more":false}),
+    );
+    app.accounts_action("a:wizard-template:0", "");
+    let picker = format!("{:?}", app.wizard_workspace());
+    assert!(picker.contains("The keeper guards"));
+    assert!(picker.contains("Water · 26 spells"));
+    assert!(picker.contains("Fire · 1 spell"));
+    assert!(!picker.contains("Action descriptions needed"));
+    app.accounts_action("a:wizard-keep:spellcasting:1", "");
+    app.accounts_action("a:wizard-use-template", "");
+    let edit = format!("{:?}", app.wizard_workspace());
+    assert!(edit.contains("Spellcasting · 1 · 26 spells"));
+    assert!(edit.contains("[[Fireball|Spell]]"));
+    app.set("wizard-name", "Reef keeper");
+    app.accounts_action("a:wizard-save", "");
+    let saved = &last(&app)["body"]["draft"];
+    assert_eq!(saved["name"], "Reef keeper");
+    assert_eq!(saved["description"], draft["description"]);
+    assert_eq!(saved["actions"], draft["actions"]);
+    assert_eq!(saved["spellcasting"], json!([draft["spellcasting"][0]]));
+    let review = json!({"world":"coast","relay_url":"https://relay.example","draft":saved});
+    app.accounts_reply(
+        "a:wizard-save",
+        json!({"review_provider":"foundry","revision":3,"system":"pf2e",
+        "drafts":[{"id":"x","status":"saved","draft":review["draft"]}]}),
+    );
+    app.accounts_action("a:wizard-review", "");
+    app.accounts_reply("a:wizard-review", review.clone());
+    app.set("wizard-token", "a".repeat(64));
+    app.accounts_action("a:wizard-send", "");
+    app.accounts_reply("a:wizard-send", review.clone());
+    assert_eq!(last(&app)["kind"], "a:wizard-send");
+    assert_eq!(last(&app)["draft"], review["draft"]);
+}
+
+#[test]
 fn incomplete_actions_can_be_skipped_or_completed_without_losing_rules() {
     let mut app = open();
     let draft = json!({"name":"Watcher","system":"pf2e","kind":"monster","actions":[

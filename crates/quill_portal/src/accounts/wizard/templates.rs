@@ -24,8 +24,8 @@ pub(super) fn source(t: &Value) -> String {
         None => source.to_owned(),
     }
 }
-// Imported reactions may retain a cost and rules, but the pack deliberately
-// excludes source prose. Keep their selection independent of other features.
+// Some legacy indexes and incomplete source entries have no action text.
+// Keep the option to exclude only those actions without discarding their peers.
 fn blank_actions(draft: &Value) -> impl Iterator<Item = usize> + '_ {
     arr(draft, "actions")
         .iter()
@@ -129,10 +129,10 @@ impl App {
                         copy[section.key] = Value::Array(kept);
                     }
                 }
-                let actions = !arr(&copy, "actions").is_empty();
+                let missing_text = blank_actions(&copy).next().is_some();
                 self.accounts.wizard.selected = None;
                 self.library_edit("monster", &copy);
-                if actions {
+                if missing_text {
                     self.pf_action("open:actions");
                 }
             } else if let Some((key, i)) = action
@@ -193,6 +193,16 @@ impl App {
                     "Choose components to copy. You can edit the base statistics and attacks afterwards.",
                 ),
             ];
+            // Show a bounded preview, but pass the complete original to wizard_edit.
+            let description = s(draft, "description").trim();
+            if !description.is_empty() {
+                let mut chars = description.chars();
+                let mut preview = chars.by_ref().take(200).collect::<String>();
+                if chars.next().is_some() {
+                    preview.push('…');
+                }
+                picker.push(text("p", preview).class("foundry-body"));
+            }
             let omitted = arr(t, "omitted")
                 .iter()
                 .filter_map(Value::as_str)
@@ -209,7 +219,7 @@ impl App {
                     "strong",
                     format!("Action descriptions needed · {missing}"),
                 ));
-                picker.push(caption("small", "Packs omit action text. Write the missing descriptions after copying, or exclude those actions with their rules. You can reselect each action below."));
+                picker.push(caption("small", "Some actions have no description. Add the missing text after copying, or skip those actions and their rules."));
                 picker.push(command(
                     "Skip undescribed actions",
                     "a:wizard-skip-blank-actions",
@@ -227,7 +237,12 @@ impl App {
                     .map(|(i, part)| {
                         let name = part.as_str().unwrap_or_else(|| s(part, "name"));
                         let keep = !w.pack.excluded.contains(&(section.key, i));
-                        button(name, format!("a:wizard-keep:{}:{i}", section.key))
+                        let label = if section.key == "spellcasting" {
+                            self.casting_label(name, arr(part, "spells").len())
+                        } else {
+                            name.to_owned()
+                        };
+                        button(label, format!("a:wizard-keep:{}:{i}", section.key))
                             .checked(keep)
                             .class("template-component")
                             .glyph(if keep { Glyph::Check } else { Glyph::Add }.path())
