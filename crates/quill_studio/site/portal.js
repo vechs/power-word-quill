@@ -130,38 +130,7 @@ function chooseArtwork(){
 }
 // Transport only. The shared Rust wizard chooses the operation and validates
 // the campaign again before projecting a reply.
-let catalogueExpiry, cancelCatalogue, catalogueEpoch=0
-async function catalogueRead(body,grant,active) {
-    const {relay_url:relay,ticket,wire}=grant
-    if (!active() || relay!==body.destination.relay_url || new URL(relay).origin!==relay ||
-        !relay.startsWith('https://') || ticket.world!==body.destination.world ||
-        !/^[a-f0-9]{64}$/.test(ticket.proof) || typeof wire!=='string' || wire.length>2048) throw Error()
-    return new Promise(resolve=>{
-        const ws=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-catalogue')
-        const stop=()=>finish({unavailable:true})
-        cancelCatalogue=stop
-        const timer=setTimeout(stop,95000)
-        function finish(data) {
-            if(cancelCatalogue===stop)cancelCatalogue=undefined
-            clearTimeout(timer)
-            removeEventListener('pagehide',stop)
-            ws.onmessage=ws.onerror=ws.onclose=ws.onopen=null
-            ws.close()
-            resolve(data)
-        }
-        addEventListener('pagehide',stop)
-        ws.onerror=ws.onclose=stop
-        ws.onopen=()=>{
-            if(!active())return stop()
-            ws.send(JSON.stringify(ticket))
-            ws.send(wire)
-        }
-        ws.onmessage=({data})=>{
-            if(!active() || typeof data!=='string' || data.length>131072)return stop()
-            try {finish(JSON.parse(data))} catch {stop()}
-        }
-    })
-}
+let catalogueExpiry, catalogueRequest, catalogueEpoch=0
 async function request({id,method,path,body,tag},deliver) {
     const secret=token(),epoch=catalogueEpoch
     const headers = new Headers()
@@ -190,8 +159,15 @@ async function request({id,method,path,body,tag},deliver) {
         let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
             type.includes('json') ? await response.json() : await response.text()
         if(response.ok && method==='POST' && path.endsWith('/wizard/catalogue') && body.request.op!=='check'){
-            try { data=await catalogueRead(body,data,()=>secret && token()===secret && epoch===catalogueEpoch) }
-            catch {data={unavailable:true}}
+            if(!secret || token()!==secret || epoch!==catalogueEpoch)return
+            catalogueRequest?.abort()
+            const current=catalogueRequest=new AbortController()
+            try {
+                const {catalogueRead}=await import('./account-host.js')
+                data=await catalogueRead(body,data,()=>token()===secret && epoch===catalogueEpoch,current.signal)
+            } catch {data={unavailable:true}}
+            if(current.signal.aborted || token()!==secret || epoch!==catalogueEpoch)return
+            catalogueRequest=undefined
             if(body.request.op==='open' && typeof data?.lease==='string' && data.lease.length===36){
                 const lease=data.lease
                 clearTimeout(catalogueExpiry)
@@ -308,7 +284,7 @@ function draftEffect(e,deliver){
 async function effect(e,deliver){
     if(e.kind==='a:wizard-stop' || e.kind==='logout'){
         ++catalogueEpoch
-        cancelCatalogue?.()
+        catalogueRequest?.abort()
         clearTimeout(catalogueExpiry)
         artPicker?.cancel()
     }

@@ -472,3 +472,36 @@ function sendWizard({epoch,relay,world,token,draft,approval}) {
         }
     } catch {failed()}
 }
+
+// A one-shot read never gets the account token or a reusable library key.
+export async function catalogueRead(body,grant,active,signal) {
+    const {relay_url:relay,ticket,wire}=grant
+    if (signal.aborted || !active() || relay!==body.destination.relay_url || new URL(relay).origin!==relay ||
+        !relay.startsWith('https://') || ticket.world!==body.destination.world ||
+        !/^[a-f0-9]{64}$/.test(ticket.proof) || typeof wire!=='string' || wire.length>2048) throw Error()
+    return new Promise(resolve=>{
+        const ws=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-catalogue')
+        const stop=()=>finish({unavailable:true})
+        signal.addEventListener('abort',stop)
+        const timer=setTimeout(stop,95000)
+        function finish(data) {
+            signal.removeEventListener('abort',stop)
+            clearTimeout(timer)
+            removeEventListener('pagehide',stop)
+            ws.onmessage=ws.onerror=ws.onclose=ws.onopen=null
+            ws.close()
+            resolve(data)
+        }
+        addEventListener('pagehide',stop)
+        ws.onerror=ws.onclose=stop
+        ws.onopen=()=>{
+            if(!active())return stop()
+            ws.send(JSON.stringify(ticket))
+            ws.send(wire)
+        }
+        ws.onmessage=({data})=>{
+            if(!active() || typeof data!=='string' || data.length>131072)return stop()
+            try {finish(JSON.parse(data))} catch {stop()}
+        }
+    })
+}
