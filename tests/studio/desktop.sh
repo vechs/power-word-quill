@@ -11,13 +11,13 @@ preview=$(mktemp -d)
 trap 'rm -rf "$preview"' EXIT
 CALL_NOTES_PREVIEW_HOME="$preview" "$CARGO_TARGET_DIR/debug/power-word-quill"
 if [[ -n ${PWQ_CAPTURE_WIZARD_ONLY:-} ]]; then
-    for page in wizard monster encounter balance; do
+    for page in wizard monster encounter balance template; do
         test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
     done
     exit 0
 fi
 for page in sessions references highlights actors curate review shortcuts licenses \
     settings-{general,theme,hotkeys,audio,discord,assistant,devices} notebook \
-    journal board graph timeline transfer prepare recap evidence assets statistics atlas announcements calendar worlds public-link developer usage journalbook wizard monster encounter balance campaign spellings identities; do
+    journal board graph timeline transfer prepare recap evidence assets statistics atlas announcements calendar worlds public-link developer usage journalbook wizard monster encounter balance template campaign spellings identities; do
     test -s "$PWQ_KNOWLEDGE_CAPTURES/desktop-$page.png"
 done

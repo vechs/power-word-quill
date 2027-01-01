@@ -1,25 +1,7 @@
 //! Campaign navigation. Recording, playback and draft owners outlive the mounted page.
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Workspace {
-    #[default]
-    Sessions,
-    Notebook,
-    Knowledge,
-    Foundry,
-}
-
-impl Workspace {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Sessions => tr("Sessions"),
-            Self::Notebook => tr("Notebook"),
-            Self::Knowledge => tr("Knowledge"),
-            Self::Foundry => tr("Foundry"),
-        }
-    }
-}
+pub(super) use quill_design::navigation::Destination as Workspace;
 
 #[derive(Default)]
 pub(super) struct Timer {
@@ -113,8 +95,17 @@ impl Desktop {
     }
 
     pub(super) fn go_to(&mut self, target: Workspace, cx: &mut Context<Self>) {
+        if target != self.workspace && self.wizard_navigation_guarded() {
+            return;
+        }
+        if target == Workspace::Wizard && self.workspace != target && !self.start_wizard(cx) {
+            return;
+        }
         if self.workspace == Workspace::Foundry && target != Workspace::Foundry {
             self.world.leave();
+        }
+        if self.workspace == Workspace::Wizard && target != self.workspace {
+            self.leave_wizard();
         }
         self.nav.pending_link = None;
         self.hide_campaign_search();
@@ -140,10 +131,9 @@ impl Desktop {
     pub(super) fn workspace_tabs(&self, window: &Window, cx: &Context<Self>) -> Div {
         // Collapse to recognisable icons before translated tab names crowd
         // the live timer. Keep a named tab and tooltip in both layouts.
-        let compact = window.viewport_size().width < ui_px(1160.);
-        let foundry = self.workspace == Workspace::Foundry
-            || self.world_available()
-            || self.wizard_browser().is_some();
+        let wizard = self.workspace == Workspace::Wizard || self.wizard_available();
+        let compact = window.viewport_size().width < ui_px(if wizard { 1330. } else { 1160. });
+        let foundry = self.workspace == Workspace::Foundry || self.world_available() || wizard;
         div()
             .flex_1()
             .relative()
@@ -159,60 +149,62 @@ impl Desktop {
                     .items_center()
                     .gap_1()
                     .children(
-                        quill_design::navigation::destinations(true, foundry).map(|page| {
-                            use quill_design::navigation::Destination;
-                            let (target, id) = match page {
-                                Destination::Sessions => (Workspace::Sessions, "sessions-tab"),
-                                Destination::Notebook => (Workspace::Notebook, "notebook-tab"),
-                                Destination::Knowledge => (Workspace::Knowledge, "knowledge-tab"),
-                                Destination::Foundry => (Workspace::Foundry, "foundry-tab"),
-                            };
-                            let icon = page.icon().path();
-                            let current = self.workspace == target;
-                            let name = target.title();
-                            let view = cx.weak_entity();
-                            let tint = if current { ACCENT } else { MUTED };
-                            control(id)
-                                .role(Role::Tab)
-                                .aria_label(name)
-                                .aria_selected(current)
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .h(px(titlebar::ROW_HEIGHT))
-                                .rounded_none()
-                                .border_b_2()
-                                .border_color(color(if current { ACCENT } else { BACKGROUND }))
-                                .bg(color(BACKGROUND))
-                                .text_color(color(tint))
-                                .font_weight(if current {
-                                    gpui::FontWeight::SEMIBOLD
-                                } else {
-                                    gpui::FontWeight::NORMAL
-                                })
-                                .child(glyph(icon, if compact { 18. } else { 16. }, tint))
-                                .when(!compact, |b| {
-                                    b.child(div().min_w_0().truncate().child(name))
-                                })
-                                .tooltip(move |_, cx| {
-                                    let hint = view.upgrade().map_or_else(
-                                        || name.to_owned(),
-                                        |v| {
-                                            shortcuts::workspace_hint(
-                                                &v.read(cx).settings,
-                                                Some(target),
-                                                name,
-                                            )
-                                        },
-                                    );
-                                    cx.new(|_| ReferenceTooltip(hint)).into()
-                                })
-                                .on_click(cx.listener(move |v, _, window, cx| {
-                                    window.focus(&v.focus, cx);
-                                    v.go_to(target, cx);
-                                }))
-                        }),
+                        quill_design::navigation::campaign_destinations(true, foundry, wizard).map(
+                            |target| {
+                                let id = match target {
+                                    Workspace::Sessions => "sessions-tab",
+                                    Workspace::Notebook => "notebook-tab",
+                                    Workspace::Knowledge => "knowledge-tab",
+                                    Workspace::Foundry => "foundry-tab",
+                                    Workspace::Wizard => "wizard-tab",
+                                };
+                                let icon = target.icon().path();
+                                let current = self.workspace == target;
+                                let name = tr(target.title());
+                                let view = cx.weak_entity();
+                                let tint = if current { ACCENT } else { MUTED };
+                                control(id)
+                                    .role(Role::Tab)
+                                    .aria_label(name)
+                                    .aria_selected(current)
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .h(px(titlebar::ROW_HEIGHT))
+                                    .rounded_none()
+                                    .border_b_2()
+                                    .border_color(color(if current { ACCENT } else { BACKGROUND }))
+                                    .bg(color(BACKGROUND))
+                                    .text_color(color(tint))
+                                    .font_weight(if current {
+                                        gpui::FontWeight::SEMIBOLD
+                                    } else {
+                                        gpui::FontWeight::NORMAL
+                                    })
+                                    .child(glyph(icon, if compact { 18. } else { 16. }, tint))
+                                    .when(!compact, |b| {
+                                        b.child(div().min_w_0().truncate().child(name))
+                                    })
+                                    .tooltip(move |_, cx| {
+                                        let hint = view.upgrade().map_or_else(
+                                            || name.to_owned(),
+                                            |v| {
+                                                shortcuts::workspace_hint(
+                                                    &v.read(cx).settings,
+                                                    Some(target),
+                                                    name,
+                                                )
+                                            },
+                                        );
+                                        cx.new(|_| ReferenceTooltip(hint)).into()
+                                    })
+                                    .on_click(cx.listener(move |v, _, window, cx| {
+                                        window.focus(&v.focus, cx);
+                                        v.go_to(target, cx);
+                                    }))
+                            },
+                        ),
                     )
                     .when(self.active.is_some(), |d| {
                         d.child(self.campaign_search_button(cx))
@@ -464,7 +456,7 @@ impl Desktop {
                 _ => tr("Curate"),
             }
         } else {
-            point.workspace.title()
+            tr(point.workspace.title())
         };
         Some(
             div()
@@ -490,6 +482,7 @@ impl Desktop {
     pub(super) fn workspace_escape(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         match self.workspace {
             Workspace::Foundry => self.world_escape(cx),
+            Workspace::Wizard => self.wizard_escape(cx),
             Workspace::Sessions
                 if self.nav.source.is_some()
                     && self.highlight_menu.is_none()

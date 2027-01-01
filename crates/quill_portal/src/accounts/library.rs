@@ -372,7 +372,7 @@ impl App {
         let changed =
             changed || role != self.role() || workspace_role != s(&self.workspace, "role");
         if !changed && !new && !start {
-            if self.modal == "a:wizard" {
+            if self.tab == "Wizard" {
                 self.invalidate_world();
             }
             if self.modal == "a:relay" {
@@ -537,7 +537,7 @@ impl App {
         }
         if self.wizard_available() {
             groups.push(
-                command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::Settings.path()),
+                command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::WandMagic.path()),
             );
         }
         groups.push(self.home_search());

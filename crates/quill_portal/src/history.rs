@@ -18,6 +18,7 @@ const TABS: &[(&str, &str)] = &[
     ("Timeline", "timeline"),
     ("Prepare", "prepare"),
     ("Foundry", "foundry"),
+    ("Wizard", "wizard"),
     ("Audio", "audio"),
     ("Jobs", "jobs"),
 ];
@@ -87,6 +88,7 @@ impl App {
             return;
         };
         let allowed = match tab {
+            "Wizard" => self.wizard_available(),
             "Settings" => !self.demo,
             "WorkspaceAdmin" => self.administration_available(),
             "CampaignAdmin" => {

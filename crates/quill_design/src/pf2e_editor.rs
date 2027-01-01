@@ -1,5 +1,39 @@
 //! Shared PF2e component and automation controls for creation editors.
 
+/// A one-to-three action cost, drawn at a fixed height with half-width overlaps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionPips {
+    /// Single action.
+    One,
+    /// Two actions.
+    Two,
+    /// Three actions.
+    Three,
+}
+
+impl ActionPips {
+    /// Unknown costs must not imply a single action.
+    #[must_use]
+    pub fn from_cost(cost: u64) -> Option<Self> {
+        match cost {
+            1 => Some(Self::One),
+            2 => Some(Self::Two),
+            3 => Some(Self::Three),
+            _ => None,
+        }
+    }
+
+    /// Shared asset, logical width in pixels and spoken cost.
+    #[must_use]
+    pub fn display(self) -> (crate::Glyph, u8, &'static str) {
+        match self {
+            Self::One => (crate::Glyph::ActionOne, 16, "1 action"),
+            Self::Two => (crate::Glyph::ActionTwo, 24, "2 actions"),
+            Self::Three => (crate::Glyph::ActionThree, 32, "3 actions"),
+        }
+    }
+}
+
 /// Component families exposed by the PF2e editor. The server independently
 /// validates everything on save and the connector before Foundry review.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

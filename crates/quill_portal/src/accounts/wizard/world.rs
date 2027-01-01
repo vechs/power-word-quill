@@ -129,7 +129,7 @@ impl App {
                 };
                 lookup.access = Access::Connecting;
                 self.notice.clear();
-                self.effect(json!({"kind":"a:wizard-world-start","epoch":self.form_epoch,"relay":target.relay,"world":target.world,"token":token}));
+                self.effect(json!({"kind":"a:wizard-world-start","epoch":self.accounts.wizard.epoch,"relay":target.relay,"world":target.world,"token":token}));
             }
             ("a:wizard-world-use", Access::Ready(names, _)) => {
                 let name = self
@@ -189,7 +189,7 @@ impl App {
         self.fields.remove("wizard-token");
         self.fields.remove("wizard-world-query");
         self.fields.remove("wizard-world-choice");
-        self.effect(json!({"kind":"a:wizard-world-stop","epoch":self.form_epoch}));
+        self.effect(json!({"kind":"a:wizard-world-stop","epoch":self.accounts.wizard.epoch}));
     }
     pub(super) fn world_panel(&self, world: &Lookup) -> Node {
         let mut rows = vec![
@@ -250,7 +250,8 @@ impl App {
             }
         }
         rows.push(command("Cancel", "a:wizard-world-stop"));
-        sheet("Live Foundry", rows)
+        rows.insert(0, caption("h3", "Live Foundry"));
+        group("wizard-panel wizard-world", rows)
     }
 }
 
@@ -287,7 +288,7 @@ mod tests {
         );
         app.accounts_reply("a:wizard-world", destination());
         app.set("wizard-token", "a".repeat(64));
-        assert!(!format!("{:?}", app.accounts_modal()).contains(&"a".repeat(64)));
+        assert!(!format!("{:?}", app.wizard_workspace()).contains(&"a".repeat(64)));
         app.accounts_action("a:wizard-world-start", "");
         let read = app.effects.pop().expect("recheck");
         assert!(!read.to_string().contains(&"a".repeat(64)));
@@ -304,7 +305,7 @@ mod tests {
         assert!(app.get("wizard-token").is_empty());
         let choices = json!({"epoch":app.form_epoch,"status":"choices","choices":[{"name":"Flash","pf2eKind":"actions","description":"private"},{"name":"Blade","pf2eKind":"items"}]});
         app.accounts_action("a:wizard-status", &choices.to_string());
-        let panel = format!("{:?}", app.accounts_modal());
+        let panel = format!("{:?}", app.wizard_workspace());
         assert!(panel.contains("Flash") && !panel.contains("private") && !panel.contains("Blade"));
         app.set("wizard-world-choice", "0");
         app.accounts_action("a:wizard-world-use", "");

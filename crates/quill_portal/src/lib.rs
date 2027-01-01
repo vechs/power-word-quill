@@ -89,9 +89,6 @@ impl App {
         if self.modal == "a:licenses" {
             self.clear_licenses();
         }
-        if self.modal == "a:wizard" {
-            self.stop_wizard();
-        }
         if self.modal == "a:relay" {
             self.stop_relay();
         }

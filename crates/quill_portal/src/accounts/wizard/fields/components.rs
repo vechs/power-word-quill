@@ -475,22 +475,25 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
             continue;
         }
         rows.push(caption("h3", section.label));
-        for v in entries {
+        for (index, v) in entries.iter().enumerate() {
             let name = s(v, "name");
-            rows.push(text(
-                "strong",
-                match section.key {
-                    "skills" => format!("{name} · {}", v["modifier"]),
-                    "actions" => format!("{name} · Cost {}", v["cost"]),
-                    "attacks" => format!(
-                        "{name} · {} · {} {}",
-                        v["attack"],
-                        s(v, "damage"),
-                        s(v, "damage_type")
-                    ),
-                    _ => v.as_str().unwrap_or(name).into(),
-                },
-            ));
+            rows.push(if section.key == "actions" {
+                action_heading(v, index)
+            } else {
+                text(
+                    "strong",
+                    match section.key {
+                        "skills" => format!("{name} · {}", v["modifier"]),
+                        "attacks" => format!(
+                            "{name} · {} · {} {}",
+                            v["attack"],
+                            s(v, "damage"),
+                            s(v, "damage_type")
+                        ),
+                        _ => v.as_str().unwrap_or(name).into(),
+                    },
+                )
+            });
             if !s(v, "description").is_empty() {
                 rows.push(text("p", s(v, "description")).class("foundry-body"));
             }

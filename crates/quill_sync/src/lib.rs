@@ -166,6 +166,9 @@ pub struct ClientState {
     /// Volatile campaign publications, never part of the offline transcript cache.
     #[cfg(feature = "server-client")]
     pub shared: Arc<SharedMaterials>,
+    /// Online campaign GM navigation hints only. Never cached or used to grant access.
+    #[cfg(feature = "server-client")]
+    pub gm_campaigns: Arc<std::collections::HashSet<String>>,
     /// Live limits for the selected server session. Never part of Local Sync.
     #[cfg(feature = "server-client")]
     pub access: Option<SessionAccess>,

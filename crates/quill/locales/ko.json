@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "지도에서 선택하거나 왼쪽과 위쪽 기준 백분율을 입력하세요. 모든 독자에게 레이블이 표시됩니다.",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "좌표(0–100), 레이블(1–80자), 코드 블록 및 32개 제한을 확인하세요.",
   "Choose a component": "구성 요소 선택",
-  "Campaign Library": "캠페인 자료실"
+  "Campaign Library": "캠페인 자료실",
+  "Checking campaign…": "캠페인 확인 중…",
+  "Reopen wizard": "마법사 다시 열기",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "접근 권한을 확인하거나 변경 사항을 저장할 수 없습니다. 저장된 초안을 확인한 후 다시 시도하세요.",
+  "Campaign access changed. Reopen the wizard.": "캠페인 접근 권한이 변경되었습니다. 마법사를 다시 여세요.",
+  "Two-factor code (if enabled)": "2단계 인증 코드(사용하는 경우)",
+  "Confirm account": "계정 확인",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "계정을 확인하면 15분 동안 GM으로 편집할 수 있습니다. 게시하려면 별도의 승인이 필요합니다.",
+  "Save your creations here. A Foundry connection is optional.": "여기에 창작물을 저장하세요. Foundry 연결은 선택 사항입니다.",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "이 항목을 보내려면 브라우저에서 캠페인 마법사를 열고 Foundry 검토를 선택하세요.",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "이 항목을 복사하기 전에 브라우저의 캠페인 마법사에서 인용된 출처를 검토하세요.",
+  "Browse templates": "템플릿 찾아보기",
+  "Back to library": "라이브러리로 돌아가기",
+  "Search packs": "팩 검색",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "기본 능력치와 주 공격은 편집할 수 있습니다. 유지할 구성 요소를 선택하세요.",
+  "Missing or partial mechanics": "누락되었거나 일부만 지원되는 규칙",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "각 구성 요소를 편집하거나 삭제할 수 있습니다. 저장하기 전에 유지할 행동에 설명을 입력하세요.",
+  "Use a shorter template name.": "더 짧은 템플릿 이름을 사용하세요."
 }

@@ -2,7 +2,7 @@ use super::*;
 use quill_design::Glyph;
 
 fn back() -> Node {
-    command("Back to library", "a:wizard-back")
+    command("Back to library", "a:wizard-back").glyph(Glyph::Back.path())
 }
 impl App {
     fn wizard_readiness(&self) -> Node {
@@ -21,17 +21,39 @@ impl App {
         caption("small", status).class("wizard-destination")
     }
 
-    pub(crate) fn wizard_modal(&self) -> Node {
+    pub(crate) fn wizard_workspace(&self) -> Node {
+        let mut header = vec![caption("h2", "Campaign wizard")];
+        if !self.compact {
+            header.push(text("small", s(&self.selected, "campaign")).class("wizard-context"));
+        }
+        let mut panel = self.wizard_panel();
+        if panel.children.first().is_some_and(|n| {
+            n.has("wizard-system")
+                || matches!(n.action.as_str(), "a:wizard-back" | "a:wizard-results")
+        }) {
+            header.push(panel.children.remove(0));
+        }
+        let wizard = &self.accounts.wizard;
+        if !self.wizard_guard() && wizard.step == Step::List && wizard.folder.is_empty() {
+            header.push(command("Back", "a:wizard-exit").glyph(Glyph::Back.path()));
+        }
+        group(
+            "wizard-workspace",
+            vec![group("row wizard-header", header), panel],
+        )
+    }
+
+    pub(crate) fn wizard_panel(&self) -> Node {
         let w = &self.accounts.wizard;
-        let mut rows = vec![text("small", s(&self.selected, "campaign"))];
+        let mut rows = vec![];
         let pf = w.data["system"] == "pf2e";
         if !self.wizard_active() {
-            return sheet("Campaign wizard", vec![caption("p", "GM access required.")]);
+            return group("wizard-panel", vec![caption("p", "GM access required.")]);
         }
         if !w.pending.is_empty()
             && !(w.pending == "a:wizard-rules-check" && self.waiting_for_rules())
         {
-            return sheet("Campaign wizard", vec![caption("p", "Checking campaign…")]);
+            return group("wizard-panel", vec![caption("p", "Checking campaign…")]);
         }
         if let Some(lookup) = &w.world {
             return self.world_panel(lookup);
@@ -53,7 +75,17 @@ impl App {
                             .disabled(self.get("wizard-system") == system),
                     );
                 } else {
-                    rows.push(text("strong", system));
+                    rows.push(
+                        text(
+                            "strong",
+                            match system {
+                                "pf2e" => "PF2e",
+                                "dnd5e" => "D&D 5e",
+                                _ => system,
+                            },
+                        )
+                        .class("wizard-system"),
+                    );
                 }
                 if system.is_empty() {
                     rows.push(caption(
@@ -61,62 +93,38 @@ impl App {
                         "Choose the game system before creating library entries.",
                     ));
                 } else {
-                    rows.push(caption("h3", "Create"));
-                    rows.push(row(vec![
-                        command("Item", "a:wizard-new:item"),
-                        command("Monster", "a:wizard-new:monster"),
-                        command("Encounter", "a:wizard-new:encounter"),
-                        command("Browse templates", "a:wizard-templates").disabled(!pf),
-                    ]));
-                    rows.push(row(vec![
-                        caption("h3", "Campaign Library"),
-                        refresh_button("Refresh", "a:wizard-refresh"),
-                        command("MCP access", "a:wizard-mcp").disabled(!pf),
-                    ]));
+                    rows.push(group(
+                        "wizard-creation",
+                        vec![
+                            caption("h3", "Create"),
+                            group(
+                                "row wizard-create",
+                                vec![
+                                    command("Item", "a:wizard-new:item").glyph(Glyph::Sword.path()),
+                                    command("Monster", "a:wizard-new:monster")
+                                        .glyph(Glyph::GroupAdd.path()),
+                                    command("Encounter", "a:wizard-new:encounter")
+                                        .glyph(Glyph::Pin.path()),
+                                    command("Browse templates", "a:wizard-templates")
+                                        .glyph(Glyph::Book.path())
+                                        .disabled(!pf),
+                                ],
+                            ),
+                        ],
+                    ));
+                    rows.push(group(
+                        "row wizard-library-head",
+                        vec![
+                            caption("h3", "Campaign Library"),
+                            refresh_button("Refresh", "a:wizard-refresh"),
+                            command("MCP access", "a:wizard-mcp").disabled(!pf),
+                        ],
+                    ));
                     rows.push(self.wizard_readiness());
                     w.library_rows(&mut rows);
                 }
             }
-            Step::Templates => {
-                rows.push(back());
-                rows.push(labelled(
-                    "Type",
-                    select(
-                        "wizard-pack-kind",
-                        self.get("wizard-pack-kind"),
-                        options(&["item", "monster", "encounter", "reference"]),
-                    ),
-                ));
-                rows.push(labelled(
-                    "Template name",
-                    field("textinput", "wizard-q", self.get("wizard-q")),
-                ));
-                rows.push(primary("Search packs", "a:wizard-find"));
-                rows.push(caption("small","Use reference to look up rules. Choose an item or monster template to edit a new draft. You can always start manually."));
-                if w.templates.is_object() && arr(&w.templates, "templates").is_empty() {
-                    rows.push(caption("p", "No templates found."));
-                }
-                for (i, t) in arr(&w.templates, "templates").iter().take(50).enumerate() {
-                    if let Some(summary) = t["summary"].as_str() {
-                        rows.push(group(
-                            "card",
-                            vec![
-                                text("small", s(t, "pack")),
-                                text("strong", s(t, "title")),
-                                text("p", summary).class("foundry-body"),
-                            ],
-                        ));
-                        continue;
-                    }
-                    rows.push(
-                        button(
-                            format!("{} · {}", s(t, "pack"), s(t, "title")),
-                            format!("a:wizard-template:{i}"),
-                        )
-                        .class("foundry-entry"),
-                    );
-                }
-            }
+            Step::Templates => self.template_panel(&mut rows),
             Step::Edit => {
                 rows.push(text(
                     "strong",
@@ -140,6 +148,9 @@ impl App {
                     "Use / for nested collections. Leave blank for the library root.",
                 ));
                 rows.push(self.wizard_grid(&w.kind, ""));
+                if w.pack.selected.is_some() && w.kind == "monster" {
+                    rows.push(caption("small","Edit or remove any component. Supply descriptions for the actions you keep before saving."));
+                }
                 if pf && matches!(w.kind.as_str(), "monster" | "item") {
                     self.pf_editor(&mut rows);
                 }
@@ -369,7 +380,21 @@ impl App {
             }
             Step::Mcp => self.mcp_panel(&mut rows),
         }
-        sheet("Campaign wizard", vec![group("wizard-panel", rows)])
+        group(
+            match w.step {
+                Step::List => "wizard-panel wizard-list",
+                Step::Edit => "wizard-panel wizard-edit",
+                Step::Review => "wizard-panel wizard-review",
+                Step::Templates => "wizard-panel wizard-templates",
+                Step::Balance => "wizard-panel wizard-balance",
+                Step::RuleReview => "wizard-panel wizard-rules",
+                Step::Mcp => "wizard-panel wizard-mcp",
+                Step::Destinations | Step::ConfirmCopy => "wizard-panel wizard-copy",
+                Step::Delete => "wizard-panel wizard-delete",
+                Step::Sending | Step::Result | Step::Authorise => "wizard-panel wizard-submit",
+            },
+            rows,
+        )
     }
 }
 
@@ -428,12 +453,16 @@ impl Wizard {
             rows.push(caption("small", "No creations yet."));
             return;
         }
-        rows.push(row([("", "All"), ("saved", "Saved"), ("draft", "Drafts")]
-            .into_iter()
-            .map(|(filter, label)| {
-                command(label, format!("a:wizard-filter:{filter}")).disabled(filter == self.filter)
-            })
-            .collect()));
+        rows.push(group(
+            "row wizard-filter",
+            [("", "All"), ("saved", "Saved"), ("draft", "Drafts")]
+                .into_iter()
+                .map(|(filter, label)| {
+                    command(label, format!("a:wizard-filter:{filter}"))
+                        .disabled(filter == self.filter)
+                })
+                .collect(),
+        ));
         if !self.folder.is_empty() {
             rows.push(row(vec![
                 command("Up one level", "a:wizard-up").glyph(Glyph::Back.path()),

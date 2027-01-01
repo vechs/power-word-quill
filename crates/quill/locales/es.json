@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "Elige un punto o introduce porcentajes desde la izquierda y arriba. Todos los lectores ven las etiquetas.",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "Comprueba las coordenadas (0–100), etiqueta (1–80 caracteres), bloques de código y límite de 32 marcadores.",
   "Choose a component": "Elegir un componente",
-  "Campaign Library": "Biblioteca de la campaña"
+  "Campaign Library": "Biblioteca de la campaña",
+  "Checking campaign…": "Comprobando campaña…",
+  "Reopen wizard": "Volver a abrir el asistente",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "No se pudo confirmar el acceso o guardar los cambios. Comprueba los borradores guardados antes de volver a intentarlo.",
+  "Campaign access changed. Reopen the wizard.": "El acceso a la campaña ha cambiado. Vuelve a abrir el asistente.",
+  "Two-factor code (if enabled)": "Código de dos factores (si está activado)",
+  "Confirm account": "Confirmar cuenta",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "Confirma tu cuenta para editar como DJ durante 15 minutos. La publicación requiere una aprobación independiente.",
+  "Save your creations here. A Foundry connection is optional.": "Guarda tus creaciones aquí. La conexión con Foundry es opcional.",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "Para enviar esta entrada, abre el asistente de campaña en el navegador y elige «Revisar para Foundry».",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "Revisa las fuentes citadas en el asistente de campaña del navegador antes de copiar esta entrada.",
+  "Browse templates": "Explorar plantillas",
+  "Back to library": "Volver a la biblioteca",
+  "Search packs": "Buscar en paquetes",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "Puedes editar las estadísticas básicas y el ataque principal. Elige los componentes que quieras conservar.",
+  "Missing or partial mechanics": "Mecánicas ausentes o incompletas",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "Edita o elimina cualquier componente. Antes de guardar, describe las acciones que conserves.",
+  "Use a shorter template name.": "Usa un nombre de plantilla más corto."
 }

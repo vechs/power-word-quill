@@ -28,7 +28,7 @@ impl Controller {
         if !app.logged_in || app.demo {
             return None;
         }
-        if !app.campaign_paused() && app.waiting_for_rules() {
+        if app.modal.is_empty() && !app.campaign_paused() && app.waiting_for_rules() {
             return Some(Panel::RuleReview);
         }
         if app.modal.is_empty() {

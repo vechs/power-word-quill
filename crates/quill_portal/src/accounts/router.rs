@@ -512,7 +512,6 @@ impl App {
         let a = &self.accounts;
         let info = &a.review;
         match self.modal.as_str() {
-            "a:wizard" => self.wizard_modal(),
             "a:relay" => self.relay_modal(),
             "a:loading" => sheet(
                 "Workspace",

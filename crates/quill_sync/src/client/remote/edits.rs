@@ -60,6 +60,18 @@ impl ServerCatalog {
         self.selected(selected)?.access.clone()
     }
 
+    // A workspace owner or editor might not be a GM in any campaign.
+    // Intersect server roles with precisely the sessions the phone can open.
+    pub(super) fn gm_campaigns(&self) -> HashSet<String> {
+        self.sessions
+            .iter()
+            .filter(|s| s.downloadable())
+            .map(|s| &s.session.campaign_id)
+            .filter(|id| self.campaign_roles.get(*id).is_some_and(|r| r == "gm"))
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn into_catalog(self) -> Catalog {
         let sessions: Vec<_> = self
             .sessions

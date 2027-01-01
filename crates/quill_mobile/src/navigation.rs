@@ -154,6 +154,9 @@ impl Reader {
     }
 
     pub(super) fn open_personal(&mut self) {
+        if self.guard_wizard_exit() {
+            return;
+        }
         if self.knowledge_dirty() {
             return;
         }
@@ -170,6 +173,9 @@ impl Reader {
     }
 
     pub(super) fn open_campaign_menu(&mut self) {
+        if self.guard_wizard_exit() {
+            return;
+        }
         if self.knowledge_dirty() {
             self.knowledge_back();
             return;
@@ -420,6 +426,10 @@ impl Reader {
                         .items_center()
                         .justify_center()
                         .on_click(cx.listener(move |reader, _, _, cx| {
+                            if reader.guard_wizard_exit() {
+                                cx.notify();
+                                return;
+                            }
                             if reader.remote
                                 && reader.dialog.is_none()
                                 && reader.campaign.as_ref() == Some(&id)
@@ -578,6 +588,17 @@ impl Reader {
                 .when(active, |d| {
                     d.bg(rgb(colours().accent)).text_color(rgb(colours().paper))
                 })
+                .when(page == Page::Wizard, |v| {
+                    v.gap_2().child(Controls::new(colours(), 1.).glyph(
+                        Glyph::WandMagic.path(),
+                        18.,
+                        if active {
+                            colours().paper
+                        } else {
+                            colours().accent
+                        },
+                    ))
+                })
                 .child(page.title())
                 .on_click(cx.listener(move |reader, _, _, cx| {
                     reader.goto(page);
@@ -627,6 +648,9 @@ impl Reader {
                                 panel.child(button(Page::Campaigns))
                             })
                             .child(button(Page::Knowledge))
+                            .when(self.wizard_destination(), |panel| {
+                                panel.child(button(Page::Wizard))
+                            })
                             .when(
                                 self.campaign.is_some() && !self.knowledge_dirty(),
                                 |panel| {

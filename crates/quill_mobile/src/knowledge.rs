@@ -283,12 +283,16 @@ impl Reader {
             && self.knowledge.scope == self.scope()
     }
     pub(super) fn knowledge_navigation(&mut self, page: Page) {
-        if self.page == Page::Knowledge && page != Page::Knowledge {
+        if self.page == Page::Wizard && page != Page::Wizard {
+            self.knowledge.wizard = None;
+        }
+        if matches!(self.page, Page::Knowledge | Page::Wizard)
+            && !matches!(page, Page::Knowledge | Page::Wizard)
+        {
             self.knowledge.private_review = None;
             self.knowledge.secret_confirmation = None;
             self.knowledge.input = None;
             self.knowledge.world = Default::default();
-            self.knowledge.wizard = None;
             self.knowledge.mentions = None;
             self.knowledge.alert = None;
             self.knowledge.mention = None;
@@ -309,7 +313,12 @@ impl Reader {
         if self.knowledge.scope != self.scope() {
             self.knowledge = Default::default();
         }
-        if page != Page::Knowledge {
+        if page == Page::Wizard {
+            self.knowledge.world = Default::default();
+            self.knowledge.input = None;
+            self.knowledge.notice.clear();
+        }
+        if !matches!(page, Page::Knowledge | Page::Wizard) {
             return;
         }
         if self.knowledge.scope.is_empty() || self.knowledge.failed {
@@ -341,7 +350,7 @@ impl Reader {
         }
         if self.knowledge.scope != self.scope() {
             self.knowledge = Default::default();
-            if self.page == Page::Knowledge {
+            if matches!(self.page, Page::Knowledge | Page::Wizard) {
                 self.goto(Page::Campaigns);
             }
             return;
@@ -360,7 +369,7 @@ impl Reader {
             self.knowledge.private_review = None;
             self.knowledge.notice = "The destination changed. Review the current copy.".into();
         }
-        if self.page == Page::Knowledge
+        if matches!(self.page, Page::Knowledge | Page::Wizard)
             && self.remote
             && !Arc::ptr_eq(&old.shared, &self.state.shared)
         {
@@ -476,8 +485,9 @@ impl Reader {
             }
             dirty = true;
         }
-        if self.page == Page::Knowledge {
+        if self.page == Page::Wizard {
             dirty |= self.poll_wizard();
+        } else if self.page == Page::Knowledge {
             dirty |= self.poll_world();
             dirty |= self.poll_mentions();
             dirty |= self.poll_peer();
@@ -487,9 +497,6 @@ impl Reader {
         dirty
     }
     pub(super) fn knowledge_back(&mut self) -> bool {
-        if self.knowledge.wizard.take().is_some() {
-            return true;
-        }
         if self.knowledge.review.is_some() {
             self.leave_peer();
             return true;
@@ -663,9 +670,6 @@ impl Reader {
         if k.failed {
             return card().child("Journal unavailable. Unlock the phone and reopen Knowledge.");
         }
-        if let Some(wizard) = &k.wizard {
-            return self.wizard_panel(wizard, cx);
-        }
         let editing = k.draft.is_some();
         let browsing =
             !editing && k.update.is_none() && k.review.is_none() && k.private_review.is_none();
@@ -732,13 +736,9 @@ impl Reader {
                     },
                 )))
                 .when(self.offers_wizard(), |v| {
-                    v.child(action(
-                        "wizard-open",
-                        "Campaign wizard",
-                        false,
-                        cx,
-                        Reader::show_wizard,
-                    ))
+                    v.child(action("wizard-open", "Campaign wizard", false, cx, |r| {
+                        r.goto(Page::Wizard)
+                    }))
                 })
                 .when(!k.query.is_empty(), |v| {
                     v.child(

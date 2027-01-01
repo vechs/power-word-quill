@@ -423,6 +423,9 @@ Use an isolated server binary, a disposable PostgreSQL cluster and a rebuilt hyb
 
 ```sh
 node tests/studio/vtt-workflow.mjs
+PWQ_TEST_PREFIX=/games/pwq node tests/studio/vtt-workflow.mjs --firefox
+# Optional coverage against the locally generated v14 index
+PWQ_PF2E_CACHE=/absolute/path/to/pf2e.json cargo test --locked --manifest-path crates/quill_server/Cargo.toml all_indexed_monsters -- --ignored --nocapture
 node tests/studio/vtt-library.mjs --firefox
 node tests/studio/relay-host.mjs
 node tests/studio/wizard-host.mjs

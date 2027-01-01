@@ -222,7 +222,7 @@ impl Desktop {
                         cx.new(|_| ReferenceTooltip(tr("Campaign wizard").into()))
                             .into()
                     })
-                    .on_click(cx.listener(|app, _, _, cx| app.begin_wizard(cx))),
+                    .on_click(cx.listener(|app, _, _, cx| app.go_to(Workspace::Wizard, cx))),
             );
         }
         if self.can_publish_foundry() && w.draft.is_none() {
@@ -1616,9 +1616,6 @@ impl Desktop {
     }
 
     pub(in crate::ui) fn world_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if self.world.wizard.is_some() {
-            return self.wizard_workspace(cx);
-        }
         if self
             .world
             .draft

@@ -20,7 +20,7 @@ fn disable_navigation(node: &mut Node) {
 
 impl App {
     pub(super) fn tabs(&self) -> Vec<&'static str> {
-        use quill_design::navigation::{Destination, destinations};
+        use quill_design::navigation::{Destination, campaign_destinations};
         let access = &self.selected["access"];
         let transcript = access["transcript"] != false;
         let mut tabs = Vec::new();
@@ -28,12 +28,15 @@ impl App {
             tabs.push("Home");
         }
         tabs.extend(
-            destinations(transcript, !self.demo && transcript).map(|item| {
-                if item == Destination::Sessions {
-                    "Transcript"
-                } else {
-                    item.title()
-                }
+            campaign_destinations(
+                transcript,
+                !self.demo && transcript,
+                self.wizard_available(),
+            )
+            .map(|item| match item {
+                Destination::Sessions => "Transcript",
+                Destination::Wizard => "Wizard",
+                _ => item.title(),
             }),
         );
         if self.demo {
@@ -63,7 +66,7 @@ impl App {
                 use quill_design::navigation::CampaignSlot;
                 let kind = match choice {
                     "Audio" => CampaignSlot::Audio,
-                    "Jobs" | "Foundry" | "Home" => CampaignSlot::Secondary,
+                    "Jobs" | "Foundry" | "Wizard" | "Home" => CampaignSlot::Secondary,
                     _ => CampaignSlot::Main,
                 };
                 let placement =
@@ -78,6 +81,8 @@ impl App {
                 }
                 let title = if choice == "Transcript" {
                     quill_design::navigation::Destination::Sessions.title()
+                } else if choice == "Wizard" {
+                    quill_design::navigation::Destination::Wizard.title()
                 } else {
                     choice
                 };
@@ -86,6 +91,8 @@ impl App {
                     .checked(current);
                 let link = if choice == "Jobs" {
                     link.glyph(quill_design::Glyph::Checklist.path())
+                } else if choice == "Wizard" {
+                    link.glyph(quill_design::navigation::Destination::Wizard.icon().path())
                 } else {
                     link
                 };
@@ -194,7 +201,9 @@ impl App {
     }
 
     pub(super) fn protect_draft(&self) -> bool {
-        self.tab == "Preferences" && (self.accounts.saving.is_some() || self.preferences_changed())
+        self.wizard_guard()
+            || self.tab == "Preferences"
+                && (self.accounts.saving.is_some() || self.preferences_changed())
     }
 
     pub(crate) fn editor_available(&self) -> bool {
@@ -212,6 +221,13 @@ impl App {
         )
     }
     pub(super) fn go(&mut self, tab: &str) {
+        if tab == "Wizard" && (!self.wizard_available() || self.tab == tab) {
+            return;
+        }
+        let previous = self.current_route();
+        if self.tab == "Wizard" {
+            self.stop_wizard();
+        }
         if self.tab == "Home" || tab == "Home" {
             self.clear_home_search();
         }
@@ -257,6 +273,7 @@ impl App {
             }
         }
         match tab {
+            "Wizard" => self.start_wizard(previous),
             "Notebook" | "Knowledge" | "Prepare" => self.notebook_load(),
             "Transcript" | "Foundry" | "Audio" | "Jobs" => self.sessions_load(),
             "Home" | "Settings" | "CampaignAdmin" | "WorkspaceAdmin" => self.accounts_load(),
@@ -321,7 +338,7 @@ impl App {
         if self.selected.is_object() {
             let managing = matches!(
                 tab,
-                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences"
+                "Settings" | "CampaignAdmin" | "WorkspaceAdmin" | "Preferences" | "Wizard"
             );
             let mut tabs = if self.compact && !self.demo {
                 vec![]
@@ -370,6 +387,7 @@ impl App {
             }
         }
         sections.push(match tab {
+            "Wizard" => self.wizard_workspace(),
             "Preferences" => self.preferences_view(),
             "Notebook" | "Knowledge" => self.notebook_view(),
             "Board" | "Graph" | "Timeline" | "Prepare" => self.knowledge_view(),

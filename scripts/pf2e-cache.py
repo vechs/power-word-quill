@@ -14,14 +14,20 @@ import time
 LIMIT = 16 * 1024 * 1024
 REFERENCE = {"ancestry", "class", "feat", "spell", "action", "heritage", "background"}
 DAMAGE = {"slashing", "piercing", "bludgeoning", "fire", "cold", "electricity"}
-PHYSICAL = {"armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
-KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
-FORMAT = 2
+PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
+FORMAT = 3
+CAPS = dict(actions=8, passives=8, effects=8, items=8, attacks=6, traits=16, languages=16, skills=12)
+KINDS = tuple(CAPS)
+# Match the public draft contract. Never use the first damage roll as a stand-in
+# for a more complex strike, or a numeric action cost for a reaction.
+DICE = re.compile(r'(?:[1-9]|10)d(?:4|6|8|10|12)(?:[+](?:0|[1-9][0-9]?|100))?')
+PRIVATE = re.compile(r'(?:[0-9a-f]{64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|@uuid|compendium[.])', re.I)
+INVALID = (ValueError, TypeError, AttributeError, KeyError)
 
 
 def label(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 80 or value.strip() != value or any(
-            not c.isprintable() or c in '<>[]{}' for c in value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 80 or value.strip() != value
+            or PRIVATE.search(value) or any(not c.isprintable() or c in '<>[]{}' for c in value)):
         raise ValueError
     return value
 
@@ -51,6 +57,7 @@ def reference(title, kind, data):
 def project(doc):
     title, kind, data = label(doc['name']), doc['type'], doc['system']
     draft = dict(system='pf2e', name=title, description='')
+    omitted = []
     if kind == 'equipment':
         price = data['price']['value']
         # The initial editor accepts integral gold prices only.
@@ -75,23 +82,17 @@ def project(doc):
                      hp=number(attr['hp']['max'], 1, 5000), ac=number(attr['ac']['value'], 1, 80),
                      speed=number(attr['speed']['value'], 0, 200), perception=number(data['perception']['mod']),
                      **{key:number(data['saves'][key]['value']) for key in ('fortitude','reflex','will')})
-        for attack in doc['items']:
-            if attack['type'] != 'melee':
-                continue
-            system = attack['system']
-            hits = list(system['damageRolls'].values())
-            if len(hits) == 1 and hits[0]['damageType'] in DAMAGE and re.fullmatch(
-                    r'(?:[1-9]|10)d(?:4|6|8|10|12)(?:\+(?:0|[1-9][0-9]?|100))?', hits[0]['damage']):
-                draft.update(strike=label(attack['name']), attack=number(system['bonus']['value']),
-                             damage=hits[0]['damage'], damage_type=hits[0]['damageType'])
-                break
-        else:
+        monster_components(doc, draft, omitted)
+        if "strike" not in draft:
             return
     elif kind in REFERENCE:
         return reference(title, kind, data)
     else:
         return
-    return dict(kind=draft['kind'], title=title, draft=draft)
+    row = dict(kind=draft['kind'], title=title, draft=draft)
+    if omitted:
+        row["omitted"] = omitted
+    return row
 
 
 def simple_rules(data):
@@ -121,10 +122,112 @@ def simple_rules(data):
     return result
 
 
+def component(doc):
+    """Build one allowlisted component. The choice index can also hold names alone."""
+    kind, data = doc["type"], doc["system"]
+    row = dict(name=label(doc["name"]))
+    if kind == "melee":
+        hits = list(data["damageRolls"].values())
+        if len(hits) != 1 or hits[0]["damageType"] not in DAMAGE or not DICE.fullmatch(hits[0]["damage"]):
+            raise ValueError
+        row.update(attack=number(data["bonus"]["value"]), damage=hits[0]["damage"], damage_type=hits[0]["damageType"])
+        return "attacks", row
+    if kind == "lore":
+        row["modifier"] = number(data["mod"]["value"])
+        return "skills", row
+    if kind == "action":
+        action = data["actionType"]["value"]
+        group = "passives" if action == "passive" else "actions"
+        cost = (data.get("actions") or {}).get("value")
+        if action == "action" and type(cost) is int and 1 <= cost <= 3:
+            row["cost"] = cost
+    elif kind == "effect":
+        group = "effects"
+    elif kind in PHYSICAL:
+        group = "items"
+    else:
+        raise ValueError
+    try:
+        rules = simple_rules(data)
+        if rules:
+            row["rules"] = rules
+    except INVALID:
+        # A variable, conditional or out-of-bounds rule excludes the whole set.
+        pass
+    return group, row
+
+
+def monster_components(doc, draft, omitted):
+    """Preserve embedded variants, never a name match from another pack."""
+    def skip(name):
+        if len(omitted) < 16 and name not in omitted:
+            omitted.append(name)
+
+    # Leave room under the 30,000-byte server limit for base stats, the
+    # primary strike, and the GM's first edits even for non-ASCII labels.
+    budget = 26000
+
+    def add(group, row, name):
+        nonlocal budget
+        size = len(json.dumps(row, ensure_ascii=False, separators=(',',':')).encode()) + 1
+        if len(draft.get(group, ())) >= CAPS[group] or size > budget:
+            skip(name)
+            return
+        budget -= size
+        draft.setdefault(group, []).append(row)
+
+    data = doc["system"]
+    adjustment = data["attributes"].get("adjustment")
+    if adjustment in ("elite", "weak", "normal"):
+        draft["adjustment"] = adjustment
+    for key, section in [("traits", data), ("languages", data["details"])]:
+        field = section.get(key)
+        values = field.get("value") if isinstance(field, dict) else None
+        if isinstance(values, list):
+            for entry in values:
+                try:
+                    add(key, label(entry), entry)
+                except ValueError:
+                    continue
+    skills = data.get("skills")
+    if isinstance(skills, dict):
+        for key, skill in skills.items():
+            try:
+                name = label(key)
+            except ValueError:
+                continue
+            try:
+                add("skills", dict(name=name, modifier=number(skill["base"])), name)
+                if skill.get("special"):
+                    skip(name)
+            except INVALID:
+                skip(name)
+    for item in doc["items"]:
+        try:
+            name = label(item["name"])
+        except INVALID:
+            continue
+        try:
+            group, row = component(item)
+        except INVALID:
+            skip(name)
+            continue
+        if item["system"].get("rules") and "rules" not in row:
+            skip(name)
+        if group == "attacks" and "strike" not in draft:
+            draft.update(strike=row.pop("name"), **row)
+        elif group == "actions" and "cost" not in row:
+            skip(name)
+        else:
+            if group in ("items", "actions", "passives", "effects"):
+                row["description"] = ""
+            add(group, row, name)
+
+
 def collect(by_kind, doc):
     """Index labels and supported numeric facts, never secrets, UUIDs or source prose."""
     try:
-        kind, data, name = doc["type"], doc["system"], label(doc["name"])
+        data, name = doc["system"], label(doc["name"])
         for key, field in [("traits", data.get("traits")), ("languages", data.get("details", {}).get("languages"))]:
             if isinstance(field, dict):
                 for entry in field.get("value", []):
@@ -132,34 +235,11 @@ def collect(by_kind, doc):
                         by_kind[key][label(entry).casefold()] = entry
         for skill in data.get("skills", {}):
             by_kind["skills"][label(skill).casefold()] = {"name":skill}
-        row = dict(name=name)
-        if kind == "melee":
-            hits = list(data["damageRolls"].values())
-            if len(hits) != 1 or hits[0]["damageType"] not in DAMAGE or not re.fullmatch(
-                    r'(?:[1-9]|10)d(?:4|6|8|10|12)(?:[+](?:0|[1-9][0-9]?|100))?', hits[0]["damage"]):
-                return
-            row.update(attack=number(data["bonus"]["value"]), damage=hits[0]["damage"], damage_type=hits[0]["damageType"])
-            group = "attacks"
-        elif kind == "action":
-            group = "passives" if data["actionType"]["value"] == "passive" else "actions"
-            cost = data.get("actions", {}).get("value")
-            if group == "actions" and type(cost) is int and 1 <= cost <= 3:
-                row["cost"] = cost
-        elif kind == "effect":
-            group = "effects"
-        elif kind in PHYSICAL:
-            group = "items"
-        else:
-            return
-        if group != "attacks":
-            try:
-                rules = simple_rules(data)
-                if rules:
-                    row["rules"] = rules
-            except (TypeError, ValueError):
-                pass
+        group, row = component(doc)
+        if group == "skills":
+            row.pop("modifier")
         by_kind[group].setdefault(name.casefold(), row)
-    except (ValueError, TypeError, AttributeError, KeyError):
+    except INVALID:
         return
 
 

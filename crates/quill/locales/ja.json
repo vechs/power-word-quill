@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "地図を選択するか左端と上端からの位置を割合で入力します。ラベルは全読者に表示されます。",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "座標 (0–100)、ラベル (1–80文字)、コードブロック、上限32件を確認してください。",
   "Choose a component": "構成要素を選択",
-  "Campaign Library": "キャンペーンライブラリ"
+  "Campaign Library": "キャンペーンライブラリ",
+  "Checking campaign…": "キャンペーンを確認中…",
+  "Reopen wizard": "ウィザードを再度開く",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "アクセスの確認または変更の保存ができませんでした。保存済みの下書きを確認してからもう一度お試しください。",
+  "Campaign access changed. Reopen the wizard.": "キャンペーンへのアクセス権が変更されました。ウィザードを再度開いてください。",
+  "Two-factor code (if enabled)": "2 要素認証コード（有効な場合）",
+  "Confirm account": "アカウントを確認",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "アカウントを確認すると、15 分間 GM として編集できます。公開には別途承認が必要です。",
+  "Save your creations here. A Foundry connection is optional.": "ここに作品を保存できます。Foundry への接続は任意です。",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "この項目を送信するには、ブラウザでキャンペーンウィザードを開き、「Foundry 用に確認」を選択してください。",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "この項目をコピーする前に、ブラウザのキャンペーンウィザードで引用元を確認してください。",
+  "Browse templates": "テンプレートを参照",
+  "Back to library": "ライブラリに戻る",
+  "Search packs": "パックを検索",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "基本能力値と主攻撃は編集できます。残す要素を選んでください。",
+  "Missing or partial mechanics": "未対応または一部のみ対応のルール",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "各要素を編集または削除できます。保存する前に、残すアクションに説明を追加してください。",
+  "Use a shorter template name.": "テンプレート名を短くしてください。"
 }

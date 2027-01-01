@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "选择地图位置或输入距左侧和顶部的百分比。所有读者都能看到标签。",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "请检查坐标（0–100）、标签（1–80 个字符）、代码块和 32 个标记上限。",
   "Choose a component": "选择组件",
-  "Campaign Library": "战役资料库"
+  "Campaign Library": "战役资料库",
+  "Checking campaign…": "正在检查战役…",
+  "Reopen wizard": "重新打开向导",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "无法确认访问权限或保存更改。请先检查已保存的草稿，然后重试。",
+  "Campaign access changed. Reopen the wizard.": "战役访问权限已变更。请重新打开向导。",
+  "Two-factor code (if enabled)": "双重验证代码（如已启用）",
+  "Confirm account": "确认账户",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "确认账户后，你可以以主持人的身份编辑 15 分钟。发布需要单独批准。",
+  "Save your creations here. A Foundry connection is optional.": "在此保存你的创作。无需连接 Foundry。",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "要发送此条目，请在浏览器中打开战役向导并选择“为 Foundry 审核”。",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "复制此条目前，请在浏览器的战役向导中审阅引用的来源。",
+  "Browse templates": "浏览模板",
+  "Back to library": "返回资料库",
+  "Search packs": "搜索内容包",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "可以编辑基础数值和主要打击。请选择要保留的组件。",
+  "Missing or partial mechanics": "缺失或仅部分支持的机制",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "可以编辑或移除任何组件。保存前请为保留的动作填写说明。",
+  "Use a shorter template name.": "请使用更短的模板名称。"
 }

@@ -30,7 +30,8 @@ pub(super) struct Panel {
 
 impl Panel {
     fn current(&self, reader: &Reader) -> bool {
-        self.scope == reader.scope()
+        reader.page == Page::Wizard
+            && self.scope == reader.scope()
             && reader.offers_wizard()
             && self
                 .session
@@ -39,7 +40,7 @@ impl Panel {
     }
 
     fn waiting_for_role(&self, reader: &Reader) -> bool {
-        reader.page == Page::Knowledge
+        reader.page == Page::Wizard
             && reader.remote
             && self.scope == reader.scope()
             && self.session.is_none()
@@ -154,7 +155,7 @@ impl Panel {
     fn node(&self, n: &Node, caption: &str, counter: &mut usize, cx: &Context<Reader>) -> Div {
         *counter += 1;
         let id = *counter;
-        if n.kind == "h2" {
+        if n.kind == "h2" || n.has("wizard-context") {
             return div();
         }
         if n.kind == "label"
@@ -164,18 +165,33 @@ impl Panel {
         }
         if n.kind == "button" {
             if n.disabled || n.action.is_empty() {
-                return label(n.text.clone());
+                return label(n.text.clone())
+                    .min_h(px(metrics::TOUCH))
+                    .flex()
+                    .items_center()
+                    .px_2()
+                    .when(n.action.starts_with("a:wizard-filter:"), |v| {
+                        v.rounded_lg()
+                            .text_color(rgb(colours().accent))
+                            .border_1()
+                            .border_color(rgb(colours().accent))
+                    });
             }
             let action_id = n.action.clone();
             let revision = self.revision;
-            return div().child(
-                action(
+            let glyph = Glyph::ALL.iter().find(|g| g.path() == n.glyph);
+            let compact = glyph.is_some() && (n.has("tool-icon") || n.action == "a:wizard-refresh");
+            let component = n.has("template-component");
+            let entry = n.has("foundry-entry") || component;
+            return div().max_w_full().when(entry, |v| v.w_full()).child(
+                action_base(
                     ("wizard-action", id),
                     n.text.clone(),
                     n.has("primary"),
                     cx,
                     move |r| {
                         let state = Arc::clone(&r.state);
+                        r.knowledge.notice.clear();
                         if let Some(p) = r
                             .current_wizard()
                             .filter(|p| p.revision == revision && p.pending.is_none())
@@ -187,6 +203,42 @@ impl Panel {
                         }
                     },
                 )
+                .when_some(glyph, |v, g| {
+                    v.gap_2().child(Controls::new(colours(), 1.).glyph(
+                        g.path(),
+                        18.,
+                        if n.has("primary") {
+                            colours().paper
+                        } else {
+                            colours().accent
+                        },
+                    ))
+                })
+                .when(!compact && !entry, |v| v.child(n.text.clone()))
+                .when(entry, |v| {
+                    v.w_full()
+                        .justify_start()
+                        .px_3()
+                        .bg(rgb(colours().panel))
+                        .child(div().flex_1().min_w_0().py_2().child(n.text.clone()))
+                        .when(component, |v| {
+                            v.role(Role::CheckBox)
+                                .aria_toggled(n.checked.into())
+                                .border_1()
+                                .border_color(rgb(if n.checked {
+                                    colours().accent
+                                } else {
+                                    colours().border
+                                }))
+                        })
+                        .when(!component, |v| {
+                            v.child(Controls::new(colours(), 1.).glyph(
+                                Glyph::ChevronRight.path(),
+                                16.,
+                                colours().muted,
+                            ))
+                        })
+                })
                 .max_w_full(),
             );
         }
@@ -271,11 +323,40 @@ impl Panel {
             }
             return field;
         }
-        let mut result = if n.has("row") { row() } else { stack() };
+        if let Some(cost) = n.action_pips {
+            return row()
+                .gap_2()
+                .items_center()
+                .child(
+                    label(n.text.clone())
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(colours().accent))
+                        .id(("wizard-label", id))
+                        .role(Role::Label)
+                        .aria_label(n.hint.clone()),
+                )
+                .child(Controls::new(colours(), 1.).action_pips(cost));
+        }
+        let mut result = if n.has("row") {
+            row()
+        } else if n.has("wizard-grid") {
+            row().items_start().gap_y_2().w_full()
+        } else if n.has("wizard-stat") {
+            stack().gap_1().w(gpui::relative(0.32)).min_w(px(106.))
+        } else if n.has("card") {
+            card().gap_2()
+        } else {
+            stack()
+        };
         if !n.text.is_empty() {
             let text = n.text.clone();
             result = result.child(
-                if matches!(n.kind.as_str(), "strong" | "h3") {
+                if n.kind == "h3" {
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(18.))
+                        .child(text.clone())
+                } else if n.kind == "strong" {
                     label(text.clone())
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(colours().accent))
@@ -288,7 +369,28 @@ impl Panel {
             );
         }
         for child in &n.children {
-            result = result.child(self.node(child, "", counter, cx));
+            // The fixed page heading owns both the campaign and Back on a phone.
+            // Leave explicit Discard controls in the editor.
+            if (n.has("wizard-workspace") && child.has("row"))
+                || (matches!(child.action.as_str(), "a:wizard-back" | "a:wizard-results")
+                    && self.editor.back_action() == Some(child.action.as_str()))
+            {
+                continue;
+            }
+            let element = self.node(child, "", counter, cx);
+            let number =
+                child.kind == "label" && child.children.last().is_some_and(|c| c.kind == "number");
+            result = result.child(if n.has("wizard-grid") && !child.has("wizard-stat") {
+                // Number inputs have short, bounded values. Keep multiline text
+                // and native picker lists full-width for long custom labels.
+                if number {
+                    element.w(gpui::relative(0.48)).min_w(px(120.))
+                } else {
+                    element.w_full()
+                }
+            } else {
+                element
+            });
         }
         result
     }
@@ -296,8 +398,7 @@ impl Panel {
 
 impl Reader {
     pub(super) fn offers_wizard(&self) -> bool {
-        self.page == Page::Knowledge
-            && self.visible_campaign()
+        self.visible_campaign()
             && self.state.paired
             && !self.state.account_id.is_empty()
             && self
@@ -308,8 +409,25 @@ impl Reader {
             && can_design(&self.state.shared.role)
     }
 
-    pub(super) fn show_wizard(&mut self) {
-        if !self.offers_wizard() || self.knowledge_dirty() {
+    // The live catalogue can offer navigation, never a login or design grant.
+    pub(crate) fn wizard_destination(&self) -> bool {
+        if self.knowledge_dirty()
+            || !self.remote
+            || !self.state.paired
+            || self.state.status != Status::Connected
+            || self.state.account_id.is_empty()
+        {
+            return false;
+        }
+        if self.campaign.as_ref() == Some(&self.state.shared.campaign) {
+            return self.offers_wizard();
+        }
+        self.campaign.as_ref().is_some_and(|id| {
+            self.state.gm_campaigns.contains(id) && !self.state.campaign_paused(id)
+        })
+    }
+    fn show_wizard(&mut self) {
+        if self.page != Page::Wizard || !self.offers_wizard() || self.knowledge_dirty() {
             return;
         }
         let Some(workspace) = &self.state.workspace else {
@@ -366,6 +484,7 @@ impl Reader {
             p.browser = client.wizard_browser(&self.state);
             if p.browser.is_none() {
                 self.knowledge.wizard = None;
+                self.goto(Page::Knowledge);
                 self.knowledge.notice = "Could not start browser confirmation. Check your connection and reopen the wizard.".into();
             }
         }
@@ -432,12 +551,29 @@ impl Reader {
         }
         true
     }
-    pub(super) fn poll_wizard(&mut self) -> bool {
+    pub(crate) fn poll_wizard(&mut self) -> bool {
+        if self.page != Page::Wizard {
+            return false;
+        }
+        if self.knowledge.wizard.is_none() {
+            let shared = &self.state.shared;
+            if self.state.status == Status::Connected
+                && (shared.busy
+                    || self.campaign.as_ref() != Some(&shared.campaign)
+                        && self.wizard_destination())
+            {
+                return false;
+            }
+            self.show_wizard();
+            if self.knowledge.wizard.is_some() {
+                return true;
+            }
+        }
         if self
             .knowledge
             .wizard
             .as_ref()
-            .is_none_or(|p| p.waiting_for_role(self))
+            .is_some_and(|p| p.waiting_for_role(self))
         {
             return false;
         }
@@ -459,40 +595,139 @@ impl Reader {
             Ok(changed) => changed,
             Err(message) => {
                 self.knowledge.wizard = None;
+                self.goto(Page::Knowledge);
                 self.knowledge.notice = message.into();
                 true
             }
         }
     }
-    pub(super) fn wizard_panel(&self, p: &Panel, cx: &Context<Self>) -> Div {
+    pub(crate) fn wizard_guarded(&self) -> bool {
+        self.knowledge.wizard.as_ref().is_some_and(|p| {
+            p.current(self) && p.session.is_some() && p.editor.navigation_guarded()
+        })
+    }
+
+    pub(crate) fn guard_wizard_exit(&mut self) -> bool {
+        if !self.wizard_guarded() {
+            return false;
+        }
+        self.knowledge.notice = if self
+            .knowledge
+            .wizard
+            .as_ref()
+            .is_some_and(|p| p.pending.is_some())
+        {
+            "Wait for the current request to finish."
+        } else {
+            "Finish or discard your changes before leaving the wizard."
+        }
+        .into();
+        self.drawer = false;
+        true
+    }
+
+    pub(crate) fn wizard_back(&mut self) -> bool {
+        let state = Arc::clone(&self.state);
+        let Some(panel) = self.current_wizard() else {
+            return false;
+        };
+        if !panel.picker.is_empty() {
+            panel.picker.clear();
+            return true;
+        }
+        if panel.session.is_none() {
+            return false;
+        }
+        if let Some(action) = panel.editor.back_action() {
+            panel.editor.activate(action);
+            panel.revision += 1;
+            panel.dispatch(&state);
+            self.knowledge.notice.clear();
+            return true;
+        }
+        self.guard_wizard_exit()
+    }
+    pub(crate) fn wizard_panel(&self, cx: &Context<Self>) -> Div {
+        let mut view = self
+            .knowledge
+            .wizard
+            .as_ref()
+            .filter(|p| p.current(self) && p.session.is_some())
+            .map(|p| p.editor.view());
+        let system = view.as_mut().and_then(|page| {
+            page.children.iter_mut().find_map(|panel| {
+                let index = panel.children.iter().position(|n| n.has("wizard-system"))?;
+                Some(panel.children.remove(index).text)
+            })
+        });
         let layout = stack().flex_1().min_h_0().p_3().child(
             row()
-                .child(title("Campaign wizard").flex_auto())
-                .child(action("close-wizard", "Close", false, cx, |r| {
-                    r.knowledge.wizard = None
-                })),
+                .gap_2()
+                .child(
+                    Controls::new(colours(), 1.)
+                        .icon_button("wizard-back", tr("Back"), Glyph::Back.path())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(metrics::TOUCH))
+                        .min_h(px(metrics::TOUCH))
+                        .on_click(cx.listener(|r, _, _, cx| {
+                            r.back();
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    stack()
+                        .flex_1()
+                        .gap_0()
+                        .child(
+                            title(Page::Wizard.title())
+                                .id("reader-title")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .aria_label(Page::Wizard.title()),
+                        )
+                        .when_some(self.campaign_name(), |header, name| {
+                            header.child(label(name.clone()).truncate())
+                        }),
+                )
+                .when_some(system, |header, system| {
+                    header.child(
+                        label(system)
+                            .text_color(rgb(colours().accent))
+                            .bg(rgb(colours().panel))
+                            .px_2()
+                            .py_1()
+                            .rounded_md(),
+                    )
+                }),
         );
+        let Some(p) = &self.knowledge.wizard else {
+            return layout.child(label("Checking campaign access…"));
+        };
         if p.waiting_for_role(self) {
             return layout.child(label("Waiting for the server to verify campaign access…"));
         }
         if !p.current(self) {
             return layout.child(label("Access ended."));
         }
-        let body = if p.session.is_none() {
-            stack()
-                .child(label(self.campaign_label().unwrap_or_default()))
-                .child(p.view_login(cx))
+        let body = if let Some(page) = view {
+            p.node(&page, "", &mut 0, cx)
         } else {
-            p.node(&p.editor.view(), "", &mut 0, cx)
+            p.view_login(cx)
         };
-        layout.child(
-            div()
-                .id(("wizard-scroll", p.revision))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(body),
-        )
+        layout
+            .when(!self.knowledge.notice.is_empty(), |v| {
+                v.child(label(self.knowledge.notice.clone()))
+            })
+            .child(
+                div()
+                    .id(("wizard-scroll", p.revision))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body),
+            )
     }
 }
 
@@ -530,9 +765,46 @@ mod tests {
     }
 
     #[test]
+    fn drawer_hint_waits_for_live_grant_and_back_returns_to_origin() {
+        let mut r = gm();
+        let campaign = r.campaign.clone().expect("campaign");
+        r.goto(Page::Sessions);
+        let state = Arc::make_mut(&mut r.state);
+        let authorised = Arc::clone(&state.shared);
+        state.shared = Arc::default();
+        assert!(!r.wizard_destination());
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).gm_campaigns).insert(campaign);
+        assert!(r.wizard_destination());
+        r.goto(Page::Wizard);
+        assert_eq!(r.page, Page::Wizard);
+        assert!(r.current_wizard().is_none());
+        Arc::make_mut(&mut r.state).shared = authorised;
+        assert!(r.poll_wizard());
+        assert!(r.current_wizard().is_some());
+        assert!(r.back());
+        assert_eq!(r.page, Page::Sessions);
+        assert!(r.knowledge.wizard.is_none());
+    }
+
+    #[test]
+    fn revoked_grant_overrides_catalogue_hint() {
+        let mut r = gm();
+        let campaign = r.campaign.clone().expect("campaign");
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).gm_campaigns).insert(campaign);
+        r.goto(Page::Wizard);
+        assert!(r.current_wizard().is_some());
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "player".into();
+        assert!(r.poll_wizard());
+        assert_eq!(r.page, Page::Knowledge);
+        assert!(!r.wizard_destination());
+        r.goto(Page::Wizard);
+        assert_eq!(r.page, Page::Knowledge);
+    }
+
+    #[test]
     fn gm_grant_is_independent_of_ownership_and_late_input_is_dropped() {
         let mut reader = gm();
-        reader.show_wizard();
+        reader.goto(Page::Wizard);
         reader.current_wizard().expect("campaign GM").input = Some((7, InputField::Password));
         assert!(!reader.accept_wizard(8, Some("not this field")));
         Arc::make_mut(&mut Arc::make_mut(&mut reader.state).shared).role = "owner".into();
@@ -549,7 +821,7 @@ mod tests {
         r.client = Some(Arc::new(
             Client::start_server(directory.path(), [31; 32]).expect("reader"),
         ));
-        r.show_wizard();
+        r.goto(Page::Wizard);
         let panel = r.current_wizard().expect("wizard");
         panel.password = "synthetic".into();
         panel.factor = "synthetic".into();
@@ -568,10 +840,12 @@ mod tests {
     #[test]
     fn back_and_navigation_close_wizard_and_return_to_knowledge() {
         let mut reader = gm();
-        reader.show_wizard();
-        assert!(reader.knowledge_back());
+        reader.goto(Page::Wizard);
+        assert_eq!(reader.page, Page::Wizard);
+        assert!(reader.back());
+        assert_eq!(reader.page, Page::Knowledge);
         assert!(reader.knowledge.wizard.is_none());
-        reader.show_wizard();
+        reader.goto(Page::Wizard);
         reader.knowledge_navigation(Page::Campaigns);
         assert!(reader.knowledge.wizard.is_none());
         reader.remote = false;

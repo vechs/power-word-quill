@@ -33,6 +33,7 @@ enum Page {
     Server,
     Campaigns,
     Knowledge,
+    Wizard,
     Sessions,
     Transcript,
     Review,
@@ -49,6 +50,7 @@ impl Page {
             Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
             Self::Knowledge => "Knowledge",
+            Self::Wizard => "Campaign wizard",
             Self::Sessions => "Sessions",
             Self::Transcript => "Transcript",
             Self::Review => "Review session",
@@ -321,6 +323,13 @@ impl Reader {
     fn navigate(&mut self, page: Page, going_back: bool) {
         self.account_open = false;
         self.campaign_open = false;
+        if page == Page::Wizard && (self.page == page || !self.wizard_destination()) {
+            self.drawer = false;
+            return;
+        }
+        if self.page == Page::Wizard && self.guard_wizard_exit() {
+            return;
+        }
         if self.page == Page::Knowledge && page != Page::Knowledge && self.knowledge_dirty() {
             self.drawer = false;
             self.knowledge_back();
@@ -333,7 +342,8 @@ impl Reader {
                 self.returns.pop();
             } else if going_back {
                 self.returns.clear();
-            } else if page == Page::Settings
+            } else if page == Page::Wizard
+                || (page == Page::Settings && self.page != Page::Wizard)
                 || (self.page == Page::Knowledge
                     && (page.needs_session() || page == Page::References))
                 || (matches!(self.page, Page::Actors | Page::Highlights | Page::Review)
@@ -382,6 +392,9 @@ impl Reader {
             self.refresh_appearance();
         }
         self.page = page;
+        if page == Page::Wizard {
+            self.poll_wizard();
+        }
     }
 
     fn back(&mut self) -> bool {
@@ -405,6 +418,9 @@ impl Reader {
         if self.page == Page::Review && self.review.filters_open {
             self.review.pending = None;
             self.review.filters_open = false;
+            return true;
+        }
+        if self.page == Page::Wizard && self.wizard_back() {
             return true;
         }
         if self.page == Page::Knowledge && self.knowledge_back() {
@@ -586,6 +602,8 @@ impl Render for Reader {
                             root.child(self.transcript_panel(cx))
                         } else if self.page == Page::Review {
                             root.child(self.review_panel(cx))
+                        } else if self.page == Page::Wizard {
+                            root.child(self.wizard_panel(cx))
                         } else if self.page == Page::Knowledge {
                             let scroll_header = knowledge::scroll_header(width, height);
                             root.child(self.knowledge_panel(scroll_header, cx))
@@ -627,6 +645,7 @@ impl Render for Reader {
                                                 Page::Settings => self.settings(cx),
                                                 Page::Transcript
                                                 | Page::Knowledge
+                                                | Page::Wizard
                                                 | Page::Review => {
                                                     unreachable!()
                                                 }

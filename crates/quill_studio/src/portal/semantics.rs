@@ -261,6 +261,16 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
     if n.key == "notice" || n.key == "problem" {
         attr("role", "alert")?;
     }
+    if let Some(cost) = n.action_pips {
+        let (glyph, width, label) = cost.display();
+        attr("role", "img")?;
+        attr("aria-label", &n.hint)?;
+        attr("title", label)?;
+        attr("data-action-pips", "")?;
+        icon(&el, glyph)?;
+        let mask = el.get_attribute("style").unwrap_or_default();
+        attr("style", &format!("{mask};--pip-width:{width}px"))?;
+    }
     if n.has("swatch-grid") {
         attr("data-swatch-grid", "")?;
         attr("role", "group")?;
@@ -330,6 +340,7 @@ fn element(doc: &Document, n: &Node, preferences: bool) -> Result<Element, JsVal
             || n.has("active")
             || n.has("tag-tab")
             || n.has("plan-period")
+            || n.has("template-component")
             || n.action.starts_with("collection:")
             || n.action.starts_with("tab:")
         {

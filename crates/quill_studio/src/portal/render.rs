@@ -198,6 +198,12 @@ impl Portal {
                     v.pb_3().border_b_1().border_color(rgb(p.border)).mb_1()
                 });
         }
+        if n.has("wizard-grid") {
+            container = container.flex_row().flex_wrap().items_start().gap_3();
+        }
+        if n.has("wizard-header") {
+            container = container.pb_3().border_b_1().border_color(rgb(p.border));
+        }
         if n.has("campaign-picker") {
             container = container
                 .flex_nowrap()
@@ -724,7 +730,7 @@ impl Portal {
                 );
                 continue;
             }
-            if n.has("board-tools") && child.kind == "h2" {
+            if (n.has("board-tools") || n.has("wizard-header")) && child.kind == "h2" {
                 container = container.child(
                     div()
                         .when(!compact, |v| v.flex_1())
@@ -741,6 +747,14 @@ impl Portal {
                 container = container.child(div().flex_1());
             }
             let mut element = self.node(child, n, window, cx);
+            if n.has("wizard-grid") {
+                let width = if child.has("wizard-stat") { 130. } else { 192. };
+                element = div()
+                    .w(px(width * appearance::scale()))
+                    .max_w_full()
+                    .child(element)
+                    .into_any_element();
+            }
             if n.has("graph-stage") && child.has("row") {
                 element = div().px_4().child(element).into_any_element();
             }
@@ -845,6 +859,16 @@ impl Portal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(cost) = n.action_pips {
+            return div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_color(rgb(palette().accent))
+                .child(n.text.clone())
+                .child(self.ui().action_pips(cost))
+                .into_any_element();
+        }
         if n.kind == "button" {
             return self.button(n, parent, window);
         }

@@ -3397,6 +3397,7 @@ impl Desktop {
     fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
         let layout = titlebar::buttons(window, cx);
         let locked = self.dialog.is_some();
+        let navigation_locked = locked || self.wizard_navigation_guarded();
         let shield = |region: Div| {
             region
                 .opacity(0.5)
@@ -3512,10 +3513,13 @@ impl Desktop {
                                             })
                                     }),
                             )
-                            .when(locked, shield),
+                            .when(navigation_locked, shield),
                     )
                     .child(div().flex_none().w(px(1.)).h(px(20.)).bg(color(BORDER)))
-                    .child(self.workspace_tabs(window, cx).when(locked, shield))
+                    .child(
+                        self.workspace_tabs(window, cx)
+                            .when(navigation_locked, shield),
+                    )
                     .child(
                         div()
                             .relative()
@@ -5445,6 +5449,7 @@ impl Render for Desktop {
                     self.knowledge_workspace(cx)
                 }
                 Workspace::Foundry => self.world_workspace(cx),
+                Workspace::Wizard => self.wizard_workspace(cx),
                 Workspace::Sessions => self
                     .render_review(cx)
                     .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),

@@ -331,10 +331,7 @@ impl Desktop {
                         tr("Campaign Library"),
                     )
                     .on_click(cx.listener(|app, _, _, cx| {
-                        if app.wizard_browser().is_some() {
-                            app.open_world(cx);
-                            app.begin_wizard(cx);
-                        }
+                        app.go_to(Workspace::Wizard, cx);
                     })),
                 )
             })

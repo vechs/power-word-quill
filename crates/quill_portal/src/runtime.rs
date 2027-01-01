@@ -313,6 +313,7 @@ impl Controller {
             || !self.app.modal.is_empty()
             || self.app.accounts.menu
             || self.app.tab == "Preferences"
+            || self.app.wizard_guard()
             || self.app.accounts.saving.is_some()
             || self.context != (self.app.generation, self.app.form_epoch)
         {

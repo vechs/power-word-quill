@@ -45,14 +45,14 @@ fn only_gms_can_use_system_selection_without_a_shared_session() {
 #[test]
 fn readiness_distinguishes_transport_destination_and_source_review() {
     let mut app = open();
-    assert!(format!("{:?}", app.accounts_modal()).contains("separate review"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("separate review"));
     app.accounts.secure = false;
-    assert!(format!("{:?}", app.accounts_modal()).contains("HTTPS"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("HTTPS"));
     app.accounts.secure = true;
     app.accounts.wizard.data["review_provider"] = Value::Null;
-    assert!(format!("{:?}", app.accounts_modal()).contains("No review destination"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("No review destination"));
     app.accounts.wizard.data["system"] = json!("dnd5e");
-    assert!(format!("{:?}", app.accounts_modal()).contains("5e drafts"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("5e drafts"));
     assert!(app.effects.is_empty());
 }
 
@@ -71,7 +71,7 @@ fn draft_edits_are_versioned_and_xp_comes_from_server() {
         assert_eq!(draft["kind"], kind);
         assert!(draft.get("balance").is_none());
         app.accounts_reply("a:wizard-save",json!({"revision":3,"system":"pf2e","drafts":[{"id":"x","draft":draft,"balance":{"xp":40}}]}));
-        assert!(format!("{:?}", app.accounts_modal()).contains("40 XP"));
+        assert!(format!("{:?}", app.wizard_workspace()).contains("40 XP"));
         app.accounts_action("a:wizard-edit", "");
         app.set("wizard-name", "Harbour");
         app.accounts_action("a:wizard-save", "");
@@ -86,7 +86,7 @@ fn mcp_keys_are_clearable_and_context_is_opt_in() {
     app.accounts_action("a:wizard-issue", "");
     assert_eq!(last(&app)["body"], json!({"context":false}));
     app.accounts_reply("a:wizard-issue", json!({"token":"private-token"}));
-    assert!(!format!("{:?}", app.accounts_modal()).contains("private-token"));
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("private-token"));
     app.accounts_action("a:wizard-copy", "");
     assert_eq!(last(&app)["value"], "private-token");
     assert!(app.accounts.wizard.mcp.is_empty());
@@ -107,21 +107,20 @@ fn gm_must_approve_the_exact_destination_and_draft_twice() {
         let mut review = json!({"world":"coast","relay_url":"https://relay.example","draft":draft});
         app.accounts_reply("a:wizard-review", review.clone());
         app.set("wizard-token", &token);
-        assert!(!format!("{:?}", app.accounts_modal()).contains(&token));
+        assert!(!format!("{:?}", app.wizard_workspace()).contains(&token));
         app.accounts_action("a:wizard-send", "");
         assert_eq!(last(&app)["body"], json!({"base":2,"id":"x"}));
         if stale {
             review["world"] = json!("other");
         }
         app.accounts_reply("a:wizard-send", review);
-        assert_eq!(
-            last(&app)["kind"],
-            if stale {
-                "a:wizard-stop"
-            } else {
-                "a:wizard-send"
-            }
-        );
+        if stale {
+            assert!(app.effects.iter().any(|e| e["kind"] == "a:wizard-stop"));
+            assert!(!app.effects.iter().any(|e| e["kind"] == "a:wizard-send"));
+            assert_eq!(app.tab, "Home");
+        } else {
+            assert_eq!(last(&app)["kind"], "a:wizard-send");
+        }
         assert!(app.get("wizard-token").is_empty());
         app.effects.clear();
         app.accounts_action("a:wizard-send", "");
@@ -131,8 +130,15 @@ fn gm_must_approve_the_exact_destination_and_draft_twice() {
 
 #[test]
 fn copy_requires_matching_destination_and_confirmation_of_both_revisions() {
-    let mut app = open();
+    let mut app = gm_app();
     app.tab = "Collections".into();
+    app.accounts_action("a:wizard", "");
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({"revision":2,"system":"pf2e","drafts":[]}),
+    );
+    assert_eq!(app.current_route(), "wizard");
+    app.effects.clear();
     app.accounts.wizard.data["drafts"] = json!([{"id":"x","draft":{"kind":"item","name":"Flute"}}]);
     app.accounts_action("a:wizard-view:0", "");
     app.accounts_action("a:wizard-destinations", "");
@@ -153,7 +159,7 @@ fn copy_requires_matching_destination_and_confirmation_of_both_revisions() {
     app.accounts_action("a:wizard-transfer", "");
     app.accounts_action("a:wizard-target:0", "");
     assert!(app.effects.is_empty());
-    assert!(format!("{:?}", app.accounts_modal()).contains("Bay"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Bay"));
     app.accounts_action("a:wizard-transfer", "");
     assert_eq!(last(&app)["path"], "/workspaces/w/campaigns/c/wizard/copy");
     assert_eq!(
@@ -216,7 +222,7 @@ fn cited_proposals_show_the_reviewed_revision_before_copy_or_send() {
     app.accounts.wizard.data["drafts"] = json!([{"origin":"mcp","id":"x","citation_count":1,"draft":{"name":"Beacon","kind":"item","system":"pf2e"}}]);
     app.accounts_action("a:wizard-view:0", "");
     app.accounts_action("a:wizard-review", "");
-    assert!(format!("{:?}", app.accounts_modal()).contains("Review the cited sources"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Review the cited sources"));
     app.accounts_action("a:wizard-destinations", "");
     assert!(app.effects.is_empty());
     app.accounts_action("a:wizard-sources", "");
@@ -225,11 +231,11 @@ fn cited_proposals_show_the_reviewed_revision_before_copy_or_send() {
         "a:wizard-sources",
         json!({"sources":[{"title":"Watch","version":3,"excerpt":"The warning light"}]}),
     );
-    assert!(format!("{:?}", app.accounts_modal()).contains("The warning light"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("The warning light"));
     app.accounts_action("a:wizard-review", "");
     assert_eq!(last(&app)["tag"], "a:wizard-review");
     app.wizard_error("a:wizard-review", 409, "Changed source");
-    assert!(!format!("{:?}", app.accounts_modal()).contains("The warning light"));
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("The warning light"));
 }
 
 #[test]
@@ -256,7 +262,7 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
     for _ in 0..9 {
         app.accounts_action("a:wizard-pf:add:actions", "");
     }
-    assert!(format!("{:?}", app.accounts_modal()).contains("Actions · 8"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Actions · 8"));
     assert!(app.wizard_draft().is_err());
     for i in 1..8 {
         app.accounts_action(&format!("a:wizard-pf:remove:action-{i}"), "");
@@ -295,7 +301,7 @@ fn projected_encounter_adjustments_are_local_until_confirmed() {
     );
     app.set("wizard-0-level", "1");
     app.accounts_action("a:wizard-balance", "");
-    assert!(format!("{:?}", app.accounts_modal()).contains("40 XP · Trivial"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("40 XP · Trivial"));
     app.accounts_action("a:wizard-adjust:Unknown", "");
     assert_eq!(app.get("wizard-0-count"), "1");
     app.accounts_action("a:wizard-adjust:Moderate", "");
@@ -318,7 +324,7 @@ fn drafts_remain_editable_without_a_publication_target() {
         assert!(app.wizard_available());
         app.accounts_action("a:wizard-review", "");
         assert!(app.effects.is_empty());
-        assert!(!format!("{:?}", app.accounts_modal()).contains("a:wizard-review"));
+        assert!(!format!("{:?}", app.wizard_workspace()).contains("a:wizard-review"));
         app.accounts_action("a:wizard-edit", "");
         assert_eq!(app.get("wizard-name"), "Lantern");
     }
@@ -366,7 +372,7 @@ fn collection_navigation_is_local_and_uses_authorised_snapshot_indices() {
     assert_eq!(app.accounts.wizard.library().folders["Coast"], 1);
     app.accounts_action("a:wizard-folder:0", "");
     app.accounts_action("a:wizard-folder:0", "");
-    let view = format!("{:?}", app.accounts_modal());
+    let view = format!("{:?}", app.wizard_workspace());
     assert!(view.contains("Bell") && !view.contains("Eel"));
     app.accounts_action("a:wizard-view:1", "");
     assert_eq!(app.accounts.wizard.selected()["id"], "second");
@@ -455,7 +461,7 @@ fn filter_component_sources_locally_and_copy_only_typed_mechanics() {
     app.accounts_action("a:wizard-pf:open:actions", "");
     app.set("wizard-component-query", "flAS");
     app.accounts_action("a:wizard-pf:filter:actions", "");
-    let view = format!("{:?}", app.accounts_modal());
+    let view = format!("{:?}", app.wizard_workspace());
     assert!(view.contains("Flash · Foundry") && view.contains("Flash · Saved · Leviathan"));
     assert!(
         !view.contains("private-id")
@@ -501,7 +507,7 @@ fn pack_lookup_is_explicit_and_never_replaces_manual_edits() {
     );
     app.accounts_action("a:wizard-pf:open:traits", "");
     app.accounts_action("a:wizard-pf:open:traits", "");
-    assert!(!format!("{:?}", app.accounts_modal()).contains("fire · Pack"));
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("fire · Pack"));
 }
 
 #[test]
@@ -556,7 +562,7 @@ fn action_suggestions_require_opt_in_and_stage_only_new_rules() {
         "a:wizard-rules-submit",
         json!({"run":{"status":"queued","location":"managed"}}),
     );
-    assert!(format!("{:?}", app.accounts_modal()).contains("Managed AI · personal allowance"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Managed AI · personal allowance"));
     assert!(app.waiting_for_rules());
     app.accounts_action("a:wizard-rules-check", "");
     app.accounts_reply(
@@ -590,4 +596,69 @@ fn oversized_creature_stays_in_the_editor() {
     assert!(app.effects.is_empty());
     assert!(app.notice.contains("30,000"));
     assert_eq!(app.get("wizard-name"), "Sentinel");
+}
+
+#[test]
+fn action_headings_share_cost_geometry_and_accessible_labels() {
+    for (cost, width, spoken) in [
+        (1, 16, "1 action"),
+        (2, 24, "2 actions"),
+        (3, 32, "3 actions"),
+    ] {
+        let heading = action_heading(&json!({"name":"Tide","cost":cost}), 0);
+        assert_eq!(heading.text, "Tide");
+        assert_eq!(heading.hint, format!("Tide, {spoken}"));
+        let (glyph, pixels, label) = heading.action_pips.expect("pips").display();
+        assert_eq!((pixels, label), (width, spoken));
+        let icons = quill_design::icons();
+        let icon = std::str::from_utf8(icons[glyph.path()]).expect("SVG");
+        assert!(icon.contains(&format!("viewBox=\"0 0 {width} 16\"")));
+        assert_eq!(icon.matches('M').count(), cost);
+    }
+    for cost in [json!(0), json!(4), Value::Null] {
+        assert!(
+            action_heading(&json!({"name":"Tide","cost":cost}), 0)
+                .action_pips
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
+    let mut app = open();
+    app.accounts.wizard.folder = "Coast".into();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Sentinel");
+    let mut draft = app.wizard_draft().expect("base monster");
+    draft["traits"] = json!(["beast", "water"]);
+    draft["actions"] = json!([{"name":"Signal","description":"","cost":2}]);
+    app.accounts_action("a:wizard-back", "");
+    app.accounts_action("a:wizard-templates", "");
+    app.set("wizard-q", "Sentinel");
+    app.accounts_action("a:wizard-find", "");
+    app.accounts_reply(
+        "a:wizard-find",
+        json!({"templates":[{"title":"Sentinel","pack":"pf2e.coast","draft":draft,"omitted":["Reef"]}],"page":0,"more":false}),
+    );
+    app.set("wizard-q", "different");
+    app.accounts_action("a:wizard-template:0", "");
+    assert!(app.accounts.wizard.pack.selected.is_none());
+    app.set("wizard-q", "Sentinel");
+    app.accounts_action("a:wizard-template:0", "");
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Reef"));
+    app.accounts_action("a:wizard-keep:traits:1", "");
+    app.accounts_action("a:wizard-keep:actions:0", "");
+    app.accounts_action("a:wizard-use-template", "");
+    app.set("wizard-name", "Copy");
+    app.accounts_action("a:wizard-save", "");
+    let body = &last(&app)["body"];
+    assert_eq!(body["draft"]["traits"], json!(["beast"]));
+    assert!(body["draft"].get("actions").is_none());
+    assert!(body.get("id").is_none());
+    assert_eq!(body["collection"], "Coast");
+    assert_eq!(
+        app.accounts.wizard.templates["templates"][0]["draft"],
+        draft
+    );
 }

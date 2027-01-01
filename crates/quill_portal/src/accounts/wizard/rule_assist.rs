@@ -136,10 +136,7 @@ impl App {
             return;
         };
         rows.push(caption("h3", "Rule Element suggestion"));
-        rows.push(text(
-            "strong",
-            format!("{} · Cost {}", s(action, "name"), action["cost"]),
-        ));
+        rows.push(action_heading(action, w.action_index));
         rows.push(text("p", s(action, "description")));
         let data = &w.suggestion;
         let run = &data["run"];

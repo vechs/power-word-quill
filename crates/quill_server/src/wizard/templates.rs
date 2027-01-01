@@ -8,6 +8,7 @@ use std::{io::Read, sync::Mutex, time::SystemTime};
 pub(super) struct Filter {
     kind: String,
     q: String,
+    page: usize,
 }
 
 pub(super) async fn list(
@@ -20,7 +21,7 @@ pub(super) async fn list(
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
     }
-    let rows = search(&filter.kind, &filter.q).await?;
+    let rows = search(&filter.kind, &filter.q, filter.page).await?;
     tx.commit().await?;
     Ok(Json(rows))
 }
@@ -34,6 +35,9 @@ pub(super) async fn choices(
     let (mut tx, _) = design(&state.pool, &user, wid, cid).await?;
     if current(&mut tx, wid, cid).await?.0 != "pf2e" {
         return Err(STALE);
+    }
+    if filter.page != 0 {
+        return Err(INVALID);
     }
     let data = lookup(&filter.kind, &filter.q).await?;
     tx.commit().await?;
@@ -138,10 +142,13 @@ fn read_index() -> Option<Arc<Index>> {
     if bytes.len() as u64 > MAX {
         return None;
     }
-    let index: Index = serde_json::from_slice(&bytes).ok()?;
+    let mut index: Index = serde_json::from_slice(&bytes).ok()?;
     if index.system != "pf2e" || index.entries.len() > 40000 || index.revision.len() > 100 {
         return None;
     }
+    // Validate each inert source once per atomic cache change. A later page
+    // must not deserialize every preceding monster and its components.
+    index.retain_templates();
     let index = Arc::new(index);
     *cache = Some(Cached {
         stamp,
@@ -149,54 +156,84 @@ fn read_index() -> Option<Arc<Index>> {
     });
     Some(index)
 }
-fn project(index: &Index, kind: &str, query: &str) -> Value {
-    let mut templates = vec![];
-    for row in &index.entries {
-        let (Some(pack), Some(title)) = (row["pack"].as_str(), row["title"].as_str()) else {
-            continue;
-        };
-        if !pack.starts_with("pf2e.")
-            || pack.len() > 150
-            || title.len() > 320
-            || !title.to_lowercase().contains(query)
-        {
-            continue;
-        }
-        if kind == "reference" && row["kind"] == "reference" {
-            if let Some(summary) = row["summary"].as_str().filter(|s| s.len() <= 1280) {
-                templates.push(json!({"title":title,"pack":pack,"summary":summary}));
-            }
-        } else {
-            let source = &row["draft"];
-            if source["system"] != "pf2e" || validate_draft(source).is_err() {
-                continue;
-            }
-            let draft = if kind == "encounter" && source["kind"] == "monster" {
-                let level = source["level"].as_i64().unwrap_or(1);
-                json!({"system":"pf2e","kind":"encounter","name":title,"description":"","party_size":4,"party_level":level.clamp(1,20),"creatures":[{"name":title,"level":level,"count":2}]})
-            } else if source["kind"] == kind {
-                source.clone()
-            } else {
-                continue;
-            };
-            if validate_draft(&draft).is_ok() {
-                templates.push(json!({"title":title,"pack":pack,"draft":draft}));
-            }
-        }
-        if templates.len() == 20 {
-            break;
-        }
+impl Index {
+    fn retain_templates(&mut self) {
+        self.entries.retain(|row| {
+            let pack = row["pack"].as_str().unwrap_or_default();
+            pack.starts_with("pf2e.")
+                && pack.len() <= 150
+                && row["title"].as_str().is_some_and(|t| pf2e::plain(t, false))
+                && if row["kind"] == "reference" {
+                    row.get("draft").is_none()
+                        && row["summary"].as_str().is_some_and(|s| s.len() <= 1280)
+                } else {
+                    pf2e::valid_template(&row["draft"])
+                }
+        });
     }
-    json!({"templates":templates,"revision":index.revision})
 }
-pub(crate) async fn search(kind: &str, q: &str) -> ApiResult<Value> {
-    if q.chars().count() > 80 || !matches!(kind, "item" | "monster" | "encounter" | "reference") {
+
+const PAGE_SIZE: usize = 20;
+fn project(index: &Index, kind: &str, query: &str, page: usize) -> Value {
+    let mut matches = index
+        .entries
+        .iter()
+        .filter(|row| {
+            let source_kind = match kind {
+                "reference" => &row["kind"],
+                _ => &row["draft"]["kind"],
+            };
+            let target = if kind == "encounter" { "monster" } else { kind };
+            source_kind == target
+                && (query.is_empty()
+                    || row["title"]
+                        .as_str()
+                        .is_some_and(|s| s.to_lowercase().contains(query)))
+        })
+        .skip(page * PAGE_SIZE);
+    let mut templates = Vec::new();
+    for row in matches.by_ref().take(PAGE_SIZE) {
+        let title = &row["title"];
+        let mut result = json!({"title": title, "pack": row["pack"]});
+        let source = &row["draft"];
+        match kind {
+            "reference" => result["summary"] = row["summary"].clone(),
+            "encounter" => {
+                let level = source["level"].as_i64().unwrap_or(1);
+                result["draft"] = json!({"system":"pf2e","kind":"encounter","name":title,"description":"","party_size":4,"party_level":level.clamp(1,20),"creatures":[{"name":title,"level":level,"count":2}]});
+            }
+            _ => {
+                result["draft"] = source.clone();
+                if let Some(names) = row["omitted"].as_array() {
+                    result["omitted"] = Value::Array(
+                        names
+                            .iter()
+                            .filter(|v| v.as_str().is_some_and(|n| pf2e::plain(n, false)))
+                            .take(16)
+                            .cloned()
+                            .collect(),
+                    );
+                }
+            }
+        }
+        templates.push(result);
+    }
+    json!({"templates":templates,"revision":index.revision,"page":page,"more":matches.next().is_some()})
+}
+pub(crate) async fn search(kind: &str, q: &str, page: usize) -> ApiResult<Value> {
+    if page >= 40000 / PAGE_SIZE
+        || q.chars().count() > 80
+        || !matches!(kind, "item" | "monster" | "encounter" | "reference")
+    {
         return Err(INVALID);
     }
     let kind = kind.to_owned();
     let query = q.trim().to_lowercase();
     tokio::task::spawn_blocking(move || {
-        read_index().map_or_else(|| json!({"templates":[]}), |i| project(&i, &kind, &query))
+        read_index().map_or_else(
+            || json!({"templates":[]}),
+            |i| project(&i, &kind, &query, page),
+        )
     })
     .await
     .map_err(|_| INVALID)
@@ -206,11 +243,33 @@ pub(crate) async fn search(kind: &str, q: &str) -> ApiResult<Value> {
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires a locally generated PWQ_PF2E_CACHE"]
+    fn all_indexed_monsters_are_reachable() {
+        let path = env::var_os("PWQ_PF2E_CACHE").expect("local v14 pack index");
+        let original: Index =
+            serde_json::from_reader(std::fs::File::open(path).expect("cache")).expect("index");
+        let count = original
+            .entries
+            .iter()
+            .filter(|row| row["draft"]["kind"] == "monster")
+            .count();
+        let index = read_index().expect("loaded");
+        assert!(count > 0);
+        let mut total = 0;
+        for page in 0..count.div_ceil(PAGE_SIZE) {
+            let response = project(&index, "monster", "", page);
+            total += response["templates"].as_array().expect("page").len();
+        }
+        assert_eq!(count, total);
+        println!("Reached all {total} monsters");
+    }
+
+    #[test]
     fn inert_projection() {
         let mut draft = json!({"system":"pf2e","kind":"item","name":"Lens","level":1,"description":"","bulk":"L","price_gp":5,"rarity":"common"});
         let valid = json!({"pack":"pf2e.equipment","title":"Lens","draft":draft,"art":"hidden"});
         draft["script"] = json!("invalid");
-        let index = Index {
+        let mut index = Index {
             revision: "r1".into(),
             system: "pf2e".into(),
             choices: Default::default(),
@@ -219,9 +278,36 @@ mod tests {
                 json!({"pack":"pf2e.equipment","title":"Lens","draft":draft}),
             ],
         };
-        let result = project(&index, "item", "ens");
+        index.retain_templates();
+        let result = project(&index, "item", "ens", 0);
         assert_eq!(result["templates"].as_array().expect("array").len(), 1);
         assert!(!result.to_string().contains("hidden"));
-        assert_eq!(project(&index, "item", "nope")["templates"], json!([]));
+        assert_eq!(project(&index, "item", "nope", 0)["templates"], json!([]));
+    }
+
+    #[test]
+    fn later_pages_keep_numeric_components_but_never_approve_incomplete_actions() {
+        let draft = json!({"system":"pf2e","kind":"monster","name":"Warden","description":"","level":2,"hp":28,"ac":16,"fortitude":8,"reflex":5,"will":7,"perception":7,"speed":25,"strike":"Claw","attack":10,"damage":"1d6+3","damage_type":"slashing","traits":["beast"],"actions":[{"name":"Flare","cost":2,"description":""}]});
+        let mut index = Index {
+            revision: "r2".into(), system: "pf2e".into(), choices:Default::default(),
+            entries:(0..21).map(|i|json!({"pack":"pf2e.coast","title":format!("Warden {i}"),"draft":draft,"omitted":["Flash","<script>"],"id":"private"})).collect(),
+        };
+        index.entries[0]["draft"]["actions"][0]["cost"] = json!(4);
+        index.entries.push(index.entries[1].clone());
+        index.retain_templates();
+        let first = project(&index, "monster", "ward", 0);
+        let last = project(&index, "monster", "ward", 1);
+        assert_eq!(first["more"], true);
+        assert_eq!(first["templates"][0]["title"], "Warden 1");
+        assert_eq!(last["more"], false);
+        assert_eq!(last["templates"].as_array().expect("last").len(), 1);
+        assert_eq!(last["templates"][0]["omitted"], json!(["Flash"]));
+        assert!(!last.to_string().contains("private"));
+        assert_eq!(last["templates"][0]["draft"], draft);
+        assert!(validate_draft(&draft).is_err());
+        assert!(
+            validate_draft(&project(&index, "encounter", "ward", 1)["templates"][0]["draft"])
+                .is_ok()
+        );
     }
 }

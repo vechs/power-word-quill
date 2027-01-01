@@ -334,6 +334,19 @@ impl WizardSession {
                 .strip_prefix("/templates?kind=")
                 .and_then(|s| s.split_once("&q="))
                 .is_some_and(|(kind, q)| {
+                    // Page zero has no suffix. Accept only the canonical decimal
+                    // page emitted by the wizard, never another query option.
+                    let q = match q.split_once("&page=") {
+                        Some((query, page))
+                            if !page.starts_with('0')
+                                && page.bytes().all(|b| b.is_ascii_digit())
+                                && matches!(page.parse::<u16>(), Ok(1..=1999)) =>
+                        {
+                            query
+                        }
+                        Some(_) => return false,
+                        None => q,
+                    };
                     matches!(kind, "item" | "monster" | "encounter" | "reference")
                         && q.len() <= 450
                         && q.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
@@ -435,6 +448,47 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn native_template_pages_are_bounded_and_read_only() {
+        let root = "/templates?kind=monster&q=Glass%20Harbour";
+        for suffix in ["", "&page=1", "&page=1999"] {
+            let path = format!("{root}{suffix}");
+            assert!(WizardSession::permits("GET", &path));
+            for method in ["POST", "PUT", "DELETE"] {
+                assert!(!WizardSession::permits(method, &path));
+            }
+        }
+        for page in [
+            "",
+            "0",
+            "01",
+            "+1",
+            "-1",
+            "2000",
+            "999999",
+            "1#x",
+            "1&extra=0",
+            "1&page=2",
+        ] {
+            assert!(!WizardSession::permits(
+                "GET",
+                &format!("{root}&page={page}")
+            ));
+        }
+        assert!(WizardSession::permits(
+            "GET",
+            "/templates?kind=monster&q=&page=1"
+        ));
+        assert!(!WizardSession::permits(
+            "GET",
+            "/choices?kind=actions&q=Flare&page=1"
+        ));
+        assert!(!WizardSession::permits(
+            "GET",
+            "/templates?kind=monster&page=1&q=Glass"
+        ));
+    }
+
     #[test]
     fn wizard_disappears_on_role_account_campaign_or_connectivity_changes() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";

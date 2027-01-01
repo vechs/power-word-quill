@@ -8,6 +8,7 @@ Choose a campaign in the top bar. **Sessions** opens first. You can take notes, 
 | **Notebook** | [Format a note or handout](../server/collaboration.md#format-and-connect-notes), link related entries, [attach a private text file](notebook.md#link-a-private-text-file), [illustrate a page](../server/collaboration.md#illustrate-a-desktop-note), reveal GM secrets or [discuss a shared copy](../server/collaboration.md#discuss-a-material). |
 | **Knowledge** | [Start a Journal](knowledge.md#start-a-campaign-journal), compare claims on the Board, explore the Graph, follow the Timeline or [Transfer a copy](knowledge.md#copy-between-destinations). Open References, Highlights, Actors and Curate here or in Session tools. |
 | **Foundry** | Read documents available to the paired account, follow map pins and revisit public events. This tab appears for a campaign with a registration or recorded events. |
+| **Campaign wizard** | For a linked campaign GM, [create and organise monsters, items and encounters](../foundry/index.md#find-the-campaign-wizard). The Campaign Library works without a live Foundry connection. |
 
 [![A private Notebook entry about Glass Harbour with a callout, a hidden secret and backlinks](../images/workspace-notebook.png)](../images/workspace-notebook.png)
 

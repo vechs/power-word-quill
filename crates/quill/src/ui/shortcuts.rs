@@ -60,6 +60,7 @@ shortcuts! {
         NotebookTab: "Notebook", "cmd-2", "ctrl-2";
         KnowledgeTab: "Knowledge", "cmd-3", "ctrl-3";
         FoundryTab: "Foundry", "cmd-4", "ctrl-4";
+        WizardTab: "Campaign wizard", "cmd-5", "ctrl-5";
         CampaignSearch: "Search campaign", "cmd-k", "ctrl-k";
     }
     "Global while recording" {
@@ -98,6 +99,7 @@ impl Command {
             Self::NotebookTab => Some(Workspace::Notebook),
             Self::KnowledgeTab => Some(Workspace::Knowledge),
             Self::FoundryTab => Some(Workspace::Foundry),
+            Self::WizardTab => Some(Workspace::Wizard),
             _ => None,
         }
     }
@@ -804,7 +806,13 @@ impl Desktop {
         let Some(binding) = resolve(&self.settings, &normalize(key), false) else {
             return false;
         };
+        if self.wizard_navigation_guarded() {
+            return false;
+        }
         if let Some(tab) = binding.command.tab() {
+            if tab == Workspace::Wizard && !self.wizard_available() {
+                return false;
+            }
             if tab == Workspace::Foundry
                 && self.workspace != tab
                 && !self.world_available()
@@ -979,6 +987,7 @@ impl Desktop {
             | Command::NotebookTab
             | Command::KnowledgeTab
             | Command::FoundryTab
+            | Command::WizardTab
             | Command::CampaignSearch => return false,
             Command::Find => {
                 self.page = Page::Transcript;
@@ -1136,6 +1145,7 @@ mod tests {
             Workspace::Notebook,
             Workspace::Knowledge,
             Workspace::Foundry,
+            Workspace::Wizard,
         ]
         .into_iter()
         .enumerate()

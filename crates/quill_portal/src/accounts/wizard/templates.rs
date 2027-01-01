@@ -1,0 +1,239 @@
+//! Read-only pack search and component selection. Only an explicit save in
+//! the ordinary editor creates a new campaign entry.
+use super::*;
+use quill_design::{Glyph, pf2e_editor::sections};
+use std::collections::BTreeSet;
+
+#[derive(Default)]
+pub(super) struct Selection {
+    query: String,
+    kind: String,
+    pub(super) selected: Option<usize>,
+    excluded: BTreeSet<(&'static str, usize)>,
+}
+
+impl App {
+    fn current_results(&self) -> bool {
+        let w = &self.accounts.wizard;
+        w.templates.is_object()
+            && w.pack.kind == self.get("wizard-pack-kind")
+            && w.pack.query == self.get("wizard-q").trim()
+    }
+
+    fn search_templates(&mut self, page: u64) {
+        let kind = self.get("wizard-pack-kind").to_owned();
+        let query = self.get("wizard-q").trim().to_owned();
+        if !matches!(
+            kind.as_str(),
+            "item" | "monster" | "encounter" | "reference"
+        ) || page >= 2000
+        {
+            return;
+        }
+        if query.chars().count() > 80 || query.len() > 150 {
+            self.notice = "Use a shorter template name.".into();
+            return;
+        }
+        let mut path = format!("/templates?kind={kind}&q={}", pack_query(&query));
+        if page != 0 {
+            use std::fmt::Write;
+            write!(path, "&page={page}").expect("write to string");
+        }
+        let w = &mut self.accounts.wizard;
+        w.pack = Selection {
+            query,
+            kind,
+            ..Selection::default()
+        };
+        w.templates = Value::Null;
+        self.wizard_request("a:wizard-find", "GET", &path, Value::Null);
+    }
+
+    pub(super) fn template_action(&mut self, action: &str) {
+        let w = &self.accounts.wizard;
+        if w.pack.selected.is_none() && action == "a:wizard-find" {
+            self.search_templates(0);
+            return;
+        }
+        if !self.current_results() {
+            return;
+        }
+        let templates = arr(&w.templates, "templates");
+        if let Some(index) = w.pack.selected {
+            let Some(t) = templates.get(index) else {
+                return;
+            };
+            let draft = &t["draft"];
+            if action == "a:wizard-results" {
+                let pack = &mut self.accounts.wizard.pack;
+                pack.selected = None;
+                pack.excluded.clear();
+            } else if action == "a:wizard-use-template" {
+                let mut copy = draft.clone();
+                for section in sections("monster") {
+                    let Some(parts) = copy[section.key].as_array() else {
+                        continue;
+                    };
+                    let kept = parts
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !w.pack.excluded.contains(&(section.key, *i)))
+                        .map(|(_, v)| v.clone())
+                        .collect::<Vec<_>>();
+                    if kept.is_empty() {
+                        if let Some(obj) = copy.as_object_mut() {
+                            obj.remove(section.key);
+                        }
+                    } else {
+                        copy[section.key] = Value::Array(kept);
+                    }
+                }
+                let actions = !arr(&copy, "actions").is_empty();
+                self.accounts.wizard.selected = None;
+                self.library_edit("monster", &copy);
+                if actions {
+                    self.pf_action("open:actions");
+                }
+            } else if let Some((key, i)) = action
+                .strip_prefix("a:wizard-keep:")
+                .and_then(|s| s.split_once(':'))
+                && let Some(section) = sections("monster").iter().find(|s| s.key == key)
+                && let Ok(i) = i.parse::<usize>()
+                && i < arr(draft, key).len()
+            {
+                let excluded = &mut self.accounts.wizard.pack.excluded;
+                if !excluded.remove(&(section.key, i)) {
+                    excluded.insert((section.key, i));
+                }
+            }
+            return;
+        }
+        let page = w.templates["page"].as_u64().unwrap_or_default();
+        match action {
+            "a:wizard-next" if w.templates["more"] == true && page < 1999 => {
+                self.search_templates(page + 1)
+            }
+            "a:wizard-prev" if page > 0 => self.search_templates(page - 1),
+            a => {
+                let Some(index) = a
+                    .strip_prefix("a:wizard-template:")
+                    .and_then(|v| v.parse::<usize>().ok())
+                else {
+                    return;
+                };
+                let Some(t) = templates.get(index) else {
+                    return;
+                };
+                let draft = &t["draft"];
+                if draft["system"] != "pf2e" || draft["kind"] != w.pack.kind {
+                    return;
+                }
+                if w.pack.kind == "monster" {
+                    self.accounts.wizard.pack.selected = Some(index);
+                } else if matches!(w.pack.kind.as_str(), "item" | "encounter") {
+                    let draft = draft.clone();
+                    self.library_edit(s(&draft, "kind"), &draft);
+                }
+            }
+        }
+    }
+
+    pub(super) fn template_panel(&self, rows: &mut Vec<Node>) {
+        let w = &self.accounts.wizard;
+        let entries = arr(&w.templates, "templates");
+        if let Some(t) = w.pack.selected.and_then(|i| entries.get(i)) {
+            let draft = &t["draft"];
+            rows.push(command("Back to results", "a:wizard-results").glyph(Glyph::Back.path()));
+            let mut picker = vec![
+                text("h3", s(t, "title")),
+                text("small", s(t, "pack")),
+                caption(
+                    "small",
+                    "Base statistics and the primary strike are editable. Choose which components to keep.",
+                ),
+            ];
+            let omitted = arr(t, "omitted")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>();
+            if !omitted.is_empty() {
+                picker.push(caption("strong", "Missing or partial mechanics"));
+                picker.push(text("p", omitted.join(" · ")));
+            }
+            for section in sections("monster") {
+                let parts = arr(draft, section.key);
+                if parts.is_empty() {
+                    continue;
+                }
+                picker.push(caption("strong", section.label));
+                picker.push(row(parts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, part)| {
+                        let name = part.as_str().unwrap_or_else(|| s(part, "name"));
+                        let keep = !w.pack.excluded.contains(&(section.key, i));
+                        button(name, format!("a:wizard-keep:{}:{i}", section.key))
+                            .checked(keep)
+                            .class("template-component")
+                            .glyph(if keep { Glyph::Check } else { Glyph::Add }.path())
+                    })
+                    .collect()));
+            }
+            picker.push(primary("Use as template", "a:wizard-use-template"));
+            rows.push(group("wizard-template-pick", picker));
+            return;
+        }
+        rows.push(command("Back to library", "a:wizard-back").glyph(Glyph::Back.path()));
+        rows.push(labelled(
+            "Type",
+            select(
+                "wizard-pack-kind",
+                self.get("wizard-pack-kind"),
+                options(&["monster", "item", "encounter", "reference"]),
+            ),
+        ));
+        rows.push(labelled(
+            "Template name",
+            field("textinput", "wizard-q", self.get("wizard-q")),
+        ));
+        rows.push(primary("Search packs", "a:wizard-find"));
+        if !self.current_results() {
+            return;
+        }
+        if entries.is_empty() {
+            rows.push(caption("p", "No templates found."));
+        }
+        let page = w.templates["page"].as_u64().unwrap_or_default();
+        if page > 0 || w.templates["more"] == true {
+            rows.push(row(vec![
+                command("Previous page", "a:wizard-prev")
+                    .glyph(Glyph::Previous.path())
+                    .disabled(page == 0),
+                text("strong", (page.saturating_add(1)).to_string()),
+                command("Next page", "a:wizard-next")
+                    .glyph(Glyph::Next.path())
+                    .disabled(w.templates["more"] != true),
+            ]));
+        }
+        for (i, t) in entries.iter().take(20).enumerate() {
+            if let Some(summary) = t["summary"].as_str() {
+                rows.push(group(
+                    "card",
+                    vec![
+                        text("small", s(t, "pack")),
+                        text("strong", s(t, "title")),
+                        text("p", summary).class("foundry-body"),
+                    ],
+                ));
+            } else {
+                rows.push(
+                    button(
+                        format!("{} · {}", s(t, "title"), s(t, "pack")),
+                        format!("a:wizard-template:{i}"),
+                    )
+                    .class("foundry-entry"),
+                );
+            }
+        }
+    }
+}

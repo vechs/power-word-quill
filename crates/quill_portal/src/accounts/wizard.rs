@@ -4,6 +4,7 @@ use super::*;
 mod fields;
 mod panel;
 mod rule_assist;
+mod templates;
 mod world;
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -26,6 +27,8 @@ enum Step {
 #[derive(Default)]
 pub(super) struct Wizard {
     campaign: String,
+    previous: &'static str,
+    epoch: u64,
     data: Value,
     step: Step,
     pending: String,
@@ -39,6 +42,7 @@ pub(super) struct Wizard {
     parts: fields::Parts,
     world: Option<world::Lookup>,
     templates: Value,
+    pack: templates::Selection,
     sources: Vec<Value>,
     destinations: Vec<Value>,
     target: Option<usize>,
@@ -88,6 +92,19 @@ impl Wizard {
     }
 }
 
+fn action_heading(action: &Value, index: usize) -> Node {
+    let mut title = text("strong", s(action, "name"));
+    if let Some(cost) = action["cost"]
+        .as_u64()
+        .and_then(quill_design::pf2e_editor::ActionPips::from_cost)
+    {
+        title.action_pips = Some(cost);
+        title.key = format!("wizard-action-heading-{index}");
+        title.hint = format!("{}, {}", title.text, cost.display().2);
+    }
+    title
+}
+
 fn pack_query(raw: &str) -> String {
     use std::fmt::Write;
     let mut query = String::new();
@@ -104,10 +121,8 @@ fn pack_query(raw: &str) -> String {
 
 impl App {
     pub(crate) fn wizard_available(&self) -> bool {
-        matches!(
-            self.tab.as_str(),
-            "Foundry" | "CampaignAdmin" | "Collections" | "Home"
-        ) && self.administration_available()
+        self.administration_available()
+            && !self.campaign_paused()
             && quill_design::vtt::can_design(&self.role())
             && !s(&self.selected, "campaign_id").is_empty()
     }
@@ -115,8 +130,51 @@ impl App {
         self.accounts.wizard = Wizard::default();
         self.effect(json!({"kind":"a:wizard-stop"}));
     }
-    fn wizard_active(&self) -> bool {
-        self.modal == "a:wizard"
+    pub(crate) fn start_wizard(&mut self, previous: &'static str) {
+        self.accounts.wizard = Wizard {
+            campaign: s(&self.selected, "campaign_id").into(),
+            previous,
+            // This access lease can outlast a navigation menu or profile dialog.
+            epoch: self.form_epoch,
+            ..Wizard::default()
+        };
+        self.effect(json!({"kind":"a:wizard-open","epoch":self.form_epoch}));
+        self.wizard_request("a:wizard-load", "GET", "", Value::Null);
+    }
+
+    pub(crate) fn wizard_guard(&self) -> bool {
+        let w = &self.accounts.wizard;
+        self.wizard_active()
+            && (!w.pending.is_empty()
+                || matches!(
+                    w.step,
+                    Step::Edit
+                        | Step::Balance
+                        | Step::Authorise
+                        | Step::Sending
+                        | Step::Mcp
+                        | Step::ConfirmCopy
+                        | Step::Delete
+                ))
+    }
+
+    pub(crate) fn wizard_back_action(&self) -> Option<&'static str> {
+        let w = &self.accounts.wizard;
+        if !self.wizard_active() || !w.pending.is_empty() {
+            return None;
+        }
+        match w.step {
+            Step::List if !w.folder.is_empty() => Some("a:wizard-up"),
+            Step::List | Step::Edit | Step::Sending => None,
+            Step::Templates if w.pack.selected.is_some() => Some("a:wizard-results"),
+            Step::Balance => Some("a:wizard-resume"),
+            Step::RuleReview => Some("a:wizard-rules-back"),
+            _ => Some("a:wizard-back"),
+        }
+    }
+
+    pub(crate) fn wizard_active(&self) -> bool {
+        self.tab == "Wizard"
             && self.wizard_available()
             && self.selected["campaign_id"] == self.accounts.wizard.campaign
     }
@@ -138,6 +196,7 @@ impl App {
         w.mcp.clear();
         w.suggestion = Value::Null;
         w.templates = Value::Null;
+        w.pack = Default::default();
         w.sources.clear();
         w.destinations.clear();
         w.target = None;
@@ -164,24 +223,28 @@ impl App {
 
     pub(super) fn wizard_action(&mut self, action: &str, value: &str) {
         if action == "a:wizard" && self.modal.is_empty() {
-            self.open("a:wizard");
-            self.accounts.wizard.campaign = s(&self.selected, "campaign_id").into();
-            self.effect(json!({"kind":"a:wizard-open","epoch":self.form_epoch}));
-            self.wizard_request("a:wizard-load", "GET", "", Value::Null);
+            self.go("Wizard");
             return;
         }
         if !self.wizard_active() {
+            return;
+        }
+        if action == "a:wizard-exit" && !self.wizard_guard() {
+            self.restore_route(self.accounts.wizard.previous);
+            if self.tab == "Wizard" {
+                self.go("Home");
+            }
             return;
         }
         if action == "a:wizard-status" {
             let Ok(msg) = serde_json::from_str::<Value>(value) else {
                 return;
             };
-            if msg["epoch"] != self.form_epoch {
+            if msg["epoch"] != self.accounts.wizard.epoch {
                 return;
             }
             if msg["status"] == "suspended" {
-                self.close();
+                self.go("Home");
                 return;
             }
             if matches!(s(&msg, "status"), "choices" | "expired") {
@@ -270,34 +333,9 @@ impl App {
             }
             "a:wizard-templates" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Templates;
-                self.set("wizard-pack-kind", "item");
+                self.set("wizard-pack-kind", "monster");
             }
-            "a:wizard-find" if step == Step::Templates => {
-                let kind = self.get("wizard-pack-kind");
-                if !matches!(kind, "item" | "monster" | "encounter" | "reference") {
-                    return;
-                }
-                let query = pack_query(self.get("wizard-q"));
-                self.wizard_request(
-                    "a:wizard-find",
-                    "GET",
-                    &format!("/templates?kind={kind}&q={query}"),
-                    Value::Null,
-                );
-            }
-            a if step == Step::Templates && a.starts_with("a:wizard-template:") => {
-                if let Some(t) = a
-                    .trim_start_matches("a:wizard-template:")
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| arr(&w.templates, "templates").get(i))
-                    && t["draft"]["system"] == w.data["system"]
-                    && t["draft"].is_object()
-                {
-                    let draft = t["draft"].clone();
-                    self.library_edit(s(&draft, "kind"), &draft);
-                }
-            }
+            a if step == Step::Templates => self.template_action(a),
             a if step == Step::List && configured && a.starts_with("a:wizard-new:") => {
                 self.library_edit(a.trim_start_matches("a:wizard-new:"), &Value::Null);
             }
@@ -474,7 +512,7 @@ impl App {
                     || s(&data, "world").is_empty()
                     || (tag == "a:wizard-send" && data != w.approved)
                 {
-                    self.close();
+                    self.go("Home");
                     self.notice = "The draft or relay changed. Reopen the campaign wizard.".into();
                 } else if tag == "a:wizard-review" {
                     w.approved = data;
@@ -483,7 +521,7 @@ impl App {
                     && let Some(key) = self.fields.remove("wizard-token")
                 {
                     w.step = Step::Sending;
-                    self.effect(json!({"kind":"a:wizard-send","epoch":self.form_epoch,"relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"token":key}));
+                    self.effect(json!({"kind":"a:wizard-send","epoch":self.accounts.wizard.epoch,"relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"token":key}));
                 }
             }
             "a:wizard-destinations" => {
@@ -573,7 +611,7 @@ impl App {
             || status == 403
             || (tag.starts_with("a:wizard-rules-") && status == 409)
         {
-            self.close();
+            self.go("Home");
         }
         self.notice = if tag == "a:wizard-choices" && status != 403 {
             "Pack search unavailable. You can still add a custom component."
@@ -588,3 +626,6 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod workspace_tests;

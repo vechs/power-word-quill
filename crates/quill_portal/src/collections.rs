@@ -364,7 +364,7 @@ impl App {
         }
         let mut toolbar = vec![];
         if scope == Campaign && self.wizard_available() {
-            toolbar.push(command("Campaign Library", "a:wizard").glyph(Glyph::Spark.path()));
+            toolbar.push(command("Campaign Library", "a:wizard").glyph(Glyph::WandMagic.path()));
         }
         if scope.writable(self) && scope != Campaign {
             toolbar

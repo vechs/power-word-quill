@@ -69,6 +69,13 @@ impl Controls {
             .text_color(rgb(tint))
     }
 
+    /// Show overlapping diamonds at the same scale for every cost.
+    pub fn action_pips(self, cost: quill_design::pf2e_editor::ActionPips) -> gpui::Svg {
+        let (glyph, width, _) = cost.display();
+        self.glyph(glyph.path(), 16., self.palette.accent)
+            .w(px(f32::from(width) * self.scale))
+    }
+
     /// Base for controls with custom contents, including split buttons.
     pub fn control(self, id: impl Into<ElementId>) -> Stateful<Div> {
         div()

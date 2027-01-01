@@ -11,7 +11,6 @@ use std::{
     },
     time::Instant,
 };
-pub(super) const TITLE: &str = "Campaign wizard";
 
 struct Grant(Api);
 impl Drop for Grant {
@@ -58,10 +57,11 @@ impl Editor {
     fn valid(&self, app: &Desktop) -> bool {
         #[cfg(pwq_knowledge_capture)]
         if self.scope.url.is_empty() {
-            return true;
+            return app.workspace == Workspace::Wizard;
         }
         let s = &self.scope;
-        !s.stop.load(Ordering::Acquire)
+        app.workspace == Workspace::Wizard
+            && !s.stop.load(Ordering::Acquire)
             && self.deadline.is_none_or(|d| Instant::now() < d)
             && app.wizard_browser().is_some()
             && app.active == Some(s.campaign)
@@ -79,7 +79,12 @@ impl Editor {
                         && Arc::ptr_eq(&stop, &s.stop)
                 })
     }
-    fn render(&mut self, n: Node, grid: bool, cx: &mut Context<Desktop>) -> AnyElement {
+    fn render(&mut self, mut n: Node, grid: bool, cx: &mut Context<Desktop>) -> AnyElement {
+        // Only fixed labels have message keys. Never translate a creature
+        // name, collection, or other user-authored content.
+        if let Some(key) = n.message {
+            n.text = tr(key).to_owned();
+        }
         match n.kind.as_str() {
             "h2" => heading(n.text).into_any_element(),
             "h3" => div()
@@ -88,21 +93,34 @@ impl Editor {
                 .text_lg()
                 .child(n.text)
                 .into_any_element(),
+            "strong" if n.action_pips.is_some() => view::row()
+                .id(SharedString::from(n.key))
+                .role(Role::Label)
+                .aria_label(n.hint)
+                .gap_2()
+                .text_color(color(ACCENT))
+                .child(n.text)
+                .when_some(n.action_pips, |row, cost| {
+                    row.child(controls().action_pips(cost))
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| ReferenceTooltip(cost.display().2.into())).into()
+                        })
+                })
+                .into_any_element(),
             "strong" => div()
                 .text_color(color(ACCENT))
                 .child(n.text)
                 .into_any_element(),
             "button" => {
+                let entry = n.has("foundry-entry");
+                let component = n.has("template-component");
+                let primary = n.has("primary");
                 let a = n.action;
                 let icon = match a.as_str() {
                     "a:wizard-refresh" => None,
-                    "a:wizard-new:item" => Some("sword.svg"),
-                    "a:wizard-new:monster" => Some("group-add.svg"),
-                    "a:wizard-new:encounter" => Some("pin.svg"),
-                    "a:wizard-templates" => Some("book.svg"),
                     "a:wizard-edit" => Some("edit.svg"),
                     "a:wizard-add" => Some("group-add.svg"),
-                    "a:wizard-resume" => Some(quill_design::Glyph::Back.path()),
+                    "a:wizard-resume" | "a:wizard-back" => Some(quill_design::Glyph::Back.path()),
                     "a:wizard-balance" => Some(quill_design::Glyph::Die.path()),
                     "a:wizard-destinations" => Some(quill_design::Glyph::Transfer.path()),
                     key if key.starts_with("a:wizard-adjust:") => {
@@ -114,31 +132,50 @@ impl Editor {
                         .map(|g| g.path()),
                 };
                 let id = SharedString::from(a.clone());
+                let selected = n.disabled && a.starts_with("a:wizard-filter:");
                 let mut b = if a == "a:wizard-refresh" {
                     refresh_button(id)
                 } else {
-                    button(id, n.text)
-                };
-                if let Some(asset) = icon {
-                    b = b
+                    control(id)
+                        .aria_label(n.text.clone())
                         .flex()
-                        .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(glyph(asset, 15., ACCENT))
+                        .when_some(icon, |row, asset| {
+                            row.child(glyph(asset, 16., if primary { BACKGROUND } else { ACCENT }))
+                        })
+                        .child(div().min_w_0().child(n.text))
                         .border_1()
-                        .border_color(color(BORDER));
-                }
-                if a.starts_with("a:wizard-view:") || a.starts_with("a:wizard-adjust:") {
+                        .border_color(color(BORDER))
+                        .px_3()
+                        .py_2()
+                };
+                if entry || a.starts_with("a:wizard-adjust:") {
                     b = b
                         .w_full()
                         .justify_start()
-                        .bg(color(BACKGROUND))
-                        .px_3()
-                        .py_2();
+                        .child(div().flex_1())
+                        .child(glyph("chevron-right.svg", 14., MUTED));
                 }
-                if a == "a:wizard-save" || n.class.contains("primary") {
+                if component {
+                    b = b.role(Role::CheckBox).aria_toggled(n.checked.into());
+                    if n.checked {
+                        b = b
+                            .border_color(color(ACCENT))
+                            .text_color(color(ACCENT))
+                            .bg(color(SELECTED));
+                    }
+                }
+                if primary || a == "a:wizard-save" {
                     b = b.bg(color(ACCENT)).text_color(color(BACKGROUND));
+                } else if selected {
+                    return b
+                        .border_color(color(ACCENT))
+                        .text_color(color(ACCENT))
+                        .bg(color(SELECTED))
+                        .cursor_default()
+                        .aria_selected(true)
+                        .into_any_element();
                 }
                 if n.disabled || self.busy {
                     b.opacity(0.5).into_any_element()
@@ -224,12 +261,15 @@ impl Editor {
                 }
             }
             "div" | "label" | "dialog" => {
-                let cells = n.class == "wizard-grid";
+                let cells = n.has("wizard-grid");
                 let mut group = div().flex().gap_3();
-                if n.class == "wizard-panel" {
+                if n.has("wizard-panel") || n.has("wizard-creation") {
                     group = group.gap_2();
                 }
-                if cells || n.class == "row" {
+                if cells || n.has("card") {
+                    group = group.bg(color(SIDEBAR)).rounded_md().p_3();
+                }
+                if cells || n.has("row") {
                     group = group.flex_row().flex_wrap().items_center();
                 } else {
                     group = group.flex_col();
@@ -244,8 +284,25 @@ impl Editor {
                 if n.kind == "label" {
                     group = group.gap_1();
                 }
-                for child in n.children {
-                    group = group.child(self.render(child, cells, cx));
+                let mut children = n.children.into_iter().peekable();
+                while let Some(child) = children.next() {
+                    if child.has("foundry-body") && child.text.is_empty() {
+                        continue;
+                    }
+                    // Keep related AI suggestions together on wide sheets.
+                    if child.action.starts_with("a:wizard-rules-open:") {
+                        let mut actions = view::row().child(self.render(child, cells, cx));
+                        while let Some(next) =
+                            children.next_if(|n| n.action.starts_with("a:wizard-rules-open:"))
+                        {
+                            actions = actions.child(self.render(next, cells, cx));
+                        }
+                        group = group.child(actions);
+                    } else if child.action == "a:wizard-use-template" {
+                        group = group.child(view::row().child(self.render(child, cells, cx)));
+                    } else {
+                        group = group.child(self.render(child, cells, cx));
+                    }
                 }
                 group.into_any_element()
             }
@@ -258,26 +315,77 @@ impl Editor {
     }
 }
 impl Desktop {
-    pub(in crate::ui) fn begin_wizard(&mut self, cx: &mut Context<Self>) {
-        if self.wizard_browser().is_none() || self.world.draft.is_some() {
-            return;
+    pub(in crate::ui) fn leave_wizard(&mut self) {
+        // Dropping the editor also cancels any pending browser sign-in and
+        // releases the short-lived native editing grant.
+        self.world.wizard = None;
+    }
+
+    pub(in crate::ui) fn wizard_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        // Escape closes a field picker. It must never discard a whole draft.
+        if self
+            .world
+            .wizard
+            .as_mut()
+            .is_some_and(|e| e.menu.take().is_some())
+        {
+            cx.notify();
+            return true;
+        }
+        if let Some(action) = self
+            .world
+            .wizard
+            .as_ref()
+            .and_then(|e| e.model.back_action())
+        {
+            self.wizard_action(action, cx);
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::ui) fn wizard_navigation_guarded(&self) -> bool {
+        self.world.wizard.as_ref().is_some_and(|e| {
+            // A cancellable sign-in owns no edits, even though the portable
+            // editor already has a pending initial library read.
+            e.grant.is_some() && e.valid(self) && e.model.navigation_guarded()
+        })
+    }
+
+    pub(super) fn recheck_wizard(&mut self, cx: &mut Context<Self>) {
+        if self.world.wizard.as_ref().is_some_and(|e| !e.valid(self)) {
+            self.leave_wizard();
+            if self.workspace == Workspace::Wizard && !self.wizard_available() {
+                self.go_to(Workspace::Sessions, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(in crate::ui) fn wizard_available(&self) -> bool {
+        self.world.draft.is_none() && self.wizard_browser().is_some()
+    }
+
+    pub(in crate::ui) fn start_wizard(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.wizard_available() {
+            return false;
         }
         let Some(c) = self.current_campaign() else {
-            return;
+            return false;
         };
         let Some((url, w, stop)) =
             self.server
                 .material_link(&self.settings.root, c.id, self.wizard_selection(c.id))
         else {
-            return;
+            return false;
         };
         let Some(model) = NativeWizard::open(
             &w.id.to_string(),
             &c.id.to_string(),
             &c.name,
-            w.campaign_roles.get(&c.id).unwrap_or(&w.role),
+            w.campaign_roles.get(&c.id).map_or("", String::as_str),
         ) else {
-            return;
+            return false;
         };
         let login = Login {
             user: field(w.username.clone(), cx),
@@ -304,6 +412,7 @@ impl Desktop {
             error: false,
         });
         cx.notify();
+        true
     }
     fn wizard_current(&self, id: Uuid) -> bool {
         self.world
@@ -491,67 +600,144 @@ impl Desktop {
         })
         .detach();
     }
-    pub(super) fn wizard_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::ui) fn wizard_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if !self.world.wizard.as_ref().is_some_and(|e| e.valid(self)) {
-            self.world.wizard = None;
-            return label("Campaign access changed. Reopen the wizard.").into_any_element();
+            self.leave_wizard();
+            let available = self.wizard_available();
+            return div()
+                .p_5()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .items_start()
+                .child(heading(tr("Campaign wizard")))
+                .child(label(tr("Campaign access changed. Reopen the wizard.")))
+                .when(available, |panel| {
+                    panel.child(
+                        button("wizard-reopen", tr("Reopen wizard")).on_click(cx.listener(
+                            |app, _, _, cx| {
+                                app.start_wizard(cx);
+                            },
+                        )),
+                    )
+                })
+                .into_any_element();
         }
         self.refresh_wizard_components();
         let mut bar = view::row()
+            .px_4()
+            .py_3()
+            .bg(color(SIDEBAR))
+            .flex_none()
             .gap_3()
-            .child(label("Foundry  /  GM tools"))
-            .child(div().flex_1());
-        if let Some(url) = self.wizard_browser() {
-            bar = bar.child(
-                action_button("wizard-web", "export.svg", tr("Campaign wizard in browser"))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if app.wizard_browser().as_ref() == Some(&url) {
-                            cx.open_url(&url);
-                        }
-                    })),
-            );
-        }
-        bar = bar.child(
-            button("wizard-close", "Close").on_click(cx.listener(|app, _, _, cx| {
-                app.world.wizard = None;
-                cx.notify();
-            })),
-        );
+            .border_b_1()
+            .border_color(color(BORDER))
+            .child(glyph(Workspace::Wizard.icon().path(), 18., ACCENT))
+            .child(heading(tr(Workspace::Wizard.title())))
+            .when_some(self.current_campaign(), |bar, c| {
+                bar.child(label(c.name.clone()).min_w_0().truncate())
+            });
+        let browser = self.wizard_browser();
         let Some(e) = &mut self.world.wizard else {
             return div().into_any_element();
         };
-        let mut panel = div()
+        let mut panel = div().flex().flex_col().gap_3().w_full().px_5().py_3();
+        let mut back = None;
+        if let Some(l) = &e.login {
+            let explanation = tr(
+                "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.",
+            );
+            let confirm = button("gm-confirm", tr("Confirm account"))
+                .bg(color(ACCENT))
+                .text_color(color(BACKGROUND))
+                .on_click(cx.listener(|app, _, _, cx| app.wizard_login(false, cx)));
+            let provider = button("gm-browser", tr("Sign in with browser"))
+                .on_click(cx.listener(|app, _, _, cx| app.wizard_login(true, cx)));
+            panel = panel.items_start().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .w_full()
+                    .max_w(px(520.))
+                    .child(label(explanation))
+                    .child(input("gm-user", &l.user, tr("Username")))
+                    .child(input("gm-pass", &l.password, tr("Password")))
+                    .child(input(
+                        "gm-code",
+                        &l.factor,
+                        tr("Two-factor code (if enabled)"),
+                    ))
+                    .child(view::row().child(confirm).child(provider)),
+            );
+        } else if e.error {
+            let problem = tr(
+                "Unable to confirm access or save changes. Check the saved drafts before retrying.",
+            );
+            panel = panel.items_start().child(label(problem)).child(
+                button("wizard-reopen", tr("Reopen wizard")).on_click(cx.listener(
+                    |app, _, _, cx| {
+                        app.start_wizard(cx);
+                    },
+                )),
+            );
+        } else if e.busy {
+            panel = panel.child(label(tr("Checking campaign…")));
+        } else {
+            let mut page = e.model.view();
+            // The dedicated workspace owns the sticky heading, including
+            // campaign and system. Preserve notices and the actual form.
+            page.children
+                .retain(|n| !n.children.iter().any(|child| child.kind == "h2"));
+            for group in &mut page.children {
+                if let Some(action) = e.model.back_action()
+                    && let Some(index) = group.children.iter().position(|n| n.action == action)
+                {
+                    back = Some(e.render(group.children.remove(index), false, cx));
+                }
+                if let Some(index) = group.children.iter().position(|n| n.has("wizard-system")) {
+                    let system = group.children.remove(index);
+                    bar = bar.child(
+                        label(system.text)
+                            .text_color(color(ACCENT))
+                            .bg(color(PANEL))
+                            .px_2()
+                            .py_1()
+                            .rounded_md(),
+                    );
+                }
+            }
+            panel = panel.child(e.render(page, false, cx));
+        }
+        bar = bar
+            .child(div().flex_1())
+            .children(back)
+            .when_some(browser, |bar, url| {
+                bar.child(
+                    tool_button("wizard-web", "export.svg", tr("Campaign wizard in browser"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if app.wizard_browser().as_ref() == Some(&url) {
+                                cx.open_url(&url);
+                            }
+                        })),
+                )
+            });
+        div()
             .flex()
             .flex_col()
-            .gap_3()
-            .w_full()
-            .max_w(px(830.))
-            .p_6()
-            .bg(color(PANEL))
-            .rounded_lg()
-            .border_1()
-            .border_color(color(BORDER))
-            .child(bar);
-        if let Some(l) = &e.login {
-            panel=panel.child(heading(TITLE)).child(label("Confirm your account for 15 minutes of GM editing. Publication needs separate approval."))
-            .child(input("gm-user",&l.user,"Username")).child(input("gm-pass",&l.password,"Password"))
-            .child(input("gm-code",&l.factor,"Two-factor code (if enabled)"))
-            .child(button("gm-confirm","Confirm account").on_click(cx.listener(|app,_,_,cx|app.wizard_login(false,cx))))
-            .child(button("gm-browser",tr("Sign in with browser")).on_click(cx.listener(|app,_,_,cx|app.wizard_login(true,cx))));
-        } else if e.error {
-            panel=panel.child(label("Unable to confirm access or save changes. Check the saved drafts before retrying.")).child(button("wizard-reopen","Reopen wizard").on_click(cx.listener(|app,_,_,cx|app.begin_wizard(cx))));
-        } else if e.busy {
-            panel = panel.child(label("Checking campaign…"));
-        } else {
-            panel = panel.child(e.render(e.model.view(), false, cx));
-        }
-        div()
-            .id("wizard-area")
-            .overflow_y_scroll()
-            .flex_1()
+            .size_full()
             .min_h_0()
-            .w_full()
-            .child(div().flex().justify_center().p_6().child(panel))
+            .min_w_0()
+            .child(bar)
+            .child(
+                div()
+                    .id("wizard-area")
+                    .overflow_y_scroll()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(panel),
+            )
             .into_any_element()
     }
 }
@@ -560,7 +746,7 @@ impl Desktop {
 impl Desktop {
     pub(in crate::ui) fn capture_wizard(&mut self, name: &str, cx: &mut Context<Self>) {
         self.dialog = None;
-        self.workspace = Workspace::Foundry;
+        self.workspace = Workspace::Wizard;
         let workspace = Uuid::new_v4();
         let campaign = Uuid::new_v4();
         let mut model = NativeWizard::open(
@@ -576,10 +762,28 @@ impl Desktop {
             {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Guardians","draft":{"system":"pf2e","name":"Tidewatch Sentinel","kind":"monster","description":"",
             "adjustment":"elite","level":3,"hp":48,"ac":19,"fortitude":10,"reflex":8,"will":7,"perception":9,"speed":25,
             "strike":"Claw","attack":12,"damage":"1d8+5","damage_type":"slashing",
-            "actions":[{"name":"Sound the bell","cost":1,"description":"Alert the harbour patrol."}],
+            "actions":[{"name":"Sound the bell","cost":1,"description":"Alert the harbour patrol."},
+                {"name":"Shield the pier","cost":2,"description":"Raise the harbour barricade."},
+                {"name":"Summon the tide","cost":3,"description":"Flood the lower quay."}],
             "passives":[{"name":"Shell armour","description":"","rules":[{"key":"FlatModifier","selector":"ac","type":"status","value":1}]}]}},
             {"id":Uuid::new_v4(),"status":"draft","origin":"mcp","draft":{"system":"pf2e","name":"Glass Harbour at dusk","kind":"encounter"}},
             {"id":Uuid::new_v4(),"status":"saved","draft":{"system":"pf2e","name":"Beacon keeper","kind":"monster"}}]}));
+        if name == "Template" {
+            model.activate("a:wizard-templates");
+            model.activate("a:wizard-find");
+            let request = model.request().expect("synthetic pack search");
+            model.reply(
+                request["tag"].as_str().expect("pack search tag"),
+                json!({"templates":[{"title":"Windwatch Guardian","pack":"pf2e.coast","draft":{
+                    "name":"Windwatch Guardian","kind":"monster","system":"pf2e",
+                    "traits":["elemental"],"languages":["common"],"skills":[{"name":"stealth","modifier":8}],
+                    "actions":[{"name":"Harbour cry","cost":1,"description":""},{"name":"Gale","cost":2,"description":""}],
+                    "passives":[{"name":"Wind sense","description":""}]
+                }}]}),
+            );
+            model.activate("a:wizard-template:0");
+            model.activate("a:wizard-keep:actions:1");
+        }
         if name == "Monster" {
             model.activate("a:wizard-folder:0");
             model.activate("a:wizard-folder:0");

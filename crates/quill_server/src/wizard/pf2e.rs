@@ -166,6 +166,16 @@ pub(crate) fn validate_rules(value: &Value) -> bool {
 }
 
 pub(super) fn validate(value: &Value) -> ApiResult<Value> {
+    validate_fields(value, false)
+}
+
+/// Pack indexes exclude prose. An empty action description is only valid
+/// while prefilling an editor, never on a save, transfer or publication.
+pub(super) fn valid_template(value: &Value) -> bool {
+    validate_fields(value, true).is_ok()
+}
+
+fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
     if serde_json::to_vec(value).map_err(|_| INVALID)?.len() > 30_000 {
         return Err(INVALID);
     }
@@ -257,7 +267,8 @@ pub(super) fn validate(value: &Value) -> ApiResult<Value> {
                 rules(&action.rules)
                     && plain(&action.name, false)
                     && (1..=3).contains(&action.cost)
-                    && !action.description.trim().is_empty()
+                    && (!action.description.trim().is_empty()
+                        || template && action.description.is_empty())
                     && action.description.chars().count() <= 500
                     && plain(&action.description, true)
             })

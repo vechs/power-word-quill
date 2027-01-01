@@ -1,21 +1,74 @@
 // Full product surfaces and PostgreSQL. Only the disposable synthetic owner is used.
-import {withPreviews,activate,fill} from './portal-host.mjs'
+import {withPreviews,activate,fill as fillDialog} from './portal-host.mjs'
+import {withFirefox} from './firefox.mjs'
 import {withBrowser} from './browser.mjs'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
-const dest=process.argv[2]
+const dest=process.argv.slice(2).find(arg=>!arg.startsWith('--'))
 if(dest) await mkdir(dest,{recursive:true})
-await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
+const browser = (process.env.PWQ_TEST_FIREFOX || process.argv.includes('--firefox'))
+    ? (url,run)=>withFirefox(url,run,{emulateViewport:true}) : withBrowser
+const prefix=process.env.PWQ_TEST_PREFIX || ''
+// One full page and one distinct second-page creation. Never read an
+// operator's cache or import real game data into screenshots.
+const templateTitle='Windwatch Guardian'
+function syntheticIndex(){
+    const entries=Array.from({length:21},(_,index)=>{
+        const title=index===20 ? templateTitle : 'Beacon guard '+(index+1)
+        const draft={
+            system:'pf2e',kind:'monster',name:title,description:'',
+            level:3,hp:48,ac:19,speed:25,fortitude:10,reflex:8,will:7,perception:9,
+            strike:'Claw',attack:12,damage:'1d8+5',damage_type:'slashing',
+            traits:['elemental'],languages:['common'],skills:[{name:'stealth',modifier:8}],
+            actions:[{name:'Harbour cry',cost:1,description:''},{name:'Gale',cost:2,description:''}],
+            passives:[{name:'Wind sense',description:''}]
+        }
+        return {title,kind:'monster',pack:'pf2e.coast',draft}
+    })
+    return {format:3,system:'pf2e',revision:'synthetic',entries}
+}
+
+async function exercise(origin,_,password){
+    const url=origin+(prefix ? prefix.slice(1)+'/' : '')
+    return browser(url,host=>exerciseWorkspace(host,url,password))
+}
+
+async function exerciseWorkspace(host,url,password){
     const {evaluate,wait,call,capture}=host
     const has=text=>'document.body.innerText.includes('+JSON.stringify(text)+')'
     const click=label=>activate(host,label)
+    // Locate by visible field caption within the active workspace. Component
+    // editors can repeat the same caption so fill the last matching row.
+    async function fill(label,value){
+        const target=`[...document.querySelectorAll('.wizard-workspace label')].filter(l=>l.querySelector('span')?.textContent===${JSON.stringify(label)}).at(-1)?.querySelector('input,textarea,select')`
+        await wait(target)
+        await evaluate(`(()=>{
+            const el=${target}
+            el.focus()
+            el.value=${JSON.stringify(String(value))}
+            el.dispatchEvent(new Event(el.matches('select')?'change':'input',{bubbles:true}))
+        })()`)
+    }
+    async function checkWorkspace(){
+        await wait('document.querySelector(".wizard-workspace .wizard-header h2")')
+        assert.equal(await evaluate('location.href'),url+'wizard')
+        assert.equal(await evaluate('!!document.querySelector("[role=dialog], [aria-modal=true]")'),false)
+        assert.equal(await evaluate('!!document.querySelector(".wizard-workspace").closest("[inert]")'),false)
+    }
     async function shots(name){
         for(const [view,width,height] of [['mobile',390,844],['browser',1360,850]]){
-            await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1})
+            if(host.resize)await host.resize(width,height)
+            else await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1})
             await delay(200)
             assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true)
+            if(name!=='role'){
+                await checkWorkspace()
+                assert.equal(await evaluate(`[...document.querySelectorAll('#pwq-reader, .wizard-workspace, .wizard-panel, .wizard-grid, .wizard-template-pick')].every(e=>e.scrollWidth<=e.clientWidth+1)`),true,view+' '+name)
+            }
             if(dest)await capture(dest+'/'+view+'-'+name+'.png')
         }
     }
@@ -27,7 +80,7 @@ await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
         f.requestSubmit()
     })()`)
     await click('New Campaign')
-    await fill(host,'Campaign name','The Lantern Coast')
+    await fillDialog(host,'Campaign name','The Lantern Coast')
     await click('Save')
     await wait(has('New note'))
     await host.visit(url+'campaign-admin')
@@ -38,11 +91,12 @@ await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
     await shots('role')
     await evaluate('[...document.querySelectorAll("[role=dialog] button")].find(b=>b.textContent==="Become a GM").click()')
     await click('Campaign wizard')
+    await checkWorkspace()
     await click('Set game system')
     await click('Encounter')
-    await fill(host,'Name','Ambush on Beacon Hill')
-    await fill(host,'Creature','Lantern Warden')
-    await fill(host,'Description','The beacon flares. The warden blocks the harbour steps.')
+    await fill('Name','Ambush on Beacon Hill')
+    await fill('Creature','Lantern Warden')
+    await fill('Description','The beacon flares. The warden blocks the harbour steps.')
     await shots('encounter')
     await click('Check balance')
     await wait(has('40 XP · Trivial'))
@@ -54,20 +108,28 @@ await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
     await shots('drafts')
     await click('Back to library')
     await click('Monster')
-    await fill(host,'Name','Tidewatch Sentinel')
-    await fill(host,'Collection','Coast/Guardians')
+    await fill('Name','Tidewatch Sentinel')
+    await fill('Collection','Coast/Guardians')
+    for(const [label,value] of Object.entries({
+        Level:3,'Hit points':48,'Armour class':19,Fortitude:10,Reflex:8,Will:7,
+        Perception:9,Attack:12,'Damage dice':'1d8+5',Adjustment:'elite'
+    })) await fill(label,value)
     await click('Actions · 0')
-    await click('Add custom')
-    await fill(host,'Action name','Sound the bell')
-    await fill(host,'Action description','Alert the harbour patrol.')
+    for(const [cost,name,description] of [
+        [1,'Sound the bell','Alert the harbour patrol.'],
+        [2,'Shield the pier','Raise the harbour barricade.'],
+        [3,'Summon the tide','Flood the lower quay.']
+    ]){
+        await click('Add custom')
+        await wait(`document.querySelectorAll('.wizard-workspace label span').length>0 && [...document.querySelectorAll('.wizard-workspace label span')].filter(el=>el.textContent==='Action name').length===${cost}`)
+        await fill('Action name',name)
+        await fill('Action description',description)
+        await fill('Action cost',cost)
+    }
     await click('Passives · 0')
     await click('Add custom')
-    await evaluate(`(()=>{
-        const el=[...document.querySelectorAll('[role=dialog] label')].filter(l=>l.querySelector('span')?.textContent==='Name').at(-1).querySelector('input')
-        el.focus()
-        el.value='Shell armour'
-        el.dispatchEvent(new Event('input',{bubbles:true}))
-    })()`)
+    await wait(`[...document.querySelectorAll('.wizard-workspace label span')].filter(el=>el.textContent==='Name').length===2`)
+    await fill('Name','Shell armour')
     await click('Flat modifier')
     await wait(has('Applies to'))
     await evaluate(`[...document.querySelectorAll('button[data-control]')].find(el=>el.textContent==='Flat modifier').scrollIntoView({block:'center'})`)
@@ -75,6 +137,12 @@ await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
     await click('Save to library')
     await wait(has('Suggest rules · Sound the bell'))
     await wait(has('Shell armour'))
+    const pips = "[...document.querySelectorAll('[data-action-pips]')]"
+    assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),
+        ['Sound the bell, 1 action','Shield the pier, 2 actions','Summon the tide, 3 actions'])
+    assert.deepEqual(await evaluate(pips+'.map(el=>getComputedStyle(el, "::before").width)'),
+        ['16px','24px','32px'])
+    await wait(has('elite'))
     await shots('monster-review')
     await click('Back to library')
     await wait(has('Tidewatch Sentinel · Saved'))
@@ -85,5 +153,49 @@ await withPreviews(async (url,_,password)=>withBrowser(url,async host=>{
     await click('Guardians · 1')
     await click('Tidewatch Sentinel · Saved')
     await wait(has('Shell armour'))
-    console.log('Campaign GM, encounter evaluation, saved monster rules and nested library navigation passed')
-}))
+    await shots('monster')
+    await host.visit(url+'wizard')
+    await wait(has('Coast · 1'))
+    await checkWorkspace()
+    await shots('library-root')
+    await click('Browse templates')
+    await click('Search packs')
+    await wait(has('Beacon guard 20'))
+    assert.equal(await evaluate(has(templateTitle)),false)
+    await click('Next page')
+    await wait(has(templateTitle))
+    assert.equal(await evaluate(has('Beacon guard 20')),false)
+    const option=(scope,name)=>`[...document.querySelectorAll("button[data-control]")].find(el=>
+        el.closest(${JSON.stringify(scope)}) && el.textContent.includes(${JSON.stringify(name)}))`
+    await wait(option('.wizard-workspace',templateTitle)+'!=null')
+    await evaluate(option('.wizard-workspace',templateTitle)+'.click()')
+    await wait(has('Use as template'))
+    await wait(option('.wizard-template-pick','Harbour cry')+'!=null')
+    await wait(option('.wizard-template-pick','Gale')+'!=null')
+    await evaluate(option('.wizard-template-pick','Gale')+'.click()')
+    await shots('template')
+    await click('Use as template')
+    await wait(has('Actions · 1'))
+    const descriptions=`[...document.querySelectorAll('.wizard-workspace label')].filter(el=>el.querySelector('span')?.textContent==='Action description')`
+    await wait(descriptions+'.length===1')
+    assert.equal(await evaluate(descriptions+'[0].querySelector("textarea,input").value'),'')
+    await fill('Action description','Warn the harbour patrol of a sudden squall.')
+    await click('Save to library')
+    await wait(has('Suggest rules · Harbour cry'))
+    await wait(has('Warn the harbour patrol of a sudden squall.'))
+    assert.equal(await evaluate(has('Gale')),false)
+    assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),['Harbour cry, 1 action'])
+    await shots('template-copy')
+    await click('Back to library')
+    await wait(has(templateTitle+' · Saved'))
+    console.log('Campaign GM, encounter evaluation, saved monster rules, library navigation and selective template copying passed')
+}
+
+const cache=await mkdtemp(join(tmpdir(),'pwq-template-index-'))
+try{
+    const path=join(cache,'pf2e.json')
+    await writeFile(path,JSON.stringify(syntheticIndex()),{mode:0o600})
+    await withPreviews(exercise,{PWQ_BASE_PATH:prefix,PWQ_PF2E_CACHE:path})
+}finally{
+    await rm(cache,{recursive:true,force:true})
+}

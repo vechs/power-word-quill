@@ -100,9 +100,10 @@ impl RecordingBar {
 }
 
 /// Campaign destinations in presentation order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Destination {
     /// Session history or the selected session's transcript.
+    #[default]
     Sessions,
     /// Personal notes and shared documents.
     Notebook,
@@ -110,6 +111,8 @@ pub enum Destination {
     Knowledge,
     /// Visible Foundry events.
     Foundry,
+    /// GM-authorised campaign library and creation tools.
+    Wizard,
 }
 
 impl Destination {
@@ -120,6 +123,7 @@ impl Destination {
             Self::Notebook => "Notebook",
             Self::Knowledge => "Knowledge",
             Self::Foundry => "Foundry",
+            Self::Wizard => "Campaign wizard",
         }
     }
 
@@ -130,6 +134,7 @@ impl Destination {
             Self::Notebook => Glyph::Book,
             Self::Knowledge => Glyph::Graph,
             Self::Foundry => Glyph::Anvil,
+            Self::Wizard => Glyph::WandMagic,
         }
     }
 }
@@ -144,6 +149,17 @@ pub fn destinations(sessions: bool, foundry: bool) -> impl Iterator<Item = Desti
             Foundry => foundry,
             _ => true,
         })
+}
+
+/// Add the optional GM workspace without changing the order of the other
+/// destinations. Hosts must supply the current campaign grant independently
+/// of Foundry access.
+pub fn campaign_destinations(
+    sessions: bool,
+    foundry: bool,
+    wizard: bool,
+) -> impl Iterator<Item = Destination> {
+    destinations(sessions, foundry).chain(wizard.then_some(Destination::Wizard))
 }
 
 /// Layout for a single, already authorised campaign link. The three main
@@ -333,6 +349,20 @@ impl KnowledgeHeader {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn campaign_wizard_needs_its_own_grant() {
+        use super::{Destination::*, campaign_destinations};
+        assert_eq!(
+            campaign_destinations(true, true, false).collect::<Vec<_>>(),
+            [Sessions, Notebook, Knowledge, Foundry]
+        );
+        assert_eq!(
+            campaign_destinations(false, false, true).collect::<Vec<_>>(),
+            [Notebook, Knowledge, Wizard]
+        );
+        assert_eq!(campaign_destinations(true, true, true).last(), Some(Wizard));
+    }
+
     #[test]
     fn campaign_link_placement_separates_secondary_pages_and_audio_only_access() {
         use super::{CampaignLink, CampaignSlot};

@@ -19,6 +19,9 @@ macro_rules! glyphs {
 }
 
 glyphs! {
+    ActionOne => "action-one.svg",
+    ActionTwo => "action-two.svg",
+    ActionThree => "action-three.svg",
     Add => "add.svg",
     ArrowDownShortWide => "arrow-down-short-wide.svg",
     ArrowDownWideShort => "arrow-down-wide-short.svg",
@@ -126,6 +129,22 @@ glyphs! {
 
 /// Collect the SVG catalogue for a host asset provider.
 pub fn icons() -> std::collections::HashMap<&'static str, &'static [u8]> {
+    // Front diamond, then the exposed halves of the rear diamonds. Each
+    // centre advances 8 units. The clear seam shows the underlying theme.
+    macro_rules! pips {
+        ($glyph:ident, $width:literal, $rear:literal) => {
+            (
+                Glyph::$glyph.path(),
+                concat!(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 "#,
+                    $width,
+                    r#" 16"><path d="M0 8 8 0 16 8 8 16Z"#,
+                    $rear,
+                    r#""/></svg>"#
+                ),
+            )
+        };
+    }
     macro_rules! outline {
         ($name:expr, $shapes:literal) => {
             (
@@ -139,6 +158,9 @@ pub fn icons() -> std::collections::HashMap<&'static str, &'static [u8]> {
         };
     }
     [
+        pips!(ActionOne, "16", ""),
+        pips!(ActionTwo, "24", "M13 3 16 0 24 8 16 16 13 13 18 8Z"),
+        pips!(ActionThree, "32", "M13 3 16 0 24 8 16 16 13 13 18 8Z M21 3 24 0 32 8 24 16 21 13 26 8Z"),
         (Glyph::EmojiAdd.path(), include_str!("../../quill_server/web/emoji-add.svg")),
         (Glyph::Home.path(), include_str!("../../quill_server/web/home.svg")),
         (Glyph::Globe.path(), include_str!("../../quill_server/web/globe.svg")),

@@ -165,6 +165,9 @@ impl App {
             {
                 self.transcript = Value::Null;
                 if !writing {
+                    if self.tab == "Wizard" {
+                        self.stop_wizard();
+                    }
                     self.tab = "Home".into();
                 }
             }

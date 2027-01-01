@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "Ort auf der Karte wählen oder Abstände von links und oben in Prozent eingeben. Alle Leser sehen die Beschriftungen.",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "Koordinaten (0–100), Beschriftung (1–80 Zeichen), Codeblöcke und Höchstzahl von 32 Markierungen prüfen.",
   "Choose a component": "Komponente auswählen",
-  "Campaign Library": "Kampagnenbibliothek"
+  "Campaign Library": "Kampagnenbibliothek",
+  "Checking campaign…": "Kampagne wird geprüft…",
+  "Reopen wizard": "Assistent erneut öffnen",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "Der Zugriff konnte nicht bestätigt oder Änderungen konnten nicht gespeichert werden. Prüfe vor einem erneuten Versuch die gespeicherten Entwürfe.",
+  "Campaign access changed. Reopen the wizard.": "Der Kampagnenzugriff hat sich geändert. Öffne den Assistenten erneut.",
+  "Two-factor code (if enabled)": "Zwei-Faktor-Code (falls aktiviert)",
+  "Confirm account": "Konto bestätigen",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "Bestätige dein Konto, um 15 Minuten lang als SL zu bearbeiten. Die Veröffentlichung erfordert eine separate Genehmigung.",
+  "Save your creations here. A Foundry connection is optional.": "Speichere deine Kreationen hier. Eine Verbindung zu Foundry ist optional.",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "Öffne den Kampagnenassistenten im Browser und wähle „Für Foundry prüfen“, um diesen Eintrag zu senden.",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "Prüfe die zitierten Quellen im Kampagnenassistenten im Browser, bevor du diesen Eintrag kopierst.",
+  "Browse templates": "Vorlagen durchsuchen",
+  "Back to library": "Zurück zur Bibliothek",
+  "Search packs": "Pakete durchsuchen",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "Grundwerte und Hauptangriff sind bearbeitbar. Wähle die Bestandteile aus, die du behalten möchtest.",
+  "Missing or partial mechanics": "Fehlende oder unvollständige Mechaniken",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "Bearbeite oder entferne beliebige Bestandteile. Beschreibe vor dem Speichern alle übernommenen Aktionen.",
+  "Use a shorter template name.": "Verwende einen kürzeren Vorlagennamen."
 }

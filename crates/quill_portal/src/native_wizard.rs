@@ -17,6 +17,11 @@ fn available(node: &Node, action: &str) -> bool {
 }
 
 fn native(node: &mut Node) {
+    if node.has("wizard-panel") {
+        node.class = "wizard-panel".into();
+    } else if node.has("row") {
+        node.class = "row".into();
+    }
     if node.has("wizard-destination") {
         *node = caption(
             "small",
@@ -27,14 +32,14 @@ fn native(node: &mut Node) {
     if node.action == "a:wizard-review" {
         *node = caption(
             "small",
-            "To send this library entry, open Campaign settings → Campaign wizard in the browser. Choose this campaign and entry, then Review for Foundry.",
+            "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.",
         );
         return;
     }
     if node.action == "a:wizard-sources" {
         *node = caption(
             "small",
-            "Open Campaign settings in the browser to review cited sources before copying this library entry.",
+            "Review cited sources in the browser Campaign wizard before copying this entry.",
         );
         return;
     }
@@ -68,14 +73,36 @@ impl NativeWizard {
     /// Whether this form still has an active campaign.
     #[must_use]
     pub fn active(&self) -> bool {
-        self.0.modal == "a:wizard"
+        self.0.wizard_active()
+    }
+
+    /// Whether leaving requires finishing an edit, confirmation or pending request.
+    #[must_use]
+    pub fn navigation_guarded(&self) -> bool {
+        self.0.wizard_guard()
+    }
+
+    /// Resolve a native Back action without discarding an unsaved creation.
+    /// If absent, check the navigation guard before leaving the workspace.
+    #[must_use]
+    pub fn back_action(&self) -> Option<&'static str> {
+        self.0.wizard_back_action()
     }
 
     /// Portable controls for the current editor step.
     #[must_use]
     pub fn view(&self) -> Node {
         let mut root = if self.active() {
-            self.0.accounts_modal()
+            group(
+                "wizard-workspace",
+                vec![
+                    row(vec![
+                        caption("h2", "Campaign wizard"),
+                        text("small", s(&self.0.selected, "campaign")).class("wizard-context"),
+                    ]),
+                    self.0.wizard_panel(),
+                ],
+            )
         } else {
             node("div")
         };
@@ -128,7 +155,10 @@ impl NativeWizard {
 
     /// Take the next single-use, relative API request. The host attaches authentication.
     pub fn request(&mut self) -> Option<Value> {
-        self.0.effects.drain(..).find(|v| v["kind"] == "request")
+        self.0
+            .effects
+            .drain(..)
+            .find(|v| v["kind"] == "request" && s(v, "tag").starts_with("a:wizard-"))
     }
 
     /// Apply a response only to the matching pending operation.
@@ -213,7 +243,13 @@ mod tests {
         w.activate("a:wizard-mcp");
         w.activate("a:wizard-issue");
         assert!(w.request().is_none());
+        assert!(!w.navigation_guarded());
+        assert_eq!(w.back_action(), None);
+        assert!(w.view().has("wizard-workspace"));
+        assert!(!available(&w.view(), "close"));
         w.activate("a:wizard-new:encounter");
+        assert!(w.navigation_guarded());
+        assert_eq!(w.back_action(), None);
         assert!(available(&w.view(), "a:wizard-save"));
         w.edit("wizard-name", "Riptide");
         w.edit("wizard-0-name", "Crab");
@@ -222,5 +258,46 @@ mod tests {
         assert_eq!(save["body"]["base"], 4);
         w.failed("a:wizard-save");
         assert!(!w.active());
+        assert!(!w.navigation_guarded());
+        assert!(w.request().is_none());
+    }
+
+    #[test]
+    fn native_template_back_returns_to_results_and_copy_keeps_selected_parts() {
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        w.request().expect("load");
+        w.reply(
+            "a:wizard-load",
+            json!({"revision":4,"system":"pf2e","drafts":[]}),
+        );
+        w.activate("a:wizard-templates");
+        w.edit("wizard-q", "Guard");
+        w.activate("a:wizard-find");
+        let find = w.request().expect("pack search");
+        assert!(s(&find, "path").ends_with("/templates?kind=monster&q=Guard"));
+        w.reply("a:wizard-find",json!({"templates":[{"title":"Guard","pack":"pf2e.coast","draft":{
+            "name":"Guard","kind":"monster","system":"pf2e","level":3,"hp":48,"ac":19,"speed":25,
+            "fortitude":10,"reflex":8,"will":7,"perception":9,"strike":"Claw","attack":12,
+            "damage":"1d8+5","damage_type":"slashing","traits":["water","elemental"],
+            "actions":[{"name":"Gale","cost":2,"description":""}]
+        }}]}));
+        w.activate("a:wizard-template:0");
+        assert_eq!(w.back_action(), Some("a:wizard-results"));
+        w.activate("a:wizard-results");
+        assert!(available(&w.view(), "a:wizard-template:0"));
+        w.activate("a:wizard-template:0");
+        w.activate("a:wizard-keep:traits:1");
+        w.activate("a:wizard-keep:actions:0");
+        w.activate("a:wizard-use-template");
+        assert!(w.navigation_guarded());
+        assert!(w.request().is_none());
+        w.edit("wizard-name", "Reef guard");
+        w.activate("a:wizard-save");
+        let save = w.request().expect("save");
+        let draft = &save["body"]["draft"];
+        assert_eq!(draft["name"], "Reef guard");
+        assert_eq!(draft["traits"], json!(["water"]));
+        assert!(draft.get("actions").is_none());
     }
 }

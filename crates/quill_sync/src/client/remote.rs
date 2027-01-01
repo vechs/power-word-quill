@@ -309,6 +309,10 @@ impl Remote {
                     }
                 }
             }
+            if self.reader.ui.status != Status::Connected && !self.reader.ui.gm_campaigns.is_empty()
+            {
+                self.reader.ui.gm_campaigns = Arc::default();
+            }
             self.check_wizard();
             self.reader.publish();
         }
@@ -602,6 +606,7 @@ impl Remote {
             self.reader.ui.edits = None;
             self.reader.ui.access = policy;
         }
+        let gm_campaigns = snapshot.gm_campaigns();
         let catalog = snapshot.into_catalog();
         if !writable {
             self.reader.ui.edits = None;
@@ -609,6 +614,7 @@ impl Remote {
         if catalog.id != account.workspace.id {
             return Err(invalid());
         }
+        self.reader.ui.gm_campaigns = Arc::new(gm_campaigns);
         self.reader
             .receive(Ok(Received::Data(Event::Catalog(catalog))))?;
         if let Some(id) = self.reader.ui.session.clone()

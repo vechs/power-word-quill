@@ -94,10 +94,16 @@ pub(super) fn catalogue(context: bool) -> Value {
         ),
         tool(
             "wizard_templates",
-            "Look up cached PF2e starting points by name. No game text, private data or executable rules.",
+            "Look up PF2e templates by name. A blank action description needs GM input. When more is true, increment page from zero.",
             json!({"kind":{"enum":["monster","item","encounter","reference"]},"query":{"type":"string","maxLength":80}}),
         ),
     ];
+    if let Some(templates) = tools
+        .iter_mut()
+        .find(|entry| entry["name"] == "wizard_templates")
+    {
+        templates["inputSchema"]["properties"]["page"] = number(0, 1999);
+    }
     for (kind, mut fields) in [
         (
             "item",
@@ -228,10 +234,18 @@ impl Scope {
                     .bind(w).bind(c).bind(id).bind(idx).fetch_optional(&mut **tx).await?.flatten();
                 action.ok_or(INVALID)
             }
-            "wizard_templates" if fields.len() == 2 => {
+            "wizard_templates"
+                if fields.len() == 2 || fields.len() == 3 && fields.contains_key("page") =>
+            {
+                let page = fields
+                    .get("page")
+                    .map_or(Some(0), Value::as_u64)
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or(INVALID)?;
                 crate::wizard::templates::search(
                     fields.get("kind").and_then(Value::as_str).ok_or(INVALID)?,
                     fields.get("query").and_then(Value::as_str).ok_or(INVALID)?,
+                    page,
                 )
                 .await
             }

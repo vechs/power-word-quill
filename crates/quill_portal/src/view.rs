@@ -41,6 +41,8 @@ pub struct Node {
     pub message: Option<&'static str>,
     /// Accessible description or placeholder.
     pub hint: String,
+    /// Optional action cost beside a PF2e action heading.
+    pub action_pips: Option<quill_design::pf2e_editor::ActionPips>,
     /// Optional shared glyph name.
     pub glyph: String,
     /// Current value or selection identifier.

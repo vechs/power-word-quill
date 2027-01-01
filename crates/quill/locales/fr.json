@@ -2909,5 +2909,22 @@
   "Choose a spot on the map or enter percentages from the left and top. Labels are visible to all readers.": "Choisissez un point ou indiquez les pourcentages depuis la gauche et le haut. Tous les lecteurs voient les libellés.",
   "Check the coordinates (0–100), label (1–80 characters), code fences and 32-marker limit.": "Vérifiez les coordonnées (0–100), le libellé (1–80 caractères), les blocs de code et la limite de 32 repères.",
   "Choose a component": "Choisir un composant",
-  "Campaign Library": "Bibliothèque de campagne"
+  "Campaign Library": "Bibliothèque de campagne",
+  "Checking campaign…": "Vérification de la campagne…",
+  "Reopen wizard": "Rouvrir l’assistant",
+  "Unable to confirm access or save changes. Check the saved drafts before retrying.": "Impossible de confirmer l’accès ou d’enregistrer les modifications. Vérifiez les brouillons enregistrés avant de réessayer.",
+  "Campaign access changed. Reopen the wizard.": "L’accès à la campagne a changé. Rouvrez l’assistant.",
+  "Two-factor code (if enabled)": "Code à deux facteurs (si activé)",
+  "Confirm account": "Confirmer le compte",
+  "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.": "Confirmez votre compte pour modifier le contenu en tant que MJ pendant 15 minutes. La publication nécessite une approbation distincte.",
+  "Save your creations here. A Foundry connection is optional.": "Enregistrez vos créations ici. La connexion à Foundry est facultative.",
+  "To send this entry, open Campaign wizard in the browser and choose Review for Foundry.": "Pour envoyer cette entrée, ouvrez l’assistant de campagne dans le navigateur et choisissez « Vérifier pour Foundry ».",
+  "Review cited sources in the browser Campaign wizard before copying this entry.": "Vérifiez les sources citées dans l’assistant de campagne du navigateur avant de copier cette entrée.",
+  "Browse templates": "Parcourir les modèles",
+  "Back to library": "Retour à la bibliothèque",
+  "Search packs": "Rechercher dans les packs",
+  "Base statistics and the primary strike are editable. Choose which components to keep.": "Les statistiques de base et la frappe principale sont modifiables. Choisissez les éléments à conserver.",
+  "Missing or partial mechanics": "Mécaniques manquantes ou partielles",
+  "Edit or remove any component. Supply descriptions for the actions you keep before saving.": "Modifiez ou retirez les éléments de votre choix. Décrivez les actions conservées avant d’enregistrer.",
+  "Use a shorter template name.": "Utilisez un nom de modèle plus court."
 }

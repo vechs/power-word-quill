@@ -38,7 +38,7 @@ if [[ ${1:-} == --portal || ${1:-} == --hybrid ]]; then
         cp crates/quill_studio/site/{graph-svg,graph-pan}.js "$out/"
         cat crates/quill_studio/site/{hybrid,board,graph,journal,timeline,sessions-toolbar,sessions-rows,sessions-tools}.css >> "$out/portal.css"
     fi
-    cat crates/quill_studio/site/{preferences,preferences-theme,preferences-controls,accounts,notebook,campaign}.css >> "$out/portal.css"
+    cat crates/quill_studio/site/{preferences,preferences-theme,preferences-controls,accounts,wizard,notebook,campaign}.css >> "$out/portal.css"
     python3 scripts/package-rust-licenses.py "$1" "$out/licenses.json"
     node scripts/compress-portal.mjs "$out"
     echo "Restart the server with PWQ_PORTAL_DIR=$PWD/$out"

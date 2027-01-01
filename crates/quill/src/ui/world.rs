@@ -174,7 +174,6 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn leave(&mut self) {
-        self.wizard = None;
         self.close_document();
     }
 
@@ -594,14 +593,11 @@ impl Desktop {
             campaign,
             self.wizard_selection(campaign),
         )?;
-        let role = workspace
-            .campaign_roles
-            .get(&campaign)
-            .unwrap_or(&workspace.role);
+        let role = workspace.campaign_roles.get(&campaign)?;
         (quill_design::vtt::can_design(role)
             && !workspace.departed_campaigns.contains(&campaign)
             && crate::server::origin(url).as_deref() == Some(url))
-        .then(|| format!("{url}/campaign-admin"))
+        .then(|| format!("{url}/wizard"))
     }
 
     pub(super) fn world_available(&self) -> bool {
@@ -673,6 +669,7 @@ impl Desktop {
 
     pub(super) fn poll_world(&mut self, cx: &mut Context<Self>) {
         self.check_world_availability(cx);
+        self.recheck_wizard(cx);
         if self.world.catalog.as_ref().is_some_and(|c| {
             c.offline
                 && c.expires
@@ -1011,10 +1008,6 @@ impl Desktop {
     }
 
     pub(super) fn world_escape(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.world.wizard.take().is_some() {
-            cx.notify();
-            return true;
-        }
         if self.world.confirming.is_some() {
             self.world.confirming = None;
         } else if self.world.importing {

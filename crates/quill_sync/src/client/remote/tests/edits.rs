@@ -31,6 +31,26 @@ fn catalog() -> Value {
 }
 
 #[test]
+fn wizard_navigation_only_hints_explicit_gm_roles_for_visible_campaigns() {
+    let mut input = catalog();
+    let read = |v: &Value| serde_json::from_value::<ServerCatalog>(v.clone()).expect("catalog");
+    input["owned_campaigns"] = json!([C]);
+    input["campaign_roles"] = json!({C:"owner",S:"gm"});
+    assert!(read(&input).gm_campaigns().is_empty());
+    input["campaign_roles"][C] = json!("gm");
+    assert_eq!(
+        read(&input).gm_campaigns().into_iter().collect::<Vec<_>>(),
+        [C]
+    );
+    let cached = serde_json::to_value(read(&input).into_catalog()).expect("cached");
+    assert!(cached.get("campaign_roles").is_none() && cached.get("gm_campaigns").is_none());
+    input["sessions"][0]["access"] = json!({
+        "revision":S, "copy":false, "transcript":true, "edit":false, "audio":false, "tracks":null
+    });
+    assert!(read(&input).gm_campaigns().is_empty());
+}
+
+#[test]
 fn only_recognised_server_speech_sources_are_available_in_memory() {
     for (source, foundry, expected) in [
         ("Microphone", false, Some(true)),
