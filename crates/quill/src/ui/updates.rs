@@ -1,6 +1,9 @@
 //! Opt-out checks in official desktop packages. Source builds default to manual.
 use super::*;
+use crate::installer::compatibility::{self, Decision, Warnings};
+mod servers;
 use quill_core::releases::Release;
+pub(super) use servers::History;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400;
@@ -15,14 +18,30 @@ pub(super) enum Status {
     Available(Release, Installation),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 pub(super) enum Installation {
     Initial,
     Preparing(u8),
-    Incompatible,
+    Incompatible(String),
+    Warning(Warnings),
     Unverified,
     Failed,
     Busy,
+}
+
+fn allow_install(decision: Decision, confirmed: &Installation) -> Result<(), Installation> {
+    match decision {
+        Decision::Blocked(url) => Err(Installation::Incompatible(url)),
+        Decision::Warn(warnings) => {
+            let warning = Installation::Warning(warnings);
+            if confirmed == &warning {
+                Ok(())
+            } else {
+                Err(warning)
+            }
+        }
+        Decision::Ready => Ok(()),
+    }
 }
 
 fn due(last: u64, now: u64) -> bool {
@@ -123,8 +142,19 @@ impl Desktop {
                 if !model.busy() && !review_model.busy())
     }
 
+    fn reset_update_warning(&mut self) {
+        if let Status::Available(_, state @ Installation::Warning(_)) = &mut self.updates {
+            *state = Installation::Initial;
+        }
+    }
+
     fn install_release(&mut self, cx: &mut Context<Self>) {
         let origin = self.server.connected_origin().map(str::to_owned);
+        let previous: Vec<_> = self
+            .update_servers
+            .previous(origin.as_deref())
+            .cloned()
+            .collect();
         let safe = self.ready_for_transition();
         let Status::Available(release, state) = &mut self.updates else {
             return;
@@ -141,15 +171,14 @@ impl Desktop {
             return;
         };
         let settings_id = root.entity_id();
-        *state = Installation::Preparing(0);
+        let confirmed = std::mem::replace(state, Installation::Preparing(0));
+        let checked_origin = origin.clone();
         let release = release.clone();
         let (send, mut progress) = tokio::sync::watch::channel(0);
         let job = self.runtime.spawn_blocking(move || {
-            if !crate::installer::compatibility::compatible(&release, origin.as_deref())
-                .map_err(|_| Installation::Unverified)?
-            {
-                return Err(Installation::Incompatible);
-            }
+            let decision = compatibility::check(&release, checked_origin.as_deref(), &previous)
+                .map_err(|_| Installation::Unverified)?;
+            allow_install(decision, &confirmed)?;
             crate::installer::Pending::prepare(&release, move |value| {
                 send.send_replace(value);
             })
@@ -167,8 +196,13 @@ impl Desktop {
             }
             let prepared = job.await.unwrap_or(Err(Installation::Failed));
             let _ = this.update(cx, |v, cx| {
-                let result = prepared
-                    .and_then(|pending| v.finish_install(settings_id, || pending.approve(), cx));
+                let result = if v.server.connected_origin() != origin.as_deref() {
+                    // A different connection needs a fresh decision before handing off.
+                    Err(Installation::Initial)
+                } else {
+                    prepared
+                        .and_then(|pending| v.finish_install(settings_id, || pending.approve(), cx))
+                };
                 if let Err(reason) = result
                     && let Status::Available(_, state) = &mut v.updates
                 {
@@ -226,6 +260,7 @@ impl Desktop {
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ),
+                Installation::Preparing(0) => tr("Preparing update… Keep Settings open.").into(),
                 Installation::Preparing(100) => {
                     tr("Checking the application… Keep Settings open.").into()
                 }
@@ -235,8 +270,31 @@ impl Desktop {
                     percent,
                     tr("Keep Settings open.")
                 ),
-                Installation::Incompatible => tr("Update your server first. It does not support the API required by this release.").into(),
-                Installation::Unverified => tr("Could not verify server compatibility. Check your connection and try again.").into(),
+                Installation::Incompatible(url) => format!(
+                    "{} {url}\n{}",
+                    tr("Connected to"),
+                    tr(
+                        "Update this server first. It does not support the API required by this release."
+                    )
+                ),
+                Installation::Warning(warnings) => {
+                    let mut lines =
+                        vec![format!("{} {}", tr("Update available"), release.version())];
+                    if let Some(url) = &warnings.unreachable {
+                        lines.push(format!(
+                            "{} {url}",
+                            tr("Could not verify compatibility with")
+                        ));
+                    }
+                    lines.extend(warnings.incompatible.iter().map(|url| {
+                        format!("{} {url}", tr("This update could break connectivity to"))
+                    }));
+                    lines.join("\n")
+                }
+                Installation::Unverified => tr(
+                    "Could not verify server compatibility. Check your connection and try again.",
+                )
+                .into(),
                 Installation::Failed => tr(
                     "Update failed. Check your connection and whether the app folder is writable.",
                 )
@@ -282,13 +340,21 @@ impl Desktop {
             );
         }
         let mut row = div().flex().flex_wrap().gap_2();
+        let warning = matches!(self.updates, Status::Available(_, Installation::Warning(_)));
         if !busy {
             row = if matches!(self.updates, Status::Available(..)) {
                 row.child(
-                    button("install-release", tr("Download & Install"))
-                        .bg(color(ACCENT))
-                        .text_color(color(BACKGROUND))
-                        .on_click(cx.listener(|v, _, _, cx| v.install_release(cx))),
+                    button(
+                        "install-release",
+                        if warning {
+                            tr("Install anyway")
+                        } else {
+                            tr("Download & Install")
+                        },
+                    )
+                    .bg(color(ACCENT))
+                    .text_color(color(BACKGROUND))
+                    .on_click(cx.listener(|v, _, _, cx| v.install_release(cx))),
                 )
                 .child(label(tr("Saves settings and restarts Power Word Quill.")))
             } else {
@@ -298,6 +364,26 @@ impl Desktop {
                 )
             };
         }
+        if warning {
+            row = row.child(button("cancel-release", tr("Cancel")).on_click(cx.listener(
+                |v, _, _, cx| {
+                    v.reset_update_warning();
+                    cx.notify();
+                },
+            )));
+        }
+        if !busy
+            && self
+                .update_servers
+                .previous(self.server.connected_origin())
+                .next()
+                .is_some()
+        {
+            row = row.child(
+                button("forget-update-servers", tr("Forget previous servers"))
+                    .on_click(cx.listener(|v, _, _, cx| v.forget_update_servers(cx))),
+            );
+        }
         group.child(row)
     }
 }
@@ -305,6 +391,21 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_covers_only_the_named_warning_and_never_a_connected_mismatch() {
+        let warnings = |url: &str| Warnings {
+            incompatible: vec![url.into()],
+            unreachable: None,
+        };
+        let warn = |url: &str| Decision::Warn(warnings(url));
+        let previous = "https://previous.example/pwq";
+        let confirmation = Installation::Warning(warnings(previous));
+        assert!(allow_install(warn(previous), &Installation::Initial).is_err());
+        assert!(allow_install(warn(previous), &confirmation).is_ok());
+        assert!(allow_install(warn("https://other.example"), &confirmation).is_err());
+        assert!(allow_install(Decision::Blocked(previous.into()), &confirmation).is_err());
+    }
 
     #[test]
     fn automatic_checks_throttle_and_handle_clock_changes() {

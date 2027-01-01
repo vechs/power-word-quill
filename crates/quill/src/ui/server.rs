@@ -333,6 +333,7 @@ impl Desktop {
         if origin(&url).as_ref() != Some(&url) {
             return;
         }
+        self.remember_update_server(&url);
         self.server.account = Some(url.clone());
         self.restore_server(url, false, cx);
     }
@@ -686,6 +687,7 @@ impl Desktop {
                     .is_some()
                 {
                     v.server.client = Some(choices.api.clone());
+                    v.remember_update_server(&choices.url);
                     v.server.account = Some(choices.url.clone());
                     v.server.confirm = None;
                     v.server.choices = Some(choices);
