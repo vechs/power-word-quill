@@ -5,6 +5,7 @@ use axum::extract::Path;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+mod approval;
 mod provision;
 mod rolls;
 use provision::Control;
@@ -13,6 +14,7 @@ static ORIGINS: OnceLock<Vec<String>> = OnceLock::new();
 
 pub(super) fn configure() -> Result<(), &'static str> {
     let origins = parse_origins(&env::var("PWQ_RELAY_ORIGINS").unwrap_or_default())?;
+    approval::configure(&origins)?;
     ORIGINS
         .set(origins)
         .map_err(|_| "Relay already configured")?;
@@ -126,6 +128,9 @@ struct Preset {
     payer: Option<Uuid>,
 }
 impl Preset {
+    fn target(&self) -> Value {
+        json!({"relay_url":self.relay_url,"world":self.world,"revision":self.revision})
+    }
     fn visible(&self, owner: bool, gm: bool) -> bool {
         self.shared || owner || (self.payer.is_none() && gm)
     }
@@ -169,12 +174,17 @@ pub(super) async fn review_provider(
     wid: Uuid,
     cid: Uuid,
     gm: Uuid,
-) -> ApiResult<&'static str> {
+) -> ApiResult<(&'static str, Value)> {
     let destination = preset(tx, wid, cid).await?;
     Ok(if reviewable(&destination, gm) {
-        "foundry"
+        let target = if approval::issuer(wid, cid, &destination).is_some() {
+            destination.target()
+        } else {
+            Value::Null
+        };
+        ("foundry", target)
     } else {
-        "none"
+        ("none", Value::Null)
     })
 }
 
@@ -194,7 +204,9 @@ pub(super) async fn wizard_target(
     wid: Uuid,
     cid: Uuid,
     gm: Uuid,
-) -> ApiResult<(String, String)> {
+    expected: Option<&Value>,
+    draft: &Value,
+) -> ApiResult<(String, String, Option<Value>)> {
     let destination = preset(tx, wid, cid).await?;
     if !reviewable(&destination, gm) {
         return Err(ApiError(
@@ -202,7 +214,23 @@ pub(super) async fn wizard_target(
             "Configure an accessible browser-enabled campaign relay before reviewing a Foundry import.",
         ));
     }
-    Ok((destination.world, destination.relay_url))
+    let approval = if let Some(expected) = expected {
+        if expected != &destination.target() {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "The relay changed. Refresh and review the destination.",
+            ));
+        }
+        Some(
+            approval::issuer(wid, cid, &destination)
+                .ok_or(DENIED)?
+                .issue(wid, cid, &destination, draft)
+                .await?,
+        )
+    } else {
+        None
+    };
+    Ok((destination.world, destination.relay_url, approval))
 }
 
 async fn read(

@@ -165,7 +165,7 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
 }
 
 async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
-    let provider = relay::review_provider(&mut tx, wid, cid, gm).await?;
+    let (provider, target) = relay::review_provider(&mut tx, wid, cid, gm).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
     let rows:Vec<(Uuid,Value,String,i32,bool,String,String)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
@@ -187,7 +187,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"review_provider":provider,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"review_provider":provider,"review_target":target,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -371,6 +371,7 @@ async fn remove(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Review {
+    destination: Option<Value>,
     base: i64,
     id: Uuid,
 }
@@ -397,10 +398,23 @@ async fn review(
         .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;
     let balance = validate_draft(&draft)?;
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
-    let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid, user.id).await?;
-    tx.commit().await?;
-    let mut output = json!({"draft":draft,"balance":balance,"world":world,"relay_url":relay_url});
+    let mut output = json!({"draft":draft,"balance":balance});
     exclude_archive(&mut output);
+    let (world, relay_url, approval) = relay::wizard_target(
+        &mut tx,
+        wid,
+        cid,
+        user.id,
+        body.destination.as_ref(),
+        &output["draft"],
+    )
+    .await?;
+    tx.commit().await?;
+    output["world"] = json!(world);
+    output["relay_url"] = json!(relay_url);
+    if let Some(approval) = approval {
+        output["approval"] = approval;
+    }
     Ok(Json(output))
 }
 

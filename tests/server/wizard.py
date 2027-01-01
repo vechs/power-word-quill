@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
+import hmac
+import time
 import json
 import os
 from pathlib import Path
@@ -163,6 +165,28 @@ def exercise(env, west, east):
     api(east, review, gm, dict(body, world="other"), status=422)
     seen = api(east, review, gm, body)
     assert seen == dict(draft=draft, balance=entry["balance"], world="synthetic", relay_url=relay["relay_url"])
+    # The browser asks to send only to the pinned target it displayed. Signing
+    # covers only the reviewed bytes. Library reads require separate credentials.
+    binding = dict(workspace=wid, campaign=cid, world=relay["world"],
+                   relay_url=relay["relay_url"], secret="a"*64)
+    with server(dict(env, PWQ_WIZARD_BINDINGS=json.dumps([binding]))) as paired:
+        target = api(paired, path, gm)["review_target"]
+        assert target == dict(world=relay["world"], relay_url=relay["relay_url"], revision=2)
+        request = dict(body, destination=target)
+        api(paired, review, player["token"], request, status=403)
+        api(paired, review, gm, dict(request, destination=dict(target, revision=1)), status=409)
+        api(paired, review, gm, dict(request, draft=draft), status=422)
+        api(east, review, gm, request, status=403)
+        approved = api(paired, review, gm, request)
+        issuance = approved.pop("approval")
+        assert approved == seen
+        ticket, wire = issuance["ticket"], issuance["wire"]
+        assert json.loads(wire) == dict(op="wizard", draft=draft)
+        assert hashlib.sha256(wire.encode()).hexdigest() == ticket["digest"]
+        assert time.time()-2 < ticket["expires"] <= time.time()+31
+        message = "pwq-wizard-v1:{world}:{expires}:{nonce}:{digest}".format(**ticket)
+        assert hmac.new(binding["secret"].encode(), message.encode(), "sha256").hexdigest() == ticket["proof"]
+        assert binding["secret"] not in json.dumps(issuance)
     # Exercise a separately inserted proposal and preserve its origin on edits.
     sql(f"UPDATE wizard_drafts SET origin='mcp' WHERE {where}")
     edited = api(east, path, gm, dict(body, draft=dict(draft, party_size=5)))

@@ -42,6 +42,24 @@ impl Control {
             client,
         }))
     }
+    pub(super) async fn wizard(&self, request: &Value) -> ApiResult<Value> {
+        let response = self
+            .client
+            .post(format!("{}/wizard", self.target))
+            .bearer_auth(&self.token)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(request.to_string())
+            .send()
+            .await
+            .map_err(|_| OFFLINE)?;
+        if response.status() == StatusCode::FORBIDDEN {
+            return Err(DENIED);
+        }
+        if !response.status().is_success() {
+            return Err(OFFLINE);
+        }
+        serde_json::from_slice(&read_limited(response).await?).map_err(|_| OFFLINE)
+    }
     pub(super) async fn apply(
         &self,
         wid: Uuid,
@@ -51,7 +69,7 @@ impl Control {
     ) -> ApiResult<Option<String>> {
         let body = json!({"payer":user,"workspace":wid,"campaign":cid,"world":result.world,
             "foundry_origin":result.foundry_origin,"shared":result.shared,"base":result.revision-1});
-        let mut response = self
+        let response = self
             .client
             .post(&self.target)
             .bearer_auth(&self.token)
@@ -72,13 +90,7 @@ impl Control {
         if result.world.is_empty() {
             return Ok(None);
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| OFFLINE)? {
-            if bytes.len() + chunk.len() > 8192 {
-                return Err(OFFLINE);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = read_limited(response).await?;
         #[derive(Deserialize)]
         struct Reply {
             relay_url: String,
@@ -99,4 +111,15 @@ impl Control {
         result.relay_url = reply.relay_url;
         Ok(Some(reply.gm_secret))
     }
+}
+
+async fn read_limited(mut response: reqwest::Response) -> ApiResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| OFFLINE)? {
+        if bytes.len() + chunk.len() > 8192 {
+            return Err(OFFLINE);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
