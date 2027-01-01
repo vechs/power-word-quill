@@ -43,6 +43,8 @@ enum Action {
     #[cfg(feature = "server-client")]
     Workspace(String),
     #[cfg(feature = "server-client")]
+    WorkspaceOptions(String, Option<String>),
+    #[cfg(feature = "server-client")]
     Campaign(String, String, Option<bool>),
     Pair(String, String),
     Nearby(Vec<String>),
@@ -307,6 +309,7 @@ impl Worker {
             | Action::Draft(..)
             | Action::Login(..)
             | Action::Workspace(..)
+            | Action::WorkspaceOptions(..)
             | Action::Campaign(..)
             | Action::Approve(..)
             | Action::SigningIn => {}

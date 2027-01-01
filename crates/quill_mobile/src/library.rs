@@ -44,6 +44,7 @@ impl Reader {
 
     pub(super) fn campaigns(&self, cx: &Context<Self>) -> Div {
         let items: BTreeSet<_> = self.campaign_items().collect();
+        let controls = Controls::new(colours(), 1.);
         div()
             .flex()
             .flex_col()
@@ -57,16 +58,56 @@ impl Reader {
             })
             .children(items.into_iter().enumerate().map(|(index, (name, id))| {
                 let key = id.clone();
+                let selected = self.campaign.as_ref() == Some(id);
+                let scope = self.state.account_id.clone();
+                let desktop = self.state.desktop_id.clone();
                 div()
-                    .id(("campaign", index))
+                    .id((
+                        if self.campaign_open {
+                            "pick-campaign"
+                        } else {
+                            "campaign"
+                        },
+                        index,
+                    ))
                     .role(Role::Button)
                     .aria_label(name.clone())
-                    .child(
-                        card()
-                            .child(name.clone())
-                            .child(label("Browse sessions").text_color(rgb(colours().accent))),
-                    )
+                    .aria_selected(selected)
+                    .min_h(px(metrics::TOUCH))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .rounded_lg()
+                    .bg(rgb(if selected {
+                        colours().accent
+                    } else {
+                        colours().panel
+                    }))
+                    .text_color(rgb(if selected {
+                        colours().paper
+                    } else {
+                        colours().text
+                    }))
+                    .child(controls.glyph(
+                        Glyph::D20.path(),
+                        20.,
+                        if selected {
+                            colours().paper
+                        } else {
+                            colours().die
+                        },
+                    ))
+                    .child(div().flex_1().min_w_0().child(name.clone()))
                     .on_click(cx.listener(move |s, _, _, cx| {
+                        if s.state.account_id != scope
+                            || s.state.desktop_id != desktop
+                            || !s.campaign_items().any(|(_, id)| id == &key)
+                            || s.knowledge_dirty()
+                        {
+                            return;
+                        }
                         if s.campaign.as_ref() != Some(&key) {
                             if let Some(c) = &s.client {
                                 c.close_session();

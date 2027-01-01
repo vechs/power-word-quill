@@ -174,7 +174,7 @@ pub struct ClientState {
     pub edits: Option<Arc<TranscriptEdits>>,
     /// Outcome of the last explicit desktop sign-in approval.
     pub approved_desktop: Option<bool>,
-    /// Server workspaces available during sign-in.
+    /// Server workspaces available during sign-in or a foreground workspace selection.
     pub workspaces: Vec<Workspace>,
     /// Chosen server workspace. Local Sync keeps this empty.
     pub workspace: Option<Workspace>,

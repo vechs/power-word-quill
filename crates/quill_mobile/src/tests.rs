@@ -387,3 +387,39 @@ fn account_menu_never_forgets_a_paired_desktop() {
     reader.account_action(true);
     assert!(matches!(reader.dialog, Some(Dialog::Forget)));
 }
+
+#[test]
+fn campaign_menu_dismisses_before_navigation_and_personal_clears_session() {
+    let mut reader = live();
+    reader.open_campaign_menu();
+    assert!(reader.campaign_open);
+    assert!(!reader.swipe(TouchPhase::Started, 0., 32.));
+    assert!(reader.back());
+    assert!(!reader.campaign_open);
+    assert_eq!(reader.page, Page::Transcript);
+    reader.open_campaign_menu();
+    reader.open_personal();
+    assert!(!reader.campaign_open);
+    assert!(reader.campaign.is_none() && reader.session().is_none());
+    assert_eq!(reader.page, Page::Knowledge);
+    assert_eq!(reader.library_label().as_deref(), Some("On this phone"));
+}
+
+#[test]
+fn switching_workspaces_invalidates_the_open_menu_even_for_matching_campaign_ids() {
+    let mut reader = live();
+    reader.remote = true;
+    reader.goto(Page::Settings);
+    reader.open_campaign_menu();
+    let mut update = state();
+    update.workspace = Some(
+        serde_json::from_str(r#"{"id":"another","name":"Coast","role":"player"}"#)
+            .expect("workspace"),
+    );
+    update.account_id = "new-scope".into();
+    reader.apply(Arc::new(update));
+    assert_eq!(reader.page, Page::Campaigns);
+    assert!(reader.campaign.is_none());
+    assert!(reader.returns.is_empty());
+    assert!(!reader.campaign_open);
+}

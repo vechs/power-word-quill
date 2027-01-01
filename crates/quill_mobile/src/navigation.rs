@@ -153,7 +153,149 @@ impl Reader {
             )
     }
 
-    pub(super) fn header(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn open_personal(&mut self) {
+        if self.knowledge_dirty() {
+            return;
+        }
+        if let Some(client) = &self.client {
+            client.close_session();
+            if self.remote {
+                client.watch_materials(None);
+            }
+        }
+        self.campaign = None;
+        self.selected = None;
+        self.reference = None;
+        self.goto(Page::Knowledge);
+    }
+
+    pub(super) fn open_campaign_menu(&mut self) {
+        if self.knowledge_dirty() {
+            self.knowledge_back();
+            return;
+        }
+        self.campaign_open = true;
+        self.swipe = None;
+        if self.remote
+            && self.state.status == Status::Connected
+            && let Some(client) = &self.client
+        {
+            client.workspace_options(&self.state.account_id, None);
+        }
+    }
+
+    pub(super) fn campaign_menu(&self, cx: &Context<Self>) -> Div {
+        let ui = Controls::new(colours(), 1.);
+        let section = |glyph: Glyph, title: &'static str| {
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .min_h(px(metrics::TOUCH))
+                .flex_none()
+                .child(ui.glyph(glyph.path(), 20., colours().die))
+                .child(div().font_weight(FontWeight::BOLD).child(title))
+        };
+        let mut content = div().flex().flex_col().p_2().gap_1().child(
+            section(Glyph::Home, tr("Personal"))
+                .id("personal")
+                .role(Role::Button)
+                .aria_label(format!("{} · {}", tr("Personal"), tr("On this phone")))
+                .child(label(tr("On this phone")))
+                .on_click(cx.listener(|r, _, _, cx| {
+                    r.open_personal();
+                    cx.notify();
+                })),
+        );
+        if self.remote
+            && let Some(current) = &self.state.workspace
+        {
+            content = content
+                .child(section(Glyph::Group, tr("Switch workspace")))
+                .child(label(current.name.clone()).pl_3());
+            if self.state.status == Status::Connected {
+                for (ix, w) in self
+                    .state
+                    .workspaces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.id != current.id)
+                {
+                    let scope = self.state.account_id.clone();
+                    let id = w.id.clone();
+                    content = content.child(
+                        div()
+                            .id(("switch-workspace", ix))
+                            .role(Role::Button)
+                            .aria_label(w.name.clone())
+                            .flex()
+                            .items_center()
+                            .min_h(px(metrics::TOUCH))
+                            .pl_3()
+                            .child(w.name.clone())
+                            .on_click(cx.listener(move |r, _, _, cx| {
+                                if r.remote
+                                    && r.state.account_id == scope
+                                    && !r.knowledge_dirty()
+                                    && r.state.status == Status::Connected
+                                    && let Some(client) = &r.client
+                                {
+                                    client.workspace_options(&scope, Some(&id));
+                                    r.campaign_open = false;
+                                    cx.notify();
+                                }
+                            })),
+                    );
+                }
+            }
+        } else {
+            content = content.child(Self::button(
+                "picker-server",
+                tr("PWQ Server"),
+                false,
+                cx,
+                |r| r.goto(Page::Server),
+            ));
+        }
+        if self.state.paired {
+            content = content
+                .child(section(Glyph::D20, tr("Campaigns")))
+                .child(self.campaigns(cx).pl_2());
+        }
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(
+                div()
+                    .id("dismiss-campaign")
+                    .absolute()
+                    .inset_0()
+                    .on_click(cx.listener(|reader, _, _, cx| {
+                        reader.campaign_open = false;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("campaign-list")
+                    .absolute()
+                    .left_2()
+                    .right_2()
+                    .top(px(metrics::TOUCH + 8.))
+                    .max_h(gpui::relative(0.76))
+                    .max_w(px(420.))
+                    .occlude()
+                    .overflow_y_scroll()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(rgb(colours().border))
+                    .bg(rgb(colours().paper))
+                    .child(content),
+            )
+    }
+
+    pub(super) fn header(&self, width: f32, cx: &Context<Self>) -> Div {
         let state = self.server_state();
         let name = state.as_deref().and_then(Self::profile_name);
         let palette = colours();
@@ -178,99 +320,163 @@ impl Reader {
                 .size_full()
                 .text_color(rgb(color))
         };
-        let online = self.campaign_status().0 != Glyph::CloudOffline
-            && (self.page != Page::Knowledge || self.campaign.is_some());
+        let campaign = self.campaign_name().map(String::as_str);
+        let title = campaign.unwrap_or_else(|| {
+            if self.page == Page::Knowledge {
+                tr("Personal")
+            } else {
+                self.state
+                    .workspace
+                    .as_ref()
+                    .map_or(tr("Campaigns"), |w| w.name.as_str())
+            }
+        });
+        let source = self
+            .library_label()
+            .unwrap_or_else(|| self.connection().title().into());
+        let mut selector = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(palette.border))
+            .child(
+                div()
+                    .id("campaign-chooser")
+                    .role(Role::Button)
+                    .aria_label(format!("{} · {title} · {source}", tr("Choose campaign")))
+                    .aria_expanded(self.campaign_open)
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(px(metrics::TOUCH))
+                    .pl_2()
+                    .pr_1()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(14.))
+                                    .child(title.to_owned()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(palette.muted))
+                                    .child(
+                                        source.split(" · ").next().unwrap_or_default().to_owned(),
+                                    ),
+                            ),
+                    )
+                    .child(icons.glyph(Glyph::ChevronDown.path(), 16., palette.text))
+                    .on_click(cx.listener(|reader, _, _, cx| {
+                        reader.open_campaign_menu();
+                        cx.notify();
+                    })),
+            );
+        let segment = || {
+            div()
+                .flex_none()
+                .border_l_1()
+                .border_color(rgb(palette.border))
+        };
+        if let Some(id) = self
+            .campaign
+            .as_ref()
+            .filter(|_| self.remote && !self.state.account_id.is_empty())
+        {
+            let paused = self.state.campaign_paused(id);
+            let (glyph, status) = self.campaign_status();
+            let action = tr(if paused {
+                "Resume sync"
+            } else {
+                "Work offline"
+            });
+            let scope = self.state.account_id.clone();
+            let id = id.clone();
+            selector = selector.child(
+                segment().child(
+                    icons
+                        .tinted_icon_button(
+                            "campaign-connection",
+                            format!("{} · {action}", tr(status)),
+                            glyph.path(),
+                            if glyph == Glyph::CloudOffline {
+                                palette.muted
+                            } else {
+                                palette.die
+                            },
+                        )
+                        .size(px(metrics::TOUCH))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_click(cx.listener(move |reader, _, _, cx| {
+                            if reader.remote
+                                && reader.dialog.is_none()
+                                && reader.campaign.as_ref() == Some(&id)
+                                && reader.state.account_id == scope
+                                && reader.state.campaign_paused(&id) == paused
+                                && let Some(client) = &reader.client
+                            {
+                                client.campaign_connection(&scope, &id, Some(!paused));
+                                cx.notify();
+                            }
+                        })),
+                ),
+            );
+        } else {
+            selector = selector.child(segment().child(icon(
+                self.connection().title(),
+                self.campaign_status().0,
+                |r| r.goto(r.connection()),
+            )));
+        }
+        selector = selector.child(segment().child(icon("Settings", Glyph::Settings, |r| {
+            r.goto(Page::Settings)
+        })));
         div()
             .flex()
             .flex_none()
-            .gap_2()
             .py_1()
             .items_center()
             .border_b_1()
-            .border_color(rgb(colours().border))
+            .border_color(rgb(palette.border))
             .child(icon("Menu", Glyph::Menu, |reader| reader.drawer = true))
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .size(px(34.))
-                    .child(layer(Glyph::Die, palette.die))
-                    .child(layer(Glyph::Quill, palette.quill)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_family("Noto Serif")
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(18.))
-                            .child("Power Word Quill"),
-                    )
-                    .when_some(self.library_label(), |bar, status| {
-                        bar.child(
-                            div()
-                                .id("reader-source")
-                                .role(Role::Status)
-                                .aria_label(status.clone())
-                                .text_size(px(metrics::CAPTION))
-                                .text_color(rgb(if online {
-                                    colours().encounter
-                                } else {
-                                    colours().muted
-                                }))
-                                .child(status),
-                        )
-                    }),
-            )
+            .when(width >= 336., |bar| {
+                bar.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .size(px(28.))
+                        .mr_1()
+                        .child(layer(Glyph::Die, palette.die))
+                        .child(layer(Glyph::Quill, palette.quill)),
+                )
+            })
+            .child(selector)
             .when_some(
-                self.campaign
-                    .as_ref()
-                    .filter(|_| self.remote && !self.state.account_id.is_empty()),
-                |bar, id| {
-                    let paused = self.state.campaign_paused(id);
-                    let (glyph, status) = self.campaign_status();
-                    let connected = glyph != Glyph::CloudOffline;
-                    let action = if paused {
-                        tr("Resume sync")
-                    } else {
-                        tr("Work offline")
-                    };
-                    let scope = self.state.account_id.clone();
-                    let id = id.clone();
-                    bar.child(
-                        icons
-                            .tinted_icon_button(
-                                "campaign-connection",
-                                format!("{} · {action}", tr(status)),
-                                glyph.path(),
-                                if connected {
-                                    palette.die
-                                } else {
-                                    palette.muted
-                                },
-                            )
-                            .size(px(metrics::TOUCH))
-                            .on_click(cx.listener(move |reader, _, _, cx| {
-                                if reader.remote
-                                    && reader.dialog.is_none()
-                                    && reader.campaign.as_ref() == Some(&id)
-                                    && reader.state.account_id == scope
-                                    && reader.state.campaign_paused(&id) == paused
-                                    && let Some(client) = &reader.client
-                                {
-                                    client.campaign_connection(&scope, &id, Some(!paused));
-                                    cx.notify();
-                                }
-                            })),
-                    )
+                self.header_light_mode().filter(|_| width >= 384.),
+                |bar, light| {
+                    bar.child(icon(
+                        if light { "Dark" } else { "Light" },
+                        if light { Glyph::Sun } else { Glyph::Moon },
+                        |r| {
+                            if let Some(light) = r.header_light_mode() {
+                                r.change_appearance(appearance::Edit::Light(!light));
+                            }
+                        },
+                    ))
                 },
             )
-            .child(icon("Settings", Glyph::Settings, |reader| {
-                reader.goto(Page::Settings)
-            }))
             .child(
                 icons
                     .avatar(
@@ -294,6 +500,7 @@ impl Reader {
     pub(super) fn swipe(&mut self, phase: TouchPhase, start: f32, dx: f32) -> bool {
         if matches!(phase, TouchPhase::Started) {
             self.swipe = (!self.account_open
+                && !self.campaign_open
                 && self.dialog.is_none()
                 && if self.drawer {
                     dx < 0.
@@ -428,18 +635,7 @@ impl Reader {
                                         tr("On this phone"),
                                         false,
                                         cx,
-                                        |r| {
-                                            if let Some(c) = &r.client {
-                                                c.close_session();
-                                                if r.remote {
-                                                    c.watch_materials(None);
-                                                }
-                                            }
-                                            r.campaign = None;
-                                            r.selected = None;
-                                            r.reference = None;
-                                            r.goto(Page::Knowledge);
-                                        },
+                                        Self::open_personal,
                                     ))
                                 },
                             )

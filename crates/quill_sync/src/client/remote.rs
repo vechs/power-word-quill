@@ -180,6 +180,14 @@ impl Client {
         let _ = self.actions.send(Action::Login(origin, token));
     }
 
+    /// Refresh the menu or select a workspace after checking current membership.
+    pub fn workspace_options(&self, scope: &str, target: Option<&str>) {
+        let _ = self.actions.send(Action::WorkspaceOptions(
+            scope.into(),
+            target.map(str::to_owned),
+        ));
+    }
+
     /// Select one workspace from the authenticated list and persist its session.
     pub fn select_workspace(&self, id: &str) {
         let _ = self.actions.send(Action::Workspace(id.into()));
@@ -206,7 +214,7 @@ impl Remote {
         let master = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
         let server = ring::hmac::sign(&master, b"pwq-reader-v1/server");
         let key = server.as_ref().try_into().map_err(|_| invalid())?;
-        let cache = Cache::new(&directory.join("server"), &key)?;
+        let mut cache = Cache::new(&directory.join("server"), &key)?;
         let account: Option<Account> = cache.read("account")?;
         let mut ui = ClientState::default();
         let mut index = Index::default();
@@ -215,6 +223,7 @@ impl Remote {
                 return Err(invalid());
             }
             ui.account_id = saved.scope();
+            cache = cache.scoped(&ui.account_id, &ui.account_id)?;
             ui.offline = cache.read("offline")?.unwrap_or_default();
             if ui.offline.account != ui.account_id {
                 ui.offline = Default::default();
@@ -369,6 +378,57 @@ impl Remote {
                 self.reader.ui.workspaces = options;
                 self.reader.ui.status = Status::Connected;
             }
+            Action::WorkspaceOptions(scope, target)
+                if !scope.is_empty()
+                    && scope == self.reader.ui.account_id
+                    && self.reader.network.active
+                    && !self.paused() =>
+            {
+                let account = self.account.as_ref().ok_or_else(invalid)?;
+                let mut options: Vec<Workspace> =
+                    fetch(&self.http, &account.origin, &account.token, "workspaces")?;
+                options.retain(|w| uuid(&w.id) && w.user_id == account.workspace.user_id);
+                if !options.iter().any(|w| w.id == account.workspace.id) {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+                let selected = target.and_then(|id| {
+                    options
+                        .iter()
+                        .find(|w| w.id == id && w.id != account.workspace.id)
+                        .cloned()
+                });
+                self.reader.ui.workspaces = options;
+                if let Some(workspace) = selected {
+                    let next = Account {
+                        origin: account.origin.clone(),
+                        token: account.token.clone(),
+                        workspace,
+                    };
+                    // Workspace membership alone does not grant every campaign.
+                    // Validate current downloads before exposing a cached catalogue.
+                    let catalog = match next.read::<edits::ServerCatalog>(&self.http, "catalog") {
+                        Ok(snapshot) => snapshot.into_catalog(),
+                        Err(err)
+                            if matches!(
+                                err.kind(),
+                                io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound
+                            ) =>
+                        {
+                            self.reader
+                                .ui
+                                .workspaces
+                                .retain(|w| w.id != next.workspace.id);
+                            return Ok(());
+                        }
+                        Err(err) => return Err(err),
+                    };
+                    if catalog.id != next.workspace.id {
+                        return Err(invalid());
+                    }
+                    self.switch_workspace(next, catalog)
+                        .inspect_err(|_| self.reader.ui.status = Status::StorageError)?;
+                }
+            }
             Action::Workspace(id) if self.account.is_none() => {
                 let workspace = self
                     .reader
@@ -434,6 +494,47 @@ impl Remote {
             }
             Action::Colour(..) => self.reader.action(action)?,
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn switch_workspace(&mut self, next: Account, catalog: Catalog) -> io::Result<()> {
+        let account_id = next.scope();
+        let cache = self
+            .reader
+            .cache
+            .scoped(&self.reader.ui.account_id, &account_id)?;
+        let offline = cache
+            .read::<offline::Offline>("offline")?
+            .filter(|saved| saved.account == account_id)
+            .unwrap_or_default();
+        let mut index = cache.read::<Index>("index")?.unwrap_or_default();
+        let cached = cache.retain(&catalog)?;
+        index.catalog = Some(catalog);
+        cache.write("index", &index)?;
+        cache.write("account", &next)?;
+        self.stop_review(None);
+        self.socket = None;
+        self.wizard = None;
+        self.playback = None;
+        self.reader.saved = Saved::default();
+        self.reader.update = None;
+        self.reader.cache = cache;
+        self.reader.ui = ClientState {
+            workspace: Some(next.workspace.clone()),
+            account_id,
+            offline,
+            cached,
+            catalog: index.catalog.clone(),
+            paired: true,
+            status: Status::Connecting,
+            ..Default::default()
+        };
+        self.reader.index = index;
+        self.account = Some(next);
+        self.refresh = Instant::now();
+        if self.paused() {
+            self.reader.ui.status = Status::Offline;
         }
         Ok(())
     }
@@ -643,6 +744,12 @@ mod tests {
             "id":"abc","time":"10:33","speaker":"Sky","text":"Private words","tag":"ic",
             "notes":[{"id":"abc","text":"Note","colour":4}]
         }]});
+        let other = "00000000-0000-4000-8000-000000000004";
+        let workspaces = json!([
+            {"id":wid,"name":"Example","role":"player","user_id":cid},
+            {"id":other,"name":"Example","role":"gm","user_id":cid},
+            {"id":sid,"name":"Another account","role":"gm","user_id":sid}
+        ]);
         let mut newer = catalog.clone();
         newer["sessions"][0]["revision"] = json!("3");
         let mut corrected = snapshot.clone();
@@ -658,8 +765,21 @@ mod tests {
                 (format!("workspaces/{wid}/catalog"), catalog),
                 (format!("workspaces/{wid}/sessions/{cid}/{sid}"), snapshot),
                 (String::new(), json!(null)),
-                (format!("workspaces/{wid}/catalog"), newer),
+                (format!("workspaces/{wid}/catalog"), newer.clone()),
                 (format!("workspaces/{wid}/sessions/{cid}/{sid}"), corrected),
+                (String::new(), json!(null)),
+                ("workspaces".into(), workspaces.clone()),
+                (
+                    "workspaces".into(),
+                    json!([{"id":wid,"name":"Example","role":"player","user_id":cid}]),
+                ),
+                ("workspaces".into(), workspaces.clone()),
+                (
+                    format!("workspaces/{other}/catalog"),
+                    json!({"id":other,"name":"Example","references":[],"sessions":[]}),
+                ),
+                ("workspaces".into(), workspaces),
+                (format!("workspaces/{wid}/catalog"), newer),
             ] {
                 let (tcp, _) = listener.accept().expect("request");
                 if path.is_empty() {
@@ -714,7 +834,43 @@ mod tests {
         restored.http = http;
         restored.action(Action::Active(true)).expect("resume");
         restored.tick().expect("refresh");
+        assert_eq!(restored.reader.ui.lines[0].text, "Corrected");
+        let scope = restored.reader.ui.account_id.clone();
+        restored
+            .action(Action::WorkspaceOptions("stale".into(), Some(other.into())))
+            .expect("stale menu");
+        assert!(restored.reader.ui.workspaces.is_empty());
+        restored
+            .action(Action::WorkspaceOptions(scope.clone(), None))
+            .expect("list");
+        assert_eq!(restored.reader.ui.workspaces.len(), 2);
+        restored
+            .action(Action::WorkspaceOptions(scope.clone(), Some(other.into())))
+            .expect("lost access");
+        assert_eq!(restored.reader.ui.account_id, scope);
+        assert_eq!(restored.reader.ui.workspaces.len(), 1);
+        restored
+            .action(Action::WorkspaceOptions(scope.clone(), Some(other.into())))
+            .expect("switch");
+        assert_ne!(restored.reader.ui.account_id, scope);
+        assert!(restored.reader.ui.lines.is_empty() && restored.reader.ui.session.is_none());
+        assert!(restored.reader.ui.cached.is_empty());
+        let mut reopened = Remote::restore(dir.path(), &key).expect("restart in other workspace");
+        assert_eq!(reopened.reader.ui.account_id, restored.reader.ui.account_id);
+        assert!(reopened.reader.ui.cached.is_empty() && reopened.reader.index.colours.is_empty());
+        reopened.http = restored.http;
+        let mut restored = reopened;
+        restored
+            .action(Action::WorkspaceOptions(
+                restored.reader.ui.account_id.clone(),
+                Some(wid.into()),
+            ))
+            .expect("return");
         fixture.join().expect("local fixture");
+        assert_eq!(restored.reader.ui.account_id, scope);
+        restored
+            .action(Action::Open(Some(format!("{cid}/{sid}"))))
+            .expect("reopen first workspace");
         assert_eq!(restored.reader.ui.lines[0].text, "Corrected");
         assert_eq!(restored.reader.ui.lines[0].notes[0].colour, 7);
         restored.action(Action::Forget).expect("forget");

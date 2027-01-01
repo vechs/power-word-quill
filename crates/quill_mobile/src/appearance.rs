@@ -115,6 +115,12 @@ impl Reader {
         }
     }
 
+    pub(super) fn header_light_mode(&self) -> Option<bool> {
+        let a = &self.appearance;
+        (a.pending.is_none() && (a.scope.is_empty() || (a.connected && a.base.is_some())))
+            .then_some(a.profile.light)
+    }
+
     pub(super) fn display(&self) -> Preferences {
         Preferences {
             vision: self.appearance.profile.vision_profile(),

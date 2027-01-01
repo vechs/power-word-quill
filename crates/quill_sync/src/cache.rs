@@ -27,6 +27,7 @@ pub(super) struct Index {
 pub(super) struct Cache {
     dir: PathBuf,
     key: LessSafeKey,
+    prefix: String,
 }
 impl Cache {
     pub fn new(directory: &Path, key: &[u8; 32]) -> io::Result<Self> {
@@ -35,9 +36,42 @@ impl Cache {
         let key = LessSafeKey::new(
             aead::UnboundKey::new(&aead::AES_256_GCM, key).map_err(|_| invalid())?,
         );
-        Ok(Self { dir, key })
+        Ok(Self {
+            dir,
+            key,
+            prefix: String::new(),
+        })
     }
-    pub fn clear(&self) -> io::Result<()> {
+    // Existing installations keep their original unprefixed cache. Subsequent
+    // workspaces get separate authenticated names, including for offline edits.
+    #[cfg(feature = "server-client")]
+    pub fn scoped(&self, original: &str, target: &str) -> io::Result<Self> {
+        let first = match self.read::<String>("primary")? {
+            Some(scope) => scope,
+            None if original == target => original.to_owned(),
+            None => {
+                self.write("primary", &original)?;
+                original.to_owned()
+            }
+        };
+        Ok(Self {
+            dir: self.dir.clone(),
+            key: self.key.clone(),
+            prefix: if first == target {
+                String::new()
+            } else {
+                format!("{target}-")
+            },
+        })
+    }
+    fn filename(&self, name: &str) -> String {
+        match name {
+            "account" | "primary" => name.to_owned(),
+            _ => format!("{}{name}", self.prefix),
+        }
+    }
+    pub fn clear(&mut self) -> io::Result<()> {
+        self.prefix.clear();
         for item in fs::read_dir(&self.dir)? {
             let item = item?;
             if item.file_type()?.is_file() {
@@ -56,7 +90,11 @@ impl Cache {
         for entry in fs::read_dir(&self.dir)? {
             let entry = entry?;
             let name = entry.file_name();
-            let Some(name) = name.to_str().filter(|n| n.len() == 64) else {
+            let Some(name) = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(&self.prefix))
+                .filter(|n| n.len() == 64)
+            else {
                 continue;
             };
             if let Some(id) = ids.get(name) {
@@ -68,7 +106,8 @@ impl Cache {
         Ok(cached)
     }
     pub fn read<T: serde::de::DeserializeOwned>(&self, name: &str) -> io::Result<Option<T>> {
-        let mut bytes = match fs::read(self.dir.join(name)) {
+        let name = self.filename(name);
+        let mut bytes = match fs::read(self.dir.join(&name)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
@@ -82,6 +121,7 @@ impl Cache {
         Ok(Some(serde_json::from_slice(plain)?))
     }
     pub fn write(&self, name: &str, data: &impl Serialize) -> io::Result<()> {
+        let name = self.filename(name);
         let nonce = random()?;
         let mut bytes = nonce.to_vec();
         serde_json::to_writer(&mut bytes, data)?;

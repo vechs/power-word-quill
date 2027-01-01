@@ -83,16 +83,27 @@ impl Reader {
         div()
             .flex()
             .flex_col()
-            .gap_3()
+            .flex_none()
+            .gap_2()
             .child(
                 card()
-                    .child(gpui::text!(tr("Transcript text zoom")))
+                    .flex_row()
+                    .items_center()
+                    .py_1()
+                    .px_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(p.text_size()))
+                            .child(tr("Transcript text zoom")),
+                    )
                     .child(
                         div()
                             .flex()
+                            .flex_none()
                             .items_center()
-                            .justify_between()
-                            .gap_2()
+                            .gap_1()
                             .child(
                                 Self::button("smaller", "−", false, cx, |r| {
                                     r.prefs.zoom = r.prefs.zoom.saturating_sub(1);
@@ -116,12 +127,6 @@ impl Reader {
                                 })
                                 .aria_label(tr("Zoom in")),
                             ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(p.text_size()))
-                            .text_color(rgb(colours().secondary))
-                            .child(gpui::text!(tr("Reading preview"))),
                     ),
             )
             .child(Self::button(

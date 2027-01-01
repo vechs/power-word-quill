@@ -93,6 +93,8 @@ pub struct Reader {
     appearance: appearance::Appearance,
     drawer: bool,
     account_open: bool,
+    campaign_open: bool,
+    layout: Option<(Page, gpui::Pixels, gpui::Pixels)>,
     swipe: Option<f32>,
     dialog: Option<Dialog>,
     reference: Option<usize>,
@@ -167,6 +169,8 @@ impl Reader {
             appearance: appearance::Appearance::local(prefs),
             drawer: false,
             account_open: false,
+            campaign_open: false,
+            layout: None,
             swipe: None,
             dialog: None,
             reference: None,
@@ -191,13 +195,19 @@ impl Reader {
             || self.state.desktop_id != old.desktop_id
         {
             self.account_open = false;
+            self.campaign_open = false;
             self.returns.clear();
             self.review = Default::default();
         }
         if !self.state.paired && old.paired {
             self.campaign = None;
             self.goto(self.connection());
-        } else if paired || (self.campaign.is_some() && self.campaign_name().is_none()) {
+        } else if paired
+            || (self.remote
+                && old.workspace.as_ref().map(|w| &w.id)
+                    != self.state.workspace.as_ref().map(|w| &w.id))
+            || (self.campaign.is_some() && self.campaign_name().is_none())
+        {
             self.campaign = None;
             self.goto(Page::Campaigns);
         } else if self.session().is_none() && self.page.needs_session() {
@@ -310,6 +320,7 @@ impl Reader {
 
     fn navigate(&mut self, page: Page, going_back: bool) {
         self.account_open = false;
+        self.campaign_open = false;
         if self.page == Page::Knowledge && page != Page::Knowledge && self.knowledge_dirty() {
             self.drawer = false;
             self.knowledge_back();
@@ -374,7 +385,7 @@ impl Reader {
     }
 
     fn back(&mut self) -> bool {
-        if std::mem::take(&mut self.account_open) {
+        if std::mem::take(&mut self.account_open) || std::mem::take(&mut self.campaign_open) {
             return true;
         }
         if matches!(self.dialog, Some(Dialog::Correction(_))) {
@@ -534,8 +545,18 @@ impl Render for Reader {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_appearance(cx);
         let safe = window.insets().safe_area;
+        let viewport = window.viewport_size();
+        let width = (viewport.width - safe.left - safe.right).max(px(0.));
+        let height = (viewport.height - safe.top - safe.bottom).max(px(0.));
+        // Android can deliver final surface dimensions and insets after the
+        // navigation frame. Recheck once on changes without polling when idle.
+        let layout = (self.page, width, height);
+        if self.layout.replace(layout) != Some(layout) {
+            window.request_animation_frame();
+        }
         div()
-            .size_full()
+            .w(viewport.width)
+            .h(viewport.height)
             .pt(safe.top)
             .pb(safe.bottom)
             .pl(safe.left)
@@ -547,7 +568,8 @@ impl Render for Reader {
             .child(
                 div()
                     .relative()
-                    .size_full()
+                    .w(width)
+                    .h(height)
                     .flex()
                     .flex_col()
                     .overflow_hidden()
@@ -558,18 +580,14 @@ impl Render for Reader {
                             cx.notify();
                         }
                     }))
-                    .child(self.header(cx))
+                    .child(self.header(width.into(), cx))
                     .map(|root| {
                         if self.page == Page::Transcript {
                             root.child(self.transcript_panel(cx))
                         } else if self.page == Page::Review {
                             root.child(self.review_panel(cx))
                         } else if self.page == Page::Knowledge {
-                            let viewport = window.viewport_size();
-                            let scroll_header = knowledge::scroll_header(
-                                viewport.width - safe.left - safe.right,
-                                viewport.height - safe.top - safe.bottom,
-                            );
+                            let scroll_header = knowledge::scroll_header(width, height);
                             root.child(self.knowledge_panel(scroll_header, cx))
                         } else {
                             root.child(
@@ -577,6 +595,8 @@ impl Render for Reader {
                                     .id(("page", self.page as usize))
                                     .flex_1()
                                     .min_h_0()
+                                    .flex()
+                                    .flex_col()
                                     .overflow_y_scroll()
                                     .px_3()
                                     .pb_3()
@@ -584,6 +604,8 @@ impl Render for Reader {
                                         div()
                                             .flex()
                                             .flex_col()
+                                            .flex_none()
+                                            .min_w_0()
                                             .gap_2()
                                             .pt_3()
                                             .child(
@@ -616,6 +638,9 @@ impl Render for Reader {
                     .child(self.swipe_target(cx))
                     .when(self.drawer, |root| root.child(self.drawer(cx)))
                     .when(self.account_open, |root| root.child(self.account_menu(cx)))
+                    .when(self.campaign_open, |root| {
+                        root.child(self.campaign_menu(cx))
+                    })
                     .when_some(self.dialog.as_ref(), |root, dialog| {
                         root.child(self.modal(dialog, cx))
                     }),

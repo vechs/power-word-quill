@@ -12,7 +12,7 @@ Choose **Open Knowledge on this phone** to write without pairing. The five [Know
 
 Choose **Open Knowledge on this phone** to try a private journal. Use **+ New entry** to record an event, give it a date and link it to people or places. Tap the current collection or status to open its choices. Selecting a value or pressing Back closes them. Notebook entries have no status picker. The **Save entry** button stays at the bottom while the form scrolls. To abandon changes, tap the bin and confirm **Discard draft**. Back cancels the confirmation. Return from the source picker before saving. Tap a title in **Graph** to follow a connection. **Transfer** lets you review a copy before saving it.
 
-On narrow and landscape screens, scroll down to move the tabs out of the reading area. Scroll back to the top to switch views. The header identifies the visible library as **On this phone**, **Paired desktop** or **PWQ Server**. You can keep the desktop paired while writing in the private phone journal. Server campaigns also show the workspace name. In Knowledge, **Private on this device** identifies local entries even in a server campaign. **Server copy** identifies entries published to that server.
+On narrow and landscape screens, scroll down to move the tabs out of the reading area. Scroll back to the top to switch views. The header identifies the visible library as **On this phone**, **Paired desktop** or **PWQ Server**. You can keep the desktop paired while writing in the private phone journal. The menu shows the workspace name. In Knowledge, **Private on this device** identifies local entries even in a server campaign. **Server copy** identifies entries published to that server.
 
 These screenshots show eight fictional entries on an Android 15 ARM64 emulator. Tap any screenshot to see it at full size.
 
@@ -23,6 +23,10 @@ These screenshots show eight fictional entries on an Android 15 ARM64 emulator. 
 | Timeline | Transfer | Entry and discussion |
 | --- | --- | --- |
 | [![Timeline starting with Glass Harbour and the captain’s return](../images/android-timeline.png)](../images/android-timeline.png) | [![Preview of a quest being copied to Notebook](../images/android-transfer.png)](../images/android-transfer.png) | [![Links to Captain Lark and the storm lantern above a private comment about the harbour log](../images/android-entry.png)](../images/android-entry.png) |
+
+Tap the campaign name to browse the active library. **Personal** opens the phone journal. When connected to PWQ Server, **Switch workspace** lists the other workspaces for the signed-in user. Selecting one checks current access and opens its campaigns. Downloads, edits and colour choices stay separate for each workspace. Signing out clears server downloads across all workspaces. Resume paused sync before changing workspaces.
+
+The centre cloud pauses or resumes server campaign sync. Without a selected server campaign it opens connection settings. The right-hand cog opens Settings. On wider phones, tap the sun or moon to change appearance. On narrow displays open Settings for the same control. Android scrolls one continuous transcript without browser page breaks.
 
 The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
 
