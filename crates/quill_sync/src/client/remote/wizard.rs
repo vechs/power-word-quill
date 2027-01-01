@@ -340,6 +340,14 @@ fn monster_query(params: &str) -> bool {
 }
 
 impl WizardSession {
+    /// Exchange a one-use read grant with exactly the approved relay. Never send
+    /// the PWQ Authorization header or follow a redirect to another endpoint.
+    pub fn catalogue(origin: &str, body: &Value, grant: Value) -> Value {
+        if body["request"]["op"] == "check" {
+            return grant;
+        }
+        read_catalogue(origin, body, &grant).unwrap_or_else(|| json!({"unavailable":true}))
+    }
     /// Validate the method and suffix after stripping the exact campaign wizard root.
     /// A native design lease cannot review sources, publish or issue credentials.
     #[must_use]
@@ -347,7 +355,10 @@ impl WizardSession {
         match (method, suffix) {
             ("GET" | "POST" | "PUT", "")
             | ("GET", "/destinations")
-            | ("POST", "/artwork" | "/copy" | "/rules" | "/rules/check" | "/monsters") => true,
+            | (
+                "POST",
+                "/catalogue" | "/artwork" | "/copy" | "/rules" | "/rules/check" | "/monsters",
+            ) => true,
             ("GET" | "PUT", s) if s.contains("/artwork?base=") => s
                 .strip_prefix('/')
                 .and_then(|s| s.split_once("/artwork?base="))
@@ -408,6 +419,59 @@ impl WizardSession {
     }
 }
 
+fn read_catalogue(origin: &str, body: &Value, grant: &Value) -> Option<Value> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    use tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig};
+    let relay = grant["relay_url"].as_str()?;
+    let dest = &body["destination"];
+    let wire = grant["wire"].as_str()?;
+    let ticket = &grant["ticket"];
+    let url = url::Url::parse(relay).ok()?;
+    if url.scheme() != "https"
+        || url.origin().ascii_serialization() != relay
+        || dest["relay_url"] != relay
+        || ticket["world"] != dest["world"]
+        || wire.len() > 2048
+        || ticket["proof"].as_str()?.len() != 64
+    {
+        return None;
+    }
+    let mut request = format!(
+        "wss://{}/v2/browser-catalogue",
+        relay.strip_prefix("https://")?
+    )
+    .into_client_request()
+    .ok()?;
+    let origin = url::Url::parse(origin).ok()?.origin().ascii_serialization();
+    request.headers_mut().insert("Origin", origin.parse().ok()?);
+    let timeout = Duration::from_secs(5);
+    let socket = (url.host_str()?, url.port_or_known_default()?)
+        .to_socket_addrs()
+        .ok()?
+        .take(4)
+        .find_map(|addr| TcpStream::connect_timeout(&addr, timeout).ok())?;
+    socket.set_write_timeout(Some(timeout)).ok()?;
+    socket
+        .set_read_timeout(Some(Duration::from_secs(95)))
+        .ok()?;
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(131072))
+        .max_frame_size(Some(131072));
+    let (mut ws, _) =
+        tungstenite::client_tls_with_config(request, socket, Some(config), None).ok()?;
+    ws.send(Message::text(ticket.to_string())).ok()?;
+    ws.send(Message::text(wire.to_owned())).ok()?;
+    for _ in 0..8 {
+        match ws.read().ok()? {
+            Message::Text(data) => return serde_json::from_str(&data).ok(),
+            Message::Ping(_) | Message::Pong(_) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn exchange(
     http: &ureq::Agent,
     origin: &str,
@@ -449,7 +513,11 @@ fn exchange(
         .limit(4 << 20)
         .read_to_vec()
         .ok()?;
-    serde_json::from_slice(&bytes).ok()
+    let result = serde_json::from_slice(&bytes).ok()?;
+    if path.ends_with("/wizard/catalogue") {
+        return Some(WizardSession::catalogue(origin, &op["body"], result));
+    }
+    Some(result)
 }
 
 impl std::fmt::Debug for WizardSession {
@@ -468,6 +536,7 @@ mod tests {
     #[test]
     fn only_draft_operations_reach_the_native_grant() {
         assert!(WizardSession::permits("POST", "/copy"));
+        assert!(WizardSession::permits("POST", "/catalogue"));
         assert!(WizardSession::permits("POST", "/artwork"));
         let art = "/00112233-4455-6677-8899-aabbccddeeff/artwork?base=3";
         for method in ["GET", "PUT"] {

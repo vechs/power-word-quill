@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 default = []
-server-client = ["dep:unicode-properties", "dep:unicode-segmentation", "dep:ureq", "dep:webpki-roots", "dep:url", "dep:uuid", "dep:png"]
+server-client = ["tungstenite/rustls-tls-webpki-roots", "dep:unicode-properties", "dep:unicode-segmentation", "dep:ureq", "dep:webpki-roots", "dep:url", "dep:uuid", "dep:png"]
 host = ["dep:mdns-sd", "dep:if-addrs"]
 
 [dependencies]

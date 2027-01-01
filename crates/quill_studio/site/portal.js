@@ -128,6 +128,37 @@ function chooseArtwork(){
         input.click()
     })
 }
+// Transport only. The shared Rust wizard chooses the operation and validates
+// the campaign again before projecting a reply.
+async function catalogueRead(body,grant,active) {
+    const {relay_url:relay,ticket,wire}=grant
+    if (!active() || relay!==body.destination.relay_url || new URL(relay).origin!==relay ||
+        !relay.startsWith('https://') || ticket.world!==body.destination.world ||
+        !/^[a-f0-9]{64}$/.test(ticket.proof) || typeof wire!=='string' || wire.length>2048) throw Error()
+    return new Promise(resolve=>{
+        const ws=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-catalogue')
+        const stop=()=>finish({unavailable:true})
+        const timer=setTimeout(stop,95000)
+        function finish(data) {
+            clearTimeout(timer)
+            removeEventListener('pagehide',stop)
+            ws.onmessage=ws.onerror=ws.onclose=ws.onopen=null
+            ws.close()
+            resolve(data)
+        }
+        addEventListener('pagehide',stop)
+        ws.onerror=ws.onclose=stop
+        ws.onopen=()=>{
+            if(!active())return stop()
+            ws.send(JSON.stringify(ticket))
+            ws.send(wire)
+        }
+        ws.onmessage=({data})=>{
+            if(!active() || typeof data!=='string' || data.length>131072)return stop()
+            try {finish(JSON.parse(data))} catch {stop()}
+        }
+    })
+}
 async function request({id,method,path,body,tag},deliver) {
     const secret=token()
     const headers = new Headers()
@@ -155,6 +186,10 @@ async function request({id,method,path,body,tag},deliver) {
         const type=response.headers.get('Content-Type')||''
         let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
             type.includes('json') ? await response.json() : await response.text()
+        if(response.ok && method==='POST' && path.endsWith('/wizard/catalogue') && body.request.op!=='check'){
+            try { data=await catalogueRead(body,data,()=>secret && token()===secret) }
+            catch {data={unavailable:true}}
+        }
         if(tag?.startsWith('n:public:issue:')){
             const host=await import('./notebook-host.js')
             data=response.ok && secret===token() ? host.handoutReceipt(data) : null
