@@ -775,6 +775,44 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
 }
 
 #[test]
+fn incomplete_actions_can_be_skipped_or_completed_without_losing_rules() {
+    let mut app = open();
+    let draft = json!({"name":"Watcher","system":"pf2e","kind":"monster","actions":[
+        {"name":"Flash","cost":"reaction","description":"","rules":[{"key":"Resistance","type":"cold","value":3}]},
+        {"name":"Watch","cost":1,"description":"Watch the horizon."},
+        {"name":"Bell","cost":0,"description":""}
+    ]});
+    app.accounts_action("a:wizard-templates", "");
+    app.accounts_action("a:wizard-find", "");
+    app.accounts_reply(
+        "a:wizard-find",
+        json!({"templates":[{"title":"Watcher","draft":draft}],"page":0,"more":false}),
+    );
+    app.accounts_action("a:wizard-template:0", "");
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Action descriptions needed · 2"));
+    app.accounts_action("a:wizard-skip-blank-actions", "");
+    assert!(!format!("{:?}", app.wizard_workspace()).contains("Action descriptions needed"));
+    app.accounts_action("a:wizard-keep:actions:0", "");
+    app.accounts_action("a:wizard-use-template", "");
+    assert_eq!(app.missing_descriptions(), ["Flash"]);
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    app.accounts_action("a:wizard-save", "");
+    assert!(app.notice.contains("Flash"));
+    assert!(app.accounts.wizard.pending.is_empty());
+    assert_eq!(app.accounts.wizard.parts.open, Some("actions"));
+    app.set("wizard-action-0-description", "Emit a cold flash.");
+    assert!(app.missing_descriptions().is_empty());
+    let saved = app.wizard_draft().expect("complete");
+    assert_eq!(arr(&saved, "actions").len(), 2);
+    assert_eq!(saved["actions"][0]["rules"], draft["actions"][0]["rules"]);
+    assert_eq!(saved["actions"][1], draft["actions"][1]);
+    assert_eq!(
+        app.accounts.wizard.templates["templates"][0]["draft"],
+        draft
+    );
+}
+
+#[test]
 fn range_modes_survive_on_primary_and_extra_strikes() {
     let mut app = open();
     app.wizard_edit(

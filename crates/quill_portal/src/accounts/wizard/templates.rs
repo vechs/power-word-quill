@@ -24,6 +24,15 @@ pub(super) fn source(t: &Value) -> String {
         None => source.to_owned(),
     }
 }
+// Imported reactions may retain a cost and rules, but the pack deliberately
+// excludes source prose. Keep their selection independent of other features.
+fn blank_actions(draft: &Value) -> impl Iterator<Item = usize> + '_ {
+    arr(draft, "actions")
+        .iter()
+        .enumerate()
+        .filter_map(|(i, action)| s(action, "description").trim().is_empty().then_some(i))
+}
+
 impl App {
     fn current_results(&self) -> bool {
         let w = &self.accounts.wizard;
@@ -95,6 +104,11 @@ impl App {
                 let pack = &mut self.accounts.wizard.pack;
                 pack.selected = None;
                 pack.excluded.clear();
+            } else if action == "a:wizard-skip-blank-actions" {
+                let missing = blank_actions(draft)
+                    .map(|i| ("actions", i))
+                    .collect::<Vec<_>>();
+                self.accounts.wizard.pack.excluded.extend(missing);
             } else if action == "a:wizard-use-template" {
                 let mut copy = draft.clone();
                 for section in sections("monster") {
@@ -186,6 +200,20 @@ impl App {
             if !omitted.is_empty() {
                 picker.push(caption("strong", "Missing or partial mechanics"));
                 picker.push(text("p", omitted.join(" · ")));
+            }
+            let missing = blank_actions(draft)
+                .filter(|i| !w.pack.excluded.contains(&("actions", *i)))
+                .count();
+            if missing > 0 {
+                picker.push(text(
+                    "strong",
+                    format!("Action descriptions needed · {missing}"),
+                ));
+                picker.push(caption("small", "Packs omit action text. Write the missing descriptions after copying, or exclude those actions with their rules. You can reselect each action below."));
+                picker.push(command(
+                    "Skip undescribed actions",
+                    "a:wizard-skip-blank-actions",
+                ));
             }
             for section in sections("monster") {
                 let parts = arr(draft, section.key);

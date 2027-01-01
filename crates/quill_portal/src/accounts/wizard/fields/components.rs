@@ -474,6 +474,30 @@ impl App {
         group("card", controls)
     }
 
+    pub(in super::super) fn missing_descriptions(&self) -> Vec<String> {
+        self.accounts
+            .wizard
+            .parts
+            .rows
+            .iter()
+            .filter(|part| part.section.key == "actions")
+            .enumerate()
+            .filter(|(_, part)| {
+                self.get(&key(&part.prefix, "description"))
+                    .trim()
+                    .is_empty()
+            })
+            .map(|(i, part)| {
+                let name = self.get(&key(&part.prefix, "name")).trim();
+                if name.is_empty() {
+                    format!("Action {}", i + 1)
+                } else {
+                    name.to_owned()
+                }
+            })
+            .collect()
+    }
+
     pub(in super::super) fn pf_editor(&self, rows: &mut Vec<Node>) {
         let w = &self.accounts.wizard;
         if w.kind == "monster" {
@@ -523,6 +547,25 @@ impl App {
                 &format!("a:wizard-pf:open:{}", section.key),
                 active,
             ));
+            if section.key == "actions" {
+                let missing = self.missing_descriptions();
+                if !missing.is_empty() {
+                    rows.push(text(
+                        "strong",
+                        format!(
+                            "Action descriptions needed · {} · {}",
+                            missing.len(),
+                            missing
+                                .iter()
+                                .take(3)
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ));
+                    rows.push(caption("small", "Describe each action you keep or remove it before saving. Add a trigger for reactions when known."));
+                }
+            }
             if !active {
                 continue;
             }

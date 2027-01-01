@@ -437,6 +437,18 @@ impl App {
                     self.notice = "Use up to six collection names separated by /, 48 characters each and 256 bytes in total. Leave blank for the root.".into();
                     return;
                 }
+                if w.kind == "monster"
+                    && w.data["system"] == "pf2e"
+                    && let Some(first) = self.missing_descriptions().first()
+                {
+                    if w.parts.open != Some("actions") {
+                        self.pf_action("open:actions");
+                    }
+                    self.notice = format!(
+                        "Add a description for {first} under Actions or remove the action before saving."
+                    );
+                    return;
+                }
                 let status = if action == "a:wizard-save" {
                     "saved"
                 } else {
