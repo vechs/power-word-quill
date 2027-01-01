@@ -44,9 +44,9 @@ pub(super) struct Monster {
     #[serde(default, deserialize_with = "nonempty")]
     attack_traits: Vec<String>,
     #[serde(default, deserialize_with = "provided")]
-    range_increment: Option<u16>,
+    range_increment: Option<i32>,
     #[serde(default, deserialize_with = "provided")]
-    range_max: Option<u16>,
+    range_max: Option<i32>,
     #[serde(default, deserialize_with = "nonempty")]
     extra_damage: Vec<ExtraDamage>,
     #[serde(default, deserialize_with = "provided")]

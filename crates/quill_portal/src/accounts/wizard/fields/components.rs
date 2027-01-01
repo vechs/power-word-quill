@@ -477,6 +477,14 @@ impl App {
     pub(in super::super) fn pf_editor(&self, rows: &mut Vec<Node>) {
         let w = &self.accounts.wizard;
         if w.kind == "monster" {
+            if w.parts
+                .rows
+                .iter()
+                .filter_map(|part| part.inert.as_ref())
+                .any(legacy_range)
+            {
+                rows.push(caption("strong", "Older pack ranges are in Preserved mechanics. Check each strike and enter its range before exporting."));
+            }
             let present = w.parts.primary;
             rows.push(row(vec![
                 caption("strong", "Primary strike"),
@@ -610,7 +618,18 @@ pub(in super::super) fn rule_details(rows: &mut Vec<Node>, data: &Value) {
     }
 }
 
+// An old archive has no stable strike ID. Never infer a match from a name.
+fn legacy_range(record: &Value) -> bool {
+    record["kind"] == "melee" && record["data"]["range"].is_object()
+}
+
 pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
+    if arr(draft, "preserved").iter().any(legacy_range) {
+        rows.push(caption(
+            "strong",
+            "Check strike ranges in Edit. Archived ranges alone will not reach Foundry.",
+        ));
+    }
     rule_details(rows, draft);
     if draft["strike"].is_string() {
         nested::strike_details(rows, draft);

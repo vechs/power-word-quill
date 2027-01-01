@@ -34,9 +34,9 @@ def exercise(env, west, east):
     assert "strike" not in npc["required"] and "preserved" not in npc["properties"]
     for strike in (npc, npc["properties"]["attacks"]["items"]):
         assert strike["not"] == {"required": ["range_increment", "range_max"]}
-        for key in strike["not"]["required"]:
-            assert strike["properties"][key]["minimum"] == 1
-            assert strike["properties"][key]["maximum"] == 10000
+        for range_key in strike["not"]["required"]:
+            assert strike["properties"][range_key]["minimum"] == 1
+            assert strike["properties"][range_key]["maximum"] == 10000
     assert npc["properties"]["attacks"]["maxItems"]==10
     assert npc["then"]["properties"]["attacks"]["maxItems"]==9
     assert npc["properties"]["actions"]["maxItems"]==256

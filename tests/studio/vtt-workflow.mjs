@@ -153,6 +153,7 @@ async function exerciseWorkspace(host,url,password){
     await click('Additional attacks · 0')
     await click('Add custom')
     await fill('Attack name','Beacon ray')
+    await fill('Maximum range (ft)',60)
     await fill('Damage dice','2d6')
     await fill('Damage type','spirit')
     await fill('Only when','In fog')
@@ -194,6 +195,7 @@ async function exerciseWorkspace(host,url,password){
     await click('Save to library')
     await wait(has('Suggest rules · Sound the bell'))
     await wait(has('Shell armour'))
+    await wait(has('Ranged · 60 ft maximum'))
     const pips = "[...document.querySelectorAll('[data-action-pips]')]"
     assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),
         ['Catch the line, Reaction','Signal the crew, Free action','Sound the bell, 1 action','Shield the pier, 2 actions','Summon the tide, 3 actions'])
@@ -211,6 +213,7 @@ async function exerciseWorkspace(host,url,password){
     await click('Guardians · 1')
     await click('Tidewatch Sentinel · Saved')
     await wait(has('Shell armour'))
+    await wait(has('Ranged · 60 ft maximum'))
     assert.deepEqual(await evaluate(pips+'.slice(0,2).map(el=>el.title)'), ['Reaction','Free action'])
     await shots('monster')
     await host.visit(url+'wizard')

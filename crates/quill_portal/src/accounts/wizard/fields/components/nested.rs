@@ -85,6 +85,10 @@ impl App {
             rows.push(caption("small","Enter slot counts separated by commas from rank 0. Spell names and ranks are references, without automated spell effects."));
             ("Spell", "Add spell", "Remove spell")
         } else {
+            rows.push(caption(
+                "small",
+                "Set one range in feet for a ranged attack. Leave both blank for melee.",
+            ));
             rows.push(caption("small","Leave “Only when” blank for automatic damage. The GM resolves conditional rolls manually."));
             (
                 "Additional damage",
@@ -109,6 +113,11 @@ impl App {
     }
 }
 pub(super) fn strike_details(rows: &mut Vec<Node>, v: &Value) {
+    if let Some(feet) = v["range_increment"].as_u64() {
+        rows.push(text("small", format!("Ranged · {feet} ft increment")));
+    } else if let Some(feet) = v["range_max"].as_u64() {
+        rows.push(text("small", format!("Ranged · {feet} ft maximum")));
+    }
     let traits = arr(v, "attack_traits")
         .iter()
         .filter_map(Value::as_str)

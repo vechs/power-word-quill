@@ -775,6 +775,34 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
 }
 
 #[test]
+fn range_modes_survive_on_primary_and_extra_strikes() {
+    let mut app = open();
+    app.wizard_edit(
+        "monster",
+        &json!({"name":"Sentinel","strike":"Bow","attack":7,"damage":"1d6",
+        "damage_type":"piercing","range_increment":60,"attacks":[{"name":"Ray","attack":5,
+        "damage_type":"fire","damage":"1d4","range_max":30}]}),
+    );
+    let draft = app.wizard_draft().expect("ranged");
+    assert_eq!(draft["range_increment"], 60);
+    assert_eq!(draft["attacks"][0]["range_max"], 30);
+    let mut nodes = vec![];
+    fields::details(&mut nodes, &json!({"draft":draft}));
+    let summary = format!("{nodes:?}");
+    assert!(summary.contains("60 ft increment") && summary.contains("30 ft maximum"));
+    app.set("wizard--range_max", "15");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard--range_max", "");
+    app.set("wizard--range_increment", "");
+    app.set("wizard-attack-0-range_max", "0");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-attack-0-range_max", "");
+    let melee = app.wizard_draft().expect("converted to melee");
+    assert!(melee.get("range_increment").is_none());
+    assert!(melee["attacks"][0].get("range_max").is_none());
+}
+
+#[test]
 fn ten_strikes_share_one_budget_and_keep_independent_damage() {
     let mut app = open();
     app.accounts_action("a:wizard-new:monster", "");

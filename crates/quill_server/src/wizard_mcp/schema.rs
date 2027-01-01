@@ -3,7 +3,8 @@
 use super::tools::{list, number, object};
 use super::*;
 use wizard::pf2e::mechanics::{
-    CATEGORIES, DAMAGE_TYPES, DOMAINS, MAX_COMPONENTS, MAX_RULES, PERIODS, SELECTORS,
+    CATEGORIES, DAMAGE_TYPES, DOMAINS, MAX_COMPONENTS, MAX_RULES, MAX_STRIKE_FEET, PERIODS,
+    SELECTORS,
 };
 
 pub(super) fn rules() -> Value {
@@ -59,7 +60,7 @@ fn attacks(schema: &mut Value, label: &Value) {
     );
     fields["extra_damage"] = list(extra, MAX_COMPONENTS);
     for key in ["range_increment", "range_max"] {
-        fields[key] = number(1, 10000);
+        fields[key] = number(1, MAX_STRIKE_FEET);
         fields[key]["description"] = json!(
             "Feet. Supply either an increment or a fixed maximum for ranged attacks. Omit both for melee."
         );

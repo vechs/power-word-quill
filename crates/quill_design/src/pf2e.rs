@@ -5,6 +5,8 @@
 pub const COMPONENT_LIMIT: usize = 256;
 /// Includes the optional primary strike on older drafts.
 pub const ATTACK_LIMIT: usize = 10;
+/// Upper bound in feet for either PF2e strike range mode.
+pub const MAX_STRIKE_FEET: i32 = 10_000;
 /// Common modifiers for every strike damage roll.
 pub const CATEGORIES: &[&str] = &["persistent", "precision", "splash"];
 
