@@ -524,7 +524,7 @@ Set `PWQ_SCHEMA_MODE=verify` in the HTTP service environment to disable automati
     REVOKE INSERT, UPDATE, DELETE ON schema_versions, media_probe, recording_default, recording_limits FROM pwq_runtime;
     GRANT EXECUTE ON FUNCTION initial_recording_limit() TO pwq_runtime;
     GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
-    REVOKE UPDATE, DELETE ON workspace_audit FROM pwq_runtime;
+    REVOKE UPDATE, DELETE ON workspace_audit, game_notices FROM pwq_runtime;
     ```
 
 4. Check inherited grants, including PUBLIC, and verify the runtime role cannot create tables or modify migration markers. Use this role in the replicas' `PWQ_DATABASE_URL`. Remove bootstrap password settings. Start a single replica and check readiness, sign-in and an authorised write before adding capacity.

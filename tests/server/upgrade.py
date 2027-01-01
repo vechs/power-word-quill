@@ -141,12 +141,14 @@ def split_roles(env):
         REVOKE INSERT,UPDATE,DELETE ON schema_versions, media_probe, recording_default, recording_limits FROM pwq_runtime;
         GRANT EXECUTE ON FUNCTION initial_recording_limit() TO pwq_runtime;
         GRANT INSERT(workspace_id, owner_limit), UPDATE(owner_limit) ON recording_limits TO pwq_runtime;
-        REVOKE UPDATE,DELETE ON workspace_audit FROM pwq_runtime;
+        REVOKE UPDATE,DELETE ON workspace_audit,game_notices FROM pwq_runtime;
     """)
     runtime = dict(env, PWQ_SCHEMA_MODE="verify",
                    PWQ_DATABASE_URL=env["PWQ_DATABASE_URL"].replace("test@", "pwq_runtime@"))
     del runtime["PWQ_ADMIN_PASSWORD"]
     assert sql(runtime, "SELECT current_user") == "pwq_runtime"
+    assert sql(runtime, "SELECT has_table_privilege('game_notices','INSERT')") == "t"
+    assert sql(runtime, "SELECT has_table_privilege('game_notices','UPDATE,DELETE,TRUNCATE')") == "f"
     assert sql(runtime, "SELECT has_table_privilege('schema_versions','UPDATE')") == "f"
     report = sql(runtime, (Path(__file__).resolve().parents[2]/"scripts/postgres-health.sql").read_text())
     assert len([line for line in report.splitlines() if "|" in line]) >= 3
