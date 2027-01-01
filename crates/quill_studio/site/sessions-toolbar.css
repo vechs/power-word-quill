@@ -85,14 +85,14 @@ body.hybrid #pwq-reader > div {
     & .audio-track .track-state {color:var(--pwq-accent); font-weight:600; white-space:nowrap}
     & .audio-track button {min-height:44px}
     & .audio-overview {container-type:inline-size; position:relative; overflow:hidden}
-    & .audio-overview :is(.audio-playhead,.audio-marked) {
+    & .audio-wave :is(.audio-playhead,.audio-marked) {
         position:absolute; inset-block:0; pointer-events:none;
     }
-    & .audio-overview .audio-playhead {
+    & .audio-wave .audio-playhead {
         width:2px; margin-inline-start:-1px; background:var(--pwq-text);
         box-shadow:0 0 0 1px var(--pwq-paper);
     }
-    & .audio-overview .audio-marked {
+    & .audio-wave .audio-marked {
         min-width:2px; border-inline:1px solid var(--pwq-accent);
         background:color-mix(in srgb,var(--pwq-accent) 30%,transparent);
     }
@@ -100,7 +100,22 @@ body.hybrid #pwq-reader > div {
     @container (width < 512px) {& .audio-overview path:nth-child(3) {display:block}}
     @container (512px <= width < 1024px) {& .audio-overview path:nth-child(2) {display:block}}
     @container (width >= 1024px) {& .audio-overview path:first-child {display:block}}
+    & .audio-detail {position:relative; overflow:hidden}
     & .audio-wave:empty {display:none}
+    & .audio-wave.windowed {
+        display:block; min-width:0; overflow-x:auto; overflow-y:hidden;
+        overscroll-behavior-x:contain; scrollbar-width:thin; cursor:crosshair;
+        scrollbar-color:var(--pwq-accent) var(--pwq-panel); direction:ltr;
+    }
+    & .windowed .wave-strip {
+        display:block; position:relative; max-width:none; height:48px;
+        background:var(--pwq-panel);
+    }
+    & .windowed .wave-strip svg {position:absolute; top:0; height:100%}
+    & .windowed .wave-strip path {display:block; stroke-width:.75}
+    @media(max-width:700px) {
+        & .audio-wave > svg {height:44px}
+    }
     & .audio-wave svg {display:block; width:100%; height:24px; stroke:var(--pwq-die); fill:none}
 }
 
@@ -148,5 +163,30 @@ body.hybrid #pwq-reader > div .session {
             }
             & .session-extras button::before {margin-inline-end:var(--space)}
         }
+    }
+}
+
+/* Clip brackets match the nudges, including when a timestamp replaces a label. */
+body.hybrid #pwq-reader > div .audio-range {
+    & :is(.mark-in,.mark-out) {height:auto; white-space:normal; padding-inline:var(--pwq-gap)}
+    & :is(.mark-in,.mark-out):enabled::before {color:var(--pwq-accent)}
+    &.trim-edges button {font-weight:600}
+    @media(max-width:700px) {
+        & :is(.mark-in,.mark-out) {flex:1 1 45%}
+        & .play-range {flex:auto}
+        &.trim-edges button {flex:1}
+    }
+}
+@keyframes pwq-more {
+    from {transform:translateY(-3px)}
+    to {transform:translateY(3px)}
+}
+body.hybrid #pwq-reader > div .session-feed .feed-edge {
+    min-height:44px; color:var(--pwq-accent); justify-content:center;
+    background:transparent; border:0;
+}
+@media(prefers-reduced-motion:no-preference) {
+    body.hybrid #pwq-reader > div:not([data-reduce-motion]) .feed-edge::before {
+        animation:pwq-more .45s ease-in-out infinite alternate;
     }
 }

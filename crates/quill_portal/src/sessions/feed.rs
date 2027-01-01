@@ -8,6 +8,9 @@ use quill_design::{
 use std::ops::Range;
 
 pub(super) const PAGE: usize = 64;
+// Overlap half a window so a variable-height row stays mounted logically
+// while the host replaces offscreen controls in either direction.
+pub(super) const STRIDE: usize = PAGE / 2;
 
 fn speech(line: &Value) -> TranscriptRow<'_> {
     TranscriptRow {
@@ -102,6 +105,12 @@ fn tag_rail(index: usize, tag: &str, editable: bool) -> Node {
     group("tag-rail", tabs)
 }
 
+impl State {
+    pub(crate) fn page(&self) -> usize {
+        self.feed_start / PAGE
+    }
+}
+
 impl App {
     // Server edits always pass through the existing, version-bound review.
     // In the disposable tour a visible turn can be changed immediately.
@@ -141,7 +150,7 @@ impl App {
         {
             self.sessions.query.clear();
             self.sessions.find = Default::default();
-            self.sessions.page = offset / PAGE;
+            self.sessions.feed_start = offset / PAGE * PAGE;
             self.sessions.focus_offset = Some(offset);
         }
     }
@@ -220,10 +229,12 @@ impl App {
             return;
         }
         let source = |offset: usize| matches.as_ref().map_or(offset, |v| v[offset]);
-        let page = self.sessions.page.min((count - 1) / PAGE);
-        let start = page * PAGE;
+        let continuous = self.compact && !events;
+        let step = if continuous { STRIDE } else { PAGE };
+        let start = self.sessions.feed_start.min(count - 1) / step * step;
         let end = (start + PAGE).min(count);
         let navigation = || {
+            let page = start / PAGE;
             row(vec![
                 command(
                     "Previous page",
@@ -237,7 +248,13 @@ impl App {
                     .glyph("next"),
             ])
         };
-        if count > PAGE {
+        if continuous && start > 0 {
+            panel.push(
+                command("Previous", format!("s:earlier:{}", start - STRIDE))
+                    .class("feed-edge feed-earlier")
+                    .glyph(Glyph::ChevronsUp.path()),
+            );
+        } else if !continuous && count > PAGE {
             panel.push(navigation());
         } else if !query.is_empty() || events {
             panel.push(if count == 1 {
@@ -468,7 +485,13 @@ impl App {
                 panel.push(group("turn", vec![card]));
             }
         }
-        if count > PAGE {
+        if continuous && end < count {
+            panel.push(
+                command("Show more", format!("s:later:{}", start + STRIDE))
+                    .class("feed-edge feed-later")
+                    .glyph(Glyph::ChevronsDown.path()),
+            );
+        } else if !continuous && count > PAGE {
             panel.push(navigation());
         }
     }
@@ -588,6 +611,54 @@ mod tests {
         assert_eq!(app.sessions.focus_offset, Some(0));
         app.sessions_action("s:search", "absent");
         assert_eq!(count(&app.sessions_view(), "article"), 0);
+    }
+
+    #[test]
+    fn phone_window_tracks_source_rows_in_both_directions_and_after_filtering() {
+        let mut app = app();
+        app.compact = true;
+        let lines = (0..2564).map(|i| json!({
+            "id":i.to_string(), "text":"A bell rings", "speaker":if i%2==0 { "Alex" } else { "Sam" }
+        })).collect::<Vec<_>>();
+        app.transcript = json!({"lines":lines});
+        app.sessions_action("s:search", "speaker:Sam");
+        for (action, start, focus) in [
+            ("s:later:32", 32, 64),
+            ("s:later:64", 64, 96),
+            ("s:earlier:32", 32, 63),
+            ("s:earlier:0", 0, 31),
+        ] {
+            app.sessions_action(action, "keyboard");
+            let view = app.sessions_view();
+            assert_eq!(count(&view, "article"), PAGE);
+            let entries = feed(&view)
+                .children
+                .iter()
+                .filter(|n| n.has("turn"))
+                .flat_map(|turn| &turn.children)
+                .collect::<Vec<_>>();
+            assert_eq!(entries[0].key, format!("line-{}", start * 2 + 1));
+            assert_eq!(
+                entries[focus - start].key,
+                format!("line-{}", focus * 2 + 1)
+            );
+            assert!(entries[focus - start].focused);
+            assert!(
+                !feed(&view)
+                    .children
+                    .iter()
+                    .any(|n| n.action.starts_with("s:page:"))
+            );
+        }
+        app.sessions_action("s:later:32", "");
+        assert_eq!(app.sessions.focus_offset, None);
+        app.sessions_action("s:search", "");
+        assert_eq!(app.sessions.feed_start, 0);
+        app.sessions.jump = "2563".into();
+        app.resolve_feed_jump();
+        let view = app.sessions_view();
+        assert_eq!(count(&view, "article"), 4);
+        assert!(!feed(&view).children.iter().any(|n| n.has("feed-later")));
     }
 
     #[test]

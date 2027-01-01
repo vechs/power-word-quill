@@ -66,7 +66,17 @@ impl Controller {
                 self.search_focus = Some(target);
                 return true;
             }
-            let page = self.app.sessions.page;
+            let prefix = if next { "s:later:" } else { "s:earlier:" };
+            if let Some(action) = self
+                .bindings
+                .values()
+                .find(|b| b.action.starts_with(prefix))
+                .map(|b| b.action.clone())
+            {
+                self.app.sessions_action(&action, "keyboard");
+                return true;
+            }
+            let page = self.app.sessions.page();
             let Some(dest) = (if next {
                 page.checked_add(1)
             } else {

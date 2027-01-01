@@ -19,7 +19,7 @@ use dialogue::{TAGS, foundry, rows};
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) jump: String,
-    pub(super) page: usize,
+    feed_start: usize,
     pub(super) focus_offset: Option<usize>,
     query: String,
     find: completions::Draft,
@@ -743,18 +743,37 @@ impl App {
             }
             "kind" => {
                 value.clone_into(&mut self.sessions.kind);
-                self.sessions.page = 0;
+                self.sessions.feed_start = 0;
                 self.sessions.focus_offset = None;
             }
             "search" => {
                 self.sessions.find = Default::default();
                 value.clone_into(&mut self.sessions.query);
-                self.sessions.page = 0;
+                self.sessions.feed_start = 0;
                 self.sessions.focus_offset = None;
                 self.sessions.jump.clear();
             }
+            "later" | "earlier"
+                if self.compact
+                    && self.tab == "Transcript"
+                    && self.modal.is_empty()
+                    && index < arr(&self.transcript, "lines").len()
+                    && index.is_multiple_of(feed::STRIDE) =>
+            {
+                // The browser restores the overlapping reading position. Keyboard
+                // navigation instead requests the first newly exposed row.
+                self.sessions.feed_start = index;
+                self.sessions.focus_offset = (value == "keyboard").then(|| {
+                    if cmd == "later" {
+                        index + feed::STRIDE
+                    } else {
+                        index + feed::STRIDE - 1
+                    }
+                });
+                self.sessions.jump.clear();
+            }
             "page" if index < arr(&self.transcript, "lines").len().div_ceil(feed::PAGE) => {
-                self.sessions.page = index;
+                self.sessions.feed_start = index * feed::PAGE;
                 self.sessions.focus_offset = Some(index * feed::PAGE);
                 self.sessions.jump.clear();
             }

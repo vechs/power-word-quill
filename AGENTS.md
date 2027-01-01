@@ -18,6 +18,8 @@ The desktop shares one GPUI frontend on Apple Silicon macOS, Linux Wayland and e
 
 ## Shared UI experiment
 
+Keep the compact transcript window bounded in Rust. The browser measures the visible cards and activates only the current edge controls. Preserve overlapping row positions without exposing transcript identifiers. Test continuous scrolling and the Personal, workspace and campaign choices in both browsers using the shared UI guide. Check Android workspace grants before restoring scoped downloads. Request waveform samples only after playback starts, in bounded ranges tied to the authorised upload.
+
 Keep **avatar → Licenses** available in both browser shells and the demo. Generate shared notices and the offline classic tour credits with `python3 scripts/package-rust-licenses.py --docs`. Build the dependency inventory for the selected WebAssembly renderer. Keep it out of the initial browser download, serve it under the configured base path and preserve the classic demo's network restrictions. Verify search, expansion, dismissal and return to the current view on narrow and wide screens.
 
 Follow [the prototype guide](docs/development/shared-ui.md). Keep gallery and Knowledge experiments outside default builds. Design tokens and controls must not import storage or network clients. Hosts supply authorised data, never credentials, to views. Exercise synthetic native and browser hosts before migrating any shipping surface.

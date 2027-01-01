@@ -4,7 +4,9 @@ Recording uploads and remote inference are optional. A server session can contai
 
 ## Playback overview
 
-The hybrid Sessions player shows peaks for the entire selected track before playback. For new standard 44-byte-header mono or stereo 16-bit PCM WAV uploads, the server derives 1,024 peaks as chunks arrive. The optional `?overview=true` track list includes them only for tracks the listener may hear. A resumed upload continues from the same committed byte. The overview is removed with the upload. The player combines neighbouring peaks on smaller screens, keeping short sounds visible. Older uploads and other formats keep the playback meter on browsers with audio capture support.
+When an overview is available, the hybrid Sessions player shows peaks for the entire selected track before playback. For new standard 44-byte-header mono or stereo 16-bit PCM WAV uploads, the server derives 1,024 peaks as chunks arrive. The optional `?overview=true` track list includes them only for tracks the listener may hear. A resumed upload continues from the same committed byte. The overview is removed with the upload. The player combines neighbouring peaks on smaller screens, keeping short sounds visible. On phones, starting playback of a long PCM WAV opens a 30-second waveform window. Swipe horizontally to browse without seeking, then tap the waveform to jump. The position slider still covers the whole recording. Playback follows the playhead until you pan. Seek or resume to follow it again.
+
+The browser reads the visible portion in bounded ranges from the authorised upload, including older PCM WAVs without saved peaks. Unsupported tracks and unavailable ranges fall back to the overview or a live meter where the browser supports audio capture.
 
 ## Microphone rooms
 
@@ -174,13 +176,13 @@ quill_server --set-recording-limit WORKSPACE_UUID 21474836480 --if-current 10737
 
 When a browser upload loses a response, PWQ checks the accepted offset for that exact upload before continuing. It makes up to three attempts per chunk and stops on conflicts or lost access. Keep the tab open. Closing it discards the file selection. A new selection starts a separate upload.
 
-In Sessions, the player starts compact on phones. Select **Expand player** beside the speed selector for the track picker, volume, skip buttons and A/B markers. Select **Collapse player** to keep the waveform, seek bar, playback controls and speed visible while reading. Switching layouts keeps the current track, position and marks. On taller screens, the compact player stays above the scrolling transcript.
+In Sessions, the player starts compact on phones. Select **Expand player** beside the speed selector for the track picker, volume, skip buttons and selection brackets. Select **Collapse player** to keep the waveform, seek bar, playback controls and speed visible while reading. Switching layouts keeps the current track, position and marks. On taller screens, the compact player stays above the scrolling transcript.
 
-During playback, select **A** at the beginning of a passage and **B** at its end. **Play selection** plays the marked passage once. On a recording with a waveform overview, a moving line follows playback and shading shows the selected passage in both layouts. The markers are temporary and reset on a track change. They do not modify the recording. Keep the tab in the foreground for accurate stopping.
+During playback, choose **Set selection start** at the beginning of a passage and **Set selection end** at its end. Select the pencil to adjust either bracket in 0.1-second steps. **Play selection** plays the marked passage once. On a recording with a waveform overview, a moving line follows playback and shading shows the selected passage in both layouts. The markers are temporary and reset on a track change. They do not modify the recording. Keep the tab in the foreground for accurate stopping.
 
 With copy access, **Export selection** saves a local WAV clip from a mono or stereo PCM WAV track. PWQ fetches at most 64 KiB of header data and 16 MiB of selected samples. Choose a shorter passage if the clip exceeds that limit. Export supports standard RIFF files with 16, 24 or 32-bit integer samples. It omits recording metadata.
 
-With edit, copy and playback access to a completed session, choose the **Submit a job** checklist icon beside the A/B controls. The Rewhisper draft pins the current recording and opens **Audio range** with both marks rounded to the nearest millisecond. Adjust the times or switch to Transcription and review the options before choosing **Submit**. Check [worker access to clips](#worker-access-to-clips) before sharing a recording. Open **Jobs** to monitor progress.
+With edit, copy and playback access to a completed session, choose the **Submit a job** checklist icon beside the selection controls. The Rewhisper draft pins the current recording and opens **Audio range** with both marks rounded to the nearest millisecond. Adjust the times or switch to Transcription and review the options before choosing **Submit**. Check [worker access to clips](#worker-access-to-clips) before sharing a recording. Open **Jobs** to monitor progress.
 
 The following routes are relative to `/api/v1/workspaces/{workspace}/sessions/{campaign}/{session}`. Use a user bearer token with edit access to upload. Use a new random UUID for each upload, including replacements. Track names use up to 80 ASCII letters, digits, underscores or hyphens.
 

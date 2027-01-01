@@ -261,41 +261,55 @@ impl App {
         if expanded {
             sections.push(group("row audio-settings", settings));
         }
-        sections.push(match self.selected_track().map(|t| s(t, "peaks")) {
-            Some(peaks) if peaks.len() == 2048 && peaks.bytes().all(|b| b.is_ascii_hexdigit()) => {
-                let mut wave = node("span").class("audio-wave audio-overview").value(peaks);
-                if active.is_some() && duration > 0. {
-                    let percent = |pos: f64| (100. * (pos / duration).clamp(0., 1.)).to_string();
-                    if let Some(start) = transport.start {
-                        let mut selection = node("span").class("audio-marked");
-                        selection.min = percent(start);
-                        selection.max = percent(transport.end.unwrap_or(start));
-                        wave.children.push(selection);
-                    }
-                    wave.children
-                        .push(node("span").class("audio-playhead").value(percent(at)));
-                }
-                wave
+        let peaks = self
+            .selected_track()
+            .map(|t| s(t, "peaks"))
+            .filter(|p| p.len() == 2048 && p.bytes().all(|b| b.is_ascii_hexdigit()));
+        let detail = self.compact
+            && active.is_some_and(|t| {
+                t["content_type"] == "audio/wav" && t["size"].as_u64().is_some_and(|n| n > 44)
+            })
+            && duration > 0.
+            && (peaks.is_none()
+                || duration > f64::from(quill_design::transcript::PHONE_WAVE_SECONDS));
+        let mut wave = match peaks {
+            Some(data) => node("span").class("audio-wave audio-overview").value(data),
+            None => node("span").class("audio-wave"),
+        };
+        if detail {
+            wave.class.push_str(" audio-detail");
+        }
+        if (detail || peaks.is_some()) && active.is_some() && duration > 0. {
+            let percent = |pos: f64| (100. * (pos / duration).clamp(0., 1.)).to_string();
+            if let Some(start) = transport.start {
+                let mut selection = node("span").class("audio-marked");
+                selection.min = percent(start);
+                selection.max = percent(transport.end.unwrap_or(start));
+                wave.children.push(selection);
             }
-            _ => node("span").class("audio-wave"),
-        });
+            wave.children
+                .push(node("span").class("audio-playhead").value(percent(at)));
+        }
+        sections.push(wave);
         if expanded && active.is_some() && duration > 0. {
             let start = transport.start;
             let end = transport.end;
             let stamp = |pos: f64| format!("{}.{}", clock(pos), (pos * 10.) as u64 % 10);
-            let marker = |letter: &str, at: Option<f64>| {
-                at.map_or_else(
-                    || letter.to_owned(),
-                    |pos| format!("{letter}  {}", stamp(pos)),
-                )
+            let start_label = self.message("Set selection start");
+            let end_label = self.message("Set selection end");
+            let marker = |hint: &str, at: Option<f64>, glyph: Glyph, action, class| {
+                let value = at.map(stamp);
+                let accessible = value
+                    .as_ref()
+                    .map_or_else(|| hint.to_owned(), |time| format!("{hint} · {time}"));
+                button(value.unwrap_or_else(|| hint.to_owned()), action)
+                    .class(class)
+                    .glyph(glyph.path())
+                    .hint(accessible)
             };
             let mut range = vec![
-                button(marker("A", start), "s:mark-in")
-                    .class("mark-in")
-                    .hint(self.message("Set selection start")),
-                button(marker("B", end), "s:mark-out")
-                    .class("mark-out")
-                    .hint(self.message("Set selection end"))
+                marker(start_label, start, Glyph::ClipStart, "s:mark-in", "mark-in"),
+                marker(end_label, end, Glyph::ClipEnd, "s:mark-out", "mark-out")
                     .disabled(start.is_none()),
             ];
             if let (Some(a), Some(b)) = (start, end) {
@@ -338,19 +352,17 @@ impl App {
                 && let (Some(a), Some(b)) = (start, end)
             {
                 let mut fine = vec![];
-                for (edge, label, description) in [
-                    ("a-", "A −", "Set selection start"),
-                    ("a+", "A +", "Set selection start"),
-                    ("b-", "B −", "Set selection end"),
-                    ("b+", "B +", "Set selection end"),
+                for (edge, glyph, description) in [
+                    ("a-", Glyph::ClipStart, start_label),
+                    ("a+", Glyph::ClipStart, start_label),
+                    ("b-", Glyph::ClipEnd, end_label),
+                    ("b+", Glyph::ClipEnd, end_label),
                 ] {
+                    let direction = if edge.ends_with('+') { "+" } else { "−" };
                     fine.push(
-                        button(label, format!("s:nudge:{edge}"))
-                            .hint(format!(
-                                "{} {}0.1 s",
-                                self.message(description),
-                                if edge.ends_with('+') { "+" } else { "−" }
-                            ))
+                        button(direction, format!("s:nudge:{edge}"))
+                            .glyph(glyph.path())
+                            .hint(format!("{description} {direction}0.1 s"))
                             .disabled(
                                 quill_design::transcript::nudge_clip(a, b, duration, edge)
                                     .is_none(),
@@ -660,6 +672,10 @@ impl App {
         self.sessions.transport.failed_upload = None;
         self.sessions.listen =
             json!({"kind":"s:play","tag":tag,"path":path,"upload":track["upload_id"],"at":offset});
+        if track["content_type"] == "audio/wav" && track["size"].as_u64().is_some_and(|n| n > 44) {
+            self.sessions.listen["size"] = track["size"].clone();
+            self.sessions.listen["window"] = json!(quill_design::transcript::PHONE_WAVE_SECONDS);
+        }
         self.request(&tag, "POST", &format!("{path}/listen"), Value::Null);
     }
     pub(crate) fn listen_failed(&mut self, tag: &str) {
@@ -887,6 +903,34 @@ mod tests {
         app.sessions.tracks = json!([]);
         app.sessions_action("s:nudge:b-", "");
         assert_eq!(app.sessions.transport.end, Some(3.9));
+    }
+
+    #[test]
+    fn phone_detail_needs_an_active_pcm_track_but_not_precomputed_peaks() {
+        let mut app = App::default();
+        app.sessions.tracks =
+            json!([{"track":"mixed","upload_id":"take","content_type":"audio/wav","size":2880044}]);
+        app.sessions.audio = json!({"upload":"take","at":30,"total":90});
+        let detail = |a: &App| {
+            a.player_view()
+                .children
+                .iter()
+                .any(|n| n.has("audio-detail"))
+        };
+        app.compact = false;
+        assert!(!detail(&app));
+        app.compact = true;
+        assert!(detail(&app));
+        app.sessions.tracks[0]["peaks"] = json!("80".repeat(1024));
+        assert!(detail(&app));
+        app.sessions.audio["total"] = json!(30);
+        assert!(!detail(&app));
+        app.sessions.audio["total"] = json!(90);
+        app.sessions.tracks[0]["content_type"] = json!("audio/mp4");
+        assert!(!detail(&app));
+        app.sessions.tracks[0]["content_type"] = json!("audio/wav");
+        app.sessions.audio["upload"] = json!("old");
+        assert!(!detail(&app));
     }
 
     #[test]

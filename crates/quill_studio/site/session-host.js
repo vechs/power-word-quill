@@ -1,7 +1,8 @@
 // Browser primitives only. The portable controller owns selected tracks,
 // playback grants, positions, transport commands and submission decisions.
 const mount = globalThis.document?.body?.dataset?.base || ''
-let player, waitingTimer, transfer, wave, rangeFrame, rangeEnd
+let player, waitingTimer, transfer, wave, detail, rangeFrame, rangeEnd
+globalThis.pwqAudioWindow=()=>detail?.attach()
 function clearRange(){
     clip?.abort()
     if (rangeFrame != null) cancelAnimationFrame(rangeFrame)
@@ -15,7 +16,7 @@ function observeWave(audio) {
     let context
     try {
         const capture = audio.captureStream || audio.mozCaptureStream
-        if (!capture || !document.querySelector('.audio-wave:not(.audio-overview)')) return
+        if (!capture || !document.querySelector('.audio-wave:not(.audio-overview,.windowed)')) return
         const stream = capture.call(audio)
         if (!stream.getAudioTracks().length) return
         context = new AudioContext()
@@ -32,7 +33,7 @@ function observeWave(audio) {
         return {
             draw() {
                 if (context.state !== 'running') return
-                const host = document.querySelector('.audio-wave:not(.audio-overview)')
+                const host = document.querySelector('.audio-wave:not(.audio-overview,.windowed)')
                 if (!host) return
                 analyser.getByteTimeDomainData(samples)
                 path.setAttribute('d', 'M'+Array.from(samples,(v,i)=>i+' '+(v/4)).join(' L'))
@@ -63,6 +64,8 @@ function stopPlayback() {
     clearTimeout(waitingTimer)
     const previous = player
     player = null
+    detail?.close()
+    detail=null
     wave?.close()
     wave = null
     previous?.pause()
@@ -98,15 +101,15 @@ async function sendChunk(url,headers,body,start,end,size,signal) {
     throw Error()
 }
 
-// Export a byte range from the currently playing PCM WAV. Never download or
+// Read a byte range from the currently playing PCM WAV. Never download or
 // decode the entire recording. Validate both ranges against the same upload.
 let clip
-async function wavSelection(audio, effect, token, signal) {
-    const {upload, size, start, end} = effect
+async function openWav(audio, effect, token, signal) {
+    const {upload, size} = effect
     const url = new URL(audio.src)
     if (!token || url.origin!==location.origin || url.pathname!==mount+'/api/v1'+effect.path || url.searchParams.get('upload_id')!==upload ||
-        ![size,start,end].every(Number.isSafeInteger) || size<=44 || start<0 || end<=start) throw Error()
-    async function read(offset, length) {
+        !Number.isSafeInteger(size) || size<=44) throw Error()
+    async function read(offset, length, signal) {
         signal.throwIfAborted()
         const last = offset + length - 1
         if (length<1 || length>16*1024*1024 || last>=size) throw Error()
@@ -131,7 +134,7 @@ async function wavSelection(audio, effect, token, signal) {
         return buffer
     }
     // Rebuild the header to avoid copying metadata or trailing chunks.
-    const prefix = await read(0,Math.min(65536,size))
+    const prefix = await read(0,Math.min(65536,size),signal)
     const view = new DataView(prefix.buffer)
     const tag = i=>String.fromCharCode(...prefix.subarray(i,i+4))
     if(tag(0)!=='RIFF' || tag(8)!=='WAVE')throw Error()
@@ -148,9 +151,16 @@ async function wavSelection(audio, effect, token, signal) {
     const channels=view.getUint16(format+2,true), bits=view.getUint16(format+14,true)
     if(![16,24,32].includes(bits) || channels<1 || channels>2 || rate<8000 || rate>192000 ||
         frame!==channels*bits/8 || view.getUint32(format+8,true)!==rate*frame || bytes%frame)throw Error()
+    return {prefix,format,rate,frame,bits,offset,bytes,read}
+}
+
+async function wavSelection(audio, effect, token, signal) {
+    const {start,end}=effect
+    if(![start,end].every(Number.isSafeInteger) || start<0 || end<=start)throw Error()
+    const {prefix,format,rate,frame,offset,bytes,read}=await openWav(audio,effect,token,signal)
     const from=Math.round(start*rate/1000)*frame
     const to=Math.min(bytes,Math.round(end*rate/1000)*frame)
-    const samples=await read(offset+from,to-from)
+    const samples=await read(offset+from,to-from,signal)
     const padding=samples.length%2
     const header=new Uint8Array(44)
     const result=new DataView(header.buffer)
@@ -161,6 +171,166 @@ async function wavSelection(audio, effect, token, signal) {
     result.setUint32(16,16,true)
     result.setUint32(40,samples.length,true)
     return new Blob([header,samples,new Uint8Array(padding)],{type:'audio/wav'})
+}
+
+// Native scrolling moves a time window independently of the transport. Keep
+// only the visible PCM tiles and a small neighbour cache, never a full-size
+// decoded recording or an SVG as wide as the entire session.
+function waveformWindow(audio,effect,token) {
+    let host,strip,observer,timer,request,wav,pending,broken=false
+    let left=0,follow=true,pointer
+    const tiles=new Map()
+    const span=Math.min(audio.duration,effect.window)
+    function unmount(){
+        observer?.disconnect()
+        request?.abort()
+        clearTimeout(timer)
+        host=null
+        strip=null
+        pointer=null
+    }
+    function followTime(force=false) {
+        if(force)follow=true
+        if(!host || !follow || pointer)return
+        const width=host.clientWidth, pos=audio.currentTime/audio.duration*strip.offsetWidth
+        if(pos<host.scrollLeft || pos>=host.scrollLeft+width-1)
+            host.scrollLeft=Math.max(0,pos-width*.15)
+    }
+    function resize(){
+        if(!host || !host.clientWidth)return
+        const width=host.clientWidth
+        // Even a very long recording must fit the browser layout engine.
+        strip.style.width=Math.min(8_000_000, width*audio.duration/span)+'px'
+        host.scrollLeft=left*strip.offsetWidth
+        followTime()
+        schedule()
+    }
+    function schedule(){
+        if(!host?.clientWidth || !strip?.offsetWidth)return
+        left=host.scrollLeft/strip.offsetWidth
+        clearTimeout(timer)
+        timer=setTimeout(paint,125)
+    }
+    function fallback() {
+        broken=true
+        if(host){
+            host.classList.remove('windowed')
+            host.replaceChildren(...strip.querySelectorAll('.audio-marked,.audio-playhead'))
+            host.removeAttribute('role')
+            host.removeAttribute('tabindex')
+            host.removeAttribute('aria-label')
+            if(pending)host.prepend(pending)
+            else if(!wave && player===audio)wave=observeWave(audio)
+        }
+        unmount()
+    }
+    async function paint(){
+        if(!host?.isConnected || !host.clientWidth || audio!==player)return
+        if(request && !request.signal.aborted)return
+        const origin=left
+        const controller=request=new AbortController()
+        const {signal}=controller
+        try {
+            wav??=await openWav(audio,effect,token,signal)
+            signal.throwIfAborted()
+            const {offset,bytes,rate,frame,bits,read}=wav
+            const duration=bytes/frame/rate
+            if(Math.abs(duration-audio.duration)>.1)throw Error()
+            // A tile spans one viewport. Split high-rate stereo sources into
+            // smaller tiles to stay within the validated byte-range limit.
+            const frames=Math.min(Math.ceil(rate*span),Math.floor(4*1024*1024/frame))
+            const count=bytes/frame
+            const first=Math.floor(left*count/frames)
+            const end=Math.min(count,Math.ceil((left+host.clientWidth/strip.offsetWidth)*count))
+            for(const [index,tile] of tiles) {
+                if(index<first-1 || index>Math.ceil(end/frames)){
+                    tile.remove()
+                    tiles.delete(index)
+                }
+            }
+            for(let i=first;i*frames<end;i++){
+                if(tiles.has(i))continue
+                const start=i*frames,length=Math.min(frames,count-start)
+                const data=await read(offset+start*frame,length*frame,signal)
+                signal.throwIfAborted()
+                if(!host.isConnected || audio!==player || left!==origin)return
+                const tile=peakTile(data,bits,Math.ceil(256*length/(span*rate)))
+                tile.style.left=(100*start/count)+'%'
+                tile.style.width=(100*length/count)+'%'
+                strip.prepend(tile)
+                tiles.set(i,tile)
+            }
+        } catch {
+            if(!signal.aborted)fallback()
+        } finally {
+            if(controller===request){
+                request=null
+                if(host && left!==origin)schedule()
+            }
+        }
+    }
+    function attach(){
+        const target=document.querySelector('.audio-player .audio-detail')
+        if(target===host)return
+        unmount()
+        if(!target || broken || !Number.isFinite(span) || span<=0)return
+        const seek=target.closest('.audio-player').querySelector('.pwq-seek')
+        if(!seek || seek.disabled)return
+        host=target
+        pending=host.querySelector('svg')
+        strip=document.createElement('span')
+        strip.className='wave-strip'
+        strip.append(...tiles.values(),...host.querySelectorAll('.audio-marked,.audio-playhead'))
+        host.replaceChildren(strip)
+        host.classList.add('windowed')
+        host.tabIndex=0
+        host.setAttribute('role','group')
+        host.setAttribute('aria-label',seek.getAttribute('aria-label'))
+        host.addEventListener('scroll',()=>{if(target===host)schedule()})
+        host.addEventListener('pointerdown',event=>{
+            pointer={x:event.clientX,y:event.clientY}
+            follow=false
+        })
+        host.addEventListener('pointercancel',()=>{pointer=null})
+        host.addEventListener('pointerup',event=>{
+            const down=pointer
+            pointer=null
+            if(!down || target!==host || event.button!==0 || Math.hypot(event.clientX-down.x,event.clientY-down.y)>6)return
+            const rect=strip.getBoundingClientRect()
+            seek.valueAsNumber=audio.duration*(event.clientX-rect.left)/rect.width
+            seek.dispatchEvent(new Event('input',{bubbles:true}))
+        })
+        host.addEventListener('wheel',event=>{if(event.deltaX)follow=false},{passive:true})
+        host.addEventListener('keydown',event=>{
+            if(['ArrowLeft','ArrowRight','End','Home'].includes(event.key))follow=false
+        })
+        observer=new ResizeObserver(resize)
+        observer.observe(host)
+        resize()
+    }
+    return {attach,followTime,close:unmount}
+}
+
+// PCM samples are interleaved and little-endian. Pool both channels into
+// the same bin, retaining the greatest excursion above or below zero.
+function peakTile(bytes,bits,bins) {
+    const step=bits/8, heights=new Uint8Array(bins)
+    for(let i=step-1;i<bytes.length;i+=step){
+        const bin=Math.floor(i/bytes.length*bins)
+        const sample=bytes[i]
+        heights[bin]=Math.max(heights[bin],sample>127?256-sample:sample)
+    }
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 '+bins+' 256')
+    svg.setAttribute('preserveAspectRatio','none')
+    svg.setAttribute('aria-hidden','true')
+    const path=document.createElementNS(svg.namespaceURI,'path')
+    path.setAttribute('d',Array.from(heights,(v,i)=>{
+        const h=Math.max(3,v)
+        return 'M'+(i+.5)+' '+(128-h)+'V'+(128+h)
+    }).join(''))
+    svg.append(path)
+    return svg
 }
 
 function saveBlob(blob,name){
@@ -232,6 +402,11 @@ export async function sessionEffect(effect, send, token) {
             send('s:progress',JSON.stringify({
                 upload:effect.upload,at:audio.currentTime,total:audio.duration,paused:audio.paused,buffering
             }))
+            if(!detail && effect.window && Number.isFinite(audio.duration) && audio.duration>0){
+                detail=waveformWindow(audio,effect,token)
+                detail.attach()
+            }
+            detail?.followTime()
             wave?.draw()
         }
         // A seek also emits waiting. Keep the live range input mounted through
@@ -257,6 +432,7 @@ export async function sessionEffect(effect, send, token) {
         audio.onerror = () => {
             if(player===audio){stopPlayback();send('s:media-error',effect.upload)}
         }
+        audio.onseeking = () => {if(player===audio)detail?.followTime(true)}
         audio.onpause = () => { buffering = false; report() }
         audio.ontimeupdate = audio.onplay = audio.ondurationchange = report
         audio.src = mount+'/api/v1'+effect.path+'?upload_id='+encodeURIComponent(effect.upload)
@@ -292,6 +468,7 @@ export async function sessionEffect(effect, send, token) {
         if (!audio) return
         if (effect.kind==='s:restart') audio.currentTime=0
         if (audio.paused) {
+            detail?.followTime(true)
             await playCurrent(audio)
         } else if (effect.kind==='s:toggle') audio.pause()
         break

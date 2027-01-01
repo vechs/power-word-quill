@@ -271,7 +271,9 @@ PWQ_PORTAL_DIR="$PWD/dist/hybrid" PWQ_LISTEN=127.0.0.1:8711 target/server/debug/
 
 Open [the demo](http://127.0.0.1:8711/demo) and use `demo` for both fields. For the account service, set the same directory when starting the configured test server without `--demo-only`. Restart after rebuilding. Use `dist/portal` to compare the full GPUI build or unset the variable for classic. The classic escape link also works with `?classic=1`.
 
-Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with muted synthetic audio. Check focus on the player disclosure, both sliders during playback and pointer drags, and A/B marks before and after changing layouts. Compare the expanded and compact captures at desktop and phone widths.
+Run `node tests/studio/session-playback.mjs` with PostgreSQL tools and Chrome available. It seeds a disposable account with muted synthetic audio. Check focus on the player disclosure, both sliders during playback and pointer drags, and start and end brackets before and after changing layouts. On a phone, swipe the 30-second waveform window without seeking, then tap to seek. Compare the expanded and compact captures at desktop and phone widths.
+
+Run `node tests/studio/campaign-picker.mjs --firefox` to check the library hierarchy, workspace isolation and direct session selection. Run `node tests/studio/session-scroll.mjs --firefox` to check that the phone transcript renders at most 64 entries, keeps its reading position in both directions and retains explicit page controls on wider windows. Append `--long` to scroll through 2,564 synthetic entries in both directions.
 
 ### Verify session preparation
 
@@ -442,4 +444,4 @@ With keyboard focus on a campaign or Knowledge destination, use Left and Right t
 
 Run `node tests/studio/layout-review.mjs --matrix` with the hybrid bundle and the matching server. The fixture uses synthetic dialogue and silent audio. It checks horizontal overflow, overlapping toolbar buttons, clipped controls and unnamed buttons across 320, 360, 390, 768, 1024, 1360 and 1920 pixel widths. Review the PNGs in `dist/review/layout` as well. The automated checks cannot catch a duplicated action or an uneven heading inset.
 
-Run `PWQ_PORTAL_DIR=dist/hybrid node tests/studio/prepare.mjs` to check creating a plan, reusing it, viewing statistics and drafting a recap. Run `node tests/studio/session-playback.mjs` for A/B selection, `node tests/studio/track-resume.mjs` for interrupted uploads and `node tests/studio/compact-review.mjs --locales` for compact translated layouts. Keep permission changes and empty states in the fixtures.
+Run `PWQ_PORTAL_DIR=dist/hybrid node tests/studio/prepare.mjs` to check creating a plan, reusing it, viewing statistics and drafting a recap. Run `node tests/studio/session-playback.mjs` for clip selection, `node tests/studio/track-resume.mjs` for interrupted uploads and `node tests/studio/compact-review.mjs --locales` for compact translated layouts. Keep permission changes and empty states in the fixtures.

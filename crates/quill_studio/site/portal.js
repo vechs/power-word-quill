@@ -528,6 +528,40 @@ function sessionSheet(root) {
     }
 }
 narrowSession.addEventListener('change',()=>{sessionSheet(surface); updateSkip()})
+
+// The Rust feed offers overlapping windows through the same controls used by
+// keyboard readers. Measure only the two edges while scrolling. Preserve the
+// screen position of an overlapping card using its frame-local control handle.
+let readingAnchor
+if (hybrid) {
+    reader.addEventListener('click',event=>{
+        const edge=event.target.closest('.feed-edge')
+        if(!edge)return
+        const bounds=reader.getBoundingClientRect()
+        const cards=edge.closest('.session-feed').querySelectorAll('article')
+        const card=Array.from(cards).find(row=>{
+            const rect=row.getBoundingClientRect()
+            return rect.bottom>bounds.top && rect.top<bounds.bottom
+        }) ?? (edge.matches('.feed-later') ? cards[cards.length-1] : cards[0])
+        if(card)readingAnchor={id:card.dataset.control,top:card.getBoundingClientRect().top}
+    },true)
+    let frame
+    reader.addEventListener('scroll',()=>{
+        if(!narrowSession.matches || frame)return
+        frame=requestAnimationFrame(()=>{
+            frame=0
+            const feed=surface?.querySelector('.session-feed')
+            if(!feed || feed.closest('[inert]') || surface.querySelector('[role=dialog]') ||
+                window.getSelection()?.toString() || (CSS.supports('selector(:popover-open)') && feed.querySelector('.session-extras:popover-open')))return
+            const bounds=reader.getBoundingClientRect()
+            const later=feed.querySelector('.feed-later')
+            const earlier=feed.querySelector('.feed-earlier')
+            if(later && later.getBoundingClientRect().top<bounds.bottom+300)later.click()
+            else if(earlier && earlier.getBoundingClientRect().bottom>bounds.top-300)earlier.click()
+        })
+    },{passive:true})
+}
+
 // Retain geometry only within the active campaign. No document IDs, text or
 // positions leave memory. Hidden mobile sections have no scroll box to save.
 const readingPositions=new Map()
@@ -600,6 +634,13 @@ globalThis.pwqPresent=(next,gate,focus,route,scope)=>{
         restoreReadingPositions(next)
         presentGraph(next)
         sessionSheet(next)
+        if(readingAnchor){
+            const card=control(next,readingAnchor.id)
+            if(!focus && !dialog && card?.matches('.session-feed article'))
+                reader.scrollTop+=card.getBoundingClientRect().top-readingAnchor.top
+            readingAnchor=undefined
+        }
+        globalThis.pwqAudioWindow?.()
         updateSkip()
         const panel=next.querySelector('.session-tools')
         if(panel && panelScroll)panel.scrollTop=panelScroll

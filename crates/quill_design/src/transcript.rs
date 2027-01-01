@@ -52,6 +52,9 @@ impl TranscriptRow<'_> {
     }
 }
 
+/// Maximum visible duration in the phone waveform after playback starts.
+pub const PHONE_WAVE_SECONDS: u32 = 30;
+
 /// Classification order and default labels. Hosts translate the labels.
 pub const TAGS: [(&str, &str); 6] = [
     ("ic", "In Character"),

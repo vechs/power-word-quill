@@ -4,6 +4,8 @@ A PWQ Server workspace contains the sessions published to it. Your desktop can b
 
 Your [campaign access](collaboration.md#choose-session-access) determines which sessions and track names appear. For a browser-only session, open the server in a browser and choose **Sessions** or, in the classic interface, **Transcript** or **Audio**. **Open editor** and device downloads require permission to copy the transcript. A campaign with no shared sessions can still appear as **Notebook** in the server browser.
 
+On phones, the hybrid browser opens a continuous transcript. Scroll up or down to bring more dialogue into view. PWQ keeps a small window of rows on screen and searches the whole authorised transcript. Use **Previous** or **Show more** at an edge if scrolling is unavailable. Wider browser windows retain page controls.
+
 In the classic phone layout, open **Sessions** above the transcript to search or switch sessions. Choosing a session closes the list. Press Escape from the empty search box to close it without changing the session. Wider windows keep the list beside the transcript. The classic demo has a single session.
 
 ## Change campaigns and check your connection
@@ -164,7 +166,7 @@ In **Transcript**, select a playable timestamp to start at the saved recording p
 
 In the hybrid portal, open **Sessions**. The player above the dialogue lists authorised recordings. The **Selected** mark shows which track the player controls, even before playback starts. Opening the list does not load audio. Press **Play** to hear the mixed track when available, or choose a different track to start it from the beginning. Adjust the volume or speed, mute, or use **Jump to playback position** to find the corresponding dialogue. **Audio** in the session toolbar opens recordings, uploads and microphone rooms according to your access. On a narrow screen it appears under **More session actions**. Use **Restart** to play from the beginning, or the skip buttons to move by your preferred interval. Browsers with media element capture and Web Audio support can show a live waveform during playback.
 
-For a precise excerpt, expand the hybrid player. Set **A** at the start and **B** at the end. Choose **Adjust selection** (pencil) to move either boundary in 0.1-second steps. The other end stays fixed. A disabled step would cross the other boundary or leave the recording. Use **Play selection** to check the result. Changing tracks clears the selection. Export and worker actions still require their own permissions.
+For a precise excerpt, expand the hybrid player. On a phone, start a long PCM WAV recording to see 30 seconds at a time. Swipe the waveform to browse, tap to seek or drag the slider to cross the entire recording. At the start of the passage, tap **Set selection start**. Then tap **Set selection end**. Each bracket shows the time you chose. Choose **Adjust selection** (pencil) to move either boundary in 0.1-second steps. The other end stays fixed. A disabled step would cross the other boundary or leave the recording. Use **Play selection** to check the result. Changing tracks clears the selection. Export and worker actions still require their own permissions.
 
 In the classic browser interface, use the play button to pause or resume, drag the seek bar to move, or use the arrow keys while the bar has focus. The minus and plus buttons adjust speed from 0.25× to 8×. Select the speed itself to return to 1×. The speaker button mutes playback. The browser editor and exported HTML transcripts with audio use the same controls.
 
