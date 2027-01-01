@@ -1,8 +1,10 @@
 //! Native PWQ authentication, separate from the LAN pairing protocol.
+mod servers;
 use crate::wire::provider;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{Value, json};
+pub use servers::{SavedServer, Servers};
 use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
@@ -26,7 +28,7 @@ pub enum Kind {
 }
 
 /// One build-time choice shared by the desktop and Android pickers.
-#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Location {
     /// Display name from the distribution's configuration.

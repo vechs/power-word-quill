@@ -435,7 +435,7 @@ pub struct Desktop {
     demo: Option<demo::Visit>,
     demo_host: Option<gpui::WeakEntity<Self>>,
     updates: updates::Status,
-    update_servers: updates::History,
+    saved_servers: server::Servers,
     runtime: Handle,
     focus: FocusHandle,
     magic: magic::Magic,
@@ -709,7 +709,7 @@ impl Desktop {
             demo: None,
             demo_host: None,
             updates: Default::default(),
-            update_servers: updates::History::load(),
+            saved_servers: Default::default(),
             runtime,
             focus: cx.focus_handle(),
             magic: Default::default(),
@@ -854,6 +854,8 @@ impl Desktop {
         if this.settings.demo || cfg!(pwq_frame_bench) {
             return this;
         }
+        this.saved_servers = server::load_destinations();
+        this.server.location = this.saved_servers.preferred();
         this.resume_server(cx);
         if this.settings.release_notices && this.error.is_none() {
             this.check_release(true, cx);

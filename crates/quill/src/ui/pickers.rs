@@ -28,6 +28,7 @@ enum Pick {
 }
 
 enum Remove {
+    Server(String),
     Session(Uuid),
     SavedSearch(Uuid),
 }
@@ -511,6 +512,7 @@ impl Desktop {
         let choice = picker.choices.swap_remove(index);
         if bin {
             match choice.remove {
+                Some(Remove::Server(url)) => self.remove_destination(&url, cx),
                 Some(Remove::Session(id)) => self.request_bin_session(id, cx),
                 Some(Remove::SavedSearch(campaign)) => {
                     self.set_saved_search(campaign, &choice.title, false, cx)
@@ -667,6 +669,10 @@ impl Desktop {
         let title = choice.title.clone();
         Some(
             div()
+                .relative()
+                .when(matches!(choice.remove, Some(Remove::Server(_))), |row| {
+                    row.pr(ui_px(30.))
+                })
                 .h(ui_px(ROW_HEIGHT))
                 .w_full()
                 .flex()
@@ -702,13 +708,18 @@ impl Desktop {
                         tool_button(
                             ("choice-bin", index),
                             "bin.svg",
-                            if matches!(choice.remove, Some(Remove::SavedSearch(_))) {
+                            if matches!(choice.remove, Some(Remove::Server(_))) {
+                                tr("Remove saved server")
+                            } else if matches!(choice.remove, Some(Remove::SavedSearch(_))) {
                                 tr("Remove saved search")
                             } else {
                                 tr("Bin session")
                             },
                         )
                         .tab_stop(false)
+                        .when(matches!(choice.remove, Some(Remove::Server(_))), |b| {
+                            b.absolute().right_0().top_0()
+                        })
                         .when(active && picker.cursor.bin, |b| {
                             b.bg(color(BORDER)).aria_active_descendant()
                         })
@@ -1638,15 +1649,26 @@ impl Desktop {
                 for entry in quill_sync::signin::locations() {
                     choices.push(
                         Choice::new(&entry.name, move |v, _, cx| {
-                            v.server.destination(Some(entry), cx)
+                            v.server.destination(Some(entry.clone()), cx)
                         })
-                        .current(self.server.location == Some(entry)),
+                        .current(self.server.location.as_ref() == Some(entry)),
                     );
                 }
                 choices.push(
                     Choice::new(tr("Self-hosted"), |v, _, cx| v.server.destination(None, cx))
                         .current(self.server.location.is_none()),
                 );
+                for (index, saved) in self.saved_servers.custom().enumerate() {
+                    let location = saved.location();
+                    let current = self.server.location.as_ref() == Some(&location);
+                    let mut item = Choice::new(location.name.clone(), move |v, _, cx| {
+                        v.server.destination(Some(location), cx)
+                    })
+                    .current(current);
+                    item.separator = index == 0;
+                    item.remove = Some(Remove::Server(saved.url.clone()));
+                    choices.push(item);
+                }
             }
             Menu::Language => {
                 let Some(Dialog::Settings { draft, .. }) = &self.dialog else {

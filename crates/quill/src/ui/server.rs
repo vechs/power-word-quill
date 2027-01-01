@@ -8,6 +8,8 @@ use crate::server::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use quill_sync::signin;
+mod destinations;
+pub(super) use destinations::{Servers, load as load_destinations};
 mod developer;
 pub(super) use developer::Developer;
 mod metadata;
@@ -102,10 +104,11 @@ pub(super) struct Panel {
     others: Vec<Publication>,
     syncing: bool,
     address: Field,
+    server_name: Field,
     username: Field,
     password: Field,
     factor: Field,
-    pub(super) location: Option<&'static signin::Location>,
+    pub(super) location: Option<signin::Location>,
     qr: Option<(Rc<qrcode::QrCode>, String)>,
     account: Option<String>,
     login_changed: bool,
@@ -161,10 +164,11 @@ impl Panel {
             others: Vec::new(),
             syncing: false,
             address: field("", cx),
+            server_name: field("", cx),
             username: field("", cx),
             password: fields::password_field(cx),
             factor: fields::password_field(cx),
-            location: signin::locations().first(),
+            location: signin::locations().first().cloned(),
             qr: None,
             account: None,
             login_changed: false,
@@ -183,7 +187,7 @@ impl Panel {
     }
 
     fn demo_base(&self, cx: &Context<Desktop>) -> Option<&'static str> {
-        let destination = match self.location {
+        let destination = match &self.location {
             Some(entry) => signin::demo_location(&entry.url),
             None => signin::demo_location(self.address.read(cx).as_str()),
         };
@@ -202,7 +206,7 @@ impl Panel {
     }
 
     fn origin(&self, cx: &Context<Desktop>) -> Option<String> {
-        match self.location {
+        match &self.location {
             Some(entry) if entry.kind == signin::Kind::Server => origin(&entry.url),
             Some(_) => None,
             None => origin(self.address.read(cx).as_str()),
@@ -211,11 +215,13 @@ impl Panel {
 
     pub(super) fn destination(
         &mut self,
-        location: Option<&'static signin::Location>,
+        location: Option<signin::Location>,
         cx: &mut Context<Desktop>,
     ) {
         if !self.busy && self.account.is_none() && self.location != location {
             self.location = location;
+            self.address = field("", cx);
+            self.server_name = field("", cx);
             self.username = field("", cx);
             self.password = fields::password_field(cx);
             self.factor = fields::password_field(cx);
@@ -333,7 +339,9 @@ impl Desktop {
         if origin(&url).as_ref() != Some(&url) {
             return;
         }
-        self.remember_update_server(&url);
+        if self.saved_servers.restore(&url) {
+            self.persist_servers();
+        }
         self.server.account = Some(url.clone());
         self.restore_server(url, false, cx);
     }
@@ -482,6 +490,7 @@ impl Desktop {
             return;
         }
         self.server.clear_confirmation();
+        self.server.destination(self.saved_servers.preferred(), cx);
         self.dialog = Some(Dialog::SignIn);
         if self.server.rejected() {
             self.sign_out_server(cx);
@@ -687,7 +696,13 @@ impl Desktop {
                     .is_some()
                 {
                     v.server.client = Some(choices.api.clone());
-                    v.remember_update_server(&choices.url);
+                    let title = v
+                        .server
+                        .location
+                        .is_none()
+                        .then(|| v.server.server_name.read(cx).as_str().to_owned());
+                    v.saved_servers.connected(&choices.url, title.as_deref());
+                    v.persist_servers();
                     v.server.account = Some(choices.url.clone());
                     v.server.confirm = None;
                     v.server.choices = Some(choices);
@@ -806,14 +821,7 @@ impl Desktop {
         let result = config_file().and_then(|path| store::write(&path, &Option::<Profile>::None));
         self.restore_appearance(cx);
         self.server = Panel::new(cx);
-        if rejected {
-            self.server.location = signin::locations()
-                .iter()
-                .find(|l| origin(&l.url).as_ref() == Some(&url));
-            if self.server.location.is_none() {
-                self.server.address = field(url.clone(), cx);
-            }
-        }
+        self.server.location = self.saved_servers.preferred();
         self.materials.sign_out();
         self.chapters.close_intelligence();
         self.result(result, cx);
@@ -1535,9 +1543,15 @@ impl Desktop {
             group = self.recovery_form(self.workspace_refresh(group, cx), cx);
             return self.workspace_form(group, cx);
         }
-        let destination = panel.location.map_or_else(
+        let destination = panel.location.as_ref().map_or_else(
             || tr("Self-hosted").to_owned(),
-            |entry| format!("{} · {}", entry.name, entry.url),
+            |entry| {
+                if entry.name == entry.url {
+                    entry.url.clone()
+                } else {
+                    format!("{} · {}", entry.name, entry.url)
+                }
+            },
         );
         let server = self.picker(
             Menu::ServerDestination,
@@ -1551,9 +1565,17 @@ impl Desktop {
                 .child(setting_row(tr("Server"), server))
                 .when(panel.location.is_none(), |g| {
                     g.child(setting_row(
+                        tr("Server Name"),
+                        input("hosted-name", &panel.server_name, tr("Optional")),
+                    ))
+                    .child(setting_row(
                         tr("Server URL"),
                         input("hosted-url", &panel.address, "https://quill.example.org"),
                     ))
+                    .child(
+                        button("save-hosted-server", tr("Save server"))
+                            .on_click(cx.listener(|v, _, _, cx| v.save_destination(cx))),
+                    )
                 });
         if let Some(base) = panel.demo_base(cx) {
             return group.child(
@@ -1565,6 +1587,7 @@ impl Desktop {
         }
         if let Some(entry) = panel
             .location
+            .clone()
             .filter(|entry| entry.kind == signin::Kind::Browser)
         {
             return group.child(

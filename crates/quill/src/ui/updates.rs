@@ -1,9 +1,7 @@
 //! Opt-out checks in official desktop packages. Source builds default to manual.
 use super::*;
 use crate::installer::compatibility::{self, Decision, Warnings};
-mod servers;
 use quill_core::releases::Release;
-pub(super) use servers::History;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAY: u64 = 86_400;
@@ -142,7 +140,7 @@ impl Desktop {
                 if !model.busy() && !review_model.busy())
     }
 
-    fn reset_update_warning(&mut self) {
+    pub(super) fn reset_update_warning(&mut self) {
         if let Status::Available(_, state @ Installation::Warning(_)) = &mut self.updates {
             *state = Installation::Initial;
         }
@@ -151,7 +149,7 @@ impl Desktop {
     fn install_release(&mut self, cx: &mut Context<Self>) {
         let origin = self.server.connected_origin().map(str::to_owned);
         let previous: Vec<_> = self
-            .update_servers
+            .saved_servers
             .previous(origin.as_deref())
             .cloned()
             .collect();
@@ -374,13 +372,13 @@ impl Desktop {
         }
         if !busy
             && self
-                .update_servers
+                .saved_servers
                 .previous(self.server.connected_origin())
                 .next()
                 .is_some()
         {
             row = row.child(
-                button("forget-update-servers", tr("Forget previous servers"))
+                button("forget-update-servers", tr("Clear server history"))
                     .on_click(cx.listener(|v, _, _, cx| v.forget_update_servers(cx))),
             );
         }
