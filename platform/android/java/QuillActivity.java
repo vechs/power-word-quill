@@ -28,6 +28,30 @@ public final class QuillActivity extends GpuiInputActivity {
 
     static native void nativeBack();
 
+    @Override public View gpuiA11yHost() {
+        View host = super.gpuiA11yHost();
+        // AccessKit posts events to the UI queue. The final service can detach
+        // before delivery, when Android throws instead of accepting the event.
+        // Leave the GPUI leaf and any existing parent delegate untouched.
+        if (host != null && Build.VERSION.SDK_INT >= 29) runOnUiThread(() -> {
+            if (!(host.getParent() instanceof android.view.ViewGroup)) return;
+            android.view.ViewGroup parent = (android.view.ViewGroup) host.getParent();
+            if (parent.getAccessibilityDelegate() != null) return;
+            android.view.accessibility.AccessibilityManager manager =
+                    getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if (manager == null) return;
+            parent.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public boolean onRequestSendAccessibilityEvent(
+                        android.view.ViewGroup group, View child,
+                        android.view.accessibility.AccessibilityEvent event) {
+                    if (child == host && !manager.isEnabled()) return false;
+                    return super.onRequestSendAccessibilityEvent(group, child, event);
+                }
+            });
+        });
+        return host;
+    }
+
     @Override public void onBackPressed() {
         if (linked) nativeBack();
         else moveTaskToBack(true);

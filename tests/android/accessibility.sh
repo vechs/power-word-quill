@@ -52,3 +52,18 @@ installed=1
 result=$("${adb[@]}" shell am instrument -w "$package/.ReaderCheck")
 printf '%s\n' "$result"
 grep -q '^INSTRUMENTATION_RESULT: result=PASS' <<<"$result"
+
+# UIAutomator unregisters immediately after inspecting the GPUI tree. A
+# queued AccessKit event must not crash the reader when the last client leaves.
+reader=local.powerwordquill.prototype
+"${adb[@]}" shell am start -W -n "$reader/dev.gpui.mobile.QuillActivity" >/dev/null
+pid=$("${adb[@]}" shell pidof "$reader" | tr -d '\r')
+[[ -n $pid ]]
+for attempt in 1 2 3; do
+    "${adb[@]}" shell uiautomator dump /dev/null >/dev/null
+    sleep 1
+    if [[ $("${adb[@]}" shell pidof "$reader" | tr -d '\r') != "$pid" ]]; then
+        echo "Reader exited after accessibility service disconnect $attempt" >&2
+        exit 1
+    fi
+done
