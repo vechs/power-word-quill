@@ -1,12 +1,17 @@
 """Model proposal boundaries with a temporary local database and two servers."""
 import json
 import subprocess
+import urllib.request
 from pathlib import Path
 from accounts import api
 from media import database, server, uid
 
 
 def exercise(env, west, east):
+    with urllib.request.urlopen(east+"/licenses.json",timeout=5) as response:
+        notices=json.load(response)
+        assert any(n["name"]=="Game content · Revised bestiary" and n["license"]=="ORC" for n in notices)
+        assert "Sentinel" not in json.dumps(notices)
     password=env['PWQ_ADMIN_PASSWORD']
     owner=api(west,'/login',body=dict(username='admin',password=password))['token']
     wid=api(west,'/workspaces',owner)[0]['id']

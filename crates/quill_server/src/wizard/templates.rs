@@ -163,7 +163,7 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
         || index
             .sources
             .iter()
-            .any(|(id, s)| !rights::valid(s, id, &index.revision))
+            .any(|(id, s)| !rights::valid(&index.system, s, id, &index.revision))
     {
         return None;
     }
@@ -184,10 +184,11 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
     Some(index)
 }
 pub(crate) fn notices() -> Vec<Value> {
-    let Some(index) = read_index() else {
-        return Vec::new();
-    };
-    let mut rows=index.sources.values().map(|s|json!({"name":format!("Game content · {}",s["publication"].as_str().unwrap_or_default()),"license":s["license"],"role":"","text":s["notice"]})).collect::<Vec<_>>();
+    let indexes = SYSTEMS
+        .iter()
+        .filter_map(|r| (r.catalogue?)())
+        .collect::<Vec<_>>();
+    let mut rows=indexes.iter().flat_map(|i|i.sources.values()).map(|s|json!({"name":format!("Game content · {}",s["publication"].as_str().unwrap_or_default()),"license":s["license"],"role":"","text":s["notice"]})).collect::<Vec<_>>();
     rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     rows
 }

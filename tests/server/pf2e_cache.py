@@ -451,6 +451,10 @@ class PackTests(unittest.TestCase):
             grant=dict(publication="Test reference",license="ORC",attribution="Test book, PWQ fixture",ai=False,export=True,records=[reviewed["sha256"]])
             index=cache["build"](root,"test",[grant])
             self.assertIn("ORC License",index["sources"][index["entries"][0]["source"]]["notice"])
+            ogl=dict(grant,license="OGL",attribution="OPEN GAME LICENSE Version 1.0a Open Game Content 15. COPYRIGHT NOTICE Synthetic")
+            self.assertEqual(cache["approved"]([ogl],"test")[reviewed["sha256"]]["notice"],ogl["attribution"])
+            with self.assertRaises(ValueError):
+                cache["build"](root,"test",[ogl])
             source["name"]="Changed"
             record.write_text(json.dumps(source))
             changed=cache["build"](root,"test",[grant])

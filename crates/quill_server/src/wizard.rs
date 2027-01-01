@@ -24,6 +24,8 @@ struct Ruleset {
     id: &'static str,
     name: &'static str,
     validate: fn(&Value) -> ApiResult<Value>,
+    // Each system opts in separately. No default publication rights.
+    catalogue: Option<rights::Catalogue>,
 }
 
 const SYSTEMS: &[Ruleset] = &[
@@ -31,11 +33,13 @@ const SYSTEMS: &[Ruleset] = &[
         id: "pf2e",
         name: "Pathfinder Second Edition",
         validate: pf2e::validate,
+        catalogue: Some(templates::read_index),
     },
     Ruleset {
         id: "dnd5e",
         name: "Dungeons & Dragons Fifth Edition",
         validate: dnd5e::validate,
+        catalogue: None,
     },
 ];
 
@@ -386,9 +390,10 @@ async fn save(
     {
         return Err(INVALID);
     }
+    let system = body.draft["system"].as_str().ok_or(INVALID)?;
+    let sources = ruleset(system)?.catalogue;
     let id = if let Some(id) = body.id {
         validate_draft(&body.draft)?;
-        let system = body.draft["system"].as_str().ok_or(INVALID)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
         if !body.strike_ranges && system == "pf2e" {
             let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE")
@@ -430,7 +435,7 @@ async fn save(
     };
     if !body.source_ids.is_empty() {
         let prior=sqlx::query_scalar("SELECT game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
-        let merged = rights::merge(prior, body.source_ids).await?;
+        let merged = rights::merge(sources, prior, &body.source_ids).await?;
         sqlx::query("UPDATE wizard_drafts SET game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).bind(merged).execute(&mut *tx).await?;
     }
     snapshot((tx, gm), wid, cid).await

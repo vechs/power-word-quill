@@ -2,7 +2,9 @@
 //! Decisions come exclusively from the operator's reviewed catalogue.
 use super::*;
 
-pub(super) fn valid(source: &Value, key: &str, revision: &str) -> bool {
+pub(super) type Catalogue = fn() -> Option<Arc<templates::Index>>;
+
+pub(super) fn valid(system: &str, source: &Value, key: &str, revision: &str) -> bool {
     let Some(notice) = source["notice"].as_str() else {
         return false;
     };
@@ -11,7 +13,7 @@ pub(super) fn valid(source: &Value, key: &str, revision: &str) -> bool {
         && source["id"] == key
         && source["revision"] == revision
         && !revision.is_empty()
-        && source["system"] == "pf2e"
+        && source["system"] == system
         && source["publication"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.len() <= 640 && !s.contains(['\n', '\r', '<', '>']))
@@ -35,7 +37,11 @@ pub(super) fn valid(source: &Value, key: &str, revision: &str) -> bool {
         }
 }
 
-pub(super) async fn merge(existing: Value, keys: Vec<String>) -> ApiResult<Value> {
+pub(super) async fn merge(
+    catalogue: Option<Catalogue>,
+    existing: Value,
+    keys: &[String],
+) -> ApiResult<Value> {
     let Value::Array(mut rows) = existing else {
         return Err(INVALID);
     };
@@ -45,15 +51,15 @@ pub(super) async fn merge(existing: Value, keys: Vec<String>) -> ApiResult<Value
     if keys.iter().all(|key| rows.iter().any(|r| r["id"] == *key)) {
         return Ok(Value::Array(rows));
     }
-    let index = tokio::task::spawn_blocking(templates::read_index)
+    let index = tokio::task::spawn_blocking(catalogue.ok_or(INVALID)?)
         .await
         .map_err(|_| INVALID)?
         .ok_or(STALE)?;
     for key in keys {
-        if rows.iter().any(|r| r["id"] == key) {
+        if rows.iter().any(|r| r["id"] == *key) {
             continue;
         }
-        let row = index.sources.get(&key).ok_or(STALE)?;
+        let row = index.sources.get(key).ok_or(STALE)?;
         add(&mut rows, row)?;
     }
     Ok(Value::Array(rows))
@@ -64,7 +70,11 @@ pub(crate) fn add(rows: &mut Vec<Value>, row: &Value) -> ApiResult<()> {
     if rows.iter().any(|r| r["id"] == row["id"]) {
         return Ok(());
     }
-    if rows.len() >= 32 || rows.first().is_some_and(|r| r["license"] != row["license"]) {
+    if rows.len() >= 32
+        || rows
+            .first()
+            .is_some_and(|r| r["license"] != row["license"] || r["system"] != row["system"])
+    {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "Use a separate creation for material under a different game license.",
@@ -88,4 +98,26 @@ pub(super) fn export(rows: &Value) -> ApiResult<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn publication_boundaries() {
+        let key = "a".repeat(64);
+        let source = json!({"id":key,"system":"pf2e","revision":"test","license":"OGL","publication":"Sample","notice":"OPEN GAME LICENSE Version 1.0a Open Game Content 15. COPYRIGHT NOTICE","export":false,"ai":false});
+        assert!(valid("pf2e", &source, &key, "test"));
+        assert!(!valid("dnd5e", &source, &key, "test"));
+        assert!(ruleset("dnd5e").is_ok_and(|s| s.catalogue.is_none()));
+        let mut held = vec![];
+        assert!(add(&mut held, &source).is_ok());
+        assert!(add(&mut held, &source).is_ok());
+        assert_eq!(held.len(), 1);
+        assert!(export(&json!(held)).is_err());
+        let mut other = source;
+        other["id"] = json!("b".repeat(64));
+        other["license"] = json!("ORC");
+        assert!(add(&mut held, &other).is_err());
+    }
 }

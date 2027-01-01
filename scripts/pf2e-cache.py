@@ -956,7 +956,7 @@ if __name__ == '__main__':
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--container-readable', action='store_true',
                         help='Make the generated pack index readable by the container UID (0644)')
-    mode = parser.add_mutually_exclusive_group()
+    mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--review',type=Path,help='Approved publication and content manifest')
     mode.add_argument('--inventory',action='store_true',help='Private review candidates only. Never mount this file.')
     parser.add_argument('--daily',action='store_true')
