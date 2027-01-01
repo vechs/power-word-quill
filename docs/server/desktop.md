@@ -6,7 +6,7 @@ Connect desktop campaigns to different workspaces on one PWQ Server with a singl
 
 1. Select the campaign on the desktop. Check the workspace membership on the server and agree with participants about what to share.
 2. Open **Settings → Connected Devices → PWQ Server**. Choose **Self-hosted** and enter your server's HTTPS base URL, or use **PWQ Cloud**. HTTP is accepted only on loopback for desktop development.
-3. [Sign in](signin.md) using your password, browser or phone. Existing device tokens still work via **Load workspaces with clipboard token**. Check the server first and clear the clipboard afterwards. Authorise keyring access when prompted.
+3. [Sign in](signin.md) using your password, browser or phone. **Load workspaces with clipboard token** can use a manually issued device token for session publication. Private campaign data requires interactive sign-in. Check the server first and clear the clipboard afterwards. Authorise keyring access when prompted.
 4. Check the campaign and workspace names. Turn off **All current and future sessions** to choose individual sessions. An empty selection shares none. Leave **Upload completed recordings** off for transcript-only sharing. To share [selected recordings](#choose-recordings), enable it and choose the sessions and tracks.
 5. Choose **Sync with** beside the workspace name. Check the campaign, destination, audience and audio setting under **Confirm campaign sharing**. Choose **Publish campaign** to start. Sync resumes when the desktop starts.
 
@@ -29,6 +29,11 @@ In **Connected Devices → Sharing choices**, choose separately whether to recei
 ### Private sync choices
 
 **Partial sync** means one or more optional resources could not sync. Open **Connected Devices** to see which ones and why. Other eligible resources continue independently. Fix the problem or deselect that category, then use **Sync now**. The desktop retains unacknowledged operations for retry. A pending review remains visible between checks.
+
+- **Sign in again to sync campaign data.** Use password or provider sign-in. After the server upgrades to schema 82, sign in once more on each previously connected native device. For desktop QR sign-in, sign in again on the approving phone first. If you sign out, reconnect your campaigns and check their sharing selections.
+- **Sync denied. Check campaign permissions.** Check copy permission, ownership for campaign-wide sections and transcript access for saved searches. Signing in again cannot restore a revoked campaign permission.
+
+PWQ pauses a refused section while other sections continue. It checks for access changes independently of transcript edits. When the entire inventory is refused, the desktop checks again after five minutes. **Sync now**, changing the sync selection or reconnecting lets you retry sooner. On older servers without access revisions, use **Sync now** after permissions change.
 
 Each option starts off, including on older links with private campaign data already enabled. Check the destination under **Connected Devices → Sharing choices**. The server operator can read uploaded data. Switching a category off pauses future transfers and leaves previously saved copies in place.
 
@@ -146,7 +151,7 @@ Select your initials in the top right, choose **Sign out** and confirm. This sto
 
 For an isolated run, build the server and put its debug binary, PostgreSQL tools and Cargo on your path. Run `python3 tests/server/desktop.py` from the checkout. The test creates its own temporary local database, access token and desktop settings, then shuts down and removes the fixture.
 
-To use an existing disposable server instead, use an empty local workspace and its owner’s temporary device token. The integration test writes a synthetic campaign, edits its transcript, uploads a synthetic audio fixture and exercises Bin and restore. It leaves the synthetic session on the disposable server.
+To use an existing disposable server instead, use an empty local workspace and its owner’s temporary native sign-in token from `POST /native/password` with `platform` set to `desktop`. The integration test writes a synthetic campaign, edits its transcript, uploads a synthetic audio fixture and exercises Bin and restore. It leaves the synthetic session on the disposable server.
 
 ```sh
 CALL_NOTES_PREVIEW_HOME="$(mktemp -d)" \

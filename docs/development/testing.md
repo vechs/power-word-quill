@@ -168,6 +168,21 @@ Run `python3 scripts/benchmark-archive.py target/release/examples/archive-scale 
 
 Times cover one call to the portable ZIP writer or importer at each size. Peak memory includes the entire child process, including verification. Run several times on an idle machine before comparing changes. This test excludes audio, Markdown rendering and UI latency.
 
+## Check native sync permissions
+
+Use a disposable PostgreSQL cluster and the server built from the same revision. Run `tests/server/signin.py`, `replication.py` and `desktop.py` with Python. The desktop test uses a native login for publication and recovery. The separate browser fixture creates the campaign, collection defaults and shared microphone room.
+
+When reviewing a browser account check, trace the caller before changing it.
+
+| Operation | Boundary to verify |
+| --- | --- |
+| Inventory, private data and saved searches | Interactive metadata eligibility for private sections, current membership, author, copy permission and per-section grants. A limited token may still list eligible session revisions. |
+| Session publication, recovery, media and document sync | Retain the existing publication, ownership, audience and copy checks. Never use a browser viewing exception to enable a download. |
+| Account security, issuing devices, ownership, invitations and grants | Keep full sign-in checks independent of metadata eligibility. |
+| Room administration, collection management, public links, managed processing, Foundry and MCP | Preserve each operation's separate role, grant or consent check. The sync grant does not confer administrative or delegated tool permissions. |
+
+Test native password, provider and desktop QR sign-ins, browser QR, a manually issued token with a native-looking label and revocation on a second replica. Verify the same operation ID survives permission loss and restoration. Confirm that unrelated edits cannot repeatedly trigger denied uploads.
+
 ## Check server campaign ownership
 
 With the matching `quill_server` and PostgreSQL tools on `PATH`, run `python3 tests/server/campaign_transfers.py`. It creates disposable data and runs two replicas. Verify that a pending offer hides the campaign, cancellation and decline restore the source, and only one racing acceptance succeeds. The original workspace owner must lose access to the campaign and its wizard. Check that other members of the destination workspace do not gain access automatically.

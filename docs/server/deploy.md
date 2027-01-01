@@ -466,6 +466,10 @@ quill_server --migrate-only --confirm-database pwq_rehearsal
 
 This applies pending migrations in one transaction and prints the resulting schema report. Running it again against a current database leaves the schema unchanged. Normal startup still applies migrations automatically. Both paths refuse migration histories with unknown versions or missing intermediate markers. Check against a verified backup if the history is inconsistent. Migration markers alone cannot detect manual changes to tables.
 
+#### Restore native campaign sync
+
+Schema 82 records whether a device signed in interactively. Existing native credentials and manually created device tokens were indistinguishable. The migration leaves both limited. Upgrade all replicas together and ask users to [sign in again on their native devices](desktop.md) for private campaign data. A device name cannot prove how it was issued. Full browser sessions keep their existing access. No database reset or archive reimport is needed.
+
 #### Prepare for campaign transfers and GM access
 
 Before upgrading to schema 81, remove any `gm` mappings from [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on) on every replica. The server checks this setting at startup. Back up the database and stop writers as described above.

@@ -517,19 +517,26 @@ POST on `/{room}` with `{"action":"consent","consent":true,"label":"River"}` cre
 
 ## Campaign replication
 
-Apply migrations 0048 and 0049 before linking updated clients. Under `/api/v1/workspaces/{w}/campaigns/{c}` the following endpoints require a current authorisation check on every request.
+Apply migrations through 0082 before linking updated clients. Under `/api/v1/workspaces/{w}/campaigns/{c}` the following endpoints require a current authorisation check on every request.
 
 | Request | Result |
 | --- | --- |
 | `GET /sync` | Version 1 inventory scoped to the authenticated account, workspace and campaign. Revisions are opaque strings. A cursor describes only that visible inventory. |
 | `GET /sync?cursor=…` | If unchanged, retain the inventory. Otherwise replace it with the returned inventory. |
 | `POST /sync` | Supply `version`, `account`, `workspace`, `campaign` and a `known` map from the previous inventory. Apply changed `resources` and evict `removed` keys only against that same checkpoint. |
-| `GET /sync/{kind}` | Read the current owner's private version and body for a metadata section. |
+| `GET /sync/{kind}` | Read the signed-in author's private version and body for an authorised section. |
 | `PUT /sync/{kind}` | Submit `account`, a fresh UUID `operation`, integer `base` (zero for creation) and the projected `body`. Retry the same operation with the same payload after a lost response. Re-read after a 409. |
 
 Inventories require copy permission. They cover completed sessions, permitted recording tracks, cloneable documents and their attachment and discussion revisions. Notifications invalidate a checkpoint. They never grant access to a resource. The server retains the latest per-resource change stamp. It can determine removals from the caller’s prior keys without distributing a history of deleted IDs. A lost permission, failed request or changed account must never be interpreted as an instruction to delete the original archive.
 
-Metadata sections are `roster`, `actors`, `chapters`, `references` and `foundry`. The last accepts only document and revision identifiers. Only the author, while still an owner, can retrieve a section. Keep each sync request within 16 MiB and each comparison within 100,000 known keys. The dedicated media, recovery and document APIs still control content downloads. Use `GET /recovery?attachments=true` only for an explicit image request, paging by `after` one document at a time.
+Copy permission is required for the inventory and every metadata section. A full browser sign-in or interactive desktop or Android sign-in enables metadata. A desktop QR grant inherits eligibility from its approving native login. Manual device tokens, pre-upgrade native tokens and browser QR credentials lack this grant. Their inventory omits private sections. Requests to those sections return 403 with `PWQ-Sync-Denied: credential`. Other permission refusals use ordinary 403. Expired or revoked credentials return 401.
+
+- Only the author can access their data. Campaign owners can sync `roster`, `actors`, `chapters`, `references`, `identities`, `attribution` and `foundry`. Foundry accepts only document and revision identifiers.
+- Members can sync their own `atlas`, `views`, `vocabulary`, `pins` and `searches`. Searches also require transcript access.
+
+The inventory includes `metadata_allowed` for credential eligibility and an opaque `access` revision for permission changes, including on unchanged responses. Neither field grants access. A content-only cursor change should not retry a refused write. Preserve pending operations when the server omits private revisions. Older servers can omit both fields.
+
+Keep each sync request within 16 MiB and each comparison within 100,000 known keys. The dedicated media, recovery and document APIs still control content downloads. Use `GET /recovery?attachments=true` only for an explicit image request, paging by `after` one document at a time.
 
 Send `documents: true` with a plain-text `POST /search` query for up to 100 visible document IDs alongside the dialogue page. Intersect hits with the current authorised document list. Titles, body and tags are indexed. Secret block text is excluded.
 
