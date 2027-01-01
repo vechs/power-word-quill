@@ -1,0 +1,5 @@
+# Keep the bucket and provider keys together in s3.env. Do not mount credentials on the worker.
+services:
+  server:
+    env_file:
+      - ./s3.env

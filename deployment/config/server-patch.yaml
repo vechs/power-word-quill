@@ -1,0 +1,45 @@
+# Merge with the existing Deployment using a strategic merge patch.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pwq-server
+spec:
+  template:
+    spec:
+      volumes:
+        - name: pwq-config
+          configMap:
+            name: pwq-server-config
+        - name: pwq-files
+          secret:
+            secretName: pwq-server-files
+            optional: true
+      containers:
+        - name: server
+          volumeMounts:
+            - name: pwq-config
+              mountPath: /etc/pwq/config
+              readOnly: true
+            - name: pwq-files
+              mountPath: /run/pwq
+              readOnly: true
+          env:
+            - name: PWQ_CONFIG_FILE
+              value: /etc/pwq/config/config.yaml
+          # Use these YAML fields for keys present in the mounted Secret.
+          # storage.db.url_file = /run/pwq/PWQ_DATABASE_URL
+          # security.admin_password_file = /run/pwq/PWQ_ADMIN_PASSWORD
+          # oauth.discord.client_secret_file = /run/pwq/PWQ_DISCORD_CLIENT_SECRET
+          # oauth.google.client_secret_file = /run/pwq/PWQ_GOOGLE_CLIENT_SECRET
+          # oauth.facebook.client_secret_file = /run/pwq/PWQ_FACEBOOK_CLIENT_SECRET
+          # oauth.oidc.client_secret_file = /run/pwq/PWQ_OIDC_CLIENT_SECRET
+          # smtp.password_file = /run/pwq/PWQ_SMTP_PASSWORD
+          # storage.s3.access_key_file = /run/pwq/AWS_ACCESS_KEY_ID
+          # storage.s3.secret_key_file = /run/pwq/AWS_SECRET_ACCESS_KEY
+          # storage.s3.session_token_file = /run/pwq/AWS_SESSION_TOKEN
+          # storage.s3.token_file = /run/pwq/AWS_TOKEN
+          # storage.s3.customer_key_base64_file = /run/pwq/AWS_SSE_CUSTOMER_KEY_BASE64
+          # foundry.wizard_bindings_file = /run/pwq/PWQ_WIZARD_BINDINGS
+          # foundry.managed.token_file = /run/pwq/PWQ_MANAGED_RELAY_TOKEN
+          # inference.managed_token_file = /run/pwq/PWQ_MANAGED_WORKER_TOKEN
+          # observability.operator.key_sha256_file = /run/pwq/PWQ_OPERATOR_KEY_SHA256

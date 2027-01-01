@@ -605,3 +605,9 @@ campaign-only provenance on explicit saves, roster additions and component
 copies. Forbid AI, MCP and transfer of these entries. With the matching
 connector checkout set `PWQ_CONNECTOR_DIR` and run
 `python3 tests/server/catalogue_parity.py` plus the wizard fixtures.
+
+Keep service settings in `crates/quill_worker/config/src/settings.txt`. Use
+`python3 scripts/config-reference.py` after any change. Check generated
+configuration and the public technical reference with `--check`. Keep private
+settings and third-party SDK lists out of the public reference. Run both service
+suites and the configuration crate tests with synthetic secrets.

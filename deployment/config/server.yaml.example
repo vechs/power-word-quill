@@ -1,0 +1,104 @@
+# Replace nulls or omit unused settings.
+storage:
+  db:
+    url: null  # PWQ_DATABASE_URL
+    url_file: null  # PWQ_DATABASE_URL_FILE
+    max_connections: null  # PWQ_DB_MAX_CONNECTIONS
+    schema_mode: null  # PWQ_SCHEMA_MODE
+  media:
+    path: null  # PWQ_MEDIA_DIR
+  s3:
+    bucket: null  # PWQ_S3_BUCKET
+    endpoint: null  # AWS_ENDPOINT
+    endpoint_url_s3: null  # AWS_ENDPOINT_URL_S3
+    endpoint_url: null  # AWS_ENDPOINT_URL
+    s3_endpoint: null  # AWS_S3_ENDPOINT
+    region: null  # AWS_REGION
+    default_region: null  # AWS_DEFAULT_REGION
+    access_key: null  # AWS_ACCESS_KEY_ID
+    access_key_file: null  # AWS_ACCESS_KEY_ID_FILE
+    secret_key: null  # AWS_SECRET_ACCESS_KEY
+    secret_key_file: null  # AWS_SECRET_ACCESS_KEY_FILE
+    session_token: null  # AWS_SESSION_TOKEN
+    session_token_file: null  # AWS_SESSION_TOKEN_FILE
+    token: null  # AWS_TOKEN
+    token_file: null  # AWS_TOKEN_FILE
+    allow_http: null  # AWS_ALLOW_HTTP
+    virtual_hosted: null  # AWS_VIRTUAL_HOSTED_STYLE_REQUEST
+    request_payer: null  # AWS_REQUEST_PAYER
+    encryption: null  # AWS_SERVER_SIDE_ENCRYPTION
+    kms_key_id: null  # AWS_SSE_KMS_KEY_ID
+    bucket_key_enabled: null  # AWS_SSE_BUCKET_KEY_ENABLED
+    customer_key_base64: null  # AWS_SSE_CUSTOMER_KEY_BASE64
+    customer_key_base64_file: null  # AWS_SSE_CUSTOMER_KEY_BASE64_FILE
+server:
+  listen: null  # PWQ_LISTEN
+  origin: null  # PWQ_PUBLIC_ORIGIN
+  base_path: null  # PWQ_BASE_PATH
+  demo: null  # PWQ_DEMO
+  portal_dir: null  # PWQ_PORTAL_DIR
+  editor_dir: null  # PWQ_EDITOR_DIR
+  drain_seconds: null  # PWQ_DRAIN_SECONDS
+security:
+  trusted_proxy_ips: null  # PWQ_TRUSTED_PROXY_IPS
+  default_admin: null  # PWQ_ADMIN_USER
+  admin_password: null  # PWQ_ADMIN_PASSWORD
+  admin_password_file: null  # PWQ_ADMIN_PASSWORD_FILE
+  require_invitation: null  # PWQ_REQUIRE_INVITATION
+  public_handouts: null  # PWQ_PUBLIC_HANDOUTS
+mfa:
+  keyfile: null  # PWQ_MFA_KEY_FILE
+oauth:
+  discord:
+    client_id: null  # PWQ_DISCORD_CLIENT_ID
+    client_secret: null  # PWQ_DISCORD_CLIENT_SECRET
+    client_secret_file: null  # PWQ_DISCORD_CLIENT_SECRET_FILE
+  google:
+    client_id: null  # PWQ_GOOGLE_CLIENT_ID
+    client_secret: null  # PWQ_GOOGLE_CLIENT_SECRET
+    client_secret_file: null  # PWQ_GOOGLE_CLIENT_SECRET_FILE
+  facebook:
+    client_id: null  # PWQ_FACEBOOK_CLIENT_ID
+    client_secret: null  # PWQ_FACEBOOK_CLIENT_SECRET
+    client_secret_file: null  # PWQ_FACEBOOK_CLIENT_SECRET_FILE
+  oidc:
+    client_id: null  # PWQ_OIDC_CLIENT_ID
+    client_secret: null  # PWQ_OIDC_CLIENT_SECRET
+    client_secret_file: null  # PWQ_OIDC_CLIENT_SECRET_FILE
+    issuer: null  # PWQ_OIDC_ISSUER
+    role_hints: null  # PWQ_OIDC_ROLE_HINTS
+smtp:
+  host: null  # PWQ_SMTP_HOST
+  port: null  # PWQ_SMTP_PORT
+  security: null  # PWQ_SMTP_SECURITY
+  from: null  # PWQ_SMTP_FROM
+  username: null  # PWQ_SMTP_USERNAME
+  password: null  # PWQ_SMTP_PASSWORD
+  password_file: null  # PWQ_SMTP_PASSWORD_FILE
+integrations:
+  extensions_file: null  # PWQ_EXTENSIONS_FILE
+foundry:
+  relay_origins: null  # PWQ_RELAY_ORIGINS
+  wizard_bindings: null  # PWQ_WIZARD_BINDINGS
+  wizard_bindings_file: null  # PWQ_WIZARD_BINDINGS_FILE
+  require_plan: null  # PWQ_WIZARD_REQUIRE_PLAN
+  pf2e_cache: null  # PWQ_PF2E_CACHE
+  managed:
+    origin: null  # PWQ_MANAGED_RELAY_ORIGIN
+    token: null  # PWQ_MANAGED_RELAY_TOKEN
+    token_file: null  # PWQ_MANAGED_RELAY_TOKEN_FILE
+inference:
+  models: null  # PWQ_MANAGED_MODELS
+  managed_token: null  # PWQ_MANAGED_WORKER_TOKEN
+  managed_token_file: null  # PWQ_MANAGED_WORKER_TOKEN_FILE
+  region: null  # PWQ_INFERENCE_REGION
+observability:
+  metrics:
+    listen: null  # PWQ_METRICS_LISTEN
+    seconds: null  # PWQ_CLUSTER_METRICS_SECONDS
+  operator:
+    bind: null  # PWQ_OPERATOR_BIND
+    key_sha256: null  # PWQ_OPERATOR_KEY_SHA256
+    key_sha256_file: null  # PWQ_OPERATOR_KEY_SHA256_FILE
+    pools: null  # PWQ_OPERATOR_POOLS
+    report: null  # PWQ_OPERATOR_CONFIG_REPORT

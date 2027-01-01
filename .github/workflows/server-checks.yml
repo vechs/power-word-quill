@@ -21,6 +21,8 @@ on:
       - 'crates/quill_core/src/speaker_replica.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'scripts/config-reference.py'
+      - 'docs/reference/environment.md'
       - 'scripts/build-studio.sh'
       - 'scripts/package-rust-licenses.py'
       - 'scripts/wasm_products.py'
@@ -52,6 +54,8 @@ on:
       - 'crates/quill_core/src/speaker_replica.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'scripts/config-reference.py'
+      - 'docs/reference/environment.md'
       - 'scripts/build-studio.sh'
       - 'scripts/package-rust-licenses.py'
       - 'scripts/wasm_products.py'
@@ -151,7 +155,8 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
       - name: Check both standalone projects
         run: |
-          for component in quill_server quill_worker; do
+          python3 scripts/config-reference.py --check
+          for component in quill_server quill_worker quill_worker/config; do
             manifest="crates/$component/Cargo.toml"
             cargo fmt --manifest-path "$manifest" -- --check
             cargo clippy --manifest-path "$manifest" --locked --all-targets -- -D warnings
@@ -163,6 +168,7 @@ jobs:
       - name: Test disposable workspaces, publication, recordings and workers
         run: |
           export PATH="$CARGO_TARGET_DIR/debug:$RUNNER_TEMP/monitor/usr/bin:$PATH"
+          /usr/bin/python3 tests/server/configuration.py
           /usr/bin/python3 tests/server/integration.py
           node --test tests/server/*.test.mjs
       - name: Test the server UI with synthetic accounts, notes and microphone input
@@ -218,6 +224,7 @@ jobs:
         run: |
           cp worker.env.example worker.env
           docker compose config --quiet
+          docker compose -f compose.yaml -f layered.yaml config --quiet
           docker compose -p pwq-demo -f demo.yaml config --quiet
           PWQ_PROMETHEUS_IMAGE=prom/prometheus:synthetic docker compose -f compose.yaml -f monitoring.yaml config --quiet
           docker compose -f compose.yaml -f editor.yaml -f worker.yaml config --quiet

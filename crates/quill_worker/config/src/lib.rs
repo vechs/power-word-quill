@@ -158,6 +158,17 @@ fn load(
                 }
             }
         }
+        if value.is_none() && option_env!("PWQ_SERVER_IMAGE") == Some("1") {
+            value = match f.name {
+                "PWQ_LISTEN" => Some("0.0.0.0:8700".into()),
+                "PWQ_PORTAL_DIR" => Some("/usr/share/pwq/hybrid".into()),
+                "PWQ_MEDIA_DIR" => Some("/var/lib/pwq/media".into()),
+                _ => None,
+            };
+            if value.is_some() {
+                source = "image";
+            }
+        }
         if let Some(v) = value {
             let val = normalize(f, &v)?;
             snapshot.values.insert(f.name.into(), val);
@@ -206,7 +217,13 @@ fn current(scope: &str) -> Result<Snapshot, String> {
             return Err(format!("Invalid {}", f.name));
         }
     }
-    load(scope, path.as_deref(), |key| env::var(key).ok())
+    load(scope, path.as_deref(), |key| {
+        // Compose expands omitted substitutions into empty strings. Keep
+        // explicit empty buckets invalid so media cannot fall back to disk.
+        env::var(key)
+            .ok()
+            .filter(|v| !v.is_empty() || key == "PWQ_S3_BUCKET" || key.starts_with("AWS_"))
+    })
 }
 
 /// Load one service's settings once, before processing requests.
@@ -279,16 +296,18 @@ pub fn report(scope: &str) -> Value {
         .expect("initialised")
         .read()
         .expect("configuration lock");
-    Value::Array(fields().filter(|f|f.scope==scope).map(|f|{
-        let configured=snapshot.values.get(f.name).is_some_and(|v|!v.is_empty());
+    let rows=fields().filter(|f| f.scope==scope).map(|f|{
+        let value=snapshot.values.get(f.name);
+        let configured=value.is_some_and(|v|!v.is_empty());
         let visible=match f.kind {
-            "bool"=>json!(snapshot.values.get(f.name).map_or(f.default=="true",|v|v=="1")),
-            kind if kind.contains(':') || kind.contains('|') => json!(snapshot.values.get(f.name).map_or(f.default,String::as_str)),
-            _ if configured=>json!("[redacted]"),
+            "bool"=>Value::Bool(value.map_or(f.default=="true",|v|v=="1")),
+            kind if kind.contains(':') || kind.contains('|') => Value::String(value.map_or(f.default,String::as_str).to_owned()),
+            _ if configured=>Value::String("[redacted]".into()),
             _=>Value::Null,
         };
         json!({"name":f.name,"source":snapshot.sources[f.name],"configured":configured,"value":visible})
-    }).collect())
+    });
+    Value::Array(rows.collect())
 }
 
 #[cfg(test)]

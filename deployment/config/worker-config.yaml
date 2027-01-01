@@ -1,0 +1,9 @@
+# Generated example. Apply this ConfigMap and the corresponding Deployment patch.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pwq-worker-config
+data:
+  config.yaml: |
+    inference:
+      context_tokens: 32768

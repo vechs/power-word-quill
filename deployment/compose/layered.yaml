@@ -1,0 +1,9 @@
+# Optional override for an external database configured via storage.db.url(_file)
+# or the environment. The bundled db is still available at db:5432.
+services:
+  server:
+    environment:
+      PWQ_CONFIG_FILE: /etc/pwq/config.yaml
+      PWQ_DATABASE_URL: ${PWQ_DATABASE_URL:-}
+    volumes:
+      - ./config:/etc/pwq:ro

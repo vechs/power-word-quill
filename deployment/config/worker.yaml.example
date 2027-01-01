@@ -1,0 +1,30 @@
+# Replace nulls or omit unused settings.
+inference:
+  worker:
+    server_url: null  # PWQ_SERVER_URL
+    token: null  # PWQ_WORKER_TOKEN
+    token_file: null  # PWQ_WORKER_TOKEN_FILE
+    gpu: null  # PWQ_WORKER_GPU
+  transcribe:
+    ffmpeg: null  # PWQ_FFMPEG
+    cli: null  # PWQ_WHISPER_CLI
+    diariser: null  # PWQ_DIARISER
+    whisper: null  # PWQ_WHISPER_MODEL
+    rewhisper: null  # PWQ_REWHISPER_MODEL
+    small: null  # PWQ_WHISPER_SMALL_MODEL
+    medium: null  # PWQ_WHISPER_MEDIUM_MODEL
+    turbo: null  # PWQ_WHISPER_TURBO_MODEL
+    large: null  # PWQ_WHISPER_LARGE_MODEL
+  provider: null  # PWQ_LLM_PROVIDER
+  label: null  # PWQ_LLM_MODEL_LABEL
+  context_tokens: null  # PWQ_LLM_CONTEXT_TOKENS
+  output_tokens: null  # PWQ_LLM_OUTPUT_TOKENS
+  providers:
+    ollama:
+      model: null  # PWQ_OLLAMA_MODEL
+      url: null  # PWQ_OLLAMA_URL
+    openai:
+      url: null  # PWQ_OPENAI_URL
+      model: null  # PWQ_OPENAI_MODEL
+      api_key: null  # PWQ_OPENAI_API_KEY
+      api_key_file: null  # PWQ_OPENAI_API_KEY_FILE

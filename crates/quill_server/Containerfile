@@ -17,7 +17,7 @@ COPY crates/quill_server/migrations/ ./migrations/
 COPY crates/quill_server/web/ ./web/
 ARG PWQ_RELEASE_TAG
 ARG PWQ_BUILD_REVISION
-RUN cargo build --locked --release -j "$CARGO_BUILD_JOBS"
+RUN PWQ_SERVER_IMAGE=1 cargo build --locked --release -j "$CARGO_BUILD_JOBS"
 
 FROM docker.io/library/debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
@@ -27,8 +27,6 @@ COPY --from=build /build/quill_server/target/release/quill_server /usr/local/bin
 # Both architectures serve the same tested browser build. Keep it outside the
 # writable media volume. The built-in classic client remains available at ?classic=1.
 COPY dist/hybrid/ /usr/share/pwq/hybrid/
-ENV PWQ_PORTAL_DIR=/usr/share/pwq/hybrid
-ENV PWQ_MEDIA_DIR=/var/lib/pwq/media PWQ_LISTEN=0.0.0.0:8700
 # The image workflow supplies the same public metadata to both architectures.
 ARG PWQ_COMPATIBILITY
 RUN if [ -n "$PWQ_COMPATIBILITY" ]; then mkdir -p /usr/share/pwq && printf '%s\n' "$PWQ_COMPATIBILITY" > /usr/share/pwq/compatibility.json; fi

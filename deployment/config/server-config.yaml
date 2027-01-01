@@ -1,0 +1,9 @@
+# Generated example. Apply this ConfigMap and the corresponding Deployment patch.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pwq-server-config
+data:
+  config.yaml: |
+    security:
+      require_invitation: true

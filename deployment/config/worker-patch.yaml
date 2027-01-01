@@ -1,0 +1,31 @@
+# Merge with the existing Deployment using a strategic merge patch.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pwq-worker
+spec:
+  template:
+    spec:
+      volumes:
+        - name: pwq-config
+          configMap:
+            name: pwq-worker-config
+        - name: pwq-files
+          secret:
+            secretName: pwq-worker-files
+            optional: true
+      containers:
+        - name: worker
+          volumeMounts:
+            - name: pwq-config
+              mountPath: /etc/pwq/config
+              readOnly: true
+            - name: pwq-files
+              mountPath: /run/pwq
+              readOnly: true
+          env:
+            - name: PWQ_CONFIG_FILE
+              value: /etc/pwq/config/config.yaml
+          # Use these YAML fields for keys present in the mounted Secret.
+          # inference.worker.token_file = /run/pwq/PWQ_WORKER_TOKEN
+          # inference.providers.openai.api_key_file = /run/pwq/PWQ_OPENAI_API_KEY

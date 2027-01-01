@@ -549,3 +549,32 @@ For a schema change, pause writes and start **one** upgraded replica first. Post
 ### Upgrading from the first server preview
 
 Update the desktop and server together. Migration 4 preserves completed recordings and retires incomplete pre-migration uploads because their original track version is unknown. The updated desktop restarts a retired upload with a fresh ID. Older clients cannot overwrite an existing track without a version. See [recording maintenance](media.md#audit-and-clean-up-recordings) before removing abandoned data.
+
+## Layered service configuration
+
+See the [environment reference](../reference/environment.md) for every PWQ server and worker key.
+The generated Compose file passes through explicit PWQ settings. Leave optional
+entries commented out so empty values do not mask YAML. For object storage,
+supply provider variables in the [storage overlay](media.md) or use the
+`storage.s3` keys in the server YAML.
+
+To use the supplied layered overlay, place a private `config/config.yaml`
+beside `compose.yaml` and run `docker compose -f compose.yaml -f layered.yaml up -d`.
+Supply the database URL through YAML or a mounted credential in that directory.
+The base file alone builds its database URL from the bundled database password.
+Mount a separate directory and set `PWQ_CONFIG_FILE` in `worker.env` for a worker.
+Do not share the server credential volume with workers.
+
+The repository's `deployment/config/` contains generated server and worker
+YAML templates, ConfigMaps and strategic merge patches for the example
+Deployments. Apply a ConfigMap as a resource and its corresponding patch
+through Kustomize. Supply credentials in a separate Secret named
+`pwq-server-files` or `pwq-worker-files`. Reference mounted keys from the
+YAML file using the paths in the patch comments. Remove any replaced
+environment entries from your deployment. Never commit real credentials.
+
+Download the [server YAML template](examples/server.yaml.example), [worker YAML
+template](examples/worker.yaml.example), [layered Compose override](examples/layered.yaml)
+or [S3 override](examples/s3.yaml). In the S3 override, keep the bucket and
+provider credentials together in `s3.env` so the base Compose environment does
+not mask a file-provided bucket. The worker has no need for those credentials.
