@@ -99,6 +99,12 @@ gh secret set PWQ_ANDROID_KEYSTORE_PASSWORD --repo vechs/power-word-quill
 
 Enter the password at the prompt. Never commit the keystore or put it in an Actions cache. Restrict who can change workflows and create release tags. Preflight stops before compilation if either repository secret is missing. The Android build checks the ABI and version before transferring the unsigned APK to a separate signing job. Only the signing step receives the key. It runs [apksigner](https://developer.android.com/tools/apksigner), checks ZIP alignment and generates the checksum for the signed APK. Only the signed APK and its digest enter the release.
 
+## Client and server compatibility
+
+The release workflow stamps `crates/quill_server/src/compatibility.json` with the verified tag and commit and publishes it with a checksum. Keep this contract aligned with the client API major. A newer app can use an older server while they share an API. Optional features still require support at both ends. Roll out server support before distributing clients that depend on a new API.
+
+When connected, the desktop installer checks the release contract against GitHub’s asset digest and compares its required API with the server's [public manifest](../server/api.md). A mismatch or an unreadable advertised contract stops installation. A server returning 404 for discovery is treated as supporting the already connected API. Old releases without the asset and local-only installs retain archive verification without a server check. Android installation is independent. Both native clients check explicit API advertisements on server responses. A missing header preserves compatibility with older deployments.
+
 ## Server images
 
 **Server checks** runs on changes to either service, the hybrid portal and its shared dependencies, tests, deployment configuration, server workflows or the Rust toolchain. Pull requests run integration tests and validate Compose. On `main`, **PWQ container images** builds in parallel with integration tests. A release tag invokes these same checks at the verified commit, even if that commit only changed the desktop.

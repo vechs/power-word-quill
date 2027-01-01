@@ -121,9 +121,19 @@ The [optional overlay](examples/pf2e.yaml) mounts this directory read-only. Allo
 
 ### Create a document in Foundry
 
-Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket upgrades for `/v2/browser-choices` (temporary GM name lookup) and `/v2/browser-wizard` (reviewed creation) with the original Origin header. Sign in to the PF2e world as the active full GM, enable **Allow desktop library** and close any existing desktop library connection.
+Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket upgrades for `/v2/browser-choices` (temporary GM name lookup) and `/v2/browser-wizard` (reviewed creation) with the original Origin header. Sign in to the PF2e world as the active full GM and connect the module to the campaign relay.
 
-Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
+In the hybrid browser, open a saved creation and check its relay and world. On a paired deployment, choose **Send for GM approval**. No desktop token is needed. The browser has 30 seconds to deliver this one proposal. In Foundry, the GM has 90 seconds to approve or decline it. If confirmation is interrupted, check the world before sending again. The module refreshes the affected directories and combat tracker after creation.
+
+**Self-hosted pairing.** Generate a unique signing key for each world with `openssl rand -hex 32`. Set it as the world's `wizard_secret` in the relay configuration. On every PWQ Server replica, supply `PWQ_WIZARD_BINDINGS` as a private JSON array. Each entry needs the exact workspace and campaign UUIDs, approved relay origin, world ID and the same 64 lowercase hexadecimal characters in `secret`. For example, replace the placeholder below before starting the services.
+
+```json
+[{"workspace":"11111111-1111-4111-8111-111111111111","campaign":"22222222-2222-4222-8222-222222222222","relay_url":"https://relay.example.org","world":"lantern-coast","secret":"<unique wizard signing key>"}]
+```
+
+Keep the key out of source control, logs and browser settings. Configure both [origin lists](#browser-relay-access) and restart the relay and PWQ Server. Use one relay process per world. Its short-lived replay cache clears on restart. Managed relays provision signing keys automatically.
+
+**Legacy pairing and lookups.** On deployments without signing, enable **Allow desktop library**, close any other GM library reader and choose **Review for Foundry**. On a trusted HTTPS site, enter the separate GM desktop library token and choose **Send for GM approval**. Live name lookup also needs this separate permission. Never enter the GM roster or registration key.
 
 Check that the Foundry preview names **PWQ Exports** before approving. Upgrade the module and relay together if the preview only mentions an encounter journal. The saved PWQ entry stays in your library.
 

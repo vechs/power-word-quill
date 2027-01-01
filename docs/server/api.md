@@ -68,6 +68,10 @@ This exercises the browser, Android and desktop **protocols**. For a device test
 
 A session GET with `?version_only=true` returns only the numeric version after the usual access checks. The server editor checks this stamp every 30 seconds while visible and when returning online or to the foreground. An open draft, review, attached recording or active confidence overlay pauses automatic replacement. Standalone files and desktop shares do not poll.
 
+Read the public `GET /compatibility.json` or `GET /api/v1/compatibility.json` under the server base path. Schema 1 reports the server’s supported API majors, the desktop and Android requirements for the same build, and the relevant relay routes and connector capabilities. Untagged images can report a Git revision with a null release. The response contains no account, campaign or installed device inventory. API responses advertise supported majors in `PWQ-API-Versions`.
+
+Read the configured relay’s own `/compatibility.json` for the relay build. A shared relay can return a null connector version. Use the authorised wizard socket’s `ready` message for the live world's capabilities. Never treat public discovery as permission to publish.
+
 Use the same HTTPS origin for the browser and API. The version prefix is `/api/v1` relative to the [configured base path](deploy.md#hosting-under-a-subpath). `GET /health` outside the prefix is a process health check. `GET /ready` checks the database listener, writer and migration markers alongside drain state and the optional shared media probe. See [health probes and monitoring](deploy.md#health-probes-and-monitoring) for the separate opt-in metrics listener. Use JSON request bodies and send credentials as `Authorization: Bearer <token>`. Never put a token in a URL. Login sessions expire after 12 hours. Device tokens expire after 180 days and cannot administer accounts or issue independent tokens. QR approval creates a dependent desktop or browser credential. Revoking the parent revokes the dependent credential.
 
 | Routes relative to the prefix | Purpose |
@@ -260,7 +264,7 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 | `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
 | `POST /copy` | Send the source `base` and draft `id`, the destination `workspace_id` and `campaign_id`, and its `target_base` revision. Receive a fresh destination draft `id` and its campaign's updated `revision`. |
 | `POST /sources` | Send `base` and `id` to review the permitted excerpts for a cited proposal. Requires a full browser sign-in. |
-| `POST /review` | Send `base` and `id` to validate a saved draft and obtain the campaign’s browser-enabled relay destination visible to the GM. The server never writes to Foundry. |
+| `POST /review` | Send `base` and `id` to validate a saved draft and obtain the campaign’s browser-enabled relay destination visible to the GM. For paired exports, echo the complete snapshot `review_target` as `destination`. The server checks the relay revision, world and origin and returns `approval.ticket` and `approval.wire`. Send the ticket on the approved wizard socket, wait for `wizard_grant` and required feature flags, then send the exact wire string once. Never log, persist or retry a grant. The server never writes to Foundry. |
 
 Each entry includes `status` (`draft` or `saved`) and `collection` (for example `Coast/Beacon Hill`). Omitting either field preserves it on edits. New entries default to draft at the root. An empty string moves an entry to the root. Use up to six slash-separated names of 1–48 characters each, at most 256 UTF-8 bytes overall. Omit leading and trailing whitespace, control characters, backslashes and dot segments. Collection labels and status are independent of the game document and never appear in a Foundry submission.
 
