@@ -1333,3 +1333,32 @@ fn paired_review_binds_temporary_art_to_saved_digest() {
         assert!(!format!("{:?}", app.wizard_workspace()).contains("/wizard/artwork/"));
     }
 }
+
+#[test]
+fn roster_and_loot_are_optional_edits_before_save() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:encounter", "");
+    app.accounts.wizard.data["party_levels"] = json!([1, null, 3]);
+    assert_eq!(app.party_estimate(), None);
+    app.accounts.wizard.data["party_levels"] = json!([4, 2, 3, 3]);
+    assert_eq!(app.party_estimate(), Some((3, 4, true)));
+    app.accounts_action("a:wizard-party", "");
+    app.set("wizard-name", "Crossing");
+    app.set("wizard-description", "Guard the ford.");
+    app.set("wizard-0-name", "Guard");
+    app.set("wizard-0-level", "3");
+    app.set("wizard-0-count", "2");
+    for _ in 0..2 {
+        app.accounts_action("a:wizard-balance", "");
+        assert!(format!("{:?}", app.wizard_workspace()).contains("40 gp total"));
+        app.accounts_action("a:wizard-loot", "");
+    }
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:wizard-save", "");
+    let d = &last(&app)["body"]["draft"];
+    assert_eq!(d["party_level"], 3);
+    assert_eq!(
+        d["description"],
+        "Guard the ford.\n\nLoot · [[Healing Potion (Lesser)|Consumable]] and 28 gp (40 gp total)"
+    );
+}

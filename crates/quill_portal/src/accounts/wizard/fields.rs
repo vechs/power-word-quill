@@ -475,6 +475,29 @@ impl App {
         }
         Ok(row)
     }
+    pub(super) fn party_estimate(&self) -> Option<(i64, usize, bool)> {
+        let levels = self.accounts.wizard.data["party_levels"].as_array()?;
+        if !(1..=12).contains(&levels.len()) {
+            return None;
+        }
+        let mut sorted = levels
+            .iter()
+            .map(|n| n.as_i64().filter(|n| (1..=20).contains(n)))
+            .collect::<Option<Vec<_>>>()?;
+        sorted.sort_unstable();
+        let mid = sorted.len() / 2;
+        let level = (sorted[mid] + sorted[(sorted.len() - 1) / 2] + 1) / 2;
+        Some((level, sorted.len(), sorted.first() != sorted.last()))
+    }
+
+    pub(super) fn wizard_loot(&self, xp: i32) -> Option<String> {
+        quill_design::pf2e::loot(
+            self.get("wizard--party_level").trim().parse().ok()?,
+            self.get("wizard--party_size").trim().parse().ok()?,
+            xp,
+        )
+    }
+
     pub(super) fn wizard_estimate(&self) -> Option<quill_design::pf2e::Estimate> {
         let groups = (0..self.accounts.wizard.creatures)
             .map(|i| {

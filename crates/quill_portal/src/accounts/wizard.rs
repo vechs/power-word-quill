@@ -430,6 +430,34 @@ impl App {
             {
                 self.pf_action(a.trim_start_matches("a:wizard-pf:"));
             }
+            "a:wizard-party"
+                if step == Step::Edit && w.kind == "encounter" && w.data["system"] == "pf2e" =>
+            {
+                if let Some((level, count, _)) = self.party_estimate() {
+                    self.set("wizard--party_level", level.to_string());
+                    self.set("wizard--party_size", count.to_string());
+                }
+            }
+            "a:wizard-loot"
+                if step == Step::Balance && w.kind == "encounter" && w.data["system"] == "pf2e" =>
+            {
+                if let Some(loot) = self.wizard_estimate().and_then(|e| self.wizard_loot(e.xp)) {
+                    let old = self.get("wizard-description").trim_end();
+                    if !old.contains(&loot) {
+                        let next = if old.is_empty() {
+                            loot
+                        } else {
+                            format!("{old}\n\n{loot}")
+                        };
+                        if next.chars().count() > 3000 {
+                            self.notice = "Shorten the description before adding loot.".into();
+                            return;
+                        }
+                        self.set("wizard-description", next);
+                    }
+                    self.accounts.wizard.step = Step::Edit;
+                }
+            }
             "a:wizard-balance"
                 if step == Step::Edit && w.kind == "encounter" && w.data["system"] == "pf2e" =>
             {

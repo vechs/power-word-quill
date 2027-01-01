@@ -192,9 +192,55 @@ pub fn estimate(level: i32, size: i32, groups: &[(i32, i32)]) -> Option<Estimate
     })
 }
 
+/// A planning suggestion, not a PF2e award rule. Allocate a share of the
+/// four-character level budget (GM Core, Party Treasure by Level) based on
+/// encounter XP. The encounter cost already reflects the size of the party.
+/// Cap the share at an extreme encounter and keep the final amount editable.
+#[must_use]
+pub fn loot(level: i32, size: i32, xp: i32) -> Option<String> {
+    const TOTAL_GP: [i32; 20] = [
+        175, 300, 500, 850, 1350, 2000, 2900, 4000, 5700, 8000, 11500, 16500, 25000, 36500, 54500,
+        82500, 128000, 208000, 355000, 490000,
+    ];
+    if !(1..=20).contains(&level) || !(1..=12).contains(&size) || xp <= 0 {
+        return None;
+    }
+    let budget = (TOTAL_GP[usize::try_from(level - 1).ok()?] * xp.min(40 * size) + 500) / 1000;
+    // PF2e v14 equipment pack. Leave at least half for coin or a GM choice.
+    let potion = [
+        (18, 5000, "Major"),
+        (12, 400, "Greater"),
+        (6, 50, "Moderate"),
+        (3, 12, "Lesser"),
+        (1, 4, "Minor"),
+    ]
+    .into_iter()
+    .find(|&(rank, price, _)| rank <= level && price * 2 <= budget);
+    Some(if let Some((_, price, grade)) = potion {
+        let gold = budget - price;
+        format!("Loot · [[Healing Potion ({grade})|Consumable]] and {gold} gp ({budget} gp total)")
+    } else {
+        format!("Loot · {budget} gp")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_loot_uses_the_party_budget_once_and_caps_extreme_encounters() {
+        assert_eq!(loot(1, 4, 10).as_deref(), Some("Loot · 2 gp"));
+        assert_eq!(
+            loot(3, 4, 80).as_deref(),
+            Some("Loot · [[Healing Potion (Lesser)|Consumable]] and 28 gp (40 gp total)")
+        );
+        assert_ne!(loot(3, 4, 40), loot(3, 4, 80));
+        assert_eq!(loot(3, 4, 80), loot(3, 5, 80));
+        assert_eq!(loot(20, 12, 480), loot(20, 12, i32::MAX));
+        assert!(loot(0, 4, 40).is_none());
+        assert!(loot(20, 13, 40).is_none());
+    }
 
     #[test]
     fn changes_reproduce_their_estimate_without_dropping_a_group() {

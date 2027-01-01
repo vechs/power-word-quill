@@ -163,6 +163,21 @@ impl App {
                     "small",
                     "Use / for nested collections. Leave blank for the library root.",
                 ));
+                if pf
+                    && w.kind == "encounter"
+                    && let Some((level, count, mixed)) = self.party_estimate()
+                {
+                    rows.push(
+                        button(
+                            format!("Use party · {count} characters · level {level}"),
+                            "a:wizard-party",
+                        )
+                        .glyph(Glyph::Group.path()),
+                    );
+                    if mixed {
+                        rows.push(caption("small","Mixed levels. The median rounds up. Adjust the estimate for your group."));
+                    }
+                }
                 rows.push(self.wizard_grid(&w.kind, ""));
                 if pf && matches!(w.kind.as_str(), "monster" | "item") {
                     self.pf_editor(&mut rows);
@@ -255,6 +270,19 @@ impl App {
                             .collect::<Vec<_>>()
                             .join(" · "),
                     ));
+                    if let Some(suggestion) = self.wizard_loot(report.xp) {
+                        rows.push(caption("h3", "Suggested treasure"));
+                        rows.push(text(
+                            "p",
+                            suggestion.replace("[[", "").replace("|Consumable]]", ""),
+                        ));
+                        rows.push(caption("small","Estimated share of treasure for this level. Adjust for earlier rewards."));
+                        rows.push(
+                            command("Add to description", "a:wizard-loot")
+                                .glyph(Glyph::Add.path())
+                                .disabled(self.get("wizard-description").contains(&suggestion)),
+                        );
+                    }
                     if report.alternatives.is_empty() {
                         rows.push(caption("p","No other threat tier fits a single count change. Try a different level or group."));
                     } else {

@@ -56,6 +56,14 @@ In a description, write `[[Fireball]]` to link an item by name. Use `[[Fireball|
 - Monsters need their own embedded items. The connector copies matching mechanics into the NPC, applies the reviewed values and leaves the sources alone. For custom features with no match it uses the wizard fields.
 - Matched spells appear under their casting entry. Check prepared slots and repeated uses on the sheet. Unresolved spells remain in the GM notes for manual completion. A partial receipt means you should inspect the created NPC before doing anything else.
 
+### Prepare an encounter
+
+Set the levels of active characters under **Campaigns → Characters**. When all levels are present for a party of one to twelve, **Use party** fills in the size and level. For mixed levels PWQ uses the median rounded up. Adjust both values for the actual participants.
+
+Choose **Check balance** for a treasure suggestion. PWQ estimates a share of the [PF2e treasure budget for the level](https://2e.aonprd.com/Rules.aspx?ID=2656) using the encounter XP divided by 1,000, capped at the extreme budget for this party size. This is a planning estimate. Adjust for rewards already distributed and the pace of advancement. A suitable healing potion can replace part of the coin value. **Add to description** appends the editable suggestion to the draft. No inventory changes happen automatically.
+
+If Monk’s Enhanced Journal has registered its Encounter sheet, the connector offers it for the private encounter journal with the NPCs you linked in the Foundry preview. Without the module you get a regular journal. Both paths keep the linked inactive Scene and unstarted Combat.
+
 ### Find a component
 
 - **Filter library** searches available Campaign Library components locally. **Search packs** sends the search term to your PWQ server to check its configured pack index. Choose a match and **Add selected**, then check the copied fields. A name alone gives no action cost. For a name-only match, choose the cost explicitly. A passive belongs under **Passives**.
