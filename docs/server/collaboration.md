@@ -99,6 +99,18 @@ Choose **Ask workspace worker** to use a language worker registered in your work
 
 Review up to six suggested rules. Check every selector, value and condition. The model may return no supported rule. **Add to editor** stages new rules alongside existing ones, skipping duplicates. If the combined list exceeds 32 rules, edit the action manually. Saving the entry and requesting Foundry review are separate decisions.
 
+### Live Foundry catalogue
+
+Deploy the matching connector and relay, including support for WebSocket upgrades on `/v2/browser-catalogue`. Use the [origin allowlists](#browser-relay-access) and [per-campaign signing setup](#create-a-document-in-foundry). A server with a managed relay control plane prefers Foundry. Self-hosted deployments initially use the operator index and can choose **Use Foundry** for a paired campaign. No automatic fallback occurs on refusal, expiry or disconnection.
+
+1. Choose PF2e and **Connect Foundry** as the campaign GM. Keep the active full GM signed in to the world. Compare the displayed code in both windows. Deny an unexpected prompt.
+2. Approve only the world Actors, Items or compendiums you intend to share. The approval covers a single requesting GM and campaign for five minutes. Opt in separately to public descriptions. Installing a module does not establish permission to reuse its contents.
+3. Search templates, choose a component or add monsters to an encounter. **Remaster Only** uses the source flag. Search pages contain up to 20 Foundry matches. Narrow a component search to reach further entries. If the selection exceeds 40,000 indexed entries, reconnect with fewer packs.
+4. Review omissions and supply missing descriptions before saving. The editor accepts NPCs and supported equipment, including integral gold prices. Other supported Item types appear as references or monster components. The connector omits unsupported automation, raw scripts, art, GM notes and Foundry identifiers. A selected projection must fit 128 KiB and its draft must fit the editor budget.
+5. **Disconnect catalogue** ends the selection. On a lost connection, reconnect and approve sources again. Refresh the wizard after changing the campaign relay. Removing source access does not delete creations already saved.
+
+The active Foundry GM tab holds the directory. Each read uses its own signed grant. PWQ Server sees the search request and verifies the current campaign and destination again before the editor uses the response. Results travel through the relay directly to the GM client. The operator pack file, database and offline snapshots do not receive the live directory. A saved creation retains a campaign-restricted source marker and publication label. The label is supplied by the client. This marker enforces restrictions on tracked creations and does not establish ownership or prevent manual transcription. The operator catalogue has a separate rights policy.
+
 ### Optional PF2e pack cache
 
 You can save and copy drafts without connecting to Foundry or installing packs. For **Browse templates**, the server operator can index a compatible [PF2e source checkout](https://github.com/foundryvtt/pf2e/tree/v14-dev/packs/pf2e). Review the [project’s licensing notes](https://github.com/foundryvtt/pf2e/blob/v14-dev/README.md#licenses) before providing pack content to others. Use a dedicated directory outside the web root. Never mix the pack index with recordings, private material or credentials.

@@ -22,9 +22,13 @@ On desktop, select the **Campaign wizard** tab or press **⌘5** on macOS or **C
 
 ### Start from an indexed monster
 
-Templates require an operator-reviewed catalogue. Check **Licenses → Game content** for the active publications and review the saved credits before exporting. A permitted new creation includes its credits in the Item description, NPC GM notes or Encounter journal. Existing Foundry items stay unchanged. Premium pack portraits and tokens stay in Foundry. Use only artwork you have permission to upload or share.
+On PWQ Cloud, choose **Connect Foundry** in Campaign wizard. Compare the code with the prompt in the active GM’s Foundry tab. Select the world directories or compendium packs you want to share for five minutes. Public descriptions are optional and off by default. Use **Disconnect catalogue** to end access early. A new approval replaces the previous one. Only share material you have permission to use in this campaign.
 
-1. In a PF2e campaign, open the destination collection and choose **Browse templates**. The server needs a [PF2e pack index](../server/collaboration.md#optional-pf2e-pack-cache).
+A live search returns names and source information. Selecting a template fetches the supported mechanics for that entry. Save a creation explicitly to retain it in the campaign. The wizard excludes these creations from AI, MCP and cross-campaign transfers. You can return them to the original paired destination through the normal GM review. Changing the relay revision blocks that return. [See setup and limits](../server/collaboration.md#live-foundry-catalogue).
+
+If your operator offers a separate catalogue, choose **Use operator index** to search it explicitly. Check **Licenses → Game content** for the active publications and review the saved credits before exporting. A permitted new creation includes its credits in the Item description, NPC GM notes or Encounter journal. Existing Foundry items stay unchanged. Premium pack portraits and tokens stay in Foundry. Use only artwork you have permission to upload or share.
+
+1. In a PF2e campaign, open the destination collection and choose **Browse templates**. Choose the approved Foundry sources or an [operator-provided index](../server/collaboration.md#optional-pf2e-pack-cache).
 2. Select **monster**. Search by name or leave it blank and choose **Search packs**. The book title or pack name helps distinguish creatures with the same name. **Remaster Only** includes only creatures explicitly marked as Remaster in the source. Turn it off to include Legacy and unlabelled creatures. Use **Next page** to see more.
 3. Choose a monster. Review **Missing or partial mechanics** when shown. Select a checked component to drop it, or select it again to restore it. **Back to results** lets you try a different monster.
 4. Check **Action descriptions needed**. The preview includes available public text and spell counts. An ellipsis can indicate shortened text. For actions without source text, supply your own description or choose **Skip undescribed actions** to deselect them and their rules. You can reselect individual actions before copying.

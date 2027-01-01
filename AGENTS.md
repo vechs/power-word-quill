@@ -592,3 +592,13 @@ For changes to database routing, write acknowledgements or readiness, exercise `
 Keep campaign player levels optional. Only project level values into the GM encounter builder. Require a complete party before offering automatic size and level. Loot is an editable suggestion and never a grant. Test mixed groups and repeated additions in the shared wizard.
 
 Keep wizard authoring independent of managed subscriptions. Add new game systems with their own publication, projection and notice validators. Never infer rights from pack availability or Remaster status. Reject unreviewed caches, preserve source notices through edits and transfers and require explicit AI and export grants. Test notice retention and revocation in the synthetic wizard, worker and connector fixtures. Never commit real pack data or private review inventories.
+
+
+Keep PF2e catalogue grants independent from GM publication, browser libraries and
+offline snapshots. Query only approved sources through the current campaign
+destination. Validate again after the reply and before copying a preview.
+Never let a failed live query select an operator source automatically. Retain
+campaign-only provenance on explicit saves, roster additions and component
+copies. Forbid AI, MCP and transfer of these entries. With the matching
+connector checkout set `PWQ_CONNECTOR_DIR` and run
+`python3 tests/server/catalogue_parity.py` plus the wizard fixtures.
