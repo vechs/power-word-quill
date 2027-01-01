@@ -183,41 +183,40 @@ impl App {
         self.connection.state(self.campaign_paused())
     }
 
+    pub(super) fn campaign_control(&self) -> Node {
+        let editable = matches!(self.role().as_str(), "owner" | "gm");
+        let (label, glyph) = quill_design::navigation::campaign_control(editable);
+        command(label, "a:campaign-admin").glyph(glyph.path())
+    }
+
     pub(super) fn campaign_picker(&self) -> Node {
         let name = s(&self.selected, "campaign");
         if self.demo {
             return text("h2", name);
         }
         let (glyph, status) = self.status();
-        let edit =
-            matches!(self.role().as_str(), "owner" | "gm") && self.administration_available();
-        group(
-            "campaign-picker",
-            vec![
-                button(name, "drawer")
-                    .class("campaign-name")
-                    .checked(self.drawer)
-                    .hint(format!(
-                        "{} · {} · {name}",
-                        self.message("Choose campaign"),
-                        s(&self.workspace, "name")
-                    )),
-                command(status, "x:status")
-                    .hint("Campaign connection")
-                    .class(if glyph == Glyph::CloudOffline {
-                        "tool-icon offline"
-                    } else {
-                        "tool-icon"
-                    })
-                    .glyph(glyph.path()),
-                if edit {
-                    command("Campaign settings", "a:campaign-admin").glyph("edit")
+        let mut parts = vec![
+            button(name, "drawer")
+                .class("campaign-name")
+                .checked(self.drawer)
+                .hint(format!(
+                    "{} · {} · {name}",
+                    self.message("Choose campaign"),
+                    s(&self.workspace, "name")
+                )),
+            command(status, "x:status")
+                .hint("Campaign connection")
+                .class(if glyph == Glyph::CloudOffline {
+                    "tool-icon offline"
                 } else {
-                    command("Campaign details", "x:status").glyph(Glyph::Book.path())
-                }
-                .class("tool-icon"),
-            ],
-        )
+                    "tool-icon"
+                })
+                .glyph(glyph.path()),
+        ];
+        if self.administration_available() && !self.campaign_paused() {
+            parts.push(self.campaign_control().class("tool-icon"));
+        }
+        group("campaign-picker", parts)
     }
     pub(super) fn connection_details(&self) -> Node {
         let count = arr(&self.catalog, "sessions")

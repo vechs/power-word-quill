@@ -11,6 +11,7 @@ use std::{sync::Arc, time::Duration};
 
 #[cfg(target_os = "android")]
 mod android;
+mod campaign;
 mod corrections;
 #[cfg(any(target_os = "ios", test))]
 mod ios;
@@ -32,6 +33,7 @@ enum Page {
     Sync,
     Server,
     Campaigns,
+    CampaignSettings,
     Knowledge,
     Wizard,
     Sessions,
@@ -49,6 +51,7 @@ impl Page {
             Self::Sync => "Local Sync",
             Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
+            Self::CampaignSettings => "Campaign settings",
             Self::Knowledge => "Knowledge",
             Self::Wizard => "Campaign wizard",
             Self::Sessions => "Sessions",
@@ -91,6 +94,7 @@ pub struct Reader {
     selected: Option<String>,
     opening: Option<String>,
     campaign: Option<String>,
+    roster: Option<campaign::Panel>,
     prefs: Preferences,
     appearance: appearance::Appearance,
     drawer: bool,
@@ -137,7 +141,7 @@ impl Reader {
                         if reader.poll_appearance() {
                             cx.notify();
                         }
-                        if reader.poll_reader() {
+                        if reader.poll_reader() | reader.poll_roster() {
                             cx.notify();
                         }
                     })
@@ -167,6 +171,7 @@ impl Reader {
             selected: None,
             opening: None,
             campaign: None,
+            roster: None,
             prefs,
             appearance: appearance::Appearance::local(prefs),
             drawer: false,
@@ -232,6 +237,9 @@ impl Reader {
             self.reference = None;
         }
         self.update_knowledge(&old);
+        if self.page == Page::CampaignSettings && !self.current_roster() {
+            self.goto(Page::Sessions);
+        }
         let lines = &self.state.lines;
         let live = self.session().is_some_and(|s| s.live);
         if old.account_id != self.state.account_id
@@ -343,7 +351,8 @@ impl Reader {
             } else if going_back {
                 self.returns.clear();
             } else if page == Page::Wizard
-                || (page == Page::Settings && self.page != Page::Wizard)
+                || (matches!(page, Page::Settings | Page::CampaignSettings)
+                    && self.page != Page::Wizard)
                 || (self.page == Page::Knowledge
                     && (page.needs_session() || page == Page::References))
                 || (matches!(self.page, Page::Actors | Page::Highlights | Page::Review)
@@ -391,7 +400,13 @@ impl Reader {
         if page == Page::Settings && page != self.page {
             self.refresh_appearance();
         }
+        if page != Page::CampaignSettings {
+            self.roster = None;
+        }
         self.page = page;
+        if page == Page::CampaignSettings && !self.current_roster() {
+            self.request_roster(None);
+        }
         if page == Page::Wizard {
             self.poll_wizard();
         }
@@ -643,6 +658,7 @@ impl Render for Reader {
                                                 }
                                                 Page::References => self.references(cx),
                                                 Page::Settings => self.settings(cx),
+                                                Page::CampaignSettings => self.roster_panel(cx),
                                                 Page::Transcript
                                                 | Page::Knowledge
                                                 | Page::Wizard

@@ -39,6 +39,8 @@ impl ServerSession {
 
 #[derive(Deserialize)]
 pub(super) struct ServerCatalog {
+    #[serde(default)]
+    role: String,
     id: String,
     name: String,
     references: Vec<Reference>,
@@ -60,14 +62,22 @@ impl ServerCatalog {
         self.selected(selected)?.access.clone()
     }
 
-    // A workspace owner or editor might not be a GM in any campaign.
+    // Designer navigation includes campaign owners and explicit GMs.
     // Intersect server roles with precisely the sessions the phone can open.
     pub(super) fn gm_campaigns(&self) -> HashSet<String> {
         self.sessions
             .iter()
             .filter(|s| s.downloadable())
             .map(|s| &s.session.campaign_id)
-            .filter(|id| self.campaign_roles.get(*id).is_some_and(|r| r == "gm"))
+            .filter(|id| {
+                self.owned_campaigns.contains(id)
+                    || (matches!(self.role.as_str(), "owner" | "gm")
+                        && !self.campaign_roles.contains_key(*id))
+                    || self
+                        .campaign_roles
+                        .get(*id)
+                        .is_some_and(|r| matches!(r.as_str(), "gm" | "owner"))
+            })
             .cloned()
             .collect()
     }

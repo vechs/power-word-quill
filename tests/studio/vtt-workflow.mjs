@@ -51,9 +51,14 @@ function syntheticIndex(){
     return {format:7,projection:'policy-mechanics-v1',notices:{[notice_id]:body},system:'pf2e',revision:'synthetic',sources,entries}
 }
 
-async function exercise(origin,_,password){
-    const url=origin+(prefix ? prefix.slice(1)+'/' : '')
-    return browser(url,host=>exerciseWorkspace(host,url,password))
+async function exercise(origin,_,password,replica){
+    const base=root=>root+(prefix ? prefix.slice(1)+'/' : '')
+    const url=base(origin)
+    const binding=await browser(url,host=>exerciseWorkspace(host,url,password))
+    await replica({PWQ_WIZARD_BINDINGS:JSON.stringify([binding])},async second=>{
+        const paired=base(second)
+        await browser(paired,host=>exerciseWorkspace(host,paired,password,true))
+    })
 }
 
 // Configure a review destination without connecting or submitting any proposal.
@@ -67,12 +72,44 @@ async function enableReview(url,password){
         return response.json()
     }
     token=(await api('login','POST',{username:'admin',password})).token
-    const root='workspaces/'+(await api('workspaces'))[0].id+'/campaigns'
+    const workspace=(await api('workspaces'))[0].id
+    const root='workspaces/'+workspace+'/campaigns'
     const [{id}]=await api(root)
-    await api(root+'/'+id+'/foundry-relay','PUT',{base:0,relay_url:'https://relay.example',world:'lantern',shared:true})
+    const preset={relay_url:'https://relay.example',world:'lantern'}
+    await api(root+'/'+id+'/foundry-relay','PUT',{base:0,...preset,shared:true})
+    return {...preset,workspace,campaign:id,secret:'a'.repeat(64)}
 }
 
-async function exerciseWorkspace(host,url,password){
+// Only replace the synthetic relay. The real server freshly signs each
+// operation and checks the destination again before showing its result.
+function installCatalogue(){
+    const Socket=window.WebSocket
+    window.WebSocket=class {
+        constructor(url,...args){
+            if(url!=='wss://relay.example/v2/browser-catalogue')return new Socket(url,...args)
+            queueMicrotask(()=>this.onopen?.())
+        }
+        close(){}
+        send(data){
+            const msg=JSON.parse(data)
+            if(!this.authorised){
+                if(msg.world!=='lantern'||!/^[a-f0-9]{64}$/.test(msg.proof))throw Error()
+                this.authorised=true
+                return
+            }
+            const lease='00112233-4455-6677-8899-aabbccddeeff'
+            if(msg.op==='open')this.answer({lease,count:3})
+            else if(msg.op==='search' && msg.lease===lease)this.answer({page:0,more:false,templates:[
+                {title:'Tidal Griffin',kind:'monster',publication:'Harbour Legends',pack:'Coastal Creatures',version:1,handle:0}
+            ]})
+            else if(msg.op==='close' && msg.lease===lease)this.answer({closed:true})
+            else throw Error()
+        }
+        answer(value){queueMicrotask(()=>this.onmessage?.({data:JSON.stringify(value)}))}
+    }
+}
+
+async function exerciseWorkspace(host,url,password,paired=false){
     const {evaluate,wait,call,capture}=host
     const has=text=>'document.body.innerText.includes('+JSON.stringify(text)+')'
     const click=label=>activate(host,label)
@@ -124,18 +161,41 @@ async function exerciseWorkspace(host,url,password){
         f.elements.password.value=${JSON.stringify(password)}
         f.requestSubmit()
     })()`)
+    if(paired){
+        await wait(has('The Lantern Coast'))
+        await host.visit(url+'wizard')
+        await wait(has('Open Foundry catalogue'))
+        await evaluate('('+installCatalogue.toString()+')()')
+        await click('Open Foundry catalogue')
+        await wait(has('Foundry · 3 sources'))
+        assert.equal(await evaluate(has('Pairing code')),false)
+        await click('Browse templates')
+        await click('Search packs')
+        await wait(has('Tidal Griffin'))
+        await shots('shared-compendiums')
+        await click('Disconnect catalogue')
+        await wait(has('Open Foundry catalogue'))
+        assert.equal(await evaluate(has('Tidal Griffin')),false)
+        return
+    }
     await click('New Campaign')
     await fillDialog(host,'Campaign name','The Lantern Coast')
     await click('Save')
     await wait(has('New note'))
     await host.visit(url+'campaign-admin')
     await wait(has('Become a GM'))
-    assert.equal(await evaluate(has('Campaign wizard')),false)
+    await click('Campaign wizard')
+    await checkWorkspace()
+    await wait(has('Set game system'))
+    assert.equal(await evaluate(has('MCP access')),false)
+    await shots('owner')
+    await host.visit(url+'campaign-admin')
     await click('Become a GM')
     await wait(has('This change appears'))
     await shots('role')
     await evaluate('[...document.querySelectorAll("[role=dialog] button")].find(b=>b.textContent==="Become a GM").click()')
-    await enableReview(url,password)
+    await wait(has('Step down as GM'))
+    const binding=await enableReview(url,password)
     await click('Campaign wizard')
     await checkWorkspace()
     await click('Set game system')
@@ -345,6 +405,7 @@ async function exerciseWorkspace(host,url,password){
     await click('Back to library')
     await wait(has(templateCopy+' · Saved'))
     console.log('Campaign GM, encounter evaluation, saved monster rules, library navigation and selective template copying passed')
+    return binding
 }
 
 const cache=await mkdtemp(join(tmpdir(),'pwq-template-index-'))

@@ -9,7 +9,7 @@ pub(super) struct Live {
     lease: String,
     count: u64,
     #[cfg(not(target_arch = "wasm32"))]
-    opened: Option<std::time::Instant>,
+    legacy_deadline: Option<std::time::SystemTime>,
     job: Option<Job>,
     answer: Value,
 }
@@ -26,11 +26,21 @@ pub(super) enum Job {
 }
 
 impl Wizard {
+    fn live_available(&self) -> bool {
+        // A campaign GM may draft without owning this campaign. The server
+        // provides the owner's scope after checking the paired GM destination.
+        let source = &self.data["catalogue"];
+        source["available"] == true
+            && s(source, "source").starts_with("foundry:")
+            && self.paired_target().is_some()
+    }
+
     pub(super) fn foundry(&self) -> bool {
-        !self
-            .live
-            .operator
-            .unwrap_or_else(|| self.data["catalogue"]["preferred"] != "foundry")
+        self.live_available()
+            && !self
+                .live
+                .operator
+                .unwrap_or_else(|| self.data["catalogue"]["preferred"] != "foundry")
     }
     pub(super) fn connected(&self) -> bool {
         self.foundry() && !self.live.lease.is_empty()
@@ -57,40 +67,27 @@ impl Wizard {
         if self.data["system"] != "pf2e" || !self.data["catalogue"].is_object() {
             return;
         }
-        let paired = self.paired_target().is_some();
-        if !paired && !self.foundry() {
+        if !self.live_available() {
             return;
         }
         let mut controls = vec![];
         if self.connected() {
-            controls.push(text(
-                "strong",
-                format!("Foundry · {} sources", self.live.count),
-            ));
+            let label = if self.live.count == 1 {
+                "Foundry · 1 source".into()
+            } else {
+                format!("Foundry · {} sources", self.live.count)
+            };
+            controls.push(text("strong", label));
             controls.push(
                 command("Disconnect catalogue", "a:wizard-cat-close").glyph(Glyph::Back.path()),
             );
-        } else if self.foundry() {
-            if paired {
-                controls.push(
-                    command("Connect Foundry", "a:wizard-cat-open").glyph(Glyph::Book.path()),
-                );
-                controls.push(text(
-                    "small",
-                    format!(
-                        "Confirm {} in Foundry · 5 minutes",
-                        s(&self.data["catalogue"], "code")
-                    ),
-                ));
-            } else {
-                controls.push(caption(
-                    "small",
-                    "Pair this campaign with Foundry to use its catalogue.",
-                ));
+        } else {
+            controls.push(
+                command("Open Foundry catalogue", "a:wizard-cat-open").glyph(Glyph::Book.path()),
+            );
+            if self.foundry() {
+                controls.push(command("Use operator index", "a:wizard-cat-operator"));
             }
-            controls.push(command("Use operator index", "a:wizard-cat-operator"));
-        } else if paired {
-            controls.push(command("Use Foundry", "a:wizard-cat-foundry").glyph(Glyph::Book.path()));
         }
         rows.push(row(controls));
     }
@@ -103,8 +100,10 @@ impl App {
             return false;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let expired =
-            lease.is_empty() && w.live.opened.is_some_and(|t| t.elapsed().as_secs() >= 300);
+        let expired = lease.is_empty()
+            && w.live
+                .legacy_deadline
+                .is_some_and(|t| t <= std::time::SystemTime::now());
         #[cfg(target_arch = "wasm32")]
         let expired = false;
         if expired || lease == w.live.lease {
@@ -128,15 +127,17 @@ impl App {
             return;
         }
         match action {
-            "a:wizard-cat-open" if !w.connected() => {
+            "a:wizard-cat-open" if !w.connected() && w.live_available() => {
+                w.reset_live();
+                w.live.operator = Some(false);
                 self.catalogue(Job::Open, json!({"op":"open"}))
             }
             "a:wizard-cat-close" if w.connected() => {
                 self.catalogue(Job::Close, json!({"op":"close"}))
             }
-            "a:wizard-cat-operator" | "a:wizard-cat-foundry" if !w.connected() => {
+            "a:wizard-cat-operator" if !w.connected() && w.foundry() => {
                 w.reset_live();
-                w.live.operator = Some(action == "a:wizard-cat-operator");
+                w.live.operator = Some(true);
             }
             _ => {}
         }
@@ -147,7 +148,7 @@ impl App {
             || w.paired_target().is_none()
             || (!matches!(job, Job::Open) && !w.connected())
         {
-            self.notice = "Connect Foundry and approve the sources first.".into();
+            self.notice = "Connect Foundry to browse the shared sources.".into();
             return;
         }
         if !matches!(job, Job::Open) {
@@ -207,10 +208,18 @@ impl App {
                 if s(&data, "lease").len() != 36 || !data["count"].is_u64() {
                     return false;
                 }
+                if data["count"] == 0 {
+                    w.reset_live();
+                    self.notice = "No sources shared. In Foundry, open Settings → PW: Quill (Connector) → Configure Compendiums, then reconnect.".into();
+                    return true;
+                }
                 w.live.lease = s(&data, "lease").into();
+                // Only older connectors issue a catalogue deadline.
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    w.live.opened = Some(std::time::Instant::now());
+                    w.live.legacy_deadline = data["until"].as_u64().and_then(|ms| {
+                        std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(ms))
+                    });
                 }
                 w.live.count = data["count"].as_u64().unwrap_or_default();
                 self.notice="Foundry connected. Selected content stays in this campaign and is excluded from AI.".into();

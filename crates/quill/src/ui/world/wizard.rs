@@ -1,33 +1,16 @@
 //! Native host for the same decision tree as Campaign Home. Credentials never enter that tree.
 use super::*;
-use crate::server::Api;
 use quill_portal::{NativeWizard, Node};
-use serde_json::{Value, json};
+#[cfg(pwq_knowledge_capture)]
+use serde_json::json;
 use std::{
     collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
 };
 
-struct Grant(Api);
-impl Drop for Grant {
-    fn drop(&mut self) {
-        let api = self.0.clone();
-        let _ = std::thread::Builder::new()
-            .name("wizard-close".into())
-            .spawn(move || {
-                let _ = api.remove_material("native/wizard");
-            });
-    }
-}
-struct Login {
-    user: Field,
-    password: Field,
-    factor: Field,
-}
 struct Scope {
     url: String,
     workspace: Uuid,
@@ -39,9 +22,6 @@ pub(super) struct Editor {
     id: Uuid,
     scope: Scope,
     cancel: Arc<AtomicBool>,
-    login: Option<Login>,
-    grant: Option<Arc<Grant>>,
-    deadline: Option<Instant>,
     model: NativeWizard,
     artwork: Option<Arc<gpui::Image>>,
     values: BTreeMap<String, Field>,
@@ -63,7 +43,6 @@ impl Editor {
         let s = &self.scope;
         app.workspace == Workspace::Wizard
             && !s.stop.load(Ordering::Acquire)
-            && self.deadline.is_none_or(|d| Instant::now() < d)
             && app.wizard_browser().is_some()
             && app.active == Some(s.campaign)
             && app
@@ -352,8 +331,7 @@ impl Editor {
 }
 impl Desktop {
     pub(in crate::ui) fn leave_wizard(&mut self) {
-        // Dropping the editor also cancels any pending browser sign-in and
-        // releases the short-lived native editing grant.
+        // Drop the pending read and ignore late replies without ending the device session.
         self.world.wizard = None;
     }
 
@@ -381,11 +359,10 @@ impl Desktop {
     }
 
     pub(in crate::ui) fn wizard_navigation_guarded(&self) -> bool {
-        self.world.wizard.as_ref().is_some_and(|e| {
-            // A cancellable sign-in owns no edits, even though the portable
-            // editor already has a pending initial library read.
-            e.grant.is_some() && e.valid(self) && e.model.navigation_guarded()
-        })
+        self.world
+            .wizard
+            .as_ref()
+            .is_some_and(|e| !e.error && e.valid(self) && e.model.navigation_guarded())
     }
 
     pub(super) fn recheck_wizard(&mut self, cx: &mut Context<Self>) {
@@ -427,16 +404,11 @@ impl Desktop {
             &w.id.to_string(),
             &c.id.to_string(),
             &c.name,
-            w.campaign_roles.get(&c.id).map_or("", String::as_str),
+            w.designer_role(c.id).unwrap_or_default(),
         ) else {
             return false;
         };
         model.enable_artwork();
-        let login = Login {
-            user: field(w.username.clone(), cx),
-            password: fields::password_field(cx),
-            factor: fields::password_field(cx),
-        };
         self.world.wizard = Some(Editor {
             artwork: None,
             id: Uuid::new_v4(),
@@ -449,15 +421,12 @@ impl Desktop {
                 stop,
             },
             model,
-            login: Some(login),
-            grant: None,
-            deadline: None,
             values: BTreeMap::new(),
             menu: None,
             busy: false,
             error: false,
         });
-        cx.notify();
+        self.wizard_request(cx);
         true
     }
     fn wizard_current(&self, id: Uuid) -> bool {
@@ -465,93 +434,6 @@ impl Desktop {
             .wizard
             .as_ref()
             .is_some_and(|e| e.id == id && e.valid(self))
-    }
-    fn wizard_login(&mut self, provider: bool, cx: &mut Context<Self>) {
-        let Some(e) = self
-            .world
-            .wizard
-            .as_ref()
-            .filter(|e| !e.busy && e.valid(self))
-        else {
-            return;
-        };
-        let Some(api) = self.server.client_for(&e.scope.url, &e.scope.stop) else {
-            return;
-        };
-        let Some(l) = &e.login else { return };
-        let cancel = Arc::clone(&e.cancel);
-        let browser = if provider {
-            let Ok((listener, link)) = quill_sync::signin::WizardBrowser::new(&e.scope.url) else {
-                self.error = Some(tr("Could not open the sign-in callback.").into());
-                cx.notify();
-                return;
-            };
-            cx.open_url(&link);
-            Some(listener)
-        } else {
-            None
-        };
-        let body = (!provider).then(||json!({"username":l.user.read(cx).as_str(),"password":l.password.read(cx).as_str(),"factor":l.factor.read(cx).as_str()}));
-        let url = e.scope.url.clone();
-        let id = e.id;
-
-        if let Some(edit) = &mut self.world.wizard {
-            edit.busy = true;
-            edit.login = None;
-        }
-        cx.notify();
-        let request = self.runtime.spawn_blocking(move || {
-            let post = |path: &str, data: &Value| {
-                if cancel.load(Ordering::Acquire) {
-                    return None;
-                }
-                let start = Instant::now();
-                Some((start, api.post_json::<Value>(path, data).ok()?))
-            };
-            let (start, mut result) = if let Some(listener) = browser {
-                listener
-                    .wait(&cancel, |proof| post("native/wizard/exchange", proof))
-                    .ok()?
-            } else {
-                post("native/wizard", &body?)?
-            };
-            let Value::String(token) = result["token"].take() else {
-                return None;
-            };
-            let ttl = result["expires_in"].as_u64()?.min(900);
-            let grant = Arc::new(Grant(Api::new(&url, token, Arc::default())?));
-            Some((start + std::time::Duration::from_secs(ttl), grant))
-        });
-        cx.spawn(async move |this, cx| {
-            let (deadline, grant) = request
-                .await
-                .ok()
-                .flatten()
-                .map_or((None, None), |(d, g)| (Some(d), Some(g)));
-            let _ = this.update(cx, |app, cx| {
-                if !app.wizard_current(id) {
-                    return;
-                }
-                if let Some(edit) = &mut app.world.wizard {
-                    edit.busy = false;
-                    edit.deadline = deadline;
-                    edit.error = grant.is_none();
-                    edit.grant = grant;
-                }
-                app.wizard_request(cx);
-            });
-            let Some(deadline) = deadline else { return };
-            cx.background_executor()
-                .timer(deadline.saturating_duration_since(Instant::now()))
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                if app.world.wizard.as_ref().is_some_and(|e| e.id == id) {
-                    app.world.wizard = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
     fn refresh_wizard_components(&mut self) {
         let w = &mut self.world;
@@ -601,10 +483,14 @@ impl Desktop {
         let Some(e) = &mut self.world.wizard else {
             return;
         };
-        let Some(grant) = e.grant.as_ref().map(Arc::clone) else {
+        if e.error {
+            return;
+        }
+        let Some(req) = e.model.request() else { return };
+        let Some(api) = self.server.client_for(&e.scope.url, &e.scope.stop) else {
+            e.error = true;
             return;
         };
-        let Some(req) = e.model.request() else { return };
         let id = e.id;
         let prefix = format!(
             "/workspaces/{}/campaigns/{}/wizard",
@@ -685,11 +571,9 @@ impl Desktop {
                         return None;
                     }
                     if let Some(bytes) = png {
-                        return grant.0.wizard_artwork(path.strip_prefix('/')?, &bytes).ok();
+                        return api.wizard_artwork(path.strip_prefix('/')?, &bytes).ok();
                     }
-                    grant
-                        .0
-                        .wizard(path.strip_prefix('/')?, method, &req["body"])
+                    api.wizard(path.strip_prefix('/')?, method, &req["body"])
                         .ok()
                 })
                 .await
@@ -705,7 +589,6 @@ impl Desktop {
                         e.model.reply(&tag, data);
                     } else {
                         e.model.failed(&tag);
-                        e.grant = None;
                         e.error = true;
                     }
                 }
@@ -757,34 +640,7 @@ impl Desktop {
         };
         let mut panel = div().flex().flex_col().gap_3().w_full().px_5().py_3();
         let mut back = None;
-        if let Some(l) = &e.login {
-            let explanation = tr(
-                "Confirm your account for 15 minutes of GM editing. Publication needs separate approval.",
-            );
-            let confirm = button("gm-confirm", tr("Confirm account"))
-                .bg(color(ACCENT))
-                .text_color(color(BACKGROUND))
-                .on_click(cx.listener(|app, _, _, cx| app.wizard_login(false, cx)));
-            let provider = button("gm-browser", tr("Sign in with browser"))
-                .on_click(cx.listener(|app, _, _, cx| app.wizard_login(true, cx)));
-            panel = panel.items_start().child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .w_full()
-                    .max_w(px(520.))
-                    .child(label(explanation))
-                    .child(input("gm-user", &l.user, tr("Username")))
-                    .child(input("gm-pass", &l.password, tr("Password")))
-                    .child(input(
-                        "gm-code",
-                        &l.factor,
-                        tr("Two-factor code (if enabled)"),
-                    ))
-                    .child(view::row().child(confirm).child(provider)),
-            );
-        } else if e.error {
+        if e.error {
             let problem = tr(
                 "Unable to confirm access or save changes. Check the saved drafts before retrying.",
             );
@@ -952,9 +808,6 @@ impl Desktop {
                 user: None,
                 stop: Arc::default(),
             },
-            login: None,
-            grant: None,
-            deadline: None,
             model,
             values: BTreeMap::new(),
             menu: None,

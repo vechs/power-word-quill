@@ -78,5 +78,10 @@ await withPreviews(async(origin,_,password)=>{
         await evaluate(results+'.querySelector(":scope > .picker-tier > button").click()')
         await wait('!'+nav+' && document.querySelector(".session-feed article")?.textContent.includes("Second bell rings.")')
         assert.equal(await evaluate(picker+'.textContent'),other)
+        const edit='document.querySelector(".campaign-picker button.tool-icon:last-child")'
+        assert.equal(await evaluate(edit+'.textContent'),'Campaign settings')
+        assert(await evaluate(edit+'.hasAttribute("data-glyph")'))
+        await evaluate(edit+'.click()')
+        await wait('location.pathname.endsWith("/campaign-admin") && document.querySelector(".admin-page h1")?.textContent==='+JSON.stringify(other))
     })
 })

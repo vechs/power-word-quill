@@ -9,7 +9,7 @@ pub struct Offline {
     pub(super) account: String,
     #[serde(default)]
     pub(super) queue: edits::drafts::Queue,
-    selected: Option<String>,
+    pub(super) selected: Option<String>,
     paused: BTreeSet<String>,
 }
 

@@ -3,7 +3,7 @@
 //! approval workflow. Drop this state whenever the authorised scope changes.
 use super::*;
 
-/// One volatile editor for a fully signed-in GM. The server authorises every request.
+/// One volatile editor for a signed-in campaign owner or GM. The server authorises every request.
 pub struct NativeWizard(App, bool);
 
 impl std::fmt::Debug for NativeWizard {
@@ -285,7 +285,8 @@ mod tests {
     #[test]
     fn shared_forms_keep_scope_and_reject_browser_only_actions() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";
-        assert!(NativeWizard::open(id, id, "Test", "owner").is_none());
+        assert!(NativeWizard::open(id, id, "Test", "owner").is_some());
+        assert!(NativeWizard::open(id, id, "Test", "viewer").is_none());
         let mut w = NativeWizard::open(id, id, "Test", "gm").expect("GM");
         assert_eq!(
             w.request().expect("load")["path"],

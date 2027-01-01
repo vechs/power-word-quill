@@ -450,9 +450,31 @@ impl Reader {
                 |r| r.goto(r.connection()),
             )));
         }
-        selector = selector.child(segment().child(icon("Settings", Glyph::Settings, |r| {
-            r.goto(Page::Settings)
-        })));
+        if self.can_edit_campaign() {
+            let (label, glyph) = quill_design::navigation::campaign_control(true);
+            let scope = self.state.account_id.clone();
+            let campaign = self.campaign.clone();
+            selector = selector.child(
+                segment().child(
+                    icons
+                        .tinted_icon_button("campaign-edit", tr(label), glyph.path(), palette.die)
+                        .size(px(metrics::TOUCH))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_click(cx.listener(move |reader, _, _, cx| {
+                            if reader.state.account_id == scope
+                                && reader.campaign == campaign
+                                && reader.dialog.is_none()
+                                && reader.can_edit_campaign()
+                            {
+                                reader.goto(Page::CampaignSettings);
+                                cx.notify();
+                            }
+                        })),
+                ),
+            );
+        }
         div()
             .flex()
             .flex_none()

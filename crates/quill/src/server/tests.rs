@@ -1389,3 +1389,28 @@ fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResu
     assert_eq!(attempts[0], attempts[1]);
     Ok(())
 }
+
+#[test]
+fn wizard_inference_requires_a_campaign_link_and_respects_scoped_grants() {
+    let campaign = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let mut w: Workspace = serde_json::from_value(json!({
+        "id":Uuid::new_v4(),"role":"owner","name":"Synthetic"
+    }))
+    .expect("workspace");
+    assert_eq!(w.designer_role(campaign), Some("owner"));
+    assert!(!w.explicit_designer(campaign));
+    w.owned_campaigns.push(campaign);
+    assert!(w.explicit_designer(campaign));
+    w.owned_campaigns.clear();
+    w.role = "gm".into();
+    w.campaign_id = Some(campaign);
+    assert!(w.explicit_designer(campaign));
+    assert_eq!(w.designer_role(other), None);
+    w.campaign_roles.insert(other, "gm".into());
+    assert!(w.explicit_designer(other));
+    w.campaign_roles.insert(campaign, "viewer".into());
+    assert_eq!(w.designer_role(campaign), None);
+    w.departed_campaigns.push(other);
+    assert!(!w.explicit_designer(other));
+}

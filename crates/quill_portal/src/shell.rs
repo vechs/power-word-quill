@@ -121,9 +121,7 @@ impl App {
                 pages.extend(self.knowledge_links());
             }
             if self.administration_available() && matches!(self.role().as_str(), "owner" | "gm") {
-                pages.push(
-                    command("Campaign settings", "a:campaign-admin").glyph(Glyph::Edit.path()),
-                );
+                pages.push(self.campaign_control());
             }
         }
         if self.administration_available() {
@@ -183,7 +181,7 @@ impl App {
                 }
             }
             if link.action.strip_prefix("tab:") == Some(self.tab.as_str())
-                || link.action == "collection:campaign" && self.tab == "Collections"
+                || link.action == "collection:campaign" && self.current_route() == "transfer"
             {
                 link.action = "close".into();
             }
@@ -289,7 +287,7 @@ impl App {
         for page in header.pages() {
             let mode = page.as_str();
             let button = if page == KnowledgePage::Transfer {
-                command(mode, "collection:campaign").checked(self.tab == "Collections")
+                command(mode, "collection:campaign").checked(self.current_route() == "transfer")
             } else {
                 let route = if page == KnowledgePage::Journal {
                     "Knowledge"
@@ -651,6 +649,36 @@ impl App {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn transfer_shortcut_switches_out_of_personal_and_workspace_libraries() {
+        for route in ["personal", "workspace", "transfer"] {
+            let mut app = App {
+                logged_in: true,
+                workspace: json!({"id":"w","user_id":"me","role":"owner"}),
+                selected: json!({"id":"c/s","campaign_id":"c","access":{}}),
+                ..App::default()
+            };
+            app.restore_route(route);
+            assert_eq!(app.current_route(), route);
+            let palette = app.navigation_sheet();
+            let link = palette.children[1]
+                .children
+                .iter()
+                .find(|n| n.text == "Transfer")
+                .expect("transfer destination");
+            assert_eq!(
+                link.action,
+                if route == "transfer" {
+                    "close"
+                } else {
+                    "collection:campaign"
+                }
+            );
+            app.action(&link.action, "");
+            assert_eq!(app.current_route(), "transfer");
+        }
+    }
 
     #[test]
     fn palette_reuses_available_knowledge_and_account_destinations() {

@@ -171,7 +171,12 @@ async function request({id,method,path,body,tag},deliver) {
             if(body.request.op==='open' && typeof data?.lease==='string' && data.lease.length===36){
                 const lease=data.lease
                 clearTimeout(catalogueExpiry)
-                catalogueExpiry=setTimeout(()=>deliver('catalogue-expired',lease),300000)
+                // Connector 0.3.0 issued an absolute expiry. Newer connectors
+                // retain the GM's choices and invalidate reads on settings changes.
+                if(Number.isSafeInteger(data.until)){
+                    const delay=Math.max(0,Math.min(2147483647,data.until-Date.now()))
+                    catalogueExpiry=setTimeout(()=>deliver('catalogue-expired',lease),delay)
+                }
             }
             if(body.request.op==='close')clearTimeout(catalogueExpiry)
         }

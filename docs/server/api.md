@@ -246,15 +246,17 @@ The workspace list and catalogue project the effective role in `campaign_roles`,
 
 ## Native wizard sign-in
 
-Send `POST /api/v1/native/wizard` with a registered app device bearer and the same account's `username`, `password` and optional `factor`. This uses the normal sign-in limits and requires a fresh factor if enrolled. A browser or restricted QR session is ineligible. Keep the returned `token` only in foreground memory. It replaces the previous lease on this device and expires in `expires_in` seconds, at most 900. End it with `DELETE /api/v1/native/wizard` using the lease bearer. Revoking the parent device also invalidates it.
+Current desktop and Android builds use the signed-in device bearer directly for design requests. Check the device and current campaign membership on every operation. A restricted browser QR session cannot use the wizard. No additional password, provider exchange or design timer is required.
+
+Older native builds can still call `POST /api/v1/native/wizard` with the device bearer, `username`, `password` and optional `factor`. Their legacy lease expires in at most 900 seconds and can be revoked with `DELETE /api/v1/native/wizard` using the lease bearer.
 
 For linked provider confirmation, start the native chooser at `/api/v1/oauth/choose` with the normal platform, loopback port, state and challenge plus `wizard=true`. Verify the callback state. Send the one-use `code` and original `verifier` to `POST /api/v1/native/wizard/exchange` with the linked device bearer. The provider account must match the device owner. The ordinary device exchange rejects this proof. Android requires a fresh foreground confirmation before redeeming it. Discard the proof on cancellation, expiry or a change of scope.
 
-This lease works for wizard list, system selection, templates, component searches, library edits, action suggestions, deletion, destinations and copying. Every operation rechecks campaign GM access and plan eligibility. Draft changes require edit permission. The lease cannot issue credentials, read source excerpts, manage the account, review a Foundry publication or access any other API.
+The legacy lease only covers design operations. It cannot issue credentials, read source excerpts, manage the account or review a Foundry publication.
 
 ## Campaign wizard
 
-All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{cid}/wizard`. Use a signed-in account with the effective **GM** role in that campaign. Workspace or campaign ownership alone does not grant access. Delegated device tokens cannot author or review drafts.
+All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{cid}/wizard`. A signed-in campaign owner or GM can design. The active campaign owner alone can request live catalogue reads. GM authority remains required for publication, MCP access and transfers.
 
 | Request | Behaviour |
 | --- | --- |
@@ -262,6 +264,7 @@ All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{c
 | `PUT` | Choose a supported system with `{"base":0,"system":"pf2e"}` or `{"base":0,"system":"dnd5e"}`. The latter supports manual item, monster and encounter drafts and same-system transfers only. Empty the library before switching. |
 | `POST` | Send `base` and `draft`. Omit `id` for a new creation or include its existing UUID to replace it. Optional sibling fields `status` and `collection` control placement. |
 | `DELETE /{id}?base=2` | Delete one library entry using the current revision. |
+| `POST /catalogue` | Send `base`, `destination` and `request` to authorise a single live catalogue operation against the paired GM’s saved sources. The connector serves the current selection while the GM is connected. |
 | `GET /destinations` | List other eligible campaigns with workspace and campaign names, UUIDs, game systems and wizard revisions. |
 | `POST /copy` | Send the source `base` and draft `id`, the destination `workspace_id` and `campaign_id`, and its `target_base` revision. Receive a fresh destination draft `id` and its campaign's updated `revision`. |
 | `PUT /{id}/artwork?base=2` | Attach or replace a saved PF2e monster or item image using a raw `image/png` body. Returns the updated wizard snapshot. |

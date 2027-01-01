@@ -1,6 +1,9 @@
 """Secret-free invitation review, individual revocation and racing registration."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
+import hashlib
 import json
+import secrets
 import subprocess
 
 from accounts import api
@@ -278,6 +281,25 @@ def check_players(env, west, east):
     level = roster + "/" + row["id"]
     update = dict(expected=None, level=1)
     api(west, level, token, update, "PUT", status=403)
+    # A signed-in phone can edit just levels. It cannot manage account
+    # assignments, perform stale edits, or pass this grant to a QR browser.
+    phone = api(west, "/native/password", body=dict(username="admin", password=password, platform="android"))
+    native = phone["token"]
+    assert api(east, roster, native)[0]["can_set_level"]
+    api(east, roster, native, dict(player_id=a), status=403)
+    api(east, level, native, update, "PUT", status=204)
+    api(west, level, native, update, "PUT", status=409)
+    api(west, level, native, dict(expected=1, level=None), "PUT", status=204)
+    verifier = secrets.token_urlsafe(32)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    qr = api(west, "/browser/qr", body=dict(challenge=challenge, origin="https://pwq.invalid"))
+    api(east, "/native/approve", native, dict(id=qr["id"]), status=204)
+    proof = dict(method="qr", id=qr["id"], verifier=verifier)
+    browser = api(west, "/browser/exchange", body=proof)["token"]
+    assert not api(east, roster, browser)[0]["can_set_level"]
+    api(east, level, browser, update, "PUT", status=403)
+    api(west, "/devices/" + phone["id"], admin, method="DELETE", status=204)
+    api(east, level, native, update, "PUT", status=401)
     assert api(west, level, admin, dict(expected=None), "PUT", status=None) in (400, 422)
     for invalid in (0, 21):
         api(west, level, admin, dict(update, level=invalid), "PUT", status=400)

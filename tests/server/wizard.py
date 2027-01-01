@@ -58,7 +58,10 @@ def exercise(env, west, east):
                  party_level=3, party_size=4, creatures=[dict(name="Guard", level=3, count=2)])
     missing = str(uuid4())
     api(west, path, status=401)
-    for denied in [owner, device, editor["token"], player["token"]]:
+    owner_device = api(west, "/devices", owner, dict(label="Owner desktop"))["token"]
+    for authorised in (owner, owner_device, device, gm):
+        assert api(east, path, authorised)["catalogue"]["available"] == (authorised in (owner, owner_device))
+    for denied in [editor["token"], player["token"], api(east,"/devices",player["token"],dict(label="Player phone"))["token"]]:
         api(west, path, denied, status=403)
         api(west, path + "/templates", denied, status=403)
         api(east, path, denied, select, "PUT", 403)
@@ -81,9 +84,10 @@ def exercise(env, west, east):
         assert data["role"] == "owner" and cid in data["owned_campaigns"]
         assert data["campaign_roles"] == {cid: "gm"} and data["owner_gm_campaigns"] == [cid]
     api(east, path, owner)
-    api(west, other_path, owner, status=403)
+    api(west, other_path, owner)
     api(west, grant, owner, disable, "PUT", 204)
-    api(east, path, owner, status=403)
+    api(east, path, owner)
+    api(east, path+"/destinations",owner,status=403)
     assert sql(f"SELECT count(*) FROM workspace_audit WHERE campaign_id='{cid}'") == "2"
     # A native design lease is tied to a full reauthentication of this device's
     # own account, never a substitute for login or a library credential.
@@ -191,22 +195,24 @@ def exercise(env, west, east):
     with server(dict(env, PWQ_WIZARD_BINDINGS=json.dumps([binding]))) as paired:
         target = api(paired, path, gm)["review_target"]
         assert target == dict(world=relay["world"], relay_url=relay["relay_url"], revision=2)
-        provider = api(paired, path, gm)["catalogue"]
+        provider = api(paired, path, owner_device)["catalogue"]
+        assert "code" not in provider and "source" not in api(paired, path, gm)["catalogue"]
         assert provider["preferred"] == "operator" and provider["source"].startswith("foundry:")
         read = dict(base=2, destination=target, request={"op":"open"})
         endpoint = path+"/catalogue"
         api(paired, endpoint, player["token"], read, status=403)
-        api(paired, endpoint, gm, dict(read, base=1), status=409)
+        api(paired, endpoint, gm, read, status=403)
+        api(paired, endpoint, owner_device, dict(read, base=1), status=409)
         api(paired, endpoint, gm, dict(read, destination=dict(target,revision=1)),status=403)
         api(paired, endpoint, gm, dict(read, request={"op":"wizard"}),status=422)
         api(paired, endpoint, gm, dict(read, request={"op":"open","scope":"other"}),status=422)
-        issued = api(paired, endpoint, gm, read)
+        issued = api(paired, endpoint, owner_device, read)
         wire, ticket = issued["wire"], issued["ticket"]
-        assert json.loads(wire)["scope"][:8]==provider["code"] and json.loads(wire)["op"]=="open"
+        assert len(json.loads(wire)["scope"]) >= 32 and json.loads(wire)["op"]=="open"
         assert hashlib.sha256(wire.encode()).hexdigest()==ticket["digest"]
         message = "pwq-catalogue-v1:{world}:{expires}:{nonce}:{digest}".format(**ticket)
         assert hmac.new(binding["secret"].encode(),message.encode(),"sha256").hexdigest()==ticket["proof"]
-        assert api(paired,endpoint,gm,dict(read,request={"op":"check"}))=={"current":True}
+        assert api(paired,endpoint,owner_device,dict(read,request={"op":"check"}))=={"current":True}
         api(paired,path,gm,dict(body,draft=draft,source_ids=["foundry:other:Private"]),status=403)
         request = dict(body, destination=target)
         api(paired, review, player["token"], request, status=403)
@@ -223,6 +229,14 @@ def exercise(env, west, east):
         message = "pwq-wizard-v1:{world}:{expires}:{nonce}:{digest}".format(**ticket)
         assert hmac.new(binding["secret"].encode(), message.encode(), "sha256").hexdigest() == ticket["proof"]
         assert binding["secret"] not in json.dumps(issuance)
+    # A workspace default and an explicit, different campaign owner can
+    # coexist. Exercise this separately from leave, which also removes access.
+    sql(f"INSERT INTO campaign_owners(workspace_id,campaign_id,user_id) VALUES ('{wid}','{cid}','{editor['user_id']}')")
+    api(east, path, owner_device, status=403)
+    assert api(west, path, editor["token"])["catalogue"]["available"]
+    assert not api(east, path, gm)["catalogue"]["available"]
+    sql(f"DELETE FROM campaign_owners WHERE {where}")
+    assert api(east, path, owner_device)["catalogue"]["available"]
     # Exercise a separately inserted proposal and preserve its origin on edits.
     sql(f"UPDATE wizard_drafts SET origin='mcp' WHERE {where}")
     edited = api(east, path, gm, dict(body, draft=dict(draft, party_size=5)))
@@ -245,16 +259,19 @@ def exercise(env, west, east):
         api(gated, path, owner, status=403)
         api(west, path + "/mcp", owner, dict(context=False))
         api(west, campaign + "/leave", owner, dict(action="transfer", successor=editor["user_id"]), status=204)
+        api(east, path, owner_device, status=404)
         api(gated, path, gm, status=403)
         sql(f"INSERT INTO intelligence_plans VALUES ('{editor['user_id']}',100,now()+interval '1 hour','west')")
         assert api(gated, path, gm)["revision"] == 3
-        api(gated, path, editor["token"], status=403)
+        assert api(gated, path, editor["token"])["catalogue"]["available"]
+        api(gated, path + "/mcp", editor["token"], dict(context=False), status=403)
         assert not sql(f"SELECT 1 FROM campaign_gm_grants WHERE {where}")
         assert not sql(f"SELECT 1 FROM wizard_keys WHERE {where}")
         api(east, grant, editor["token"], enable, "PUT", 204)
         api(gated, path, editor["token"])
         api(west, grant, editor["token"], disable, "PUT", 204)
-        api(gated, path, editor["token"], status=403)
+        assert api(gated, path, editor["token"])["catalogue"]["available"]
+        api(gated, path + "/mcp", editor["token"], dict(context=False), status=403)
 
     fill = f"""INSERT INTO wizard_drafts(workspace_id,campaign_id,id,system,draft,origin)
         SELECT workspace_id,campaign_id,gen_random_uuid(),system,draft,origin
@@ -397,7 +414,8 @@ def transfers(env, west, east):
     saved = api(west, x, gm, dict(base=moved["revision"], draft=monster, **location))
     mid = next(row["id"] for row in saved["drafts"] if row["draft"] == monster)
     selected = dict(base=saved["revision"], id=mid)
-    api(east, x, owner, status=403)
+    api(east, x, owner)
+    api(east, x + "/review", owner, selected, status=403)
     review = api(east, x + "/review", gm, selected)
     assert review["draft"] == npc and review["preserved_count"] == 1
     dest = api(west, y, gm)["revision"]
@@ -524,7 +542,7 @@ def artwork(env, host):
         api(host,path.removesuffix("/wizard")+"/owner-gm",owner,
             dict(enabled=False,expected=True,confirmation="GM"),"PUT",204)
         fetch(signed["draft"]["artwork"]["url"],404)
-        api(east,endpoint+"?base=7",owner,status=403)
+        assert api(east,endpoint+"?base=7",owner)
 
 
 if __name__ == "__main__":

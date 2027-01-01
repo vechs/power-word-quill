@@ -8,6 +8,7 @@ pub(crate) mod intelligence;
 pub(crate) mod materials;
 pub(crate) mod offline;
 pub(crate) mod preferences;
+pub(crate) mod roster;
 pub(crate) mod wizard;
 use super::*;
 use std::net::ToSocketAddrs;
@@ -426,7 +427,8 @@ impl Remote {
             Action::Campaign(account, campaign, pause) => {
                 self.choose_campaign(&account, &campaign, pause)?
             }
-            Action::Preferences(_)
+            Action::Roster(_)
+            | Action::Preferences(_)
             | Action::JoinReview(_)
             | Action::VerifyCopy(_)
             | Action::Vtt(_)
@@ -435,6 +437,7 @@ impl Remote {
             | Action::Correct(_)
                 if self.paused() => {}
 
+            Action::Roster(request) => self.roster(&request),
             Action::Preferences(request) => self.preferences(*request),
             Action::VerifyCopy(check) => self.verify_copy(&check)?,
             Action::JoinReview(lease) => self.join_review(lease)?,

@@ -173,6 +173,17 @@ const query={op:'search',q:'Beacon'}
 const grant={relay_url:destination.relay_url,ticket:{world,proof:token},wire:JSON.stringify(query)}
 const read=(overrides={},active=()=>true,signal=new AbortController().signal)=>
     catalogueRead({destination},{...grant,...overrides},active,signal)
+// Persistent settings need no pairing code or timer. Preserve a deadline only
+// when the older module explicitly includes one.
+for(const result of [{lease:'a'.repeat(36),count:0},{lease:'b'.repeat(36),count:3},
+        {lease:'c'.repeat(36),count:2,until:Date.now()+60000}]){
+    const opened=read({wire:JSON.stringify({op:'open'})})
+    socket.onopen()
+    assert.deepEqual(socket.messages,[grant.ticket,{op:'open'}])
+    socket.frame(result)
+    assert.deepEqual(await opened,result)
+    assert.ok(socket.closed)
+}
 const beforeRead=requests
 await assert.rejects(read({relay_url:'https://another.example'}))
 await assert.rejects(read({ticket:{world:'elsewhere',proof:token}}))

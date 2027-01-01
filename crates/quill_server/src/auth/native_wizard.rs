@@ -1,5 +1,5 @@
-//! Foreground native design only. A lease is deliberately not a device,
-//! account session, relay credential or MCP key.
+//! Native clients use their signed-in device directly. The exchange and
+//! revocation handlers below serve legacy clients only.
 use super::*;
 
 pub(super) async fn issue(
@@ -105,12 +105,10 @@ impl WizardUser {
     pub(crate) async fn begin(&self, pool: &PgPool) -> ApiResult<(Tx, User)> {
         let mut tx = pool.begin().await?;
         let login:Option<(Uuid,Uuid,bool)>=sqlx::query_as(
-            "SELECT user_id,id,is_login FROM devices WHERE digest=$1 AND expires>clock_timestamp() FOR SHARE")
+            "SELECT user_id,id,is_login FROM devices WHERE digest=$1 AND expires>clock_timestamp() AND (is_login OR NOT browser_qr) FOR SHARE")
             .bind(&self.0).fetch_optional(&mut *tx).await?;
         let user = if let Some((id, device, login)) = login {
-            let user = User { id, device, login };
-            user.account()?;
-            user
+            User { id, device, login }
         } else {
             let (id,device)=sqlx::query_as(
                 "SELECT d.user_id,d.id FROM native_wizard_sessions w JOIN devices d ON d.id=w.device

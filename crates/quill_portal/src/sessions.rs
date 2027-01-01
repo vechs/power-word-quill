@@ -920,7 +920,7 @@ mod toolbar_tests {
     }
 
     #[test]
-    fn foundry_navigation_scopes_design_to_fully_signed_in_campaign_gms() {
+    fn foundry_navigation_scopes_design_to_fully_signed_in_owners_and_gms() {
         let mut app = App {
             tab: "Foundry".into(),
             logged_in: true,
@@ -929,6 +929,8 @@ mod toolbar_tests {
             ..App::default()
         };
         assert!(has_intent(&app.sessions_view(), "a:relay"));
+        assert!(has_intent(&app.sessions_view(), "a:wizard"));
+        app.catalog = json!({"campaign_roles":{"coast":"viewer"}});
         assert!(!has_intent(&app.sessions_view(), "a:wizard"));
         app.catalog = json!({"campaign_roles":{"coast":"gm"}});
         assert!(has_intent(&app.sessions_view(), "a:wizard"));

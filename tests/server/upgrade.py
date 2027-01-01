@@ -169,7 +169,7 @@ def split_roles(env):
         assert api(host,campaign+"/wizard",lease)["drafts"] == []
         api(host,"/native/wizard",lease,method="DELETE",status=204)
         api(host,campaign+"/owner-gm",login["token"],dict(enabled=False,expected=True,confirmation="GM"),"PUT",204)
-        api(host,campaign+"/wizard",login["token"],status=403)
+        assert api(host,campaign+"/wizard",device)["catalogue"]["available"]
         new = api(host, "/workspaces", login["token"], dict(name="Second workspace"))
         assert new["operator_limit"] == 128
         usage = "/workspaces/" + workspace + "/usage"

@@ -523,7 +523,7 @@ impl App {
             ]);
         } else if supports(s(d, "provider"), Capability::CharacterSelection) {
             rows.push(caption("h3", Provider::Owlbear.label()));
-            if !quill_design::vtt::can_design(&self.role()) {
+            if self.role() != "gm" {
                 rows.push(caption(
                     "p",
                     "Only a campaign GM can preview an Owlbear selection.",

@@ -34,9 +34,12 @@ export async function withPreviews(run,config={}){
         pg('initdb','-D',data,'-A','trust','-U','portal','-E','UTF8','--no-sync')
         pg('pg_ctl','-D',data,'-l',join(dir,'log'),'-o',"-h '' -k "+dir+' -p 55333','-w','start')
         try {
-            await serve({PWQ_ADMIN_PASSWORD:password,PWQ_REQUIRE_INVITATION:'false',
+            const settings={PWQ_ADMIN_PASSWORD:password,PWQ_REQUIRE_INVITATION:'false',
                 PWQ_DATABASE_URL:'postgresql://portal@localhost:55333/postgres?host='+dir,
-                PWQ_MEDIA_DIR:join(dir,'media'),...config}, origin=>serve(null,demo=>run(origin,demo,password)))
+                PWQ_MEDIA_DIR:join(dir,'media'),...config}
+            // Some bindings require campaign identifiers generated during setup.
+            const replica=(extra,check)=>serve({...settings,...extra},check)
+            await serve(settings,origin=>serve(null,demo=>run(origin,demo,password,replica)))
         }finally{
             pg('pg_ctl','-D',data,'-w','stop')
         }

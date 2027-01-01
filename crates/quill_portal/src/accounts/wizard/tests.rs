@@ -24,8 +24,8 @@ fn last(app: &App) -> &Value {
     app.effects.last().expect("effect")
 }
 #[test]
-fn only_gms_can_use_system_selection_without_a_shared_session() {
-    for role in ["owner", "viewer", "editor", "player"] {
+fn system_selection_requires_owner_or_gm_even_without_a_shared_session() {
+    for role in ["viewer", "editor", "player"] {
         let mut app = gm_app();
         app.workspace["role"] = json!(role);
         app.accounts_action("a:wizard", "");
@@ -1364,15 +1364,49 @@ fn roster_and_loot_are_optional_edits_before_save() {
     );
 }
 
-fn catalogue_app() -> App {
+fn connecting_catalogue() -> App {
     let mut a = open();
     let w = &mut a.accounts.wizard;
     w.data["catalogue"] =
-        json!({"preferred":"foundry","code":"aabbccdd","source":"foundry:scope:"});
+        json!({"preferred":"foundry","available":true,"code":"aabbccdd","source":"foundry:scope:"});
     w.data["review_target"] =
         json!({"revision":3,"world":"test","relay_url":"https://relay.example"});
+    assert!(!format!("{:?}", a.wizard_panel()).contains("aabbccdd"));
     a.accounts_action("a:wizard-cat-open", "");
     assert_eq!(last(&a)["body"]["request"]["op"], "open");
+    assert!(!format!("{:?}", a.wizard_panel()).contains("aabbccdd"));
+    a
+}
+
+#[test]
+fn no_configured_sources_offers_connector_settings_then_reconnect() {
+    let mut a = connecting_catalogue();
+    live_result(
+        &mut a,
+        json!({"lease":"00112233-4455-6677-8899-aabbccddeeff","count":0}),
+    );
+    assert!(!a.accounts.wizard.connected());
+    assert!(a.notice.contains("Configure Compendiums"));
+    a.accounts_action("a:wizard-cat-open", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "open");
+}
+
+#[test]
+fn only_legacy_sources_honour_the_connectors_deadline() {
+    let mut a = connecting_catalogue();
+    live_result(
+        &mut a,
+        json!({"lease":"00112233-4455-6677-8899-aabbccddeeff","count":2,"until":1}),
+    );
+    assert!(a.expire_live_catalogue(""));
+    assert!(!a.accounts.wizard.connected());
+    let mut a = catalogue_app();
+    assert!(!a.expire_live_catalogue(""));
+    assert!(a.accounts.wizard.connected());
+}
+
+fn catalogue_app() -> App {
+    let mut a = connecting_catalogue();
     a.accounts_reply(
         "a:wizard-catalogue",
         json!({"lease":"00112233-4455-6677-8899-aabbccddeeff","count":1}),

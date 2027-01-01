@@ -89,13 +89,35 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// Signed-in native devices can adjust levels in the same campaign as the
+// owner or GM. A delegated QR browser keeps its existing read-only roster.
+// The caller holds the device and membership locks for the whole transaction.
+async fn can_set_level(
+    tx: &mut Tx,
+    user: &User,
+    membership: &Membership,
+    cid: Uuid,
+) -> ApiResult<bool> {
+    if !matches!(membership.check(cid, false)?, "owner" | "gm") {
+        return Ok(false);
+    }
+    Ok(user.login
+        || sqlx::query_scalar::<_, bool>(
+            "SELECT NOT browser_qr FROM devices WHERE id=$1 AND user_id=$2",
+        )
+        .bind(user.device)
+        .bind(user.id)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 async fn roster(
     State(state): State<AppState>,
     user: User,
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    let can_set_level = matches!(m.check(cid, false)?, "owner" | "gm") && user.login;
+    let can_set_level = can_set_level(&mut tx, &user, &m, cid).await?;
     sqlx::query("SELECT FROM campaigns WHERE workspace_id=$1 AND id=$2")
         .bind(wid)
         .bind(cid)
@@ -215,9 +237,8 @@ async fn set_level(
     Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
     Json(body): Json<LevelChange>,
 ) -> ApiResult<StatusCode> {
-    user.account()?;
     let (mut tx, membership) = user.workspace(&state.pool, wid).await?;
-    if !matches!(membership.check(cid, true)?, "owner" | "gm") {
+    if !can_set_level(&mut tx, &user, &membership, cid).await? {
         return Err(DENIED);
     }
     if body.level.is_some_and(|level| !(1..=20).contains(&level)) {

@@ -50,8 +50,8 @@ fn find<'a>(n: &'a Node, class: &str) -> Option<&'a Node> {
 }
 
 #[test]
-fn restore_wizard_requires_a_current_campaign_gm_even_without_a_session() {
-    for (role, qr) in [("owner", false), ("viewer", false), ("gm", true)] {
+fn restore_wizard_requires_current_draft_access_even_without_a_session() {
+    for (role, qr) in [("owner", true), ("viewer", false), ("gm", true)] {
         let mut app = start(role, qr);
         assert!(!app.tabs().contains(&"Wizard"));
         app.action("tab:Wizard", "");
@@ -133,4 +133,78 @@ fn leaving_or_pausing_sync_releases_access_and_rejects_late_loads() {
     assert!(!app.accounts_current("a:wizard-load", generation, epoch));
     app.accounts_reply("a:wizard-load", json!({"system":"pf2e","drafts":[]}));
     assert!(app.accounts.wizard.data.is_null());
+}
+
+#[test]
+fn owner_can_draft_without_acquiring_a_gms_publication_or_mcp_access() {
+    let mut app = start("owner", false);
+    assert_eq!(app.current_route(), "wizard");
+    app.accounts.secure = true;
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({
+            "system":"pf2e","revision":1,"review_provider":"foundry",
+            "drafts":[{"id":"sample","draft":{"kind":"item","system":"pf2e","name":"Charm"}}]
+        }),
+    );
+    app.effects.clear();
+    assert!(!format!("{:?}", app.wizard_panel()).contains("a:wizard-mcp"));
+    app.accounts_action("a:wizard-mcp", "");
+    assert!(app.accounts.wizard.step == Step::List);
+    app.accounts_action("a:wizard-view:0", "");
+    let review = format!("{:?}", app.wizard_panel());
+    assert!(review.contains("a:wizard-edit"));
+    for action in [
+        "a:wizard-destinations",
+        "a:wizard-review",
+        "a:wizard-sources",
+    ] {
+        assert!(!review.contains(action));
+        app.accounts_action(action, "");
+    }
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:wizard-edit", "");
+    assert!(app.accounts.wizard.step == Step::Edit);
+    app.workspace["role"] = json!("owner");
+    app.apply_catalog(catalogue("viewer"));
+    assert!(
+        !app.wizard_available(),
+        "A narrower campaign role overrides workspace ownership"
+    );
+}
+
+#[test]
+fn catalogue_requires_paired_ownership_and_rechecks_it_when_a_gm_stays_appointed() {
+    let mut app = start("gm", false);
+    let mut grants = catalogue("gm");
+    grants["owned_campaigns"] = json!(["coast"]);
+    app.apply_catalog(grants.clone());
+    app.accounts_action("a:wizard", "");
+    let mut reply = json!({
+        "system":"pf2e","revision":1,"drafts":[],
+        "catalogue":{"available":true,"preferred":"foundry","source":"foundry:scope:"},
+        "review_target":{"revision":3,"world":"test","relay_url":"https://relay.example"}
+    });
+    app.accounts_reply("a:wizard-load", reply.clone());
+    app.accounts_action("a:wizard-templates", "");
+    assert_eq!(
+        app.effects.last().expect("catalogue request")["body"]["request"]["op"],
+        "open"
+    );
+    grants["owned_campaigns"] = json!([]);
+    app.apply_catalog(grants);
+    app.accounts_reply(
+        "a:wizard-catalogue",
+        json!({"lease":"00112233-4455-6677-8899-aabbccddeeff", "count":1}),
+    );
+    assert_ne!(app.current_route(), "wizard");
+    assert_eq!(app.role(), "gm");
+    app.accounts_action("a:wizard", "");
+    reply["catalogue"]["available"] = json!(false);
+    app.accounts_reply("a:wizard-load", reply);
+    app.effects.clear();
+    assert!(!format!("{:?}", app.wizard_panel()).contains("a:wizard-cat-open"));
+    app.accounts_action("a:wizard-cat-open", "");
+    app.accounts_action("a:wizard-templates", "");
+    assert!(app.effects.is_empty());
 }

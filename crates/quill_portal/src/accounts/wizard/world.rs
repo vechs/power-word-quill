@@ -41,7 +41,9 @@ impl App {
     pub(super) fn world_section(&self) -> Option<Section> {
         let w = &self.accounts.wizard;
         if !self.accounts.secure
+            || !self.wizard_gm()
             || !w.can_publish()
+            || w.paired_target().is_some()
             || w.step != Step::Edit
             || w.kind != "monster"
             || w.data["system"] != "pf2e"

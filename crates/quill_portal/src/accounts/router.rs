@@ -577,7 +577,7 @@ impl App {
                             if active {
                                 "Keep ownership but lose GM access. This also revokes your wizard keys and public handout links in this campaign."
                             } else {
-                                "Grant yourself GM access to this campaign, including private GM material, secret blocks and the campaign wizard."
+                                "Grant yourself GM access to this campaign, including private GM material, secret blocks and Foundry publication."
                             },
                         ),
                         caption("small", "This change appears in workspace activity."),

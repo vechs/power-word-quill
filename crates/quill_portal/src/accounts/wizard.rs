@@ -216,6 +216,11 @@ fn pack_query(raw: &str) -> String {
 }
 
 impl App {
+    // Draft access does not grant the GM's publishing or delegation privileges.
+    fn wizard_gm(&self) -> bool {
+        self.role() == "gm"
+    }
+
     pub(crate) fn wizard_available(&self) -> bool {
         self.administration_available()
             && !self.campaign_paused()
@@ -351,6 +356,22 @@ impl App {
         if !self.wizard_active() {
             return;
         }
+        if !self.wizard_gm()
+            && matches!(
+                action,
+                "a:wizard-mcp"
+                    | "a:wizard-issue"
+                    | "a:wizard-revoke"
+                    | "a:wizard-copy"
+                    | "a:wizard-sources"
+                    | "a:wizard-destinations"
+                    | "a:wizard-transfer"
+                    | "a:wizard-review"
+                    | "a:wizard-send"
+            )
+        {
+            return;
+        }
         if action == "a:wizard-exit" && !self.wizard_guard() {
             self.restore_route(self.accounts.wizard.previous);
             if self.tab == "Wizard" {
@@ -464,8 +485,12 @@ impl App {
                 );
             }
             "a:wizard-templates" if step == Step::List && w.data["system"] == "pf2e" => {
+                let open = w.foundry() && !w.connected();
                 self.accounts.wizard.step = Step::Templates;
                 self.set("wizard-pack-kind", "monster");
+                if open {
+                    self.catalogue_action("a:wizard-cat-open");
+                }
             }
             a if step == Step::Templates => self.template_action(a),
             a if step == Step::List && configured && a.starts_with("a:wizard-new:") => {
@@ -844,6 +869,7 @@ impl App {
                     w.filter.clear();
                 }
                 if w.data["review_target"] != data["review_target"]
+                    || w.data["catalogue"] != data["catalogue"]
                     || w.data["system"] != data["system"]
                 {
                     w.live = Default::default();

@@ -22,7 +22,7 @@ Open a completed session you can copy and edit, then choose **Work offline** on 
 
 Select **Resume sync** and open **Review changes**. Choose the values to keep for each conflict and acknowledge rows that have disappeared or become read-only. **Save to server** submits the reviewed changes against the latest authorised revision. Reconnecting alone does not publish anything.
 
-The third button opens campaign settings for administrators or campaign details for readers. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Audio, Jobs and workspace navigation, subject to your session permissions. Sessions, Notebook and Knowledge keep their positions on phones. Secondary pages show their own title and are marked in the menu. With audio-only access, Audio takes the Sessions position. The appearance switch sits beside your avatar.
+In the browser, the pencil opens campaign settings for administrators and a book opens campaign details for members. On phones the three buttons sit beside the PWQ logo. Open the menu to the left of the logo for Home, Foundry, Audio, Jobs and workspace navigation, subject to your session permissions. Sessions, Notebook and Knowledge keep their positions on phones. Secondary pages show their own title and are marked in the menu. With audio-only access, Audio takes the Sessions position. The appearance switch sits beside your avatar.
 
 ## Search and review from Home
 
@@ -72,6 +72,8 @@ Closing the editor keeps one unfinished Notebook or campaign Knowledge draft in 
 2. Select the cloud destination or **Self-hosted**. Use the origin of a trusted HTTPS server. The phone requires a trusted public certificate and rejects redirects.
 3. [Sign in](signin.md) using a username and password, a linked browser identity or a device token.
 4. Choose one workspace, then a campaign and session. Open each session you want to keep available offline.
+
+When connected to a server campaign as its GM or owner, tap the pencil beside the cloud. Select a character level from 1 to 20 or choose **Not set**, then **Save**. If the level changed elsewhere, refresh to check the current value before editing again. The pencil disappears while offline, when sync is paused or when using Local Sync. Use the browser for invitations and character assignments. Open the left drawer for **Settings**.
 
 The phone reads transcripts, actors, highlights and reference titles. Long-pressing a highlight sets a colour on this phone only. Recording remains on the desktop.
 

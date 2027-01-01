@@ -46,6 +46,8 @@ pub(crate) struct Workspace {
     #[serde(default)]
     pub username: String,
     #[serde(default)]
+    pub campaign_id: Option<Uuid>,
+    #[serde(default)]
     pub owned_campaigns: Vec<Uuid>,
     #[serde(default)]
     pub departed_campaigns: Vec<Uuid>,
@@ -53,6 +55,27 @@ pub(crate) struct Workspace {
     pub campaign_roles: std::collections::BTreeMap<Uuid, String>,
 }
 impl Workspace {
+    pub fn explicit_designer(&self, campaign: Uuid) -> bool {
+        (self.campaign_id == Some(campaign)
+            || self.owned_campaigns.contains(&campaign)
+            || self.campaign_roles.contains_key(&campaign))
+            && self.designer_role(campaign).is_some()
+    }
+
+    pub fn designer_role(&self, campaign: Uuid) -> Option<&'static str> {
+        let role = self.campaign_roles.get(&campaign);
+        if self.departed_campaigns.contains(&campaign)
+            || (role.is_none() && self.campaign_id.is_some_and(|id| id != campaign))
+        {
+            return None;
+        }
+        if role.unwrap_or(&self.role) == "gm" {
+            Some("gm")
+        } else {
+            self.owns(campaign).then_some("owner")
+        }
+    }
+
     pub fn owns(&self, campaign: Uuid) -> bool {
         !self.departed_campaigns.contains(&campaign)
             && (self.owned_campaigns.contains(&campaign)

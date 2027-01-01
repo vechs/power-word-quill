@@ -995,7 +995,8 @@ fn personal_gm_role_requires_confirmation_and_a_fresh_grant() {
     assert!(contains(&app.accounts_view(), "Become a GM"));
     app.accounts_action("a:owner-gm", "");
     assert!(contains(&app.accounts_modal(), "Become a GM?"));
-    assert!(!app.wizard_available());
+    assert!(app.wizard_available());
+    assert_eq!(app.role(), "owner");
     app.accounts_action("a:confirm-gm", "");
     let outgoing = request(&app);
     assert_eq!(outgoing["method"], "PUT");
@@ -1005,15 +1006,18 @@ fn personal_gm_role_requires_confirmation_and_a_fresh_grant() {
         json!({"expected":false,"enabled":true,"confirmation":"GM"})
     );
     app.accounts_reply("a:gm-changed", Value::Null);
-    assert!(!app.wizard_available());
+    assert!(app.wizard_available());
+    assert_eq!(app.role(), "owner");
     let sessions = app.catalog["sessions"].clone();
     app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":["c"],"owner_gm_campaigns":["c"],"campaign_roles":{"c":"gm"}}));
     assert!(app.wizard_available());
+    assert_eq!(app.role(), "gm");
     assert!(contains(&app.accounts_view(), "Step down as GM"));
     assert!(contains(&app.accounts_view(), "Session access"));
     app.accounts_action("a:owner-gm", "");
     app.apply_catalog(json!({"sessions":sessions,"owned_campaigns":[],"owner_gm_campaigns":[],"campaign_roles":{}}));
-    assert!(!app.wizard_available());
+    assert!(app.wizard_available());
+    assert_eq!(app.role(), "owner");
     app.effects.clear();
     app.accounts_action("a:confirm-gm", "");
     assert!(app.effects.is_empty());
@@ -1327,6 +1331,32 @@ fn admin_panels_follow_scope_role_and_open_forms_without_publishing_changes() {
     app.accounts_action("a:workspace-admin", "");
     assert!(contains(&app.accounts_view(), "Workspace usage"));
     assert!(!contains(&app.accounts_view(), "Worker north"));
+}
+
+#[test]
+fn campaign_controls_have_distinct_destinations_for_each_role() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    for (role, glyph) in [
+        ("owner", quill_design::Glyph::Edit),
+        ("gm", quill_design::Glyph::Edit),
+        ("viewer", quill_design::Glyph::Book),
+    ] {
+        app.workspace["role"] = json!(role);
+        let picker = app.campaign_picker();
+        assert_eq!(picker.children.len(), 3);
+        assert_eq!(picker.children[1].action, "x:status");
+        let edit = &picker.children[2];
+        assert_eq!(edit.glyph, glyph.path());
+        assert_eq!(edit.action, "a:campaign-admin");
+        app.action(&edit.action, "");
+        assert_eq!(app.tab, "CampaignAdmin");
+        app.go("Transcript");
+    }
+    app.accounts.qr = true;
+    let picker = app.campaign_picker();
+    assert_eq!(picker.children.len(), 2);
+    assert_eq!(picker.children[1].action, "x:status");
 }
 
 #[test]

@@ -31,12 +31,20 @@ fn catalog() -> Value {
 }
 
 #[test]
-fn wizard_navigation_only_hints_explicit_gm_roles_for_visible_campaigns() {
+fn wizard_navigation_hints_owners_and_gms_for_visible_campaigns() {
     let mut input = catalog();
     let read = |v: &Value| serde_json::from_value::<ServerCatalog>(v.clone()).expect("catalog");
+    input["role"] = json!("owner");
+    assert!(read(&input).gm_campaigns().is_empty()); // campaign role overrides workspace
+    input["campaign_roles"] = json!({});
+    assert!(read(&input).gm_campaigns().contains(C));
+    input["role"] = json!("gm");
+    assert!(read(&input).gm_campaigns().contains(C));
+    input["role"] = json!("viewer");
     input["owned_campaigns"] = json!([C]);
     input["campaign_roles"] = json!({C:"owner",S:"gm"});
-    assert!(read(&input).gm_campaigns().is_empty());
+    assert!(read(&input).gm_campaigns().contains(C));
+    input["owned_campaigns"] = json!([]);
     input["campaign_roles"][C] = json!("gm");
     assert_eq!(
         read(&input).gm_campaigns().into_iter().collect::<Vec<_>>(),

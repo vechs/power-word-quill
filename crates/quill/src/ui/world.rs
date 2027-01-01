@@ -569,18 +569,17 @@ impl World {
 }
 
 impl Desktop {
-    // Offer a browser handoff only for a linked GM. The browser selects
+    // Offer a browser handoff only for a linked designer. The browser selects
     // its own campaign and the server authorises every operation afresh.
-    // A signed-in GM may open Foundry before ever opening Notebook. Only
+    // A signed-in owner or GM may open Foundry before ever opening Notebook. Only
     // infer a workspace from one explicit campaign grant, never a display name.
     fn wizard_selection(&self, campaign: Uuid) -> Option<Uuid> {
         self.materials.selection.or_else(|| {
-            let mut matches = self.server.material_options().iter().filter(|w| {
-                !w.departed_campaigns.contains(&campaign)
-                    && w.campaign_roles
-                        .get(&campaign)
-                        .is_some_and(|role| quill_design::vtt::can_design(role))
-            });
+            let mut matches = self
+                .server
+                .material_options()
+                .iter()
+                .filter(|w| w.explicit_designer(campaign));
             let id = matches.next()?.id;
             matches.next().is_none().then_some(id)
         })
@@ -593,11 +592,8 @@ impl Desktop {
             campaign,
             self.wizard_selection(campaign),
         )?;
-        let role = workspace.campaign_roles.get(&campaign)?;
-        (quill_design::vtt::can_design(role)
-            && !workspace.departed_campaigns.contains(&campaign)
-            && crate::server::origin(url).as_deref() == Some(url))
-        .then(|| format!("{url}/wizard"))
+        workspace.designer_role(campaign)?;
+        (crate::server::origin(url).as_deref() == Some(url)).then(|| format!("{url}/wizard"))
     }
 
     pub(super) fn world_available(&self) -> bool {

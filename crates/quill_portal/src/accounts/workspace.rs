@@ -194,7 +194,7 @@ impl App {
                         if active {
                             "You own this campaign and have GM access."
                         } else {
-                            "Become a GM to use the campaign wizard and see GM-only content."
+                            "Become a GM to publish to Foundry, copy creations and see GM-only content."
                         },
                     ),
                     command(
@@ -369,9 +369,7 @@ impl App {
         }
         let mut actions = vec![text("strong", s(&self.workspace, "name"))];
         if self.selected["campaign_id"].is_string() {
-            actions.push(
-                command("Campaign settings", "a:campaign-admin").glyph(Glyph::Settings.path()),
-            );
+            actions.push(self.campaign_control());
         }
         if self.workspace["role"] == "owner" {
             actions.push(command("New Campaign", "a:new-campaign").glyph(Glyph::Add.path()));

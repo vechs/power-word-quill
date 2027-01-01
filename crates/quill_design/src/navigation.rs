@@ -2,6 +2,16 @@
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
 
+/// Campaign picker endpoint. The preceding cloud button already opens sync status.
+/// Hosts choose whether campaign administration is available for this account.
+pub const fn campaign_control(editable: bool) -> (&'static str, Glyph) {
+    if editable {
+        ("Campaign settings", Glyph::Edit)
+    } else {
+        ("Campaign details", Glyph::Book)
+    }
+}
+
 /// Campaign cloud status and its translatable name. A deliberate pause or
 /// transport loss takes precedence over stale in-flight work. Hosts supply
 /// (receiving, sending) only for the visible campaign.

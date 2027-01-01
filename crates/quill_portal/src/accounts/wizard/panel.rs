@@ -7,6 +7,12 @@ fn back() -> Node {
 impl App {
     fn wizard_readiness(&self) -> Node {
         let wizard = &self.accounts.wizard;
+        if !self.wizard_gm() {
+            return caption(
+                "small",
+                "Create and edit in this campaign. Sending and copying entries requires a GM.",
+            );
+        }
         let status = if wizard.data["system"] != "pf2e" {
             "5e drafts stay in PWQ. Save, edit or copy to another 5e campaign."
         } else if !wizard.can_export() {
@@ -54,7 +60,10 @@ impl App {
         let mut rows = vec![];
         let pf = w.data["system"] == "pf2e";
         if !self.wizard_active() {
-            return group("wizard-panel", vec![caption("p", "GM access required.")]);
+            return group(
+                "wizard-panel",
+                vec![caption("p", "Campaign owner or GM access required.")],
+            );
         }
         if !w.pending.is_empty()
             && !(w.pending == "a:wizard-rules-check" && self.waiting_for_rules())
@@ -62,13 +71,7 @@ impl App {
             if w.pending == "a:wizard-catalogue" && !w.connected() {
                 return group(
                     "wizard-panel",
-                    vec![text(
-                        "p",
-                        format!(
-                            "Approve sources in Foundry · {}",
-                            s(&w.data["catalogue"], "code")
-                        ),
-                    )],
+                    vec![caption("p", "Connecting to the Foundry catalogue…")],
                 );
             }
             return group("wizard-panel", vec![caption("p", "Checking campaign…")]);
@@ -137,14 +140,14 @@ impl App {
                             ),
                         ],
                     ));
-                    rows.push(group(
-                        "row wizard-library-head",
-                        vec![
-                            caption("h3", "Campaign Library"),
-                            refresh_button("Refresh", "a:wizard-refresh"),
-                            command("MCP access", "a:wizard-mcp").disabled(!pf),
-                        ],
-                    ));
+                    let mut library = vec![
+                        caption("h3", "Campaign Library"),
+                        refresh_button("Refresh", "a:wizard-refresh"),
+                    ];
+                    if self.wizard_gm() {
+                        library.push(command("MCP access", "a:wizard-mcp").disabled(!pf));
+                    }
+                    rows.push(group("row wizard-library-head", library));
                     rows.push(self.wizard_readiness());
                     if pf {
                         rows.push(
@@ -375,7 +378,7 @@ impl App {
                 }
                 fields::details(&mut rows, w.selected());
                 w.rule_buttons(&mut rows);
-                if !w.sources_reviewed() {
+                if self.wizard_gm() && !w.sources_reviewed() {
                     rows.push(
                         command("Review cited sources", "a:wizard-sources")
                             .glyph(quill_design::Glyph::Book.path()),
@@ -399,14 +402,18 @@ impl App {
                         ],
                     ));
                 }
-                let mut controls = vec![
-                    command("Edit", "a:wizard-edit"),
-                    command("Copy via Transfer", "a:wizard-destinations")
-                        .disabled(!w.sources_reviewed() || !w.can_export() || w.restricted()),
-                    command("Delete", "a:wizard-delete").class("danger"),
-                ];
+                let mut controls = vec![command("Edit", "a:wizard-edit")];
+                if self.wizard_gm() {
+                    controls.push(
+                        command("Copy via Transfer", "a:wizard-destinations")
+                            .disabled(!w.sources_reviewed() || !w.can_export() || w.restricted()),
+                    );
+                }
+                controls.push(command("Delete", "a:wizard-delete").class("danger"));
                 rows.push(self.wizard_readiness());
-                if let Some(destination) = w.publication_destination() {
+                if self.wizard_gm()
+                    && let Some(destination) = w.publication_destination()
+                {
                     rows.push(caption("small", destination));
                     let label = if let Some(target) = w.paired_target() {
                         rows.push(text(

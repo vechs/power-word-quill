@@ -313,6 +313,7 @@ impl App {
     }
     pub(super) fn apply_catalog(&mut self, mut catalog: Value) {
         let role = self.role();
+        let wizard_owner = self.tab == "Wizard" && self.owned(s(&self.selected, "campaign_id"));
         let workspace_role = s(&self.workspace, "role").to_owned();
         // Refresh each whole map, including empty ones. Falling back to a
         // role from sign-in after revocation would leave GM controls visible.
@@ -369,8 +370,11 @@ impl App {
         self.selected = selected;
         self.catalog = catalog;
         self.prune_offline(false);
-        let changed =
-            changed || role != self.role() || workspace_role != s(&self.workspace, "role");
+        let changed = changed
+            || role != self.role()
+            || workspace_role != s(&self.workspace, "role")
+            || (self.tab == "Wizard"
+                && wizard_owner != self.owned(s(&self.selected, "campaign_id")));
         if !changed && !new && !start {
             if self.tab == "Wizard" {
                 self.invalidate_world();

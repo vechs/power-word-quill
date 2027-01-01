@@ -393,33 +393,6 @@ impl Browser {
         hex(code).then(|| code.to_owned())
     }
 }
-/// A separate purpose-bound browser attempt, never a persistent device sign-in.
-#[derive(Debug)]
-pub struct WizardBrowser(Browser);
-
-impl WizardBrowser {
-    /// Start a short design confirmation in the system browser.
-    /// # Errors
-    /// Fails when the server address or local callback is unavailable.
-    pub fn new(input: &str) -> io::Result<(Self, String)> {
-        let (browser, link) = Browser::new(input)?;
-        Ok((Self(browser), format!("{link}&wizard=true")))
-    }
-
-    /// Pass the proof to the authenticated device transport once.
-    /// # Errors
-    /// Fails after cancellation, timeout, or rejection of the account.
-    pub fn wait<T>(
-        self,
-        cancel: &AtomicBool,
-        exchange: impl FnOnce(&Value) -> Option<T>,
-    ) -> io::Result<T> {
-        self.0.receive(cancel, |_, code, verifier| {
-            exchange(&json!({"code":code,"verifier":verifier})).ok_or_else(failure)
-        })
-    }
-}
-
 fn reply(stream: &mut TcpStream, status: &str, message: &str) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = write!(
@@ -569,15 +542,6 @@ mod tests {
         );
         assert!(approve("https://example.org/pwq", "synthetic", &code).is_err());
         assert!(approve("https://example.org/pwq", "synthetic", "pwq-lan-v1").is_err());
-    }
-
-    #[test]
-    fn wizard_callback_preserves_prefix_and_cancels_without_exchange() -> io::Result<()> {
-        let (pending, link) = WizardBrowser::new("https://example.org/pwq")?;
-        assert!(link.starts_with("https://example.org/pwq/api/v1/oauth/choose?"));
-        assert!(link.ends_with("&wizard=true"));
-        assert!(pending.wait(&AtomicBool::new(true), |_| Some(())).is_err());
-        Ok(())
     }
 
     #[test]

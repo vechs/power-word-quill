@@ -1,4 +1,4 @@
-//! A campaign-specific relay preset and separate foreground GM authority.
+//! A campaign-specific relay preset and foreground editor.
 //! Device credentials never enter the form. All requests are single-shot.
 use super::*;
 use serde_json::{Value, json};
@@ -54,18 +54,9 @@ impl CampaignVtt {
     }
 }
 
-mod browser;
-pub use browser::WizardConfirmation;
-
-enum Credentials {
-    Password(Value),
-    Browser(browser::Proof),
-}
-
 enum Operation {
-    Browser(mpsc::Sender<String>),
     Read(mpsc::Sender<CampaignVtt>),
-    Authenticate(Credentials, Weak<()>, mpsc::Sender<WizardSession>),
+    Open(Weak<()>, mpsc::Sender<WizardSession>),
 }
 pub(crate) struct Request {
     scope: Scope,
@@ -88,32 +79,16 @@ impl Client {
         }
         rx
     }
-    /// Reauthenticate only the current GM using a separate, short-lived grant.
-    /// Dropping the receiver abandons the request and revokes any returned grant.
-    pub fn open_wizard(
-        &self,
-        state: &ClientState,
-        username: String,
-        password: String,
-        factor: String,
-    ) -> mpsc::Receiver<WizardSession> {
+    /// Open an editor under the existing device sign-in, scoped to this campaign.
+    pub fn open_wizard(&self, state: &ClientState) -> mpsc::Receiver<WizardSession> {
         let (reply, rx) = mpsc::channel();
-        if let Some(scope) = Scope::current(state).filter(|s| s.role == "gm")
+        if let Some(scope) =
+            Scope::current(state).filter(|s| matches!(s.role.as_str(), "gm" | "owner"))
             && let Some(foreground) = self.wizard_foreground()
         {
-            let mut credentials = json!({});
-            credentials["username"] = Value::String(username);
-            credentials["password"] = Value::String(password);
-            if !factor.is_empty() {
-                credentials["factor"] = Value::String(factor);
-            }
             let _ = self.actions.send(Action::Vtt(Box::new(Request {
                 scope,
-                operation: Operation::Authenticate(
-                    Credentials::Password(credentials),
-                    foreground,
-                    reply,
-                ),
+                operation: Operation::Open(foreground, reply),
             })));
         }
         rx
@@ -154,11 +129,6 @@ impl Remote {
             return;
         };
         match request.operation {
-            Operation::Browser(reply) => {
-                if scope.role == "gm" {
-                    let _ = reply.send(account.origin.clone());
-                }
-            }
             Operation::Read(reply) => {
                 let _ = reply.send(CampaignVtt {
                     scope,
@@ -167,8 +137,9 @@ impl Remote {
                     relay_url: preset["relay_url"].as_str().unwrap_or_default().to_owned(),
                 });
             }
-            Operation::Authenticate(credentials, foreground, reply)
-                if scope.role == "gm" && matches!(provider, "none" | "foundry") =>
+            Operation::Open(foreground, reply)
+                if matches!(scope.role.as_str(), "gm" | "owner")
+                    && matches!(provider, "none" | "foundry") =>
             {
                 let Ok(header) = crate::signin::device_authorization(&account.token) else {
                     return;
@@ -185,104 +156,45 @@ impl Remote {
                     if foreground.strong_count() == 0 || live.strong_count() == 0 {
                         return;
                     }
-                    let endpoint = format!("{origin}/api/v1/native/wizard");
-                    let (path, credentials) = match credentials {
-                        Credentials::Password(body) => (endpoint.clone(), body),
-                        Credentials::Browser(proof) => {
-                            let Some(body) = proof.redeem() else {
-                                return;
-                            };
-                            if foreground.strong_count() == 0 || live.strong_count() == 0 {
-                                return;
-                            }
-                            (format!("{endpoint}/exchange"), body)
-                        }
+                    let (send, receive) = mpsc::sync_channel(1);
+                    let session = WizardSession {
+                        scope: scope.clone(),
+                        live: Weak::clone(&live),
+                        foreground: Weak::clone(&foreground),
+                        send,
                     };
-                    let start = Instant::now();
-                    let response = http
-                        .post(&path)
-                        .header("Authorization", header)
-                        .header("Content-Type", "application/json")
-                        .send(credentials.to_string().as_bytes());
-                    drop(credentials);
-                    let Ok(mut response) = response else { return };
-                    if !response.status().is_success() {
+                    if reply.send(session).is_err() {
                         return;
                     }
-                    let Ok(bytes) = response.body_mut().with_config().limit(4096).read_to_vec()
-                    else {
-                        return;
-                    };
-                    let Ok(mut grant) = serde_json::from_slice::<Value>(&bytes) else {
-                        return;
-                    };
-                    drop(bytes);
-                    let Value::String(token) = grant["token"].take() else {
-                        return;
-                    };
-                    let Ok(header) = crate::signin::device_authorization(&token) else {
-                        return;
-                    };
-                    drop(token);
-                    if let Some(seconds) =
-                        grant["expires_in"].as_u64().filter(|s| *s > 0 && *s <= 900)
-                    {
-                        let expires = start + Duration::from_secs(seconds);
-                        let (send, receive) = mpsc::sync_channel(1);
-                        let session = WizardSession {
-                            scope: scope.clone(),
-                            live: Weak::clone(&live),
-                            foreground: Weak::clone(&foreground),
-                            expires,
-                            send,
+                    loop {
+                        let next = receive.recv_timeout(Duration::from_secs(1));
+                        if foreground.strong_count() == 0 || live.strong_count() == 0 {
+                            break;
+                        }
+                        let (op, result) = match next {
+                            Ok(command) => command,
+                            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         };
-                        if foreground.strong_count() != 0
-                            && live.strong_count() != 0
-                            && expires > Instant::now()
-                            && reply.send(session).is_ok()
-                        {
-                            // Suspension must revoke even while GPUI is no longer ticking.
-                            loop {
-                                let next = receive.recv_timeout(Duration::from_secs(1));
-                                if foreground.strong_count() == 0
-                                    || live.strong_count() == 0
-                                    || Instant::now() >= expires
-                                {
-                                    break;
-                                }
-                                let (op, result) = match next {
-                                    Ok(command) => command,
-                                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                                };
-                                let Some(value) = exchange(&http, &origin, &header, &scope, &op)
-                                else {
-                                    break;
-                                };
-                                if result.send(value).is_err() {
-                                    break;
-                                }
-                            }
+                        let Some(value) = exchange(&http, &origin, &header, &scope, &op) else {
+                            break;
+                        };
+                        if result.send(value).is_err() {
+                            break;
                         }
                     }
-                    // This also covers cancellation during login or a pending read.
-                    let _ = http
-                        .delete(&endpoint)
-                        .header("Authorization", header)
-                        .call();
                 });
             }
-            Operation::Authenticate(..) => {}
+            Operation::Open(..) => {}
         }
     }
 }
 
-/// A volatile private channel to one foreground wizard. Dropping it requests revocation.
+/// A volatile private channel to one foreground wizard. Dropping it ends the request loop.
 pub struct WizardSession {
     scope: Scope,
     live: Weak<()>,
     foreground: Weak<()>,
-    expires: Instant,
     send: mpsc::SyncSender<(Value, mpsc::Sender<Value>)>,
 }
 impl WizardSession {
@@ -290,7 +202,6 @@ impl WizardSession {
     pub fn current(&self, state: &ClientState) -> bool {
         self.foreground.strong_count() != 0
             && self.live.strong_count() != 0
-            && Instant::now() < self.expires
             && Scope::current(state).as_ref() == Some(&self.scope)
     }
     /// Execute one authenticated, campaign-relative operation. A closed reply
@@ -349,7 +260,7 @@ impl WizardSession {
         read_catalogue(origin, body, &grant).unwrap_or_else(|| json!({"unavailable":true}))
     }
     /// Validate the method and suffix after stripping the exact campaign wizard root.
-    /// A native design lease cannot review sources, publish or issue credentials.
+    /// The native editor cannot review sources, publish or issue credentials.
     #[must_use]
     pub fn permits(method: &str, suffix: &str) -> bool {
         match (method, suffix) {
@@ -718,7 +629,6 @@ mod tests {
             foreground: client.wizard_foreground().expect("active"),
             live: Arc::downgrade(&active),
             scope: Scope::current(&state).expect("current"),
-            expires: Instant::now() + Duration::from_secs(5),
             send: mpsc::sync_channel(1).0,
         };
         assert!(session.current(&state));

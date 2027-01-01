@@ -26,7 +26,7 @@ These screenshots show eight fictional entries on an Android 15 ARM64 emulator. 
 
 Tap the campaign name to browse the active library. **Personal** opens the phone journal. When connected to PWQ Server, **Switch workspace** lists the other workspaces for the signed-in user. Selecting one checks current access and opens its campaigns. Downloads, edits and colour choices stay separate for each workspace. Signing out clears server downloads across all workspaces. Resume paused sync before changing workspaces.
 
-The centre cloud pauses or resumes server campaign sync. Without a selected server campaign it opens connection settings. The right-hand cog opens Settings. On wider phones, tap the sun or moon to change appearance. On narrow displays open Settings for the same control. Android scrolls one continuous transcript without browser page breaks.
+The centre cloud pauses or resumes server campaign sync. Without a selected server campaign it opens connection settings. While a campaign is online, its GM or owner can tap the pencil to [edit character levels](../server/readers.md#android). Open the left drawer for **Settings**. On wider phones, tap the sun or moon to change appearance. On narrow displays open Settings for the same control. Android scrolls one continuous transcript without browser page breaks.
 
 The private discussion shown here stays on the phone. To collaborate, sign in to [PWQ Server](../server/readers.md#knowledge-and-offline-access) and open the shared copy.
 
@@ -46,9 +46,9 @@ In **Knowledge → Transfer**, select **VTT** as the source. **Use campaign VTT*
 
 For an Owlbear Rodeo campaign, a GM can instead use **Paste selection** to preview up to 100 plain character labels copied from the PWQ Owlbear extension. Clear the preview or leave Transfer to discard it. This preview does not subscribe to a scene, publish labels or create documents.
 
-A signed-in campaign GM can open **Knowledge → Campaign wizard** without connecting to a relay. Verify the same PWQ account with its password and, when required, an authenticator or recovery code. Alternatively, choose **Verify in browser** and sign in with a provider linked to this same account. Return to the phone app within one minute of the callback, wait for the campaign permissions to refresh, then choose **Verify GM access**. Closing the panel cancels confirmation. The editor uses the shared desktop and browser draft controls. Choose the game system, create or edit an item, monster or encounter, then save. For Pathfinder 2e you can also browse templates and evaluate an encounter. Choose a saved draft and **Copy via Transfer** to review a compatible campaign before confirming the copy. A server must support the native wizard grant and allow the feature.
+Select an online server campaign, then open **Campaign wizard** from the drawer. The wizard uses the signed-in owner or GM's current device session and campaign access. You can prepare drafts without a live relay. Choose the game system, create or edit an item, monster or encounter, then save. For Pathfinder 2e you can also browse templates and evaluate an encounter. Choose a saved draft and **Copy via Transfer** to review a compatible campaign before confirming the copy.
 
-The phone never stores the wizard grant or draft offline. Close the wizard, leave Knowledge or put the phone in the background to end elevated access. It expires after at most 15 minutes. If a connection fails during a change, reopen the wizard and check the saved drafts before repeating the change. Use the browser for MCP credentials and reviewed creation in a live Foundry world.
+Save before leaving the wizard or putting the phone in the background. Unsaved edits stay in memory only. If a connection fails during a change, reopen the wizard and check the saved drafts before repeating the change. Use the browser for MCP credentials and reviewed creation in a live Foundry world.
 
 ## Reading and accessibility
 
