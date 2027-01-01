@@ -41,6 +41,7 @@ pub(super) struct Wizard {
     workspace: String,
     user: String,
     previous: &'static str,
+    library_only: bool,
     epoch: u64,
     data: Value,
     step: Step,
@@ -344,6 +345,17 @@ impl App {
     }
 
     pub(super) fn wizard_action(&mut self, action: &str, value: &str) {
+        if action == "a:wizard-library" {
+            if self.modal.is_empty()
+                && self.current_route() == "transfer"
+                && self.wizard_available()
+                && !self.protect_draft()
+            {
+                self.go("Wizard");
+                self.accounts.wizard.library_only = true;
+            }
+            return;
+        }
         if action == "a:wizard" && self.modal.is_empty() {
             self.go("Wizard");
             return;

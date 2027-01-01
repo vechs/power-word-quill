@@ -199,7 +199,7 @@ impl App {
                         .glyph(quill_design::Glyph::Book.path())
                         .class("primary"),
                 ];
-                if self.wizard_available() {
+                if self.compact && self.wizard_available() {
                     actions.push(
                         command("Campaign wizard", "a:wizard")
                             .glyph(quill_design::Glyph::WandMagic.path()),

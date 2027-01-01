@@ -29,7 +29,7 @@ await withPreviews(async(origin,_,password)=>{
         if(width>700)await api(player.token,'/workspaces',{name})
         await api(owner,source+'/campaigns/'+campaign+'/leave',{action:'transfer',successor:player.user_id})
         assert.equal((await api(player.token,'/campaign-transfers')).length,1)
-        await browser(origin,async host=>{
+        await browser(width<700 ? origin+"campaign-transfers" : origin,async host=>{
             const {call,evaluate,wait,capture}=host
             if(browser===withBrowser)await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true})
             await wait('document.querySelector("form input[autocomplete=current-password]")')
@@ -41,8 +41,10 @@ await withPreviews(async(origin,_,password)=>{
             })()`)
             const avatar='document.querySelector("#pwq-reader .avatar.transfers-pending")'
             await wait(avatar)
-            await evaluate(avatar+'.click()')
-            await activate(host,'Campaign transfers · 1')
+            if(width>=700){
+                await evaluate(avatar+'.click()')
+                await activate(host,'Campaign transfers · 1')
+            }
             await wait('document.querySelector("[role=dialog]")?.textContent.includes("Review transfer")')
             await capture('dist/campaign-inbox-'+width+'.png')
             await activate(host,'Review transfer')

@@ -1,4 +1,5 @@
 use super::*;
+use quill_design::navigation::{Access, Page, Platform};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CampaignNav {
@@ -20,35 +21,45 @@ fn disable_navigation(node: &mut Node) {
 
 impl App {
     pub(super) fn tabs(&self) -> Vec<&'static str> {
-        use quill_design::navigation::{Destination, campaign_destinations};
         let access = &self.selected["access"];
         let transcript = access["transcript"] != false;
-        let mut tabs = Vec::new();
-        if !self.demo {
-            tabs.push("Home");
-        }
-        tabs.extend(
-            campaign_destinations(
-                transcript,
-                !self.demo && transcript,
-                self.wizard_available(),
-            )
-            .map(|item| match item {
-                Destination::Sessions => "Transcript",
-                Destination::Wizard => "Wizard",
-                _ => item.title(),
-            }),
-        );
-        if self.demo {
-            return tabs;
-        }
-        if access["audio"] != false {
-            tabs.push("Audio");
-        }
-        if self.editor() && transcript && access["copy"] != false && access["edit"] != false {
-            tabs.push("Jobs");
-        }
-        tabs
+        [
+            Page::Home,
+            Page::Sessions,
+            Page::Notebook,
+            Page::Knowledge,
+            Page::Foundry,
+            Page::Wizard,
+            Page::Audio,
+            Page::Jobs,
+        ]
+        .into_iter()
+        .filter(|page| {
+            page.available(Platform::Browser, |grant| match grant {
+                Access::Workspace => !self.demo,
+                Access::Transcript => transcript,
+                Access::Campaign => true,
+                Access::Foundry => !self.demo && transcript,
+                Access::Owner => self.wizard_available(),
+                Access::Audio => !self.demo && access["audio"] != false,
+                Access::Jobs => {
+                    !self.demo
+                        && self.editor()
+                        && transcript
+                        && access["copy"] != false
+                        && access["edit"] != false
+                }
+                _ => false,
+            })
+        })
+        .map(|page| {
+            if page == Page::Knowledge {
+                "Knowledge"
+            } else {
+                page.tab()
+            }
+        })
+        .collect()
     }
     /// Both navigation surfaces use the same grants and current destination.
     /// Keep transcript routes and history tokens stable behind the Sessions label.
@@ -79,22 +90,20 @@ impl App {
                 if !visible {
                     return None;
                 }
-                let title = if choice == "Transcript" {
-                    quill_design::navigation::Destination::Sessions.title()
-                } else if choice == "Wizard" {
-                    quill_design::navigation::Destination::Wizard.title()
+                let page = if choice == "Knowledge" {
+                    Page::Knowledge
                 } else {
-                    choice
+                    Page::from_tab(choice)?
                 };
-                let link = command(title, format!("tab:{choice}"))
-                    .hint(title)
+                let link = command(page.title(), format!("tab:{choice}"))
+                    .hint(page.title())
                     .checked(current);
-                let link = if choice == "Jobs" {
-                    link.glyph(quill_design::Glyph::Checklist.path())
-                } else if choice == "Wizard" {
-                    link.glyph(quill_design::navigation::Destination::Wizard.icon().path())
-                } else {
+                let link = if matches!(surface, CampaignNav::Bar)
+                    && !matches!(choice, "Jobs" | "Wizard")
+                {
                     link
+                } else {
+                    link.glyph(page.icon().path())
                 };
                 let link = if matches!(surface, CampaignNav::Menu) {
                     link.class("menu-destination")

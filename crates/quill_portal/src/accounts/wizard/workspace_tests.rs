@@ -67,6 +67,21 @@ fn restore_wizard_requires_current_draft_access_even_without_a_session() {
         let root = app.view();
         let workspace = find(&root, "wizard-workspace").expect("workspace on main page");
         assert_eq!(workspace.kind, "div");
+        assert_eq!(
+            find(workspace, "wizard-context").expect("campaign").text,
+            "The Coast"
+        );
+        assert_eq!(
+            find(workspace, "wizard-system").expect("system").text,
+            "PF2e"
+        );
+        assert!(
+            find(workspace, "wizard-header")
+                .expect("header")
+                .children
+                .iter()
+                .any(|n| n.action == "a:wizard-exit" && n.text.contains("Home"))
+        );
         assert!(find(workspace, "wizard-list").is_some());
         let links = app.campaign_links(if compact {
             CampaignNav::Menu
@@ -198,4 +213,42 @@ fn catalogue_drops_late_replies_when_campaign_ownership_changes() {
     app.accounts_action("a:wizard-cat-open", "");
     app.accounts_action("a:wizard-templates", "");
     assert!(app.effects.is_empty());
+}
+
+#[test]
+fn transfer_library_opens_the_saved_collection_and_returns_to_transfer() {
+    let mut app = open();
+    app.action("a:wizard-new:monster", "");
+    app.action("a:wizard-library", "");
+    assert!(app.wizard_guard());
+    assert!(!app.accounts.wizard.library_only);
+    let mut app = start("owner", false);
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({"system":"pf2e","drafts":[],"revision":1}),
+    );
+    app.action("collection:campaign", "");
+    assert_eq!(app.current_route(), "transfer");
+    app.action("a:wizard-library", "");
+    assert!(app.accounts.wizard.library_only);
+    app.accounts_reply(
+        "a:wizard-load",
+        json!({"system":"pf2e","drafts":[],"revision":1}),
+    );
+    let view = app.wizard_workspace();
+    assert!(find(&view, "wizard-creation").is_none());
+    assert!(find(&view, "wizard-list").is_some());
+    assert!(
+        find(&view, "wizard-header")
+            .expect("heading")
+            .children
+            .iter()
+            .any(|n| n.action == "a:wizard-exit" && n.text.contains("Transfer"))
+    );
+    app.action("a:wizard-exit", "");
+    assert_eq!(app.current_route(), "transfer");
+    app.workspace["role"] = json!("viewer");
+    app.catalog["campaign_roles"]["coast"] = json!("player");
+    app.action("a:wizard-library", "");
+    assert!(!app.wizard_active());
 }

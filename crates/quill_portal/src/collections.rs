@@ -335,25 +335,15 @@ impl App {
             .filter(|tier| tier.available(self))
             .map(|tier| tier.source_button(self))
             .collect();
-        let home = if self.workspace.is_object() {
-            tool_icon("Home", "tab:Home", Glyph::Home)
-        } else {
-            tool_icon("Settings", "tab:Settings", Glyph::Settings)
-        };
-        let source = match scope {
-            Personal => "My knowledge",
-            Workspace => s(&self.workspace, "name"),
-            Campaign => s(&self.selected, "campaign"),
-        };
+        let mut heading = vec![text("h2", format!("Source · {}", scope.name(self)))];
+        if !self.workspace.is_object() {
+            heading.push(tool_icon("Settings", "tab:Settings", Glyph::Settings));
+        } else if self.compact || !self.selected.is_object() {
+            heading.push(tool_icon("Home", "tab:Home", Glyph::Home));
+        }
+        heading.push(refresh_button("Refresh", "c:refresh"));
         let mut content = vec![
-            group(
-                "row transfer-heading",
-                vec![
-                    text("h2", format!("Source · {source}")),
-                    home,
-                    refresh_button("Refresh", "c:refresh"),
-                ],
-            ),
+            group("row transfer-heading", heading),
             group("row transfer-scopes", tabs),
         ];
         if library.data.is_null() {
@@ -364,7 +354,9 @@ impl App {
         }
         let mut toolbar = vec![];
         if scope == Campaign && self.wizard_available() {
-            toolbar.push(command("Campaign Library", "a:wizard").glyph(Glyph::WandMagic.path()));
+            toolbar.push(
+                command("Campaign Library", "a:wizard-library").glyph(Glyph::WandMagic.path()),
+            );
         }
         if scope.writable(self) && scope != Campaign {
             toolbar

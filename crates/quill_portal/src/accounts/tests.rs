@@ -1644,3 +1644,24 @@ fn workspace_transfer_reviews_the_full_owned_snapshot_and_keeps_only_checked_cam
         assert!(app.effects.is_empty());
     }
 }
+
+#[test]
+fn campaign_body_shortcuts_only_supplement_the_visible_navigation() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    for compact in [true, false] {
+        app.compact = compact;
+        app.accounts_action("a:workspace-admin", "");
+        assert!(!contains(&app.accounts_view(), "Campaign settings"));
+        assert!(contains(&app.campaign_picker(), "Campaign settings"));
+        app.accounts_action("a:campaign-admin", "");
+        assert_eq!(contains(&app.accounts_view(), "Campaign wizard"), compact);
+        assert!(contains(&app.accounts_view(), "Characters"));
+        app.tab = "Foundry".into();
+        assert_eq!(contains(&app.sessions_view(), "Campaign wizard"), compact);
+    }
+    app.workspace["role"] = json!("viewer");
+    app.accounts_action("a:campaign-admin", "");
+    assert!(contains(&app.accounts_view(), "Campaign details"));
+    assert!(!contains(&app.accounts_view(), "Campaign wizard"));
+}

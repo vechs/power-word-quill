@@ -114,9 +114,8 @@ impl App {
     pub(super) fn campaign_admin(&self) -> Node {
         let id = s(&self.selected, "campaign_id");
         let (section, mut nav) = self.admin_navigation();
-        nav.push(command("Characters", format!("a:players:{id}")).glyph(Glyph::Group.path()));
         nav.push(command("Virtual tabletop", "a:relay").glyph(Glyph::Anvil.path()));
-        if self.wizard_available() {
+        if self.compact && self.wizard_available() {
             nav.push(command("Campaign wizard", "a:wizard").glyph(Glyph::WandMagic.path()));
         }
         nav.push(command("Workspace settings", "a:workspace-admin").glyph(Glyph::Folder.path()));
@@ -142,7 +141,11 @@ impl App {
         group(
             "admin-page",
             vec![
-                caption("p", "Campaign settings").class("kicker"),
+                caption(
+                    "p",
+                    quill_design::navigation::campaign_control(self.owned(id)).0,
+                )
+                .class("kicker"),
                 text("h1", s(&self.selected, "campaign")),
                 settings_columns(nav, rows),
             ],
@@ -158,6 +161,15 @@ impl App {
                 self.role()
             ),
         )];
+        rows.push(group(
+            "row card campaign-roster",
+            vec![
+                caption("h3", "Campaign members"),
+                command("Characters", format!("a:players:{id}"))
+                    .glyph(Glyph::Group.path())
+                    .class("primary"),
+            ],
+        ));
         if self.owned(id) {
             rows.push(group("card", vec![
                 caption("h3", "Readers and invitations"),
@@ -317,9 +329,6 @@ impl App {
             return rows;
         }
         let mut actions = vec![text("strong", s(&self.workspace, "name"))];
-        if self.selected["campaign_id"].is_string() {
-            actions.push(self.campaign_control());
-        }
         if self.workspace["role"] == "owner" {
             actions.push(command("New Campaign", "a:new-campaign").glyph(Glyph::Add.path()));
             actions.push(

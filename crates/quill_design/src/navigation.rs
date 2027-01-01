@@ -1,6 +1,8 @@
 //! Ordered, platform-independent navigation. Hosts supply available capabilities
 //! and translate labels at render time. Visibility is never an access check.
 use crate::Glyph;
+mod pages;
+pub use pages::{Access, Page, Platform};
 
 /// Campaign picker endpoint. The preceding cloud button already opens sync status.
 /// Hosts choose whether campaign administration is available for this account.
@@ -126,26 +128,25 @@ pub enum Destination {
 }
 
 impl Destination {
+    /// Resolve this host action to the common registry.
+    pub const fn page(self) -> Page {
+        match self {
+            Self::Sessions => Page::Sessions,
+            Self::Notebook => Page::Notebook,
+            Self::Knowledge => Page::Knowledge,
+            Self::Foundry => Page::Foundry,
+            Self::Wizard => Page::Wizard,
+        }
+    }
+
     /// Text catalogue key for the desktop workspace.
     pub const fn title(self) -> &'static str {
-        match self {
-            Self::Sessions => "Sessions",
-            Self::Notebook => "Notebook",
-            Self::Knowledge => "Knowledge",
-            Self::Foundry => "Foundry",
-            Self::Wizard => "Campaign wizard",
-        }
+        self.page().title()
     }
 
     /// Default navigation glyph.
     pub const fn icon(self) -> Glyph {
-        match self {
-            Self::Sessions => Glyph::Headphones,
-            Self::Notebook => Glyph::Book,
-            Self::Knowledge => Glyph::Graph,
-            Self::Foundry => Glyph::Anvil,
-            Self::Wizard => Glyph::WandMagic,
-        }
+        self.page().icon()
     }
 }
 
@@ -270,6 +271,17 @@ pub enum KnowledgePage {
 }
 
 impl KnowledgePage {
+    /// Resolve this host action to the common registry.
+    pub const fn page(self) -> Page {
+        match self {
+            Self::Journal => Page::Journal,
+            Self::Board => Page::Board,
+            Self::Graph => Page::Graph,
+            Self::Timeline => Page::Timeline,
+            Self::Transfer => Page::Transfer,
+        }
+    }
+
     /// Canonical display order.
     pub const ALL: [Self; 5] = [
         Self::Journal,
@@ -281,13 +293,7 @@ impl KnowledgePage {
 
     /// Display label.
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Journal => "Journal",
-            Self::Board => "Board",
-            Self::Graph => "Graph",
-            Self::Timeline => "Timeline",
-            Self::Transfer => "Transfer",
-        }
+        self.page().title()
     }
 
     /// Recognise a host navigation command.
@@ -301,13 +307,7 @@ impl KnowledgePage {
 impl KnowledgePage {
     /// The default glyph for this page.
     pub const fn icon(self) -> Glyph {
-        match self {
-            Self::Journal => Glyph::Book,
-            Self::Board => Glyph::Board,
-            Self::Graph => Glyph::Graph,
-            Self::Timeline => Glyph::Clock,
-            Self::Transfer => Glyph::Transfer,
-        }
+        self.page().icon()
     }
 }
 

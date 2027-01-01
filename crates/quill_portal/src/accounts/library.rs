@@ -55,7 +55,9 @@ impl App {
             if !a.invite.is_empty() {
                 controls.push(command("Review invitation", "a:review"));
             }
-            controls.push(command("Libraries", "collection:personal"));
+            if self.tab != "Collections" {
+                controls.push(command("Libraries", "collection:personal"));
+            }
             if !a.spaces.is_empty() {
                 controls.push(self.workspace_selector("workspace", "a:switch", "Workspace"));
             }
@@ -425,7 +427,7 @@ impl App {
         }
         if start && !self.initial_route.is_empty() {
             self.restore_initial_route();
-            if self.tab != "Home" {
+            if self.tab != "Home" || !self.modal.is_empty() {
                 return;
             }
         }
@@ -554,7 +556,7 @@ impl App {
                 local_time(expiry),
             ]));
         }
-        if self.wizard_available() {
+        if self.wizard_available() && (self.compact || !self.selected.is_object()) {
             groups.push(
                 command("Campaign wizard", "a:wizard").glyph(quill_design::Glyph::WandMagic.path()),
             );
@@ -572,13 +574,16 @@ impl App {
             .take(5);
         let mut recent = vec![caption("h2", "Sessions")];
         if self.selected["notebook"] != true && self.selected["id"].is_string() {
-            recent.push(row(vec![
-                primary(
-                    "Return to session",
-                    &format!("a:session:{}", s(&self.selected, "id")),
-                ),
-                text("strong", s(&self.selected, "name")),
-            ]));
+            let label = self.message("Return to session");
+            let name = s(&self.selected, "name");
+            recent.push(
+                button(
+                    format!("{label} · {name}"),
+                    format!("a:session:{}", s(&self.selected, "id")),
+                )
+                .glyph(Glyph::Headphones.path())
+                .class("primary home-link"),
+            );
         }
         for item in sessions.filter(|item| item["id"] != self.selected["id"]) {
             recent.push(

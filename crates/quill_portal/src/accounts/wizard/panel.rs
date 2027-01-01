@@ -28,20 +28,48 @@ impl App {
     }
 
     pub(crate) fn wizard_workspace(&self) -> Node {
-        let mut header = vec![caption("h2", "Campaign wizard")];
-        if !self.compact {
-            header.push(text("small", s(&self.selected, "campaign")).class("wizard-context"));
+        use quill_design::navigation::Page;
+        let wizard = &self.accounts.wizard;
+        let mut header = vec![
+            caption(
+                "h2",
+                if wizard.library_only {
+                    "Campaign Library"
+                } else {
+                    Page::Wizard.title()
+                },
+            ),
+            text("small", s(&self.selected, "campaign")).class("wizard-context"),
+        ];
+        if self.wizard_active() {
+            let system = match s(&wizard.data, "system") {
+                "pf2e" => "PF2e",
+                "dnd5e" => "D&D 5e",
+                other => other,
+            };
+            if !system.is_empty() {
+                header.push(text("strong", system).class("wizard-system"));
+            }
         }
         let mut panel = self.wizard_panel();
-        if panel.children.first().is_some_and(|n| {
-            n.has("wizard-system")
-                || matches!(n.action.as_str(), "a:wizard-back" | "a:wizard-results")
-        }) {
+        if panel
+            .children
+            .first()
+            .is_some_and(|n| matches!(n.action.as_str(), "a:wizard-back" | "a:wizard-results"))
+        {
             header.push(panel.children.remove(0));
         }
-        let wizard = &self.accounts.wizard;
         if !self.wizard_guard() && wizard.step == Step::List && wizard.folder.is_empty() {
-            header.push(command("Back", "a:wizard-exit").glyph(Glyph::Back.path()));
+            let back = self.message("Back");
+            let label = Page::from_token(wizard.previous).map_or_else(
+                || back.to_owned(),
+                |page| format!("{back} · {}", self.message(page.title())),
+            );
+            header.push(
+                button(&label, "a:wizard-exit")
+                    .hint(label)
+                    .glyph(Glyph::Back.path()),
+            );
         }
         group(
             "wizard-workspace",
@@ -73,6 +101,11 @@ impl App {
         if let Some(lookup) = &w.world {
             return self.world_panel(lookup);
         }
+        if w.library_only && w.step == Step::List {
+            rows.push(row(vec![refresh_button("Refresh", "a:wizard-refresh")]));
+            w.library_rows(&mut rows);
+            return group("wizard-panel wizard-list", rows);
+        }
         if matches!(
             w.step,
             Step::List | Step::Templates | Step::Monsters | Step::Edit
@@ -95,18 +128,6 @@ impl App {
                     rows.push(
                         command("Set game system", "a:wizard-system")
                             .disabled(self.get("wizard-system") == system),
-                    );
-                } else {
-                    rows.push(
-                        text(
-                            "strong",
-                            match system {
-                                "pf2e" => "PF2e",
-                                "dnd5e" => "D&D 5e",
-                                _ => system,
-                            },
-                        )
-                        .class("wizard-system"),
                     );
                 }
                 if system.is_empty() {
@@ -141,12 +162,6 @@ impl App {
                     ];
                     rows.push(group("row wizard-library-head", library));
                     rows.push(self.wizard_readiness());
-                    if pf {
-                        rows.push(
-                            command("Monster collections", "a:wizard-monster:manage")
-                                .glyph(Glyph::Book.path()),
-                        );
-                    }
                     w.library_rows(&mut rows);
                 }
             }
@@ -615,6 +630,12 @@ fn placement(entry: &Value) -> Node {
 
 impl Wizard {
     fn library_rows(&self, rows: &mut Vec<Node>) {
+        if self.data["system"] == "pf2e" {
+            rows.push(
+                command("Monster collections", "a:wizard-monster:manage")
+                    .glyph(Glyph::Book.path()),
+            );
+        }
         if self.drafts().is_empty() {
             rows.push(caption("small", "No creations yet."));
             return;

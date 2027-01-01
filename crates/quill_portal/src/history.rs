@@ -3,25 +3,7 @@
 //! the document and scope before asking the current controller to navigate.
 use super::*;
 
-// Browser tokens are stable even if labels change or the host translates them.
-const TABS: &[(&str, &str)] = &[
-    ("Home", "home"),
-    ("Settings", "settings"),
-    ("WorkspaceAdmin", "workspace-admin"),
-    ("CampaignAdmin", "campaign-admin"),
-    ("Preferences", "preferences"),
-    ("Transcript", "transcript"),
-    ("Notebook", "notebook"),
-    ("Knowledge", "journal"),
-    ("Board", "board"),
-    ("Graph", "graph"),
-    ("Timeline", "timeline"),
-    ("Prepare", "prepare"),
-    ("Foundry", "foundry"),
-    ("Wizard", "wizard"),
-    ("Audio", "audio"),
-    ("Jobs", "jobs"),
-];
+use quill_design::navigation::Page;
 
 impl App {
     pub(super) fn retire_history(&mut self) {
@@ -48,8 +30,8 @@ impl App {
         if self.tab == "Collections" {
             return self.collections.route();
         }
-        TABS.iter()
-            .find_map(|&(tab, token)| (self.tab == tab).then_some(token))
+        Page::from_tab(&self.tab)
+            .map(Page::token)
             .unwrap_or_default()
     }
 
@@ -73,7 +55,16 @@ impl App {
         if self.accounts.saving.is_some() || self.protect_draft() {
             return;
         }
-        if route == "preferences" {
+        let Some(page) = Page::from_token(route) else {
+            return;
+        };
+        if page == Page::Handoffs {
+            if self.administration_available() {
+                self.accounts_action("a:handoffs", "");
+            }
+            return;
+        }
+        if page == Page::Preferences {
             self.accounts_action("a:preferences", "");
             return;
         }
@@ -84,9 +75,7 @@ impl App {
             "transfer" => return self.collections_action("collection:campaign", ""),
             _ => {}
         }
-        let Some(&(tab, _)) = TABS.iter().find(|&&(_, token)| token == route) else {
-            return;
-        };
+        let tab = page.tab();
         let allowed = match tab {
             "Wizard" => self.wizard_available(),
             "Settings" => !self.demo,
@@ -108,6 +97,25 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfers_open_only_for_a_full_login_and_never_consume_an_offer() {
+        let mut app = App {
+            logged_in: true,
+            tab: "Home".into(),
+            ..Default::default()
+        };
+        app.accounts_start(json!({"qr":true}));
+        app.restore_route("campaign-transfers");
+        assert!(app.modal.is_empty());
+        app.accounts_start(json!({"qr":false}));
+        app.effects.clear();
+        app.restore_route("campaign-transfers");
+        assert_eq!(app.modal, "a:handoffs");
+        assert_eq!(app.effects.len(), 1);
+        assert_eq!(app.effects[0]["method"], "GET");
+        assert_eq!(app.effects[0]["path"], "/campaign-transfers");
+    }
 
     #[test]
     fn translated_tour_uses_stable_tokens_and_ignores_foreign_intents() {
