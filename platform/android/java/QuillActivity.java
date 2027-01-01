@@ -74,7 +74,8 @@ public final class QuillActivity extends GpuiInputActivity {
         super.onDestroy();
     }
 
-    static native void nativeSignIn(String url, String username, String password, String factor, String method);
+    static native void nativeSignIn(String url, String username, String password, String factor, String method, String title);
+    static native String nativeEditServer(String url, String title, boolean remove);
     static native void nativeApprove(String request);
     static native void nativeActive(boolean active);
     static native void nativePair(String code, String device);
@@ -265,6 +266,79 @@ public final class QuillActivity extends GpuiInputActivity {
         web.loadUrl(base + "#pwq-demo");
     }
 
+    // Keep the encrypted address book off the UI thread. Rebuild from the
+    // canonical Rust snapshot so a deleted destination cannot receive a login.
+    private void editServer(AlertDialog form, String base, String name, boolean remove) {
+        if (!form.isShowing() || !active || !form.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled()) return;
+        form.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        new Thread(() -> {
+            String next = nativeEditServer(base, name, remove);
+            runOnUiThread(() -> {
+                if (!form.isShowing() || isFinishing() || isDestroyed()) return;
+                form.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                if (next == null) {
+                    Toast.makeText(this, "Check the self-hosted server URL and try again.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                form.dismiss();
+                enterServer(next);
+            });
+        }, "pwq-addresses").start();
+    }
+
+    private void pickServer(AlertDialog form, String[] names, String[] urls, int custom,
+                            int[] selection, Runnable update) {
+        if (!form.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled()) return;
+        int tap = Math.round(48 * getResources().getDisplayMetrics().density);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(rows);
+        AlertDialog picker = new AlertDialog.Builder(this).setTitle("Server").setView(scroll)
+            .setNegativeButton("Cancel", null).create();
+        picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            if (i == custom) {
+                View line = new View(this);
+                line.setBackgroundColor(0x70888888);
+                rows.addView(line, new LinearLayout.LayoutParams(-1, 1));
+            }
+            android.widget.FrameLayout row = new android.widget.FrameLayout(this);
+            android.widget.TextView label = new android.widget.TextView(this);
+            label.setText(names[i]);
+            label.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            label.setMinHeight(tap);
+            label.setPadding(tap / 2, tap / 6, tap / 4, tap / 6);
+            label.setSelected(selection[0] == i);
+            label.setTypeface(null, selection[0] == i ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            label.setOnClickListener(v -> {
+                picker.dismiss();
+                if (selection[0] != index) {
+                    selection[0] = index;
+                    update.run();
+                }
+            });
+            android.widget.FrameLayout.LayoutParams text = new android.widget.FrameLayout.LayoutParams(-1, -2);
+            if (i >= custom) text.setMarginEnd(tap);
+            row.addView(label, text);
+            if (i >= custom) {
+                android.widget.ImageButton bin = new android.widget.ImageButton(this);
+                bin.setImageResource(android.R.drawable.ic_menu_delete);
+                bin.setContentDescription("Remove saved server " + names[i]);
+                bin.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                bin.setOnClickListener(v -> {
+                    picker.dismiss();
+                    editServer(form, urls[index], "", true);
+                });
+                row.addView(bin, new android.widget.FrameLayout.LayoutParams(tap, tap,
+                    android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL));
+            }
+            rows.addView(row);
+        }
+        picker.show();
+    }
+
     public void enterServer(String locations) {
         runOnUiThread(() -> {
             if (!active || isFinishing()) return;
@@ -272,34 +346,48 @@ public final class QuillActivity extends GpuiInputActivity {
             form.setOrientation(LinearLayout.VERTICAL);
             int inset = (int) (20 * getResources().getDisplayMetrics().density);
             form.setPadding(inset, inset/2, inset, 0);
-            // Rust has validated the bundled presets. Self-hosted is always last.
             final String[] labels, urls;
             final boolean[] browserOnly, demo;
+            final int custom;
+            final int[] selection = {0};
             try {
-                org.json.JSONArray entries = new org.json.JSONArray(locations);
-                labels = new String[entries.length() + 1];
+                org.json.JSONObject config = new org.json.JSONObject(locations);
+                org.json.JSONArray entries = config.getJSONArray("builtins");
+                org.json.JSONArray saved = config.getJSONArray("saved");
+                custom = entries.length() + 1;
+                labels = new String[custom + saved.length()];
                 urls = new String[labels.length];
                 browserOnly = new boolean[labels.length];
                 demo = new boolean[labels.length];
-                for (int i = 0; i < entries.length(); i++) {
-                    org.json.JSONObject entry = entries.getJSONObject(i);
+                labels[custom - 1] = "Self-hosted";
+                for (int i = 0; i < labels.length; i++) {
+                    if (i == custom - 1) continue;
+                    org.json.JSONObject entry = i < custom ? entries.getJSONObject(i) : saved.getJSONObject(i - custom);
                     urls[i] = entry.getString("url");
-                    labels[i] = entry.getString("name") + " · " + urls[i];
+                    labels[i] = entry.getString("name");
+                    if (!labels[i].equals(urls[i])) labels[i] += " · " + urls[i];
                     demo[i] = entry.getString("kind").equals("demo");
                     browserOnly[i] = entry.getString("kind").equals("browser");
+                    if (urls[i].equals(config.optString("selected"))) selection[0] = i;
                 }
-                labels[entries.length()] = "Self-hosted";
             } catch (org.json.JSONException invalid) {
                 Toast.makeText(this, "Could not load sign-in locations.", Toast.LENGTH_LONG).show();
                 return;
             }
-            android.widget.Spinner server = choices(labels);
+            android.widget.Button server = new android.widget.Button(this);
+            server.setAllCaps(false);
+            EditText title = serverInput("Server Name (optional)", InputType.TYPE_TEXT_VARIATION_NORMAL);
+            android.widget.Button save = new android.widget.Button(this);
+            save.setText("Save server");
+            save.setAllCaps(false);
             android.widget.Spinner method = choices("Username and password", "Sign in with browser", "Device token");
-            EditText url = serverInput("https://quill.example.org", InputType.TYPE_TEXT_VARIATION_URI);
+            EditText url = serverInput("Server URL · https://quill.example.org", InputType.TYPE_TEXT_VARIATION_URI);
             EditText user = serverInput("Username", InputType.TYPE_TEXT_VARIATION_NORMAL);
             EditText password = serverInput("Password", InputType.TYPE_TEXT_VARIATION_PASSWORD);
             form.addView(server);
+            form.addView(title);
             form.addView(url);
+            form.addView(save);
             form.addView(method);
             form.addView(user);
             form.addView(password);
@@ -314,7 +402,7 @@ public final class QuillActivity extends GpuiInputActivity {
                     .setPositiveButton("Sign in", (d, button) -> {
                         if (!active || isFinishing()) return;
                         int index = method.getSelectedItemPosition();
-                        int selected = server.getSelectedItemPosition();
+                        int selected = selection[0];
                         if (demo[selected]) {
                             openDemo(urls[selected]);
                             return;
@@ -332,17 +420,22 @@ public final class QuillActivity extends GpuiInputActivity {
                         }
                         nativeSignIn(base, user.getText().toString().trim(), password.getText().toString(),
                             index==0 ? factor.getText().toString().trim() : "",
-                            index==0 ? "password" : index==1 ? "browser" : "token");
+                            index==0 ? "password" : index==1 ? "browser" : "token",
+                            urls[selected] == null ? title.getText().toString() : "");
                     }).create();
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             dialog.setOnDismissListener(d -> { password.getText().clear(); factor.getText().clear(); });
             dialog.show();
             Runnable update = () -> {
-                int selected = server.getSelectedItemPosition();
+                int selected = selection[0];
                 int index = method.getSelectedItemPosition();
                 boolean web = browserOnly[selected] || demo[selected];
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(demo[selected] ? "Sign in to Demo Instance" : web ? "Open in Browser" : "Sign in");
-                url.setVisibility(urls[selected] == null ? View.VISIBLE : View.GONE);
+                server.setText(labels[selected] + "  ▾");
+                int visible = urls[selected] == null ? View.VISIBLE : View.GONE;
+                title.setVisibility(visible);
+                url.setVisibility(visible);
+                save.setVisibility(visible);
                 method.setVisibility(web ? View.GONE : View.VISIBLE);
                 user.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);
                 factor.setVisibility(!web && index == 0 ? View.VISIBLE : View.GONE);
@@ -351,7 +444,13 @@ public final class QuillActivity extends GpuiInputActivity {
                 password.setHint(index == 2 ? "Device token" : "Password");
                 password.getText().clear();
             };
-            changed(server, () -> { user.getText().clear(); update.run(); });
+            server.setOnClickListener(v -> pickServer(dialog, labels, urls, custom, selection, () -> {
+                user.getText().clear();
+                title.getText().clear();
+                url.getText().clear();
+                update.run();
+            }));
+            save.setOnClickListener(v -> editServer(dialog, url.getText().toString(), title.getText().toString(), false));
             changed(method, update);
             update.run();
         });

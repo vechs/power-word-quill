@@ -35,7 +35,7 @@ enum Action {
     #[cfg(feature = "server-client")]
     Draft(Box<remote::edits::Request>, bool),
     #[cfg(feature = "server-client")]
-    Login(String, String),
+    Login(String, String, Option<String>),
     #[cfg(feature = "server-client")]
     Approve(String),
     #[cfg(feature = "server-client")]
@@ -55,6 +55,8 @@ enum Action {
 }
 /// A read-only LAN companion with encrypted, device-local offline copies.
 pub struct Client {
+    #[cfg(feature = "server-client")]
+    servers: Option<Arc<remote::Destinations>>,
     // Drop synchronously on pause. The reader can still be waiting on HTTP.
     #[cfg(feature = "server-client")]
     foreground: Mutex<Option<Arc<()>>>,
@@ -71,6 +73,8 @@ impl Client {
         Self {
             actions,
             state,
+            #[cfg(feature = "server-client")]
+            servers: None,
             #[cfg(feature = "server-client")]
             foreground: Mutex::new(Some(Arc::new(()))),
         }

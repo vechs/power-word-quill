@@ -652,6 +652,8 @@ impl Desktop {
                 v.server.busy = false;
                 match result {
                     Some(choices) if resume => {
+                        v.saved_servers.connected(&choices.url,None);
+                        v.persist_servers();
                         v.server.confirm = None;
                         v.server.choices = Some(choices);
                         v.server.current.status = "";

@@ -152,18 +152,88 @@ impl Account {
     }
 }
 
+// The saved address list survives sign-out. Keep it separate from account
+// data, with its own key and no device tokens or workspace identifiers.
+pub(super) struct Destinations {
+    cache: Cache,
+    list: Mutex<signin::Servers>,
+}
+
+impl Destinations {
+    fn open(directory: &Path, master: &ring::hmac::Key) -> io::Result<Self> {
+        let key = ring::hmac::sign(master, b"pwq-reader-v1/saved-servers");
+        let cache = Cache::new(
+            &directory.join("destinations"),
+            key.as_ref().try_into().map_err(|_| invalid())?,
+        )?;
+        let list = cache
+            .read::<signin::Servers>("servers")
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .validated();
+        Ok(Self {
+            cache,
+            list: Mutex::new(list),
+        })
+    }
+
+    fn connected(&self, origin: &str, name: Option<&str>) {
+        // Address book failures must not invalidate an authenticated session.
+        if let Ok(mut list) = self.list.lock() {
+            list.connected(origin, name);
+            let _ = self.cache.write("servers", &*list);
+        }
+    }
+
+    fn change(&self, apply: impl FnOnce(&mut signin::Servers) -> bool) -> io::Result<()> {
+        let mut list = self.list.lock().map_err(|_| invalid())?;
+        let mut next = list.clone();
+        if !apply(&mut next) {
+            return Err(invalid());
+        }
+        self.cache.write("servers", &next)?;
+        *list = next;
+        Ok(())
+    }
+}
+
 impl Client {
+    /// Device-local server list for the sign-in picker.
+    pub fn saved_servers(&self) -> signin::Servers {
+        self.servers
+            .as_ref()
+            .and_then(|s| s.list.lock().ok().map(|v| v.clone()))
+            .unwrap_or_default()
+    }
+
+    /// Save a local destination, or remove it when the title is absent.
+    /// # Errors
+    /// Returns an error for invalid destinations, protected choices or storage failure.
+    pub fn edit_destination(&self, url: &str, title: Option<&str>) -> io::Result<()> {
+        self.servers
+            .as_ref()
+            .ok_or_else(invalid)?
+            .change(|list| match title {
+                Some(name) => list.save(url, name).is_some(),
+                None => list.remove(url),
+            })
+    }
+
     /// Start an independent PWQ Server reader. It never changes the LAN pairing.
     /// # Errors
     /// Returns an error for an inaccessible cache, invalid key or thread failure.
     pub fn start_server(directory: &Path, key: [u8; 32]) -> io::Result<Self> {
         let remote = Remote::restore(directory, &key)?;
         let state = Arc::clone(&remote.reader.output);
+        let servers = Arc::clone(&remote.servers);
         let (actions, rx) = mpsc::channel();
         thread::Builder::new()
             .name("pwq-server-reader".into())
             .spawn(move || remote.run(&rx))?;
-        Ok(Self::new(actions, state))
+        let mut client = Self::new(actions, state);
+        client.servers = Some(servers);
+        Ok(client)
     }
 
     /// Show the connection progress while a native login is pending.
@@ -178,7 +248,12 @@ impl Client {
 
     /// Validate the device token and show the workspaces it can read.
     pub fn sign_in(&self, origin: String, token: String) {
-        let _ = self.actions.send(Action::Login(origin, token));
+        self.sign_in_named(origin, token, None);
+    }
+
+    /// Remember a self-hosted title only after the server accepts the supplied credential.
+    pub fn sign_in_named(&self, origin: String, token: String, name: Option<String>) {
+        let _ = self.actions.send(Action::Login(origin, token, name));
     }
 
     /// Refresh the menu or select a workspace after checking current membership.
@@ -196,6 +271,7 @@ impl Client {
 }
 
 struct Remote {
+    servers: Arc<Destinations>,
     reader: Worker,
     playback: Option<Arc<()>>,
     wizard: Option<wizard::Lease>,
@@ -213,6 +289,7 @@ impl Remote {
         // The same platform key protects both readers. Separate the server
         // encryption domain so a copied index can never be read as a LAN index.
         let master = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
+        let servers = Arc::new(Destinations::open(directory, &master)?);
         let server = ring::hmac::sign(&master, b"pwq-reader-v1/server");
         let key = server.as_ref().try_into().map_err(|_| invalid())?;
         let mut cache = Cache::new(&directory.join("server"), &key)?;
@@ -222,6 +299,15 @@ impl Remote {
         if let Some(saved) = &account {
             if origin(&saved.origin)? != saved.origin || !uuid(&saved.workspace.id) {
                 return Err(invalid());
+            }
+            if !servers
+                .list
+                .lock()
+                .map_err(|_| invalid())?
+                .previous(None)
+                .any(|url| url == &saved.origin)
+            {
+                let _ = servers.change(|list| list.restore(&saved.origin));
             }
             ui.account_id = saved.scope();
             cache = cache.scoped(&ui.account_id, &ui.account_id)?;
@@ -252,6 +338,7 @@ impl Remote {
             update: None,
         };
         Ok(Self {
+            servers,
             reader: worker,
             playback: None,
             wizard: None,
@@ -368,7 +455,7 @@ impl Remote {
                         Some(signin::approve(&account.origin, &account.token, &payload).is_ok());
                 }
             }
-            Action::Login(input, token) if self.account.is_none() => {
+            Action::Login(input, token, name) if self.account.is_none() => {
                 self.reader.ui.status = Status::Connecting;
                 self.reader.ui.workspaces.clear();
                 self.reader.publish();
@@ -384,6 +471,7 @@ impl Remote {
                 if options.is_empty() || options.iter().any(|w| !uuid(&w.id)) {
                     return Err(invalid());
                 }
+                self.servers.connected(&origin, name.as_deref());
                 self.pending = Some((origin, token));
                 self.reader.ui.workspaces = options;
                 self.reader.ui.status = Status::Connected;
@@ -620,6 +708,9 @@ impl Remote {
         if catalog.id != account.workspace.id {
             return Err(invalid());
         }
+        if self.reader.ui.status != Status::Connected {
+            self.servers.connected(&account.origin, None);
+        }
         self.reader.ui.gm_campaigns = Arc::new(gm_campaigns);
         self.reader
             .receive(Ok(Received::Data(Event::Catalog(catalog))))?;
@@ -821,7 +912,11 @@ mod tests {
             }
         });
         server
-            .action(Action::Login(base, "fixture-token".into()))
+            .action(Action::Login(
+                base.clone(),
+                "fixture-token".into(),
+                Some("Lantern".into()),
+            ))
             .expect("login");
         server
             .action(Action::Workspace(wid.into()))
@@ -886,6 +981,15 @@ mod tests {
         assert_eq!(restored.reader.ui.lines[0].text, "Corrected");
         assert_eq!(restored.reader.ui.lines[0].notes[0].colour, 7);
         restored.action(Action::Forget).expect("forget");
+        let remembered = restored
+            .servers
+            .list
+            .lock()
+            .expect("list")
+            .preferred()
+            .expect("server");
+        assert_eq!(remembered.url, base);
+        assert_eq!(remembered.name, "Lantern");
         assert!(restored.reader.ui.lines.is_empty());
         assert_eq!(fs::read_dir(files).expect("cleared").count(), 0);
         assert_eq!(

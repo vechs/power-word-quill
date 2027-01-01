@@ -246,6 +246,10 @@ impl Desktop {
                     return;
                 };
                 if let Some(mut workspaces) = result {
+                    if app.server.choices.is_none() {
+                        app.saved_servers.connected(&url, None);
+                        app.persist_servers();
+                    }
                     if let Some(profile) = &app.server.current.profile {
                         workspaces.retain(|w| compatible(&profile.workspace, w));
                     }

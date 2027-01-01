@@ -113,6 +113,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
     password: JString<'a>,
     factor: JString<'a>,
     method: JString<'a>,
+    title: JString<'a>,
 ) {
     use quill_sync::signin;
     use std::sync::atomic::Ordering;
@@ -130,6 +131,8 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
             c.sign_in(String::new(), String::new());
             return Ok(());
         };
+        let name = title.to_string();
+        let title = (!name.trim().is_empty()).then_some(name);
         let user = user.to_string();
         let password = password.to_string();
         let factor = factor.to_string();
@@ -150,7 +153,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
                 Some(listener)
             }
             "token" => {
-                c.sign_in(base, password.trim().to_owned());
+                c.sign_in_named(base, password.trim().to_owned(), title);
                 return Ok(());
             }
             _ => None,
@@ -163,7 +166,7 @@ extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeSignIn<'a>(
                 signin::password(&base, &user, &password, &factor)
             };
             if !stop.load(Ordering::Acquire) {
-                c.sign_in(base, token.unwrap_or_default());
+                c.sign_in_named(base, token.unwrap_or_default(), title);
             } else if let Ok(token) = token {
                 let _ = signin::logout(&base, &token);
             }
@@ -207,11 +210,58 @@ pub(super) fn open_browser(link: &str) -> bool {
     .is_ok()
 }
 
+fn destinations(client: &Client, selected: Option<String>) -> String {
+    let servers = client.saved_servers();
+    let default = selected.or_else(|| servers.preferred().map(|location| location.url));
+    let saved = servers
+        .custom()
+        .map(quill_sync::signin::SavedServer::location)
+        .collect::<Vec<_>>();
+    serde_json::json!({"builtins":quill_sync::signin::locations(),"saved":saved,"selected":default})
+        .to_string()
+}
+
+// SAFETY: Matches the Java static method. All arguments and the returned
+// local string reference are accessed only within this JNI frame.
+#[expect(unsafe_code)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_gpui_mobile_QuillActivity_nativeEditServer<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    url: JString<'a>,
+    name: JString<'a>,
+    remove: jboolean,
+) -> jni::sys::jstring {
+    env.with_env(|env| -> Result<jni::sys::jstring, Error> {
+        let Some(client) = SERVER.lock().ok().and_then(|c| c.upgrade()) else {
+            return Ok(std::ptr::null_mut());
+        };
+        let Some(url) = quill_sync::signin::origin(&url.to_string()) else {
+            return Ok(std::ptr::null_mut());
+        };
+        let name = name.to_string();
+        if client
+            .edit_destination(&url, (!remove).then_some(name.as_str()))
+            .is_err()
+        {
+            return Ok(std::ptr::null_mut());
+        }
+        Ok(env
+            .new_string(destinations(&client, (!remove).then_some(url)))?
+            .into_raw())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 pub(super) fn server_login() -> bool {
     bridge::with_env(|env| {
         let activity = bridge::activity(env)?;
-        let config =
-            serde_json::to_string(quill_sync::signin::locations()).map_err(|e| e.to_string())?;
+        let client = SERVER
+            .lock()
+            .ok()
+            .and_then(|c| c.upgrade())
+            .ok_or_else(|| "Server reader unavailable".to_owned())?;
+        let config = destinations(&client, None);
         let locations = env.new_string(config).map_err(|e| e.to_string())?;
         let result = env.call_method(
             &activity,
