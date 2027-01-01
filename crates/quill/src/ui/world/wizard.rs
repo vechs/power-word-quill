@@ -43,6 +43,7 @@ pub(super) struct Editor {
     grant: Option<Arc<Grant>>,
     deadline: Option<Instant>,
     model: NativeWizard,
+    artwork: Option<Arc<gpui::Image>>,
     values: BTreeMap<String, Field>,
     menu: Option<String>,
     busy: bool,
@@ -86,6 +87,30 @@ impl Editor {
             n.text = tr(key).to_owned();
         }
         match n.kind.as_str() {
+            "img" if n.has("wizard-art-preview") => {
+                if self.artwork.is_none() {
+                    use base64::{Engine, engine::general_purpose::STANDARD};
+                    let Some(bytes) = n
+                        .value
+                        .strip_prefix("data:image/png;base64,")
+                        .and_then(|raw| STANDARD.decode(raw).ok())
+                    else {
+                        return div().into_any_element();
+                    };
+                    self.artwork = Some(Arc::new(gpui::Image::from_bytes(
+                        gpui::ImageFormat::PNG,
+                        bytes,
+                    )));
+                }
+                let Some(image) = &self.artwork else {
+                    return div().into_any_element();
+                };
+                gpui::img(Arc::clone(image))
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .w_full()
+                    .h(px(280.))
+                    .into_any_element()
+            }
             "h2" => heading(n.text).into_any_element(),
             "h3" => div()
                 .mt_2()
@@ -390,7 +415,7 @@ impl Desktop {
         else {
             return false;
         };
-        let Some(model) = NativeWizard::open(
+        let Some(mut model) = NativeWizard::open(
             &w.id.to_string(),
             &c.id.to_string(),
             &c.name,
@@ -398,12 +423,14 @@ impl Desktop {
         ) else {
             return false;
         };
+        model.enable_artwork();
         let login = Login {
             user: field(w.username.clone(), cx),
             password: fields::password_field(cx),
             factor: fields::password_field(cx),
         };
         self.world.wizard = Some(Editor {
+            artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),
             scope: Scope {
@@ -556,6 +583,7 @@ impl Desktop {
             for (k, f) in std::mem::take(&mut e.values) {
                 e.model.edit(&k, f.read(cx).as_str());
             }
+            e.artwork = None;
             e.model.activate(action);
         }
         self.wizard_request(cx);
@@ -577,21 +605,88 @@ impl Desktop {
         let tag = req["tag"].as_str().unwrap_or_default().to_owned();
         let stop = Arc::clone(&e.scope.stop);
         e.busy = true;
-        let request = self.runtime.spawn_blocking(move || {
-            let path = req["path"].as_str()?;
-            let method = req["method"].as_str()?;
-            if stop.load(Ordering::Acquire)
-                || !quill_sync::WizardSession::permits(method, path.strip_prefix(&prefix)?)
-            {
-                return None;
-            }
-            grant
-                .0
-                .wizard(path.strip_prefix('/')?, method, &req["body"])
-                .ok()
+        let picker = (tag == "a:wizard-art-pick").then(|| {
+            cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(tr("Choose image").into()),
+            })
         });
+        let runtime = self.runtime.clone();
+        let cancel = Arc::clone(&e.cancel);
         cx.spawn(async move |this, cx| {
-            let result = request.await.ok().flatten();
+            let png = if let Some(prompt) = picker {
+                let path = prompt
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten()
+                    .and_then(|mut list| list.pop());
+                let invalid = path.is_some();
+                let limit = req["body"]["limit"].as_u64().unwrap_or(0);
+                let chosen = runtime
+                    .spawn_blocking(move || {
+                        use std::io::Read;
+                        let path = path?;
+                        if !path.is_file() {
+                            return None;
+                        }
+                        let file = std::fs::File::open(path).ok()?;
+                        if file.metadata().ok()?.len() > limit {
+                            return None;
+                        }
+                        let mut bytes = Vec::new();
+                        file.take(limit.saturating_add(1))
+                            .read_to_end(&mut bytes)
+                            .ok()?;
+                        (bytes.len() as u64 <= limit && bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
+                            .then_some(bytes)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                if !this
+                    .update(cx, |app, _| app.wizard_current(id))
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+                if chosen.is_none() {
+                    let _ = this.update(cx, |app, cx| {
+                        if let Some(e) = &mut app.world.wizard {
+                            e.busy = false;
+                            e.model.cancel_artwork(invalid);
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
+                chosen
+            } else {
+                None
+            };
+            let result = runtime
+                .spawn_blocking(move || {
+                    let path = req["path"].as_str()?;
+                    let method = req["method"].as_str()?;
+                    if stop.load(Ordering::Acquire)
+                        || cancel.load(Ordering::Acquire)
+                        || !quill_sync::WizardSession::permits(method, path.strip_prefix(&prefix)?)
+                    {
+                        return None;
+                    }
+                    if let Some(bytes) = png {
+                        return grant.0.wizard_artwork(path.strip_prefix('/')?, &bytes).ok();
+                    }
+                    grant
+                        .0
+                        .wizard(path.strip_prefix('/')?, method, &req["body"])
+                        .ok()
+                })
+                .await
+                .ok()
+                .flatten();
             let _ = this.update(cx, |app, cx| {
                 if !app.wizard_current(id) {
                     return;
@@ -839,6 +934,7 @@ impl Desktop {
             }
         }
         self.world.wizard = Some(Editor {
+            artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),
             scope: Scope {

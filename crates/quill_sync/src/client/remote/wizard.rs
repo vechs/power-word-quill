@@ -347,7 +347,15 @@ impl WizardSession {
         match (method, suffix) {
             ("GET" | "POST" | "PUT", "")
             | ("GET", "/destinations")
-            | ("POST", "/copy" | "/rules" | "/rules/check" | "/monsters") => true,
+            | ("POST", "/artwork" | "/copy" | "/rules" | "/rules/check" | "/monsters") => true,
+            ("GET" | "PUT", s) if s.contains("/artwork?base=") => s
+                .strip_prefix('/')
+                .and_then(|s| s.split_once("/artwork?base="))
+                .is_some_and(|(id, base)| {
+                    uuid(id)
+                        && base.parse::<u64>().is_ok()
+                        && base.bytes().all(|b| b.is_ascii_digit())
+                }),
             ("GET", s) if s.starts_with("/monsters?scope=") => s
                 .strip_prefix("/monsters?scope=")
                 .is_some_and(monster_query),
@@ -460,6 +468,14 @@ mod tests {
     #[test]
     fn only_draft_operations_reach_the_native_grant() {
         assert!(WizardSession::permits("POST", "/copy"));
+        assert!(WizardSession::permits("POST", "/artwork"));
+        let art = "/00112233-4455-6677-8899-aabbccddeeff/artwork?base=3";
+        for method in ["GET", "PUT"] {
+            assert!(WizardSession::permits(method, art));
+            assert!(!WizardSession::permits(method, &format!("{art}&x=1")));
+            assert!(!WizardSession::permits(method, "/../artwork?base=3"));
+        }
+        assert!(!WizardSession::permits("POST", art));
         assert!(WizardSession::permits(
             "GET",
             "/templates?kind=item&q=Glass%20Harbour"

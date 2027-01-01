@@ -471,6 +471,17 @@ impl Api {
         Ok(())
     }
 
+    pub(crate) fn wizard_artwork(&self, path: &str, png: &[u8]) -> StorageResult<Value> {
+        let _write = self.activity.upload();
+        let request = self
+            .agent
+            .put(self.request(path)?)
+            .header("Authorization", self.bearer()?)
+            .header("Content-Type", "image/png");
+        self.check_active()?;
+        let response = request.send(png).inspect_err(|e| self.observe_error(e))?;
+        Self::decode(response)
+    }
     pub(crate) fn wizard(&self, path: &str, method: &str, body: &Value) -> StorageResult<Value> {
         match method {
             "GET" => self.get(path),
