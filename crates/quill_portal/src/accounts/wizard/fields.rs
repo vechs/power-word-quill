@@ -295,6 +295,7 @@ impl App {
             return;
         }
         self.fields.clear();
+        self.accounts.wizard.source_ids.clear();
         self.set("wizard-name", s(draft, "name"));
         self.set("wizard-description", s(draft, "description"));
         self.wizard_seed(kind, "", draft);

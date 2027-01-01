@@ -37,6 +37,8 @@ def featured():
     return [
         {"name": "Power Word Quill", "role": "", "license": "MIT",
          "text": (ROOT / "LICENSE.md").read_text(encoding="utf-8")},
+        {"name": "Game content", "role": "", "license": "Source notices",
+         "text": (ROOT / "crates/quill_design/game-content.txt").read_text(encoding="utf-8")},
         *({"name": credit["name"], "role": credit["role"],
            "license": credit["license"], "text": text}
           for credit, text in acknowledgements()),
@@ -88,6 +90,7 @@ Select a project name to visit its repository. Expand the licence beneath it to 
 <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{html.escape(cleaned)}</pre>
 </details>""")
 
+    sections.append("## Game content\n\n" + (ROOT / "crates/quill_design/game-content.txt").read_text(encoding="utf-8").strip())
     sections.append("""## Find the credits for your build
 
 Open **[Settings](../guide/settings.md) → About**. Search by project or licence, then choose an entry to read its notice. Select it again to collapse the text. The GitHub and Documentation buttons open your browser.

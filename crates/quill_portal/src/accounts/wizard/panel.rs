@@ -307,6 +307,13 @@ impl App {
             Step::Review => {
                 rows.push(back());
                 rows.push(placement(w.selected()));
+                for source in arr(w.selected(), "game_sources") {
+                    rows.push(text(
+                        "strong",
+                        format!("{} · {}", s(source, "publication"), s(source, "license")),
+                    ));
+                    rows.push(text("small", s(source, "notice")));
+                }
                 if w.selected()["origin"] == "mcp" {
                     rows.push(caption(
                         "strong",
@@ -439,6 +446,13 @@ impl App {
                     rows.push(caption("h3", "Copy this library entry?"));
                     rows.push(text("strong", s(&w.selected()["draft"], "name")));
                     rows.push(placement(w.selected()));
+                    for source in arr(w.selected(), "game_sources") {
+                        rows.push(text(
+                            "strong",
+                            format!("{} · {}", s(source, "publication"), s(source, "license")),
+                        ));
+                        rows.push(text("small", s(source, "notice")));
+                    }
                     rows.push(text(
                         "p",
                         format!("To {} · {}", s(dest, "workspace"), s(dest, "campaign")),

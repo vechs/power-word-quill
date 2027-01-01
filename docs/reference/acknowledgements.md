@@ -654,6 +654,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
 </details>
 
+## Game content
+
+Game content has separate terms from the application. The software licence does not cover third-party books, illustrations or game data.
+
+Campaign Wizard shows the publication and applicable notice on reviewed creations. The connected server lists active catalogue notices under Game content in Licenses. Keep notices with copies and exports. Reserved material and premium artwork require separate permission. No publisher endorsement is implied.
+
 ## Find the credits for your build
 
 Open **[Settings](../guide/settings.md) → About**. Search by project or licence, then choose an entry to read its notice. Select it again to collapse the text. The GitHub and Documentation buttons open your browser.

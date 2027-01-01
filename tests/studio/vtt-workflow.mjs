@@ -36,7 +36,13 @@ function syntheticIndex(){
         }
         return {title,kind:'monster',pack:'pf2e.coast',publication:index===20?'Coastal Creatures':'Tales of the Old Pier',remaster:index===20,draft}
     })
-    return {format:5,system:'pf2e',revision:'synthetic',entries}
+    const sources={}
+    for(const row of entries){
+        const id=(row.remaster?'a':'b').repeat(64)
+        Object.assign(row,{source:id,license:'ORC'})
+        sources[id]={id,system:'pf2e',revision:'synthetic',license:'ORC',publication:row.publication,notice:'TX 9-307-067 Attribution Notice Reserved Material',ai:false,export:true}
+    }
+    return {format:6,projection:'reviewed-content-v1',system:'pf2e',revision:'synthetic',sources,entries}
 }
 
 async function exercise(origin,_,password){
