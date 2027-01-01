@@ -20,11 +20,11 @@ pub(super) fn provider(wid: Uuid, cid: Uuid, gm: Uuid, target: &Value) -> Value 
 pub(super) struct QueryBody {
     base: i64,
     destination: Value,
-    request: Read,
+    request: CatalogueQuery,
 }
 #[derive(Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
-enum Read {
+enum CatalogueQuery {
     Open {},
     Close {
         lease: Uuid,
@@ -62,7 +62,7 @@ pub(super) async fn grant(
         return Err(STALE);
     }
     match &body.request {
-        Read::Search {
+        CatalogueQuery::Search {
             q,
             kind,
             page,
@@ -87,10 +87,12 @@ pub(super) async fn grant(
         {
             return Err(INVALID);
         }
-        Read::Read { handle, .. } | Read::Verify { handle, .. } if *handle >= 40000 => {
+        CatalogueQuery::Read { handle, .. } | CatalogueQuery::Verify { handle, .. }
+            if *handle >= 40000 =>
+        {
             return Err(INVALID);
         }
-        Read::Check {} => {
+        CatalogueQuery::Check {} => {
             let (_, target) = relay::review_provider(&mut tx, wid, cid, gm).await?;
             if target.is_null() || target != body.destination {
                 return Err(DENIED);

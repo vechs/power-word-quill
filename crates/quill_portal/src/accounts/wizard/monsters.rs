@@ -103,12 +103,12 @@ impl Browser {
         (self.filters[3]||!self.filters.contains(&true)).then(||json!({"op":"search","q":self.query,"page":self.page,"kind":"monster","component":"","remaster":self.remaster}))
     }
 
-    pub(super) fn extend_live(&mut self, data: Value) {
+    pub(super) fn extend_live(&mut self, data: &Value) {
         if data["page"] != self.page {
             return;
         }
         let mut rows = arr(&self.results, "monsters").to_vec();
-        for t in arr(&data, "templates") {
+        for t in arr(data, "templates") {
             if t["kind"] != "monster"
                 || !t["level"].is_i64()
                 || self.remaster && t["remaster"] != true

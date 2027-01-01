@@ -30,7 +30,7 @@ impl Wizard {
         !self
             .live
             .operator
-            .unwrap_or(self.data["catalogue"]["preferred"] != "foundry")
+            .unwrap_or_else(|| self.data["catalogue"]["preferred"] != "foundry")
     }
     pub(super) fn connected(&self) -> bool {
         self.foundry() && !self.live.lease.is_empty()
@@ -313,7 +313,7 @@ impl App {
                     self.notice = format!("Check omitted mechanics · {}", missing.join(", "));
                 }
             }
-            Job::Roster => w.monsters.extend_live(data),
+            Job::Roster => w.monsters.extend_live(&data),
         }
         true
     }
