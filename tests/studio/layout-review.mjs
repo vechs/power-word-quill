@@ -267,7 +267,18 @@ await withPreviews(async(origin,demo,password)=>{
             await wait('location.pathname==="/demo/'+route+'"')
             await pair('tour-'+route)
         }
+        // Keep the multi-width captures in one demo interval even when the
+        // wall clock crosses a half hour. Exercise the actual reload first.
+        await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+            if(location.pathname==='/demo' && location.search==='?classic=1'){
+                const now=Date.now
+                const elapsed=now()%(30*60*1000)
+                Date.now=()=>now()-elapsed
+            }`})
         await visit(demo+'?classic=1#pwq-demo')
+        await wait('document.querySelector(".section-tabs button") && !location.hash')
+        assert.equal(await evaluate('location.search'),'?classic=1')
+        await visit(demo+'?classic=1')
         for(const name of ['Transcript','Notebook','Graph','Timeline','Board']){
             await tab(name)
             await pair('classic-tour-'+name.toLowerCase())

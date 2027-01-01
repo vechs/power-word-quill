@@ -72,7 +72,10 @@ function lanternDemo() {
             // The in-app tour opens once. Consume the fragment before entering
             // so signing out or refreshing cannot silently sign the visitor back in.
             if(location.hash==='#pwq-demo'){
-                history.replaceState(null,'',location.pathname)
+                // A periodic reset reloads this URL. Preserve the explicit
+                // renderer choice while consuming the one-use tour fragment.
+                const classic=new URLSearchParams(location.search).get('classic')==='1'
+                history.replaceState(null,'',location.pathname+(classic?'?classic=1':''))
                 enter()
             } else restore()
         } catch(error){report(error)}
