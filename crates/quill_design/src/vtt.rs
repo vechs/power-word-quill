@@ -6,6 +6,8 @@ pub use capabilities::{Capability, can_design, supports};
 mod contents;
 pub use contents::Contents;
 mod directory;
+mod exports;
+pub use exports::{JOURNAL_CONFLICT, journal_destination};
 mod library;
 pub use library::{CampaignLibrary, creation_category};
 mod sections;

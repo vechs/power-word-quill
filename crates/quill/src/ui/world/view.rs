@@ -1567,6 +1567,7 @@ impl Desktop {
         let mut review = div().id("world-publish-review").size_full().overflow_y_scroll().p_6()
             .child(heading_style().child(if update {tr("Update Foundry page")} else {tr("Publish to Foundry")}))
             .child(label(format!("{} · {} · v{}",tr("Source"), draft.source.origin(),draft.source.version)).mt_2())
+            .child(label(tr(quill_design::vtt::journal_destination(update))).mt_2().whitespace_normal())
             .child(label(tr("Only the title and text are sent. Review and approve in the paired GM’s Foundry window. The Notebook audience stays unchanged.")).mt_2().whitespace_normal())
             .child(div().my_3().child(tr("Who can read the page in Foundry?"))).child(options);
         if let Some(doc) = draft.target(catalog)

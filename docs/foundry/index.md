@@ -153,6 +153,12 @@ Open the original and expand **Private copies → Compare**. For a journal, revi
 
 Choose **Copy to Notebook** or **Record item** to start another private draft. PWQ asks Foundry to recheck access and the reviewed version. If it changed again, reopen the original. Existing copies keep their own versions. PWQ never publishes changes or replaces private work automatically.
 
+## Find your exports
+
+Look for **PWQ Exports** at the top level of Actors, Items, Scenes or Journals. On the first approved creation in each directory, the connector creates that directory’s folder in Original Gold maroon (`#281925`). It reuses an existing folder and keeps its colour. If two top-level folders in the same directory have that name, rename one before exporting.
+
+You can move an exported document afterwards. Updates to a linked handout follow the page in its current journal. New handouts go into **Journals → PWQ Exports → Power Word Quill**. See [creating a document in Foundry](../server/collaboration.md#create-a-document-in-foundry) for encounter Scenes, journals and combatants.
+
 ## Publish a handout
 
 1. Connect as the active full GM. Open the saved note in **Notebook** and choose its Foundry publishing action.

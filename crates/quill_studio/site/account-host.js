@@ -440,7 +440,7 @@ function sendWizard({epoch,relay,world,token,draft}) {
                     current.timeout=setTimeout(failed,125000)
                     ws.send(JSON.stringify({op:'wizard',draft}))
                 } else if(submitted && message.op==='result' &&
-                    ['created','rejected','conflict','failed'].includes(message.status)){
+                    ['created','rejected','conflict','partial','failed'].includes(message.status)){
                     finish(message.status)
                 } else failed()
             } catch { failed() }

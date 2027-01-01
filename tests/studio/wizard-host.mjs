@@ -36,6 +36,20 @@ socket.frame({op:'ready'})
 socket.onclose()
 assert.deepEqual(outcomes.pop(),{epoch,status:'failed'})
 assert.equal(requests,2)
+for(const status of ['partial','conflict','unknown']) {
+    const encounter={kind:'encounter',name:'The crossing'}
+    const before=requests
+    await run('send',{draft:encounter})
+    socket.onopen()
+    socket.frame({op:'ready'})
+    socket.frame({op:'result',status,detail:'excluded'})
+    socket.frame({op:'result',status:'created'})
+    assert.deepEqual(outcomes.pop(),{epoch,status:status==='unknown'?'failed':status})
+    assert.ok(socket.closed)
+    assert.equal(requests,before+1)
+    assert.deepEqual(socket.messages,[{world,token},{op:'wizard',draft:encounter}])
+    assert.equal(outcomes.length,0)
+}
 await run('send')
 socket.onopen()
 pagehide()

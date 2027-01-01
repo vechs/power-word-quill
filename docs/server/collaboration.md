@@ -125,13 +125,16 @@ Configure the [campaign relay](#set-up-a-foundry-relay) and forward WebSocket up
 
 Select **Review for Foundry** on a saved draft. Check the draft, relay and world carefully. Only on a trusted HTTPS site, enter the separate GM desktop library token. Never enter the GM roster or registration key. Select **Send for GM approval**. The browser sends one proposal to the relay. The GM has 90 seconds to review it inside Foundry before the request expires.
 
-**Create** makes a new GM-only equipment or treasure item, NPC or encounter journal. Check proposed creature actions and confirm any links to existing NPCs in Foundry. The PWQ entry remains available.
+Check that the Foundry preview names **PWQ Exports** before approving. Upgrade the module and relay together if the preview only mentions an encounter journal. The saved PWQ entry stays in your library.
+
+- **Items and monsters** go into the [export folder](../foundry/index.md#find-your-exports) in Items or Actors. Review creature actions before choosing **Create**.
+- **Encounters** create a private journal and an inactive 40 × 40 square-grid Scene of the same name. Open **Scenes → PWQ Exports** to find the map. The Scene links to the journal. An unstarted Combat links to the Scene. The combat tracker may show the generic name **PWQ Encounter**. The connector keeps the Scene out of navigation and leaves your current Scene and Combat alone.
 
 **Manual damage** stays in the strike description for GM adjudication. Prepared, spontaneous, innate and focus entries carry casting statistics and slots. The connector puts named spells, ranks, uses and ritual plans into the private NPC notes. Add the actual spells from a trusted source in Foundry. Unmatched labels marked **Text only** stay in notes or the item description. Preserved records stay in PWQ. Update the connector and relay together before sending these proposals.
 
-If confirmation is lost, check Foundry before trying again to avoid duplicates.
+For encounters of up to 24 creatures, match each group to a world NPC in Foundry and select **Preview hidden tokens after saving**. Enter the starting column and row, counting from 1 at the top left. Review the NPCs and positions on the new Scene. **Leave encounter empty** is the default. **Add tokens and combatants** places hidden, unlinked tokens and hidden combatants without rolling initiative or starting combat.
 
-For a linked encounter with up to 24 creatures, an active full GM can also choose **Preview hidden tokens after saving** in Foundry. View a square-grid scene and select the starting column and row, counting from 1. Check the exact scene, level, NPCs, footprints and terrain in the second preview. **Keep journal only** is the default. **Place hidden tokens** adds unlinked tokens in a single batch. It leaves initiative and combat alone. If the batch is interrupted, inspect the map for partial placement before taking any further action.
+Foundry saves the documents in separate steps. If the connection drops, or PWQ reports a partial export or a duplicate, inspect Journals, Scenes and the combat tracker before taking further action. Check token placement separately. PWQ never retries an uncertain write automatically.
 
 ## Link a recorded Foundry event
 

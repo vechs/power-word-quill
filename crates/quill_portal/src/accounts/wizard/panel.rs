@@ -317,10 +317,11 @@ impl App {
                     command("Delete", "a:wizard-delete").class("danger"),
                 ];
                 rows.push(self.wizard_readiness());
-                if pf && w.can_publish() {
+                if let Some(destination) = w.publication_destination() {
+                    rows.push(caption("small", destination));
                     controls.push(
                         command("Review for Foundry", "a:wizard-review")
-                            .disabled(!self.accounts.secure || !w.sources_reviewed()),
+                            .disabled(!w.ready_to_publish(self.accounts.secure)),
                     );
                 }
                 rows.push(row(controls));
@@ -385,9 +386,24 @@ impl App {
                         s(&w.approved, "world")
                     ),
                 ));
-                rows.push(caption("small","Check this destination. Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation again in Foundry."));
+                if let Some(destination) = w.publication_destination() {
+                    rows.push(caption("strong", destination));
+                }
+                if w.approved["draft"]["kind"] == "encounter" {
+                    rows.push(caption("small", "The GM can match existing NPCs in Foundry. Placing hidden tokens and hidden combatants without initiative requires separate approval."));
+                    rows.push(caption("small", "Check the module preview before approving. Older modules may create only the journal. Update the connector for the full encounter."));
+                } else {
+                    rows.push(caption(
+                        "small",
+                        "Update the Foundry module if its preview omits the export folder.",
+                    ));
+                }
+                rows.push(caption("small","Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry."));
                 rows.push(secret("GM library token", "wizard-token"));
-                rows.push(command("Send for GM approval", "a:wizard-send"));
+                rows.push(
+                    command("Send for GM approval", "a:wizard-send")
+                        .disabled(!w.ready_to_publish(self.accounts.secure)),
+                );
             }
             Step::Sending => {
                 rows.push(caption("p","Waiting for the active GM to confirm in Foundry. Closing this panel cannot undo an approved creation."));
@@ -396,10 +412,14 @@ impl App {
                 rows.push(caption("strong",match w.outcome.as_str(){
                     "created"=>"Created in Foundry. Your campaign library entry is unchanged.",
                     "rejected"=>"The GM declined the request.",
-                    "conflict"=>"Foundry reported a conflict. Check the world before continuing.",
+                    "conflict"=>"Check for duplicate names or a changed destination in Foundry before sending again.",
+                    "partial"=>"Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
                     "unavailable"=>"Could not connect. Check the relay and GM library token.",
                     _=>"Creation was not confirmed. Check Foundry before sending another request.",
                 }));
+                if w.outcome == "created" && w.approved["draft"]["kind"] == "encounter" {
+                    rows.push(caption("small", "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal."));
+                }
                 rows.push(back());
             }
             Step::Mcp => self.mcp_panel(&mut rows),

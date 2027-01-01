@@ -86,6 +86,23 @@ impl Wizard {
             quill_design::vtt::Capability::Publish,
         )
     }
+    fn publication_destination(&self) -> Option<&'static str> {
+        if self.data["system"] != "pf2e" || !self.can_publish() {
+            return None;
+        }
+        // Native hosts share this preview, but only the secure browser can submit it.
+        match s(&self.selected()["draft"], "kind") {
+            "item" => Some("Items → PWQ Exports · New private item"),
+            "monster" => Some("Actors → PWQ Exports · New private NPC"),
+            "encounter" => Some(
+                "Scenes and Journals → PWQ Exports · An inactive scene links to a private journal and an unstarted combat.",
+            ),
+            _ => None,
+        }
+    }
+    fn ready_to_publish(&self, secure: bool) -> bool {
+        secure && self.publication_destination().is_some() && self.sources_reviewed()
+    }
     fn sources_reviewed(&self) -> bool {
         self.selected()["citation_count"]
             .as_u64()
@@ -487,29 +504,22 @@ impl App {
                 };
                 self.wizard_request(action, "DELETE", &format!("/{id}?base={base}"), Value::Null);
             }
-            "a:wizard-review"
-                if step == Step::Review
-                    && w.can_publish()
-                    && w.sources_reviewed()
-                    && self.accounts.secure
-                    && w.data["system"] == "pf2e" =>
+            "a:wizard-review" | "a:wizard-send"
+                if matches!(
+                    (action, step),
+                    ("a:wizard-review", Step::Review) | ("a:wizard-send", Step::Authorise)
+                ) && w.ready_to_publish(self.accounts.secure) =>
             {
-                self.wizard_request(
-                    action,
-                    "POST",
-                    "/review",
-                    json!({"base":base,"id":selected["id"]}),
-                );
-            }
-            "a:wizard-send" if step == Step::Authorise && self.accounts.secure => {
-                let key = self.get("wizard-token");
-                if key.len() != 64
-                    || !key
-                        .bytes()
-                        .all(|v| v.is_ascii_digit() || matches!(v, b'a'..=b'f'))
-                {
-                    self.notice = "Enter the separate 64-character GM library token.".into();
-                    return;
+                if step == Step::Authorise {
+                    let key = self.get("wizard-token");
+                    if key.len() != 64
+                        || !key
+                            .bytes()
+                            .all(|v| v.is_ascii_digit() || matches!(v, b'a'..=b'f'))
+                    {
+                        self.notice = "Enter the separate 64-character GM library token.".into();
+                        return;
+                    }
                 }
                 self.wizard_request(
                     action,
@@ -549,7 +559,8 @@ impl App {
                 {
                     object.remove("preserved");
                 }
-                if data["draft"] != expected
+                if !w.ready_to_publish(self.accounts.secure)
+                    || data["draft"] != expected
                     || (count > 0 && data["preserved_count"].as_u64() != Some(count as u64))
                     || (count == 0 && data.get("preserved_count").is_some())
                     || !s(&data, "relay_url").starts_with("https://")

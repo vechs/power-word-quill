@@ -199,6 +199,10 @@ mod tests {
                 format!("{view:?}").contains("Review for Foundry"),
                 provider == "foundry"
             );
+            assert_eq!(
+                format!("{view:?}").contains("Items → PWQ Exports"),
+                provider == "foundry"
+            );
             assert!(!available(&view, "a:wizard-review"));
             w.activate("a:wizard-review");
             assert!(w.request().is_none());

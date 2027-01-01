@@ -118,6 +118,20 @@ def generate():
         'Additional damage', 'Only when', 'Add spell', 'Remove spell', 'Add damage component',
         'Remove damage component',
     })
+    # Foundry export destinations, token label and conditional receipts.
+    labels.update({
+        'Items → PWQ Exports · New private item',
+        'Actors → PWQ Exports · New private NPC',
+        'Scenes and Journals → PWQ Exports · An inactive scene links to a private journal and an unstarted combat.',
+        'Check for duplicate names or a changed destination in Foundry before sending again.',
+        'Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.',
+        'GM library token',
+        'Created in Foundry. Your campaign library entry is unchanged.',
+        'The GM declined the request.',
+        'Could not connect. Check the relay and GM library token.',
+        'Creation was not confirmed. Check Foundry before sending another request.',
+        'Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.',
+    })
     # Dynamic choices and counts use fixed labels too. Values remain in their
     # original language for search, user content and round trips to the server.
     labels.update({

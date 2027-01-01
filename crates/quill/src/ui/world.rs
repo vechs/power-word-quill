@@ -985,9 +985,7 @@ impl Desktop {
             (Some(_), Response::Error { code }) => {
                 let text = match code.as_str() {
                     "denied" => tr("Foundry access denied. Check your permissions and reconnect."),
-                    "conflict" => {
-                        tr("The Foundry page changed. Review it in Foundry before publishing.")
-                    }
+                    "conflict" => tr(quill_design::vtt::JOURNAL_CONFLICT),
                     "busy" => tr("Foundry is busy. Try again later."),
                     "rejected" => tr("The Foundry GM declined or did not approve publication."),
                     "invalid" => tr("Foundry could not accept this request."),

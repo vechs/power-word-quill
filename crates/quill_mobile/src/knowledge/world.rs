@@ -389,9 +389,7 @@ impl World {
             "saved" => self.message = "Saved a temporary offline copy on the relay.".into(),
             "error" => match v["code"].as_str() {
                 Some("rejected") => self.message = "The Foundry GM declined or timed out.".into(),
-                Some("conflict") => {
-                    self.message = "The journal changed. Check Foundry before publishing.".into()
-                }
+                Some("conflict") => self.message = quill_design::vtt::JOURNAL_CONFLICT.into(),
                 Some("busy") => self.message = "Foundry is busy. Try again later.".into(),
                 Some("stale") => {
                     self.message = "The library changed. Choose the document again.".into();
@@ -999,7 +997,8 @@ impl Reader {
         }
         let payload = json!({"op":"publish","name":e.title,"text":e.text,"audience":w.audience,"uuid":"","revision":""});
         stack()
-            .child(label("New journal · title and body only"))
+            .child(label("New journal page · title and body only"))
+            .child(label(quill_design::vtt::journal_destination(false)))
             .child(title(e.title.clone()))
             .child(e.text.clone())
             .child(label("Audience"))

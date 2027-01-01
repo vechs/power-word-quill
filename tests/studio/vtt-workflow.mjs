@@ -37,6 +37,22 @@ async function exercise(origin,_,password){
     return browser(url,host=>exerciseWorkspace(host,url,password))
 }
 
+// Configure a review destination without connecting or submitting any proposal.
+async function enableReview(url,password){
+    let token
+    async function api(path,method='GET',body){
+        const response=await fetch(url+'api/v1/'+path,{method,headers:{
+            'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})
+        },body:JSON.stringify(body)})
+        assert.ok(response.ok,'Synthetic relay setup returned '+response.status)
+        return response.json()
+    }
+    token=(await api('login','POST',{username:'admin',password})).token
+    const root='workspaces/'+(await api('workspaces'))[0].id+'/campaigns'
+    const [{id}]=await api(root)
+    await api(root+'/'+id+'/foundry-relay','PUT',{base:0,relay_url:'https://relay.example',world:'lantern',shared:true})
+}
+
 async function exerciseWorkspace(host,url,password){
     const {evaluate,wait,call,capture}=host
     const has=text=>'document.body.innerText.includes('+JSON.stringify(text)+')'
@@ -96,6 +112,7 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('This change appears'))
     await shots('role')
     await evaluate('[...document.querySelectorAll("[role=dialog] button")].find(b=>b.textContent==="Become a GM").click()')
+    await enableReview(url,password)
     await click('Campaign wizard')
     await checkWorkspace()
     await click('Set game system')
@@ -111,7 +128,14 @@ async function exerciseWorkspace(host,url,password){
     await click('Save and evaluate')
     await wait(has('80 XP · Moderate'))
     await wait(has('Ambush on Beacon Hill'))
+    await wait(has('Scenes and Journals → PWQ Exports'))
+    await wait(has('unstarted combat'))
     await shots('drafts')
+    await click('Review for Foundry')
+    await wait(has('Foundry destination'))
+    await wait(has('hidden combatants'))
+    await wait(has('Send for GM approval'))
+    await shots('foundry-review')
     await click('Back to library')
     await click('Monster')
     await fill('Name','Tidewatch Sentinel')
@@ -176,6 +200,7 @@ async function exerciseWorkspace(host,url,password){
     assert.deepEqual(await evaluate(pips+'.map(el=>getComputedStyle(el, "::before").width)'),
         ['16px','16px','16px','24px','32px'])
     for(const term of ['elite','Manual · In fog','Sea light','self:in-water','@actor.level','A sailor falls overboard','1d4 bleed · persistent'])await wait(has(term))
+    await wait(has('Actors → PWQ Exports'))
     await shots('monster-review')
     await click('Back to library')
     await wait(has('Tidewatch Sentinel · Saved'))
@@ -273,7 +298,7 @@ const cache=await mkdtemp(join(tmpdir(),'pwq-template-index-'))
 try{
     const path=join(cache,'pf2e.json')
     await writeFile(path,JSON.stringify(syntheticIndex()),{mode:0o600})
-    await withPreviews(exercise,{PWQ_BASE_PATH:prefix,PWQ_PF2E_CACHE:path})
+    await withPreviews(exercise,{PWQ_BASE_PATH:prefix,PWQ_PF2E_CACHE:path,PWQ_RELAY_ORIGINS:'https://relay.example'})
 }finally{
     await rm(cache,{recursive:true,force:true})
 }

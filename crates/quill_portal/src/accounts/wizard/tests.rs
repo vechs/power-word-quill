@@ -128,6 +128,83 @@ fn gm_must_approve_the_exact_destination_and_draft_twice() {
     }
 }
 
+fn review_creation(kind: &str) -> (App, Value) {
+    let mut app = open();
+    let draft = json!({"kind":kind,"name":"Beacon","system":"pf2e"});
+    app.accounts.wizard.data["drafts"] = json!([{"origin":"manual","id":"x","draft":draft}]);
+    app.accounts_action("a:wizard-view:0", "");
+    let review = json!({"world":"coast","relay_url":"https://relay.example","draft":draft});
+    (app, review)
+}
+
+#[test]
+fn publication_previews_match_the_document_type_and_destination() {
+    for (kind, location) in [
+        ("item", "Items → PWQ Exports"),
+        ("monster", "Actors → PWQ Exports"),
+        ("encounter", "Scenes and Journals → PWQ Exports"),
+    ] {
+        let (mut app, review) = review_creation(kind);
+        assert!(format!("{:?}", app.wizard_workspace()).contains(location));
+        app.accounts_action("a:wizard-review", "");
+        app.accounts_reply("a:wizard-review", review);
+        let view = format!("{:?}", app.wizard_workspace());
+        assert!(view.contains(location));
+        for phrase in [
+            "inactive scene",
+            "private journal",
+            "unstarted combat",
+            "hidden tokens",
+            "only the journal",
+        ] {
+            assert_eq!(view.contains(phrase), kind == "encounter");
+        }
+    }
+}
+
+#[test]
+fn revoked_review_destination_cannot_use_a_pending_approval() {
+    let (mut app, review) = review_creation("monster");
+    app.accounts_action("a:wizard-review", "");
+    app.accounts_reply("a:wizard-review", review.clone());
+    app.set("wizard-token", "a".repeat(64));
+    app.accounts_action("a:wizard-send", "");
+    app.effects.clear();
+    app.accounts.wizard.data["review_provider"] = json!("none");
+    app.accounts_reply("a:wizard-send", review);
+    assert!(!app.effects.iter().any(|e| e["kind"] == "a:wizard-send"));
+    assert!(app.get("wizard-token").is_empty());
+}
+
+#[test]
+fn grouped_encounter_receipts_are_final_and_never_trigger_retries() {
+    for (status, message) in [
+        ("created", "Older modules may have created only the journal"),
+        ("partial", "Some documents may already exist"),
+        ("conflict", "duplicate names"),
+        ("failed", "Creation was not confirmed"),
+    ] {
+        let (mut app, review) = review_creation("encounter");
+        app.accounts_action("a:wizard-review", "");
+        app.accounts_reply("a:wizard-review", review.clone());
+        app.set("wizard-token", "a".repeat(64));
+        app.accounts_action("a:wizard-send", "");
+        app.accounts_reply("a:wizard-send", review);
+        assert_eq!(last(&app)["kind"], "a:wizard-send");
+        app.effects.clear();
+        let epoch = app.accounts.wizard.epoch;
+        for receipt in [status, "rejected"] {
+            app.accounts_action(
+                "a:wizard-status",
+                &json!({"epoch":epoch,"status":receipt}).to_string(),
+            );
+        }
+        assert!(format!("{:?}", app.wizard_workspace()).contains(message));
+        app.accounts_action("a:wizard-send", "");
+        assert!(app.effects.is_empty());
+    }
+}
+
 #[test]
 fn copy_requires_matching_destination_and_confirmation_of_both_revisions() {
     let mut app = gm_app();
