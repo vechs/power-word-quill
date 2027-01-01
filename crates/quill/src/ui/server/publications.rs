@@ -165,8 +165,10 @@ impl Panel {
             .min_by_key(|link| link.next)?;
         let profile = link.profile.as_ref()?;
         let mut engine = link.engine.take()?;
-        if std::mem::take(&mut link.retry_requested) {
-            engine.retry_now();
+        match link.retry_requested.take() {
+            Some(Retry::All) => engine.retry_now(),
+            Some(Retry::Reviewed(kind)) => engine.retry_reviewed(kind),
+            None => {}
         }
         engine.observe(&link.activity);
         engine.apply_scope(profile, Arc::clone(&link.publication_stop));

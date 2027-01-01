@@ -376,17 +376,42 @@ impl Api {
         Ok(serde_json::from_slice(&self.get_payload(path)?)?)
     }
 
+    // Keep the typed reason for a sync refusal. ureq normally discards
+    // headers when mapping a failed response to a status code.
+    fn checked_response(
+        &self,
+        response: ureq::http::Response<ureq::Body>,
+    ) -> StorageResult<ureq::http::Response<ureq::Body>> {
+        let status = response.status();
+        if status == 403
+            && response
+                .headers()
+                .get("pwq-sync-denied")
+                .is_some_and(|h| h == "credential")
+        {
+            return Err(fault::CredentialDenied.into());
+        }
+        if status.is_client_error() || status.is_server_error() {
+            let error = ureq::Error::StatusCode(status.as_u16());
+            self.observe_error(&error);
+            return Err(error.into());
+        }
+        Ok(response)
+    }
+
     fn get_payload(&self, path: &str) -> StorageResult<Vec<u8>> {
         // Keep idle revision and upload offset polling visually quiet.
         let _read = (!path.contains("/catalog?revisions=") && !path.contains("/uploads/"))
             .then(|| self.activity.download());
-        Self::payload(
-            self.agent
-                .get(self.request(path)?)
-                .header("Authorization", self.bearer()?)
-                .call()
-                .inspect_err(|e| self.observe_error(e))?,
-        )
+        let response = self
+            .agent
+            .get(self.request(path)?)
+            .header("Authorization", self.bearer()?)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()?;
+        Self::payload(self.checked_response(response)?)
     }
 
     pub(crate) fn intelligence(
@@ -437,12 +462,12 @@ impl Api {
             .agent
             .put(self.request(path)?)
             .header("Authorization", self.bearer()?)
-            .header("Content-Type", "application/json");
+            .header("Content-Type", "application/json")
+            .config()
+            .http_status_as_error(false)
+            .build();
         self.check_active()?;
-        let response = request
-            .send(&payload)
-            .inspect_err(|e| self.observe_error(e))?;
-        Self::decode(response)
+        Self::decode(self.checked_response(request.send(&payload)?)?)
     }
 
     pub(crate) fn post_json<T: DeserializeOwned>(
@@ -621,6 +646,7 @@ pub(crate) struct Engine {
     heads: BTreeMap<Uuid, Head>,
     verified_account: bool,
     metadata_checked: Option<(std::time::Instant, metadata::Report)>,
+    metadata_denials: metadata::Denials,
     transient: HashMap<String, String>,
     dir: PathBuf,
     workspace: String,
@@ -661,6 +687,7 @@ impl Engine {
             heads,
             verified_account: false,
             metadata_checked: None,
+            metadata_denials: Default::default(),
             transient: HashMap::new(),
             dir,
             workspace,
@@ -669,8 +696,7 @@ impl Engine {
 
     pub fn apply_scope(&mut self, profile: &Profile, publication_stop: Arc<AtomicBool>) {
         if !Arc::ptr_eq(&self.api.publication_stop, &publication_stop) {
-            self.verified_account = false;
-            self.metadata_checked = None;
+            self.retry_now();
         }
         self.profile.recordings = profile.recordings;
         self.profile.scope = profile.scope.clone();
@@ -678,6 +704,7 @@ impl Engine {
     }
 
     pub(crate) fn retry_now(&mut self) {
+        self.metadata_denials = Default::default();
         self.verified_account = false;
         self.metadata_checked = None;
     }
@@ -919,7 +946,7 @@ impl Engine {
             && self
                 .metadata_checked
                 .as_ref()
-                .is_none_or(|(t, _)| t.elapsed().as_secs() >= 30)
+                .is_none_or(|(t, report)| t.elapsed() >= report.poll_interval())
         {
             // An owner can start with writing before publishing a transcript.
             // A local-only campaign has no remote resource namespace yet.

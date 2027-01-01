@@ -1,5 +1,6 @@
 //! Review a single metadata section against a fresh, authenticated server read.
 use super::*;
+use crate::server::Fault;
 use crate::server::metadata::{Choice, Comparison, ReviewKey};
 pub(super) struct Panel {
     item: Arc<Comparison>,
@@ -88,11 +89,11 @@ impl Desktop {
         self.server.metadata_read = Some(Arc::clone(&request));
         cx.notify();
         let task = self.runtime.spawn_blocking(move || {
-            let item = p.metadata_comparison(target).map_err(|_| ())?;
-            if item.as_ref().is_some_and(|i| !i.verify(&p, &api)) {
-                return Err(());
+            let item = p.metadata_comparison(target).map_err(|_| Fault::Data)?;
+            if let Some(i) = &item {
+                i.verify(&p, &api)?;
             }
-            Ok::<_, ()>(item.map(|item| {
+            Ok::<_, Fault>(item.map(|item| {
                 let mut rows = vec![];
                 if item.kind == "identities" {
                     for (source, body) in
@@ -190,6 +191,7 @@ impl Desktop {
                     }
                     Ok(Ok(None)) => app.inform(tr("No pending work found."), cx),
                     Ok(Ok(Some(_))) => return,
+                    Ok(Err(issue)) => app.error = Some(tr(issue.status().0).into()),
                     _ => app.error = Some(tr("Could not check local changes.").into()),
                 }
                 cx.notify();
@@ -302,7 +304,7 @@ impl Desktop {
             .runtime
             .spawn_blocking(move || item.verify(&profile, &api));
         cx.spawn(async move |this, cx| {
-            let valid = task.await.unwrap_or(false);
+            let verified = task.await.unwrap_or(Err(Fault::Data));
             let _ = this.update(cx, |app, cx| {
                 let current = &mut app.server.current;
                 if !Arc::ptr_eq(&current.publication_stop, &generation)
@@ -322,8 +324,9 @@ impl Desktop {
                     return;
                 };
                 current.outbox = None;
-                if !panel.checking
-                    || !valid
+                if let Err(issue) = verified {
+                    app.error = Some(tr(issue.status().0).into());
+                } else if !panel.checking
                     || app.live.is_some()
                     || !current.profile.as_ref().is_some_and(|p| {
                         app.active == Some(p.campaign)
@@ -335,7 +338,10 @@ impl Desktop {
                         tr("Review failed. Check access and compare the latest version.").into(),
                     );
                 } else {
-                    app.server.current.retry_requested = true;
+                    app.server
+                        .current
+                        .retry_requested
+                        .get_or_insert(Retry::Reviewed(panel.item.kind));
                     app.server.current.next = Instant::now();
                     app.load_campaigns(cx);
                     if matches!(panel.item.kind, "views" | "atlas") {
@@ -357,6 +363,7 @@ impl Desktop {
 
 pub(super) fn title(kind: &str) -> &'static str {
     match kind {
+        "inventory" => tr("Sync private campaign data"),
         "actors" => tr("Actors"),
         "identities" => tr("Sync speaker identities"),
         "vocabulary" => tr("Approved spellings"),

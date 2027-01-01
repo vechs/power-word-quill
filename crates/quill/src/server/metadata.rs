@@ -104,15 +104,51 @@ fn keep_unselected(kind: &str, new: &mut Value, prior: &Value, ids: &BTreeSet<Uu
     }
 }
 
+// Bound to a single Engine (credential, account, workspace and campaign).
+// Keep this independent of transient failures in neighbouring sections.
+// A content cursor can change on every transcript update, so it must never
+// be used to decide when to replay a rejected write.
+#[derive(Default)]
+pub(super) struct Denials {
+    access: Option<String>,
+    credential: bool,
+    sections: BTreeSet<&'static str>,
+}
+
 #[derive(Default)]
 pub(super) struct Report {
     pub review: bool,
     pub blocked: Vec<(&'static str, Fault)>,
 }
 
+impl Report {
+    fn denied(issue: Fault) -> Self {
+        Self {
+            review: false,
+            blocked: vec![("inventory", issue)],
+        }
+    }
+
+    pub(super) fn poll_interval(&self) -> Duration {
+        // If metadata is entirely unavailable, only probe the read-only
+        // inventory at the same cadence as a background account check.
+        if matches!(self.blocked.as_slice(), [("inventory", _)]) {
+            Duration::from_secs(300)
+        } else {
+            Duration::from_secs(30)
+        }
+    }
+}
+
 impl Engine {
+    pub(crate) fn retry_reviewed(&mut self, kind: &'static str) {
+        self.metadata_denials.sections.remove(kind);
+        self.verified_account = false;
+        self.metadata_checked = None;
+    }
+
     pub(super) fn replicate_metadata(
-        &self,
+        &mut self,
         folder: &campaigns::Campaign,
         storage: &store::Library,
     ) -> StorageResult<Report> {
@@ -141,7 +177,13 @@ impl Engine {
         let request = previous
             .as_ref()
             .map_or_else(|| route.clone(), |m| format!("{route}?cursor={}", m.cursor));
-        let manifest: Manifest = self.api.get(&request)?;
+        let manifest: Manifest = match self.api.get(&request) {
+            Ok(manifest) => manifest,
+            Err(error) => match Fault::classify(error.as_ref()) {
+                issue @ (Fault::Access | Fault::Credential) => return Ok(Report::denied(issue)),
+                _ => return Err(error),
+            },
+        };
         if !manifest.matches(
             &account.to_string(),
             &profile.workspace.id.to_string(),
@@ -152,7 +194,12 @@ impl Engine {
         }
         let manifest = if manifest.unchanged {
             previous
-                .filter(|m| m.cursor == manifest.cursor && manifest.resources.is_empty())
+                .filter(|m| {
+                    m.cursor == manifest.cursor
+                        && m.access == manifest.access
+                        && m.metadata_allowed == manifest.metadata_allowed
+                        && manifest.resources.is_empty()
+                })
                 .ok_or_else(invalid)?
         } else {
             db.save(
@@ -165,12 +212,27 @@ impl Engine {
             )?;
             manifest
         };
+        if self.metadata_denials.access != manifest.access {
+            self.metadata_denials = Denials {
+                access: manifest.access.clone(),
+                ..Default::default()
+            };
+        }
+        // An inventory without private grants can legitimately omit every
+        // previously saved version. Never treat it as a reset or a data fault.
+        if manifest.metadata_allowed == Some(false) || self.metadata_denials.credential {
+            return Ok(Report::denied(Fault::Credential));
+        }
         let mut report = Report::default();
         for kind in KINDS
             .into_iter()
             .filter(|k| profile.scope.private_enabled(k))
         {
             self.api.check_active()?;
+            if self.metadata_denials.sections.contains(kind) {
+                report.blocked.push((kind, Fault::Access));
+                continue;
+            }
             match self.replicate_kind(kind, folder, &storage.folder, &db, &ids, &manifest) {
                 Ok(review) => report.review |= review,
                 Err(error) => {
@@ -179,8 +241,16 @@ impl Engine {
                     // overload, rather than fanning out more failing requests.
                     self.api.check_active()?;
                     let issue = Fault::classify(error.as_ref());
-                    if matches!(issue, Fault::Offline | Fault::Expired | Fault::Busy) {
-                        return Err(error);
+                    match issue {
+                        Fault::Offline | Fault::Expired | Fault::Busy => return Err(error),
+                        Fault::Credential => {
+                            self.metadata_denials.credential = true;
+                            return Ok(Report::denied(issue));
+                        }
+                        Fault::Access => {
+                            self.metadata_denials.sections.insert(kind);
+                        }
+                        _ => {}
                     }
                     report.blocked.push((kind, issue));
                 }
@@ -207,6 +277,12 @@ impl Engine {
             .transpose()?
             .unwrap_or(0);
         if version < state.version {
+            // A narrower grant can hide an acknowledged section. Ask for its
+            // current status once so a 403 pauses this section. Never reset
+            // the baseline or publish over an absent or regressed revision.
+            if !manifest.resources.contains_key(kind) {
+                remote(&self.api, profile, kind, state.version)?;
+            }
             return Err(invalid().into());
         }
         let mut local = snapshot(profile, folder, root, ids, kind)?;
@@ -421,9 +497,16 @@ impl Comparison {
             && !p.scope.paused
             && p.directory().is_ok_and(|d| d == self.dir)
     }
-    pub(crate) fn verify(&self, p: &Profile, api: &Api) -> bool {
-        self.current(p)
-            && remote(api, p, self.kind, self.version).is_ok_and(|value| value == self.remote)
+    pub(crate) fn verify(&self, p: &Profile, api: &Api) -> Result<(), Fault> {
+        if !self.current(p) {
+            return Err(Fault::Conflict);
+        }
+        let value = remote(api, p, self.kind, self.version)
+            .map_err(|error| Fault::classify(error.as_ref()))?;
+        if value != self.remote {
+            return Err(Fault::Conflict);
+        }
+        Ok(())
     }
     pub(crate) fn apply(
         &self,

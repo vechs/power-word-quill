@@ -1472,6 +1472,7 @@
   "All campaigns on this computer": "이 컴퓨터의 모든 캠페인",
   "Paired devices can read and save all current and future campaigns, including live transcripts. Sharing applies immediately and resumes when you restart Power Word Quill.": "페어링된 기기에서 실시간 전사를 포함한 현재 및 향후 모든 캠페인을 읽고 저장할 수 있습니다. 공유 설정은 즉시 적용되며 Power Word Quill을 다시 시작하면 공유가 재개됩니다.",
   "Review server edits": "서버 수정 검토",
+  "Sign in again to sync campaign data.": "캠페인 데이터를 동기화하려면 다시 로그인하세요.",
   "Sync denied. Check campaign permissions.": "동기화 거부됨. 캠페인 권한을 확인하세요.",
   "Sync conflict. Check the latest revision.": "동기화 충돌. 최신 버전을 확인하세요.",
   "Sync upload exceeds the server limit.": "업로드가 서버 한도를 초과합니다.",

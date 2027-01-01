@@ -227,6 +227,7 @@ pub(super) fn test_engine(f: &Fixture) -> StorageResult<Engine> {
         heads: BTreeMap::new(),
         verified_account: false,
         metadata_checked: None,
+        metadata_denials: Default::default(),
         transient: HashMap::new(),
         dir: f.dir.path().to_owned(),
         workspace: "demo".into(),
@@ -642,9 +643,9 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
         Update::MetadataReview
     ));
     let comparison = linked.metadata_comparison(None)?.ok_or_else(invalid)?;
-    assert!(comparison.verify(&linked, &engine.api));
+    assert!(comparison.verify(&linked, &engine.api).is_ok());
     assert_eq!(send(2, "Sam")?, 3);
-    assert!(!comparison.verify(&linked, &engine.api));
+    assert!(comparison.verify(&linked, &engine.api).is_err());
     restarted.metadata_checked = None;
     assert!(matches!(
         restarted.cycle(None, true)?,
@@ -656,7 +657,7 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
             .is_err()
     );
     let comparison = linked.metadata_comparison(None)?.ok_or_else(invalid)?;
-    assert!(comparison.verify(&linked, &engine.api));
+    assert!(comparison.verify(&linked, &engine.api).is_ok());
     comparison.apply(&linked, metadata::Choice::Desktop, &mut Settings::default())?;
     restarted.metadata_checked = None;
     assert!(matches!(restarted.cycle(None, true)?, Update::Idle));
@@ -1152,6 +1153,29 @@ fn one_offline_campaign_cannot_read_or_replay_on_resume() {
 }
 
 #[test]
+fn only_an_explicit_credential_refusal_requests_a_new_sign_in() -> StorageResult<()> {
+    let api = Api::new("https://quill.example.org", "ab".repeat(32), Arc::default())
+        .expect("synthetic token");
+    for (status, reason, expected) in [
+        (403u16, "credential", Fault::Credential),
+        (403, "unrecognised", Fault::Access),
+        (409, "credential", Fault::Conflict),
+        (503, "credential", Fault::Busy),
+        (401, "credential", Fault::Expired),
+    ] {
+        let response = ureq::http::Response::builder()
+            .status(status)
+            .header("PWQ-Sync-Denied", reason)
+            .body(ureq::Body::builder().data("private response"))?;
+        let error = api.checked_response(response).expect_err("rejected");
+        assert_eq!(Fault::classify(error.as_ref()), expected);
+        assert_eq!(api.rejected(), status == 401);
+        assert!(!error.to_string().contains("private response"));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_a_rejected_login_stops_all_cached_clients() {
     let url = "https://quill.example.org";
     let stop = Arc::default();
@@ -1293,6 +1317,15 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
 
 #[test]
 fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResult<()> {
+    check_refused_search(true)
+}
+
+#[test]
+fn metadata_resumes_after_access_changes_without_repeating_rejected_writes() -> StorageResult<()> {
+    check_refused_search(false)
+}
+
+fn check_refused_search(legacy: bool) -> StorageResult<()> {
     use quill_core::campaign_replica::Ledger;
     use std::io::{BufRead, BufReader, Read, Write};
     let f = Fixture::new()?;
@@ -1306,16 +1339,20 @@ fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResu
     engine.profile.url = format!("http://{}", listener.local_addr()?);
     engine.api =
         Api::new(&engine.profile.url, "ef".repeat(32), Arc::default()).ok_or_else(invalid)?;
-    let manifest = json!({"version":1,"account":engine.profile.workspace.user_id,
+    let mut manifest = json!({"version":1,"account":engine.profile.workspace.user_id,
         "workspace":engine.profile.workspace.id,"campaign":f.campaign,"cursor":"first",
         "unchanged":false,"resources":{},"removed":[]});
+    if !legacy {
+        manifest["access"] = json!("initial");
+        manifest["metadata_allowed"] = json!(true);
+    }
     let mut after = manifest.clone();
     after["resources"]["views"] = json!("1");
     after["cursor"] = json!("second");
     let catalog = json!({"sessions":[]});
     let campaigns = json!([{"id":f.campaign}]);
     let workspaces = json!([engine.profile.workspace]);
-    let sequence = [
+    let mut sequence = vec![
         ("workspaces", 200, workspaces.clone()),
         ("catalog", 200, catalog.clone()),
         ("campaigns", 200, campaigns.clone()),
@@ -1323,12 +1360,50 @@ fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResu
         ("searches", 403, json!({})),
         ("views", 200, json!({"version":1})),
         ("catalog", 200, catalog.clone()),
-        ("workspaces", 200, workspaces),
-        ("catalog", 200, catalog),
-        ("campaigns", 200, campaigns),
-        ("sync", 200, after),
-        ("searches", 200, json!({"version":1})),
+        ("catalog", 200, catalog.clone()),
+        ("campaigns", 200, campaigns.clone()),
+        ("sync", 200, after.clone()),
     ];
+    if legacy {
+        sequence.push(("workspaces", 200, workspaces));
+    } else {
+        let mut restricted = after.clone();
+        restricted["cursor"] = json!("restricted");
+        restricted["access"] = json!("ineligible");
+        restricted["metadata_allowed"] = json!(false);
+        restricted["resources"] = json!({});
+        sequence.extend([
+            ("catalog", 200, catalog.clone()),
+            ("campaigns", 200, campaigns.clone()),
+            ("sync", 403, json!({})),
+            ("catalog", 200, catalog.clone()),
+            ("campaigns", 200, campaigns.clone()),
+            ("sync", 200, restricted),
+        ]);
+        after["access"] = json!("restored");
+        after["cursor"] = json!("third");
+    }
+    sequence.extend([
+        ("catalog", 200, catalog.clone()),
+        ("campaigns", 200, campaigns.clone()),
+        ("sync", 200, after.clone()),
+        ("searches", 200, json!({"version":1})),
+    ]);
+    if !legacy {
+        // The saved search has now synced. A grant change can hide that
+        // revision without deleting the server copy or the local baseline.
+        after["access"] = json!("no_transcript");
+        after["cursor"] = json!("fourth");
+        sequence.extend([
+            ("catalog", 200, catalog.clone()),
+            ("campaigns", 200, campaigns.clone()),
+            ("sync", 200, after.clone()),
+            ("searches", 403, json!({})),
+            ("catalog", 200, catalog),
+            ("campaigns", 200, campaigns),
+            ("sync", 200, after),
+        ]);
+    }
     let fixture = std::thread::spawn(move || -> io::Result<Vec<Value>> {
         let mut attempts = Vec::new();
         for (endpoint, status, answer) in sequence {
@@ -1359,7 +1434,12 @@ fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResu
             let mut bytes = vec![0; length];
             reader.read_exact(&mut bytes)?;
             if endpoint == "searches" {
-                attempts.push(serde_json::from_slice(&bytes)?);
+                if attempts.len() < 2 {
+                    assert!(request.starts_with("PUT "));
+                    attempts.push(serde_json::from_slice(&bytes)?);
+                } else {
+                    assert!(request.starts_with("GET "));
+                }
             }
             let body = answer.to_string();
             write!(
@@ -1378,12 +1458,44 @@ fn a_refused_search_does_not_block_views_or_require_a_new_login() -> StorageResu
     assert!(db.read("searches")?.1.pending.is_some());
     // Intervening transcript polls cannot mask the blocked upload.
     assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
-    engine.retry_now();
+    // Simulate a scheduled inventory refresh after unrelated content changed.
+    engine.metadata_checked = None;
+    assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
+    assert_eq!(engine.blocked(), &[("searches", Fault::Access)]);
+    assert!(db.read("searches")?.1.pending.is_some());
+    if legacy {
+        engine.retry_now();
+    } else {
+        // First the inventory is forbidden, then only private data is missing.
+        // Neither is a reset of the acknowledged views or pending search.
+        for reason in [Fault::Access, Fault::Credential] {
+            engine.metadata_checked = None;
+            assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
+            assert_eq!(engine.blocked(), &[("inventory", reason)]);
+            let (_, report) = engine.metadata_checked.as_ref().ok_or_else(invalid)?;
+            assert_eq!(report.poll_interval(), Duration::from_secs(300));
+            assert_eq!(db.read("views")?.1.version, 1);
+            assert!(db.read("searches")?.1.pending.is_some());
+            assert!(!engine.api.rejected());
+        }
+        engine.metadata_checked = None;
+    }
     assert!(matches!(engine.sync(None, false), Ok(Update::Idle)));
     assert!(engine.blocked().is_empty());
     let searches = db.read("searches")?.1;
     assert_eq!(searches.version, 1);
     assert!(searches.pending.is_none());
+    if !legacy {
+        for _ in 0..2 {
+            engine.metadata_checked = None;
+            assert!(matches!(engine.sync(None, false), Ok(Update::Partial)));
+            assert_eq!(engine.blocked(), &[("searches", Fault::Access)]);
+            let saved = db.read("searches")?.1;
+            assert_eq!(saved.version, searches.version);
+            assert_eq!(saved.base, searches.base);
+            assert!(saved.pending.is_none());
+        }
+    }
     let attempts = fixture.join().map_err(|_| invalid())??;
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0], attempts[1]);

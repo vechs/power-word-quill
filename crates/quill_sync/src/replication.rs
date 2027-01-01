@@ -18,6 +18,14 @@ pub struct Manifest {
     pub campaign: String,
     /// Opaque token for conditional reads.
     pub cursor: String,
+    /// Opaque access revision, independent of changes to document content.
+    /// Older servers omit it. Never use it to authorise a local or remote read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<String>,
+    /// Whether this credential supports metadata, prior to per-kind policy checks.
+    /// Absent on servers that predate native metadata sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_allowed: Option<bool>,
     /// No differences since the supplied cursor.
     pub unchanged: bool,
     /// Resource key to opaque revision.
@@ -34,6 +42,13 @@ impl Manifest {
             && self.campaign == campaign
             && !self.cursor.is_empty()
             && self.cursor.len() <= 128
+            && self.access.as_ref().is_none_or(|value| {
+                !value.is_empty()
+                    && value.len() <= 128
+                    && value
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            })
             && self.resources.len() <= 100_000
             && self
                 .resources
@@ -61,6 +76,8 @@ impl Manifest {
         }
         self.resources.extend(next.resources);
         self.cursor = next.cursor;
+        self.access = next.access;
+        self.metadata_allowed = next.metadata_allowed;
         true
     }
 }
@@ -206,7 +223,11 @@ mod tests {
             panic!("invalid fixture")
         };
         let mut d = m.clone();
+        assert_eq!(m.access, None);
+        assert_eq!(m.metadata_allowed, None);
         d.cursor = "2".into();
+        d.access = Some("changed".into());
+        d.metadata_allowed = Some(false);
         d.resources.clear();
         d.removed.push("note".into());
         assert!(!m.advance("0", d.clone()));
@@ -216,5 +237,9 @@ mod tests {
         d.account = "a".into();
         assert!(m.advance("1", d));
         assert!(m.resources.is_empty());
+        assert_eq!(m.access.as_deref(), Some("changed"));
+        assert_eq!(m.metadata_allowed, Some(false));
+        m.access = Some("bad access".into());
+        assert!(!m.matches("a", "w", "c"));
     }
 }

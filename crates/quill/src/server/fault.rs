@@ -5,6 +5,7 @@ pub(crate) enum Fault {
     Offline,
     Expired,
     Access,
+    Credential,
     Conflict,
     TooLarge,
     Busy,
@@ -12,9 +13,23 @@ pub(crate) enum Fault {
     Data,
 }
 
+// Do not retain an untrusted server response body or present it as UI text.
+#[derive(Debug)]
+pub(super) struct CredentialDenied;
+
+impl std::fmt::Display for CredentialDenied {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(Fault::Credential.status().0)
+    }
+}
+impl std::error::Error for CredentialDenied {}
+
 impl Fault {
     pub(crate) fn classify(error: &(dyn std::error::Error + 'static)) -> Self {
         use ureq::Error::{ConnectionFailed, HostNotFound, Io, StatusCode, Timeout};
+        if error.is::<CredentialDenied>() {
+            return Self::Credential;
+        }
         match error.downcast_ref::<ureq::Error>() {
             Some(ConnectionFailed | HostNotFound | Io(_) | Timeout(_)) => Self::Offline,
             Some(StatusCode(401)) => Self::Expired,
@@ -38,6 +53,7 @@ impl Fault {
             Self::Offline => ("Offline · retrying", 10),
             Self::Expired => ("Your server session ended. Sign in again.", 60),
             Self::Access => ("Sync denied. Check campaign permissions.", 60),
+            Self::Credential => ("Sign in again to sync campaign data.", 60),
             Self::Conflict => ("Sync conflict. Check the latest revision.", 10),
             Self::TooLarge => ("Sync upload exceeds the server limit.", 60),
             Self::Busy => ("Server busy · retrying", 30),

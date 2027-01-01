@@ -701,7 +701,7 @@ impl Desktop {
                         };
                         app.server.current.engine = Some(engine);
                     }
-                    app.server.current.retry_requested = true;
+                    app.server.current.retry_requested = Some(Retry::All);
                     app.server.current.next = Instant::now();
                     app.poll_server(cx);
                     cx.notify();

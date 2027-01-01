@@ -1472,6 +1472,7 @@
   "All campaigns on this computer": "Alle Kampagnen auf diesem Computer",
   "Paired devices can read and save all current and future campaigns, including live transcripts. Sharing applies immediately and resumes when you restart Power Word Quill.": "Gekoppelte Geräte können alle aktuellen und zukünftigen Kampagnen einschließlich der Live-Transkripte lesen und speichern. Die Freigabe gilt sofort und wird beim Neustart von Power Word Quill fortgesetzt.",
   "Review server edits": "Serveränderungen prüfen",
+  "Sign in again to sync campaign data.": "Melde dich erneut an, um Kampagnendaten zu synchronisieren.",
   "Sync denied. Check campaign permissions.": "Synchronisierung verweigert. Kampagnenberechtigungen prüfen.",
   "Sync conflict. Check the latest revision.": "Synchronisierungskonflikt. Letzte Version prüfen.",
   "Sync upload exceeds the server limit.": "Upload überschreitet das Serverlimit.",

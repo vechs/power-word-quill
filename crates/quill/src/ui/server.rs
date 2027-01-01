@@ -54,12 +54,17 @@ struct Choices {
     workspaces: Vec<Workspace>,
 }
 
+enum Retry {
+    All,
+    Reviewed(&'static str),
+}
+
 struct Publication {
     profile: Option<Profile>,
     last_synced: Option<String>,
     progress: Option<String>,
     next: Instant,
-    retry_requested: bool,
+    retry_requested: Option<Retry>,
     blocked: Vec<(&'static str, crate::server::Fault)>,
     engine: Option<Engine>,
     activity: Arc<crate::server::Activity>,
@@ -81,7 +86,7 @@ impl Default for Publication {
             last_synced: None,
             progress: None,
             next: Instant::now(),
-            retry_requested: false,
+            retry_requested: None,
             blocked: Vec::new(),
             engine: None,
             activity: Arc::default(),

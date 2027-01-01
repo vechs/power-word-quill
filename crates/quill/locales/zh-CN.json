@@ -1472,6 +1472,7 @@
   "All campaigns on this computer": "此电脑上的所有战役",
   "Paired devices can read and save all current and future campaigns, including live transcripts. Sharing applies immediately and resumes when you restart Power Word Quill.": "已配对的设备可以读取和保存所有现有及未来的战役，包括实时转录。共享设置立即生效，重启 Power Word Quill 后会恢复共享。",
   "Review server edits": "审核服务器更改",
+  "Sign in again to sync campaign data.": "请重新登录以同步战役数据。",
   "Sync denied. Check campaign permissions.": "同步被拒绝。请检查战役权限。",
   "Sync conflict. Check the latest revision.": "同步冲突。请检查最新版本。",
   "Sync upload exceeds the server limit.": "同步上传超出服务器限制。",
