@@ -8,12 +8,16 @@ pub(super) struct Live {
     operator: Option<bool>,
     lease: String,
     count: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    opened: Option<std::time::Instant>,
     job: Option<Job>,
     answer: Value,
 }
 pub(super) enum Job {
     Open,
     Close,
+    UseTemplate,
+    UseRoster(String),
     Templates,
     Template(usize),
     Components(String),
@@ -93,6 +97,27 @@ impl Wizard {
 }
 
 impl App {
+    pub(crate) fn expire_live_catalogue(&mut self, lease: &str) -> bool {
+        let w = &mut self.accounts.wizard;
+        if !w.connected() {
+            return false;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let expired =
+            lease.is_empty() && w.live.opened.is_some_and(|t| t.elapsed().as_secs() >= 300);
+        #[cfg(target_arch = "wasm32")]
+        let expired = false;
+        if expired || lease == w.live.lease {
+            if w.pending.starts_with("a:wizard-cat") {
+                w.pending.clear();
+            }
+            w.reset_live();
+            self.notice = "Foundry catalogue expired. Reconnect to browse again.".into();
+            return true;
+        }
+        false
+    }
+
     pub(super) fn catalogue_action(&mut self, action: &str) {
         let w = &mut self.accounts.wizard;
         if !matches!(
@@ -183,10 +208,21 @@ impl App {
                     return false;
                 }
                 w.live.lease = s(&data, "lease").into();
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    w.live.opened = Some(std::time::Instant::now());
+                }
                 w.live.count = data["count"].as_u64().unwrap_or_default();
                 self.notice="Foundry connected. Selected content stays in this campaign and is excluded from AI.".into();
             }
             Job::Close => w.reset_live(),
+            Job::UseTemplate if data["current"] == true => {
+                self.template_action("a:wizard-verified-template")
+            }
+            Job::UseRoster(key) if data["current"] == true => {
+                self.monster_action(&format!("verified:{key}"))
+            }
+            Job::UseTemplate | Job::UseRoster(_) => return false,
             Job::Templates => {
                 if !data["templates"].is_array()
                     || (w.pack.remaster
@@ -235,6 +271,24 @@ impl App {
                     self.notice =
                         "Showing 20 matches. Narrow the component name to see more.".into();
                 }
+            }
+            Job::Component(key, receipt)
+                if matches!(key.as_str(), "skills" | "traits" | "languages") =>
+            {
+                let Some(section) = sections("monster").iter().find(|s| s.key == key) else {
+                    return false;
+                };
+                if w.parts.open != Some(section.key) || data["current"] != true {
+                    return false;
+                }
+                let value = if section.named_only() {
+                    receipt["title"].clone()
+                } else {
+                    json!({"name":receipt["title"]})
+                };
+                w.remember(Wizard::provenance(&receipt));
+                self.add_part(*section, &value);
+                self.fields.remove("wizard-component-choice");
             }
             Job::Component(key, receipt) => {
                 let mut missing = vec![];

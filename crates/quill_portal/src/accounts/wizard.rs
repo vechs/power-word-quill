@@ -360,6 +360,11 @@ impl App {
             self.world_action(action);
             return;
         }
+        if action == "a:wizard-verified-template"
+            || action.starts_with("a:wizard-monster:verified:")
+        {
+            return;
+        }
         let step = w.step;
         let selected = w.selected();
         let base = &w.data["revision"];
@@ -574,7 +579,10 @@ impl App {
                 );
             }
             "a:wizard-destinations"
-                if step == Step::Review && w.sources_reviewed() && w.can_export() && !w.restricted() =>
+                if step == Step::Review
+                    && w.sources_reviewed()
+                    && w.can_export()
+                    && !w.restricted() =>
             {
                 self.wizard_request(action, "GET", "/destinations", Value::Null);
             }

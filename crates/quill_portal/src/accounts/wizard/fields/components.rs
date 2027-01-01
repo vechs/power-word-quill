@@ -246,13 +246,6 @@ impl App {
                 parts.packs = Value::Null;
                 self.fields.remove("wizard-component-choice");
                 if op == "packs" && self.accounts.wizard.foundry() {
-                    if !matches!(
-                        target,
-                        "actions" | "passives" | "items" | "attacks" | "effects"
-                    ) {
-                        self.notice = "Use a saved choice or enter this component manually.".into();
-                        return;
-                    }
                     self.catalogue(catalogue::Job::Components(target.into()),json!({"op":"search","q":query,"component":target,"kind":"reference","page":0,"remaster":false}));
                     return;
                 }
@@ -273,7 +266,12 @@ impl App {
                         .find(|(index, _, _, _)| index == self.get("wizard-component-choice"))
                 {
                     if receipt["handle"].is_u64() {
-                        let query = json!({"op":"read","handle":receipt["handle"],"version":receipt["version"]});
+                        let op = if matches!(target, "traits" | "languages" | "skills") {
+                            "verify"
+                        } else {
+                            "read"
+                        };
+                        let query = json!({"op":op,"handle":receipt["handle"],"version":receipt["version"]});
                         self.catalogue(
                             catalogue::Job::Component(target.into(), receipt.clone()),
                             query,

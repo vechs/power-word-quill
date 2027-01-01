@@ -130,6 +130,7 @@ function chooseArtwork(){
 }
 // Transport only. The shared Rust wizard chooses the operation and validates
 // the campaign again before projecting a reply.
+let catalogueExpiry, cancelCatalogue, catalogueEpoch=0
 async function catalogueRead(body,grant,active) {
     const {relay_url:relay,ticket,wire}=grant
     if (!active() || relay!==body.destination.relay_url || new URL(relay).origin!==relay ||
@@ -138,8 +139,10 @@ async function catalogueRead(body,grant,active) {
     return new Promise(resolve=>{
         const ws=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-catalogue')
         const stop=()=>finish({unavailable:true})
+        cancelCatalogue=stop
         const timer=setTimeout(stop,95000)
         function finish(data) {
+            if(cancelCatalogue===stop)cancelCatalogue=undefined
             clearTimeout(timer)
             removeEventListener('pagehide',stop)
             ws.onmessage=ws.onerror=ws.onclose=ws.onopen=null
@@ -160,7 +163,7 @@ async function catalogueRead(body,grant,active) {
     })
 }
 async function request({id,method,path,body,tag},deliver) {
-    const secret=token()
+    const secret=token(),epoch=catalogueEpoch
     const headers = new Headers()
     if (secret) headers.set('Authorization','Bearer '+secret)
     if (body!=null) headers.set('Content-Type','application/json')
@@ -187,8 +190,14 @@ async function request({id,method,path,body,tag},deliver) {
         let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
             type.includes('json') ? await response.json() : await response.text()
         if(response.ok && method==='POST' && path.endsWith('/wizard/catalogue') && body.request.op!=='check'){
-            try { data=await catalogueRead(body,data,()=>secret && token()===secret) }
+            try { data=await catalogueRead(body,data,()=>secret && token()===secret && epoch===catalogueEpoch) }
             catch {data={unavailable:true}}
+            if(body.request.op==='open' && typeof data?.lease==='string' && data.lease.length===36){
+                const lease=data.lease
+                clearTimeout(catalogueExpiry)
+                catalogueExpiry=setTimeout(()=>deliver('catalogue-expired',lease),300000)
+            }
+            if(body.request.op==='close')clearTimeout(catalogueExpiry)
         }
         if(tag?.startsWith('n:public:issue:')){
             const host=await import('./notebook-host.js')
@@ -297,7 +306,12 @@ function draftEffect(e,deliver){
     return draftQueue
 }
 async function effect(e,deliver){
-    if(e.kind==='a:wizard-stop' || e.kind==='logout')artPicker?.cancel()
+    if(e.kind==='a:wizard-stop' || e.kind==='logout'){
+        ++catalogueEpoch
+        cancelCatalogue?.()
+        clearTimeout(catalogueExpiry)
+        artPicker?.cancel()
+    }
     if(e.kind==='draft'&&!demo)return draftEffect(e,deliver)
     if(e.kind==='pause-list'&&!demo){
         try{localStorage.setItem(pauseKey,JSON.stringify(e.list))}

@@ -79,6 +79,8 @@ impl Browser {
                             | "adjustment"
                             | "collection"
                             | "pack"
+                            | "handle"
+                            | "version"
                             | "game_sources"
                             | "publication"
                             | "remaster"
@@ -243,7 +245,8 @@ impl App {
                 }
             }
             (Step::Monsters, id) if current => {
-                let Some(v) = id
+                let key = id.strip_prefix("verified:").unwrap_or(id);
+                let Some(v) = key
                     .strip_prefix("pick:")
                     .and_then(|n| n.parse::<usize>().ok())
                     .and_then(|i| arr(&b.results, "monsters").get(i))
@@ -251,6 +254,11 @@ impl App {
                     return;
                 };
                 if encounter {
+                    if key == id && v["handle"].is_u64() {
+                        let q = json!({"op":"verify","version":v["version"],"handle":v["handle"]});
+                        self.catalogue(catalogue::Job::UseRoster(id.into()), q);
+                        return;
+                    }
                     let Some(i) = self.available_group() else {
                         return;
                     };

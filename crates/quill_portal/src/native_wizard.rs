@@ -168,8 +168,16 @@ impl NativeWizard {
         self.0.native_component_labels(labels);
     }
 
+    /// Drop expired source handles while retaining explicitly copied edits.
+    pub fn expire_catalogue(&mut self) -> bool {
+        self.0.expire_live_catalogue("")
+    }
+
     /// Dispatch only a visible, enabled control.
     pub fn activate(&mut self, action: &str) {
+        if self.expire_catalogue() {
+            return;
+        }
         if action.starts_with("a:wizard-") && available(&self.view(), action) {
             self.0.accounts_action(action, "");
         }
