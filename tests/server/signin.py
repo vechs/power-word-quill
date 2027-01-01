@@ -104,7 +104,7 @@ class Identity(BaseHTTPRequestHandler):
 
 def check(base, password, issuer, roles):
     prefix = urlparse(base).path
-    def request(path, body=None, *, token=None, cookie=None, expect=200, method=None):
+    def request(path, body=None, *, token=None, cookie=None, expect=200, method=None, denied=None):
         headers = {'Content-Type': 'application/json'}
         if token:
             headers['Authorization'] = 'Bearer '+token
@@ -117,6 +117,7 @@ def check(base, password, issuer, roles):
         data = response.read()
         conn.close()
         assert response.status == expect, (path.split('?')[0], response.status, expect)
+        assert response.getheader('PWQ-Sync-Denied') == denied
         if expect == 303:
             return response.getheader('Location'), response.getheader('Set-Cookie')
         if not data or expect >= 400:
@@ -147,6 +148,43 @@ def check(base, password, issuer, roles):
     delegated = request('/native/exchange', exchange)
     request('/native/exchange', exchange, expect=401)
     assert request('/workspaces', token=delegated['token'])
+    # Use the same owner's campaign and the same access rules for all sign-in flows.
+    workspace = next(w['id'] for w in request('/workspaces', token=web) if w['role'] == 'owner')
+    campaigns = '/workspaces/' + workspace + '/campaigns'
+    campaign = request(campaigns, dict(name='Harbour'), token=web)
+    sync = campaigns + '/' + campaign['id'] + '/sync'
+    pins = sync + '/pins'
+
+    def check_sync(token, allowed):
+        inventory = request(sync, token=token)
+        assert inventory['metadata_allowed'] is allowed
+        version = int(inventory['resources'].get('pins', 0))
+        change = dict(account=phone['user_id'], operation=media.uid(), base=version,
+                      body=dict(order=[dict(id=media.uid(), active=True)]))
+        if allowed:
+            result = request(pins, change, token=token, method='PUT')
+            assert result['version'] == version + 1
+            assert request(pins, token=token)['body'] == change['body']
+            assert request(sync, token=token)['resources']['pins'] == str(version + 1)
+        else:
+            assert 'pins' not in inventory['resources']
+            request(pins, token=token, expect=403, denied='credential')
+            request(pins, change, token=token, method='PUT', expect=403, denied='credential')
+
+    check_sync(delegated['token'], True)
+    # A real permission denial must not ask a signed-in viewer to reauthenticate.
+    shared = roles[0] + '/campaigns'
+    other_campaign = request(shared, dict(name='View only'), token=roles[1])
+    request(shared + '/' + other_campaign['id'] + '/sync/roster',
+            token=delegated['token'], expect=403)
+    # User-defined labels cannot confer native privileges, even via QR delegation.
+    manual = request('/devices', dict(label='PWQ Android'), token=web)
+    check_sync(manual['token'], False)
+    limited = request('/native/qr', dict(challenge=challenge(verifier)))
+    request('/native/approve', limited, token=manual['token'], expect=204)
+    child = request('/native/exchange', dict(exchange, id=limited['id']))
+    check_sync(child['token'], False)
+
     devices = {d['id']: d for d in request('/devices', token=web)}
     for credential, delegated_login in [(phone, False), (delegated, True)]:
         details = request('/account', token=credential['token'])
@@ -171,12 +209,14 @@ def check(base, password, issuer, roles):
     browser=request('/browser/exchange',proof)['token']
     request('/browser/exchange',proof,expect=401)
     request('/devices',token=browser,expect=403)
+    check_sync(browser, False)
     request('/join/preview',dict(invitation='invalid'),token=browser,expect=404)
     request('/join/preview',dict(invitation='invalid'),token=delegated['token'],expect=403)
     request('/devices/'+phone['id'], token=web, method='DELETE', expect=204)
     request('/account',token=browser,expect=401)
     request('/workspaces', token=delegated['token'], expect=401)
     request('/account', token=delegated['token'], expect=401)
+    request(pins, token=delegated['token'], expect=401)
 
     enabled = request('/oauth/providers', token=web)
     assert enabled == {'enabled': ['discord','google','facebook','oidc'], 'linked': []}
@@ -233,6 +273,7 @@ def check(base, password, issuer, roles):
     browser=request('/browser/exchange',proof)['token']
     request('/browser/exchange',proof,expect=401)
     assert request('/oauth/providers',token=browser)['linked']==['oidc']
+    check_sync(browser, True)
     request('/logout',{},token=browser,expect=204)
     for variant in ('wrong-nonce', 'wrong-issuer', 'wrong-client', 'extra-client',
                     'wrong-party', 'expired', 'future', 'wrong-key', 'invalid-signature', 'access-token'):
@@ -259,6 +300,8 @@ def check(base, password, issuer, roles):
     signed = request('/native/exchange', redeem)
     request('/native/exchange', redeem, expect=401)
     assert signed['user_id'] == phone['user_id']
+    request('/devices', token=signed['token'], expect=403)
+    check_sync(signed['token'], True)
     callback, cookie, _ = start(wizard=True)
     url, _ = request(callback+'test', cookie=cookie, expect=303)
     proof = dict(code=parse_qs(urlparse(url).query)['code'][0], verifier=verifier)
@@ -292,6 +335,7 @@ def check(base, password, issuer, roles):
     request('/account/logout-others', dict(current=password), token=web, expect=204)
     request('/native/exchange', pending, expect=401)
     request('/account', token=signed['token'], expect=401)
+    request(sync, token=signed['token'], expect=401)
     assert request('/oauth/providers', token=web)['linked'] == ['oidc']
     callback, cookie, _ = start()
     url, _ = request(callback+'test', cookie=cookie, expect=303)

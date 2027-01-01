@@ -977,9 +977,18 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
     assert!(!withdrawn.lines[0].to_string().contains("Look here"));
     assert!(matches!(engine.cycle(None, true)?, Update::Idle));
     if std::env::var_os("PWQ_TEST_MICROPHONE_ROOM").is_some() {
-        microphone_roundtrip(&engine.api, &path, workspace_id)?;
+        // Room administration, campaign creation and collection defaults
+        // require browser sign-in. Keep the desktop credential on recovery.
+        let browser = Api::new(
+            &url,
+            std::fs::read_to_string(std::env::var("PWQ_TEST_BROWSER_TOKEN_FILE")?)?,
+            Arc::default(),
+        )
+        .ok_or_else(invalid)?;
+        assert!(engine.api.get::<Value>("devices").is_err());
+        microphone_roundtrip(&engine.api, &browser, &path, workspace_id)?;
         if std::env::var_os("PWQ_TEST_REVOKE_DISPOSABLE_LOGIN").is_some() {
-            recover_notebook_only(&engine.api, workspace_id)?;
+            recover_notebook_only(&engine.api, &browser, workspace_id)?;
             let latest = Review::new(f.snapshot()?, &engine.api.get(&path)?, &[])?;
             assert!(matches!(
                 latest.recheck(&engine)(),
@@ -995,12 +1004,13 @@ fn hosted_sync_roundtrip() -> StorageResult<()> {
 
 // Disposable owner fixture only. Cover page boundaries, permission changes,
 // zero-session recovery and a fresh private install against real PostgreSQL.
-fn recover_notebook_only(api: &Api, workspace: Uuid) -> StorageResult<()> {
+fn recover_notebook_only(api: &Api, browser: &Api, workspace: Uuid) -> StorageResult<()> {
     let post = |route: &str, data: Value| -> StorageResult<Value> {
         Api::decode(
-            api.agent
-                .post(api.request(route)?)
-                .header("Authorization", api.bearer()?)
+            browser
+                .agent
+                .post(browser.request(route)?)
+                .header("Authorization", browser.bearer()?)
                 .header("Content-Type", "application/json")
                 .send(serde_json::to_vec(&data)?)?,
         )
@@ -1252,13 +1262,19 @@ fn audio_choices_only_narrow_a_shared_transcript_and_downgrade_safely() -> Stora
 
 // The disposable integration runner supplies a temporary browser login.
 // Normal device credentials cannot create microphone rooms.
-fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult<()> {
+fn microphone_roundtrip(
+    api: &Api,
+    browser: &Api,
+    path: &str,
+    workspace: Uuid,
+) -> StorageResult<()> {
     let before = api.recovery_options(workspace)?.remove(0);
     let post = |route: &str, data: Value| -> StorageResult<Value> {
         Api::decode(
-            api.agent
-                .post(api.request(route)?)
-                .header("Authorization", api.bearer()?)
+            browser
+                .agent
+                .post(browser.request(route)?)
+                .header("Authorization", browser.bearer()?)
                 .header("Content-Type", "application/json")
                 .send(serde_json::to_vec(&data)?)?,
         )
@@ -1278,16 +1294,17 @@ fn microphone_roundtrip(api: &Api, path: &str, workspace: Uuid) -> StorageResult
     let mut wav = quill_core::recording::wav_header(3200);
     wav.resize(3244, 1);
     let result: Value = Api::decode(
-        api.agent
-            .put(api.request(&format!("{path}/audio/{name}"))?)
-            .header("Authorization", api.bearer()?)
+        browser
+            .agent
+            .put(browser.request(&format!("{path}/audio/{name}"))?)
+            .header("Authorization", browser.bearer()?)
             .header("Upload-Id", upload)
             .header("Content-Type", "audio/wav")
             .header("Content-Range", "bytes 0-3243/3244")
             .send(wav)?,
     )?;
     assert_eq!(result["complete"], true);
-    api.remove_material(&route)?;
+    browser.remove_material(&route)?;
     let temp = tempfile::tempdir()?;
     assert!(before.stage(api, temp.path(), true).is_err());
     let mut review = api.recovery_options(workspace)?.remove(0);

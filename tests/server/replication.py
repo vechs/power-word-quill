@@ -1,8 +1,85 @@
 """Two replicas, replay after a lost reply, stale writes and scoped revocation."""
 from concurrent.futures import ThreadPoolExecutor
+from uuid import UUID
 from accounts import api
 from media import database, server, uid
 from operations import sql
+
+
+def native_projection(env, a, b, ws, owner):
+    """Exercise both app platforms on the six projections a desktop can send at once."""
+    password = env["PWQ_ADMIN_PASSWORD"]
+    credentials = dict(username="admin", password=password)
+    desktop, android = [
+        api(a, "/native/password", body=dict(credentials, platform=platform))
+        for platform in ("desktop", "android")
+    ]
+    campaign, session, reference = uid(), uid(), uid()
+    path = f"{ws}/campaigns/{campaign}"
+    sync = path + "/sync"
+    line = dict(id=uid(), speaker="Jo", text="The lighthouse", actor=None, tag="ic",
+                time="12:01", notes=[])
+    api(a, ws + "/publish", desktop["token"], dict(
+        campaign_id=campaign, id=session, campaign="Harbour", name="Landing", live=False,
+        revision="1", operation_id=uid(), base=0, references=[], lines=[line]), "PUT")
+    projections = {
+        "roster": dict(members=["Jo"], gm=None, defaults={}),
+        "actors": dict(actors=["Finch"], groups={}, stages={session: ["Finch"]}),
+        "chapters": {session: [dict(id=uid(), lineID=line["id"], title="Pier", kind="scene")]},
+        "references": {reference: dict(title="Beacon", active=True, sections=[])},
+        "views": dict(colours=dict(identities=False, names=[""] * 10), calendar=None,
+                      saved=[], graphs=[], arrangements=[]),
+        "pins": dict(order=[dict(id=reference, active=True)]),
+    }
+    for base, device in enumerate((desktop, android)):
+        token = device["token"]
+        api(a, "/devices", token, status=403)
+        before = api(a, sync, token)
+        for kind, body in projections.items():
+            change = dict(account=owner["user_id"], operation=uid(), base=base, body=body)
+            route = f"{sync}/{kind}"
+            for host in (a, b):
+                assert api(host, route, token, change, "PUT") == {"version": base + 1}
+            assert api(b, route, token)["body"] == body
+            assert api(a, route, owner["token"])["version"] == base + 1
+        after = api(b, sync + "?cursor=" + before["cursor"], token)
+        assert after["metadata_allowed"] and not after["unchanged"]
+        assert after["access"] and after["access"] == before["access"]
+        assert all(after["resources"][k] == str(base + 1) for k in projections)
+        cached = api(a, sync + "?cursor=" + after["cursor"], token)
+        assert cached["unchanged"] and cached["access"] == after["access"]
+
+    # A desktop-shaped label must never upgrade a device from before migration 82.
+    sql(env, f"UPDATE devices SET native_sync=false WHERE id='{UUID(android['id'])}'")
+    old = android["token"]
+    limited = api(a, sync + "?cursor=" + after["cursor"], old)
+    assert not limited["unchanged"] and not limited["metadata_allowed"]
+    assert limited["access"] != after["access"]
+    assert list(limited["resources"]) == ["session/" + session]
+    api(b, sync + "/actors", old, status=403)
+    rejected = dict(account=owner["user_id"], operation=uid(), base=2, body=dict(order=[]))
+    api(a, sync + "/pins", old, rejected, "PUT", 403)
+    fresh = api(b, "/native/password", body=dict(credentials, platform="android"))
+    assert api(a, sync, fresh["token"])["resources"] == after["resources"]
+
+    # Editors may sync their own preferences, never another account's private data.
+    player = api(b, "/native/password", body=dict(
+        username="guest", password=password, platform="desktop"))
+    member = player["token"]
+    assert list(api(a, sync, member)["resources"]) == ["session/" + session]
+    mine = dict(account=player["user_id"], operation=uid(), base=0, body=dict(order=[]))
+    api(a, sync + "/roster", member, status=403)
+    api(a, sync + "/roster", member, dict(mine, body=projections["roster"]), "PUT", 403)
+    api(b, sync + "/pins", member, status=404)
+    api(b, sync + "/pins", member, mine, "PUT")
+    assert api(a, sync + "/pins", member)["body"] == mine["body"]
+    assert api(a, sync + "/pins", desktop["token"])["body"] == projections["pins"]
+    rights = dict(role="editor", revision=None, sessions=None, tracks=None,
+                  edit=False, audio=False, copy=False, transcript=True, publish=False)
+    api(a, path + "/access/" + player["user_id"], owner["token"], rights, "PUT", 204)
+    api(b, sync, member, status=403)
+    api(b, sync + "/pins", member, status=403)
+    api(b, sync + "/pins", member, mine, "PUT", 403)
 
 
 def check(env, a, b):
@@ -20,6 +97,7 @@ def check(env, a, b):
     invitation = api(a, ws+"/invitations", token, dict(role="editor"))
     guest = api(b, "/register", body=dict(invitation,username="guest",password=password))
     player = guest["token"]
+    native_projection(env, a, b, ws, owner)
     before = api(a,sync,player)
     assert list(before["resources"]) == ["session/"+sid]
     unchanged = api(b,sync+"?cursor="+before["cursor"],player)
@@ -69,6 +147,7 @@ def check(env, a, b):
                   copy=True,transcript=True,publish=False)
     api(b,path+"/access/"+guest["user_id"],token,rights,"PUT",204)
     delta = api(a,sync,player,prev)
+    assert delta["access"] != before["access"]
     assert delta["removed"] == ["session/"+sid] and delta["resources"] == {}
     assert not api(b,sync+"?cursor="+before["cursor"],player)["unchanged"]
     api(a,ws+"/sessions/"+cid+"/"+sid,player,status=404)
