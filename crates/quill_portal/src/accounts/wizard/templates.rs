@@ -72,6 +72,15 @@ impl App {
             ..Selection::default()
         };
         w.templates = Value::Null;
+        if w.foundry() {
+            if w.pack.kind == "encounter" {
+                self.notice = "Create an encounter and choose its monsters from Foundry.".into();
+                return;
+            }
+            let query = json!({"op":"search","kind":w.pack.kind,"component":"","page":page,"q":w.pack.query,"remaster":remaster});
+            self.catalogue(catalogue::Job::Templates, query);
+            return;
+        }
         self.wizard_request("a:wizard-find", "GET", &path, Value::Null);
     }
 
@@ -167,6 +176,11 @@ impl App {
                 let Some(t) = templates.get(index) else {
                     return;
                 };
+                if t["handle"].is_u64() && t["draft"].is_null() {
+                    let query = json!({"op":"read","handle":t["handle"],"version":t["version"]});
+                    self.catalogue(catalogue::Job::Template(index), query);
+                    return;
+                }
                 let draft = &t["draft"];
                 if draft["system"] != "pf2e" || draft["kind"] != w.pack.kind {
                     return;
@@ -264,7 +278,11 @@ impl App {
             select(
                 "wizard-pack-kind",
                 self.get("wizard-pack-kind"),
-                options(&["monster", "item", "encounter", "reference"]),
+                if w.foundry() {
+                    options(&["monster", "item", "reference"])
+                } else {
+                    options(&["monster", "item", "encounter", "reference"])
+                },
             ),
         ));
         rows.push(labelled(

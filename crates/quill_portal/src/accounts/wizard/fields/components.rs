@@ -245,6 +245,17 @@ impl App {
                 parts.filter = Some(query.to_lowercase());
                 parts.packs = Value::Null;
                 self.fields.remove("wizard-component-choice");
+                if op == "packs" && self.accounts.wizard.foundry() {
+                    if !matches!(
+                        target,
+                        "actions" | "passives" | "items" | "attacks" | "effects"
+                    ) {
+                        self.notice = "Use a saved choice or enter this component manually.".into();
+                        return;
+                    }
+                    self.catalogue(catalogue::Job::Components(target.into()),json!({"op":"search","q":query,"component":target,"kind":"reference","page":0,"remaster":false}));
+                    return;
+                }
                 if op == "packs" {
                     self.wizard_request(
                         "a:wizard-choices",
@@ -261,6 +272,14 @@ impl App {
                         .into_iter()
                         .find(|(index, _, _, _)| index == self.get("wizard-component-choice"))
                 {
+                    if receipt["handle"].is_u64() {
+                        let query = json!({"op":"read","handle":receipt["handle"],"version":receipt["version"]});
+                        self.catalogue(
+                            catalogue::Job::Component(target.into(), receipt.clone()),
+                            query,
+                        );
+                        return;
+                    }
                     let sources = Wizard::provenance(receipt);
                     self.add_part(section, &v.clone());
                     self.accounts.wizard.remember(sources);
@@ -408,6 +427,9 @@ impl App {
                             return None;
                         }
                         let mut label = format!("{name} · {origin}");
+                        if receipt["handle"].is_u64() {
+                            label = format!("{name} · Foundry · {}", templates::source(receipt));
+                        }
                         if !parent.is_empty() && name != parent {
                             label.push_str(&format!(" · {parent}"));
                         }

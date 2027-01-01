@@ -1362,3 +1362,65 @@ fn roster_and_loot_are_optional_edits_before_save() {
         "Guard the ford.\n\nLoot · [[Healing Potion (Lesser)|Consumable]] and 28 gp (40 gp total)"
     );
 }
+
+fn catalogue_app() -> App {
+    let mut a = open();
+    let w = &mut a.accounts.wizard;
+    w.data["catalogue"] =
+        json!({"preferred":"foundry","code":"aabbccdd","source":"foundry:scope:"});
+    w.data["review_target"] =
+        json!({"revision":3,"world":"test","relay_url":"https://relay.example"});
+    a.accounts_action("a:wizard-cat-open", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "open");
+    a.accounts_reply(
+        "a:wizard-catalogue",
+        json!({"lease":"00112233-4455-6677-8899-aabbccddeeff","count":1}),
+    );
+    assert!(!a.accounts.wizard.connected());
+    assert_eq!(last(&a)["body"]["request"]["op"], "check");
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    assert!(a.accounts.wizard.connected());
+    a
+}
+#[test]
+fn live_catalogue_reads_only_selected_mechanics_and_keeps_campaign_boundary() {
+    let mut a = catalogue_app();
+    a.accounts_action("a:wizard-templates", "");
+    a.accounts_action("a:wizard-remaster", "");
+    let req = &last(&a)["body"]["request"];
+    assert_eq!(req["op"], "search");
+    assert_eq!(req["remaster"], true);
+    let row = json!({"title":"Guard","publication":"Book","kind":"monster","remaster":true,"version":3,"handle":0});
+    a.accounts_reply("a:wizard-catalogue", json!({"templates":[row],"page":0}));
+    assert!(a.accounts.wizard.templates.is_null());
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    a.accounts_action("a:wizard-template:0", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "read");
+    let npc = json!({"name":"Guard","type":"npc","level":3,"hp":48,"ac":19,"speed":25,
+        "fortitude":10,"reflex":8,"will":7,"perception":9,"items":[]});
+    a.accounts_reply("a:wizard-catalogue", json!({"source":npc}));
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    a.accounts_action("a:wizard-use-template", "");
+    a.set("wizard-scope", "workspace");
+    assert_eq!(a.monster_scope(), "campaign");
+    a.accounts_action("a:wizard-save", "");
+    assert_eq!(
+        last(&a)["body"]["source_ids"],
+        json!(["foundry:scope:Book"])
+    );
+    assert_eq!(last(&a)["body"]["draft"]["hp"], 48);
+    assert!(!last(&a)["body"].to_string().contains("lease"));
+}
+#[test]
+fn revoked_catalogue_never_falls_through_to_operator_search() {
+    let mut a = catalogue_app();
+    a.accounts_action("a:wizard-templates", "");
+    a.accounts_action("a:wizard-find", "");
+    a.accounts_reply("a:wizard-catalogue", json!({"unavailable":true}));
+    a.effects.clear();
+    a.accounts_action("a:wizard-find", "");
+    assert!(a.effects.is_empty());
+    a.accounts_action("a:wizard-cat-operator", "");
+    a.accounts_action("a:wizard-find", "");
+    assert!(s(last(&a), "path").contains("/templates?"));
+}

@@ -59,10 +59,29 @@ impl App {
         if !w.pending.is_empty()
             && !(w.pending == "a:wizard-rules-check" && self.waiting_for_rules())
         {
+            if w.pending == "a:wizard-catalogue" && !w.connected() {
+                return group(
+                    "wizard-panel",
+                    vec![text(
+                        "p",
+                        format!(
+                            "Approve sources in Foundry · {}",
+                            s(&w.data["catalogue"], "code")
+                        ),
+                    )],
+                );
+            }
             return group("wizard-panel", vec![caption("p", "Checking campaign…")]);
         }
         if let Some(lookup) = &w.world {
             return self.world_panel(lookup);
+        }
+        if matches!(
+            w.step,
+            Step::List | Step::Templates | Step::Monsters | Step::Edit
+        ) && w.pack.selected.is_none()
+        {
+            w.source_controls(&mut rows);
         }
         match w.step {
             Step::List => {
@@ -141,6 +160,12 @@ impl App {
             }
             Step::Templates => self.template_panel(&mut rows),
             Step::Edit => {
+                if w.uses_foundry() {
+                    rows.push(caption(
+                        "small",
+                        "Foundry content · Campaign only · AI and transfer disabled",
+                    ));
+                }
                 rows.push(text(
                     "strong",
                     format!("{} · {}", s(&w.data, "system"), w.kind),
@@ -377,7 +402,7 @@ impl App {
                 let mut controls = vec![
                     command("Edit", "a:wizard-edit"),
                     command("Copy via Transfer", "a:wizard-destinations")
-                        .disabled(!w.sources_reviewed() || !w.can_export()),
+                        .disabled(!w.sources_reviewed() || !w.can_export() || w.restricted()),
                     command("Delete", "a:wizard-delete").class("danger"),
                 ];
                 rows.push(self.wizard_readiness());
