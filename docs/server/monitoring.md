@@ -125,3 +125,13 @@ Import the [PWQ server dashboard](examples/pwq-dashboard.json){ download="pwq-da
 - Inspect inference demand, oldest due work and worker activity together. No worker is required for basic recording storage and collaboration.
 
 An empty panel can mean the optional collector is off or currently unavailable. Check scrape health and sample age before acting on an apparent gap. Keep access to the dashboard and data source restricted to trusted operators. The installation selector filters the view only and does not grant or restrict access.
+
+### Service configuration snapshot
+
+Run `quill_server --print-config` in the application environment and atomically
+replace a private JSON snapshot after each deployment. Give the dashboard
+read-only access to that file with `PWQ_OPERATOR_CONFIG_REPORT`. Open
+**Service configuration** to see configured, incomplete and inactive features.
+The dashboard rereads the snapshot during refresh. It checks required setting
+names and presence, without connecting to providers or exposing values.
+Keep the dashboard's database login separate from application credentials.

@@ -8,6 +8,8 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
     await wait('document.querySelector("#login")?.onsubmit!=null')
     await evaluate(`document.querySelector('#key').value=${JSON.stringify(key)};document.querySelector('#login').requestSubmit()`)
     await wait('!document.querySelector("#app").hidden')
+    await wait('document.querySelector("#features").textContent.includes("PWQ_SMTP_FROM")')
+    assert.ok(await evaluate("!document.querySelector('#features').textContent.includes('DO_NOT_DISCLOSE')"))
     await wait('document.querySelector("#catalogue-list").textContent.includes("Synthetic volume")')
     assert.ok(await evaluate(`(()=>{
         const filter=document.querySelector('#catalogue-query'),section=document.querySelector('#catalogue')
@@ -151,7 +153,7 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
         window.lateResponse(Response.json({support:true}))
         new Promise(resolve=>setTimeout(resolve,0))`)
     assert.ok(await evaluate('document.querySelector("#app").hidden && !document.querySelector("#refresh").disabled'))
-    assert.ok(await evaluate(`['queues','pools','health','time','guidance','status','samples'].every(id=>!document.getElementById(id).textContent)`))
+    assert.ok(await evaluate(`['queues','pools','health','time','guidance','status','samples','features'].every(id=>!document.getElementById(id).textContent)`))
     assert.equal(await evaluate('document.querySelector("#details").textContent'), '')
     assert.equal(await evaluate('document.querySelector("#target").value'), '')
 })

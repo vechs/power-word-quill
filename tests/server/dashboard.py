@@ -142,6 +142,10 @@ def test(browser=False, bench=False):
                 dict(license="ORC",publication="Synthetic volume",reasons={"labels":3},
                      private="DO_NOT_DISCLOSE")]))))
         env["PWQ_PF2E_CACHE"]=str(catalogue)
+        report=catalogue.with_name("settings.json")
+        report.write_text(json.dumps([dict(name="PWQ_DATABASE_URL",configured=True),
+            dict(name="PWQ_SMTP_HOST",configured=True,value="DO_NOT_DISCLOSE")]))
+        env["PWQ_OPERATOR_CONFIG_REPORT"]=str(report)
         with server(env,"--dashboard") as base:
             def api(op, status=200, key=token, origin=base, **args):
                 req=Request(base+"/action", json.dumps(dict(op=op,**args)).encode(),headers={
@@ -162,6 +166,8 @@ def test(browser=False, bench=False):
             overview=api("overview")
             assert overview["catalogue"]["pending"]==[dict(license="ORC",publication="Synthetic volume",reason="labels",count=3)]
             assert "DO_NOT_DISCLOSE" not in json.dumps(overview)
+            mail=next(row for row in overview["configuration"] if row["name"]=="Email")
+            assert mail["status"]=="Incomplete" and "PWQ_SMTP_FROM" in mail["missing"]
             assert overview["expired"]==3 and overview["running"]==1,overview
             assert overview["pools"]==[{"name":"east","ready":True}]
             assert overview["workers"]==2 and overview["workers_registered"]==3

@@ -6,6 +6,8 @@ function lock(){
     key=''; generation++; refreshId++; clearTimeout(idle)
     snapshot=null
     catalogue(null)
+    el('configuration').open=false
+    el('features').replaceChildren()
     el('export').disabled=true
     el('attention').open=false
     el('history').scrollTop=0
@@ -204,6 +206,15 @@ function catalogue(data){
 }
 function health(data){
     catalogue(data.catalogue)
+    const features=el('features')
+    features.replaceChildren()
+    if(!data.configuration)features.textContent='Supply a redacted server snapshot using PWQ_OPERATOR_CONFIG_REPORT.'
+    for(const feature of data.configuration||[]){
+        const row=node('div','')
+        row.append(node('strong',feature.name),node('span',feature.status))
+        if(feature.status==='Incomplete')row.append(node('small','Missing '+feature.missing.join(', ')))
+        features.append(row)
+    }
     const {connected,capacity}=data.database
     const pressure=connected>=capacity*.9
     const message=connected>=capacity?'Ordinary limit reached':

@@ -233,6 +233,11 @@ async fn action(
     }
     if op == "overview" {
         data["support"] = json!(console.support);
+        data["configuration"] = tokio::task::spawn_blocking(configuration)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(Value::Null);
         if quill_config::var_os("PWQ_PF2E_CACHE").is_some() {
             data["catalogue"] = tokio::task::spawn_blocking(crate::wizard::templates::review_queue)
                 .await
@@ -281,4 +286,80 @@ async fn action(
         }
     }
     Ok(Json(data))
+}
+
+/// Read an optional redacted deployment snapshot. Reproject booleans here
+/// so even a misdirected mount cannot echo a path, key or arbitrary value.
+fn configuration() -> Option<Value> {
+    use std::io::Read;
+    let file = std::fs::File::open(env::var_os("PWQ_OPERATOR_CONFIG_REPORT")?).ok()?;
+    let data: Vec<Value> = serde_json::from_reader(file.take(128 * 1024)).ok()?;
+    let flag = |name: &str| {
+        data.iter().find(|e| e["name"] == name).is_some_and(|e| {
+            e["value"]
+                .as_bool()
+                .or_else(|| e["configured"].as_bool())
+                .unwrap_or(false)
+        })
+    };
+    if !flag("PWQ_DATABASE_URL") {
+        return None;
+    }
+    let mut rows = Vec::new();
+    let mut feature = |name: &str, keys: &[&str]| {
+        let missing: Vec<_> = keys.iter().copied().filter(|k| !flag(k)).collect();
+        let status = if missing.is_empty() {
+            "Configured"
+        } else if missing.len() == keys.len() {
+            "Off"
+        } else {
+            "Incomplete"
+        };
+        rows.push(json!({"name":name,"status":status,"missing":missing}));
+    };
+    for (label, prefix) in [
+        ("Discord", "DISCORD"),
+        ("Google", "GOOGLE"),
+        ("Facebook", "FACEBOOK"),
+        ("OpenID Connect", "OIDC"),
+    ] {
+        let id = format!("PWQ_{prefix}_CLIENT_ID");
+        let secret = format!("PWQ_{prefix}_CLIENT_SECRET");
+        let mut keys = vec![id.as_str(), secret.as_str()];
+        if flag(&id) || flag(&secret) {
+            keys.push("PWQ_PUBLIC_ORIGIN");
+        }
+        if prefix == "OIDC" {
+            keys.push("PWQ_OIDC_ISSUER");
+        }
+        feature(label, &keys);
+    }
+    let mut mail = vec!["PWQ_SMTP_HOST", "PWQ_SMTP_FROM"];
+    if mail.iter().any(|k| flag(k)) {
+        mail.push("PWQ_PUBLIC_ORIGIN");
+    }
+    if flag("PWQ_SMTP_USERNAME") || flag("PWQ_SMTP_PASSWORD") {
+        mail.extend(["PWQ_SMTP_USERNAME", "PWQ_SMTP_PASSWORD"]);
+    }
+    feature("Email", &mail);
+    feature("Authenticator", &["PWQ_MFA_KEY_FILE"]);
+    feature("Invitation required", &["PWQ_REQUIRE_INVITATION"]);
+    feature("Public handouts", &["PWQ_PUBLIC_HANDOUTS"]);
+    feature("S3 media", &["PWQ_S3_BUCKET"]);
+    feature("Metrics", &["PWQ_METRICS_LISTEN"]);
+    feature("PF2e index", &["PWQ_PF2E_CACHE"]);
+    feature(
+        "Managed relay",
+        &[
+            "PWQ_MANAGED_RELAY_TOKEN",
+            "PWQ_MANAGED_RELAY_ORIGIN",
+            "PWQ_RELAY_ORIGINS",
+        ],
+    );
+    feature(
+        "Managed inference",
+        &["PWQ_MANAGED_WORKER_TOKEN", "PWQ_INFERENCE_REGION"],
+    );
+    feature("Announcements", &["PWQ_EXTENSIONS_FILE"]);
+    Some(Value::Array(rows))
 }

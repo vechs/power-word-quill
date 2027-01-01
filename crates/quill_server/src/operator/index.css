@@ -108,3 +108,6 @@ dd{margin:2px 0 0;font-size:17px;font-weight:600}
 }
 
 #catalogue-list{max-height:20rem;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}#catalogue-list p{padding:.4rem 0;margin:0}#catalogue input{max-width:100%}
+#features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+#features>div{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:10px;border:1px solid var(--line);border-radius:8px}
+#features strong{font:inherit;font-weight:600}#features small{width:100%;overflow-wrap:anywhere}

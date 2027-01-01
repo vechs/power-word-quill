@@ -64,6 +64,7 @@ server PWQ_CLUSTER_METRICS_SECONDS observability.metrics.seconds 0:3600 0 Instal
 server PWQ_OPERATOR_BIND observability.operator.bind address 127.0.0.1:8810 Loopback dashboard listener.
 server PWQ_OPERATOR_KEY_SHA256 observability.operator.key_sha256 secret - Hexadecimal digest of the dashboard access key.
 server PWQ_OPERATOR_POOLS observability.operator.pools list - Up to 12 named pool endpoints in name=URL format.
+server PWQ_OPERATOR_CONFIG_REPORT observability.operator.report text - Optional local snapshot from the server print-config command for the isolated dashboard.
 worker PWQ_SERVER_URL inference.worker.server_url text required Server URL including its application prefix.
 worker PWQ_WORKER_TOKEN inference.worker.token secret required Worker credential beginning with worker_.
 worker PWQ_WORKER_GPU inference.worker.gpu bool false Advertise GPU capacity. Requires a compatible runtime.
