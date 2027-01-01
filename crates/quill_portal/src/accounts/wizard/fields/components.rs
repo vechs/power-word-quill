@@ -1,6 +1,8 @@
 //! The same controlled component forms are used for manual entries and imported
 //! catalogue rows. Only fields from the allowlist make it into the saved draft.
+mod nested;
 use super::*;
+use quill_design::pf2e_editor::ATTACK_LIMIT;
 use quill_design::{
     Glyph,
     pf2e_editor::{RULE_LIMIT, RULES, Section, sections},
@@ -9,6 +11,8 @@ use quill_design::{
 #[derive(Default)]
 pub(in super::super) struct Parts {
     pub(in super::super) open: Option<&'static str>,
+    primary: bool,
+    nested: std::collections::BTreeMap<String, Vec<String>>,
     rows: Vec<Part>,
     item_rules: Vec<Rule>,
     next: usize,
@@ -17,6 +21,7 @@ pub(in super::super) struct Parts {
 }
 
 struct Part {
+    inert: Option<Value>,
     section: Section,
     prefix: String,
     rules: Vec<Rule>,
@@ -28,6 +33,15 @@ struct Rule {
 }
 
 impl Parts {
+    fn attacks(&self) -> usize {
+        usize::from(self.primary)
+            + self
+                .rows
+                .iter()
+                .filter(|p| p.section.key == "attacks")
+                .count()
+    }
+
     fn rows(&self, section: Section) -> impl Iterator<Item = &Part> {
         self.rows.iter().filter(move |p| p.section == section)
     }
@@ -56,10 +70,23 @@ pub(in super::super) fn supported_rule(v: &Value) -> bool {
     let kind = s(v, "key");
     let spec = specs("pf2e", kind);
     RULES.iter().any(|(key, _)| *key == kind)
-        && v.as_object().is_some_and(|o| o.len() == 1 + spec.len())
+        && v.as_object().is_some_and(|o| {
+            o.keys()
+                .all(|k| k == "key" || spec.iter().any(|(name, _, _)| k == name))
+        })
         && spec.iter().all(|(key, _, field)| match field {
             Choice(values) => values.contains(&s(v, key)),
-            Number(min, max, _) => v[key]
+            Text(_) if *key == "option" => valid_slug(s(v, key), true),
+            Tokens if *key == "predicate" => v.get(*key).is_none_or(|p| {
+                p.as_array().is_some_and(|terms| {
+                    (1..=16).contains(&terms.len())
+                        && terms
+                            .iter()
+                            .all(|t| t.as_str().is_some_and(|t| valid_slug(t, true)))
+                })
+            }),
+            Expression(..) if v[key] == "@actor.level" => true,
+            Expression(min, max) | Number(min, max, _) => v[key]
                 .as_i64()
                 .is_some_and(|n| n != 0 && (i64::from(*min)..=i64::from(*max)).contains(&n)),
             _ => false,
@@ -88,6 +115,11 @@ impl App {
 
     pub(super) fn pf_seed(&mut self, kind: &str, draft: &Value) {
         self.accounts.wizard.parts = Parts::default();
+        if kind == "monster" {
+            self.accounts.wizard.parts.primary = draft["strike"].is_string();
+            self.wizard_seed("primary", "", draft);
+            self.child_seed("primary", draft);
+        }
         if kind == "item" {
             self.seed_rules("item", draft);
         }
@@ -101,17 +133,26 @@ impl App {
 
     pub(in super::super) fn add_part(&mut self, section: Section, v: &Value) {
         let parts = &mut self.accounts.wizard.parts;
-        if parts.rows(section).count() >= section.limit {
+        if parts.rows(section).count() >= section.capacity(parts.primary) {
             return;
         }
         let prefix = parts.prefix(section.field);
         parts.open = Some(section.key);
+        let inert = section.key == "preserved";
+        if inert && !v["data"].is_object() {
+            return;
+        }
         parts.rows.push(Part {
+            inert: inert.then(|| v.clone()),
             section,
             prefix: prefix.clone(),
             rules: Vec::new(),
         });
+        if inert {
+            return;
+        }
         self.wizard_seed(section.field, &prefix, v);
+        self.child_seed(&prefix, v);
         // A name-only match carries no numeric mechanics. In particular, do
         // not silently treat a reaction or free action as a one-action ability.
         if !v.is_null() {
@@ -174,6 +215,12 @@ impl App {
             .copied();
         let active = w.parts.open;
         match op {
+            "strike" if w.kind == "monster" && target == "toggle" => {
+                if w.parts.primary || w.parts.attacks() < ATTACK_LIMIT {
+                    w.parts.primary = !w.parts.primary;
+                }
+            }
+            "child" | "unchild" => self.child_action(op, target),
             "open" if section.is_some() => {
                 w.parts.filter = None;
                 w.parts.packs = Value::Null;
@@ -185,7 +232,9 @@ impl App {
                     section.map(|s| s.key)
                 }
             }
-            "filter" | "packs" if active == Some(target) => {
+            "filter" | "packs"
+                if active == Some(target) && section.is_some_and(Section::searchable) =>
+            {
                 let query = self.get("wizard-component-query").trim().to_owned();
                 if query.len() > 150 || query.chars().count() > 80 {
                     self.notice =
@@ -260,13 +309,25 @@ impl App {
 
     pub(super) fn pf_save(&self, draft: &mut Value) -> Result<(), String> {
         let w = &self.accounts.wizard;
+        if w.kind == "monster" && w.parts.primary {
+            self.child_save("primary", draft)?;
+            let strike = self.wizard_values("primary", "")?;
+            for (k, v) in strike.as_object().expect("strike fields") {
+                draft[k] = v.clone();
+            }
+        }
         if w.kind == "item" {
             self.save_rules(draft, &w.parts.item_rules)?;
         }
         for &section in sections(&w.kind) {
             let mut entries = Vec::new();
             for part in w.parts.rows(section) {
+                if let Some(value) = &part.inert {
+                    entries.push(value.clone());
+                    continue;
+                }
                 let mut row = self.wizard_values(section.field, &part.prefix)?;
+                self.child_save(&part.prefix, &mut row)?;
                 self.save_rules(&mut row, &part.rules)?;
                 entries.push(if section.named_only() {
                     row["name"].take()
@@ -283,6 +344,9 @@ impl App {
 
     fn rule_form(&self, rows: &mut Vec<Node>, owner: &str, rules: &[Rule]) {
         rows.push(caption("strong", "Rule Elements"));
+        if !rules.is_empty() {
+            rows.push(caption("small","All listed roll options must match. Leave conditions blank for an unconditional rule."));
+        }
         for rule in rules {
             rows.push(row(vec![
                 text("strong", rule.kind),
@@ -349,6 +413,10 @@ impl App {
 
     fn component_picker(&self, section: Section) -> Node {
         let w = &self.accounts.wizard;
+        if !section.searchable() {
+            return command("Add custom", format!("a:wizard-pf:add:{}", section.key))
+                .glyph(Glyph::Add.path());
+        }
         let mut controls = Vec::new();
         let mut actions = Vec::new();
         if w.data["choices"][section.key].is_array()
@@ -408,6 +476,30 @@ impl App {
 
     pub(in super::super) fn pf_editor(&self, rows: &mut Vec<Node>) {
         let w = &self.accounts.wizard;
+        if w.kind == "monster" {
+            let present = w.parts.primary;
+            rows.push(row(vec![
+                caption("strong", "Primary strike"),
+                text(
+                    "small",
+                    format!("{} / {ATTACK_LIMIT} attacks", w.parts.attacks()),
+                ),
+                tool_icon(
+                    if present {
+                        "Remove primary strike"
+                    } else {
+                        "Add primary strike"
+                    },
+                    "a:wizard-pf:strike:toggle",
+                    if present { Glyph::Remove } else { Glyph::Add },
+                )
+                .disabled(!present && w.parts.attacks() >= ATTACK_LIMIT),
+            ]));
+            if present {
+                rows.push(self.wizard_grid("primary", ""));
+                self.child_form(rows, "primary");
+            }
+        }
         for &section in sections(&w.kind) {
             let count = w.parts.rows(section).count();
             let active = w.parts.open == Some(section.key);
@@ -419,7 +511,12 @@ impl App {
             if !active {
                 continue;
             }
-            if count < section.limit {
+            if section.key == "preserved" {
+                rows.push(caption(
+                    "small",
+                    "Read-only GM records stay in PWQ. They are excluded from AI, MCP and Foundry.",
+                ));
+            } else if count < section.capacity(w.parts.primary) {
                 rows.push(self.component_picker(section));
             }
             for (i, p) in w.parts.rows(section).enumerate() {
@@ -435,8 +532,22 @@ impl App {
                             Glyph::Remove,
                         ),
                     ]),
-                    self.wizard_grid(section.field, &p.prefix),
+                    if let Some(info) = &p.inert {
+                        group(
+                            "stack",
+                            vec![
+                                text(
+                                    "strong",
+                                    format!("{} · {}", s(info, "name"), s(info, "kind")),
+                                ),
+                                text("p", info["data"].to_string()).class("foundry-body"),
+                            ],
+                        )
+                    } else {
+                        self.wizard_grid(section.field, &p.prefix)
+                    },
                 ];
+                self.child_form(&mut card, &p.prefix);
                 if section.automated() {
                     self.rule_form(&mut card, &p.prefix, &p.rules);
                 }
@@ -451,30 +562,61 @@ impl App {
 
 pub(in super::super) fn rule_details(rows: &mut Vec<Node>, data: &Value) {
     for rule in arr(data, "rules") {
-        let summary = if rule["key"] == "FlatModifier" {
-            format!(
+        let mut summary = match s(rule, "key") {
+            "FlatModifier" => format!(
                 "Flat modifier · {} · {} · {}",
                 s(rule, "selector"),
                 s(rule, "type"),
-                rule["value"]
-            )
-        } else {
-            format!(
+                val(&rule["value"])
+            ),
+            "RollOption" => format!(
+                "Roll option · {} · {}",
+                s(rule, "domain"),
+                s(rule, "option")
+            ),
+            "DamageDice" => format!(
+                "{}{} {} · {}",
+                rule["diceNumber"],
+                s(rule, "dieSize"),
+                s(rule, "damageType"),
+                s(rule, "selector")
+            ),
+            _ => format!(
                 "{} · {} · {}",
                 s(rule, "key"),
                 s(rule, "type"),
-                rule["value"]
-            )
+                val(&rule["value"])
+            ),
         };
+        let terms = arr(rule, "predicate");
+        if !terms.is_empty() {
+            summary.push_str(&format!(
+                " · when {}",
+                terms.iter().map(val).collect::<Vec<_>>().join(" and ")
+            ));
+        }
         rows.push(text("small", summary));
     }
 }
 
 pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
     rule_details(rows, draft);
+    if draft["strike"].is_string() {
+        nested::strike_details(rows, draft);
+    }
     for &section in sections(s(draft, "kind")) {
         let entries = arr(draft, section.key);
         if entries.is_empty() {
+            continue;
+        }
+        if section.key == "preserved" {
+            rows.push(text(
+                "strong",
+                format!(
+                    "{} preserved records stay in PWQ and are excluded from AI, MCP and Foundry.",
+                    entries.len()
+                ),
+            ));
             continue;
         }
         rows.push(caption("h3", section.label));
@@ -486,6 +628,19 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
                 text(
                     "strong",
                     match section.key {
+                        "resistances" | "weaknesses" => format!("{name} · {}", v["value"]),
+                        "speeds" => format!("{name} · {} ft", v["value"]),
+                        "senses" => format!(
+                            "{name} · {}{}",
+                            s(v, "acuity"),
+                            v["range"]
+                                .as_u64()
+                                .map(|n| format!(" · {n} ft"))
+                                .unwrap_or_default()
+                        ),
+                        "skill_modifiers" => {
+                            format!("{name} · {} · {}", v["modifier"], s(v, "condition"))
+                        }
                         "skills" => format!("{name} · {}", v["modifier"]),
                         "attacks" => format!(
                             "{name} · {} · {} {}",
@@ -497,10 +652,67 @@ pub(super) fn details(rows: &mut Vec<Node>, draft: &Value) {
                     },
                 )
             });
+            if section.key == "spellcasting" {
+                rows.push(text(
+                    "small",
+                    format!(
+                        "{} {} · DC {} · Attack {}",
+                        s(v, "tradition"),
+                        s(v, "mode"),
+                        v["dc"],
+                        v["attack"]
+                    ),
+                ));
+                if !arr(v, "slots").is_empty() {
+                    rows.push(text(
+                        "small",
+                        format!(
+                            "Slots by rank · {}",
+                            arr(v, "slots")
+                                .iter()
+                                .map(val)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    ));
+                }
+                for spell in arr(v, "spells") {
+                    rows.push(text(
+                        "p",
+                        format!(
+                            "{} · Rank {}{}",
+                            s(spell, "name"),
+                            spell["rank"],
+                            spell["uses"]
+                                .as_u64()
+                                .map(|n| format!(" × {n}"))
+                                .unwrap_or_default()
+                        ),
+                    ));
+                }
+            }
+            if section.key == "attacks" {
+                nested::strike_details(rows, v);
+            }
+            if section.key == "actions" {
+                action_context(rows, v);
+            }
             if !s(v, "description").is_empty() {
                 rows.push(text("p", s(v, "description")).class("foundry-body"));
             }
             rule_details(rows, v);
         }
+    }
+}
+
+pub(in super::super) fn action_context(rows: &mut Vec<Node>, v: &Value) {
+    for (k, title) in [("trigger", "Trigger"), ("requirements", "Requirements")] {
+        if !s(v, k).is_empty() {
+            rows.push(row(vec![caption("strong", title), text("p", s(v, k))]));
+        }
+    }
+    let freq = &v["frequency"];
+    if let Some(max) = freq["max"].as_u64() {
+        rows.push(text("small", format!("{max} per {}", s(freq, "per"))));
     }
 }

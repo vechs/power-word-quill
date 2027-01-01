@@ -509,7 +509,18 @@ impl App {
                 }
             }
             "a:wizard-review" | "a:wizard-send" => {
-                if data["draft"] != w.selected()["draft"]
+                // Review the exact publishable projection, and reject changes
+                // to the omitted GM-only count or to the second acknowledgement.
+                let mut expected = w.selected()["draft"].clone();
+                let count = arr(&expected, "preserved").len();
+                if count > 0
+                    && let Some(object) = expected.as_object_mut()
+                {
+                    object.remove("preserved");
+                }
+                if data["draft"] != expected
+                    || (count > 0 && data["preserved_count"].as_u64() != Some(count as u64))
+                    || (count == 0 && data.get("preserved_count").is_some())
                     || !s(&data, "relay_url").starts_with("https://")
                     || s(&data, "world").is_empty()
                     || (tag == "a:wizard-send" && data != w.approved)

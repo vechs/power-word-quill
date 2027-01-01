@@ -35,7 +35,7 @@ impl Wizard {
         let action = self.actions_for_review().get(self.action_index)?;
         let mut existing = arr(action, "rules").to_vec();
         let before = existing.len();
-        if run["status"] != "completed" || arr(run, "rules").len() > RULE_LIMIT {
+        if run["status"] != "completed" || arr(run, "rules").len() > 6 {
             return None;
         }
         for rule in arr(run, "rules") {
@@ -137,6 +137,7 @@ impl App {
         };
         rows.push(caption("h3", "Rule Element suggestion"));
         rows.push(action_heading(action, w.action_index));
+        fields::action_context(rows, action);
         rows.push(text("p", s(action, "description")));
         let data = &w.suggestion;
         let run = &data["run"];
@@ -158,10 +159,7 @@ impl App {
         }
         if run["status"] == "completed" {
             if arr(run, "rules").is_empty() {
-                rows.push(caption(
-                    "p",
-                    "No supported unconditional rule was suggested.",
-                ));
+                rows.push(caption("p", "No supported rule was suggested."));
             } else {
                 if !arr(action, "rules").is_empty() {
                     rows.push(caption("strong", "Existing rules"));
@@ -169,7 +167,7 @@ impl App {
                 }
                 rows.push(caption("strong", "Suggested rules"));
                 fields::rule_details(rows, run);
-                rows.push(caption("small","These rules apply unconditionally. Check the trigger, duration and values before saving."));
+                rows.push(caption("small","Rules without conditions always apply. Check the trigger, duration and values before saving."));
                 if w.combined().is_some() {
                     rows.push(primary("Add to editor", "a:wizard-rules-stage"));
                 } else {
@@ -184,7 +182,7 @@ impl App {
                 "No usable response. You can request another suggestion.",
             ));
         }
-        rows.push(caption("small","Only this action’s name, cost and description go to the selected model. Review the text before sending."));
+        rows.push(caption("small","Review the name, cost, description, trigger, requirements and frequency before sharing this action with the selected model."));
         if data["workspace"] == true {
             rows.push(command("Ask workspace worker", "a:wizard-rules-workspace"));
         }

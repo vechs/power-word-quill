@@ -149,7 +149,7 @@ impl App {
                 text("small", s(t, "pack")),
                 caption(
                     "small",
-                    "Base statistics and the primary strike are editable. Choose which components to keep.",
+                    "Choose components to copy. You can edit the base statistics and attacks afterwards.",
                 ),
             ];
             let omitted = arr(t, "omitted")

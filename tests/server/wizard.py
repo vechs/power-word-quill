@@ -2,6 +2,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
+import json
+import os
+from pathlib import Path
 import subprocess
 from uuid import uuid4
 
@@ -318,6 +321,28 @@ def transfers(env, west, east):
     api(east, x, gm, dict(update, status="draft"), status=409)
     moved = api(east, x, gm, dict(update, status="draft", collection="", base=version+1))
     assert dict(entry, status="draft", collection="") in moved["drafts"]
+    # Preserve archival data between authorised libraries but never send it to Foundry.
+    relay = dict(base=0, world="synthetic", shared=False, relay_url="https://relay.example")
+    api(west, a + "/foundry-relay", owner, relay, "PUT")
+    npc = dict(system="pf2e", kind="monster", name="Sentinel", description="", level=1,
+               hp=10, ac=14, speed=10, fortitude=4, reflex=4, will=4, perception=4,
+               actions=[dict(name="Ward", cost="reaction", trigger="An ally falls.",
+                            description="An ally is protected.")])
+    # Optional cross-repository contract test with the synthetic v14 connector fixture.
+    if fixture := os.environ.get("PWQ_PF2E_ROUNDTRIP"):
+        npc = json.loads(Path(fixture).read_text())
+    preserved = [dict(name="Signal", kind="effect", data=dict(priority=5, traits=["secret"]))]
+    monster = dict(npc, preserved=preserved)
+    saved = api(west, x, gm, dict(base=moved["revision"], draft=monster, **location))
+    mid = next(row["id"] for row in saved["drafts"] if row["draft"] == monster)
+    selected = dict(base=saved["revision"], id=mid)
+    api(east, x, owner, status=403)
+    review = api(east, x + "/review", gm, selected)
+    assert review["draft"] == npc and review["preserved_count"] == 1
+    dest = api(west, y, gm)["revision"]
+    copied = api(east, x + "/copy", gm, dict(target, target_base=dest, **selected))
+    assert any(row["id"] == copied["id"] and row["draft"] == monster
+               for row in api(west, y, gm)["drafts"])
     api(west, b + "/leave", gm, dict(action="leave"), status=204)
     assert not api(west, x + "/destinations", gm)
     api(east, x + "/copy", gm, copy, status=404)

@@ -3,8 +3,11 @@
 use super::*;
 #[path = "../../../quill_design/src/pf2e.rs"]
 mod combat;
-mod mechanics;
-use mechanics::{Adjustment, Attack, Feature, Rule, Skill, labels, nonempty, rules};
+pub(crate) mod mechanics;
+mod monster;
+mod preservation;
+use mechanics::{Rule, labels, nonempty, rules};
+use monster::Monster;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -24,41 +27,7 @@ enum Draft {
         #[serde(default, deserialize_with = "nonempty")]
         rules: Vec<Rule>,
     },
-    Monster {
-        system: String,
-        name: String,
-        description: String,
-        level: i32,
-        hp: i32,
-        ac: i32,
-        fortitude: i32,
-        reflex: i32,
-        will: i32,
-        perception: i32,
-        speed: i32,
-        strike: String,
-        attack: i32,
-        damage: String,
-        damage_type: String,
-        #[serde(default)]
-        adjustment: Adjustment,
-        #[serde(default, deserialize_with = "nonempty")]
-        actions: Vec<Action>,
-        #[serde(default, deserialize_with = "nonempty")]
-        traits: Vec<String>,
-        #[serde(default, deserialize_with = "nonempty")]
-        languages: Vec<String>,
-        #[serde(default, deserialize_with = "nonempty")]
-        skills: Vec<Skill>,
-        #[serde(default, deserialize_with = "nonempty")]
-        attacks: Vec<Attack>,
-        #[serde(default, deserialize_with = "nonempty")]
-        items: Vec<Feature>,
-        #[serde(default, deserialize_with = "nonempty")]
-        passives: Vec<Feature>,
-        #[serde(default, deserialize_with = "nonempty")]
-        effects: Vec<Feature>,
-    },
+    Monster(Box<Monster>),
     Encounter {
         system: String,
         name: String,
@@ -67,16 +36,6 @@ enum Draft {
         party_size: i32,
         creatures: Vec<Creature>,
     },
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Action {
-    name: String,
-    cost: Value,
-    #[serde(default, deserialize_with = "nonempty")]
-    rules: Vec<Rule>,
-    description: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -118,16 +77,16 @@ pub(super) fn plain(s: &str, description: bool) -> bool {
 }
 
 pub(super) fn damage(s: &str) -> bool {
-    fn decimal(raw: &str, min: u8, max: u8) -> bool {
+    fn decimal(raw: &str, min: u16, max: u16) -> bool {
         raw.len() <= 3
             && raw.as_bytes().iter().all(u8::is_ascii_digit)
             && !(raw.len() > 1 && raw.starts_with('0'))
-            && raw.parse::<u8>().is_ok_and(|x| (min..=max).contains(&x))
+            && raw.parse::<u16>().is_ok_and(|x| (min..=max).contains(&x))
     }
     let Some((n, rest)) = s.split_once('d') else {
-        return false;
+        return decimal(s, 1, 999);
     };
-    let die = if let Some((die, bonus)) = rest.split_once('+') {
+    let die = if let Some((die, bonus)) = rest.split_once(['+', '-']) {
         if !decimal(bonus, 0, 100) {
             return false;
         }
@@ -135,7 +94,7 @@ pub(super) fn damage(s: &str) -> bool {
     } else {
         rest
     };
-    decimal(n, 1, 10) && matches!(die, "4" | "6" | "8" | "10" | "12")
+    decimal(n, 1, 50) && matches!(die, "4" | "6" | "8" | "10" | "12")
 }
 
 fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> {
@@ -159,6 +118,10 @@ fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> 
         json!({"xp":report.xp,"difficulty":report.difficulty,"budgets":budgets,
         "per_creature":report.per_creature,"alternatives":alternatives}),
     )
+}
+
+pub(super) fn valid_attack(value: &Value) -> bool {
+    mechanics::Attack::deserialize(value).is_ok_and(|a| a.valid())
 }
 
 pub(super) fn valid_action_cost(cost: &Value) -> bool {
@@ -185,13 +148,8 @@ fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
     }
     let draft = Draft::deserialize(value).map_err(|_| INVALID)?;
     match &draft {
+        Draft::Monster(_) => {}
         Draft::Item {
-            system,
-            name,
-            description,
-            ..
-        }
-        | Draft::Monster {
             system,
             name,
             description,
@@ -227,64 +185,7 @@ fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
         {
             Ok(Value::Null)
         }
-        Draft::Monster {
-            level,
-            hp,
-            ac,
-            fortitude,
-            reflex,
-            will,
-            perception,
-            speed,
-            strike,
-            attack,
-            damage: roll,
-            damage_type,
-            actions,
-            adjustment: Adjustment::Elite | Adjustment::Weak | Adjustment::Normal,
-            traits,
-            languages,
-            skills,
-            attacks,
-            items,
-            passives,
-            effects,
-            ..
-        } if (-1..=25).contains(&level)
-            && (1..=5000).contains(&hp)
-            && (1..=80).contains(&ac)
-            && (0..=200).contains(&speed)
-            && [fortitude, reflex, will, perception, attack]
-                .into_iter()
-                .all(|x| (-10..=60).contains(&x))
-            && labels(&traits)
-            && labels(&languages)
-            && skills.len() <= 12
-            && skills.iter().all(Skill::valid)
-            && attacks.len() <= 6
-            && attacks.iter().all(Attack::valid)
-            && [&items, &passives, &effects]
-                .into_iter()
-                .all(|rows| rows.len() <= 8 && rows.iter().all(Feature::valid))
-            && actions.len() <= 8
-            && actions.iter().all(|action| {
-                rules(&action.rules)
-                    && plain(&action.name, false)
-                    && valid_action_cost(&action.cost)
-                    && (!action.description.trim().is_empty()
-                        || template && action.description.is_empty())
-                    && action.description.chars().count() <= 500
-                    && plain(&action.description, true)
-            })
-            && plain(&strike, false)
-            && damage(&roll)
-            && matches!(
-                damage_type.as_str(),
-                "slashing" | "piercing" | "bludgeoning" | "fire" | "cold" | "electricity"
-            ) =>
-        {
-            Ok(Value::Null)
-        }
+        Draft::Monster(m) => m.validate(template),
         Draft::Encounter {
             party_level,
             party_size,
@@ -332,11 +233,14 @@ mod tests {
     }
     #[test]
     fn strikes_do_not_accept_formulas() {
-        for valid in ["1d4", "2d6+0", "10d12+100"] {
+        for valid in ["1d4", "2d6+0", "10d12+100", "50d8-100", "999"] {
             assert!(damage(valid));
         }
         for bad in [
-            "11d6",
+            "51d6",
+            "0",
+            "1000",
+            "1d4-101",
             "0d6",
             "1d20",
             "1d6+101",
@@ -363,7 +267,7 @@ mod tests {
             json!([{"name":"Flare","cost":-1,"description":"Flash"}]),
             json!([{"name":"Flare","cost":null,"description":"Flash"}]),
             json!([{"name":"Flare","description":"Flash"}]),
-            json!(vec![action; 9]),
+            json!(vec![action; 257]),
             json!([]),
             json!(null),
             json!([{"name":"Flare","cost":1,"description":"@UUID[Actor.secret]"}]),

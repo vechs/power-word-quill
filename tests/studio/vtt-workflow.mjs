@@ -29,7 +29,7 @@ function syntheticIndex(){
         }
         return {title,kind:'monster',pack:'pf2e.coast',draft}
     })
-    return {format:4,system:'pf2e',revision:'synthetic',entries}
+    return {format:5,system:'pf2e',revision:'synthetic',entries}
 }
 
 async function exercise(origin,_,password){
@@ -110,10 +110,34 @@ async function exerciseWorkspace(host,url,password){
     await click('Monster')
     await fill('Name','Tidewatch Sentinel')
     await fill('Collection','Coast/Guardians')
+    await click('Add primary strike')
     for(const [label,value] of Object.entries({
         Level:3,'Hit points':48,'Armour class':19,Fortitude:10,Reflex:8,Will:7,
         Perception:9,Attack:12,'Damage dice':'1d8+5',Adjustment:'elite'
     })) await fill(label,value)
+    await fill('Attack traits (comma-separated)','agile, magical')
+    await click('Add damage component')
+    await fill('Additional damage','1d4')
+    await fill('Damage type','bleed')
+    await fill('Category','persistent')
+    await click('Additional attacks · 0')
+    await click('Add custom')
+    await fill('Attack name','Beacon ray')
+    await fill('Damage dice','2d6')
+    await fill('Damage type','spirit')
+    await fill('Only when','In fog')
+    await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent==='Attack name').scrollIntoView({block:'center'})`)
+    await shots('strikes')
+    await click('Spellcasting · 0')
+    await click('Add custom')
+    await fill('Casting entry','Tide magic')
+    await fill('Tradition','primal')
+    await fill('Slots by rank (0–10)','0,2,1')
+    await click('Add spell')
+    await fill('Spell name','Sea light')
+    await fill('Uses','2')
+    await evaluate(`[...document.querySelectorAll('.wizard-workspace label')].find(el=>el.querySelector('span')?.textContent==='Casting entry').scrollIntoView({block:'center'})`)
+    await shots('casting')
     await click('Actions · 0')
     let totalActions=0
     for(const [cost,name,description] of [
@@ -128,6 +152,7 @@ async function exerciseWorkspace(host,url,password){
         await fill('Action name',name)
         await fill('Action description',description)
         await fill('Action cost',cost)
+        if(cost==='reaction')await fill('Trigger','A sailor falls overboard')
     }
     await click('Passives · 0')
     await click('Add custom')
@@ -135,6 +160,8 @@ async function exerciseWorkspace(host,url,password){
     await fill('Name','Shell armour')
     await click('Flat modifier')
     await wait(has('Applies to'))
+    await fill('All conditions (comma-separated)','self:in-water')
+    await fill('Modifier or @actor.level','@actor.level')
     await evaluate(`[...document.querySelectorAll('button[data-control]')].find(el=>el.textContent==='Flat modifier').scrollIntoView({block:'center'})`)
     await shots('monster-automation')
     await click('Save to library')
@@ -145,7 +172,7 @@ async function exerciseWorkspace(host,url,password){
         ['Catch the line, Reaction','Signal the crew, Free action','Sound the bell, 1 action','Shield the pier, 2 actions','Summon the tide, 3 actions'])
     assert.deepEqual(await evaluate(pips+'.map(el=>getComputedStyle(el, "::before").width)'),
         ['16px','16px','16px','24px','32px'])
-    await wait(has('elite'))
+    for(const term of ['elite','GM resolves when In fog','Sea light','self:in-water','@actor.level','A sailor falls overboard','1d4 bleed persistent'])await wait(has(term))
     await shots('monster-review')
     await click('Back to library')
     await wait(has('Tidewatch Sentinel · Saved'))

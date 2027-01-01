@@ -258,13 +258,19 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
     app.accounts_action("a:wizard-back", "");
     app.accounts_action("a:wizard-new:monster", "");
     app.set("wizard-name", "Heron");
+    let unarmed = app.wizard_draft().expect("no attack required");
+    assert!(unarmed.get("strike").is_none());
+    app.accounts_action("a:wizard-pf:strike:toggle", "");
+    assert_eq!(app.wizard_draft().expect("armed")["strike"], "Claw");
+    app.accounts_action("a:wizard-pf:strike:toggle", "");
+    assert_eq!(app.wizard_draft().expect("unarmed"), unarmed);
     app.accounts_action("a:wizard-pf:open:actions", "");
     for _ in 0..9 {
         app.accounts_action("a:wizard-pf:add:actions", "");
     }
-    assert!(format!("{:?}", app.wizard_workspace()).contains("Actions · 8"));
+    assert!(format!("{:?}", app.wizard_workspace()).contains("Actions · 9"));
     assert!(app.wizard_draft().is_err());
-    for i in 1..8 {
+    for i in 1..9 {
         app.accounts_action(&format!("a:wizard-pf:remove:action-{i}"), "");
     }
     app.set("wizard-action-0-name", "Flare");
@@ -407,6 +413,9 @@ fn pf2e_components_round_trip_with_nested_rules_and_review() {
         json!([{"name":"Snap","attack":7,"damage":"1d6+2","damage_type":"piercing"}]);
     monster["actions"] =
         json!([{"name":"Dazzle","cost":2,"description":"Flash light.","rules":[modifier]}]);
+    monster["actions"][0]["trigger"] = json!("An enemy approaches");
+    monster["actions"][0]["requirements"] = json!("Lantern lit");
+    monster["actions"][0]["frequency"] = json!({"max":2,"per":"hour"});
     monster["passives"] = json!([{"name":"Glow","description":"Sheds light."}]);
     monster["effects"] = json!([{"name":"Dim","description":"","rules":[resist]}]);
     app.wizard_edit("monster", &monster);
@@ -423,6 +432,9 @@ fn pf2e_components_round_trip_with_nested_rules_and_review() {
         "Resistance",
         "Snap",
         "Dazzle",
+        "An enemy approaches",
+        "Lantern lit",
+        "2 per hour",
         "Flat modifier",
         "Glow",
         "Dim",
@@ -442,11 +454,11 @@ fn item_automation_is_bounded_and_unknown_rule_types_are_inert() {
     app.set("wizard-rule-0-value", "0");
     assert!(app.wizard_draft().is_err());
     app.set("wizard-rule-0-value", "2");
-    for _ in 0..8 {
+    for _ in 0..35 {
         app.accounts_action("a:wizard-pf:rule:item:Weakness", "");
     }
     let draft = app.wizard_draft().expect("rules");
-    assert_eq!(arr(&draft, "rules").len(), 6);
+    assert_eq!(arr(&draft, "rules").len(), 32);
     assert_eq!(
         draft["rules"][0],
         json!({"key":"FlatModifier","type":"status","selector":"ac","value":2})
@@ -520,7 +532,7 @@ fn pack_lookup_is_explicit_and_never_replaces_manual_edits() {
 #[test]
 fn library_rules_with_conditions_are_never_imported_as_unconditional_effects() {
     let mut app = open();
-    app.accounts.wizard.data["choices"] = json!({"passives":[{"name":"Flame guard","rules":[{"key":"Resistance","type":"cold","value":3,"predicate":["target:trait:fire"]}]}]});
+    app.accounts.wizard.data["choices"] = json!({"passives":[{"name":"Flame guard","rules":[{"key":"Resistance","type":"cold","value":3,"predicate":[{"not":"target:trait:fire"}]}]}]});
     app.accounts_action("a:wizard-new:monster", "");
     app.set("wizard-name", "Crab");
     app.accounts_action("a:wizard-pf:open:passives", "");
@@ -683,4 +695,151 @@ fn indexed_monster_selects_only_reviewed_parts_in_a_new_entry() {
         app.accounts.wizard.templates["templates"][0]["draft"],
         draft
     );
+}
+
+#[test]
+fn ten_strikes_share_one_budget_and_keep_independent_damage() {
+    let mut app = open();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Hollow sentinel");
+    let mut draft = app.wizard_draft().expect("no attacks");
+    assert!(draft["strike"].is_null() && draft["attacks"].is_null());
+    draft["attacks"]=json!((0..10).map(|n| json!({"name":format!("Beam {n}"),"attack":n,"damage":"3","damage_type":"spirit","attack_traits":["magical","reach-10"],"damage_condition":"In darkness","extra_damage":[{"damage":"2d4+1","damage_type":"bleed","category":"persistent"},{"damage":"1d8","damage_type":"void","condition":format!("Within {n} feet")}]})).collect::<Vec<_>>());
+    app.wizard_edit("monster", &draft);
+    for a in ["open:attacks", "add:attacks", "strike:toggle"] {
+        app.accounts_action(&format!("a:wizard-pf:{a}"), "");
+    }
+    assert_eq!(app.wizard_draft().expect("ten"), draft);
+    for a in [
+        "remove:attack-0",
+        "unchild:attack-3:damage_row-4",
+        "strike:toggle",
+        "add:attacks",
+        "child:primary",
+    ] {
+        app.accounts_action(&format!("a:wizard-pf:{a}"), "");
+    }
+    let edited = app.wizard_draft().expect("primary + nine");
+    assert_eq!(arr(&edited, "attacks").len(), 9);
+    assert_eq!(
+        edited["attacks"][0]["extra_damage"],
+        json!([draft["attacks"][1]["extra_damage"][1]])
+    );
+    assert_eq!(edited["attacks"][1], draft["attacks"][2]);
+    assert_eq!(edited["extra_damage"][0]["damage"], "1d6");
+    app.wizard_edit("monster", &edited);
+    assert_eq!(app.wizard_draft().expect("reopen"), edited);
+}
+
+#[test]
+fn situational_modifiers_defences_and_senses_survive_editing() {
+    let mut app = open();
+    let data = json!({"name":"Gate guardian","immunities":[{"name":"sleep"}],"resistances":[{"name":"cold","value":6}],"weaknesses":[{"name":"fire","value":2}],"speeds":[{"name":"climb","value":25}],"senses":[{"name":"scent","range":45,"acuity":"imprecise"},{"name":"darkvision","acuity":"precise"}],"skill_modifiers":[{"name":"stealth","modifier":17,"condition":"When in fog"}]});
+    app.wizard_edit("monster", &data);
+    let saved = app.wizard_draft().expect("monster");
+    for (k, v) in data.as_object().expect("object") {
+        assert_eq!(&saved[k], v);
+    }
+    app.accounts_action("a:wizard-pf:open:skill_modifiers", "");
+    app.accounts_action("a:wizard-pf:add:skill_modifiers", "");
+    assert!(app.wizard_draft().is_err());
+}
+
+#[test]
+fn spells_are_scoped_to_casting_entries_and_slot_ranks_are_bounded() {
+    let mut app = open();
+    let monster = json!({"name":"Caretaker","spellcasting":[{"name":"Tide","mode":"innate","tradition":"primal","dc":17,"attack":8,"slots":[0,0,1],"spells":[{"name":"Glow","rank":2,"uses":2}]},{"name":"Bells","mode":"ritual","dc":0,"attack":0}]});
+    app.wizard_edit("monster", &monster);
+    assert_eq!(
+        app.wizard_draft().expect("spellcasting")["spellcasting"],
+        monster["spellcasting"]
+    );
+    app.set("wizard-casting-0-slots", "0,3,100");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-casting-0-slots", "0,3,5");
+    app.set("wizard-casting-2-mode", "focus");
+    assert!(app.wizard_draft().is_err());
+    app.set("wizard-casting-2-tradition", "occult");
+    app.accounts_action("a:wizard-pf:open:spellcasting", "");
+    app.accounts_action("a:wizard-pf:child:casting-2", "");
+    app.set("wizard-spell-3-name", "Sound");
+    let saved = app.wizard_draft().expect("save");
+    assert_eq!(saved["spellcasting"][1]["spells"][0]["name"], "Sound");
+    assert_eq!(
+        saved["spellcasting"][0]["spells"],
+        monster["spellcasting"][0]["spells"]
+    );
+}
+
+#[test]
+fn connector_mechanics_fixture_retains_conditions_and_roll_expressions() {
+    let mut app = open();
+    let mut draft: Value =
+        serde_json::from_str(include_str!("pf2e-mechanics.json")).expect("connector fixture");
+    draft["adjustment"] = json!("normal");
+    app.wizard_edit("monster", &draft);
+    assert_eq!(app.wizard_draft().expect("all mechanics"), draft);
+    let mut rule = draft["passives"][0]["rules"][0].clone();
+    for invalid in [
+        json!([""]),
+        json!(null),
+        json!([{"not":"condition"}]),
+        json!(vec!["test"; 17]),
+    ] {
+        rule["predicate"] = invalid;
+        assert!(!fields::supported_rule(&rule));
+    }
+}
+
+#[test]
+fn only_the_reviewed_projection_can_leave_the_gm_library() {
+    for count in [0, 1, 2] {
+        let mut app = open();
+        let mut draft = json!({"kind":"monster","system":"pf2e","name":"Signal","preserved":[{"name":"Light","kind":"effect","data":{"duration":4}}]});
+        app.wizard_edit("monster", &draft);
+        assert_eq!(
+            app.wizard_draft().expect("saved")["preserved"],
+            draft["preserved"]
+        );
+        app.accounts.wizard.step = Step::List;
+        app.accounts.wizard.data["drafts"] = json!([{"id":"x","draft":draft}]);
+        app.accounts_action("a:wizard-view:0", "");
+        app.accounts_action("a:wizard-review", "");
+        draft.as_object_mut().expect("monster").remove("preserved");
+        app.accounts_reply("a:wizard-review",json!({"draft":draft,"relay_url":"https://relay.example","world":"coast","preserved_count":count}));
+        assert_eq!(app.accounts.wizard.step == Step::Authorise, count == 1);
+    }
+}
+
+#[test]
+fn local_index_round_trip() {
+    let Ok(path) = std::env::var("PWQ_TEST_MECHANICS_INDEX") else {
+        return;
+    };
+    let data: Value = serde_json::from_slice(&std::fs::read(path).expect("index")).expect("json");
+    let mut app = open();
+    let mut checked = 0;
+    for entry in arr(&data, "entries")
+        .iter()
+        .filter(|e| e["kind"] == "monster")
+    {
+        let mut draft = entry["draft"].clone();
+        if draft["adjustment"].is_null() {
+            draft["adjustment"] = json!("normal");
+        }
+        for action in draft["actions"].as_array_mut().into_iter().flatten() {
+            if s(action, "description").is_empty() {
+                action["description"] = json!("Synthetic description");
+            }
+        }
+        app.wizard_edit("monster", &draft);
+        let saved = app
+            .wizard_draft()
+            .unwrap_or_else(|e| panic!("template {checked}: {e}"));
+        for (k, v) in draft.as_object().expect("draft") {
+            assert!(&saved[k] == v, "template {checked} field {k}");
+        }
+        checked += 1;
+    }
+    assert!(checked > 0);
 }

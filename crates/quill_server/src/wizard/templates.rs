@@ -55,18 +55,13 @@ fn choice(kind: &str, row: &Value) -> bool {
         return false;
     }
     if kind == "attacks" {
-        return fields.len() == 4
-            && row["attack"]
-                .as_i64()
-                .is_some_and(|n| (-10..=60).contains(&n))
-            && row["damage"].as_str().is_some_and(pf2e::damage)
-            && matches!(
-                row["damage_type"].as_str(),
-                Some("slashing" | "piercing" | "bludgeoning" | "fire" | "cold" | "electricity")
-            );
+        return pf2e::valid_attack(row);
     }
     fields.iter().all(|(k, v)| match k.as_str() {
         "name" => true,
+        "frequency" if kind == "actions" => {
+            pf2e::mechanics::Frequency::deserialize(v).is_ok_and(|f| f.valid())
+        }
         "cost" if kind == "actions" => pf2e::valid_action_cost(v),
         "rules" if kind != "skills" => pf2e::validate_rules(v),
         _ => false,
@@ -123,7 +118,7 @@ struct Cached {
     index: Arc<Index>,
 }
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
-const MAX: u64 = 16 * 1024 * 1024;
+const MAX: u64 = 32 * 1024 * 1024;
 
 fn read_index() -> Option<Arc<Index>> {
     let path = env::var_os("PWQ_PF2E_CACHE")?;
@@ -253,7 +248,20 @@ mod tests {
             .iter()
             .filter(|row| row["draft"]["kind"] == "monster")
             .count();
+        for (kind, rows) in &original.choices {
+            for (i, row) in rows.iter().enumerate() {
+                assert!(choice(kind, row), "Rejected {kind} choice {i}");
+            }
+        }
         let index = read_index().expect("loaded");
+        if index.entries.len() != original.entries.len() {
+            for (i, row) in original.entries.iter().enumerate() {
+                if row["kind"] != "reference" && !pf2e::valid_template(&row["draft"]) {
+                    eprintln!("Rejected template {i}");
+                }
+            }
+            assert_eq!(index.entries.len(), original.entries.len());
+        }
         assert!(count > 0);
         let mut total = 0;
         for page in 0..count.div_ceil(PAGE_SIZE) {

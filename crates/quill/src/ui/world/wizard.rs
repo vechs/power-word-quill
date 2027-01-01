@@ -757,17 +757,21 @@ impl Desktop {
         )
         .expect("synthetic GM");
         let req = model.request().expect("load wizard");
-        model.reply(req["tag"].as_str().expect("request tag"),json!({"revision":3,"system":"pf2e","review_provider":"foundry","drafts":[
-            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Relics","draft":{"system":"pf2e","name":"The Tide Key","kind":"item","description":"Opens the old sea gate."}},
-            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Guardians","draft":{"system":"pf2e","name":"Tidewatch Sentinel","kind":"monster","description":"",
+        let monster = json!({"system":"pf2e","name":"Tidewatch Sentinel","kind":"monster","description":"",
             "adjustment":"elite","level":3,"hp":48,"ac":19,"fortitude":10,"reflex":8,"will":7,"perception":9,"speed":25,
-            "strike":"Claw","attack":12,"damage":"1d8+5","damage_type":"slashing",
-            "actions":[{"name":"Catch the line","cost":"reaction","description":"When a sailor falls, pull them back aboard."},
+            "strike":"Claw","attack":12,"damage":"1d8+5","damage_type":"slashing","attack_traits":["agile","magical"],
+            "extra_damage":[{"damage":"1d4","damage_type":"bleed","category":"persistent"}],
+            "attacks":[{"name":"Beacon ray","attack":7,"damage":"2d6","damage_type":"spirit","damage_condition":"In fog"}],
+            "spellcasting":[{"name":"Tide magic","mode":"prepared","tradition":"primal","dc":16,"attack":6,"slots":[0,2,1],"spells":[{"name":"Sea light","rank":1,"uses":2}]}],
+            "actions":[{"name":"Catch the line","cost":"reaction","trigger":"A sailor falls overboard","description":"When a sailor falls, pull them back aboard."},
                 {"name":"Signal the crew","cost":0,"description":"Raise the lantern."},
                 {"name":"Sound the bell","cost":1,"description":"Alert the harbour patrol."},
                 {"name":"Shield the pier","cost":2,"description":"Raise the harbour barricade."},
                 {"name":"Summon the tide","cost":3,"description":"Flood the lower quay."}],
-            "passives":[{"name":"Shell armour","description":"","rules":[{"key":"FlatModifier","selector":"ac","type":"status","value":1}]}]}},
+            "passives":[{"name":"Shell armour","description":"","rules":[{"key":"FlatModifier","selector":"ac","type":"status","value":"@actor.level","predicate":["self:in-water"]}]}]});
+        model.reply(req["tag"].as_str().expect("request tag"),json!({"revision":3,"system":"pf2e","review_provider":"foundry","drafts":[
+            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Relics","draft":{"system":"pf2e","name":"The Tide Key","kind":"item","description":"Opens the old sea gate."}},
+            {"id":Uuid::new_v4(),"status":"saved","collection":"Coast/Guardians","draft":monster},
             {"id":Uuid::new_v4(),"status":"draft","origin":"mcp","draft":{"system":"pf2e","name":"Glass Harbour at dusk","kind":"encounter"}},
             {"id":Uuid::new_v4(),"status":"saved","draft":{"system":"pf2e","name":"Beacon keeper","kind":"monster"}}]}));
         if name == "Template" {

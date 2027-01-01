@@ -394,7 +394,19 @@ async fn review(
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     let (world, relay_url) = relay::wizard_target(&mut tx, wid, cid, user.id).await?;
     tx.commit().await?;
-    Ok(Json(
-        json!({"draft":draft,"balance":balance,"world":world,"relay_url":relay_url}),
-    ))
+    let mut output = json!({"draft":draft,"balance":balance,"world":world,"relay_url":relay_url});
+    exclude_archive(&mut output);
+    Ok(Json(output))
+}
+
+/// Only validated wizard responses are projected here. The GM can review the
+/// exclusion count without exposing unsupported mechanical data externally.
+pub(crate) fn exclude_archive(envelope: &mut Value) {
+    if let Some(Value::Array(rows)) = envelope
+        .get_mut("draft")
+        .and_then(Value::as_object_mut)
+        .and_then(|draft| draft.remove("preserved"))
+    {
+        envelope["preserved_count"] = json!(rows.len());
+    }
 }

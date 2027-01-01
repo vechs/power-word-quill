@@ -1,15 +1,32 @@
 use super::*;
 mod components;
-pub(super) use components::{Parts, rule_details, supported_rule};
-use quill_design::pf2e_editor::{ActionPips, DAMAGE};
+pub(super) use components::{Parts, action_context, rule_details, supported_rule};
+use quill_design::pf2e_editor::{ActionPips, CATEGORIES, DAMAGE};
 pub(super) enum Field {
+    Slots,
+    Tokens,
+    Expression(i32, i32),
     ActionCost,
+    OptionalText(usize),
+    OptionalNumber(i32, i32),
+    OptionalChoice(&'static [&'static str]),
     Number(i32, i32, i32),
     Text(&'static str),
     Description,
     Choice(&'static [&'static str]),
 }
-use Field::{ActionCost, Choice, Description, Number, Text};
+use Field::{
+    ActionCost, Choice, Description, Expression, Number, OptionalChoice, OptionalNumber,
+    OptionalText, Slots, Text, Tokens,
+};
+fn valid_slug(term: &str, colon: bool) -> bool {
+    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    term.len() <= 80
+        && term.bytes().next().is_some_and(plain)
+        && term
+            .bytes()
+            .all(|b| plain(b) || matches!(b, b'-' | b'_') || (colon && b == b':'))
+}
 pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'static str, Field)] {
     if system == "dnd5e" && kind != "encounter" {
         const CR: &[&str] = &[
@@ -72,15 +89,74 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("reflex", "Reflex", Number(-10, 60, 5)),
             ("will", "Will", Number(-10, 60, 5)),
             ("perception", "Perception", Number(-10, 60, 5)),
-            ("strike", "Strike", Text("Claw")),
-            ("attack", "Attack", Number(-10, 60, 7)),
-            ("damage", "Damage dice", Text("1d6+2")),
-            ("damage_type", "Damage type", Choice(DAMAGE)),
             (
                 "adjustment",
                 "Adjustment",
                 Choice(&["normal", "weak", "elite"]),
             ),
+        ],
+        "primary" => &[
+            ("strike", "Strike", Text("Claw")),
+            ("attack", "Attack", Number(-10, 60, 7)),
+            ("damage", "Damage dice", Text("1d6+2")),
+            ("damage_type", "Damage type", Choice(DAMAGE)),
+            ("damage_category", "Category", OptionalChoice(CATEGORIES)),
+            ("damage_condition", "Only when", OptionalText(160)),
+            ("attack_traits", "Attack traits (comma-separated)", Tokens),
+        ],
+        "damage_row" => &[
+            ("damage", "Additional damage", Text("1d6")),
+            ("damage_type", "Damage type", Choice(DAMAGE)),
+            ("category", "Category", OptionalChoice(CATEGORIES)),
+            ("condition", "Only when", OptionalText(160)),
+        ],
+        "immunity" => &[("name", "Immunity", Text(""))],
+        "defence" => &[
+            ("name", "Type", Text("")),
+            ("value", "Amount", Number(1, 999, 5)),
+        ],
+        "movement" => &[
+            (
+                "name",
+                "Movement type",
+                Choice(&["fly", "swim", "climb", "burrow"]),
+            ),
+            ("value", "Feet", Number(1, 500, 25)),
+        ],
+        "sense" => &[
+            ("name", "Sense", Text("")),
+            (
+                "acuity",
+                "Acuity",
+                Choice(&["precise", "imprecise", "vague"]),
+            ),
+            ("range", "Range in feet", OptionalNumber(1, 5000)),
+        ],
+        "conditional" => &[
+            ("name", "Skill", Text("")),
+            ("modifier", "Modifier", Number(-50, 100, 0)),
+            ("condition", "Applies when", OptionalText(160)),
+        ],
+        "casting" => &[
+            ("name", "Casting entry", Text("")),
+            (
+                "mode",
+                "Casting mode",
+                Choice(&["prepared", "spontaneous", "innate", "focus", "ritual"]),
+            ),
+            (
+                "tradition",
+                "Tradition",
+                OptionalChoice(&["arcane", "divine", "occult", "primal"]),
+            ),
+            ("dc", "Spell DC", Number(0, 100, 16)),
+            ("attack", "Spell attack", Number(-10, 60, 6)),
+            ("slots", "Slots by rank (0–10)", Slots),
+        ],
+        "spell" => &[
+            ("name", "Spell name", Text("")),
+            ("rank", "Rank", Number(0, 10, 1)),
+            ("uses", "Uses", OptionalNumber(1, 99)),
         ],
         "trait" => &[("name", "Trait", Text(""))],
         "language" => &[("name", "Language", Text(""))],
@@ -93,6 +169,9 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
             ("attack", "Attack bonus", Number(-10, 60, 7)),
             ("damage", "Damage dice", Text("1d6+2")),
             ("damage_type", "Damage type", Choice(DAMAGE)),
+            ("damage_category", "Category", OptionalChoice(CATEGORIES)),
+            ("damage_condition", "Only when", OptionalText(160)),
+            ("attack_traits", "Attack traits (comma-separated)", Tokens),
         ],
         "equipment" | "passive" | "effect" => &[
             ("name", "Name", Text("")),
@@ -109,6 +188,12 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
                     "will",
                     "perception",
                     "attack-roll",
+                    "saving-throw",
+                    "skill-check",
+                    "initiative",
+                    "speed",
+                    "strike-attack-roll",
+                    "strike-damage",
                     "damage",
                 ]),
             ),
@@ -117,16 +202,50 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
                 "Modifier type",
                 Choice(&["status", "circumstance", "item", "untyped"]),
             ),
-            ("value", "Modifier", Number(-20, 20, 1)),
+            ("value", "Modifier or @actor.level", Expression(-20, 20)),
+            ("predicate", "All conditions (comma-separated)", Tokens),
         ],
         "Resistance" | "Weakness" => &[
-            ("type", "Damage type", Choice(DAMAGE)),
-            ("value", "Amount", Number(1, 50, 1)),
+            (
+                "type",
+                "Damage type",
+                Choice(quill_design::pf2e_editor::TYPED_DAMAGE),
+            ),
+            ("value", "Amount or @actor.level", Expression(1, 50)),
+            ("predicate", "All conditions (comma-separated)", Tokens),
+        ],
+        "RollOption" => &[
+            (
+                "domain",
+                "Domain",
+                Choice(&["all", "attack-roll", "damage", "skill-check"]),
+            ),
+            ("option", "Option", Text("")),
+            ("predicate", "All conditions (comma-separated)", Tokens),
+        ],
+        "DamageDice" => &[
+            (
+                "selector",
+                "Applies to",
+                Choice(&["damage", "strike-damage"]),
+            ),
+            ("diceNumber", "Dice", Number(1, 20, 1)),
+            ("dieSize", "Die", Choice(&["d4", "d6", "d8", "d10", "d12"])),
+            ("damageType", "Damage type", Choice(DAMAGE)),
+            ("predicate", "All conditions (comma-separated)", Tokens),
         ],
         "action" => &[
             ("name", "Action name", Text("")),
             ("cost", "Action cost", ActionCost),
             ("description", "Action description", Description),
+            ("trigger", "Trigger", OptionalText(500)),
+            ("requirements", "Requirements", OptionalText(500)),
+            ("max", "Uses", OptionalNumber(1, 100)),
+            (
+                "per",
+                "Reset period",
+                OptionalChoice(quill_design::pf2e_editor::ACTION_PERIODS),
+            ),
         ],
         "encounter" => &[
             ("party_level", "Party level", Number(1, 20, 1)),
@@ -149,16 +268,26 @@ fn key(prefix: &str, k: &str) -> String {
 impl App {
     fn wizard_seed(&mut self, kind: &str, prefix: &str, draft: &Value) {
         for (k, _, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
-            let value = if draft[k].is_null() {
+            let source = if kind == "action" && matches!(*k, "max" | "per") {
+                &draft["frequency"]
+            } else {
+                draft
+            };
+            let value = if source[k].is_null() {
                 match spec {
-                    ActionCost => "1".into(),
+                    ActionCost | Expression(..) => "1".into(),
                     Number(_, _, d) => d.to_string(),
                     Text(d) => (*d).into(),
-                    Description => String::new(),
+                    Description | Slots | Tokens | OptionalText(_) | OptionalNumber(..)
+                    | OptionalChoice(_) => String::new(),
                     Choice(c) => c[0].into(),
                 }
             } else {
-                val(&draft[k])
+                if let Some(values) = source[k].as_array() {
+                    values.iter().map(val).collect::<Vec<_>>().join(", ")
+                } else {
+                    val(&source[k])
+                }
             };
             self.set(&key(prefix, k), value);
         }
@@ -207,14 +336,20 @@ impl App {
                                 node.options[0].disabled = true;
                                 node
                             }
-                            Number(min, max, _) => Node {
+                            OptionalChoice(values) => {
+                                let mut choices = options(values);
+                                choices.insert(0, (String::new(), "—".into()));
+                                select(&key, value, choices)
+                            }
+                            Slots | Tokens | OptionalText(_) => field("textinput", &key, value),
+                            Number(min, max, _) | OptionalNumber(min, max) => Node {
                                 min: min.to_string(),
                                 max: max.to_string(),
                                 step: "1".into(),
                                 ..field("number", &key, value)
                             },
                             Choice(c) => select(&key, value, options(c)),
-                            Text(_) => field("textinput", &key, value),
+                            Expression(..) | Text(_) => field("textinput", &key, value),
                             Description => field("textarea", &key, value),
                         },
                     )
@@ -226,7 +361,37 @@ impl App {
         let mut row = json!({});
         for (k, title, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let raw = self.get(&key(prefix, k)).trim();
-            row[k] = match spec {
+            if raw.is_empty()
+                && matches!(
+                    spec,
+                    Slots | Tokens | OptionalText(_) | OptionalNumber(..) | OptionalChoice(_)
+                )
+            {
+                continue;
+            }
+            let value = match spec {
+                Slots => {
+                    let counts=raw.split(',').map(|s|s.trim().parse::<u8>().ok().filter(|n|*n<=99)).collect::<Option<Vec<_>>>()
+                    .filter(|a|a.len()<=11).ok_or("Enter up to 11 slot counts from 0 to 99, separated by commas starting at rank 0.")?;
+                    json!(counts)
+                }
+                Tokens => {
+                    let terms = raw.split(',').map(str::trim).collect::<Vec<_>>();
+                    let predicate = *k == "predicate";
+                    if terms.len()
+                        > if predicate {
+                            16
+                        } else {
+                            quill_design::pf2e_editor::COMPONENT_LIMIT
+                        }
+                        || terms.iter().any(|term| !valid_slug(term, predicate))
+                    {
+                        return Err(format!(
+                            "Check {title}. Use lowercase identifiers separated by commas."
+                        ));
+                    }
+                    json!(terms)
+                }
                 ActionCost => match raw {
                     "reaction" => json!("reaction"),
                     _ => json!(
@@ -236,7 +401,14 @@ impl App {
                             .ok_or("Choose an action cost.")?
                     ),
                 },
-                Number(min, max, _) => json!(
+                OptionalText(limit) if raw.chars().count() > *limit => {
+                    return Err(format!("Use up to {limit} characters for {title}."));
+                }
+                Expression(..) if raw == "@actor.level" => json!(raw),
+                Text(_) if *k == "option" && !valid_slug(raw, true) => {
+                    return Err("Use a lowercase roll option such as self:lit.".into());
+                }
+                Expression(min, max) | Number(min, max, _) | OptionalNumber(min, max) => json!(
                     raw.parse::<i32>()
                         .ok()
                         .filter(|v| (*min..=*max).contains(v))
@@ -251,11 +423,29 @@ impl App {
                 Description if raw.chars().count() > 500 => {
                     return Err("Use up to 500 characters for component descriptions.".into());
                 }
-                Choice(c) if !c.contains(&raw) => {
+                Choice(c) | OptionalChoice(c) if !c.contains(&raw) => {
                     return Err(format!("Choose a value for {title}."));
                 }
                 _ => json!(raw),
             };
+            if kind == "action" && matches!(*k, "max" | "per") {
+                row["frequency"][k] = value;
+            } else {
+                row[k] = value;
+            }
+        }
+        if row["frequency"].is_object()
+            && (row["frequency"]["per"].is_null() || row["frequency"]["max"].is_null())
+        {
+            return Err(
+                "Set both the number of uses and a reset period, or leave both blank.".into(),
+            );
+        }
+        if kind == "casting" && row["mode"] != "ritual" && row["tradition"].is_null() {
+            return Err("Choose a tradition for each non-ritual casting entry.".into());
+        }
+        if kind == "conditional" && row["condition"].is_null() {
+            return Err("Specify when the conditional skill applies.".into());
         }
         Ok(row)
     }
@@ -327,6 +517,12 @@ pub(super) fn details(rows: &mut Vec<Node>, entry: &Value) {
         "wizard-grid",
         specs(s(d, "system"), s(d, "kind"))
             .iter()
+            .chain(
+                specs("pf2e", "primary")
+                    .iter()
+                    .take(4)
+                    .filter(|_| d["system"] == "pf2e" && d["strike"].is_string()),
+            )
             .map(|(k, title, _)| {
                 group(
                     "wizard-stat",

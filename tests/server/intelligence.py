@@ -189,9 +189,13 @@ def test(env, base, replica):
     api(base, grant, admin, dict(enabled=True, expected=False, confirmation='GM'), 'PUT', 204)
     api(base, wizard, admin, dict(base=0, system='pf2e'), 'PUT')
     action = dict(name="Cold ward", description="Resistance 3 to cold.", cost=2)
+    reaction = dict(action, name="Cold shield", cost="reaction", trigger="An ally steps away.",
+                    requirements="Hold a shield.", frequency=dict(max=2, per="10-minutes"))
     monster = dict(system="pf2e", kind="monster", name="Secret creature", description="GM ONLY",
                    level=2, ac=14, hp=30, speed=20, fortitude=3, reflex=4, will=5, perception=6,
-                   strike="Beak", damage="1d6+1", damage_type="piercing", attack=5, actions=[action])
+                   strike="Beak", damage="1d6+1", damage_type="piercing", attack=5,
+                   actions=[action]*255+[reaction],
+                   preserved=[dict(name="Archive", kind="item", data=dict(trait="private-trait"))])
     saved = api(base, wizard, admin, dict(base=1, draft=monster, status="saved"))
     entry = saved['drafts'][0]['id']
     selection = dict(base=2, id=entry, index=0)
@@ -199,7 +203,7 @@ def test(env, base, replica):
     api(base, rules, player, request, status=403)
     api(base, rules, admin, dict(request, prompt="arbitrary"), status=422)
     api(base, rules, admin, dict(request, model="wrong"), status=400)
-    api(base, rules, admin, dict(request, selection=dict(selection, index=5)), status=409)
+    api(base, rules, admin, dict(request, selection=dict(selection, index=256)), status=400)
     assert api(base, rules+'/check', admin, selection)['run'] is None
     for host in (base, replica):
         assert api(host, rules, admin, request)["run"]["status"] == "queued"
@@ -218,6 +222,22 @@ def test(env, base, replica):
     assert api(base, wizard, admin) == saved
     assert sql("SELECT settled FROM intelligence_usage WHERE run='"+task['id']+"'") == 't'
     assert all(run["id"] != task["id"] for run in api(base,path,admin)["runs"])
+    # The last available reaction respects activation fields and the same six-rule limit.
+    last = dict(selection, index=255)
+    for candidate, expected in [(result, "failed"),
+                                ([dict(result[0], predicate=["self:shield"])]*7, "failed"),
+                                ([dict(result[0], predicate=["self:shield"])], "completed")]:
+        api(base, rules, admin, dict(request, selection=last))
+        task = worker(key=managed, model="swift")
+        for required in ("Cold shield", "An ally steps away.", "Hold a shield.", "10-minutes"):
+            assert required in task["prompt"]
+        for private in ("Cold ward", "Archive", "private-trait", "Secret creature", entry, sid, cid):
+            assert private not in task["prompt"]
+        worker(task, json.dumps(candidate), key=managed)
+        suggestion = api(replica, rules+"/check", admin, last)["run"]
+        assert suggestion["status"] == expected
+        assert suggestion["rules"] == (candidate if expected == "completed" else [])
+    assert api(base, wizard, admin) == saved
     # Editing the underlying source cancels the queue entry and invalidates old results.
     api(base, wizard, admin, dict(base=2, id=entry, draft=monster))
     api(base, rules+'/check', admin, selection, status=409)

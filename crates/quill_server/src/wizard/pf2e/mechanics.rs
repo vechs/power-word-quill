@@ -1,6 +1,64 @@
-//! Whitelist only numeric, unconditional rules. Never pass through predicates,
-//! arbitrary selectors, formulas, UUIDs or embedded Foundry documents.
+//! Mechanical data is parsed, never evaluated. Permit only literal AND
+//! predicates and one validated level expression shared with the relay.
 use super::*;
+
+pub(crate) const MAX_COMPONENTS: usize = 256;
+pub(crate) const MAX_RULES: usize = 32;
+pub(crate) const DAMAGE_TYPES: &[&str] = &[
+    "bludgeoning",
+    "piercing",
+    "slashing",
+    "bleed",
+    "acid",
+    "cold",
+    "electricity",
+    "fire",
+    "sonic",
+    "force",
+    "vitality",
+    "void",
+    "mental",
+    "poison",
+    "spirit",
+    "untyped",
+];
+pub(crate) const SELECTORS: &[&str] = &[
+    "ac",
+    "fortitude",
+    "reflex",
+    "will",
+    "perception",
+    "attack-roll",
+    "damage",
+    "saving-throw",
+    "skill-check",
+    "initiative",
+    "speed",
+    "strike-attack-roll",
+    "strike-damage",
+];
+pub(crate) const DOMAINS: &[&str] = &["all", "attack-roll", "damage", "skill-check"];
+pub(crate) const CATEGORIES: &[&str] = &["persistent", "precision", "splash"];
+pub(crate) const PERIODS: &[&str] = &[
+    "turn",
+    "round",
+    "minute",
+    "10-minutes",
+    "hour",
+    "day",
+    "week",
+    "month",
+    "year",
+];
+
+pub(super) fn slug(s: &str, separators: &[u8]) -> bool {
+    let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    s.len() <= 80
+        && s.as_bytes().first().is_some_and(alnum)
+        && s.as_bytes()
+            .iter()
+            .all(|b| alnum(b) || separators.contains(b))
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "key", deny_unknown_fields)]
@@ -8,49 +66,96 @@ pub(super) enum Rule {
     FlatModifier {
         selector: String,
         r#type: String,
-        value: i32,
+        value: Value,
+        #[serde(default, deserialize_with = "nonempty")]
+        predicate: Vec<String>,
     },
     Resistance {
         r#type: String,
-        value: i32,
+        value: Value,
+        #[serde(default, deserialize_with = "nonempty")]
+        predicate: Vec<String>,
     },
     Weakness {
         r#type: String,
-        value: i32,
+        value: Value,
+        #[serde(default, deserialize_with = "nonempty")]
+        predicate: Vec<String>,
+    },
+    RollOption {
+        domain: String,
+        option: String,
+        #[serde(default, deserialize_with = "nonempty")]
+        predicate: Vec<String>,
+    },
+    DamageDice {
+        selector: String,
+        #[serde(rename = "diceNumber")]
+        number: u8,
+        #[serde(rename = "dieSize")]
+        size: String,
+        #[serde(rename = "damageType")]
+        damage_type: String,
+        #[serde(default, deserialize_with = "nonempty")]
+        predicate: Vec<String>,
     },
 }
 
-fn physical_or_elemental(kind: &str) -> bool {
-    matches!(
-        kind,
-        "slashing" | "piercing" | "bludgeoning" | "fire" | "cold" | "electricity"
-    )
-}
-
 pub(super) fn rules(rows: &[Rule]) -> bool {
-    rows.len() <= 6
+    let permitted =
+        |predicate: &[String]| predicate.len() <= 16 && predicate.iter().all(|s| slug(s, b":_-"));
+    rows.len() <= MAX_RULES
         && rows.iter().all(|row| match row {
             Rule::FlatModifier {
                 selector,
                 r#type,
                 value,
+                predicate,
             } => {
-                matches!(
-                    selector.as_str(),
-                    "ac" | "fortitude"
-                        | "reflex"
-                        | "will"
-                        | "perception"
-                        | "attack-roll"
-                        | "damage"
-                ) && matches!(
-                    r#type.as_str(),
-                    "status" | "circumstance" | "item" | "untyped"
-                ) && (-20..=20).contains(value)
-                    && *value != 0
+                permitted(predicate)
+                    && SELECTORS.contains(&selector.as_str())
+                    && matches!(
+                        r#type.as_str(),
+                        "status" | "circumstance" | "item" | "untyped"
+                    )
+                    && (value == "@actor.level"
+                        || value
+                            .as_i64()
+                            .is_some_and(|v| (-20..=20).contains(&v) && v != 0))
             }
-            Rule::Resistance { r#type, value } | Rule::Weakness { r#type, value } => {
-                physical_or_elemental(r#type) && (1..=50).contains(value)
+            Rule::Resistance {
+                r#type,
+                value,
+                predicate,
+            }
+            | Rule::Weakness {
+                r#type,
+                value,
+                predicate,
+            } => {
+                permitted(predicate)
+                    && r#type != "untyped"
+                    && DAMAGE_TYPES.contains(&r#type.as_str())
+                    && (value == "@actor.level"
+                        || value.as_i64().is_some_and(|v| (1..=50).contains(&v)))
+            }
+            Rule::RollOption {
+                domain,
+                option,
+                predicate,
+            } => permitted(predicate) && DOMAINS.contains(&domain.as_str()) && slug(option, b":_-"),
+            Rule::DamageDice {
+                selector,
+                number,
+                size,
+                damage_type,
+                predicate,
+            } => {
+                permitted(predicate)
+                    && matches!(selector.as_str(), "damage" | "strike-damage")
+                    && (1..=20).contains(number)
+                    && matches!(size.as_str(), "d4" | "d6" | "d8" | "d10" | "d12")
+                    && DAMAGE_TYPES.contains(&damage_type.as_str())
             }
         })
 }
@@ -61,8 +166,8 @@ where
     T: Deserialize<'de>,
 {
     let rows = Vec::deserialize(de)?;
-    if rows.is_empty() {
-        return Err(serde::de::Error::custom("Omit empty lists"));
+    if !(1..=MAX_COMPONENTS).contains(&rows.len()) {
+        return Err(serde::de::Error::custom("Invalid component count"));
     }
     Ok(rows)
 }
@@ -74,6 +179,50 @@ pub(super) enum Adjustment {
     #[default]
     Normal,
     Elite,
+}
+
+pub(super) fn detail(value: &str, limit: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= limit && plain(value, true)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Frequency {
+    max: u8,
+    per: String,
+}
+
+impl Frequency {
+    pub(crate) fn valid(&self) -> bool {
+        (1..=100).contains(&self.max) && PERIODS.contains(&self.per.as_str())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Action {
+    name: String,
+    cost: Value,
+    #[serde(default, deserialize_with = "nonempty")]
+    rules: Vec<Rule>,
+    description: String,
+    #[serde(default, deserialize_with = "provided")]
+    trigger: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
+    requirements: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
+    frequency: Option<Frequency>,
+}
+impl Action {
+    pub(super) fn valid(&self, template: bool) -> bool {
+        plain(&self.name, false)
+            && valid_action_cost(&self.cost)
+            && rules(&self.rules)
+            && (detail(&self.description, 500) || template && self.description.is_empty())
+            && self.trigger.as_deref().is_none_or(|s| detail(s, 500))
+            && self.requirements.as_deref().is_none_or(|s| detail(s, 500))
+            && self.frequency.as_ref().is_none_or(Frequency::valid)
+    }
 }
 
 #[derive(Deserialize)]
@@ -105,20 +254,55 @@ impl Skill {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Attack {
-    name: String,
-    attack: i32,
+pub(super) struct ExtraDamage {
     damage: String,
     damage_type: String,
+    #[serde(default, deserialize_with = "provided")]
+    category: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
+    condition: Option<String>,
+}
+
+fn valid_damage(roll: &str, kind: &str, category: Option<&str>) -> bool {
+    damage(roll) && DAMAGE_TYPES.contains(&kind) && category.is_none_or(|c| CATEGORIES.contains(&c))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Attack {
+    pub(super) name: String,
+    pub(super) attack: i32,
+    pub(super) damage: String,
+    pub(super) damage_type: String,
+    #[serde(default, deserialize_with = "nonempty")]
+    pub(super) attack_traits: Vec<String>,
+    #[serde(default, deserialize_with = "nonempty")]
+    pub(super) extra_damage: Vec<ExtraDamage>,
+    #[serde(default, deserialize_with = "provided")]
+    pub(super) damage_category: Option<String>,
+    #[serde(default, deserialize_with = "provided")]
+    pub(super) damage_condition: Option<String>,
 }
 impl Attack {
     pub(super) fn valid(&self) -> bool {
         plain(&self.name, false)
             && (-10..=60).contains(&self.attack)
-            && damage(&self.damage)
-            && physical_or_elemental(&self.damage_type)
+            && valid_damage(
+                &self.damage,
+                &self.damage_type,
+                self.damage_category.as_deref(),
+            )
+            && self
+                .damage_condition
+                .as_deref()
+                .is_none_or(|s| detail(s, 160))
+            && self.attack_traits.iter().all(|s| slug(s, b"_-"))
+            && self.extra_damage.iter().all(|e| {
+                valid_damage(&e.damage, &e.damage_type, e.category.as_deref())
+                    && e.condition.as_deref().is_none_or(|s| detail(s, 160))
+            })
     }
 }
 pub(super) fn labels(rows: &[String]) -> bool {
-    rows.len() <= 16 && rows.iter().all(|s| plain(s, false))
+    rows.iter().all(|s| plain(s, false))
 }

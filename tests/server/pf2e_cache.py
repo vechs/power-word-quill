@@ -19,6 +19,9 @@ class PackTests(unittest.TestCase):
         self.assertEqual(draft["bulk"],"L")
         self.assertEqual(draft["description"],"")
         self.assertNotIn("rules",draft)
+        self.assertEqual(cache["project"](item)["omitted"], ["Lantern"])
+        item["system"]["rules"] = [dict(key="Resistance", type="cold", value=3)]
+        self.assertEqual(cache["project"](item)["draft"]["rules"], item["system"]["rules"])
         item["system"]["price"]["value"]={"sp":5}
         self.assertEqual(cache["project"](item)["kind"],"reference")
 
@@ -33,8 +36,41 @@ class PackTests(unittest.TestCase):
         source["predicate"]=["daylight"]
         action["name"]="Day guard"
         collect(rows,action)
-        self.assertEqual(rows["actions"]["day guard"],dict(name="Day guard",cost=1))
-        self.assertNotIn("private prose",json.dumps(rows))
+        self.assertEqual(rows["actions"]["day guard"]["rules"][0]["predicate"], ["daylight"])
+        source["predicate"] = [{"or": ["daylight", "sunlight"]}]
+        action["name"] = "Complex guard"
+        collect(rows, action)
+        self.assertNotIn("rules", rows["actions"]["complex guard"])
+        self.assertNotIn("private prose", json.dumps(rows))
+
+    def test_extended_rules_are_atomic(self):
+        rules = [dict(key="RollOption", domain="all", option="self:mobile"),
+                 dict(key="DamageDice", selector="strike-damage", diceNumber=2, dieSize="d4", damageType="spirit",
+                      predicate=["self:mobile"]),
+                 dict(key="FlatModifier", selector="initiative", type="status", value="@actor.level")]
+        self.assertEqual(cache["simple_rules"](dict(rules=rules)), rules)
+        rules[-1]["value"] = "@actor.items"
+        row = cache["component"](dict(type="effect", name="Salt spray", system=dict(rules=rules)))[1]
+        self.assertNotIn("rules", row)
+
+    def test_only_whitespace_around_damage_operators_is_normalized(self):
+        damage = cache["damage_roll"]
+        self.assertEqual(damage(dict(damage=" 1d6 + 3 ", damageType="cold"))["damage"], "1d6+3")
+        self.assertEqual(damage(dict(damage="2d8 - 1", damageType="fire"))["damage"], "2d8-1")
+        for unsupported in ("1 2d8", "1d6 + 2 0", "1d6 + @modifier", "3d8 + 1d4"):
+            with self.assertRaises(ValueError):
+                damage(dict(damage=unsupported, damageType="fire"))
+
+    def test_conditional_strikes_require_known_structure(self):
+        npc = self.monster()
+        rolls = npc["items"][0]["system"]["damageRolls"]
+        rolls["one"]["condition"] = "while swimming"
+        rolls["two"] = dict(damage="1d6", damageType="cold", condition="on a critical hit")
+        draft = cache["project"](npc)["draft"]
+        self.assertEqual(draft["damage_condition"], "while swimming")
+        self.assertEqual(draft["extra_damage"][0]["condition"], "on a critical hit")
+        rolls["two"]["condition"] = {"unknown": True}
+        self.assertNotIn("strike", cache["project"](npc)["draft"])
 
     def test_only_explicit_free_actions_have_zero_cost(self):
         npc = self.monster()
@@ -115,19 +151,142 @@ class PackTests(unittest.TestCase):
         self.assertEqual(row["draft"]["passives"], [dict(name="Guard",description="")])
         self.assertFalse(any(s in json.dumps(row) for s in ("Compendium", "00112233", "markup", "condition")))
 
+    def test_strikeless_and_multiple_damage(self):
+        npc = self.monster()
+        npc["system"]["attributes"]["speed"]["value"] = None
+        strike = npc["items"].pop()
+        row = cache["project"](npc)["draft"]
+        self.assertNotIn("strike", row)
+        self.assertEqual(row["speed"], 0)
+        strike["system"]["traits"] = {"value": ["agile", "deadly-d8"]}
+        strike["system"]["damageRolls"]["two"] = {"damage": "3", "damageType": "acid", "category": "persistent"}
+        strike["system"]["damageRolls"]["three"] = {"damage": "11d6-1", "damageType": "void"}
+        npc["items"] = [strike, dict(strike, name="Dagger")]
+        draft = cache["project"](npc)["draft"]
+        self.assertEqual(draft["attack_traits"], ["agile", "deadly-d8"])
+        self.assertEqual(draft["extra_damage"], [
+            dict(damage="3", damage_type="acid", category="persistent"), dict(damage="11d6-1", damage_type="void")])
+        self.assertEqual(draft["attacks"][0]["extra_damage"],draft["extra_damage"])
+        strike["system"]["damageRolls"]["three"]["damage"] = "1d6+@level"
+        row = cache["project"](npc)
+        self.assertNotIn("strike", row["draft"])
+        self.assertEqual(row["omitted"], ["Sword", "Dagger"])
+
+    def test_spellcasting_uses_parent_ids_only_for_local_resolution(self):
+        npc = self.monster()
+        for mode in ("innate", "spontaneous", "focus", "prepared"):
+            key = f"private-{mode}"
+            quotas = {"slot3": dict(max=2, value=0)}
+            if mode == "prepared":
+                quotas["slot3"]["prepared"] = [dict(id="private-spell")] * 2
+                quotas["slot1"] = dict(max=1, prepared=[dict(id="private-spell")])
+            npc["items"].extend([
+                dict(_id="private-spell", type="spell", name="Glow", system=dict(level=dict(value=1),
+                     location=dict(value=key, heightenedLevel=2, uses=dict(max=3, value=0)))),
+                dict(_id=key, type="spellcastingEntry", name="Magic", system=dict(prepared=dict(value=mode),
+                     tradition=dict(value="primal"), spelldc=dict(dc=18, value=7), slots=quotas))])
+        npc["items"].append(dict(type="spell", name="Spark", system=dict(level=dict(value=1),
+                            traits=dict(value=["cantrip"]), location=dict(value="private-innate"))))
+        npc["items"].append(dict(type="spell", name="Tide", system=dict(level=dict(value=5), ritual={"primary":{}})))
+        row = cache["project"](npc)
+        self.assertNotIn("private", json.dumps(row))
+        self.assertNotIn("omitted", row)
+        casts = row["draft"]["spellcasting"]
+        self.assertEqual([r["mode"] for r in casts], ["innate", "spontaneous", "focus", "prepared", "ritual"])
+        self.assertEqual(casts[0]["spells"], [dict(name="Glow", rank=2, uses=3), dict(name="Spark", rank=0)])
+        self.assertEqual(casts[3]["slots"], [0, 1, 0, 2])
+        self.assertEqual(casts[3]["spells"], [dict(name="Glow", rank=3, uses=2), dict(name="Glow", rank=1, uses=1)])
+        self.assertEqual(casts[4], dict(name="Rituals", mode="ritual", dc=0, attack=0, spells=[dict(name="Tide", rank=5)]))
+
+    def test_defenses_and_movement_are_never_silently_unqualified(self):
+        npc = self.monster()
+        attr = npc["system"]["attributes"]
+        attr["immunities"] = [dict(type="fire")]
+        attr["resistances"] = [dict(type="cold", value=5, exceptions=[]), dict(type="physical", value=8, exceptions=["silver"])]
+        attr["weaknesses"] = [dict(type="water", value=2), dict(type="void", value=3, doubleVs=["magic"])]
+        attr["speed"]["otherSpeeds"] = [dict(type="swim", value=40)]
+        npc["system"]["perception"]["senses"] = [dict(type="darkvision"), dict(type="scent", acuity="imprecise", range=60)]
+        npc["system"]["skills"]["stealth"]["special"] = [
+            dict(base=8, label="while swimming", predicate=["swimming"]), dict(base=9, label="")]
+        row = cache["project"](npc)
+        draft = row["draft"]
+        self.assertEqual(draft["immunities"], [dict(name="fire")])
+        self.assertEqual(draft["resistances"], [dict(name="cold", value=5)])
+        self.assertEqual(draft["weaknesses"], [dict(name="water", value=2)])
+        self.assertEqual(draft["speeds"], [dict(name="swim", value=40)])
+        self.assertEqual(draft["senses"], [dict(name="darkvision", acuity="precise"),
+                                           dict(name="scent", acuity="imprecise", range=60)])
+        self.assertEqual(draft["skill_modifiers"], [dict(name="stealth", modifier=8, condition="while swimming")])
+        self.assertEqual(row["omitted"], ["physical", "void", "stealth"])
+
+    def test_archives_only_literal_mechanical_facts(self):
+        npc = self.monster()
+        npc["system"]["abilities"] = dict(str=dict(mod=4, sourceId="hidden"))
+        npc["system"]["attributes"]["resistances"] = [dict(type="physical", value=3, exceptions=["silver"])]
+        npc["items"][0]["system"]["range"] = {"increment": 30}
+        source = {"key": "Unsupported", "predicate": [{"or":["wet", "cold"]}],
+                  "flags": {"value":"hidden"}, "macro": "hidden", "text":"hidden", "constructor": "hidden",
+                  "script": "hidden", "password":"hidden", "token":"hidden", "sourceId":"hidden",
+                  "traits":["javascript:alert", "data:text", "https://example.test", "a"*40, "ABCD1234ABCD1234",
+                            "@UUID[hidden]", "private prose", "6dd494a5-1111-2222-3333-123456789abc"]}
+        item = dict(type="action", name="Guard", system=dict(actionType=dict(value="passive"), rules=[source]))
+        npc["items"].append(item)
+        row = cache["project"](npc)
+        self.assertNotIn("resistances", row["draft"])
+        self.assertNotIn("rules", row["draft"]["passives"][0])
+        self.assertEqual(row["draft"]["preserved"], [
+            dict(name="Harbour watch",kind="npc",data=dict(abilities=dict(str=dict(mod=4)))),
+            dict(name="physical",kind="resistances",data=dict(type="physical",value=3,exceptions=["silver"])),
+            dict(name="Sword",kind="melee",data=dict(range=dict(increment=30))),
+            dict(name="Guard",kind="action",data=dict(rules=[dict(key="Unsupported",predicate=[{"or":["wet","cold"]}])]))])
+        self.assertEqual(cache["component"](item), ("passives", dict(name="Guard")))
+        self.assertNotIn("hidden", json.dumps(row))
+
+    def test_archive_is_bounded_and_added_after_active_components(self):
+        self.assertIsNone(cache["inert"]({"traits":["slug"]*257}))
+        self.assertIsNone(cache["inert"]({"value":1000001}))
+        self.assertIsNone(cache["inert"]({"value": True}, depth=8))
+        self.assertEqual(cache["inert"]({"value": False}, depth=7), {"value":False})
+        npc = self.monster()
+        npc["items"].extend(dict(type="weapon", name=f"Arm {i}", system=dict(quantity=1, traits=dict(value=["agile"] * 30)))
+                            for i in range(200))
+        row = cache["project"](npc)
+        self.assertLess(len(json.dumps(row["draft"], separators=(",", ":")).encode()), 30000)
+        self.assertEqual(len(row["draft"]["items"]), 200)
+        self.assertLess(len(row["draft"]["preserved"]), 200)
+        self.assertTrue(row["omitted"])
+
+    def test_attack_ceiling_includes_primary(self):
+        npc = self.monster()
+        npc["items"].extend(dict(npc["items"][0], name=f"Blade {i}") for i in range(10))
+        row = cache["project"](npc)
+        self.assertEqual(len(row["draft"]["attacks"]), 9)
+        self.assertEqual(row["omitted"], ["Blade 9"])
+        self.assertEqual(row["draft"]["preserved"], [dict(name="Blade 9", kind="attack", data=dict(
+            attack=10, damage=dict(dice="1d8", modifier=2), damage_type="slashing"))])
+
+    def test_frequency_uses_maximum_and_not_remaining_uses(self):
+        npc = self.monster()
+        npc["items"].append(dict(type="action", name="Signal", system={"actionType":{"value":"reaction"},
+                            "frequency":{"max":2,"value":1,"per":"PT10M"}}))
+        action = cache["project"](npc)["draft"]["actions"][0]
+        self.assertEqual(action["frequency"], {"max":2,"per":"10-minutes"})
+
     def test_repeated_components_are_bounded_and_omissions_are_named(self):
         npc = self.monster()
         npc["items"].extend(dict(type="effect", name=f"Storm {i}", system={}) for i in range(32))
         npc["system"]["skills"] = {f"Skill {i}": {"base": 2} for i in range(14)}
         npc["system"]["traits"]["value"] = [f"Trait {i}" for i in range(20)]
         row = cache["project"](npc)
-        self.assertEqual(len(row["draft"]["skills"]), 12)
-        self.assertEqual(len(row["draft"]["traits"]), 16)
-        self.assertEqual(len(row["draft"]["effects"]), 8)
+        self.assertEqual(len(row["draft"]["skills"]), 14)
+        self.assertEqual(len(row["draft"]["traits"]), 20)
+        self.assertEqual(len(row["draft"]["effects"]), 32)
+        self.assertNotIn("omitted", row)
+        npc["items"].extend(dict(type="effect", name=f"Storm {i}", system={}) for i in range(32, 300))
+        row = cache["project"](npc)
+        self.assertEqual(len(row["draft"]["effects"]), 256)
         self.assertEqual(len(row["omitted"]), 16)
-        self.assertIn("Storm 8", row["omitted"])
-        self.assertIn("Trait 16", row["omitted"])
-        self.assertIn("Skill 12", row["omitted"])
+        self.assertIn("Storm 256", row["omitted"])
 
     def test_atomic_publication_and_manifest_ids(self):
         with tempfile.TemporaryDirectory() as tmp:

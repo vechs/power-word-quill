@@ -29,10 +29,31 @@ def exercise(env, west, east):
     assert rpc(key,'initialize')['capabilities']=={'tools':{}}
     assert call('wizard_status')['revision']==1
     assert 'session_context' not in {tool['name'] for tool in rpc(key)['tools']}
+    schemas={tool["name"]:tool["inputSchema"] for tool in rpc(key)["tools"]}
+    npc=schemas["suggest_monster"]
+    assert "strike" not in npc["required"] and "preserved" not in npc["properties"]
+    assert npc["properties"]["attacks"]["maxItems"]==10
+    assert npc["then"]["properties"]["attacks"]["maxItems"]==9
+    assert npc["properties"]["actions"]["maxItems"]==256
+    assert npc["properties"]["actions"]["items"]["properties"]["rules"]=={"$ref":"#/$defs/rules"}
+    assert npc["$defs"]["rules"]==schemas["validate_draft"]["$defs"]["rules"]
+    assert npc["$defs"]["rules"]["maxItems"]==32
     assert call('session_context',session=uid(),offset=0) is None
     assert call('read_dialogue',session=uid(),offset=0) is None
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
+    response=call('wizard_templates',kind='monster',query='Sentinel')['templates'][0]
+    assert response['preserved_count']==1 and 'preserved' not in response['draft']
+    original=api(east,path+"/templates?kind=monster&q=Sentinel",gm)['templates'][0]['draft']
+    assert original['preserved']==archive
+    original.pop('system')
+    assert call('validate_draft',draft=original) is None
+    clean=dict(original)
+    clean.pop("preserved")
+    clean["spellcasting"]=[dict(name="Tide",mode="ritual",dc=0,attack=0)]
+    assert call("validate_draft",draft=clean)==dict(valid=True,balance=None)
+    original.pop('kind')
+    assert call('suggest_monster',base=1,**original) is None
     choices={"choices":{"actions":[{"name":"Signal","cost":1}]}}
     assert call('wizard_components',kind="actions",query="SiG")==choices
     assert api(east,path+"/choices?kind=actions&q=Signal",gm)==choices
@@ -67,7 +88,13 @@ def exercise(env, west, east):
     assert call('suggest_monster',**monster,script='no') is None
     action=dict(name='Gust',cost=2,description='A flap of wings.',rules=rules)
     assert call('suggest_monster',**monster,actions=[dict(action, rules=[])]) is None
-    actions=[action,dict(action,name="Sidestep",cost="reaction"),dict(action,name="Signal",cost=0)]
+    assert call("suggest_monster",**monster,actions=[dict(action,cost="reaction")]) is None
+    conditional=dict(key="DamageDice",selector="strike-damage",diceNumber=1,
+                     dieSize="d6",damageType="acid",predicate=["self:warded"])
+    assert call("validate_rule_elements",rules=[conditional])=={"valid":True}
+    actions=[action,dict(action,name="Sidestep",cost="reaction",trigger="An ally moves.",
+                         frequency=dict(max=1,per="turn"),rules=[conditional]),
+             dict(action,name="Signal",cost=0)] + [action]*14
     assert call('suggest_monster',**monster,actions=actions)['revision']==4
     drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
     assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==actions
@@ -76,8 +103,9 @@ def exercise(env, west, east):
     old=key
     key=api(west,path+'/mcp',gm,dict(context=True))['token']
     rpc(old,status=401)
-    for index, expected in enumerate(actions):
-        assert call('read_wizard_action',id=mid,index=index,base=4)==expected
+    for index in (0,1,2,16):
+        assert call('read_wizard_action',id=mid,index=index,base=4)==actions[index]
+    assert call('read_wizard_action',id=mid,index=256,base=4) is None
     assert call('read_wizard_action',id=mid,index=0,base=3) is None
     sid,line=uid(),uid()
     def sql(text):
@@ -143,7 +171,11 @@ def exercise(env, west, east):
 if __name__=='__main__':
     with database() as fixture:
         path=Path(fixture['PWQ_MEDIA_DIR']).parent/'data.json'
+        archive=[dict(name='Signal',kind='action',data=dict(amount=5))]
+        template=dict(system='pf2e',kind='monster',name='Sentinel',description='',level=1,ac=14,
+                      hp=30,speed=20,fortitude=3,reflex=4,will=5,perception=6,preserved=archive)
         path.write_text(json.dumps(dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
+            dict(title='Sentinel',pack='pf2e.synthetic',draft=template),
             dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
         fixture['PWQ_PF2E_CACHE']=str(path)
         with server(fixture) as first,server(fixture) as second:

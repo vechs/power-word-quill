@@ -351,6 +351,12 @@ impl App {
             }
             Step::Authorise => {
                 rows.push(back());
+                if let Some(count) = w.approved["preserved_count"].as_u64() {
+                    rows.push(text(
+                        "strong",
+                        format!("{count} preserved records will stay in PWQ."),
+                    ));
+                }
                 fields::details(&mut rows, &w.approved);
                 rows.push(caption("h3", "Foundry destination"));
                 rows.push(text(
