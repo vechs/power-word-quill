@@ -519,6 +519,21 @@ impl App {
             );
             return dialog(&format!("Session access · {scope}"), fields);
         }
+        if self.modal == "a:level" {
+            let mut options = vec![("".into(), "Not set".into())];
+            options.extend((1..=20).map(|n| (n.to_string(), n.to_string())));
+            return dialog(
+                &format!("Character level · {scope}"),
+                vec![
+                    text("strong", self.get("character")),
+                    labelled("Level", select("level", self.get("level"), options)),
+                    row(vec![
+                        command("Cancel", "a:level-cancel"),
+                        primary("Save", "a:level-save"),
+                    ]),
+                ],
+            );
+        }
         if self.modal == "a:character" {
             let message = match self.get("operation") {
                 "a:assign" => format!("Share this character with {scope}?"),
@@ -551,6 +566,16 @@ impl App {
                     text("strong", s(player, "name")),
                     text("small", format!("@{}", s(player, "username"))),
                 ];
+                let level = player["level"].as_u64();
+                if player["can_set_level"] == true {
+                    let action = format!("a:level:{}", s(player, "id"));
+                    card.push(match level {
+                        Some(n) => button(format!("Level {n}"), action),
+                        None => command("Set level", action),
+                    });
+                } else if let Some(level) = level {
+                    card.push(text("small", format!("Level {level}")));
+                }
                 if !player["mine"].is_null() || self.owned(&a.scope) {
                     card.push(command(
                         "Remove from campaign",
@@ -627,6 +652,29 @@ impl App {
                 "/account/players",
                 json!({"name":self.get("name").trim()}),
             ),
+            "a:level-cancel" if self.modal == "a:level" => self.open("a:players"),
+            "a:level-save" if self.modal == "a:level" => {
+                let id = self.get("player");
+                let Some(player) = list(&self.accounts.detail)
+                    .iter()
+                    .find(|row| row["id"] == id && row["can_set_level"] == true)
+                else {
+                    return;
+                };
+                let level = match self.get("level") {
+                    "" => None,
+                    raw => match raw.parse::<u8>() {
+                        Ok(n @ 1..=20) => Some(n),
+                        _ => return,
+                    },
+                };
+                let body = json!({"expected":player["level"],"level":level});
+                if body["expected"] == body["level"] {
+                    self.open("a:players");
+                } else {
+                    self.request("a:player-changed", "PUT", &format!("{path}/{id}"), body);
+                }
+            }
             "a:character-confirm" => {
                 let id = self.get("player");
                 match self.get("operation") {
@@ -672,6 +720,21 @@ impl App {
                             &format!("{root}/campaigns/{id}/access"),
                             Value::Null,
                         );
+                    }
+                    "a:level" if self.modal == "a:players" => {
+                        if let Some(player) = list(&self.accounts.detail)
+                            .iter()
+                            .find(|row| row["id"] == id && row["can_set_level"] == true)
+                        {
+                            let name = s(player, "name").to_owned();
+                            let level = player["level"].as_u64();
+                            self.open("a:level");
+                            self.set("character", name);
+                            self.set("player", id);
+                            if let Some(n) = level {
+                                self.set("level", n);
+                            }
+                        }
                     }
                     "a:players" => {
                         self.open("a:loading");

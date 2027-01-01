@@ -272,7 +272,22 @@ def check_players(env, west, east):
     api(west, roster, token, dict(player_id=a))
     row, = api(east, roster, admin)
     assert row["mine"] is None and row["name"] == "Fern" and a not in json.dumps(row)
-    assert api(west, roster, token)[0]["mine"] == a
+    mine, = api(west, roster, token)
+    assert mine["mine"] == a and not mine["can_set_level"]
+    assert row["level"] is None and row["can_set_level"]
+    level = roster + "/" + row["id"]
+    update = dict(expected=None, level=1)
+    api(west, level, token, update, "PUT", status=403)
+    assert api(west, level, admin, dict(expected=None), "PUT", status=None) in (400, 422)
+    for invalid in (0, 21):
+        api(west, level, admin, dict(update, level=invalid), "PUT", status=400)
+    api(west, level, admin, update, "PUT", status=204)
+    assert api(east, roster, token)[0]["level"] == 1
+    api(east, level, admin, dict(update, level=20), "PUT", status=409)
+    api(east, level, admin, dict(expected=1, level=20), "PUT", status=204)
+    assert api(west, roster, token)[0]["level"] == 20
+    api(west, level, admin, dict(expected=20, level=None), "PUT", status=204)
+    assert api(east, roster, token)[0]["level"] is None
     api(west, people + "/" + a, token, method="DELETE", status=409)
     # Two characters on one account and an identically named character on a
     # different account must not change the scope of a Knowledge recipient.

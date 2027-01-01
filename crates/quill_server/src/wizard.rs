@@ -176,6 +176,24 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
     let (system, revision) = current(&mut tx, wid, cid).await?;
     let rows:Vec<(Uuid,Value,String,i32,bool,String,String)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
+    // No identities, names, account data or cross-campaign character IDs.
+    // Keep untracked levels explicit so an incomplete party cannot silently
+    // become a smaller party in the encounter calculator.
+    let party_levels = sqlx::query_scalar::<_, Option<i32>>(
+        "SELECT p.level FROM campaign_players p
+         JOIN memberships m USING(workspace_id,user_id)
+         LEFT JOIN campaign_departures d ON (d.workspace_id,d.campaign_id,d.user_id) = (p.workspace_id,p.campaign_id,p.user_id)
+         WHERE p.workspace_id=$1 AND p.campaign_id=$2
+           AND (m.guest_until IS NULL OR m.guest_until>clock_timestamp())
+           AND (d.rejoined_as IS NOT NULL OR
+                (d.user_id IS NULL AND (m.campaign_id IS NULL OR m.campaign_id=$2)))
+           AND COALESCE(d.rejoined_as,m.role) <> 'viewer'
+         ORDER BY p.level NULLS LAST",
+    )
+    .bind(wid)
+    .bind(cid)
+    .fetch_all(&mut *tx)
+    .await?;
     let (monster_limit, item_limit) = artwork::limits(&mut tx, wid, cid).await?;
     let artwork: std::collections::HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id,sha256 FROM wizard_artwork WHERE workspace_id=$1 AND campaign_id=$2",
@@ -207,7 +225,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 

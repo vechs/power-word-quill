@@ -239,6 +239,8 @@ If you already belong to the workspace, use **Join workspace** with a campaign i
 
 Under **Campaigns**, choose **Characters** beside the campaign. Add one of your characters and confirm the audience. Campaign members see the character name and account username. Viewers can read this roster. You or the campaign owner can remove an assignment. Leaving a campaign removes your assignments there only. Remove all assignments before deleting a character. Roster changes leave transcript labels unchanged.
 
+The campaign GM or owner can choose **Set level** next to an assigned character, select a level from 1 to 20 and save. Choose the current level to change it, or select **Not set** to clear it. Members see the level only within that campaign. Using the same character in another campaign leaves its level there unchanged. The Campaign wizard receives the list of assigned levels, including missing values, without character names or account identifiers.
+
 ### Invite a temporary viewer
 
 For a visitor who is new to the workspace, choose a single campaign and **viewer**, then set **Access duration** to 6 hours, 24 hours or 7 days. The invitation itself lasts 24 hours. The visit starts when accepted. Visitors can check the end time on campaign Home. Workspace owners can see it in Members and remove a guest early. Choose **No sessions until granted** to start with shared writing alone. A guest can read permitted transcripts in the browser but cannot download them, play recordings, edit or take ownership. A person can still retain information they see.

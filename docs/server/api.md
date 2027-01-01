@@ -201,7 +201,8 @@ Use an account login for these endpoints. A device token cannot manage or browse
 | Request | Purpose |
 | --- | --- |
 | `GET /account/players` and `POST /account/players` | List your private characters or create one with a name. Delete an unassigned character at `/account/players/{id}`. |
-| `GET /workspaces/{w}/campaigns/{c}/players` and `POST /workspaces/{w}/campaigns/{c}/players` | List the campaign roster or assign your own `player_id`. Remove an assignment with DELETE on the assignment ID. |
+| `GET /workspaces/{w}/campaigns/{c}/players` and `POST /workspaces/{w}/campaigns/{c}/players` | List the campaign roster or assign your own `player_id`. Each assignment has its own nullable `level` and `can_set_level` capability. Remove an assignment with DELETE on the assignment ID. |
+| `PUT /workspaces/{w}/campaigns/{c}/players/{assignment}` | A signed-in campaign GM or owner sends `{"expected":null,"level":3}` with the exact previously read value. Set `level` to an integer from 1 to 20 or to `null` to clear. A successful change returns 204. On 409 reopen the roster before editing. |
 | `GET /collections` | Your personal pages and defaults. Add `?workspace={w}` for workspace pages, or `?workspace={w}&campaign={c}` for campaign documents. |
 | `GET /collections/defaults` | Same scopes, returning just the effective visibility, cloning choice, inheritance and policy version. |
 | `POST /collections` | Include the same scope fields in JSON, an action and a base version. |

@@ -25,6 +25,19 @@ async function playerCharacters(campaign, name) {
         for(const row of roster){
             const item=block(body,'row card')
             item.append(el('strong',row.name),el('small','@'+row.username))
+            if(row.can_set_level){
+                const label=el('label',tr('Level'))
+                const level=el('select')
+                level.add(new Option(tr('Not set'),''))
+                for(let n=1;n<=20;n++)level.add(new Option(String(n),String(n)))
+                level.value=String(row.level??'')
+                label.append(level)
+                const save=button(tr('Save'),()=>change(path+'/'+row.id,'PUT',
+                    {expected:row.level,level:level.value?Number(level.value):null}))
+                save.disabled=true
+                level.onchange=()=>{save.disabled=String(row.level??'')===level.value}
+                item.append(label,save)
+            }else if(row.level!=null)item.append(el('small',tr('Level')+' '+row.level))
             if(row.mine||ownsCampaign(campaign))item.append(button(tr('Remove from campaign'),()=>
                 change(path+'/'+row.id,'DELETE',undefined,tr('Remove from campaign')+' · '+row.name+' · '+name+'?')))
         }

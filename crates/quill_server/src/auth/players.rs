@@ -12,7 +12,7 @@ pub(super) fn routes() -> Router<AppState> {
         )
         .route(
             "/workspaces/{wid}/campaigns/{cid}/players/{assignment}",
-            delete(unassign),
+            delete(unassign).put(set_level),
         )
 }
 
@@ -95,7 +95,7 @@ async fn roster(
     Path((wid, cid)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, m) = user.workspace(&state.pool, wid).await?;
-    m.check(cid, false)?;
+    let can_set_level = matches!(m.check(cid, false)?, "owner" | "gm") && user.login;
     sqlx::query("SELECT FROM campaigns WHERE workspace_id=$1 AND id=$2")
         .bind(wid)
         .bind(cid)
@@ -103,7 +103,7 @@ async fn roster(
         .await?;
     let rows = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',a.assignment,'name',p.name,
-            'user_id',a.user_id,'username',u.username,
+            'user_id',a.user_id,'username',u.username,'level',a.level,'can_set_level',$4::boolean,
             'mine', CASE WHEN a.user_id=$3 THEN a.player_id END)
          FROM campaign_players a JOIN players p ON (p.user_id,p.id)=(a.user_id,a.player_id)
          JOIN users u ON u.id=a.user_id
@@ -112,6 +112,7 @@ async fn roster(
     .bind(wid)
     .bind(cid)
     .bind(user.id)
+    .bind(can_set_level)
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(rows))
@@ -189,6 +190,61 @@ async fn unassign(
         user.id,
         "Removed a player character",
         Some(owner),
+        None,
+        None,
+    )
+    .await?;
+    crate::changes::workspace(&mut tx, wid).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LevelChange {
+    // Missing fields are not explicit requests to clear an assignment's level.
+    #[serde(deserialize_with = "Option::deserialize")]
+    expected: Option<i32>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    level: Option<i32>,
+}
+
+async fn set_level(
+    State(state): State<AppState>,
+    user: User,
+    Path((wid, cid, id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<LevelChange>,
+) -> ApiResult<StatusCode> {
+    user.account()?;
+    let (mut tx, membership) = user.workspace(&state.pool, wid).await?;
+    if !matches!(membership.check(cid, true)?, "owner" | "gm") {
+        return Err(DENIED);
+    }
+    if body.level.is_some_and(|level| !(1..=20).contains(&level)) {
+        return Err(INVALID);
+    }
+    let updated = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE campaign_players SET level=$4
+         WHERE workspace_id=$1 AND campaign_id=$2 AND assignment=$3
+           AND level IS NOT DISTINCT FROM $5 RETURNING user_id",
+    )
+    .bind(wid)
+    .bind(cid)
+    .bind(id)
+    .bind(body.level)
+    .bind(body.expected)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError(
+        StatusCode::CONFLICT,
+        "The campaign roster changed. Reopen Characters and try again.",
+    ))?;
+    admin::audit(
+        &mut tx,
+        wid,
+        user.id,
+        "Changed a character level",
+        Some(updated),
         None,
         None,
     )

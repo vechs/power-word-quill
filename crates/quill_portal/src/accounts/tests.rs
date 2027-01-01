@@ -1459,3 +1459,32 @@ fn private_managed_guide_never_issues_a_player_setup() {
     app.accounts_action("a:relay-guide", "");
     assert!(contains(&app.accounts_modal(), "Install the connector"));
 }
+
+#[test]
+fn level_changes_target_the_campaign_assignment_and_include_the_seen_value() {
+    let mut app = workspace();
+    app.accounts_action("a:players:c", "");
+    app.accounts_reply("a:characters", json!([]));
+    assert_eq!(request(&app)["path"], "/workspaces/w/campaigns/c/players");
+    app.accounts_reply(
+        "a:roster",
+        json!([{"id":"a","name":"Fern","level":5,"can_set_level":true}]),
+    );
+    assert!(contains(&app.accounts_modal(), "Level 5"));
+    app.accounts_action("a:level:a", "");
+    assert_eq!(app.get("level"), "5");
+    app.set("level", "21");
+    app.accounts_action("a:level-save", "");
+    assert_eq!(request(&app)["method"], "GET");
+    app.set("level", "");
+    app.accounts_action("a:level-save", "");
+    assert_eq!(request(&app)["path"], "/workspaces/w/campaigns/c/players/a");
+    assert_eq!(request(&app)["method"], "PUT");
+    assert_eq!(request(&app)["body"], json!({"level":null,"expected":5}));
+    app.accounts_reply(
+        "a:roster",
+        json!([{"id":"a","name":"Fern","level":null,"can_set_level":false}]),
+    );
+    app.accounts_action("a:level:a", "");
+    assert_eq!(app.modal, "a:players");
+}

@@ -137,6 +137,15 @@ def exercise(env, west, east):
     initial = api(west, path, gm)
     assert initial["system"] == "" and initial["revision"] == 0 and not initial["drafts"]
     assert any(r["id"] == "pf2e" for r in initial["systems"])
+    assert initial["party_levels"] == []
+    roster = campaign + "/players"
+    character = api(west, "/account/players", editor["token"], dict(name="Sample"))["id"]
+    row = api(east, roster, editor["token"], dict(player_id=character))["id"]
+    assert api(west, path, gm)["party_levels"] == [None]
+    api(west, roster + "/" + row, gm, dict(expected=None, level=7), "PUT", 204)
+    assert api(east, path, gm)["party_levels"] == [7]
+    api(east, roster + "/" + row, editor["token"], method="DELETE", status=204)
+    assert api(west, path, gm)["party_levels"] == []
     api(west, path, gm, dict(base=0, draft=draft), status=409)
     api(west, path, gm, dict(select, system="unknown"), "PUT", 400)
     assert api(west, path, gm, select, "PUT")["revision"] == 1
