@@ -30,41 +30,23 @@ pub(super) async fn leave(
         .bind(cid)
         .fetch_one(&mut *tx)
         .await?;
-    if m.owns(cid) {
-        crate::relay::require_detached(&mut tx, wid, Some(cid), user.id).await?;
-    }
-    let (event, target) = match &action {
-        Decision::Leave {} => ("Left campaign", None),
-        Decision::Delete { .. } => ("Deleted campaign", None),
-        Decision::Transfer { successor } => ("Transferred campaign", Some(*successor)),
-    };
-    let delete = matches!(action, Decision::Delete { .. });
-    match action {
-        Decision::Leave {} if !m.owns(cid) => {}
+    let (event, delete) = match action {
         Decision::Transfer { successor } if m.owns(cid) => {
-            if user.id == successor {
-                return Err(INVALID);
-            }
-            sqlx::query("DELETE FROM campaign_access WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3")
-                .bind(wid).bind(cid).bind(successor).execute(&mut *tx).await?;
-            sqlx::query(
-                "INSERT INTO campaign_owners(workspace_id,campaign_id,user_id)
-                 SELECT $1,$2,$3 FROM memberships
-                 WHERE workspace_id=$1 AND user_id=$3 AND guest_until IS NULL AND (campaign_id IS NULL OR campaign_id=$2 OR EXISTS(
-          SELECT FROM campaign_departures d WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,memberships.user_id,$2) AND d.rejoined_as IS NOT NULL))
-                 AND NOT EXISTS(SELECT FROM campaign_departures WHERE workspace_id=$1 AND campaign_id=$2 AND user_id=$3 AND rejoined_as IS NULL)
-                 ON CONFLICT (workspace_id,campaign_id) DO UPDATE SET user_id=EXCLUDED.user_id
-                 RETURNING user_id")
-                .bind(wid).bind(cid).bind(successor).fetch_one(&mut *tx).await?;
+            transfers::stage(&mut tx, wid, cid, user.id, successor).await?;
+            tx.commit().await?;
+            return Ok(StatusCode::NO_CONTENT);
         }
+        Decision::Leave {} if !m.owns(cid) => ("Left campaign", false),
         Decision::Delete { confirmation } if m.owns(cid) => {
             if confirmation != "DELETE" {
                 return Err(INVALID);
             }
+            crate::relay::require_detached(&mut tx, wid, Some(cid), user.id).await?;
+            ("Deleted campaign", true)
         }
         _ => return Err(DENIED),
-    }
-    if m.owns(cid) {
+    };
+    if delete {
         sqlx::query("DELETE FROM invitations WHERE workspace_id=$1 AND campaign_id=$2")
             .bind(wid)
             .bind(cid)
@@ -85,7 +67,7 @@ pub(super) async fn leave(
     } else {
         depart(&mut tx, wid, cid, user.id, m.campaign == Some(cid)).await?;
     }
-    admin::audit(&mut tx, wid, user.id, event, target, None, None).await?;
+    admin::audit(&mut tx, wid, user.id, event, None, None, None).await?;
     crate::changes::workspace(&mut tx, wid).await?;
     tx.commit().await?;
     if delete {

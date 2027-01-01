@@ -100,6 +100,21 @@ pub(super) async fn change(
             "Membership changed. Refresh settings.",
         ));
     }
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT FROM campaign_transfers WHERE workspace_id=$1
+         AND ($2 OR sender=$3 OR recipient=$3 OR $3=ANY(scoped)))",
+    )
+    .bind(wid)
+    .bind(transfer)
+    .bind(target)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Resolve the pending campaign transfer first.",
+        ));
+    }
     hints::consume(&mut tx, wid, target, body.suggestion, &body.role).await?;
     if transfer {
         crate::relay::require_detached(&mut tx, wid, None, user.id).await?;

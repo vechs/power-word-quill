@@ -114,6 +114,10 @@ function accountMenu(){
         modal(tr('Security'),tr('Close'),()=>{})
         $('draft').prepend(el('p',tr('Security settings are unavailable in the demo.')))
     })
+    if(!demo){
+        action(tr('Campaign transfers'),campaignTransfers)
+        logout.previousElementSibling.id='campaign-transfers'
+    }
     action(tr('Licenses'),showLicenses)
     const end=logout.onclick
     logout.onclick=async()=>{
@@ -128,7 +132,7 @@ function accountMenu(){
         if(e.key==='Escape'){e.preventDefault();toggle(false);trigger.focus()}
         if(['ArrowUp','ArrowDown'].includes(e.key)){
             e.preventDefault()
-            const buttons=Array.from(menu.children)
+            const buttons=Array.from(menu.children).filter(b=>!b.hidden)
             const i=buttons.indexOf(document.activeElement)
             buttons[(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus()
         }
@@ -199,4 +203,104 @@ function noteDestination(item,visibility,people,canStore){
     if(!choices.some(([,id])=>id===visibility.value))visibility.value='private'
     render()
     return group
+}
+
+// The account can have pending offers even after its last membership ended.
+function transferCount(offers) {
+    const count=offers.filter(o=>o.direction==='incoming').length
+    $('campaign-transfers').textContent=tr('Campaign transfers')+(count?' · '+count:'')
+    $('manage').classList.toggle('transfers-pending',count>0)
+}
+async function refreshTransferCount(){
+    const current=accountNumber
+    const restricted=Boolean(sessionStorage.getItem('pwq.qr'+serverBase()))
+    $('campaign-transfers').hidden=restricted
+    transferCount([])
+    if(restricted)return
+    try{
+        const offers=await request('/campaign-transfers')
+        if(current===accountNumber&&!$('popup').open)transferCount(offers)
+    }catch{/* A transfer badge must never block sign-in. */}
+}
+async function campaignTransfers(){
+    if(demo || sessionStorage.getItem('pwq.qr'+serverBase()))return
+    const epoch=accountNumber
+    modal(tr('Campaign transfers'),tr('Close'),()=>{})
+    const list=el('section',tr('Loading…'))
+    $('draft').prepend(list)
+    const current=()=>epoch===accountNumber && $('popup').open && $('draft').contains(list)
+    try{
+        const [offers,spaces]=await Promise.all([request('/campaign-transfers'),request('/workspaces')])
+        if(!current())return
+        transferCount(offers)
+        list.replaceChildren()
+        if(!offers.length)list.append(el('p',tr('No pending campaign transfers.')))
+        for(const [key,label] of [['incoming',tr('Received')],['outgoing',tr('Sent')]]){
+            const rows=offers.filter(o=>o.direction===key)
+            if(!rows.length)continue
+            list.append(el('h3',label))
+            for(const offer of rows){
+                const card=el('article')
+                card.append(el('strong',offer.name),el('p',offer.workspace_name,'muted'),
+                    button(tr('Review transfer'),()=>{if(current())reviewTransfer(offer,spaces)}))
+                list.append(card)
+            }
+        }
+    }catch(error){
+        if(current()){list.replaceChildren();report(error)}
+    }
+}
+function reviewTransfer(offer,spaces){
+    const incoming=offer.direction==='incoming',epoch=accountNumber
+    const allowed=spaces.filter(w=>w.role==='owner' && w.id!==offer.workspace_id &&
+        offer.allowed_workspaces?.includes(w.id))
+    let choice,name,decline,busy=false
+    const add=modal(tr('Campaign transfers'),incoming?tr('Accept transfer'):tr('Cancel transfer'),async()=>{
+        if(!incoming)return save({action:'cancel'})
+        if(choice.value==='new'){
+            const value=name.value.trim()
+            if(!value || new TextEncoder().encode(value).length>160)throw Error(tr('Enter a valid workspace name.'))
+            return save({action:'accept',name:value})
+        }
+        if(!allowed.some(w=>w.id===choice.value))throw Error(tr('Choose a workspace'))
+        return save({action:'accept',workspace_id:choice.value})
+    })
+    const submit=$('draft').querySelector('button.primary')
+    submit.before(el('h3',offer.name),el('p',offer.workspace_name,'muted'))
+    async function save(body){
+        const current=()=>epoch===accountNumber && $('popup').open && $('draft').contains(submit)
+        if(busy || !current())return false
+        busy=submit.disabled=true
+        if(decline)decline.disabled=true
+        try{
+            const result=await request('/campaign-transfers/'+encodeURIComponent(offer.id),'POST',body)
+            if(epoch===accountNumber){
+                if(current())$('popup').close()
+                await start(result?.id||workspace?.id)
+            }
+        }catch(error){
+            if(current()){
+                await campaignTransfers()
+                if(epoch===accountNumber)report(error)
+            }
+        }
+        return false
+    }
+    if(!incoming){
+        submit.before(el('p',tr('Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.')))
+        return
+    }
+    submit.before(el('p',tr('You will own the campaign. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Previous public links will stop working. Declining returns the campaign to the sender.')))
+    choice=add(tr('Destination'),allowed.length?'':'new','select',[
+        [tr('Choose a workspace'),''],...allowed.map(w=>[w.name,w.id]),[tr('Create a new workspace'),'new']
+    ])
+    name=add(tr('Workspace name'))
+    name.autocomplete='off'
+    choice.onchange=()=>{
+        name.parentElement.hidden=choice.value!=='new'
+        submit.disabled=busy||!choice.value
+    }
+    choice.onchange()
+    decline=button(tr('Decline transfer'),()=>save({action:'decline'}))
+    submit.after(decline)
 }

@@ -180,6 +180,12 @@ body.hybrid #pwq-reader > div button.refresh-action[data-glyph] {
     border-radius:50%; width:34px; height:34px; padding:0;
     background:var(--pwq-selected); border:1px solid var(--pwq-accent); color:var(--pwq-accent);
 }
+#pwq-reader header .transfers-pending {position:relative}
+#pwq-reader header .transfers-pending::after {
+    content:""; position:absolute; inset-block-start:-2px; inset-inline-end:-2px;
+    width:9px; height:9px; background:var(--pwq-accent); border-radius:50%;
+    border:2px solid var(--pwq-sidebar);
+}
 #pwq-reader header [data-account-menu] {
     position:absolute; z-index:5; inset-block-start:100%; inset-inline-end:16px;
     display:flex; flex-flow:column; align-items:stretch; background:var(--pwq-sidebar);

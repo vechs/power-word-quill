@@ -281,6 +281,7 @@ async function start(preferred) {
     // workspaces invalidates the previous account generation and would
     // otherwise display the first session before opening account settings.
     await switchTo(space,hash==='#account')
+    if(!demo && typeof refreshTransferCount==='function')void refreshTransferCount()
     if(!demo && typeof pendingLink==='function' && pendingLink() && workspace===space)await reviewInvitation()
     if(invite && workspace===space){
         const session=workspace?.id===ids[0]&&catalog?.sessions.find(s=>s.id===ids[1]+'/'+ids[2])
@@ -1916,7 +1917,7 @@ async function leaveCampaign(cid,name){
     if(epoch!==accountNumber || space!==workspace)return
     const me=members.find(m=>m.user_id===space.user_id)
     if(!me)throw Error('Campaign membership changed. Refresh and try again.')
-    const others=members.filter(m=>m.user_id!==me.user_id)
+    const others=members.filter(m=>m.user_id!==me.user_id && !m.guest_until)
     const add=modal('Leave '+name+'?', 'Leave campaign', async()=>{
         if(epoch!==accountNumber || space!==workspace)throw Error('Your workspace changed.')
         const body={action:'leave'}
@@ -1932,14 +1933,15 @@ async function leaveCampaign(cid,name){
         if(epoch===accountNumber){
             $('popup').close()
             await start(space.id)
-            notice(body.action==='delete'?'Campaign deleted from this server.':'You left '+name+'.')
+            notice(body.action==='transfer'?tr('Transfer sent. Check Campaign transfers in your account menu.'):
+                body.action==='delete'?'Campaign deleted from this server.':'You left '+name+'.')
         }
     })
     const submit=$('draft').querySelector('button.primary')
     const message=el('p','You will lose access on all your devices. Shared work stays with the campaign. Local copies are unchanged.')
     submit.before(message)
     if(!me.campaign_owner)return
-    message.textContent='Transfer ownership to a current member and leave, or permanently delete this campaign for everyone on the server.'
+    message.textContent=tr('Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu.')
     if(!others.length)message.append(' To transfer ownership, invite someone first and wait for them to join.')
     const choice=add('Campaign ownership','','select',[
         ['Choose an action',''],...others.map(m=>['Transfer to '+m.name,m.user_id]),['Delete all campaign data','delete']
@@ -1952,7 +1954,7 @@ async function leaveCampaign(cid,name){
         const remove=choice.value==='delete'
         if(!remove)confirmation.value=''
         warning.hidden=confirmation.parentElement.hidden=!remove
-        submit.textContent=remove?'Delete campaign':'Transfer and leave'
+        submit.textContent=remove?'Delete campaign':'Send transfer'
         submit.classList.toggle('destructive',remove)
         submit.disabled=!choice.value || (remove&&confirmation.value!=='DELETE')
     }

@@ -6,7 +6,7 @@ import json
 import secrets
 import subprocess
 
-from accounts import api
+from accounts import accept_handoff, api, seed_legacy_transfer
 from media import database, server, uid
 
 
@@ -48,7 +48,13 @@ def campaign_lifecycle(owner, password, west, east):
     assert api(east, camp + "/materials", player)[0]["title"] == note["title"]
     api(west, camp + "/leave", owner, dict(action="transfer", successor=member["user_id"]), status=204)
     assert page not in api(east, path, owner)
-    api(east, camp + "/leave", player, dict(action="delete", confirmation="DELETE"), status=204)
+    api(east, camp + "/materials", player, status=404)
+    destination = accept_handoff(east, player, cid, name="Firstmate's tables")
+    moved = destination + "/campaigns/" + cid
+    assert api(west, destination + "/campaigns", player) == [page]
+    assert api(west, moved + "/materials", player)[0]["title"] == note["title"]
+    api(west, moved + "/materials", owner, status=404)
+    api(east, moved + "/leave", player, dict(action="delete", confirmation="DELETE"), status=204)
     assert [item["name"] for item in api(west, path, owner)] == ["Hidden"]
     api(west, camp + "/materials", owner, status=404)
 
@@ -189,8 +195,8 @@ def check(env, west, east):
     assert joined == (result[0] == 200)
     assert not api(west, path, owner)
 
-    api(west, workspace + "/campaigns/" + cid + "/leave", owner,
-        dict(action="transfer", successor=member["user_id"]), status=204)
+    # Delegated legacy owners still manage campaign-scoped invitations only.
+    seed_legacy_transfer(env, workspace, cid, member["user_id"])
     delegated = api(east, path, guest, dict(role="editor", campaign_id=cid))
     api(west, path + scope, owner, status=404)
     api(west, path, guest, status=403)

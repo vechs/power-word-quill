@@ -5,6 +5,7 @@ import secrets
 import subprocess
 import urllib.error
 import urllib.request
+from uuid import UUID
 
 from media import wav_header, database, server, uid
 
@@ -25,6 +26,37 @@ def api(base, path, token=None, body=None, method=None, status=200):
         assert response.status == status, (path, response.status, status)
         if response.status == 200:
             return json.load(response)
+
+
+def seed_legacy_transfer(env, workspace, campaign, successor):
+    """Reproduce an old in-place transfer in a disposable pre-existing workspace."""
+    wid, cid, user = map(UUID, (workspace.rsplit("/", 1)[-1], campaign, successor))
+    sql = f"""
+        INSERT INTO campaign_owners(workspace_id,campaign_id,user_id)
+        VALUES ('{wid}','{cid}','{user}');
+        INSERT INTO campaign_departures(workspace_id,campaign_id,user_id)
+        SELECT workspace_id,'{cid}',user_id FROM memberships
+        WHERE workspace_id='{wid}' AND role='owner';
+        DELETE FROM invitations WHERE workspace_id='{wid}' AND campaign_id='{cid}';
+    """
+    subprocess.run(["psql", "-Xq", "-v", "ON_ERROR_STOP=1", env["PWQ_DATABASE_URL"], "-c", sql],
+                   check=True, timeout=10)
+
+
+def accept_handoff(base, recipient, cid, **destination):
+    """Accept only the matching pending campaign into a recipient-owned workspace."""
+    path = "/campaign-transfers"
+    pending, = [row for row in api(base, path, recipient) if row["campaign_id"] == cid]
+    assert pending["direction"] == "incoming"
+    assert pending["workspace_id"] not in pending["allowed_workspaces"]
+    if "workspace_id" in destination:
+        assert destination["workspace_id"] in pending["allowed_workspaces"]
+    result = api(base, path + "/" + pending["id"], recipient, dict(action="accept", **destination))
+    assert result["id"] != pending["workspace_id"]
+    if "workspace_id" in destination:
+        assert result["id"] == destination["workspace_id"]
+    assert not any(row["id"] == pending["id"] for row in api(base, path, recipient))
+    return "/workspaces/" + result["id"]
 
 
 def passwords(env):
@@ -160,9 +192,19 @@ def administration(env):
         call(path, admin, update, "PATCH", 204)
         assert call(ws+"/catalog", candidate["token"])["role"] == "editor"
         call(path, admin, update, "PATCH", 409)
-        # One delegated campaign must not acquire another owner during transfer.
+        # A legacy delegated campaign must not acquire another owner when
+        # transferring ownership of its workspace.
         leave = ws+"/campaigns/"+cid+"/leave"
-        call(leave, admin, dict(action="transfer", successor=scoped["user_id"]), status=204)
+        seed_legacy_transfer(env, ws, cid, scoped["user_id"])
+        # Changing the enclosing workspace owner during a pending move could
+        # grant the wrong account access when a cancelled offer is restored.
+        call(leave, scoped["token"], dict(action="transfer", successor=candidate["user_id"]), status=204)
+        call(path, admin, transfer, "PATCH", 409)
+        offer, = call("/campaign-transfers", scoped["token"])
+        assert offer["direction"] == "outgoing" and offer["campaign_id"] == cid
+        call("/campaign-transfers/" + offer["id"], scoped["token"], dict(action="cancel"), status=204)
+        assert call(ws + "/catalog", scoped["token"])["owned_campaigns"] == [cid]
+        call(leave, admin, dict(action="delete", confirmation="DELETE"), status=404)
         unused = call(ws+"/invitations", admin, {"role":"player"})
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda _: call(path, admin, transfer, "PATCH", None), range(2)))

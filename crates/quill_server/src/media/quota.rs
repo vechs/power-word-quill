@@ -18,7 +18,7 @@ async fn lock(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
     Ok(())
 }
 
-pub(super) async fn check(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
+pub(crate) async fn check(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
     lock(tx, wid).await?;
     let limit: Option<i64> = sqlx::query_scalar(
         "SELECT least(owner_limit,operator_limit) FROM recording_limits WHERE workspace_id=$1",
@@ -30,7 +30,7 @@ pub(super) async fn check(tx: &mut Tx, wid: Uuid) -> ApiResult<()> {
     if let Some(limit) = limit {
         // READ COMMITTED now sees every prior reservation and our new row.
         let over: bool = sqlx::query_scalar(
-            "SELECT sum(CASE WHEN retired THEN received ELSE size END)>$2::bigint
+            "SELECT coalesce(sum(CASE WHEN retired THEN received ELSE size END),0)>$2::bigint
              FROM audio_uploads WHERE workspace_id=$1",
         )
         .bind(wid)

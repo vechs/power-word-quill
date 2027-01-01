@@ -144,16 +144,14 @@ async fn lock_access(
     access: Access,
 ) -> ApiResult<()> {
     let m = user.lock_workspace(tx, wid).await?;
-    let gm = m.check(cid, false)? == "gm";
+    if m.check(cid, false)? != "gm" && !(matches!(access, Access::Design) && m.owns(cid)) {
+        return Err(DENIED);
+    }
     sqlx::query("SELECT id FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE")
         .bind(wid)
         .bind(cid)
         .fetch_one(&mut **tx)
         .await?;
-    if !gm && (!matches!(access, Access::Design) || !catalogue::owns(tx, wid, cid, user.id).await?)
-    {
-        return Err(DENIED);
-    }
     let enabled: bool = sqlx::query_scalar(
         "SELECT public.pwq_wizard_allowed(coalesce(
             (SELECT user_id FROM campaign_owners WHERE workspace_id=$1 AND campaign_id=$2),

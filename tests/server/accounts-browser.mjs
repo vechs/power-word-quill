@@ -8,6 +8,50 @@ async function probe(){
         check(action&&!action.disabled,'Missing action '+label)
         return action
     }
+    {
+    // An invitation to take ownership can arrive even with no workspace.
+    const offer={id:uid(),name:'<Synthetic>',direction:'incoming',workspace_id:uid(),workspace_name:'Coast'}
+    const other={id:uid(),name:'Other',role:'owner'}
+    const denied={id:uid(),name:'Unrelated',role:'viewer'}
+    offer.allowed_workspaces=[other.id,denied.id]
+    const requests=[]
+    let options=[]
+    const originalRequest=request,originalStart=start
+    start=async id=>requests.push(id)
+    request=async(path,method,body)=>{
+        if(path==='/workspaces')return options
+        if(path==='/campaign-transfers')return [offer]
+        check(path==='/campaign-transfers/'+offer.id&&method==='POST','Incorrect transfer')
+        requests.push(body)
+        return {id:other.id}
+    }
+    await campaignTransfers()
+    await buttonNamed('Review transfer').onclick()
+    check(form.querySelector('select').value==='new','Must allow creation without a destination')
+    form.querySelector('input').value='  New coast '
+    await form.onsubmit({preventDefault(){}})
+    check(requests[0]?.name==='New coast'&&requests[1]===other.id,'Transfer to new workspace')
+    options=[other,denied,{id:offer.workspace_id,name:'Source',role:'owner'}]
+    await campaignTransfers()
+    await buttonNamed('Review transfer').onclick()
+    const choices=form.querySelector('select')
+    check(choices.options.length===3&&choices.options[1].value===other.id,'Filter transfer choices')
+    choices.value=other.id
+    choices.onchange()
+    await form.onsubmit({preventDefault(){}})
+    check(requests[2].workspace_id===other.id,'Transfer to existing workspace')
+    await campaignTransfers()
+    await buttonNamed('Review transfer').onclick()
+    await buttonNamed('Decline transfer').onclick()
+    check(requests[4]?.action==='decline','Decline transfer')
+    offer.direction='outgoing'
+    await campaignTransfers()
+    await buttonNamed('Review transfer').onclick()
+    await form.onsubmit({preventDefault(){}})
+    check(requests[6]?.action==='cancel','Cancel transfer')
+    start=originalStart
+    request=originalRequest
+    }
     const sample={id:uid(),role:'viewer',hold_sessions:true,expires:'2030-01-01T00:00:00Z'}
     workspace={id:uid(),role:'owner'}
     const campaign={id:uid(),name:'Port'}

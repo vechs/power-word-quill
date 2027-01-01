@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 from uuid import uuid4
 
-from accounts import api
+from accounts import accept_handoff, api
 from media import database, server
 
 
@@ -232,7 +232,9 @@ def exercise(env, west, east):
     # A workspace default and an explicit, different campaign owner can
     # coexist. Exercise this separately from leave, which also removes access.
     sql(f"INSERT INTO campaign_owners(workspace_id,campaign_id,user_id) VALUES ('{wid}','{cid}','{editor['user_id']}')")
-    api(east, path, owner_device, status=403)
+    api(east, path, owner_device, status=404)
+    api(east, grant, owner, enable, "PUT", 404)
+    assert cid not in {row["id"] for row in api(east, ws + "/campaigns", owner)}
     assert api(west, path, editor["token"])["catalogue"]["available"]
     assert not api(east, path, gm)["catalogue"]["available"]
     sql(f"DELETE FROM campaign_owners WHERE {where}")
@@ -259,14 +261,27 @@ def exercise(env, west, east):
         api(gated, path, owner, status=403)
         api(west, path + "/mcp", owner, dict(context=False))
         api(west, campaign + "/leave", owner, dict(action="transfer", successor=editor["user_id"]), status=204)
-        api(east, path, owner_device, status=404)
+        for token in [owner_device, owner, gm, editor["token"]]:
+            api(east, path, token, status=404)
+        destination = accept_handoff(east, editor["token"], cid, name="Wizard destination")
+        campaign = destination + "/campaigns/" + cid
+        path = campaign + "/wizard"
+        grant, review = campaign + "/owner-gm", path + "/review"
+        where = f"workspace_id='{destination.split('/')[-1]}' AND campaign_id='{cid}'"
+        # Old grants, secrets, provider and credentials stay behind.
+        for token in [owner_device, owner, gm]:
+            api(west, path, token, status=404)
+        assert not sql(f"SELECT 1 FROM campaign_gm_grants WHERE campaign_id='{cid}'")
+        assert not sql(f"SELECT 1 FROM wizard_keys WHERE campaign_id='{cid}'")
+        invitation = api(east, destination + "/invitations", editor["token"], dict(role="gm", campaign_id=cid))
+        api(west, "/join", gm, invitation)
         api(gated, path, gm, status=403)
         sql(f"INSERT INTO intelligence_plans VALUES ('{editor['user_id']}',100,now()+interval '1 hour','west')")
-        assert api(gated, path, gm)["revision"] == 3
+        moved = api(gated, path, gm)
+        assert moved["revision"] == 3 and moved["drafts"] == edited["drafts"]
+        assert moved["review_provider"] == "none"
         assert api(gated, path, editor["token"])["catalogue"]["available"]
         api(gated, path + "/mcp", editor["token"], dict(context=False), status=403)
-        assert not sql(f"SELECT 1 FROM campaign_gm_grants WHERE {where}")
-        assert not sql(f"SELECT 1 FROM wizard_keys WHERE {where}")
         api(east, grant, editor["token"], enable, "PUT", 204)
         api(gated, path, editor["token"])
         api(west, grant, editor["token"], disable, "PUT", 204)
@@ -293,7 +308,7 @@ def exercise(env, west, east):
     assert saved["drafts"][0]["draft"] == item
     api(west,wizard+"/review",fifth,dict(base=2,id=saved["drafts"][0]["id"]),status=409)
     api(west,wizard,fifth,dict(base=2,system="pf2e"),"PUT",409)
-    api(west, ws + "/members/" + guide["user_id"], owner, method="DELETE", status=204)
+    api(west, destination + "/members/" + guide["user_id"], editor["token"], method="DELETE", status=204)
     api(east, path, gm, status=404)
     api(west, campaign + "/leave", editor["token"], dict(action="delete", confirmation="DELETE"), status=204)
     for table in ["campaign_wizards", "wizard_drafts"]:

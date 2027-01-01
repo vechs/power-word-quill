@@ -14,8 +14,8 @@ impl App {
             return ticket.parse::<u64>().ok() == Some(self.accounts.refresh);
         }
         match tag {
-            "a:spaces" | "a:identity" | "a:policy" | "a:providers" | "a:password-changed"
-            | "a:end" => true,
+            "a:handoff-count" | "a:spaces" | "a:identity" | "a:policy" | "a:providers"
+            | "a:password-changed" | "a:end" => true,
             "a:members" | "a:devices" | "a:hints" | "a:workers" | "a:usage" | "a:links" => {
                 generation == self.generation
             }
@@ -77,7 +77,7 @@ impl App {
             }
             match action {
                 "a:preferences" => return,
-                "a:signout" | "a:profile" | "a:security" => self.exit_preferences(),
+                "a:signout" | "a:profile" | "a:security" | "a:handoffs" => self.exit_preferences(),
                 "a:cancel-preferences" => {
                     self.exit_preferences();
                     return;
@@ -200,6 +200,9 @@ impl App {
             a if a.starts_with("a:relay") && self.administration_available() => {
                 self.relay_action(a, value)
             }
+            a if a.starts_with("a:handoff") && self.administration_available() => {
+                self.handoff_action(a)
+            }
             "a:security" => self.go("Settings"),
             a if a.starts_with("a:section:") => self.select_admin_section(a),
             "a:workspace-admin" if self.administration_available() => self.go("WorkspaceAdmin"),
@@ -317,6 +320,18 @@ impl App {
             self.wizard_error(tag, status, message);
             return;
         }
+        if tag == "a:handoff-count" {
+            return; // Older servers do not expose an inbox.
+        }
+        if tag == "a:handoff-saved" {
+            self.open("a:handoffs");
+            self.accounts.handoffs = Value::Null;
+            self.notice = "Check the transfer status before trying again.".into();
+            if status != 0 {
+                message.clone_into(&mut self.notice);
+            }
+            return;
+        }
         if tag == "a:relay-recorded" {
             self.close();
             self.notice="Roll recording stopped. Check saved rolls, the active room and your access before reconnecting.".into();
@@ -403,7 +418,12 @@ impl App {
                     self.request("a:identity", "GET", "/account/settings", Value::Null);
                 }
                 self.switch_space(&id);
+                self.accounts.incoming = 0;
+                if self.administration_available() && self.accounts.invite.is_empty() {
+                    self.request("a:handoff-count", "GET", "/campaign-transfers", Value::Null);
+                }
             }
+            t if t.starts_with("a:handoff") => self.handoff_reply(t, data),
             "a:cycle" => {
                 self.request(
                     "a:cycled",
@@ -512,6 +532,7 @@ impl App {
         let a = &self.accounts;
         let info = &a.review;
         match self.modal.as_str() {
+            "a:handoffs" | "a:handoff-review" => self.handoff_modal(),
             "a:relay" => self.relay_modal(),
             "a:loading" => sheet(
                 "Workspace",

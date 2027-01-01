@@ -741,15 +741,15 @@ impl App {
                 )];
                 if self.campaign_owner() {
                     let mut choices = vec![("".into(), "Choose an action".into())];
-                    for member in list(d)
-                        .iter()
-                        .filter(|v| v["user_id"] != self.workspace["user_id"])
-                    {
+                    for member in list(d).iter().filter(|v| {
+                        v["user_id"] != self.workspace["user_id"] && v["guest_until"].is_null()
+                    }) {
                         choices.push((
                             s(member, "user_id").into(),
                             format!("Transfer to {}", s(member, "name")),
                         ));
                     }
+                    fields.push(caption("p", "Sending a transfer pauses access for everyone. Acceptance disables public links and integrations and removes access grants and invitations. You can cancel a pending transfer from your account menu."));
                     choices.push(("delete".into(), "Delete all campaign data".into()));
                     fields.push(selector(
                         "Campaign ownership",
@@ -769,7 +769,7 @@ impl App {
                     "delete" => "Delete campaign",
                     "" if self.campaign_owner() => "Choose an action",
                     "" => "Leave campaign",
-                    _ => "Transfer and leave",
+                    _ => "Send transfer",
                 };
                 fields.push(row(vec![
                     command("Cancel", "close"),
@@ -895,7 +895,7 @@ impl App {
                     let id = self.get("owner");
                     if id == "delete" && self.get("confirmation") == "DELETE" {
                         json!({"action":"delete","confirmation":"DELETE"})
-                    } else if list(d).iter().any(|m| m["user_id"] == id && m["user_id"] != self.workspace["user_id"]) {
+                    } else if list(d).iter().any(|m| m["user_id"] == id && m["user_id"] != self.workspace["user_id"] && m["guest_until"].is_null()) {
                         json!({"action":"transfer","successor":id})
                     } else {
                         self.notice = "Choose a successor or confirm deletion by typing DELETE.".into();

@@ -312,3 +312,5 @@ section.login-qr{display:grid;gap:.8rem;justify-items:center;text-align:center;m
 .licenses summary{cursor:pointer;padding:.75rem 0;border-bottom:1px solid var(--edge);color:var(--gold)}
 .licenses details[open] summary{margin-bottom:.75rem}
 .licenses .preserve{line-height:1.55;overflow-wrap:anywhere}
+#manage.transfers-pending{position:relative}
+#manage.transfers-pending::after{content:"";position:absolute;inset-block-start:-2px;inset-inline-end:-2px;width:9px;height:9px;background:var(--gold);border:2px solid var(--paper);border-radius:50%}

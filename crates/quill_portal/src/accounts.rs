@@ -3,6 +3,7 @@ use super::*;
 mod billing;
 mod bridge;
 mod grants;
+mod handoffs;
 mod library;
 mod licenses;
 mod manage;
@@ -65,6 +66,8 @@ pub(crate) struct State {
     expanded_campaign: String,
     review: Value,
     devices: Value,
+    handoffs: Value,
+    incoming: usize,
     usage: Value,
     members: Value,
     workers: Value,

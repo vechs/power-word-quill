@@ -4,6 +4,7 @@ mod activity;
 pub(crate) mod admin;
 mod departures;
 mod factor;
+mod transfers;
 pub(super) use factor::factor_key;
 pub(crate) mod hints;
 mod invitations;
@@ -75,6 +76,8 @@ pub(super) fn routes() -> Result<Router<AppState>, &'static str> {
         )
         .route("/account/activity", get(activity::list))
         .route("/account/logout-others", post(password::logout_others))
+        .route("/campaign-transfers", get(transfers::inbox))
+        .route("/campaign-transfers/{id}", post(transfers::decide))
         .route("/workspaces", get(workspaces).post(create_workspace))
         .route(
             "/workspaces/{wid}/invitations",
@@ -308,7 +311,13 @@ impl Membership {
                 COALESCE((SELECT jsonb_object_agg(campaign_id,rejoined_as) FROM campaign_departures
                           WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NOT NULL),'{}'::jsonb),
                 ARRAY(SELECT campaign_id FROM campaign_departures WHERE workspace_id=$1 AND user_id=$2 AND rejoined_as IS NULL
-                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1),
+                      UNION ALL SELECT campaign_id FROM deleted_campaigns WHERE workspace_id=$1
+                      -- Legacy in-place transfers can coexist with a workspace default.
+                      UNION ALL SELECT o.campaign_id FROM campaign_owners o
+                       WHERE o.workspace_id=$1 AND o.user_id<>$2 AND memberships.role='owner'
+                         AND NOT EXISTS(SELECT FROM campaign_departures d
+                          WHERE (d.workspace_id,d.user_id,d.campaign_id)=($1,$2,o.campaign_id)
+                            AND d.rejoined_as IS NOT NULL)),
                 ARRAY(SELECT campaign_id FROM campaign_owner_gms WHERE workspace_id=$1 AND user_id=$2)
              FROM memberships
             WHERE workspace_id=$1 AND user_id=$2 AND (guest_until IS NULL OR guest_until>clock_timestamp()) FOR SHARE",
@@ -934,35 +943,42 @@ async fn create_workspace(
 ) -> ApiResult<Json<Value>> {
     user.account()?;
     let name = body["name"].as_str().ok_or(INVALID)?.trim();
+    let mut tx = user.begin(&state.pool).await?;
+    let (wid, cap) = new_workspace(&mut tx, user.id, name).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"id":wid,"operator_limit":cap})))
+}
+
+async fn new_workspace(tx: &mut Tx, owner: Uuid, name: &str) -> ApiResult<(Uuid, Option<i64>)> {
+    let name = name.trim();
     if name.is_empty() || name.len() > 160 {
         return Err(INVALID);
     }
     let wid = Uuid::new_v4();
-    let mut tx = user.begin(&state.pool).await?;
     sqlx::query("INSERT INTO workspaces VALUES($1,$2)")
         .bind(wid)
         .bind(name)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    let cap = media::quota::initialise(&mut tx, wid).await?;
+    let cap = media::quota::initialise(tx, wid).await?;
     sqlx::query("INSERT INTO memberships VALUES ($1,$2,'owner',NULL)")
         .bind(wid)
-        .bind(user.id)
-        .execute(&mut *tx)
+        .bind(owner)
+        .execute(&mut **tx)
         .await?;
     admin::audit(
-        &mut tx,
+        tx,
         wid,
-        user.id,
+        owner,
         "Created workspace",
         None,
         None,
         Some("owner"),
     )
     .await?;
-    tx.commit().await?;
-    Ok(Json(json!({"id":wid,"operator_limit":cap})))
+    Ok((wid, cap))
 }
+
 #[derive(Deserialize)]
 struct MemberFilter {
     campaign_id: Option<Uuid>,
@@ -1007,7 +1023,8 @@ async fn remove(
 ) -> ApiResult<StatusCode> {
     let mut tx = user.owner(&state.pool, wid).await?;
     sqlx::query("DELETE FROM memberships WHERE workspace_id=$1 AND user_id=$2 AND role<>'owner'
-        AND NOT EXISTS (SELECT FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2) RETURNING user_id")
+        AND NOT EXISTS (SELECT FROM campaign_owners WHERE workspace_id=$1 AND user_id=$2)
+        AND NOT EXISTS (SELECT FROM campaign_transfers WHERE workspace_id=$1 AND $2 IN (sender,recipient)) RETURNING user_id")
         .bind(wid).bind(target).fetch_one(&mut *tx).await?;
     sqlx::query(
         "UPDATE materials SET recipients=array_remove(recipients,$2),version=version+1

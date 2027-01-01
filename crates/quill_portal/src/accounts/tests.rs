@@ -1518,3 +1518,100 @@ fn level_changes_target_the_campaign_assignment_and_include_the_seen_value() {
     app.accounts_action("a:level:a", "");
     assert_eq!(app.modal, "a:players");
 }
+
+fn open_offer(app: &mut App, direction: &str) {
+    app.accounts_action("a:handoffs", "");
+    assert_eq!(request(app)["path"], "/campaign-transfers");
+    app.accounts_reply("a:handoffs",json!([{"id":"offer","campaign_id":"c","name":"Coast","workspace_id":"source","workspace_name":"Harbour","direction":direction,"allowed_workspaces":["w","source","borrowed"]}]));
+    assert!(contains(&app.accounts_modal(), "Review transfer"));
+    app.accounts_action("a:handoff-review:offer", "");
+}
+
+#[test]
+fn account_transfer_needs_no_workspace_and_creates_only_on_explicit_acceptance() {
+    let mut app = App::default();
+    app.accounts_reply("a:spaces", json!([]));
+    assert_eq!(request(&app)["path"], "/campaign-transfers");
+    app.accounts_reply(
+        "a:handoff-count",
+        json!([{"direction":"incoming"},{"direction":"outgoing"}]),
+    );
+    assert!(
+        app.account_destinations()
+            .iter()
+            .any(|n| n.text == "Campaign transfers · 1")
+    );
+    open_offer(&mut app, "incoming");
+    assert!(contains(&app.accounts_modal(), "Workspace name"));
+    app.accounts_action("a:handoff-accept", "");
+    assert_eq!(request(&app)["method"], "GET");
+    app.set("workspace-name", " North ");
+    app.accounts_action("a:handoff-accept", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"action":"accept","name":"North"})
+    );
+    assert_eq!(request(&app)["path"], "/campaign-transfers/offer");
+    let count = app.effects.len();
+    app.accounts_action("a:handoff-decline", "");
+    assert_eq!(app.effects.len(), count);
+    app.accounts_reply("a:handoff-saved", json!({"id":"new-id"}));
+    assert_eq!(request(&app)["path"], "/workspaces");
+    assert_eq!(app.accounts.preferred, "new-id");
+    assert_eq!(app.accounts.new_campaign, "c");
+}
+
+#[test]
+fn campaign_transfer_rechecks_owned_destinations_and_pending_direction() {
+    let mut app = workspace();
+    app.accounts.spaces = vec![
+        json!({"id":"w","role":"owner","name":"Destination"}),
+        json!({"id":"source","role":"owner"}),
+        json!({"id":"borrowed","role":"player"}),
+        json!({"id":"ineligible","role":"owner"}),
+    ];
+    open_offer(&mut app, "incoming");
+    app.accounts_action("a:handoff-cancel", "");
+    for invalid in ["source", "borrowed", "ineligible", "missing"] {
+        app.set("destination", invalid);
+        app.accounts_action("a:handoff-accept", "");
+        assert_eq!(request(&app)["method"], "GET");
+    }
+    app.set("destination", "w");
+    app.accounts_action("a:handoff-accept", "");
+    assert_eq!(
+        request(&app)["body"],
+        json!({"action":"accept","workspace_id":"w"})
+    );
+    app.accounts_error("a:handoff-saved", 0, "unknown");
+    assert!(!contains(&app.accounts_modal(), "Accept transfer"));
+    open_offer(&mut app, "outgoing");
+    app.accounts_action("a:handoff-decline", "");
+    assert_eq!(request(&app)["method"], "GET");
+    app.accounts_action("a:handoff-cancel", "");
+    assert_eq!(request(&app)["body"], json!({"action":"cancel"}));
+    app.accounts_reply("a:handoff-saved", Value::Null);
+    open_offer(&mut app, "incoming");
+    app.accounts_action("a:handoff-decline", "");
+    assert_eq!(request(&app)["body"], json!({"action":"decline"}));
+}
+
+#[test]
+fn transfers_are_hidden_on_demo_and_restricted_qr_logins() {
+    for mut app in [
+        App {
+            demo: true,
+            ..workspace()
+        },
+        workspace(),
+    ] {
+        app.accounts.qr = !app.demo;
+        assert!(
+            !app.account_destinations()
+                .iter()
+                .any(|n| n.action == "a:handoffs")
+        );
+        app.accounts_action("a:handoffs", "");
+        assert!(app.effects.is_empty());
+    }
+}

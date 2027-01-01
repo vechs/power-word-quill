@@ -4,7 +4,8 @@ import json
 import urllib.error
 import urllib.request
 
-from media import run, uid
+from accounts import accept_handoff, seed_legacy_transfer
+from media import database, server, uid
 
 
 def exercise_private_sync(call, materials, item, png, gm, player):
@@ -379,7 +380,8 @@ def exercise_discussion(call, materials, item, player, gm, viewer, admin, editor
     call(path + "?base=5", token, method="DELETE", status=204)
 
 
-def test(base, password):
+def test(base, env):
+    password = env["PWQ_ADMIN_PASSWORD"]
     def call(path, token=None, data=None, *, method=None, status=200):
         headers = {"Content-Type": "application/json"}
         if token:
@@ -672,11 +674,11 @@ def test(base, password):
     assert not call(ws + "/catalog", viewer)["sessions"]
     call("/devices/" + device["id"], admin, method="DELETE", status=204)
     call("/workspaces", pub, status=401)
-    exercise_departures(call, login, password, initial)
+    exercise_departures(base, env, call, login, password, dict(initial, live=False))
     print("Session sync, CAS, revocation, private materials and discussion passed")
 
 
-def exercise_departures(call, login, password, initial):
+def exercise_departures(base, env, call, login, password, initial):
     admin = login["token"]
     ws = "/workspaces/" + call("/workspaces", admin, {"name": "Island"})["id"]
     cid, other = uid(), uid()
@@ -734,9 +736,9 @@ def exercise_departures(call, login, password, initial):
     call(ws + "/campaigns/" + cid + "/materials/" + uid(), admin,
          dict(base=0, kind="handout", title="Ferry", text="Test",
               visibility="selected", recipients=[broad["user_id"]]), method="PUT", status=400)
-    stale = call(ws + "/invitations", admin, dict(role="editor", campaign_id=cid))
-    call(endpoint, admin, chosen, status=204)
-    call("/join", broad["token"], stale, status=403)
+    # Start from the delegated in-place grant left by an older release.
+    # The next transfer must take this campaign out of the old workspace.
+    seed_legacy_transfer(env, ws, cid, promoted["user_id"])
     call(session, native, status=404)
     call(endpoint, admin, delete, status=404)
     call(ws + "/invitations", admin, dict(role="editor", campaign_id=cid), status=404)
@@ -769,16 +771,26 @@ def exercise_departures(call, login, password, initial):
     call(endpoint, admin, leave, status=204)
     call(publish, first, dict(initial, campaign_id=other), method="PUT", status=403)
     call(publish, first, dict(initial, campaign_id=cid, id=uid(), operation_id=uid()), method="PUT")
+    stale = call(ws + "/invitations", first, dict(role="editor", campaign_id=cid))
     call(endpoint, first, dict(chosen, successor=invited["user_id"]), status=204)
+    call("/join", broad["token"], stale, status=403)
     call(session, first, status=404)
     second = invited["token"]
-    assert [m["name"] for m in call(members, second) if m["campaign_owner"]] == ["casey"]
-    call(endpoint, second, delete, status=204)
-    assert not call("/workspaces", second)
     call(session, second, status=404)
+    destination = accept_handoff(base, second, cid, name="Casey's library")
+    new_session = destination + "/sessions/" + cid + "/" + initial["id"]
+    assert call(new_session, second)["id"] == initial["id"]
+    for former in [admin, first, broad["token"]]:
+        call(new_session, former, status=404)
+    roster = call(destination + "/members?campaign_id=" + cid, second)
+    assert [m["name"] for m in roster if m["campaign_owner"]] == ["casey"]
+    call(destination + "/campaigns/" + cid + "/leave", second, delete, status=204)
+    assert not call(destination + "/campaigns", second)
+    call(new_session, second, status=404)
     call(publish, admin, dict(initial, campaign_id=cid), method="PUT", status=404)
     assert len(call(ws + "/catalog", admin)["sessions"]) == 1
 
 
 if __name__ == "__main__":
-    run(test)
+    with database() as instance, server(instance) as host:
+        test(host, instance)

@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from urllib import request, error
 
-from accounts import api
+from accounts import accept_handoff, api
 from media import wav_header, database, server, uid
 
 
@@ -84,6 +84,9 @@ def exercise(env, base, other):
     assert sorted(attempts) == [200, 409]
     accepted = api(other, receipt, device)
     assert accepted == {"id": call(jobs, editor)[0]["id"], "version": 1, "status": "queued"}
+    handoff = dict(action="transfer", successor=account["user_id"])
+    call(camp + "/leave", admin, handoff, status=409)
+    assert not api(other, "/campaign-transfers", editor)
     assert len(call(jobs, editor)) == 1
     call(receipt, admin, status=404)
     call(jobs, editor, dict(prompt, prompt="Different text"), status=409)
@@ -326,9 +329,36 @@ def exercise(env, base, other):
     call(camp + "/leave", editor, dict(action="leave"), status=204)
     call("/join", editor, limited())
     assert not api(other, ws + "/catalog?view=true", editor)["sessions"]
-    call(camp + "/leave", admin, dict(action="transfer", successor=account["user_id"]), status=204)
-    assert len(call(session + "/audio", editor)) == 2
-    assert not call(access, editor)["members"]
+    headers, _ = raw(track + "speaker/listen", admin, method="POST", status=204)
+    old_playback = headers["Set-Cookie"].split(";")[0]
+    assert raw(track + "speaker", Cookie=old_playback)[1] == wav_header(50) + b"sound!"
+    call(camp + "/leave", admin, handoff, status=204)
+    raw(track + "speaker", Cookie=old_playback, status=401)
+    # Neither the sender nor the pending recipient can still use the old
+    # recording URL. Accept into a workspace created after the offer.
+    for who in (admin, editor):
+        raw(track + "speaker", who, status=404)
+    target = call("/workspaces", editor, dict(name="Harbour masters"))["id"]
+    # One byte short must leave the offer pending and consume no reservation.
+    usage = "/workspaces/" + target + "/usage"
+    call(usage, editor, dict(expected=None, bytes=99), "PUT", 204)
+    pending, = api(other, "/campaign-transfers", editor)
+    call("/campaign-transfers/" + pending["id"], editor,
+         dict(action="accept", workspace_id=target), status=507)
+    assert api(other, usage, editor)["reserved"] == 0
+    assert not call("/workspaces/" + target + "/campaigns", editor)
+    call(usage, editor, dict(expected=99, bytes=100), "PUT", 204)
+    destination = accept_handoff(other, editor, cid, workspace_id=target)
+    assert call(usage, editor)["reserved"] == 100
+    assert call(ws + "/usage", admin)["reserved"] == 0
+    moved = destination + "/sessions/" + cid + "/" + sid
+    assert call(moved, editor)["lines"] == [line]
+    assert len(call(moved + "/audio", editor)) == 2
+    assert raw(moved + "/audio/speaker", editor)[1] == wav_header(50) + b"sound!"
+    assert {a["kind"] for a in call(moved + "/annotations", editor)["annotations"]} == {"scene", "flag"}
+    assert not call(destination + "/campaigns/" + cid + "/access", editor)["members"]
+    raw(moved + "/audio/speaker", admin, status=404)
+    call(moved, admin, status=404)
     print("Campaign visibility, cross-replica revocation, copy, media, workers and publication passed")
 
 

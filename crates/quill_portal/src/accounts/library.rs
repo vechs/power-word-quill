@@ -8,6 +8,17 @@ impl App {
             command("Preferences", "a:preferences"),
             command("Security", "a:security"),
         ];
+        if self.administration_available() {
+            let action = if self.accounts.incoming == 0 {
+                command("Campaign transfers", "a:handoffs")
+            } else {
+                button(
+                    format!("Campaign transfers · {}", self.accounts.incoming),
+                    "a:handoffs",
+                )
+            };
+            entries.push(action.glyph(Glyph::Transfer.path()));
+        }
         if self.has_plan() {
             entries.push(command("Plan and usage", "a:plan"));
         }
@@ -83,10 +94,19 @@ impl App {
                 quill_design::navigation::avatar(self.logged_in.then_some(name)),
                 "a:menu",
             )
-            .class("avatar")
+            .class(if a.incoming > 0 {
+                "avatar transfers-pending"
+            } else {
+                "avatar"
+            })
             .key("manage")
             .checked(a.menu)
-            .hint(if self.logged_in {
+            .hint(if self.logged_in && a.incoming > 0 {
+                format!(
+                    "{name} · Account settings · {} campaign transfers pending",
+                    a.incoming
+                )
+            } else if self.logged_in {
                 format!("{name} · Account settings")
             } else {
                 "Account menu".into()
