@@ -143,22 +143,22 @@ async fn search(
         let (total, page):(i64,Value)=sqlx::query_as(
             "WITH candidates AS (
                 SELECT CASE WHEN workspace_id IS NULL THEN 1 ELSE 2 END AS tier,
-                  id, collection, draft->>'name' AS name, draft->'level' AS level, draft->'adjustment' AS adjustment
+                  id, collection, draft->>'name' AS name, draft->'level' AS level, draft->'adjustment' AS adjustment, game_sources
                 FROM wizard_monsters WHERE
                   (($4 AND workspace_id IS NULL AND author=$3) OR
                    ($5 AND workspace_id=$1 AND (shared OR author=$3)))
                   AND (strpos(lower(draft->>'name'), lower($7))>0 OR strpos(lower(collection), lower($7))>0)
                 UNION ALL
-                SELECT 3,id,collection,draft->>'name',draft->'level',draft->'adjustment'
+                SELECT 3,id,collection,draft->>'name',draft->'level',draft->'adjustment',game_sources
                 FROM wizard_drafts WHERE $6 AND workspace_id=$1 AND campaign_id=$2 AND system='pf2e'
-                  AND status='saved' AND draft->>'kind'='monster' AND ($3 IS NOT NULL OR citations='[]')
+                  AND status='saved' AND draft->>'kind'='monster' AND ($3 IS NOT NULL OR (citations='[]' AND pwq_game_ai_allowed(game_sources)))
                   AND (strpos(lower(draft->>'name'), lower($7))>0 OR ($3 IS NOT NULL AND strpos(lower(collection), lower($7))>0))
             ), page AS (
                 SELECT * FROM candidates ORDER BY tier,lower(name),id LIMIT $8 OFFSET $9
             )
             SELECT (SELECT count(*) FROM candidates),
                 coalesce(jsonb_agg(jsonb_build_object('tier',p.tier,'name',p.name,'level',p.level,
-                    'adjustment',p.adjustment,'collection',CASE WHEN $3 IS NOT NULL THEN p.collection END)
+                    'adjustment',p.adjustment,'game_sources',p.game_sources,'collection',CASE WHEN $3 IS NOT NULL THEN p.collection END)
                     || CASE WHEN p.tier=3 THEN '{}'::jsonb ELSE jsonb_build_object(
                         'id',m.id,'version',m.version,'shared',m.shared,'own',m.author=$3,'draft',m.draft) END
                     ORDER BY p.tier,lower(p.name),p.id),'[]'::jsonb)
@@ -176,6 +176,9 @@ async fn search(
             add_level(&mut projected, &row)?;
             if let Some(v) = &viewer {
                 projected["collection"] = row["collection"].take();
+                if row["game_sources"] != json!([]) {
+                    projected["game_sources"] = row["game_sources"].take();
+                }
                 if tier != 3 {
                     validate_draft(&row["draft"])?;
                     projected["editable"] =
@@ -195,6 +198,7 @@ async fn search(
                 filter.remaster,
                 index_offset,
                 PAGE_SIZE + 1 - rows.len(),
+                viewer.is_none(),
             )
             .await?,
         );
@@ -246,6 +250,8 @@ pub(crate) async fn encounter_monsters(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Mutation {
+    #[serde(default)]
+    source_ids: Vec<String>,
     base: i64,
     #[serde(default)]
     strike_ranges: bool,
@@ -370,6 +376,19 @@ async fn upsert(
     };
     let mut row = json!({"scope":body.scope,"id":id,"version":version,"editable":true,"shared":shared,
         "collection":collection,"draft":draft,"name":draft["name"]});
+    let prior = sqlx::query_scalar("SELECT game_sources FROM wizard_monsters WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let merged = rights::merge(prior, body.source_ids.clone()).await?;
+    if merged != json!([]) {
+        sqlx::query("UPDATE wizard_monsters SET game_sources=$2 WHERE id=$1")
+            .bind(id)
+            .bind(&merged)
+            .execute(&mut **tx)
+            .await?;
+        row["game_sources"] = merged;
+    }
     add_level(&mut row, draft)?;
     Ok(row)
 }

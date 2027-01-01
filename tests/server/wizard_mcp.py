@@ -86,7 +86,11 @@ def exercise(env, west, east):
     assert call('suggest_monster',base=1,**original) is None
     choices={"choices":{"actions":[{"name":"Signal","cost":1}]}}
     assert call('wizard_components',kind="actions",query="SiG")==choices
-    assert api(east,path+"/choices?kind=actions&q=Signal",gm)==choices
+    response=api(east,path+"/choices?kind=actions&q=Signal",gm)
+    assert response["choices"]==choices["choices"]
+    assert response["choice_sources"][0]["game_sources"][0]["license"]=="ORC"
+    assert api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]["ai"] is False
+    assert call('wizard_templates',kind='reference',query='Local')['templates']==[]
     api(east,path+"/choices?kind=actions&q=Signal",owner,status=403)
     rules=[dict(key="Resistance",type="cold",value=5)]
     assert call('validate_rule_elements',rules=rules)=={"valid":True}
@@ -211,13 +215,22 @@ if __name__=='__main__':
         archive=[dict(name='Signal',kind='action',data=dict(amount=5))]
         template=dict(system='pf2e',kind='monster',name='Sentinel',description='',level=1,ac=14,
                       hp=30,speed=20,fortitude=3,reflex=4,will=5,perception=6,preserved=archive)
-        path.write_text(json.dumps(dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
+        cache=dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
             dict(title='Sentinel',pack='pf2e.synthetic',draft=template),
             dict(title="Sentinel legacy",pack="pf2e.synthetic",draft=template,
                  remaster=False,publication="Early bestiary"),
             *(dict(title=f"Sentinel {i}",pack="pf2e.synthetic",draft=template,
                    remaster=True,publication="Revised bestiary") for i in range(21)),
-            dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
+            dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action'),
+            dict(title='Local only',pack='pf2e.actions',kind='reference',summary='action') ])
+        cache.update(format=6,projection='reviewed-content-v1',sources={})
+        for i,row in enumerate(cache['entries']):
+            key=f"{i:064x}"
+            row.update(source=key,license="ORC",publication=row.get("publication","Synthetic source"))
+            cache["sources"][key]=dict(id=key,system="pf2e",revision="test",publication=row["publication"],
+                license="ORC",notice="TX 9-307-067 Attribution Notice Reserved Material",ai=row["title"]!="Local only",export=True)
+        cache["choices"]["actions"]=[dict(value=v,source="0"*64) for v in cache["choices"]["actions"]]
+        path.write_text(json.dumps(cache))
         fixture['PWQ_PF2E_CACHE']=str(path)
         with server(fixture) as first,server(fixture) as second:
             exercise(fixture,first,second)

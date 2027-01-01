@@ -45,7 +45,7 @@ async fn scope(
     let action: Option<Value> = sqlx::query_scalar(
         "SELECT d.draft->'actions'->$5::int FROM wizard_drafts d JOIN campaign_wizards w USING (workspace_id,campaign_id,system)
          WHERE (d.workspace_id,d.campaign_id,d.id,w.revision) = ($1,$2,$3,$4)
-         AND d.system='pf2e' AND d.draft->>'kind'='monster' AND d.citations='[]' FOR SHARE OF d")
+         AND d.system='pf2e' AND d.draft->>'kind'='monster' AND d.citations='[]' AND pwq_game_ai_allowed(d.game_sources) FOR SHARE OF d")
         .bind(w).bind(c).bind(selection.id).bind(selection.base).bind(selection.index)
         .fetch_optional(&mut *tx).await?.flatten();
     let action = action.filter(Value::is_object).ok_or(ApiError(

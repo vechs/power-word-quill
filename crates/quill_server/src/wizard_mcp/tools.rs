@@ -235,13 +235,14 @@ impl Scope {
                 wizard::monsters::encounter_monsters(tx, w, c, &args).await
             }
             "wizard_status" if fields.is_empty() => {
-                let drafts:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',draft->>'name','kind',draft->>'kind','origin',origin,'status',status,'collection',collection) FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id LIMIT 100").bind(w).bind(c).fetch_all(&mut **tx).await?;
+                let drafts:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',id,'name',draft->>'name','kind',draft->>'kind','origin',origin,'status',status,'collection',collection) FROM wizard_drafts WHERE pwq_game_ai_allowed(game_sources) AND workspace_id=$1 AND campaign_id=$2 ORDER BY id LIMIT 100").bind(w).bind(c).fetch_all(&mut **tx).await?;
                 Ok(json!({"system":"pf2e","revision":self.revision,"drafts":drafts}))
             }
             "wizard_components" if fields.len() == 2 => {
                 wizard::templates::lookup(
                     fields.get("kind").and_then(Value::as_str).ok_or(INVALID)?,
                     fields.get("query").and_then(Value::as_str).ok_or(INVALID)?,
+                    true,
                 )
                 .await
             }
@@ -268,7 +269,7 @@ impl Scope {
                     .and_then(Value::as_u64)
                     .filter(|n| *n < MAX_COMPONENTS as u64)
                     .ok_or(INVALID)? as i32;
-                let action:Option<Value>=sqlx::query_scalar("SELECT draft->'actions'->($4::int) FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND draft->>'kind'='monster' AND draft->>'system'='pf2e' AND citations='[]'")
+                let action:Option<Value>=sqlx::query_scalar("SELECT draft->'actions'->($4::int) FROM wizard_drafts WHERE pwq_game_ai_allowed(game_sources) AND workspace_id=$1 AND campaign_id=$2 AND id=$3 AND draft->>'kind'='monster' AND draft->>'system'='pf2e' AND citations='[]'")
                     .bind(w).bind(c).bind(id).bind(idx).fetch_optional(&mut **tx).await?.flatten();
                 action.ok_or(INVALID)
             }
@@ -291,6 +292,7 @@ impl Scope {
                     fields.get("query").and_then(Value::as_str).ok_or(INVALID)?,
                     page,
                     remaster,
+                    true,
                 )
                 .await?;
                 for row in result["templates"].as_array_mut().ok_or(INVALID)? {

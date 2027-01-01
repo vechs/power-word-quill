@@ -289,6 +289,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
         77,
         include_str!("../migrations/0077_campaign_player_levels.sql"),
     ),
+    (78, include_str!("../migrations/0078_game_content.sql")),
 ];
 
 #[tokio::main]
