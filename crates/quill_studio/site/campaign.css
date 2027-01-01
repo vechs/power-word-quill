@@ -25,7 +25,21 @@ body.hybrid #pwq-reader > div {
             position:absolute; inset:auto auto auto var(--inset); width:min(26rem,calc(100% - var(--inset)*2));
             background:var(--pwq-sidebar); border:var(--line); border-radius:10px;
             height:auto; max-height:55dvh; box-shadow:0 12px 26px var(--pwq-popover-shadow); overflow:auto;
-            & button {min-height:40px}
+            overscroll-behavior:contain;
+            & > * {flex:none; min-width:0}
+            & :is(button,input,select) {min-height:44px}
+            & .picker-tier, & .picker-results {
+                display:flex; flex-direction:column; gap:6px; min-width:0;
+            }
+            & .picker-tier {border-inline-start:var(--line); padding-inline-start:10px; margin-inline-start:6px}
+            & .picker-row {display:flex; flex-flow:row nowrap; gap:4px; align-items:center; min-width:0}
+            & .picker-row > :first-child {flex:1 1 auto; min-width:0}
+            & .picker-row > select {flex:1 1 55%; min-width:40%; text-overflow:ellipsis}
+            & .picker-row > [data-compact] {flex:0 0 44px; text-align:center}
+            & .picker-row > strong {color:var(--pwq-muted); font-weight:600}
+            & .picker-row button[data-glyph]:not([data-compact])::before {display:inline-block; margin-inline-end:8px}
+            & .picker-results button[aria-expanded=true] {color:var(--pwq-die)}
+            & .picker-results > .picker-tier button {padding-inline-start:12px}
         }
     }
     @media (max-width:1120px) {

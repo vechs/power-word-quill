@@ -1328,3 +1328,66 @@ fn admin_panels_follow_scope_role_and_open_forms_without_publishing_changes() {
     assert!(contains(&app.accounts_view(), "Workspace usage"));
     assert!(!contains(&app.accounts_view(), "Worker north"));
 }
+
+#[test]
+fn campaign_picker_groups_by_grant_and_reveals_one_set_of_sessions_at_a_time() {
+    let mut app = workspace();
+    app.accounts.spaces = vec![app.workspace.clone()];
+    app.catalog = json!({"sessions":[
+        {"id":"one","campaign_id":"c","campaign":"Coast","name":"Beacon"},
+        {"id":"two","campaign_id":"c","campaign":"Coast","name":"Wharf"},
+        {"id":"three","campaign_id":"d","campaign":"Coast","name":"Lantern"},
+        {"id":"notebook/e","campaign_id":"e","campaign":"Highlands","name":"Notebook","notebook":true}
+    ]});
+    app.selected = app.catalog["sessions"][1].clone();
+    app.action("drawer", "");
+    let choices = app.accounts_nav();
+    assert!(contains(&choices, "Personal") && contains(&choices, "Highlands"));
+    assert!(!contains(&choices, "Notebook") && !contains(&choices, "Beacon"));
+    app.action("a:expand:c", "");
+    let expanded = app.accounts_nav();
+    assert!(contains(&expanded, "Wharf") && contains(&expanded, "Beacon"));
+    assert!(!contains(&expanded, "Lantern"));
+    app.action("a:expand:d", "");
+    assert!(!contains(&app.accounts_nav(), "Beacon"));
+    assert!(contains(&app.accounts_nav(), "Lantern"));
+    app.action("a:filter", "BEAC");
+    let searched = app.accounts_nav();
+    assert!(contains(&searched, "Beacon"));
+    assert!(!contains(&searched, "Wharf") && !contains(&searched, "Highlands"));
+    app.action("drawer", "");
+    app.action("drawer", "");
+    assert!(app.accounts.filter.is_empty());
+    assert!(!contains(&app.accounts_nav(), "Lantern"));
+    app.action("a:home:two", "");
+    assert_eq!(app.selected["id"], "two");
+    assert!(!app.drawer);
+}
+
+#[test]
+fn workspace_picker_respects_campaign_only_grants_and_drops_the_previous_scope() {
+    fn has_action(node: &Node, action: &str) -> bool {
+        node.action == action || node.children.iter().any(|child| has_action(child, action))
+    }
+    let mut app = workspace();
+    app.accounts.spaces = vec![
+        app.workspace.clone(),
+        json!({"id":"other","campaign_id":"d","role":"viewer","library_access":false}),
+    ];
+    app.action("drawer", "");
+    assert!(has_action(&app.accounts_nav(), "collection:workspace"));
+    app.action("a:pick-space", "expired");
+    assert_eq!(app.workspace["id"], "w");
+    app.action("a:pick-space", "other");
+    assert!(app.drawer && app.catalog.is_null());
+    let picker = app.accounts_nav();
+    assert!(has_action(&picker, "collection:personal"));
+    assert!(!has_action(&picker, "collection:workspace"));
+    assert!(!has_action(&picker, "a:new-campaign"));
+    assert!(!contains(&picker, "Coast"));
+    assert_eq!(request(&app)["path"], "/workspaces/other/catalog?view=true");
+    app.apply_catalog(
+        json!({"sessions":[{"id":"two","campaign_id":"d","campaign":"Hills","name":"Lookout"}]}),
+    );
+    assert!(app.drawer && contains(&app.accounts_nav(), "Hills"));
+}

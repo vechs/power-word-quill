@@ -495,7 +495,7 @@ impl App {
                     self.effect(json!({"kind":"editor","params":{"workspace":self.workspace["id"],"campaign":campaign,"session":session}}));
                 }
             }
-            "drawer" => self.drawer = !self.drawer,
+            "drawer" => self.toggle_campaign_drawer(),
             "escape" if self.drawer && self.modal.is_empty() => self.drawer = false,
             "x:menu" if !self.demo && self.logged_in => {
                 self.drawer = false;

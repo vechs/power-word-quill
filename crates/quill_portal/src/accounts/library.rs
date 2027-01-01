@@ -1,4 +1,5 @@
 use super::*;
+use quill_design::Glyph;
 
 impl App {
     pub(crate) fn account_destinations(&self) -> Vec<Node> {
@@ -45,19 +46,21 @@ impl App {
             }
             controls.push(command("Libraries", "collection:personal"));
             if !a.spaces.is_empty() {
-                let options = a
-                    .spaces
-                    .iter()
-                    .map(|v| (s(v, "id").into(), s(v, "name").into()))
-                    .collect();
-                controls.push(
-                    select("workspace", s(&self.workspace, "id"), options)
-                        .action("a:switch")
-                        .hint("Workspace"),
-                );
+                controls.push(self.workspace_selector("workspace", "a:switch", "Workspace"));
             }
         }
         controls
+    }
+    fn workspace_selector(&self, key: &str, action: &str, hint: &str) -> Node {
+        let options = self
+            .accounts
+            .spaces
+            .iter()
+            .map(|v| (s(v, "id").into(), s(v, "name").into()))
+            .collect();
+        select(key, s(&self.workspace, "id"), options)
+            .action(action)
+            .hint(hint)
     }
     pub(crate) fn accounts_header(&self) -> Vec<Node> {
         let a = &self.accounts;
@@ -106,54 +109,147 @@ impl App {
         }
         vec![row(controls).key("account")]
     }
+    pub(crate) fn toggle_campaign_drawer(&mut self) {
+        self.drawer = !self.drawer;
+        self.accounts.expanded_campaign.clear();
+        self.accounts.filter.clear();
+        self.accounts.limit = 50;
+    }
     pub(crate) fn accounts_nav(&self) -> Node {
+        let personal = command("Personal", "collection:personal")
+            .glyph(Glyph::Home.path())
+            .hint(format!(
+                "{} · {}",
+                self.message("Personal"),
+                self.message("My knowledge")
+            ));
+        let workspace = if self.workspace_library_available() {
+            command("Workspace", "collection:workspace").glyph(Glyph::Group.path())
+        } else {
+            // A campaign-only grant can switch spaces but cannot open this library.
+            caption("strong", "Workspace")
+        };
+        let mut heading = vec![caption("strong", "Campaigns")];
+        if self.workspace["role"] == "owner" {
+            heading.push(tool_icon(
+                "New Campaign",
+                "a:new-campaign",
+                Glyph::FolderAdd,
+            ));
+        }
+        node("nav").children(vec![
+            group(
+                "row picker-row",
+                vec![
+                    personal,
+                    named_tool(quill_design::tools::Tool::Close, "drawer"),
+                ],
+            ),
+            group(
+                "picker-tier",
+                vec![
+                    group(
+                        "row picker-row",
+                        vec![
+                            workspace,
+                            self.workspace_selector(
+                                "picker-space",
+                                "a:pick-space",
+                                self.message("Switch workspace"),
+                            ),
+                        ],
+                    ),
+                    group(
+                        "picker-tier",
+                        vec![
+                            group("row picker-row", heading),
+                            field("search", "filter", &self.accounts.filter)
+                                .hint(self.message("Find a campaign or session"))
+                                .action("a:filter"),
+                            self.campaign_choices(),
+                        ],
+                    ),
+                ],
+            ),
+        ])
+    }
+
+    fn campaign_choices(&self) -> Node {
         let query = self.accounts.filter.trim().to_lowercase();
         let mut choices = vec![];
-        if self.workspace["role"] == "owner" {
-            choices.push(button("+ New Campaign", "a:new-campaign"));
-        }
-        let mut grouped: Vec<(&str, Vec<&Value>)> = vec![];
+        let mut grouped: Vec<(&Value, Vec<&Value>)> = vec![];
         let mut index = std::collections::HashMap::new();
         for session in arr(&self.catalog, "sessions") {
-            if !query.is_empty()
-                && ![s(session, "campaign"), s(session, "name")]
-                    .iter()
-                    .any(|name| name.to_lowercase().contains(&query))
-            {
-                continue;
-            }
             let cid = s(session, "campaign_id");
             let i = *index.entry(cid).or_insert_with(|| {
-                grouped.push((s(session, "campaign"), vec![]));
+                grouped.push((session, vec![]));
                 grouped.len() - 1
             });
-            grouped[i].1.push(session);
+            let (target, sessions) = &mut grouped[i];
+            if session["id"] == self.selected["id"] {
+                *target = session;
+            }
+            // Notebook-only grants are campaign handles, never real sessions.
+            if session["notebook"] != true
+                && (query.is_empty() || s(session, "name").to_lowercase().contains(&query))
+            {
+                sessions.push(session);
+            }
         }
-        for (i, (name, sessions)) in grouped.into_iter().enumerate() {
-            if i >= self.accounts.limit.max(50) {
+        let limit = self.accounts.limit.max(50);
+        let matches = grouped.into_iter().filter(|(target, sessions)| {
+            !sessions.is_empty()
+                || query.is_empty()
+                || s(target, "campaign").to_lowercase().contains(&query)
+        });
+        for (i, (target, sessions)) in matches.enumerate() {
+            if i >= limit {
                 choices.push(command("Show more", "a:more"));
                 break;
             }
-            choices.push(button(name, format!("a:home:{}", s(sessions[0], "id"))));
-            for item in sessions {
+            let campaign = s(target, "campaign_id");
+            let name = s(target, "campaign");
+            let mut controls = vec![
+                button(name, format!("a:home:{}", s(target, "id")))
+                    .glyph(Glyph::D20.path())
+                    .checked(self.selected["campaign_id"] == campaign),
+            ];
+            let expanded = self.accounts.expanded_campaign == campaign;
+            if query.is_empty() && !sessions.is_empty() {
+                controls.push(
+                    disclosure(
+                        format!("{} · {name}", self.message("Sessions")),
+                        &format!("a:expand:{campaign}"),
+                        expanded,
+                    )
+                    .class("disclosure tool-icon"),
+                );
+            }
+            choices.push(group("row picker-row", controls));
+            if sessions.is_empty() || (query.is_empty() && !expanded) {
+                continue;
+            }
+            let mut visible = vec![];
+            for item in sessions.iter().take(limit) {
                 let title = if item["live"] == true {
                     format!("{} · Live", s(item, "name"))
                 } else {
                     s(item, "name").to_owned()
                 };
-                choices.push(
+                visible.push(
                     button(title, format!("a:session:{}", s(item, "id")))
                         .checked(item["id"] == self.selected["id"]),
                 );
             }
+            if sessions.len() > limit {
+                visible.push(command("Show more", "a:more"));
+            }
+            choices.push(group("picker-tier", visible));
         }
-        node("nav").children(vec![
-            caption("h2", "Sessions"),
-            field("search", "filter", &self.accounts.filter)
-                .hint("Find a session")
-                .action("a:filter"),
-            group("", choices).key("sessions"),
-        ])
+        if choices.is_empty() && self.catalog.is_object() {
+            choices.push(caption("small", "No matches"));
+        }
+        group("picker-results", choices).key("sessions")
     }
     pub(super) fn switch_space(&mut self, id: &str) {
         let space = self
@@ -169,6 +265,7 @@ impl App {
         self.retire_history();
         let a = &mut self.accounts;
         a.filter.clear();
+        a.expanded_campaign.clear();
         a.limit = 50;
         a.menu = false;
         a.members = Value::Null;

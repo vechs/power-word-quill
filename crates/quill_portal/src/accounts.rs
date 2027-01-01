@@ -62,6 +62,7 @@ pub(crate) struct State {
     new_campaign: String,
     limit: usize,
     filter: String,
+    expanded_campaign: String,
     review: Value,
     devices: Value,
     usage: Value,

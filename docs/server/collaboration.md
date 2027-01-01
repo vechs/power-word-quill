@@ -118,6 +118,8 @@ Desktop publication also creates campaigns automatically. Campaign identity come
 
 ## Reuse Knowledge across campaigns
 
+In the hybrid browser, select the campaign name in the top bar. **Personal** opens **My knowledge**. Use the workspace selector to switch groups, or select **Workspace** to open its shared library if you have access. The campaign list reflects only the selected workspace. Choose a campaign to open its home, expand its arrow to jump to a session, or search for either by name. The cloud and campaign settings controls stay beside the campaign name.
+
 Open **Libraries** while signed in. A single account can create or join multiple workspaces. Choose a workspace and campaign first if you want to see those libraries alongside **My knowledge**.
 
 In the hybrid browser, open **Knowledge → Transfer**. The **Source** heading names the library you are searching. Switching source clears that search. Choose an entry to see its audience and the destinations you can use. The settings cog beside the library actions opens your sharing defaults.

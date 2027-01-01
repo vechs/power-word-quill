@@ -153,6 +153,10 @@ impl Library {
 }
 
 impl App {
+    pub(crate) fn workspace_library_available(&self) -> bool {
+        Workspace.available(self)
+    }
+
     fn collection(&mut self, scope: Scope, focus: String) {
         if !scope.available(self) {
             self.notice = "This library is unavailable.".into();

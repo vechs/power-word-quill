@@ -239,6 +239,28 @@ impl App {
             }
             "a:more" => self.accounts.limit = self.accounts.limit.max(50) + 50,
             "a:switch" => self.switch_space(value),
+            "a:pick-space"
+                if self.drawer
+                    && self
+                        .accounts
+                        .spaces
+                        .iter()
+                        .any(|space| space["id"] == value) =>
+            {
+                self.switch_space(value);
+                // Keep the selector open while the new workspace loads its grants.
+                self.drawer = true;
+            }
+            a if self.drawer && a.starts_with("a:expand:") => {
+                let campaign = &a["a:expand:".len()..];
+                if self.accounts.expanded_campaign == campaign {
+                    self.accounts.expanded_campaign.clear();
+                } else if arr(&self.catalog, "sessions").iter().any(|session| {
+                    session["campaign_id"] == campaign && session["notebook"] != true
+                }) {
+                    campaign.clone_into(&mut self.accounts.expanded_campaign);
+                }
+            }
             a if a.starts_with("a:home:") => self.choose(&a[7..], true),
             a if a.starts_with("a:session:") => self.choose(&a[10..], false),
             "a:new-campaign" | "a:new-workspace" | "a:join" => self.open(action),

@@ -195,7 +195,8 @@ impl App {
                     .class("campaign-name")
                     .checked(self.drawer)
                     .hint(format!(
-                        "Campaigns · {} · {name}",
+                        "{} · {} · {name}",
+                        self.message("Choose campaign"),
                         s(&self.workspace, "name")
                     )),
                 command(status, "x:status")
