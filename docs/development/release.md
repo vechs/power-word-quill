@@ -103,7 +103,11 @@ Enter the password at the prompt. Never commit the keystore or put it in an Acti
 
 The release workflow stamps `crates/quill_server/src/compatibility.json` with the verified tag and commit and publishes it with a checksum. Keep this contract aligned with the client API major. A newer app can use an older server while they share an API. Optional features still require support at both ends. Roll out server support before distributing clients that depend on a new API.
 
-When connected, the desktop installer checks the release contract against GitHub’s asset digest and compares its required API with the server's [public manifest](../server/api.md). A mismatch or an unreadable advertised contract stops installation. A server returning 404 for discovery is treated as supporting the already connected API. Old releases without the asset and local-only installs retain archive verification without a server check. Android installation is independent. Both native clients check explicit API advertisements on server responses. A missing header preserves compatibility with older deployments.
+When installation is requested, the desktop installer checks the release contract against GitHub’s asset digest and compares its required API with each server’s [public manifest](../server/api.md). It requests `compatibility.json` under the saved base path without credentials or redirects. A connected server advertising an incompatible API blocks installation. A connected server returning 404 is assumed to support the API already in use. Other discovery failures on the connected server require confirmation.
+
+Previously connected servers can only trigger a warning when they explicitly advertise an incompatible API. Skip unavailable or unreadable historical contracts. Check up to four previous servers concurrently, with a three-second timeout per request. **Install anyway** repeats the checks and only accepts the same warnings. Never transfer approval to a different active server. An invalid release contract stops installation. Releases without a contract and clients with no connection history or active server retain archive verification without discovery.
+
+Android installation is independent. Both native clients check explicit API advertisements on server responses. A missing header preserves compatibility with older deployments.
 
 ## Server images
 

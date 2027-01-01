@@ -137,6 +137,10 @@ The script recognises a native activity layer or a SurfaceView, including Androi
 
 **Edit body** opens a secure Android editor. Hold a toolbar glyph for its name. Swipe the toolbar for undo and redo. **Task** cycles a selected line through pending, completed and plain text. Confirming the field returns to a formatted draft. The preview uses the journal reader’s headings, emphasis, lists, tasks, callouts and page controls. Draft links never open another entry or fetch images. Illustrated server revisions keep their numbered placement review. Only **Save entry** saves a private draft. **Discard** asks for confirmation.
 
+## Check the saved server picker
+
+On a fresh QuillSynthetic emulator, open **PWQ Server → Connect to server → Self-hosted**. Save a named test URL with a path, such as `https://table.example.org/game`. Reopen the app. Verify the original preset is still selected, the named address appears below the divider and only the custom row has a bin. Remove that entry and verify the presets remain. Use the synthetic server tests in `quill_sync` to check successful login, offline restart and sign-out separately.
+
 ## Test Android accessibility actions
 
 Use a disposable English Android 15 ARM64 emulator named `QuillSynthetic` with no account, paired device or real data. Install the local debug APK built in this checkout and keep text zoom at 100%. Open **Knowledge on this phone** and create a single private entry titled **A Light at Dusk** with **Captain Lark raises the lantern.** in its body. Leave Android unlocked. Run from the repository root with the emulator serial and the same Android and Java tools as the debug build.

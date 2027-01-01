@@ -6,6 +6,16 @@ Choose a location before entering credentials. The desktop and Android apps offe
 - **PWQ Demo** opens **Sign in to Demo Instance**. No typing or account registration is required. The desktop fetches the sample campaign and opens it in the current window. Android shows the interactive tour inside the app. For [direct browser access](https://pwq.app/demo), use `demo` for both fields.
 - **Self-hosted** accepts your own HTTPS server URL at any time. You can include a port and a path such as `https://games.example.org:8443/tools/pwq`. Leave out `/api/v1`, credentials, query parameters and fragments.
 
+## Save a server on this device
+
+Choose **Self-hosted**, enter an optional **Server Name** above **Server URL**, then choose **Save server** or sign in directly. A successful sign-in also saves the destination. Without a name, PWQ uses the URL. Save the same URL again to change its name. Two paths on the same host can identify separate servers.
+
+Saved destinations appear below the divider after **Self-hosted**. Select the bin on the right to remove an address and its connection history from this device. Built-in choices stay available. Signing out keeps the list.
+
+PWQ remembers which servers you reached with a successful sign-in and the last connection time. The next sign-in starts with the most recently connected server. Saving, selecting or failing to sign in to a different server leaves that default unchanged. The demo tour and browser-only links do not create native sessions. A login saved by an older app can appear without a date until it reconnects.
+
+The list stays on this device and contains no passwords or tokens. Desktop uses this history for [update compatibility checks](../guide/settings.md).
+
 ## Where to sign in
 
 - **Desktop** — Select **? → Sign in** at the top right or open **Settings → Connected Devices → PWQ Server**. Signing in alone keeps your campaigns local. Only a workspace owner can [publish a campaign](desktop.md).
@@ -225,7 +235,7 @@ This workflow never creates an account, accepts an invitation or grants access a
 
 ## Configuring a distribution
 
-Desktop and Android embed `crates/quill_sync/login-locations.json` when built. Edit this file before compiling to change the presets. Each entry needs a unique display name, an HTTPS URL and a kind. The first entry is selected by default. The apps append **Self-hosted** automatically. Use an empty array for a self-hosted-only build.
+Desktop and Android embed `crates/quill_sync/login-locations.json` when built. Edit this file before compiling to change the presets. Each entry needs a unique display name, an HTTPS URL and a kind. The first entry is the default until the first successful server connection. The apps append **Self-hosted** automatically. Use an empty array for a self-hosted-only build.
 
 ```json
 [
