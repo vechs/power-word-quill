@@ -14,6 +14,11 @@ server:
   base_path: /pwq
 security:
   require_invitation: true
+  mfa:
+    keyfile: /run/secrets/mfa
+vtt:
+  foundry:
+    pf2e_cache: /packs/pf2e.json
 oauth:
   discord:
     client_id: "123456789012345678"
@@ -26,6 +31,10 @@ observability:
     listen: "127.0.0.1:8701"
     seconds: 60
 ```
+
+For S3, set either `storage.s3.access_key` or `storage.s3.access_key_file` and
+either `storage.s3.secret_key` or `storage.s3.secret_key_file`. The same file
+precedence and fallback rules apply. The MFA key is a binary file.
 
 The hostname comes from `server.origin`. Keep the path separate to avoid
 conflicting callback URLs. In the worker, choose a protocol rather than a
@@ -101,12 +110,7 @@ An em dash means optional or derived. Defaults below describe the binary.
 | `PWQ_ADMIN_PASSWORD_FILE` | `security.admin_password_file` | — | Mounted credential for `PWQ_ADMIN_PASSWORD`. |
 | `PWQ_REQUIRE_INVITATION` | `security.require_invitation` | true | Require invitations for registration. |
 | `PWQ_PUBLIC_HANDOUTS` | `security.public_handouts` | false | Allow eligible authors to issue expiring read-only links. |
-
-### Authenticator
-
-| Variable | YAML key | Default | Purpose |
-| --- | --- | --- | --- |
-| `PWQ_MFA_KEY_FILE` | `mfa.keyfile` | — | Path to exactly 32 random binary bytes shared by replicas. |
+| `PWQ_MFA_KEY_FILE` | `security.mfa.keyfile` | — | Path to exactly 32 random binary bytes shared by replicas. |
 
 ### Sign-in providers
 
@@ -145,18 +149,18 @@ An em dash means optional or derived. Defaults below describe the binary.
 | --- | --- | --- | --- |
 | `PWQ_EXTENSIONS_FILE` | `integrations.extensions_file` | — | Path to a private JSON file of approved webhook destinations. |
 
-### Foundry and Campaign Wizard
+### Virtual tabletops and Campaign Wizard
 
 | Variable | YAML key | Default | Purpose |
 | --- | --- | --- | --- |
-| `PWQ_RELAY_ORIGINS` | `foundry.relay_origins` | — | Approved HTTPS relay origins including optional wildcard subdomains. |
-| `PWQ_WIZARD_BINDINGS` | `foundry.wizard_bindings` | — | Array of workspace, campaign, relay_url, world and secret bindings. |
-| `PWQ_WIZARD_BINDINGS_FILE` | `foundry.wizard_bindings_file` | — | Mounted credential for `PWQ_WIZARD_BINDINGS`. |
-| `PWQ_WIZARD_REQUIRE_PLAN` | `foundry.require_plan` | false | Require a current campaign owner intelligence plan. |
-| `PWQ_PF2E_CACHE` | `foundry.pf2e_cache` | — | Generated PF2e mechanics index file. |
-| `PWQ_MANAGED_RELAY_ORIGIN` | `foundry.managed.origin` | — | Private managed relay control plane origin. |
-| `PWQ_MANAGED_RELAY_TOKEN` | `foundry.managed.token` | — | Shared control credential of at least 32 printable ASCII characters. |
-| `PWQ_MANAGED_RELAY_TOKEN_FILE` | `foundry.managed.token_file` | — | Mounted credential for `PWQ_MANAGED_RELAY_TOKEN`. |
+| `PWQ_RELAY_ORIGINS` | `vtt.foundry.relay_origins` | — | Approved HTTPS relay origins including optional wildcard subdomains. |
+| `PWQ_WIZARD_BINDINGS` | `vtt.foundry.wizard_bindings` | — | Array of workspace, campaign, relay_url, world and secret bindings. |
+| `PWQ_WIZARD_BINDINGS_FILE` | `vtt.foundry.wizard_bindings_file` | — | Mounted credential for `PWQ_WIZARD_BINDINGS`. |
+| `PWQ_WIZARD_REQUIRE_PLAN` | `vtt.foundry.require_plan` | false | Require a current campaign owner intelligence plan. |
+| `PWQ_PF2E_CACHE` | `vtt.foundry.pf2e_cache` | — | Generated PF2e mechanics index file. |
+| `PWQ_MANAGED_RELAY_ORIGIN` | `vtt.foundry.managed.origin` | — | Private managed relay control plane origin. |
+| `PWQ_MANAGED_RELAY_TOKEN` | `vtt.foundry.managed.token` | — | Shared control credential of at least 32 printable ASCII characters. |
+| `PWQ_MANAGED_RELAY_TOKEN_FILE` | `vtt.foundry.managed.token_file` | — | Mounted credential for `PWQ_MANAGED_RELAY_TOKEN`. |
 
 ### Campaign intelligence
 

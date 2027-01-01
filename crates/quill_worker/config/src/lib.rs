@@ -357,7 +357,7 @@ mod tests {
     fn typed_lists_and_nested_mappings() {
         let dir = tempfile::tempdir().expect("temp");
         let path = dir.path().join("config.yaml");
-        fs::write(&path,"inference:\n  models: [small, large]\nfoundry:\n  wizard_bindings: [{world: synthetic}]").expect("config");
+        fs::write(&path,"inference:\n  models: [small, large]\nvtt:\n  foundry:\n    wizard_bindings: [{world: synthetic}]").expect("config");
         let config = load("server", path.to_str(), |_| None).expect("settings");
         assert_eq!(config.values["PWQ_MANAGED_MODELS"], "small,large");
         assert_eq!(

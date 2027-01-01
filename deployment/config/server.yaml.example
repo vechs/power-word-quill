@@ -46,8 +46,8 @@ security:
   admin_password_file: null  # PWQ_ADMIN_PASSWORD_FILE
   require_invitation: null  # PWQ_REQUIRE_INVITATION
   public_handouts: null  # PWQ_PUBLIC_HANDOUTS
-mfa:
-  keyfile: null  # PWQ_MFA_KEY_FILE
+  mfa:
+    keyfile: null  # PWQ_MFA_KEY_FILE
 oauth:
   discord:
     client_id: null  # PWQ_DISCORD_CLIENT_ID
@@ -77,16 +77,17 @@ smtp:
   password_file: null  # PWQ_SMTP_PASSWORD_FILE
 integrations:
   extensions_file: null  # PWQ_EXTENSIONS_FILE
-foundry:
-  relay_origins: null  # PWQ_RELAY_ORIGINS
-  wizard_bindings: null  # PWQ_WIZARD_BINDINGS
-  wizard_bindings_file: null  # PWQ_WIZARD_BINDINGS_FILE
-  require_plan: null  # PWQ_WIZARD_REQUIRE_PLAN
-  pf2e_cache: null  # PWQ_PF2E_CACHE
-  managed:
-    origin: null  # PWQ_MANAGED_RELAY_ORIGIN
-    token: null  # PWQ_MANAGED_RELAY_TOKEN
-    token_file: null  # PWQ_MANAGED_RELAY_TOKEN_FILE
+vtt:
+  foundry:
+    relay_origins: null  # PWQ_RELAY_ORIGINS
+    wizard_bindings: null  # PWQ_WIZARD_BINDINGS
+    wizard_bindings_file: null  # PWQ_WIZARD_BINDINGS_FILE
+    require_plan: null  # PWQ_WIZARD_REQUIRE_PLAN
+    pf2e_cache: null  # PWQ_PF2E_CACHE
+    managed:
+      origin: null  # PWQ_MANAGED_RELAY_ORIGIN
+      token: null  # PWQ_MANAGED_RELAY_TOKEN
+      token_file: null  # PWQ_MANAGED_RELAY_TOKEN_FILE
 inference:
   models: null  # PWQ_MANAGED_MODELS
   managed_token: null  # PWQ_MANAGED_WORKER_TOKEN

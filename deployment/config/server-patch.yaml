@@ -39,7 +39,7 @@ spec:
           # storage.s3.session_token_file = /run/pwq/AWS_SESSION_TOKEN
           # storage.s3.token_file = /run/pwq/AWS_TOKEN
           # storage.s3.customer_key_base64_file = /run/pwq/AWS_SSE_CUSTOMER_KEY_BASE64
-          # foundry.wizard_bindings_file = /run/pwq/PWQ_WIZARD_BINDINGS
-          # foundry.managed.token_file = /run/pwq/PWQ_MANAGED_RELAY_TOKEN
+          # vtt.foundry.wizard_bindings_file = /run/pwq/PWQ_WIZARD_BINDINGS
+          # vtt.foundry.managed.token_file = /run/pwq/PWQ_MANAGED_RELAY_TOKEN
           # inference.managed_token_file = /run/pwq/PWQ_MANAGED_WORKER_TOKEN
           # observability.operator.key_sha256_file = /run/pwq/PWQ_OPERATOR_KEY_SHA256
