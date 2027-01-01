@@ -109,6 +109,25 @@ function base64(blob) {
         reader.readAsDataURL(blob)
     })
 }
+let artPicker
+addEventListener('pagehide',()=>artPicker?.cancel())
+function chooseArtwork(){
+    artPicker?.cancel()
+    return new Promise(resolve=>{
+        const input=document.createElement('input')
+        input.type='file'
+        input.accept='image/png'
+        const handle=artPicker={cancel:()=>finish(null)}
+        function finish(file){
+            if(artPicker!==handle)return
+            artPicker=undefined
+            resolve(file)
+        }
+        input.onchange=()=>finish(input.files?.[0])
+        input.oncancel=handle.cancel
+        input.click()
+    })
+}
 async function request({id,method,path,body,tag},deliver) {
     const secret=token()
     const headers = new Headers()
@@ -118,7 +137,20 @@ async function request({id,method,path,body,tag},deliver) {
     try {
         const url=new URL(base+'/api/v1'+path,location.origin)
         if(url.origin!==location.origin || !url.pathname.startsWith(base+'/api/v1/'))throw Error()
-        const response=await fetch(url,{method,headers,body:body==null?undefined:JSON.stringify(body),
+        let payload=body==null?undefined:JSON.stringify(body)
+        if(tag==='a:wizard-art-pick'){
+            if(!secret || method!=='PUT' || !Number.isSafeInteger(body.limit) || body.limit<=0 ||
+                !/\/wizard\/[a-f0-9-]{36}\/artwork\?base=\d+$/.test(path))throw Error()
+            const file=await chooseArtwork()
+            if(token()!==secret)return
+            if(!file || !file.size || file.size>body.limit || file.type!=='image/png'){
+                deliver('response',JSON.stringify({id,status:422,error:file?'Choose a PNG within the displayed size limit.':'Upload cancelled.'}))
+                return
+            }
+            payload=file
+            headers.set('Content-Type','image/png')
+        }
+        const response=await fetch(url,{method,headers,body:payload,
             cache:'no-store',mode:'same-origin',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(60000)})
         const type=response.headers.get('Content-Type')||''
         let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
@@ -230,6 +262,7 @@ function draftEffect(e,deliver){
     return draftQueue
 }
 async function effect(e,deliver){
+    if(e.kind==='a:wizard-stop' || e.kind==='logout')artPicker?.cancel()
     if(e.kind==='draft'&&!demo)return draftEffect(e,deliver)
     if(e.kind==='pause-list'&&!demo){
         try{localStorage.setItem(pauseKey,JSON.stringify(e.list))}

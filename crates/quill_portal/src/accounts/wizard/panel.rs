@@ -15,6 +15,8 @@ impl App {
             "No review destination. Check the campaign relay and GM access, then refresh."
         } else if !wizard.sources_reviewed() {
             "Review the cited sources before copying or sending."
+        } else if wizard.attached() && wizard.paired_target().is_none() {
+            "Pair a supported Foundry relay before sending artwork."
         } else if wizard.paired_target().is_some() {
             "The active GM approves each copy in Foundry. Your original stays in PWQ."
         } else {
@@ -289,6 +291,32 @@ impl App {
                         "Independent copy · source links remain in the original campaign.",
                     ));
                 }
+                if w.supports_art() {
+                    let attached = w.attached();
+                    let pick = if attached {
+                        "Replace artwork"
+                    } else {
+                        "Upload artwork"
+                    };
+                    let mut tools = vec![
+                        command(pick, "a:wizard-art-pick")
+                            .glyph(Glyph::Palette.path())
+                            .disabled(w.artwork_limit() == 0),
+                    ];
+                    if attached {
+                        tools.push(
+                            command("View image", "a:wizard-art-preview").glyph(Glyph::Eye.path()),
+                        );
+                        tools.push(
+                            command("Remove image", "a:wizard-art-remove")
+                                .glyph(Glyph::Remove.path()),
+                        );
+                    }
+                    rows.push(group("wizard-artwork", vec![
+                        text("small",format!("PNG · up to 4096 × 4096 and {} MiB · choosing a file uploads it to this entry",w.artwork_limit() / (1<<20))),
+                        row(tools)
+                    ]));
+                }
                 fields::details(&mut rows, w.selected());
                 w.rule_buttons(&mut rows);
                 if !w.sources_reviewed() {
@@ -342,6 +370,23 @@ impl App {
                     );
                 }
                 rows.push(row(controls));
+            }
+            Step::PreviewArt => {
+                rows.push(text("h3", s(&w.selected()["draft"], "name")));
+                rows.push(
+                    text("img", "Campaign artwork")
+                        .value(format!("data:image/png;base64,{}", w.art_png))
+                        .class("wizard-art-preview"),
+                );
+                rows.push(command("Back", "a:wizard-art-cancel"));
+            }
+            Step::Artwork => {
+                rows.push(text("h3", s(&w.selected()["draft"], "name")));
+                rows.push(caption("p", "Remove this artwork from the campaign entry?"));
+                rows.push(row(vec![
+                    command("Cancel", "a:wizard-art-cancel"),
+                    command("Remove image", "a:wizard-art-apply").class("danger"),
+                ]));
             }
             Step::Destinations => {
                 rows.push(back());
@@ -428,6 +473,7 @@ impl App {
                     "partial" if w.approved["draft"]["kind"] == "monster"=>"The NPC was created, but some spell links could not be confirmed. Check its spellcasting in Foundry before sending again.",
                     "partial"=>"Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
                     "created_legacy"=>"Foundry confirmed creation. This connection did not report full encounter support. Check Scenes, Journals and the combat tracker before taking further action.",
+                    "unsupported_artwork"=>"Nothing sent. Update the relay and Foundry connector to support artwork, then reconnect the GM.",
                     "unsupported_range"=>"Nothing sent. The relay and connector must both support ranged strikes. Update them and reconnect the GM.",
                     "unsupported_encounter"=>"Nothing sent. The connected module does not advertise linked encounters. Update the connector and reconnect the GM.",
                     "unavailable" if w.paired_target().is_some()=>"Could not open GM review. Check the paired relay and the active GM connection.",
@@ -448,7 +494,7 @@ impl App {
             match w.step {
                 Step::List => "wizard-panel wizard-list",
                 Step::Edit => "wizard-panel wizard-edit",
-                Step::Review => "wizard-panel wizard-review",
+                Step::Review | Step::Artwork | Step::PreviewArt => "wizard-panel wizard-review",
                 Step::Monsters
                 | Step::CollectionMonster
                 | Step::DeleteMonster

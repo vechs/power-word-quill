@@ -136,3 +136,26 @@ for(const features of [undefined,[],['encounter_set']]) {
     }
 }
 console.log('Scoped GM approvals, legacy receipts and range capability checks passed')
+globalThis.location=new URL('https://pwq.example')
+const art={url:'https://pwq.example/api/v1/wizard/artwork/'+'a'.repeat(64),sha256:'b'.repeat(64)}
+const sendArt=artwork=>{
+    const illustrated={...draft,artwork}
+    return run('send',{token:undefined,draft:illustrated,approval:{ticket,wire:JSON.stringify({op:'wizard',draft:illustrated})}})
+}
+const beforeArt=requests
+await run('send',{draft:{...draft,artwork:art}})
+assert.equal(outcomes.pop().status,'unavailable')
+await sendArt({...art,url:art.url.replace('pwq.example','other.example')})
+assert.equal(outcomes.pop().status,'unavailable')
+assert.equal(requests,beforeArt)
+await sendArt(art)
+socket.onopen()
+socket.frame({op:'ready',features:['wizard_grant']})
+assert.deepEqual(socket.messages,[ticket])
+assert.equal(outcomes.pop().status,'unsupported_artwork')
+await sendArt(art)
+socket.onopen()
+socket.frame({op:'ready',features:['wizard_grant','wizard_artwork']})
+assert.deepEqual(socket.messages,[ticket,{op:'wizard',draft:{...draft,artwork:art}}])
+socket.frame({op:'result',status:'created'})
+assert.deepEqual(outcomes.pop(),{epoch,status:'created'})

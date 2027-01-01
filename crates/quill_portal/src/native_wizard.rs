@@ -4,7 +4,7 @@
 use super::*;
 
 /// One volatile editor for a fully signed-in GM. The server authorises every request.
-pub struct NativeWizard(App);
+pub struct NativeWizard(App, bool);
 
 impl std::fmt::Debug for NativeWizard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -16,7 +16,14 @@ fn available(node: &Node, action: &str) -> bool {
     !node.disabled && (node.action == action || node.children.iter().any(|c| available(c, action)))
 }
 
-fn native(node: &mut Node) {
+fn native(node: &mut Node, artwork: bool) {
+    if node.has("wizard-artwork") && !artwork {
+        *node = caption(
+            "small",
+            "Manage artwork in Campaign wizard on desktop or in the browser.",
+        );
+        return;
+    }
     if node.has("wizard-panel") {
         node.class = "wizard-panel".into();
     } else if node.has("row") && !node.has("wizard-filter-head") {
@@ -46,7 +53,7 @@ fn native(node: &mut Node) {
     node.children
         .retain(|n| !matches!(n.action.as_str(), "a:wizard-mcp" | "close"));
     for child in &mut node.children {
-        native(child);
+        native(child, artwork);
     }
 }
 
@@ -67,7 +74,22 @@ impl NativeWizard {
             ..App::default()
         };
         app.accounts_action("a:wizard", "");
-        Some(Self(app))
+        Some(Self(app, false))
+    }
+
+    /// Enable only on a host with a secure local raster picker and upload transport.
+    pub fn enable_artwork(&mut self) {
+        self.1 = true;
+    }
+
+    /// A local picker cancellation never submits a request.
+    pub fn cancel_artwork(&mut self, invalid: bool) {
+        let message = if invalid {
+            "Choose a PNG within the displayed size limit."
+        } else {
+            "Upload cancelled."
+        };
+        self.0.accounts_error("a:wizard-art-pick", 422, message);
     }
 
     /// Whether this form still has an active campaign.
@@ -106,7 +128,7 @@ impl NativeWizard {
         } else {
             node("div")
         };
-        native(&mut root);
+        native(&mut root, self.1);
         if !self.0.notice.is_empty() {
             root.children.insert(0, text("p", &self.0.notice));
         }
@@ -179,6 +201,27 @@ impl NativeWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_picker_hosts_can_attach_a_file_and_cancellation_never_posts() {
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        let mut wizard = NativeWizard::open(id, id, "Test", "gm").expect("GM");
+        wizard.request().expect("load");
+        wizard.reply(
+            "a:wizard-load",
+            json!({"revision":3,"system":"pf2e","artwork":true,
+            "drafts":[{"id":id,"draft":{"name":"Key","kind":"item","system":"pf2e"}}]}),
+        );
+        wizard.activate("a:wizard-view:0");
+        wizard.activate("a:wizard-art-pick");
+        assert!(wizard.request().is_none());
+        wizard.enable_artwork();
+        wizard.activate("a:wizard-art-pick");
+        assert_eq!(wizard.request().expect("picker")["method"], "PUT");
+        wizard.cancel_artwork(false);
+        assert!(!wizard.navigation_guarded());
+        assert!(wizard.request().is_none());
+        assert!(available(&wizard.view(), "a:wizard-art-pick"));
+    }
     #[test]
     fn saved_drafts_explain_the_handoff_without_enabling_native_publication() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";

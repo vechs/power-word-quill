@@ -1,6 +1,7 @@
 //! Campaign-specific, server-versioned GM proposals. Foundry is a separate
 //! explicit review in the active GM's tab, never an effect of saving a draft.
 use super::*;
+mod artwork;
 mod fields;
 mod monsters;
 mod panel;
@@ -19,6 +20,8 @@ enum Step {
     Edit,
     Balance,
     Review,
+    Artwork,
+    PreviewArt,
     RuleReview,
     Destinations,
     ConfirmCopy,
@@ -54,6 +57,7 @@ pub(super) struct Wizard {
     destinations: Vec<Value>,
     target: Option<usize>,
     approved: Value,
+    art_png: String,
     outcome: String,
     mcp: String,
 }
@@ -108,7 +112,10 @@ impl Wizard {
         .then_some(target)
     }
     fn ready_to_publish(&self, secure: bool) -> bool {
-        secure && self.publication_destination().is_some() && self.sources_reviewed()
+        secure
+            && (!self.attached() || self.paired_target().is_some())
+            && self.publication_destination().is_some()
+            && self.sources_reviewed()
     }
     fn sources_reviewed(&self) -> bool {
         self.selected()["citation_count"]
@@ -185,6 +192,7 @@ impl App {
                 || matches!(
                     w.step,
                     Step::Edit
+                        | Step::Artwork
                         | Step::DeleteMonster
                         | Step::Balance
                         | Step::Authorise
@@ -207,6 +215,7 @@ impl App {
             Step::Monsters | Step::CollectionMonster | Step::DeleteMonster => {
                 Some("a:wizard-monster:back")
             }
+            Step::Artwork | Step::PreviewArt => Some("a:wizard-art-cancel"),
             Step::Balance => Some("a:wizard-resume"),
             Step::RuleReview => Some("a:wizard-rules-back"),
             _ => Some("a:wizard-back"),
@@ -242,6 +251,7 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.step = Step::List;
         w.parts = fields::Parts::default();
+        w.art_png.clear();
         w.mcp.clear();
         w.suggestion = Value::Null;
         w.templates = Value::Null;
@@ -326,6 +336,7 @@ impl App {
             a if w.data["system"] == "pf2e" && a.starts_with("a:wizard-monster:") => {
                 self.monster_action(a.trim_start_matches("a:wizard-monster:"))
             }
+            a if a.starts_with("a:wizard-art-") => self.artwork_action(a),
             a if a.starts_with("a:wizard-rules-") => self.rule_action(a),
             "a:wizard-mcp" if step == Step::List && w.data["system"] == "pf2e" => {
                 self.accounts.wizard.step = Step::Mcp
@@ -565,6 +576,7 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.pending.clear();
         match tag {
+            "a:wizard-art-preview" => self.preview_art(data),
             "a:wizard-rules-check" | "a:wizard-rules-submit" => {
                 w.suggestion = data;
                 w.step = Step::RuleReview;
@@ -587,6 +599,7 @@ impl App {
                     object.remove("preserved");
                 }
                 if !w.ready_to_publish(self.accounts.secure)
+                    || !w.review_art(&mut expected, &data)
                     || data["draft"] != expected
                     || (count > 0 && data["preserved_count"].as_u64() != Some(count as u64))
                     || (count == 0 && data.get("preserved_count").is_some())
@@ -617,6 +630,7 @@ impl App {
                         return;
                     }
                     w.step = Step::Sending;
+                    w.approved = json!({"draft":{"kind":expected["kind"]}});
                     self.effect(json!({"kind":"a:wizard-send","epoch":self.accounts.wizard.epoch,
                         "relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"approval":approval}));
                 } else if tag == "a:wizard-review" {
@@ -688,7 +702,10 @@ impl App {
             }
 
             _ => {
-                let saved = tag == "a:wizard-save";
+                let saved = matches!(
+                    tag,
+                    "a:wizard-save" | "a:wizard-art-apply" | "a:wizard-art-pick"
+                );
                 let id = w.selected()["id"].clone();
                 let index = saved
                     .then(|| {
@@ -715,7 +732,11 @@ impl App {
                     self.accounts.wizard.step = Step::Review;
                 }
                 if saved {
-                    self.notice = if self.accounts.wizard.selected()["status"] == "saved" {
+                    self.notice = if tag == "a:wizard-art-pick" {
+                        "Artwork saved to the campaign library."
+                    } else if tag == "a:wizard-art-apply" {
+                        "Artwork removed."
+                    } else if self.accounts.wizard.selected()["status"] == "saved" {
                         "Saved to the campaign library."
                     } else {
                         "Draft saved in the campaign library."
@@ -730,12 +751,16 @@ impl App {
             return;
         }
         self.accounts.wizard.pending.clear();
+        if tag == "a:wizard-art-apply" {
+            self.accounts.wizard.step = Step::Review;
+        }
         if tag.starts_with("a:wizard-world") {
             self.end_world();
         }
         self.accounts.wizard.sources.clear();
         self.fields.remove("wizard-token");
         if tag == "a:wizard-load"
+            || (tag.starts_with("a:wizard-art-") && status == 409)
             || tag == "a:wizard-transfer"
             || status == 403
             || (tag.starts_with("a:wizard-rules-") && status == 409)

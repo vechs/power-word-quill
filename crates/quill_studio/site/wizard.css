@@ -5,6 +5,9 @@ body.hybrid #pwq-reader > div .wizard-workspace {
     width:100%; max-width:74rem; margin-inline:auto; padding-bottom:var(--pair);
     container-type:inline-size;
     overflow-wrap:anywhere;
+    & .wizard-artwork {display:flex; flex-wrap:wrap; align-items:center; gap:var(--space)}
+    & .wizard-artwork .row {display:flex; flex-wrap:wrap; gap:var(--space)}
+    & .wizard-art-preview {width:100%; max-height:55vh; object-fit:contain; border-radius:var(--pwq-radius)}
     & .wizard-header {
         border-bottom:var(--line); padding-bottom:var(--space);
         & button {margin-inline-start:auto}

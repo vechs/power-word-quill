@@ -1275,3 +1275,61 @@ fn paired_review_is_one_action_and_never_exposes_a_ticket_or_accepts_changed_con
         assert!(app.get("wizard-token").is_empty());
     }
 }
+
+#[test]
+fn artwork_is_scoped_to_saved_creations_and_revision() {
+    for (kind, limit) in [("item", 2), ("monster", 50), ("encounter", 0)] {
+        let (mut app, _) = review_creation(kind);
+        let w = &mut app.accounts.wizard;
+        w.data["artwork"] = json!(true);
+        w.data["monster_upload_bytes"] = json!(50 << 20);
+        w.data["drafts"][0]["id"] = json!("00112233-4455-6677-8899-aabbccddeeff");
+        app.accounts_action("a:wizard-art-pick", "");
+        if limit == 0 {
+            assert!(app.effects.is_empty());
+            continue;
+        }
+        assert_eq!(last(&app)["method"], "PUT");
+        assert_eq!(last(&app)["body"]["limit"], limit << 20);
+        assert_eq!(
+            last(&app)["path"],
+            "/workspaces/w/campaigns/c/wizard/00112233-4455-6677-8899-aabbccddeeff/artwork?base=2"
+        );
+        let mut snapshot = app.accounts.wizard.data.clone();
+        snapshot["revision"] = json!(3);
+        snapshot["drafts"][0]["artwork_sha256"] = json!("b".repeat(64));
+        app.accounts_reply("a:wizard-art-pick", snapshot);
+        app.effects.clear();
+        app.accounts_action("a:wizard-art-remove", "");
+        assert!(app.effects.is_empty());
+        app.accounts_action("a:wizard-art-apply", "");
+        assert_eq!(
+            last(&app)["body"],
+            json!({"id":"00112233-4455-6677-8899-aabbccddeeff","base":3,"png":""})
+        );
+    }
+}
+
+#[test]
+fn paired_review_binds_temporary_art_to_saved_digest() {
+    for hash in ["a", "b"] {
+        let (mut app, mut review) = review_creation("monster");
+        let data = &mut app.accounts.wizard.data;
+        data["artwork"] = json!(true);
+        data["drafts"][0]["artwork_sha256"] = json!("b".repeat(64));
+        data["review_target"] =
+            json!({"world":"coast","relay_url":"https://relay.example","revision":9});
+        app.accounts_action("a:wizard-review", "");
+        app.effects.clear();
+        review["draft"]["artwork"] = json!({"url":format!("https://pwq.example/api/v1/wizard/artwork/{}", "a".repeat(64)),"sha256":hash.repeat(64)});
+        let frame = json!({"op":"wizard","draft":review["draft"]});
+        review["approval"] =
+            json!({"ticket":{"world":"coast","proof":"private-ticket"},"wire":frame.to_string()});
+        app.accounts_reply("a:wizard-review", review);
+        assert_eq!(
+            app.effects.iter().any(|e| e["kind"] == "a:wizard-send"),
+            hash == "b"
+        );
+        assert!(!format!("{:?}", app.wizard_workspace()).contains("/wizard/artwork/"));
+    }
+}
