@@ -16,6 +16,7 @@ pub struct Release {
     filename: String,
     bytes: u64,
     digest: [u8; 32],
+    contract: Option<String>,
 }
 
 fn version(s: &str) -> Option<[u32; 3]> {
@@ -101,7 +102,31 @@ impl Release {
         for (i, byte) in digest.iter_mut().enumerate() {
             *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| invalid())?;
         }
+        let mut contracts = metadata["assets"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .filter(|a| a["name"] == "compatibility.json");
+        let contract = if let Some(file) = contracts.next() {
+            if contracts.next().is_some()
+                || file["state"] != "uploaded"
+                || !matches!(file["size"].as_u64(), Some(1..=16384))
+            {
+                return Err(invalid());
+            }
+            Some(
+                file["digest"]
+                    .as_str()
+                    .and_then(|s| s.strip_prefix("sha256:"))
+                    .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or_else(invalid)?
+                    .to_ascii_lowercase(),
+            )
+        } else {
+            None
+        };
         Ok(Some(Self {
+            contract,
             version: tag.into(),
             filename,
             bytes,
@@ -125,6 +150,19 @@ impl Release {
             "{REPOSITORY}/releases/download/{}/{}",
             self.version, self.filename
         )
+    }
+
+    /// Fixed upstream contract URL and GitHub digest, absent on legacy releases.
+    pub fn contract(&self) -> Option<(String, &str)> {
+        self.contract.as_deref().map(|hash| {
+            (
+                format!(
+                    "{REPOSITORY}/releases/download/{}/compatibility.json",
+                    self.version
+                ),
+                hash,
+            )
+        })
     }
 
     /// Download size reported by GitHub for the exact platform archive.
@@ -205,6 +243,35 @@ mod tests {
     }
 
     #[test]
+    fn contract_is_optional_but_must_be_unique_bounded_and_hashed() -> io::Result<()> {
+        let mut m = metadata();
+        let parse =
+            |m: &Value| Release::newer(m, "0.9.99", "linux", "aarch64")?.ok_or_else(invalid);
+        assert!(parse(&m)?.contract().is_none());
+        let mut asset = m["assets"][0].clone();
+        asset["name"] = json!("compatibility.json");
+        m["assets"]
+            .as_array_mut()
+            .ok_or_else(invalid)?
+            .push(asset.clone());
+        let (url, hash) = parse(&m)?
+            .contract()
+            .map(|(url, h)| (url, h.to_owned()))
+            .ok_or_else(invalid)?;
+        assert_eq!(
+            url,
+            format!("{REPOSITORY}/releases/download/0.10.1/compatibility.json")
+        );
+        assert_eq!(hash.len(), 64);
+        m["assets"][1]["size"] = json!(16385);
+        assert!(parse(&m).is_err());
+        m["assets"][1] = asset.clone();
+        m["assets"].as_array_mut().ok_or_else(invalid)?.push(asset);
+        assert!(parse(&m).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn progress_only_completes_for_a_verified_download() -> io::Result<()> {
         let release =
             Release::newer(&metadata(), "0.9.99", "linux", "aarch64")?.ok_or_else(invalid)?;
@@ -237,7 +304,10 @@ mod tests {
         let get = |v| Release::newer(&m, v, "linux", "aarch64");
         assert!(get("0.10.1")?.is_none() && get("1.0.0")?.is_none());
         let release = get("0.9.99")?.ok_or_else(invalid)?;
-        assert_eq!(release.download(),"https://github.com/vechs/power-word-quill/releases/download/0.10.1/power-word-quill-linux-arm64.tar.gz");
+        assert_eq!(
+            release.download(),
+            "https://github.com/vechs/power-word-quill/releases/download/0.10.1/power-word-quill-linux-arm64.tar.gz"
+        );
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("archive.tar.gz");
         for (content, matches) in [("abc", true), ("abd", false), ("abcd", false), ("", false)] {

@@ -19,6 +19,8 @@ pub(super) enum Status {
 pub(super) enum Installation {
     Initial,
     Preparing(u8),
+    Incompatible,
+    Unverified,
     Failed,
     Busy,
 }
@@ -122,6 +124,7 @@ impl Desktop {
     }
 
     fn install_release(&mut self, cx: &mut Context<Self>) {
+        let origin = self.server.connected_origin().map(str::to_owned);
         let safe = self.ready_for_transition();
         let Status::Available(release, state) = &mut self.updates else {
             return;
@@ -142,9 +145,15 @@ impl Desktop {
         let release = release.clone();
         let (send, mut progress) = tokio::sync::watch::channel(0);
         let job = self.runtime.spawn_blocking(move || {
+            if !crate::installer::compatibility::compatible(&release, origin.as_deref())
+                .map_err(|_| Installation::Unverified)?
+            {
+                return Err(Installation::Incompatible);
+            }
             crate::installer::Pending::prepare(&release, move |value| {
                 send.send_replace(value);
             })
+            .map_err(|_| Installation::Failed)
         });
         cx.spawn(async move |this, cx| {
             while progress.changed().await.is_ok() {
@@ -156,10 +165,9 @@ impl Desktop {
                     }
                 });
             }
-            let prepared = job.await.ok().and_then(Result::ok);
+            let prepared = job.await.unwrap_or(Err(Installation::Failed));
             let _ = this.update(cx, |v, cx| {
                 let result = prepared
-                    .ok_or(Installation::Failed)
                     .and_then(|pending| v.finish_install(settings_id, || pending.approve(), cx));
                 if let Err(reason) = result
                     && let Status::Available(_, state) = &mut v.updates
@@ -227,6 +235,8 @@ impl Desktop {
                     percent,
                     tr("Keep Settings open.")
                 ),
+                Installation::Incompatible => tr("Update your server first. It does not support the API required by this release.").into(),
+                Installation::Unverified => tr("Could not verify server compatibility. Check your connection and try again.").into(),
                 Installation::Failed => tr(
                     "Update failed. Check your connection and whether the app folder is writable.",
                 )
