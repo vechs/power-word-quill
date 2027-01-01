@@ -10,6 +10,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 pub(super) mod artwork;
+mod catalogue;
 pub(crate) mod citations;
 mod copy;
 mod dnd5e;
@@ -67,6 +68,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(&format!("{ROOT}/destinations"), get(copy::destinations))
         .route(&format!("{ROOT}/copy"), post(copy::transfer))
         .route(&format!("{ROOT}/{{id}}"), delete(remove))
+        .route(&format!("{ROOT}/catalogue"), post(catalogue::grant))
         .route(&format!("{ROOT}/review"), post(review))
         .route(&format!("{ROOT}/artwork"), post(artwork::remove))
         .route(
@@ -234,7 +236,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"catalogue":catalogue::provider(wid,cid,gm,&target),"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -416,7 +418,7 @@ async fn save(
         .await?;
         // Editing an MCP proposal preserves its original attribution.
         sqlx::query("UPDATE wizard_drafts SET draft=$4,status=COALESCE($5,status),collection=COALESCE($6,collection) WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
-            .bind(wid).bind(cid).bind(id).bind(body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;
+            .bind(wid).bind(cid).bind(id).bind(&body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;
         id
     } else {
         insert_draft(
@@ -435,6 +437,8 @@ async fn save(
     };
     if !body.source_ids.is_empty() {
         let prior=sqlx::query_scalar("SELECT game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
+        let prior =
+            catalogue::attach(&mut tx, (wid, cid, gm), system, prior, &body.source_ids).await?;
         let merged = rights::merge(sources, prior, &body.source_ids).await?;
         sqlx::query("UPDATE wizard_drafts SET game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).bind(merged).execute(&mut *tx).await?;
     }
@@ -498,8 +502,10 @@ async fn review(
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     let mut output = json!({"draft":draft,"balance":balance});
     exclude_archive(&mut output);
-    rights::export(&sources)?;
-    if sources != json!([]) {
+    if catalogue::restricted(&sources) {
+        catalogue::destination(wid, cid, body.destination.as_ref().ok_or(DENIED)?, &sources)?;
+    } else if sources != json!([]) {
+        rights::export(&sources)?;
         output["draft"]["attribution"] = sources;
     }
     artwork::attach(&mut tx, (wid, cid), &body, &user, &mut output["draft"]).await?;

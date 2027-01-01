@@ -188,6 +188,37 @@ pub(super) async fn review_provider(
     })
 }
 
+pub(super) fn fingerprint(value: &Value) -> String {
+    approval::encode(
+        ring::digest::digest(&ring::digest::SHA256, value.to_string().as_bytes()).as_ref(),
+    )
+}
+
+pub(super) async fn catalogue_grant(
+    tx: &mut auth::Tx,
+    wid: Uuid,
+    cid: Uuid,
+    gm: Uuid,
+    target: &Value,
+    mut request: Value,
+) -> ApiResult<Value> {
+    let destination = preset(tx, wid, cid).await?;
+    if !reviewable(&destination, gm) || &destination.target() != target {
+        return Err(DENIED);
+    }
+    request["scope"] = json!(fingerprint(&json!([wid, cid, gm, target])));
+    let wire = request.to_string();
+    if wire.len() > 2048 {
+        return Err(INVALID);
+    }
+    let mut grant = approval::issuer(wid, cid, &destination)
+        .ok_or(DENIED)?
+        .sign(wid, cid, &destination, wire, true)
+        .await?;
+    grant["relay_url"] = json!(destination.relay_url);
+    Ok(grant)
+}
+
 fn reviewable(destination: &Preset, gm: Uuid) -> bool {
     destination.read_only_provider.is_empty()
         && destination.visible(destination.payer == Some(gm), true)
