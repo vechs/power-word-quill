@@ -495,6 +495,7 @@ export async function sessionEffect(effect, send, token) {
             const type = file.type.replace('x-wav','wav').replace('x-aiff','aiff')
             try {
                 if (!file.size || !type.startsWith('audio/')) throw Error()
+                send('s:uploaded','0')
                 for(let start=0; start<file.size;) {
                     const end=Math.min(file.size,start+4*1024*1024)
                     const headers={

@@ -120,15 +120,19 @@ impl App {
     }
 
     pub(crate) fn refresh_jobs(&mut self) {
-        self.session_get("s:jobs", "/jobs?summary=true&availability=true");
+        self.session_get(
+            "s:jobs",
+            "/jobs?summary=true&availability=true&campaign=true",
+        );
     }
 
     pub(crate) fn job_interval(&self) -> u32 {
         let jobs = rows(&self.sessions.jobs);
-        let active = jobs.iter().any(|job| {
-            matches!(s(job, "status"), "queued" | "running")
-                && !matches!(s(job, "queue_state"), "scheduled" | "expired")
-        });
+        let active = !rows(&self.sessions.campaign_queue).is_empty()
+            || jobs.iter().any(|job| {
+                matches!(s(job, "status"), "queued" | "running")
+                    && !matches!(s(job, "queue_state"), "scheduled" | "expired")
+            });
         // The lease or scheduled start may arrive before a fallback poll.
         jobs.iter()
             .filter_map(|job| job["check_after_ms"].as_u64())
@@ -145,27 +149,86 @@ impl App {
             && self.job_version() > 0
     }
 
+    fn queue_counts(&self, queued: u64, running: u64) -> String {
+        [("Queued", queued), ("Running", running)]
+            .into_iter()
+            .filter(|&(_, n)| n > 0)
+            .map(|(label, n)| format!("{} {n}", self.message(label)))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    // The server sends counts only. Labels and destinations must still be
+    // present in the current session picker, including after grant changes.
+    fn campaign_queue(&self) -> Vec<Node> {
+        let mut actions = Vec::new();
+        for entry in rows(&self.sessions.campaign_queue) {
+            let Some(session) = entry["session"].as_str() else {
+                continue;
+            };
+            let id = format!("{}/{session}", s(&self.selected, "campaign_id"));
+            let Some(item) = self.search_scope().find(|item| item["id"] == id) else {
+                continue;
+            };
+            if item["id"] == self.selected["id"] || item["live"] == true {
+                continue;
+            }
+            let counts = self.queue_counts(
+                entry["queued"].as_u64().unwrap_or_default(),
+                entry["running"].as_u64().unwrap_or_default(),
+            );
+            if !counts.is_empty() {
+                actions.push(
+                    button(
+                        format!("{} · {counts}", s(item, "name")),
+                        format!("s:job-session:{id}"),
+                    )
+                    .glyph(Glyph::Checklist.path()),
+                );
+            }
+        }
+        actions
+    }
+
     pub(super) fn job_view(&self) -> Node {
         if !self.worker_access() {
             return caption("p", "Worker jobs unavailable.");
         }
+        let mut actions = vec![
+            command("Submit a job", "s:job")
+                .class("primary")
+                .glyph(Glyph::Add.path()),
+            refresh_button("Refresh", "s:refresh"),
+        ];
+        let mut queued = 0;
+        let mut running = 0;
+        for job in rows(&self.sessions.jobs) {
+            match s(job, "status") {
+                "queued" => queued += 1,
+                "running" => running += 1,
+                _ => {}
+            }
+        }
+        if queued + running > 0 {
+            actions.push(text("small", self.queue_counts(queued, running)).class("job-status"));
+        }
         let mut panel = vec![
-            row(vec![
-                command("Submit a job", "s:job")
-                    .class("primary")
-                    .glyph(Glyph::Add.path()),
-                refresh_button("Refresh", "s:refresh"),
-            ]),
+            row(actions),
             caption(
                 "small",
                 "Only you can see your results. Review them before editing the transcript.",
             ),
         ];
+        let queue = self.campaign_queue();
+        if !queue.is_empty() {
+            panel.push(caption("h3", "Active jobs in other sessions"));
+            panel.push(group("row other-job-sessions", queue));
+        }
         if rows(&self.sessions.jobs).is_empty() {
             panel.push(caption("p","No recent jobs for this session. Send a text prompt or select a recording for transcription."));
             if rows(&self.sessions.tracks).is_empty() && self.can_hear_session() {
                 panel.push(
-                    command("Share a recording", "tab:Audio")
+                    command("Share a recording", "s:share-audio")
                         .glyph(quill_design::Glyph::AudioBars.path()),
                 );
             }
@@ -547,6 +610,18 @@ impl App {
                     &format!("/job-receipts/{}", self.sessions.operation),
                 );
             }
+            "share-audio"
+                if self.tab == "Jobs" && self.modal.is_empty() && self.can_hear_session() =>
+            {
+                self.go("Transcript");
+                self.sessions.transport.manage = true;
+            }
+            "job-session" if self.tab == "Jobs" => {
+                let action = format!("s:job-session:{arg}");
+                if self.campaign_queue().iter().any(|n| n.action == action) {
+                    self.switch_session(arg);
+                }
+            }
             "refresh" => self.refresh_jobs(),
             "job" | "job-selection" if self.modal.is_empty() => {
                 let selection = if cmd == "job-selection" {
@@ -654,6 +729,9 @@ impl App {
             }
             "s:jobs" if self.tab == "Jobs" && self.worker_access() => {
                 let mut data = data;
+                self.sessions.campaign_queue = data
+                    .get_mut("other_sessions")
+                    .map_or(Value::Null, Value::take);
                 self.sessions.waiting_offers =
                     data.get_mut("offers").map_or(Value::Null, Value::take);
                 let data = if data["jobs"].is_array() {
@@ -837,6 +915,72 @@ mod tests {
     }
 
     #[test]
+    fn campaign_queue_rechecks_picker_scope_before_switching_and_refreshes_in_place() {
+        let current =
+            json!({"id":"coast/one", "campaign_id":"coast", "name":"First", "revision":3});
+        let second =
+            json!({"id":"coast/two", "campaign_id":"coast", "name":"Second", "revision":4});
+        let mut app = App {
+            logged_in: true,
+            tab: "Jobs".into(),
+            workspace: json!({"id":"user","role":"owner"}),
+            catalog: json!({"sessions":[current,second]}),
+            selected: current,
+            ..App::default()
+        };
+        app.job_reply(
+            "s:jobs",
+            json!({"jobs":[],"other_sessions":[
+                {"session":"two","queued":2,"running":1},
+                {"session":"unlisted","queued":1}
+            ]}),
+        );
+        let queue = app.campaign_queue();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].text, "Second · Queued 2 · Running 1");
+        assert_eq!(app.job_interval(), 5000);
+        app.catalog["sessions"][1]["access"] = json!({"copy":false});
+        assert!(app.campaign_queue().is_empty());
+        app.sessions_action(&queue[0].action, "");
+        assert_eq!(app.selected["id"], "coast/one");
+        app.catalog["sessions"][1]["access"] = json!({"copy":true});
+        app.sessions_action(&queue[0].action, "");
+        assert_eq!(app.selected["id"], "coast/two");
+        assert_eq!(app.tab, "Jobs");
+        assert!(app.campaign_queue().is_empty());
+        assert!(
+            app.effects
+                .iter()
+                .any(|v| v["tag"] == "s:jobs" && v["method"] == "GET")
+        );
+    }
+
+    #[test]
+    fn empty_queue_opens_inline_recording_controls_without_duplicate_track_fetch() {
+        let mut app = App {
+            tab: "Jobs".into(),
+            logged_in: true,
+            workspace: json!({"role":"owner"}),
+            selected: json!({"id":"coast/one", "campaign_id":"coast", "revision":3}),
+            ..App::default()
+        };
+        app.sessions_action("s:share-audio", "");
+        assert_eq!(app.tab, "Transcript");
+        assert!(app.audio_management());
+        assert_eq!(
+            app.effects
+                .iter()
+                .filter(|v| v["tag"] == "s:tracks")
+                .count(),
+            1
+        );
+        app.tab = "Jobs".into();
+        app.selected["access"] = json!({"audio":false});
+        app.sessions_action("s:share-audio", "");
+        assert_eq!(app.tab, "Jobs");
+    }
+
+    #[test]
     fn queue_cards_keep_status_separate_from_attempt_and_duration() {
         let mut app = App {
             tab: "Jobs".into(),
@@ -848,6 +992,7 @@ mod tests {
             "earlier":0,"attempts":0},{"kind":"whisper","id":"take","version":3,
             "status":"running","phase":"decode","attempts":2,"estimate_seconds":61}]);
         let panel = app.job_view();
+        assert_eq!(panel.children[0].children[2].text, "Queued 1 · Running 1");
         let mut cards = panel.children.iter().filter(|n| n.has("job-card"));
         let queued = cards.next().expect("queued job");
         assert_eq!(queued.children[0].children[1].text, "Queued");

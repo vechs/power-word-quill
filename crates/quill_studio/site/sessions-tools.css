@@ -69,6 +69,10 @@ body.hybrid #pwq-reader > div .session-tools-layout {
 body.hybrid #pwq-reader > div .job-history {
     display:grid; gap:var(--pwq-gap); grid-template-columns:minmax(0,1fr);
     container:jobs / inline-size;
+    & .other-job-sessions {
+        max-height:12rem; overflow-y:auto; flex-wrap:wrap;
+        & button {max-width:100%; overflow-wrap:anywhere; white-space:normal}
+    }
     & .job-card {display:grid; gap:var(--pwq-gap); grid-template-columns:minmax(0,1fr)}
     & .job-heading h3 {margin:0; overflow-wrap:anywhere}
     & .job-status {

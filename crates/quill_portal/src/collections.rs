@@ -443,14 +443,15 @@ impl App {
         let mut panel = vec![caption("strong", "Destination")];
         if let Some(page) = self.collections.page() {
             panel.push(text("small", s(page, "title")));
-            if page["own"] == true && scope.writable(self) {
-                if let Some(next) = scope.next(self) {
-                    destinations.push(
-                        button(format!("Promote to {}", next.name(self)), "c:promote")
-                            .glyph(Glyph::Transfer.path())
-                            .class("primary"),
-                    );
-                }
+            if page["own"] == true
+                && scope.writable(self)
+                && let Some(next) = scope.next(self)
+            {
+                destinations.push(
+                    button(format!("Promote to {}", next.name(self)), "c:promote")
+                        .glyph(Glyph::Transfer.path())
+                        .class("primary"),
+                );
             }
             if self.can_transfer(page) {
                 if scope != Personal {

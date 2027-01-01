@@ -84,6 +84,12 @@ def exercise(env, base, other):
     assert sorted(attempts) == [200, 409]
     accepted = api(other, receipt, device)
     assert accepted == {"id": call(jobs, editor)[0]["id"], "version": 1, "status": "queued"}
+    queue = "/jobs?summary=true&availability=true&campaign=true"
+    elsewhere = path + hidden + queue
+    assert call(elsewhere, editor)["other_sessions"] == [dict(session=sid, queued=1, running=0)]
+    assert not api(other, elsewhere, admin)["other_sessions"]
+    assert not call(session + queue, editor)["other_sessions"]
+    assert "other_sessions" not in call(jobs + "?summary=true&availability=true", editor)
     handoff = dict(action="transfer", successor=account["user_id"])
     call(camp + "/leave", admin, handoff, status=409)
     assert not api(other, "/campaign-transfers", editor)
@@ -96,6 +102,7 @@ def exercise(env, base, other):
     call(jobs, editor, prompt, status=409)
     assert call("/worker/claim", generator, method="POST") is None
     assert call(receipt, editor) == dict(accepted, status="running")
+    assert api(other, elsewhere, editor)["other_sessions"] == [dict(session=sid, queued=0, running=1)]
     call(jobs + "/" + accepted["id"], editor, method="DELETE", status=204)
     call(receipt, editor, status=404)
     api(other, jobs, editor, prompt, status=409)
@@ -120,10 +127,13 @@ def exercise(env, base, other):
     accepted = call(jobs, editor, dict(keyed, upload_id=recording["upload_id"]))
     audio_receipt = session + "/job-receipts/" + request_id
     assert api(other, audio_receipt, editor) == accepted
+    assert api(other, elsewhere, editor)["other_sessions"] == [dict(session=sid, queued=1, running=1)]
 
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda host: api(host, member, admin, rights, "PUT", None), [base, other]))
     assert sorted(results) == [204, 409]
+    api(other, elsewhere, editor, status=404)
+    assert not api(other, session + queue, editor)["other_sessions"]
     markers = session + "/annotations"
     mark = dict(base=1, line=line["id"], title="Landing", revision=None, kind="chapter")
     flag = dict(mark, kind="flag", title="Check name", assignee=account["user_id"])
@@ -228,6 +238,8 @@ def exercise(env, base, other):
     call(citation, admin, status=404)
     call(citation, editor, status=404)
     change(sessions=[sid, hidden])
+    # Both sessions are visible again. The blocked microphone must not contribute.
+    assert api(other, elsewhere, editor)["other_sessions"] == [dict(session=sid, queued=1, running=0)]
     assert evidence_page(editor)["citations"] == expected
     assert api(other, citation, admin) == {
         "session": hidden, "line": line["id"], "version": 1,
@@ -274,6 +286,7 @@ def exercise(env, base, other):
     assert call(session + "?view=true", editor)["lines"] == [line]
     call(session + "/edit", editor, dict(base=1, operation_id=uid(), changes=[]), status=403)
     call(jobs, editor, status=403)
+    api(other, session + queue, editor, status=403)
     raw(track + "speaker", editor, status=403)
     raw(track + "speaker/listen", device, method="POST", status=403)
     headers, _ = raw(track + "speaker/listen", editor, method="POST", status=204)

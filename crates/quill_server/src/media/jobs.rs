@@ -181,6 +181,8 @@ pub(super) struct History {
     availability: bool,
     #[serde(default)]
     preflight: bool,
+    #[serde(default)]
+    campaign: bool,
 }
 
 pub(super) async fn list(
@@ -189,7 +191,14 @@ pub(super) async fn list(
     Path((w, c, t)): Path<Session>,
     Query(history): Query<History>,
 ) -> ApiResult<Json<Value>> {
-    let (mut tx, policy) = user.session(&s.pool, w, c, t, false).await?;
+    let queue = history.campaign
+        && history.summary
+        && history.availability
+        && !history.speech
+        && !history.preflight;
+    // Require current editor grants for the campaign-wide queue even on
+    // a browser that still has a local session snapshot from before a demotion.
+    let (mut tx, policy) = user.session(&s.pool, w, c, t, queue).await?;
     policy.job(None)?;
     if history.preflight && history.availability && history.summary && !history.speech {
         // Project distinct capabilities, never worker identifiers or load.
@@ -230,6 +239,16 @@ pub(super) async fn list(
         // Run the same anonymised preflight for delayed work only. A busy or
         // mismatched worker cannot be diagnosed from task names alone.
         let mut panel = json!({"jobs":jobs,"recent":recent});
+        if queue {
+            let sessions: Vec<Value> = sqlx::query_scalar(include_str!("jobs/campaign_queue.sql"))
+                .bind(w)
+                .bind(c)
+                .bind(t)
+                .bind(user.id)
+                .fetch_all(&mut *tx)
+                .await?;
+            panel["other_sessions"] = Value::Array(sessions);
+        }
         if jobs.iter().any(|job| job["queue_state"] == "waiting") {
             let offers: Vec<Value> = sqlx::query_scalar(include_str!("jobs/offers.sql"))
                 .bind(w)

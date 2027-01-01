@@ -28,6 +28,7 @@ pub(crate) struct State {
     tracks: Value,
     transport: audio::Transport,
     jobs: Value,
+    campaign_queue: Value,
     recent_workers: Value,
     worker_offers: Value,
     waiting_offers: Value,

@@ -35,6 +35,7 @@ for(const outcome of ['accepted','retry','conflict','retired','denied','wrong-si
     }
     await sessionEffect({kind:'s:upload',upload:'current',path:'/audio/test',previous:'base'},send,'synthetic')
     await picker.onchange()
+    assert.deepEqual(events.shift(),['s:uploaded','0'])
     assert.equal(reads,['cancelled','conflict'].includes(outcome)?0:1)
     if(outcome==='accepted'||outcome==='retry'){
         assert.equal(puts.length,outcome==='accepted'?2:3)

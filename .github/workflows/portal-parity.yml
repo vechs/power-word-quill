@@ -92,6 +92,7 @@ jobs:
       - name: Check seven layout widths, compact translations and audio controls
         run: |
           xvfb-run -a node tests/studio/quick-navigation.mjs
+          xvfb-run -a node tests/studio/link-review.mjs
           xvfb-run -a node tests/studio/access-preview.mjs
           xvfb-run -a node tests/studio/publication-preview.mjs --firefox
           xvfb-run -a node tests/studio/layout-review.mjs --matrix
@@ -107,6 +108,8 @@ jobs:
           path: |
             dist/portal-parity
             dist/review/layout
+            dist/review/link-review.json
+            dist/review/navigation-grants.json
             dist/review/publication-*.png
             dist/review/map-table-*.png
             dist/review/links-*.png

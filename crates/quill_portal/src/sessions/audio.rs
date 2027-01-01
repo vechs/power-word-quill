@@ -7,6 +7,7 @@ pub(super) struct Transport {
     // Follow the current viewport until the listener explicitly chooses a layout.
     expanded: Option<bool>,
     failed_upload: Option<String>,
+    upload_percent: Option<u8>,
     volume: u8,
     restore: u8,
     speed: u16,
@@ -21,6 +22,7 @@ impl Default for Transport {
             manage: false,
             expanded: None,
             failed_upload: None,
+            upload_percent: None,
             volume: 100,
             restore: 100,
             speed: 100,
@@ -414,22 +416,33 @@ impl App {
             let replacing = rows(&self.sessions.tracks)
                 .iter()
                 .any(|v| v["track"] == name);
+            let progress = self.sessions.transport.upload_percent;
+            let mut controls = vec![
+                field("textinput", "track-name", name)
+                    .hint("Track name, e.g. microphone")
+                    .disabled(progress.is_some()),
+                command(
+                    if replacing {
+                        "Choose replacement…"
+                    } else {
+                        "Choose audio and upload…"
+                    },
+                    "s:upload",
+                )
+                .class("primary")
+                .disabled(progress.is_some()),
+            ];
+            if let Some(percent) = progress {
+                controls.push(text(
+                    "strong",
+                    self.message_with("Uploading · {}%", &[&percent]),
+                ));
+            }
             page.push(group(
                 "card",
                 vec![
                     caption("h2", "Share a recording with this campaign"),
-                    row(vec![
-                        field("textinput", "track-name", name).hint("Track name, e.g. microphone"),
-                        button(
-                            if replacing {
-                                "Choose replacement…"
-                            } else {
-                                "Choose audio and upload…"
-                            },
-                            "s:upload",
-                        )
-                        .class("primary"),
-                    ]),
+                    row(controls),
                 ],
             ));
         }
@@ -585,7 +598,11 @@ impl App {
                     self.start_play(index, 0);
                 }
             }
-            "upload" | "replace" if self.can_edit_session() && self.audio_management() => {
+            "upload" | "replace"
+                if self.can_edit_session()
+                    && self.audio_management()
+                    && self.sessions.transport.upload_percent.is_none() =>
+            {
                 let name = self.get("track-name").trim().to_owned();
                 if !track_key(&name) {
                     self.notice =
@@ -615,12 +632,17 @@ impl App {
                 self.close();
             }
             "uploaded" => {
-                self.notice = format!("Upload · {value}%");
-                if value == "100" {
+                let Ok(percent @ 0..=100) = value.parse::<u8>() else {
+                    return;
+                };
+                self.sessions.transport.upload_percent = (percent < 100).then_some(percent);
+                if percent == 100 {
+                    self.notice = self.message("Recording uploaded.").into();
                     self.session_get("s:tracks", "/audio");
                 }
             }
             "upload-error" => {
+                self.sessions.transport.upload_percent = None;
                 self.notice = "Unable to upload audio. Check the file and refresh tracks.".into()
             }
             "media-error" => {
@@ -989,6 +1011,28 @@ mod tests {
             app.playback_motion(r#"{"upload":"x","at":112,"paused":true,"total":3700}"#),
             None
         );
+    }
+
+    #[test]
+    fn track_progress_blocks_duplicate_uploads_and_recovers_on_error_or_completion() {
+        let mut app = App {
+            workspace: json!({"role":"owner"}),
+            selected: json!({"id":"coast/bell"}),
+            tab: "Audio".into(),
+            ..App::default()
+        };
+        app.set("track-name", "mixed");
+        for value in ["0", "51", "101"] {
+            app.sessions_action("s:uploaded", value);
+            app.sessions_action("s:upload", "");
+            assert!(app.effects.is_empty());
+        }
+        assert_eq!(app.sessions.transport.upload_percent, Some(51));
+        app.sessions_action("s:upload-error", "");
+        assert!(app.sessions.transport.upload_percent.is_none());
+        app.sessions_action("s:uploaded", "100");
+        assert!(app.sessions.transport.upload_percent.is_none());
+        assert_eq!(app.effects[0]["tag"], "s:tracks");
     }
 
     #[test]

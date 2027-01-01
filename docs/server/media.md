@@ -235,6 +235,8 @@ Set `PWQ_WHISPER_CLI` or `PWQ_FFMPEG` for executable paths outside `PATH`. Rewhi
 
 ## Submit and review jobs
 
+The **Jobs** page shows the selected session’s queued and running counts beside **Submit a job**. Under **Active jobs in other sessions**, select a session to review your jobs there. The list includes up to 64 other sessions in this campaign, oldest active job first. It includes only your own work on sessions and tracks you can still access. Changing sessions never resubmits work. When the queue and recording list are empty, **Share a recording** opens the audio controls inside Sessions.
+
 The **Jobs** page checks for changes while visible. A server notification updates the queue promptly. If you miss one, the browser checks active jobs every five seconds and idle queues once a minute. Use the circular arrow (**Refresh**) to check immediately. These checks read job summaries and never repeat a submission.
 
 In the browser open the session and choose **Jobs → Submit a job**. The job form checks whether a workspace worker advertised support for your task, model, hardware, time range and voice grouping within the past two minutes. It checks your choices locally against the same worker and refreshes the available combinations every 30 seconds while the form is open. This check sends no draft settings, audio or prompt. Busy workers can miss a check-in. You can still queue the job. Older servers show only the recent task types. The session jobs API exposes recent task types alongside the authorised history with `?summary=true&availability=true`. Each job has a heading for its task, track where applicable, status and session revision. Use your screen reader’s heading navigation to move between jobs. Controls follow the browser language.
