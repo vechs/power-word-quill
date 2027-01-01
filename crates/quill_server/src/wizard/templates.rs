@@ -139,6 +139,20 @@ static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
 // v14 NPC public notes and embedded text increase the source index beyond 32 MiB.
 const MAX: u64 = 48 * 1024 * 1024;
 
+// Reject incompatible fields even if an older generator or manual edit
+// labels its output as a mechanics-only catalogue.
+fn mechanics_only(value: &Value) -> bool {
+    match value {
+        Value::Array(rows) => rows.iter().all(mechanics_only),
+        Value::Object(fields) => fields.iter().all(|(key, v)| match key.as_str() {
+            "preserved" => false,
+            "description" => v == "",
+            _ => mechanics_only(v),
+        }),
+        _ => true,
+    }
+}
+
 pub(super) fn read_index() -> Option<Arc<Index>> {
     let path = env::var_os("PWQ_PF2E_CACHE")?;
     let mut cache = CACHE.lock().ok()?;
@@ -165,10 +179,12 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
     let registry = match (index.format, index.projection.as_str()) {
         (6, "reviewed-content-v1") if index.notices.is_empty() => None,
         (7, "policy-mechanics-v1")
-            if index
-                .notices
-                .iter()
-                .all(|(id, body)| rights::verified(id, body)) =>
+            if index.entries.iter().all(mechanics_only)
+                && index.choices.values().flatten().all(mechanics_only)
+                && index
+                    .notices
+                    .iter()
+                    .all(|(id, body)| rights::verified(id, body)) =>
         {
             Some(&index.notices)
         }

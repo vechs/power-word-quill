@@ -203,6 +203,7 @@ jobs:
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
           xvfb-run -a node tests/studio/vtt-workflow.mjs
+          PWQ_TEST_POLICY=1 xvfb-run -a node tests/studio/vtt-workflow.mjs --firefox
           xvfb-run -a node tests/studio/vtt-library.mjs --firefox
           xvfb-run -a node tests/studio/session-actions.mjs
           xvfb-run -a node tests/studio/session-offline.mjs

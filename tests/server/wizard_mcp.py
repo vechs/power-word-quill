@@ -215,6 +215,22 @@ def exercise(env, west, east):
     key=api(west,path+'/mcp',gm,dict(context=False))['token']
     # A client can claim only operator-approved sources. Omitted fields
     # on a later edit cannot shed the source or opt it into AI processing.
+    catalogue=Path(env["PWQ_PF2E_CACHE"])
+    data=json.loads(catalogue.read_bytes())
+    data.update(format=7,projection="policy-mechanics-v1",notices={})
+    for item in data["sources"].values():
+        body=item.pop("notice")
+        if item["license"]=="OGL":
+            body+="X"*65000
+        nid=hashlib.sha256(body.encode()).hexdigest()
+        item.update(notice_id=nid)
+        data["notices"][nid]=body
+    # An archive is invalid even when the new format and hashes look correct.
+    catalogue.write_text(json.dumps(data))
+    assert not api(east,path+"/templates?kind=reference&q=Local",gm)["templates"]
+    for row in data["entries"]:
+        row.get("draft",{}).pop("preserved",None)
+    catalogue.write_text(json.dumps(data))
     source=api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]
     base=api(west,path,gm)["revision"]
     entry=dict(base=base,draft=dict(template,name="Reviewed sample"))
@@ -247,18 +263,16 @@ if __name__=='__main__':
                    remaster=True,publication="Revised bestiary") for i in range(21)),
             dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action'),
             dict(title='Local only',pack='pf2e.actions',kind='reference',summary='action') ])
-        cache.update(format=7,projection='policy-mechanics-v1',sources={},notices={})
+        cache.update(format=6,projection='reviewed-content-v1',sources={})
         for i,row in enumerate(cache['entries']):
             key=f"{i:064x}"
             row.update(source=key,license="ORC",publication=row.get("publication","Synthetic source"))
             notice="TX 9-307-067 Attribution Notice Reserved Material "+row["publication"]
             if row["title"]=="Local only":
-                notice="OPEN GAME LICENSE Version 1.0a 15. COPYRIGHT NOTICE Open Game Content "+"X"*65000
+                notice="OPEN GAME LICENSE Version 1.0a 15. COPYRIGHT NOTICE Open Game Content "
                 row["license"]="OGL"
-            nid=hashlib.sha256(notice.encode()).hexdigest()
-            cache["notices"][nid]=notice
             cache["sources"][key]=dict(id=key,system="pf2e",revision="test",publication=row["publication"],
-                license=row["license"],notice_id=nid,ai=row["title"]!="Local only",export=True)
+                license=row["license"],notice=notice,ai=row["title"]!="Local only",export=True)
         cache["choices"]["actions"]=[dict(value=v,source="0"*64) for v in cache["choices"]["actions"]]
         path.write_text(json.dumps(cache))
         fixture['PWQ_PF2E_CACHE']=str(path)
