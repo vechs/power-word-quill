@@ -319,8 +319,20 @@ impl App {
                 rows.push(self.wizard_readiness());
                 if let Some(destination) = w.publication_destination() {
                     rows.push(caption("small", destination));
+                    let label = if let Some(target) = w.paired_target() {
+                        rows.push(text(
+                            "strong",
+                            format!("{} · {}", s(target, "relay_url"), s(target, "world")),
+                        ));
+                        if !arr(&w.selected()["draft"], "preserved").is_empty() {
+                            rows.push(caption("small","Preserved records stay in PWQ. Check the proposed mechanics in Foundry."));
+                        }
+                        "Send for GM approval"
+                    } else {
+                        "Review for Foundry"
+                    };
                     controls.push(
-                        command("Review for Foundry", "a:wizard-review")
+                        command(label, "a:wizard-review")
                             .disabled(!w.ready_to_publish(self.accounts.secure)),
                     );
                 }
@@ -391,12 +403,6 @@ impl App {
                 }
                 if w.approved["draft"]["kind"] == "encounter" {
                     rows.push(caption("small", "The GM can match existing NPCs in Foundry. Placing hidden tokens and hidden combatants without initiative requires separate approval."));
-                    rows.push(caption("small", "Check the module preview before approving. Older modules may create only the journal. Update the connector for the full encounter."));
-                } else {
-                    rows.push(caption(
-                        "small",
-                        "Update the Foundry module if its preview omits the export folder.",
-                    ));
                 }
                 rows.push(caption("small","Enter your separate GM library token, never the relay’s GM registration key. The active GM must approve creation in Foundry."));
                 rows.push(secret("GM library token", "wizard-token"));
@@ -414,11 +420,18 @@ impl App {
                     "rejected"=>"The GM declined the request.",
                     "conflict"=>"Check for duplicate names or a changed destination in Foundry before sending again.",
                     "partial"=>"Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
+                    "created_legacy"=>"Foundry confirmed creation. This connection did not report full encounter support. Check Scenes, Journals and the combat tracker before taking further action.",
+                    "unsupported_range"=>"Nothing sent. The relay and connector must both support ranged strikes. Update them and reconnect the GM.",
+                    "unsupported_encounter"=>"Nothing sent. The connected module does not advertise linked encounters. Update the connector and reconnect the GM.",
+                    "unavailable" if w.paired_target().is_some()=>"Could not open GM review. Check the paired relay and the active GM connection.",
                     "unavailable"=>"Could not connect. Check the relay and GM library token.",
                     _=>"Creation was not confirmed. Check Foundry before sending another request.",
                 }));
                 if w.outcome == "created" && w.approved["draft"]["kind"] == "encounter" {
-                    rows.push(caption("small", "Check PWQ Exports in Scenes and Journals, then check the combat tracker. Older modules may have created only the journal."));
+                    rows.push(caption(
+                        "small",
+                        "Check PWQ Exports in Scenes and Journals, then check the combat tracker.",
+                    ));
                 }
                 rows.push(back());
             }

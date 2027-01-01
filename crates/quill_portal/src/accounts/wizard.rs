@@ -100,6 +100,13 @@ impl Wizard {
             _ => None,
         }
     }
+    fn paired_target(&self) -> Option<&Value> {
+        let target = &self.data["review_target"];
+        (target["revision"].is_i64()
+            && s(target, "relay_url").starts_with("https://")
+            && !s(target, "world").is_empty())
+        .then_some(target)
+    }
     fn ready_to_publish(&self, secure: bool) -> bool {
         secure && self.publication_destination().is_some() && self.sources_reviewed()
     }
@@ -521,12 +528,13 @@ impl App {
                         return;
                     }
                 }
-                self.wizard_request(
-                    action,
-                    "POST",
-                    "/review",
-                    json!({"base":base,"id":selected["id"]}),
-                );
+                let mut body = json!({"base":base,"id":selected["id"]});
+                if step == Step::Review
+                    && let Some(target) = w.paired_target()
+                {
+                    body["destination"] = target.clone();
+                }
+                self.wizard_request(action, "POST", "/review", body);
             }
             _ => {}
         }
@@ -569,6 +577,29 @@ impl App {
                 {
                     self.go("Home");
                     self.notice = "The draft or relay changed. Reopen the campaign wizard.".into();
+                } else if tag == "a:wizard-review"
+                    && (w.paired_target().is_some() || data.get("approval").is_some())
+                {
+                    // A scoped proof is an ephemeral transport effect, never a field,
+                    // persisted draft or part of the render tree.
+                    let approval = &data["approval"];
+                    let target = &w.data["review_target"];
+                    let wire = serde_json::from_str::<Value>(s(approval, "wire")).ok();
+                    if w.step != Step::Review
+                        || w.paired_target().is_none()
+                        || target["relay_url"] != data["relay_url"]
+                        || target["world"] != data["world"]
+                        || approval["ticket"]["world"] != data["world"]
+                        || wire != Some(json!({"op":"wizard","draft":expected}))
+                    {
+                        self.go("Home");
+                        self.notice =
+                            "The approved destination or creation changed. Review it again.".into();
+                        return;
+                    }
+                    w.step = Step::Sending;
+                    self.effect(json!({"kind":"a:wizard-send","epoch":self.accounts.wizard.epoch,
+                        "relay":data["relay_url"],"world":data["world"],"draft":data["draft"],"approval":approval}));
                 } else if tag == "a:wizard-review" {
                     w.approved = data;
                     w.step = Step::Authorise;

@@ -406,10 +406,10 @@ function stopWizard() {
     clearTimeout(old?.timeout)
     old?.socket?.close()
 }
-function sendWizard({epoch,relay,world,token,draft}) {
+function sendWizard({epoch,relay,world,token,draft,approval}) {
     const current=wizard
     if(!current || current.epoch!==epoch || current.socket || current.reader)return
-    let submitted=false
+    let submitted=false,legacyEncounter=false
     function finish(status) {
         if(wizard!==current)return
         stopWizard()
@@ -419,15 +419,26 @@ function sendWizard({epoch,relay,world,token,draft}) {
     const failed=()=>finish(submitted?'failed':'unavailable')
     try {
         const origin=new URL(relay)
-        if(origin.protocol!=='https:' || origin.origin!==relay || !world ||
-           !/^[a-f0-9]{64}$/.test(token))return failed()
+        if(origin.protocol!=='https:' || origin.origin!==relay || !world)return failed()
+        let auth
+        if(approval) {
+            const ticket=approval.ticket
+            if(token || ticket.world!==world || !Number.isSafeInteger(ticket.expires) ||
+                !/^[a-f0-9]{32}$/.test(ticket.nonce) || !/^[a-f0-9]{64}$/.test(ticket.proof) ||
+                !/^[a-f0-9]{64}$/.test(ticket.digest) || typeof approval.wire!=='string')return failed()
+            const {nonce,expires,digest,proof}=ticket
+            auth={world,nonce,expires,digest,proof}
+        } else {
+            if(!/^[a-f0-9]{64}$/.test(token))return failed()
+            auth={world,token}
+        }
         const ws=current.socket=new WebSocket('wss://'+relay.slice(8)+'/v2/browser-wizard')
         current.timeout=setTimeout(failed,10000)
         ws.onclose=ws.onerror=failed
         ws.onopen=()=>{
             if(wizard!==current)return
-            try {ws.send(JSON.stringify({world,token}))} catch { failed() }
-            finally {token=''}
+            try {ws.send(JSON.stringify(auth))} catch { failed() }
+            finally {auth=undefined;token=''}
         }
         ws.onmessage=({data})=>{
             if(wizard!==current)return
@@ -435,13 +446,18 @@ function sendWizard({epoch,relay,world,token,draft}) {
             try {
                 const message=JSON.parse(data)
                 if(!submitted && message.op==='ready') {
+                    const features=Array.isArray(message.features)?message.features:null
+                    if([draft,...(draft.attacks||[])].some(a=>a.range_increment!=null || a.range_max!=null)
+                        && !features?.includes('strike_range'))return finish('unsupported_range')
+                    if(draft.kind==='encounter' && features && !features.includes('encounter_set'))return finish('unsupported_encounter')
+                    legacyEncounter=draft.kind==='encounter' && !features
                     submitted=true
                     clearTimeout(current.timeout)
                     current.timeout=setTimeout(failed,125000)
-                    ws.send(JSON.stringify({op:'wizard',draft}))
+                    ws.send(approval?.wire??JSON.stringify({op:'wizard',draft}))
                 } else if(submitted && message.op==='result' &&
                     ['created','rejected','conflict','partial','failed'].includes(message.status)){
-                    finish(message.status)
+                    finish(legacyEncounter && message.status==='created'?'created_legacy':message.status)
                 } else failed()
             } catch { failed() }
         }

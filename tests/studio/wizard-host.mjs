@@ -87,3 +87,38 @@ pagehide()
 assert.ok(socket.closed)
 assert.deepEqual(outcomes.pop(),{epoch,status:'suspended'})
 console.log('Single-use GM component reader and revocation passed')
+
+// A paired relay accepts one scoped proof. Send the exact bytes signed by PWQ,
+// including their original key ordering, and never replay on ambiguous close.
+await run('open')
+const ranged={name:'Scout',kind:'monster',attacks:[{name:'Bow',range_increment:60}]}
+const wire=JSON.stringify({op:'wizard',draft:ranged})
+const ticket={nonce:'a'.repeat(32),digest:'b'.repeat(64),proof:'c'.repeat(64),expires:1919191919,world}
+const approval={wire,ticket}
+const paired=()=>run('send',{token:undefined,draft:ranged,approval})
+await paired()
+socket.onopen()
+assert.deepEqual(socket.messages,[ticket])
+socket.frame({op:'ready',features:['wizard_grant']})
+assert.equal(socket.messages.length,1)
+assert.equal(outcomes.pop().status,'unsupported_range')
+assert.ok(socket.closed)
+await paired()
+socket.onopen()
+socket.frame({op:'ready',features:['wizard_grant','strike_range']})
+assert.deepEqual(socket.messages,[ticket,{op:'wizard',draft:ranged}])
+socket.frame({op:'result',status:'created'})
+assert.deepEqual(outcomes.pop(),{epoch,status:'created'})
+for(const features of [undefined,[],['encounter_set']]) {
+    await run('send',{draft:{kind:'encounter',name:'Beacon'}})
+    socket.onopen()
+    socket.frame({op:'ready',features})
+    if(features?.length===0) {
+        assert.equal(socket.messages.length,1)
+        assert.equal(outcomes.pop().status,'unsupported_encounter')
+    } else {
+        socket.frame({op:'result',status:'created'})
+        assert.equal(outcomes.pop().status,features?'created':'created_legacy')
+    }
+}
+console.log('Scoped GM approvals, legacy receipts and range capability checks passed')

@@ -155,7 +155,6 @@ fn publication_previews_match_the_document_type_and_destination() {
             "private journal",
             "unstarted combat",
             "hidden tokens",
-            "only the journal",
         ] {
             assert_eq!(view.contains(phrase), kind == "encounter");
         }
@@ -179,7 +178,7 @@ fn revoked_review_destination_cannot_use_a_pending_approval() {
 #[test]
 fn grouped_encounter_receipts_are_final_and_never_trigger_retries() {
     for (status, message) in [
-        ("created", "Older modules may have created only the journal"),
+        ("created", "Check PWQ Exports in Scenes and Journals"),
         ("partial", "Some documents may already exist"),
         ("conflict", "duplicate names"),
         ("failed", "Creation was not confirmed"),
@@ -1107,4 +1106,34 @@ fn reopening_collection_drops_prior_approval_and_rejects_unversioned_edits() {
     }
     assert!(app.effects.is_empty());
     assert!(app.accounts.wizard.step == Step::Monsters);
+}
+
+#[test]
+fn paired_review_is_one_action_and_never_exposes_a_ticket_or_accepts_changed_content() {
+    for stale in ["", "world", "draft", "missing"] {
+        let (mut app, mut review) = review_creation("monster");
+        let target = json!({"world":"coast","relay_url":"https://relay.example","revision":9});
+        app.accounts.wizard.data["review_target"] = target.clone();
+        assert!(format!("{:?}", app.wizard_workspace()).contains("Send for GM approval"));
+        app.accounts_action("a:wizard-review", "");
+        assert_eq!(last(&app)["body"]["destination"], target);
+        app.effects.clear();
+        let mut frame = json!({"op":"wizard","draft":review["draft"]});
+        if stale == "draft" {
+            frame["draft"]["name"] = json!("Other");
+        }
+        if stale == "world" {
+            review["world"] = json!("other");
+        }
+        if stale != "missing" {
+            review["approval"] = json!({"ticket":{"world":"coast","proof":"private-ticket"},"wire":frame.to_string()});
+        }
+        app.accounts_reply("a:wizard-review", review);
+        assert_eq!(
+            app.effects.iter().any(|e| e["kind"] == "a:wizard-send"),
+            stale.is_empty()
+        );
+        assert!(!format!("{:?}", app.wizard_workspace()).contains("private-ticket"));
+        assert!(app.get("wizard-token").is_empty());
+    }
 }
