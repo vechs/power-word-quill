@@ -3032,6 +3032,7 @@
   "Could not connect. Check the relay and GM library token.": "接続できませんでした。リレーと GM ライブラリトークンを確認してください。",
   "Creation was not confirmed. Check Foundry before sending another request.": "作成を確認できませんでした。再度リクエストを送る前に Foundry を確認してください。",
   "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.": "作成したものは PWQ に残ります。Foundry にコピーを送るには別途確認が必要です。",
+  "Check the selected campaign and workspace in your browser before making changes.": "変更する前にブラウザーで選択中のキャンペーンとワークスペースを確認してください。",
   "Campaign transfers": "キャンペーンの移管",
   "Choose a workspace": "ワークスペースを選択",
   "Create a new workspace": "新しいワークスペースを作成",

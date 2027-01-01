@@ -6,6 +6,12 @@ Use one campaign per ongoing game. A **speaker** is the player at the microphone
 
 Use **Campaigns → New Campaign** and enter a campaign name. Leave **Discord server name** blank for in-person games, Craig imports or manual selection. You can add or clear it later in **Edit Campaign**. When a selected Discord window exposes a recognized server name, Power Word Quill selects its matching campaign. Pick the campaign manually when the server name is hidden or ambiguous. The selected campaign scopes the session picker, transcripts, actors and highlights.
 
+Desktop remembers the session you select for each campaign on this device. When you reopen the campaign, PWQ checks that the session is still available before restoring it. Choose **All sessions** to clear the selection. Recording and playback never start automatically when restoring a session.
+
+The desktop editor opens on **Characters**. **Virtual tabletop** manages the Foundry connection. **Transcription** contains the Obsidian vault and learned spellings. Switching sections preserves edits until you choose **Save campaign** or cancel.
+
+For a linked campaign, **Members** opens campaign management in your browser. Workspace owners can also open workspace settings there. Check which workspace and campaign the browser has selected before making changes. The avatar menu offers **Campaign transfers** for incoming and pending transfers, even before you have a campaign of your own.
+
 Use the pencil beside the campaign or **Settings → General → Edit campaign…** to update a campaign. Use the **Speaker** column to manage Discord display names. Check **GM** beside a speaker to designate the game master. Checking another speaker moves the selection. Uncheck the current GM to leave the role empty. Power Word Quill uses the list to match live speaking indicators and populate the speaker picker. Set a member’s **Default Actor** to fill in the actor when their Discord speech is transcribed.
 
 The **GM** checkbox identifies a voice for transcription and the **GM Actor** picker. It never changes who owns a campaign on PWQ Server or who can run the game in Foundry. To give someone else the server campaign’s GM rights, [transfer the campaign](../server/collaboration.md#leave-a-campaign).

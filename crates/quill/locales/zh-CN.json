@@ -3032,6 +3032,7 @@
   "Could not connect. Check the relay and GM library token.": "无法连接。请检查中继和 GM 资料库令牌。",
   "Creation was not confirmed. Check Foundry before sending another request.": "未确认创建结果。发送其他请求前请先检查 Foundry。",
   "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.": "你创建的内容会保留在 PWQ 中。向 Foundry 发送副本需单独审核。",
+  "Check the selected campaign and workspace in your browser before making changes.": "更改之前，请在浏览器中确认所选的战役和工作区。",
   "Campaign transfers": "战役转移",
   "Choose a workspace": "选择工作区",
   "Create a new workspace": "创建新工作区",

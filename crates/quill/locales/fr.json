@@ -3032,6 +3032,7 @@
   "Could not connect. Check the relay and GM library token.": "Connexion impossible. Vérifiez le relais et le jeton de la bibliothèque du MJ.",
   "Creation was not confirmed. Check Foundry before sending another request.": "Création non confirmée. Vérifiez Foundry avant d’envoyer une autre demande.",
   "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.": "Vos créations restent dans PWQ. L’envoi d’une copie à Foundry nécessite une vérification distincte.",
+  "Check the selected campaign and workspace in your browser before making changes.": "Vérifiez la campagne et l’espace de travail sélectionnés dans votre navigateur avant toute modification.",
   "Campaign transfers": "Transferts de campagnes",
   "Choose a workspace": "Choisir un espace de travail",
   "Create a new workspace": "Créer un espace de travail",

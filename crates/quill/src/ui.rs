@@ -6,6 +6,7 @@ mod batch;
 mod recovery;
 use banner::Banner;
 mod bin;
+mod campaign_settings;
 mod chapters;
 mod comparison;
 mod confidence;
@@ -245,6 +246,7 @@ enum Dialog {
         copied: bool,
     },
     Campaign {
+        section: campaign_settings::Section,
         parent: Option<Box<Dialog>>,
         foundry: foundry::Registration,
         learning: Option<learning::Draft>,
@@ -455,6 +457,7 @@ pub struct Desktop {
     session: Option<Uuid>,
     transcript: Option<Transcript>,
     archive_load: Option<Uuid>,
+    resume_session: Option<(Uuid, Uuid)>,
     archive_preview: Vec<Line>,
     bin: bin::State,
     references: ReferenceLibrary,
@@ -729,6 +732,7 @@ impl Desktop {
             session: None,
             transcript: None,
             archive_load: None,
+            resume_session: None,
             archive_preview: Vec::new(),
             bin: Default::default(),
             references: ReferenceLibrary::default(),
@@ -1009,6 +1013,7 @@ impl Desktop {
                 self.reset_workspace(cx);
                 self.template = None;
                 self.active = active;
+                self.prepare_session_restore();
             }
             self.expire_correction_reviews();
             self.batch.retain_campaign(self.library().as_ref());
@@ -1021,6 +1026,13 @@ impl Desktop {
             // A failed catalogue cannot establish which library can be shared.
             self.connected = Default::default();
         }
+    }
+
+    fn prepare_session_restore(&mut self) {
+        self.session = None;
+        self.resume_session = self
+            .active
+            .and_then(|id| Some((id, *self.settings.last_sessions.get(&id)?)));
     }
 
     fn load_references(&mut self, cx: &mut Context<Self>) {
@@ -1103,6 +1115,20 @@ impl Desktop {
                     Ok(data) => view.transcript = view.result(data.map_err(Into::into), cx),
                     Err(error) => view.error = Some(error.to_string()),
                 }
+                // Only resume against the current, fully loaded library. Imports,
+                // active recording and explicit navigation take precedence.
+                if let Some((owner, session)) = view.resume_session.take()
+                    && Some(owner) == campaign
+                    && view.live.is_none()
+                    && view.session.is_none()
+                    && view
+                        .transcript
+                        .as_ref()
+                        .is_some_and(|data| data.sessions.iter().any(|s| s.id == session))
+                {
+                    view.session = Some(session);
+                    view.load_cast(None, cx);
+                }
                 view.timeline.invalidate();
                 view.refresh_segments();
                 view.ensure_recording(cx);
@@ -1153,7 +1179,7 @@ impl Desktop {
             self.server.focus_publication(self.active);
         }
         self.batch.retain_campaign(self.library().as_ref());
-        self.session = None;
+        self.prepare_session_restore();
         self.menu = None;
         self.settings.last_campaign = self.active;
         self.update_vision_configuration();
@@ -1747,6 +1773,7 @@ impl Desktop {
             .filter(|d| matches!(d, Dialog::Settings { .. }))
             .map(Box::new);
         self.dialog = Some(Dialog::Campaign {
+            section: campaign_settings::Section::Characters,
             next_guests: field(
                 id.and_then(|id| self.next_guests.get(&id))
                     .map(|items| items.join(", "))
@@ -1805,6 +1832,7 @@ impl Desktop {
         let vault = match self.settings.validate_vault(*existing, path) {
             Ok(vault) => vault,
             Err(error) => {
+                self.campaign_section(campaign_settings::Section::Local);
                 self.error = Some(error.to_string());
                 cx.notify();
                 return;
@@ -1813,6 +1841,7 @@ impl Desktop {
         if let Some(path) = vault.as_deref().filter(|p| p.is_dir())
             && let Err(error) = quill_core::obsidian::initialize(path)
         {
+            self.campaign_section(campaign_settings::Section::Local);
             self.error = Some(error.to_string());
             cx.notify();
             return;
@@ -1828,6 +1857,7 @@ impl Desktop {
         for row in members {
             let speaker = row.speaker.read(cx).as_str().trim().to_owned();
             if speaker.is_empty() || !seen.insert(speaker.to_lowercase()) {
+                self.campaign_section(campaign_settings::Section::Characters);
                 self.error = Some(tr("Enter a unique name for each speaker.").into());
                 cx.notify();
                 return;
@@ -1856,6 +1886,7 @@ impl Desktop {
                     .filter(|v| (1..=20).contains(v) && value.bytes().all(|b| b.is_ascii_digit()))
                 else {
                     let member = &speaker;
+                    self.campaign_section(campaign_settings::Section::Characters);
                     self.error = Some(crate::i18n::tr_format!(
                         "Enter a level from 1 to 20 for {member} or leave it blank.",
                         [member]
@@ -1879,6 +1910,7 @@ impl Desktop {
             names.push(remaining.to_owned());
         }
         if let Err(error) = crate::identity::validate(&names, &bindings) {
+            self.campaign_section(campaign_settings::Section::Characters);
             self.error = Some(error.to_string());
             cx.notify();
             return;
@@ -1895,6 +1927,7 @@ impl Desktop {
             !crate::identity::guest(name, &names, Some(&bindings), &self.settings.ignored)
                 || !seen.insert(crate::identity::key(name))
         }) {
+            self.campaign_section(campaign_settings::Section::Characters);
             self.error = Some(tr("Enter a unique name for each speaker.").into());
             cx.notify();
             return;
@@ -4868,7 +4901,8 @@ impl Desktop {
         }
         .or_else(|| self.message_banner(cx));
         let width = match dialog {
-            Dialog::Campaign { .. } | Dialog::SpeakerIdentities(_) => 470.,
+            Dialog::Campaign { .. } => 600.,
+            Dialog::SpeakerIdentities(_) => 470.,
             Dialog::NewActorGroup { .. }
             | Dialog::RenameActor { .. }
             | Dialog::RenameSession { .. }
@@ -4980,6 +5014,7 @@ impl Desktop {
                 }))),
             ),
             Dialog::Campaign {
+                section,
                 next_guests,
                 guests,
                 foundry,
@@ -4993,10 +5028,22 @@ impl Desktop {
                 members,
                 ..
             } => {
-                let form = div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
+                use campaign_settings::Section;
+                let section = if *section == Section::Members && !self.linked_tabletop(*existing) {
+                    Section::Characters
+                } else {
+                    *section
+                };
+                let form = div().flex().flex_col().gap_2();
+                let form = match section {
+                    Section::Tabletop => form.child(foundry.configure(self.linked_tabletop(*existing),cx)),
+                    Section::Members => self.campaign_membership(*existing, cx),
+                    Section::Local => form
+                    .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
+                    .child(self.path_row(PathTarget::Vault, vault, cx))
+                    .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
+                    .children(learning.as_ref().map(|draft| draft.form(cx))),
+                    Section::Characters => form
                     .children([
                         ("campaign-name", tr("Campaign name"), name, tr("Campaign name")),
                         ("server-name", tr("Discord server name"), server, tr("Discord server name (optional)")),
@@ -5008,10 +5055,6 @@ impl Desktop {
                             .child(div().w(px(140.)).flex_none().child(title))
                             .child(input(id, field, hint).flex_1().min_w_0())
                     }))
-                    .child(div().mt_1().font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Obsidian Vault")))
-                    .child(self.path_row(PathTarget::Vault, vault, cx))
-                    .child(label(tr("Saving an empty vault creates campaign folders. Session notes, reference sync and Whisper hints use this campaign’s vault.")).whitespace_normal())
-                    .child(foundry.configure(self.linked_tabletop(*existing),cx))
                     .child(div().flex().items_center().gap_2().font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(div().w(px(34.)).flex_none().text_center().child(tr("GM")))
                         .child(div().w(px(140.)).flex_none().child(tr("Speaker")))
@@ -5092,7 +5135,7 @@ impl Desktop {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(input("new-member", member, tr("Display name in Discord")).flex_1().min_w_0())
+                            .child(input("new-member", member, tr("Speaker")).flex_1().min_w_0())
                             .child(
                                 tool_button("add-member", "add.svg", tr("Add speaker"))
                                     .on_click(cx.listener(|v, _, _, cx| {
@@ -5126,8 +5169,8 @@ impl Desktop {
                                     cx.notify();
                                 }
                             }))
-                    }))
-                    .children(learning.as_ref().map(|draft| draft.form(cx)));
+                    })),
+                };
                 (
                     if existing.is_some() {
                         tr("Campaign settings").into()
@@ -5352,10 +5395,12 @@ impl Desktop {
                                 .child(heading),
                         )
                         .when_some(self.settings_tabs(cx), |card, tabs| card.child(tabs))
+                        .when_some(self.campaign_sections(cx), |card, tabs| card.child(tabs))
                         .child(
                             div()
                                 .id(match dialog {
                                     Dialog::About(_) => "about-fields",
+                                    Dialog::Campaign { section, .. } => section.fields(),
                                     Dialog::SpeakerIdentities(_) => "speaker-identity-fields",
                                     Dialog::Settings { page, .. } => page.id(),
                                     _ => "dialog-fields",
@@ -5490,7 +5535,7 @@ impl Render for Desktop {
                     self.knowledge_workspace(cx)
                 }
                 Workspace::Foundry => self.world_workspace(cx),
-                Workspace::Wizard => self.wizard_workspace(cx),
+                Workspace::Wizard => self.wizard_workspace(window, cx),
                 Workspace::Sessions => self
                     .render_review(cx)
                     .unwrap_or_else(|| self.content(self.page, cx).into_any_element()),

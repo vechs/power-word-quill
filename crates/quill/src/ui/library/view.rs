@@ -58,6 +58,15 @@ impl Desktop {
             .into_any_element()
     }
 
+    #[cfg(pwq_knowledge_capture)]
+    pub(in crate::ui) fn capture_empty_notebook(&mut self, cx: &mut Context<Self>) {
+        assert!(self.settings.demo && self.prepare_local_book(cx));
+        self.open_notebook(cx);
+        // Replace only the hidden preview's in-memory notebook, never the fixture file.
+        self.materials.book = Book::default();
+        cx.notify();
+    }
+
     pub(in crate::ui) fn notebook_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
         if !self.prepare_materials(cx) {
             return self.materials_unavailable(false, cx);
@@ -82,7 +91,8 @@ impl Desktop {
         let item = m.selected[slot]
             .and_then(|key| visible.iter().copied().find(|v| v.key() == key))
             .or_else(|| visible.first().copied());
-        let left = self.material_index(&visible, item, links, cx);
+        let empty = visible.is_empty() && !m.all().any(|entry| entry.kind != Kind::Knowledge);
+        let left = self.material_index(&visible, item, links, empty, cx);
         let mut pane = stack().w_full().max_w(px(880.)).p_5();
         if let Some(share) = &m.share
             && share.kind != Kind::Knowledge
@@ -95,9 +105,36 @@ impl Desktop {
         } else if let Some(selected) = item {
             pane = pane.child(self.material_detail(selected, 0, cx));
         } else {
-            pane = pane.child(heading(tr("Notebook"))).child(label(tr(
-                "Create a private note or a handout, or change the search above.",
-            )));
+            use quill_design::journal::LibraryNotice;
+            let notice = if empty {
+                LibraryNotice::Empty
+            } else {
+                LibraryNotice::Filtered
+            };
+            let (message, icon) = notice.presentation();
+            pane = pane.child(heading(tr("Notebook"))).child(
+                row()
+                    .child(glyph(icon.path(), 18., ACCENT))
+                    .child(label(tr(message))),
+            );
+            if !empty {
+                pane = pane.child(row().child(
+                    button("notebook-clear", tr("Clear filters")).on_click(cx.listener(
+                        |app, _, _, cx| {
+                            app.materials.filters[0] = Filter::default();
+                            app.materials.confirm = None;
+                            app.materials.public_link = None;
+                            cx.notify();
+                        },
+                    )),
+                ));
+            } else if m.edit.is_none() && m.share.is_none() && m.book.drafts[slot].is_none() {
+                pane = pane.child(
+                    row()
+                        .child(self.create_notebook_button(Kind::Note, tr("New note"), cx))
+                        .child(self.create_notebook_button(Kind::Handout, tr("New handout"), cx)),
+                );
+            }
         }
         div()
             .flex()
@@ -154,11 +191,28 @@ impl Desktop {
         cx.notify();
     }
 
+    fn create_notebook_button(
+        &self,
+        kind: Kind,
+        title: &'static str,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let id = if kind == Kind::Handout {
+            "material-new-handout"
+        } else {
+            "material-new"
+        };
+        primary(id, title).on_click(cx.listener(move |app, _, _, cx| {
+            app.new_material(Material::new(kind, String::new(), String::new()), cx);
+        }))
+    }
+
     fn material_index(
         &self,
         visible: &[&Material],
         selected: Option<&Material>,
         links: AnyElement,
+        empty: bool,
         cx: &Context<Self>,
     ) -> Div {
         let slot = 0;
@@ -179,14 +233,13 @@ impl Desktop {
                                     cx.listener(move |app, _, _, cx| app.import_markdown(kind, cx)),
                                 ),
                         )
-                        .child(
-                            primary("material-new", tr("New")).on_click(cx.listener(
-                                move |app, _, _, cx| {
-                                    let item = Material::new(kind, String::new(), String::new());
-                                    app.new_material(item, cx);
-                                },
-                            )),
-                        )
+                        .when(!empty, |row| {
+                            row.child(self.create_notebook_button(
+                                f.kind.unwrap_or(Kind::Note),
+                                tr("New"),
+                                cx,
+                            ))
+                        })
                     },
                 ),
         );
@@ -259,16 +312,7 @@ impl Desktop {
                     .child(label(caption).truncate())
                     .children(v.unread_label())
                     .on_click(cx.listener(move |app, _, _, cx| app.select_material(slot, key, cx)))
-            }))
-            .when(visible.is_empty(), |d| {
-                let (message, icon) = quill_design::journal::LibraryNotice::Filtered.presentation();
-                d.child(
-                    row()
-                        .p_3()
-                        .child(glyph(icon.path(), 16., ACCENT))
-                        .child(label(tr(message))),
-                )
-            });
+            }));
         stack()
             .gap_0()
             .h_full()

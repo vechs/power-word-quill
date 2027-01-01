@@ -308,6 +308,7 @@ impl Desktop {
                                 let m = &mut app.materials;
                                 if next == Tab::Graph
                                     && m.explore.tab == Tab::Journal
+                                    && m.explore.focus.is_none()
                                     && let Some((false, id)) = m.selected[1]
                                 {
                                     m.explore.history = graph::History::default();
@@ -323,18 +324,6 @@ impl Desktop {
                             }))
                     })),
             )
-            .when(self.wizard_browser().is_some(), |bar| {
-                bar.child(
-                    action_button(
-                        "knowledge-campaign-library",
-                        "anvil.svg",
-                        tr("Campaign Library"),
-                    )
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        app.go_to(Workspace::Wizard, cx);
-                    })),
-                )
-            })
             .child(div().flex_1())
             .child(
                 div()
@@ -573,8 +562,10 @@ impl Desktop {
                 .arrange
                 .as_ref()
                 .filter(|draft| draft.matches(&canvas));
+            let list = self.settings.graph_list && draft.is_none();
             let mut layout = canvas.layout(&self.materials.book, draft);
-            let compact = view.depth() == 0
+            let compact = !list
+                && view.depth() == 0
                 && draft.is_none()
                 && state.fit.unwrap_or_else(|| {
                     canvas.automatic(&layout)
@@ -588,7 +579,22 @@ impl Desktop {
             if let Some(draft) = draft {
                 stage = draft.stage(stage, cx);
             } else {
-                if visible.len() > 1 {
+                let (icon, label) = if list {
+                    (quill_design::Glyph::Graph, tr("Diagram"))
+                } else {
+                    (quill_design::Glyph::TypeList, tr("List"))
+                };
+                footer = footer.child(
+                    explore_action("graph-reading-mode", icon.path(), label).on_click(cx.listener(
+                        move |app, _, _, cx| {
+                            app.settings.graph_list = !list;
+                            app.materials.explore.viewport.last.set(None);
+                            app.result(app.settings.save(), cx);
+                            cx.notify();
+                        },
+                    )),
+                );
+                if !list && visible.len() > 1 {
                     footer = footer.child(canvas.edit_button(&layout, narrow, cx));
                 }
                 if compact {
@@ -598,18 +604,19 @@ impl Desktop {
                     fit::project(&mut layout, view.expanded);
                 }
             }
-            // The edge endpoints and buttons must use the same scaled heights.
-            for pos in &mut layout {
-                pos.height = f32::from(ui_px(pos.height));
-            }
-            stage =
-                stage
+            if !list {
+                // The edge endpoints and buttons must use the same scaled heights.
+                for pos in &mut layout {
+                    pos.height = f32::from(ui_px(pos.height));
+                }
+                stage = stage
                     .child(graph_canvas(&visible, &layout, view, &state.viewport))
                     .children(visible.iter().zip(layout).enumerate().map(
                         |(index, (item, pos))| {
                             graph_node(item, center.id, index, pos, draft, compact, cx)
                         },
                     ));
+            }
             if let Some(draft) = draft {
                 return graph_stage(
                     stage,
@@ -755,15 +762,18 @@ impl Desktop {
                         .child(page.pager(column, cx));
                 }
             }
-            pane = pane
-                .child(graph_stage(
+            let content = if list {
+                graph_reading_list(&visible, center, view, footer, cx)
+            } else {
+                graph_stage(
                     stage,
                     footer,
                     &state.viewport,
                     format!("graph-{}-{}-{}", center.id, view.depth(), ring.number),
                     tr("Choose a node to follow its links."),
-                ))
-                .child(inspector);
+                )
+            };
+            pane = pane.child(content).child(inspector);
         } else {
             let msg = if query.is_empty() {
                 tr("Link a private note or journal entry to start a graph.")
@@ -1248,6 +1258,83 @@ fn link_chip(
             }
             cx.notify();
         }))
+}
+
+// Consume exactly the same bounded, permission-checked ring as the diagram.
+fn graph_reading_list(
+    visible: &[&Material],
+    center: &Material,
+    view: GraphView,
+    footer: Div,
+    cx: &Context<Desktop>,
+) -> Div {
+    let root = center.id;
+    let rows = visible.iter().enumerate().map(|(index, item)| {
+        let key = item.key();
+        let GraphCard { card, action } = GraphCard::new(
+            index,
+            board::collection_index(item),
+            &item.title,
+            entry_origin(item),
+        );
+        let label_text = if action == ActivateCard::Read {
+            tr("Read entry")
+        } else {
+            tr(view.link_label(center, item))
+        };
+        control(("graph-reading-row", index))
+            .flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .flex_none()
+            .py_2()
+            .px_3()
+            .border_1()
+            .border_color(color(if action == ActivateCard::Read {
+                ACCENT
+            } else {
+                BORDER
+            }))
+            .aria_label(format!("{} · {}", card.title, label_text))
+            .child(glyph(card.glyph.path(), 16., ACCENT))
+            .child(div().min_w_0().flex_1().truncate().child(card.title))
+            .child(label(label_text))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                if action == ActivateCard::Read {
+                    app.knowledge_read(key, cx);
+                } else {
+                    app.materials.explore.follow(root, key.1);
+                    cx.notify();
+                }
+            }))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .child(
+            div()
+                .px_4()
+                .pt_2()
+                .child(display_heading(tr("Connections"))),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("graph-reading-{root}")))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_4()
+                .py_2()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .children(rows),
+        )
+        .child(footer)
 }
 
 // Keep navigation in the viewport. A long translated hint must never

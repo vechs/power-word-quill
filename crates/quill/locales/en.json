@@ -3032,6 +3032,7 @@
   "Could not connect. Check the relay and GM library token.": "Could not connect. Check the relay and GM library token.",
   "Creation was not confirmed. Check Foundry before sending another request.": "Creation was not confirmed. Check Foundry before sending another request.",
   "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.": "Your creations stay in PWQ. Sending a copy to Foundry requires a separate review.",
+  "Check the selected campaign and workspace in your browser before making changes.": "Check the selected campaign and workspace in your browser before making changes.",
   "Campaign transfers": "Campaign transfers",
   "Choose a workspace": "Choose a workspace",
   "Create a new workspace": "Create a new workspace",

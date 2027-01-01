@@ -141,6 +141,9 @@ pub struct Settings {
     pub hotkeys: BTreeMap<String, String>,
     pub ignored: Vec<String>,
     pub last_campaign: Option<Uuid>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_sessions: BTreeMap<Uuid, Uuid>,
+    pub graph_list: bool,
     pub connected_devices: bool,
     pub skip_unidentified: bool,
     pub playback_forward: u64,
@@ -279,6 +282,8 @@ impl Default for Settings {
             hotkeys: BTreeMap::new(),
             ignored: Vec::new(),
             last_campaign: None,
+            last_sessions: BTreeMap::new(),
+            graph_list: false,
             connected_devices: false,
             skip_unidentified: true,
             playback_forward: 30,
@@ -383,6 +388,13 @@ impl Settings {
         }
         if let Some(path) = self.review_model_preset.as_deref().and_then(locate) {
             self.review_model = path;
+        }
+    }
+
+    pub fn remember_session(&mut self, campaign: Uuid, session: Option<Uuid>) -> bool {
+        match session {
+            Some(id) => self.last_sessions.insert(campaign, id) != Some(id),
+            None => self.last_sessions.remove(&campaign).is_some(),
         }
     }
 
@@ -1826,6 +1838,22 @@ mod tests {
             Session::vault_position(&items, items[1].id, None),
             Some((1, items[1].start))
         );
+    }
+
+    #[test]
+    fn remembered_sessions_are_local_to_each_campaign_and_clearable() -> StorageResult<()> {
+        let mut settings: Settings = serde_json::from_value(json!({}))?;
+        let (a, b, session) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        assert!(settings.remember_session(a, Some(session)));
+        assert!(!settings.remember_session(a, Some(session)));
+        let mut loaded: Settings =
+            serde_json::from_value(serde_json::to_value(settings.device_settings().as_ref())?)?;
+        assert_eq!(loaded.last_sessions.get(&a), Some(&session));
+        assert!(!loaded.last_sessions.contains_key(&b));
+        assert!(loaded.remember_session(a, None));
+        assert!(!loaded.remember_session(a, None));
+        assert!(loaded.last_sessions.is_empty());
+        Ok(())
     }
 
     #[test]

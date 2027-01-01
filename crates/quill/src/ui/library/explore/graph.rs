@@ -103,6 +103,7 @@ impl Book {
 pub(super) trait MaterialGraph {
     fn allows(self, source: &Material, target: Uuid) -> bool;
     fn draw(self, center: &Material, source: &Material, target: &Material) -> bool;
+    fn link_label(self, center: &Material, item: &Material) -> &'static str;
     fn path_filter(self) -> String;
     fn neighbors<'a>(
         self,
@@ -147,6 +148,22 @@ impl MaterialGraph for GraphView {
             }
         };
         quill_design::graph::show_edge(self.direction, false, depth(source), depth(target))
+    }
+
+    fn link_label(self, center: &Material, item: &Material) -> &'static str {
+        let incoming = self.direction.inbound()
+            && item.links.contains(&center.id)
+            && self.allows(item, center.id);
+        let outgoing = self.direction.outbound()
+            && center.links.contains(&item.id)
+            && self.allows(center, item.id);
+        match (incoming, outgoing) {
+            (true, true) => "Both directions",
+            (true, false) => "Incoming",
+            (false, true) => "Outgoing",
+            _ if self.depth() > 0 => "Layers",
+            _ => "Two hops",
+        }
     }
 
     fn path_filter(self) -> String {
@@ -245,9 +262,10 @@ impl Desktop {
         let mut options = view::row()
             .child(option("graph-two".into(), GraphAction::TwoHops))
             .child(option("layers".into(), GraphAction::Layers))
-            .when(panel.enabled(GraphAction::Fit), |controls| {
-                controls.child(option("graph-fit".into(), GraphAction::Fit))
-            })
+            .when(
+                !self.settings.graph_list && panel.enabled(GraphAction::Fit),
+                |controls| controls.child(option("graph-fit".into(), GraphAction::Fit)),
+            )
             .child(button("graph-save", tr("Save view")).on_click(cx.listener(
                 move |app, _, _, cx| {
                     let m = &mut app.materials;
@@ -284,12 +302,14 @@ impl Desktop {
                         ))
                         .child(step("layer-plus", GraphAction::Deeper)),
                 )
-                .child(
-                    view::row()
-                        .child(step("graph-smaller", GraphAction::ZoomOut))
-                        .child(label(view.zoom_label()))
-                        .child(step("graph-larger", GraphAction::ZoomIn)),
-                );
+                .when(!self.settings.graph_list, |options| {
+                    options.child(
+                        view::row()
+                            .child(step("graph-smaller", GraphAction::ZoomOut))
+                            .child(label(view.zoom_label()))
+                            .child(step("graph-larger", GraphAction::ZoomIn)),
+                    )
+                });
         }
         let mut saved_views = view::stack().gap_1();
         if m.book.saved().next().is_some() {
@@ -503,6 +523,12 @@ mod tests {
             ["Thief", "Guild", "Council"]
         );
         assert_eq!(layout.len(), visible.len());
+        assert_eq!(view.link_label(center, &items[1]), "Outgoing");
+        assert_eq!(view.link_label(center, &items[2]), "Two hops");
+        assert_eq!(
+            GraphView::default().link_label(center, &items[1]),
+            "Both directions"
+        );
         assert!(view.draw(center, center, &items[1]));
         assert!(!view.draw(center, &items[1], center));
         let mut book = Book::default();

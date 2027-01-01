@@ -50,6 +50,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 ("Settings-Discord", None),
                 ("Settings-Assistant", None),
                 ("Settings-Devices", None),
+                ("Notebook-empty", None),
                 ("Notebook", None),
             ])
             .chain(
@@ -58,6 +59,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     .map(|p| (p.as_str(), Some(p))),
             )
             .chain([
+                ("Graph-list", Some(KnowledgePage::Graph)),
                 ("Prepare", None),
                 ("Recap", None),
                 ("Evidence", None),
@@ -92,8 +94,11 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
             }
             let mut list = None;
             if let Some(tab) = page {
-                weak.update(cx, |v, cx| v.capture_tab(tab, cx))
-                    .expect("select Knowledge page");
+                weak.update(cx, |v, cx| {
+                    v.settings.graph_list = name == "Graph-list";
+                    v.capture_tab(tab, cx);
+                })
+                .expect("select Knowledge page");
             } else if let Some(section) = name.strip_prefix("Settings-") {
                 weak.update(cx, |v, cx| {
                     let page = match section {
@@ -134,6 +139,12 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                     cx.notify();
                 })
                 .expect("session inspector");
+            } else if name == "Notebook-empty" {
+                weak.update(cx, |v, cx| {
+                    v.dialog = None;
+                    v.capture_empty_notebook(cx);
+                })
+                .expect("empty private notebook");
             } else if matches!(name, "Review" | "Shortcuts" | "Licenses" | "Notebook") {
                 weak.update_in(cx, |v, window, cx| {
                     if name == "Shortcuts" {
@@ -146,7 +157,10 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                         "Review" => v.open_review_queue(cx),
                         "Shortcuts" => v.show_shortcuts(window, cx),
                         "Licenses" => v.show_about(window, cx),
-                        _ => v.open_notebook(cx),
+                        _ => {
+                            v.materials = Default::default();
+                            v.open_notebook(cx);
+                        }
                     }
                 })
                 .expect("session review, help and notebook");
@@ -203,6 +217,7 @@ pub(super) fn desktop(runtime: Handle, window: &mut Window, cx: &mut Context<Des
                 .expect("campaign");
             } else if name == "Spellings" {
                 weak.update(cx, |v, cx| {
+                    v.campaign_section(campaign_settings::Section::Local);
                     if let Some(Dialog::Campaign {
                         learning: Some(draft),
                         ..
@@ -298,6 +313,7 @@ fn capture(window: &Window, name: &str) -> Result<(), Box<dyn std::error::Error>
     );
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
     let mut writer = encoder.write_header()?;
     writer.write_image_data(&bytes)?;
     writer.finish()?;

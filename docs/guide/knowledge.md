@@ -48,6 +48,8 @@ To make a reusable layout, save a private note, handout or Knowledge entry with 
 
 ## Find related entries on desktop
 
+An empty **Notebook** offers **New note** and **New handout** in the reader. With existing entries, use **New** above the list. If filters hide every result, choose **Clear filters** to show the whole notebook again.
+
 In a private Notebook or Knowledge draft, click the chain icon **Find links** beside **Link sources**. PWQ checks the body locally against saved titles in this campaign. Review the first matching passage beside each suggested title and collection. Step through matches with the arrows. Choose **+** to add the link to the draft or **×** to dismiss this suggestion until the next scan. Remove a staged link with **×** before saving. Editing the body clears suggestions. Run **Find links** again to refresh them. Your wording stays intact. An exact title or `[[Title|label]]` works. Use **Link sources** to choose between duplicate titles. The scan skips secret blocks and server copies.
 
 To find mentions in the opposite direction, open a private entry in **Journal** and click the magnifying glass beside **Connections**. **Unlinked mentions** looks through saved private Notebook and Knowledge entries for the current title and aliases. It leaves out secret blocks, server copies and entries already linked here. Open a matching title to read it, or click **+** to stage a link back to this entry in the mentioning record’s draft. Review that draft and choose **Save** to create the backlink. A changed journal requires a fresh scan.
@@ -168,6 +170,8 @@ In a private draft, click **Link ▾** beside a linked entry. Choose **Member of
 On narrow screens, the current Knowledge tab keeps its label. Hover over the other icons to see their names.
 
 In the browser, choose **Clear filters** when your Journal or Graph search has no matches. In Journal this also clears the collection, unread filter and status. A campaign with no visible pages may still contain pages outside your access.
+
+On desktop, use **List** or **Diagram** in the Graph toolbar to read the same filtered connections. Selecting a neighbour changes the focus in both layouts. Switching between layouts keeps the current entry, and PWQ remembers the layout on this device. Switch back to **Diagram** to arrange cards.
 
 Open **Graph** to follow incoming and outgoing links. Narrow browser windows start in the reading list. Choose **Diagram** to pan across the same linked cards. **Details** opens the selected entry’s inspector and **List** returns to the reading layout. In the browser list, **← Incoming** means the other entry links here. **→ Outgoing** means the focused entry links there. **↔ Both directions** means each links to the other. A **Shared source** is evidence in common, with no direct link. Scroll across the diagram to explore beyond the window. **Recenter** returns to the entry you started from. Choose a neighbouring card to centre it, then **Read entry** or **Discuss**. The default graph shows up to eight neighbours at a time. **Shared evidence** identifies entries citing the same passage, highlight or reference section. A shared source does not imply that the accounts agree.
 

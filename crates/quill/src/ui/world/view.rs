@@ -191,8 +191,8 @@ impl Desktop {
             .py_2()
             .bg(color(SIDEBAR))
             .flex_none()
-            .child(glyph("link.svg", 18., FOUNDRY))
-            .child(heading(tr("Foundry VTT")))
+            .child(glyph(Workspace::Foundry.icon().path(), 18., FOUNDRY))
+            .child(heading(tr(Workspace::Foundry.title())))
             .when_some(w.catalog.as_ref(), |bar, c| {
                 bar.child(
                     label(format!(
@@ -207,22 +207,23 @@ impl Desktop {
                             tr("Player")
                         }
                     ))
-                    .text_color(color(FOUNDRY)),
+                    .text_color(color(FOUNDRY))
+                    .min_w_0()
+                    .truncate(),
                 )
             })
             .child(div().flex_1());
-        if w.draft.is_none() && self.wizard_browser().is_some() {
+        if self.wizard_available() && w.tab != Kind::Events {
+            let saved = format!("{} · {}", tr("Campaign Library"), tr("Saved"));
             bar = bar.child(
-                button("world-wizard", tr("Campaign Library"))
+                button("world-saved-library", saved.clone())
+                    .aria_label(saved)
                     .flex()
+                    .flex_none()
                     .items_center()
                     .gap_2()
-                    .child(glyph("spark.svg", 16., ACCENT))
-                    .tooltip(|_, cx| {
-                        cx.new(|_| ReferenceTooltip(tr("Campaign wizard").into()))
-                            .into()
-                    })
-                    .on_click(cx.listener(|app, _, _, cx| app.go_to(Workspace::Wizard, cx))),
+                    .child(glyph(quill_design::Glyph::Folder.path(), 16., ACCENT))
+                    .on_click(cx.listener(|app, _, _, cx| app.open_saved_creations(cx))),
             );
         }
         if self.can_publish_foundry() && w.draft.is_none() {
@@ -261,6 +262,9 @@ impl Desktop {
             );
         }
         let mut tabs = row()
+            .id("world-sections")
+            .role(Role::TabList)
+            .aria_label(tr("Foundry"))
             .px_4()
             .pb_2()
             .bg(color(SIDEBAR))
@@ -268,6 +272,9 @@ impl Desktop {
             .border_b_1()
             .border_color(color(BORDER));
         for kind in Kind::TABS {
+            if kind == Kind::Events {
+                tabs = tabs.child(div().h(ui_px(18.)).w(px(1.)).mx_1().bg(color(BORDER)));
+            }
             if kind == Kind::Packs && w.catalog.as_ref().is_none_or(|c| !c.has_packs()) {
                 continue;
             }
@@ -277,6 +284,9 @@ impl Desktop {
                     "world-tab-{}",
                     tr(kind.label_key())
                 )))
+                .role(Role::Tab)
+                .aria_label(tr(kind.label_key()))
+                .aria_selected(active)
                 .flex()
                 .items_center()
                 .gap_1()
@@ -1685,9 +1695,8 @@ impl Desktop {
                 .child(heading_style().child(tr("World disconnected")))
                 .child(label(tr("Connect your paired Foundry account to browse accessible documents and refresh private links. Recorded events stay available offline.")).whitespace_normal())
                 .when(w.registered,|card| card.child(button("world-offline",tr("Open offline copies")).on_click(cx.listener(|v,_,_,cx|v.connect_world(true,cx)))))
-                .child(row().child(action_button("world-registration","settings.svg",tr("Campaign Settings"))
-                    .on_click(cx.listener(|v,_,window,cx|v.campaign_dialog(v.active,window,cx))))
-                    .child(button("world-history",tr("Events")).on_click(cx.listener(|v,_,_,cx|{v.world.select_tab(Kind::Events,cx);cx.notify();}))))).into_any_element()
+                .child(row().child(action_button("world-registration","anvil.svg",tr("Virtual tabletop"))
+                    .on_click(cx.listener(|v,_,window,cx|{v.campaign_dialog(v.active,window,cx);v.campaign_section(campaign_settings::Section::Tabletop);} ))))).into_any_element()
         };
         div()
             .flex()

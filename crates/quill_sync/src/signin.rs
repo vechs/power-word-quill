@@ -88,6 +88,17 @@ pub fn plan_url(base: &str) -> Option<String> {
         .then(|| format!("{base}/preferences#plan"))
 }
 
+/// Open a management page from a shared navigation route. The browser
+/// reauthorises independently and selects its own workspace and campaign.
+pub fn management_url(base: &str, route: &str) -> Option<String> {
+    let base = origin(base)?;
+    matches!(
+        route,
+        "campaign-admin" | "workspace-admin" | "campaign-transfers"
+    )
+    .then(|| format!("{base}/{route}"))
+}
+
 /// Match only configured demo destinations, including canonical self-hosted input.
 pub fn demo_location(input: &str) -> Option<&'static Location> {
     let base = clean_base(input)?;
@@ -601,6 +612,32 @@ mod tests {
         assert!(browser.wait(&AtomicBool::new(true)).is_err());
         assert!(TcpStream::connect(addr).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn management_handoff_keeps_the_deployment_path_without_credentials_or_selection() {
+        for route in ["campaign-transfers", "campaign-admin", "workspace-admin"] {
+            assert_eq!(
+                management_url("https://example.org/games/pwq/", route),
+                Some(format!("https://example.org/games/pwq/{route}"))
+            );
+        }
+        for base in [
+            "https://user@example.org",
+            "https://example.org?token=private",
+            "https://pwq.app/demo",
+            "http://example.org",
+        ] {
+            assert!(management_url(base, "campaign-transfers").is_none());
+        }
+        for route in [
+            "/campaign-admin",
+            "../other",
+            "campaign-admin?campaign=id",
+            "//other.example",
+        ] {
+            assert!(management_url("https://example.org", route).is_none());
+        }
     }
 
     #[test]

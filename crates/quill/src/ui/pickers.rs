@@ -1626,6 +1626,14 @@ impl Desktop {
                     choices.push(Choice::new(tr("Security"), |v, _, cx| {
                         v.security_settings(cx)
                     }));
+                    choices.push(Choice::new(
+                        format!(
+                            "{} · {}",
+                            tr(quill_design::navigation::Page::Handoffs.title()),
+                            tr("Browser")
+                        ),
+                        |v, _, cx| v.open_transfers(cx),
+                    ));
                     choices.push(Choice::new(tr("Sign out"), |v, _, cx| {
                         v.confirm_sign_out(cx)
                     }));
@@ -1774,6 +1782,12 @@ impl Desktop {
 
     pub(super) fn pick_session(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
         self.nav.forget_source();
+        self.resume_session = None;
+        if let Some(campaign) = self.active
+            && self.settings.remember_session(campaign, id)
+        {
+            self.result(self.settings.save(), cx);
+        }
         self.session = id;
         self.select_recording(cx);
         self.page = Page::Transcript;

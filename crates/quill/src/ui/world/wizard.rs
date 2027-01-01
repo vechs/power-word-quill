@@ -23,6 +23,9 @@ pub(super) struct Editor {
     scope: Scope,
     cancel: Arc<AtomicBool>,
     model: NativeWizard,
+    open_saved: bool,
+    compact: bool,
+    return_to: Workspace,
     artwork: Option<Arc<gpui::Image>>,
     values: BTreeMap<String, Field>,
     menu: Option<String>,
@@ -283,6 +286,13 @@ impl Editor {
                 } else {
                     group = group.flex_col();
                 }
+                if self.compact
+                    && n.children
+                        .iter()
+                        .any(|child| child.action == "a:wizard-new:item")
+                {
+                    group = group.grid().w_full().grid_cols(2).gap_2();
+                }
                 if n.has("wizard-filter-head") {
                     group = group.w_full().justify_between();
                 }
@@ -387,6 +397,20 @@ impl Desktop {
         self.world.draft.is_none() && self.wizard_browser().is_some()
     }
 
+    // A contextual shortcut must survive the initial asynchronous load but
+    // never replay on refresh or after a campaign switch.
+    pub(super) fn open_saved_creations(&mut self, cx: &mut Context<Self>) {
+        if self.workspace != Workspace::Foundry {
+            return;
+        }
+        self.go_to(Workspace::Wizard, cx);
+        if self.workspace == Workspace::Wizard
+            && let Some(editor) = &mut self.world.wizard
+        {
+            editor.open_saved = true;
+        }
+    }
+
     pub(in crate::ui) fn start_wizard(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.wizard_available() {
             return false;
@@ -410,6 +434,9 @@ impl Desktop {
         };
         model.enable_artwork();
         self.world.wizard = Some(Editor {
+            open_saved: false,
+            compact: false,
+            return_to: self.workspace,
             artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),
@@ -587,6 +614,9 @@ impl Desktop {
                     e.busy = false;
                     if let Some(data) = result {
                         e.model.reply(&tag, data);
+                        if std::mem::take(&mut e.open_saved) && tag == "a:wizard-load" {
+                            e.model.activate("a:wizard-filter:saved");
+                        }
                     } else {
                         e.model.failed(&tag);
                         e.error = true;
@@ -597,7 +627,11 @@ impl Desktop {
         })
         .detach();
     }
-    pub(in crate::ui) fn wizard_workspace(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::ui) fn wizard_workspace(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if !self.world.wizard.as_ref().is_some_and(|e| e.valid(self)) {
             self.leave_wizard();
             let available = self.wizard_available();
@@ -638,6 +672,12 @@ impl Desktop {
         let Some(e) = &mut self.world.wizard else {
             return div().into_any_element();
         };
+        let aside = if self.assistant.open {
+            px(348.)
+        } else {
+            px(0.)
+        };
+        e.compact = window.viewport_size().width - aside < ui_px(760.);
         let mut panel = div().flex().flex_col().gap_3().w_full().px_5().py_3();
         let mut back = None;
         if e.error {
@@ -678,6 +718,18 @@ impl Desktop {
                 }
             }
             panel = panel.child(e.render(page, false, cx));
+        }
+        if back.is_none()
+            && !e.busy
+            && (e.error || !e.model.navigation_guarded())
+            && e.return_to != Workspace::Wizard
+        {
+            let target = e.return_to;
+            let hint = format!("{} · {}", tr("Back"), tr(target.title()));
+            bar = bar.child(
+                tool_button("wizard-return", quill_design::Glyph::Back.path(), hint)
+                    .on_click(cx.listener(move |app, _, _, cx| app.go_to(target, cx))),
+            );
         }
         bar = bar
             .child(div().flex_1())
@@ -798,6 +850,9 @@ impl Desktop {
             }
         }
         self.world.wizard = Some(Editor {
+            open_saved: false,
+            compact: false,
+            return_to: self.workspace,
             artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),
