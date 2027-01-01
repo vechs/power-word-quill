@@ -457,7 +457,7 @@ function sendWizard({epoch,relay,world,token,draft,approval}) {
                     current.timeout=setTimeout(failed,125000)
                     ws.send(approval?.wire??JSON.stringify({op:'wizard',draft}))
                 } else if(submitted && message.op==='result' &&
-                    ['created','rejected','conflict','partial','failed'].includes(message.status)){
+                    ['created','reused','rejected','conflict','partial','failed'].includes(message.status)){
                     finish(legacyEncounter && message.status==='created'?'created_legacy':message.status)
                 } else failed()
             } catch { failed() }

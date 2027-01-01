@@ -33,9 +33,15 @@ assert.ok(socket.closed)
 await run('send')
 socket.onopen()
 socket.frame({op:'ready'})
+socket.frame({op:'result',status:'reused'})
+assert.deepEqual(outcomes.pop(),{epoch,status:'reused'})
+assert.ok(socket.closed)
+await run('send')
+socket.onopen()
+socket.frame({op:'ready'})
 socket.onclose()
 assert.deepEqual(outcomes.pop(),{epoch,status:'failed'})
-assert.equal(requests,2)
+assert.equal(requests,3)
 for(const status of ['partial','conflict','unknown']) {
     const encounter={kind:'encounter',name:'The crossing'}
     const before=requests

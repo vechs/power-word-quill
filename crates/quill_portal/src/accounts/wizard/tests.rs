@@ -177,14 +177,20 @@ fn revoked_review_destination_cannot_use_a_pending_approval() {
 }
 
 #[test]
-fn grouped_encounter_receipts_are_final_and_never_trigger_retries() {
-    for (status, message) in [
-        ("created", "Check PWQ Exports in Scenes and Journals"),
-        ("partial", "Some documents may already exist"),
-        ("conflict", "duplicate names"),
-        ("failed", "Creation was not confirmed"),
+fn wizard_receipts_are_final_and_never_trigger_retries() {
+    for (kind, status, message) in [
+        ("item", "reused", "GM chose an existing Foundry item"),
+        ("monster", "partial", "Check its spellcasting"),
+        (
+            "encounter",
+            "created",
+            "Check PWQ Exports in Scenes and Journals",
+        ),
+        ("encounter", "partial", "Some documents may already exist"),
+        ("encounter", "conflict", "duplicate names"),
+        ("encounter", "failed", "Creation was not confirmed"),
     ] {
-        let (mut app, review) = review_creation("encounter");
+        let (mut app, review) = review_creation(kind);
         app.accounts_action("a:wizard-review", "");
         app.accounts_reply("a:wizard-review", review.clone());
         app.set("wizard-token", "a".repeat(64));
