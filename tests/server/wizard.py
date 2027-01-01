@@ -490,7 +490,14 @@ def artwork(env, host):
         monster=dict(system="pf2e",kind="monster",name="Owl",description="Bird",level=1,hp=20,ac=13,
                      speed=25,fortitude=1,will=1,reflex=1,perception=2)
         api(west,path,owner,dict(base=4,id=key,draft=monster))
-        assert put(sample(850),200,5)["revision"]==6
+        # Cross the Advanced threshold with an odd-sized, uncompressed RGB
+        # portrait. Self-hosted accepts up to 50 MiB but the transfer stays small.
+        portrait=sample(2049)
+        assert 10 * 2**20 < len(portrait) < 50 * 2**20
+        assert put(portrait,200,5)["revision"]==6
+        preview=base64.b64decode(api(east,endpoint+"?base=6",owner))
+        assert len(preview)<=2**21 and b"private metadata" not in preview
+        assert struct.unpack(">II",preview[16:24])==(1025,1025)
         final=api(west,path+"/review",owner,dict(body,base=6))["draft"]["artwork"]
         api(west,path,owner,dict(base=6,id=key,draft=dict(monster,name="Changed")))
         fetch(final["url"],404)

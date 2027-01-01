@@ -134,8 +134,15 @@ async function exerciseWorkspace(host,url,password){
     await shots('encounter')
     await click('Check balance')
     await wait(has('40 XP · Trivial'))
+    await wait(has('Suggested treasure'))
     await shots('balance')
     await click('Moderate · 80 XP · Group 1 × 2')
+    await click('Check balance')
+    await wait(has('80 XP · Moderate'))
+    await click('Add to description')
+    await wait(`[...document.querySelectorAll('.wizard-workspace label')].some(l=>
+        l.querySelector('span')?.textContent==='Description' &&
+        l.querySelector('input,textarea')?.value.includes('harbour steps.\\n\\nLoot · '))`)
     await click('Save and evaluate')
     await wait(has('80 XP · Moderate'))
     await wait(has('Ambush on Beacon Hill'))
