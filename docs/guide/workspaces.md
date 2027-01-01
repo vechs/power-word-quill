@@ -16,6 +16,18 @@ Use **Insert table** with a caret for a two-column starter after the current lin
 
 Desktop journal and browser readers display simple Markdown tables. Use a header, a separator such as `| --- | --- |` and one to 64 rows with two to eight columns. Start and end each row with a pipe. Keep image markers and linked passages outside the table. Other formats remain readable as text.
 
+## Resume work in the browser
+
+Choose a campaign to return to the last session you selected there during this visit to the workspace. Use the session picker to change it. PWQ checks that the session is still available. **Return to session** includes the session name so you can see where it will take you.
+
+Choose **Knowledge** to return to the previous view. Choose **Journal** to go straight to entries. In **Transfer**, choose the source library, then select an entry to see which destinations are available. **Campaign Library** opens saved Wizard creations. **Campaign wizard** also offers creation tools.
+
+In **Foundry**, use **Library** to browse documents or **Live events** for the incoming stream. The events recorded with the session stay searchable separately. These views still depend on your campaign and relay settings.
+
+## Review an ownership transfer
+
+Open **Campaign transfers** from the account menu in the browser or from the connected PWQ Server controls on desktop or Android. The native apps open the same server in your browser. Sign in there if needed and check the active workspace and campaign. Opening the inbox leaves the decision pending.
+
 ## Follow a source and return
 
 1. On a transcript entry, choose **New note from this line** or **New claim from this line**. The new draft points to that entry.

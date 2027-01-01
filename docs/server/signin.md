@@ -72,7 +72,7 @@ The signed-in profile can carry the following choices between clients.
 
 Use **Left** and **Right** to move between focused Preferences tabs. **Home** and **End** select the first and last tabs. In a dropdown, type the start of a choice or use the arrow keys. **Enter** selects it. **Escape** or **Tab** closes the list without changing the value.
 
-Under **Theme**, compare Light and Dark side by side. A check marks the selected appearance. Choose **Custom** to change a swatch with the browser colour picker or enter a six-digit hex value. The previews update as you edit. High contrast overrides the theme colours. **Cancel** discards the draft.
+Under **Theme**, select Light or Dark directly on its preview. A check marks the selected appearance. Choose **Custom** to change a swatch with the browser colour picker or enter a six-digit hex value. The previews update as you edit. High contrast overrides the theme colours. **Cancel** discards the draft.
 
 Under **Hotkeys**, edit either binding or clear it to remove the shortcut. Each key can have one action. The browser recognises single letters and digits, `Space`, `ArrowLeft`, `ArrowRight`, `ArrowUp` and `ArrowDown`. Shortcuts pause while typing, in dialogs and in Preferences. An action must be available on the current page.
 

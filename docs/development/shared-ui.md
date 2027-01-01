@@ -4,7 +4,7 @@ The server image defaults to the [hybrid portal](#run-the-hybrid-portal). The fu
 
 Run `node tests/studio/transfer-browser.mjs --firefox` to exercise private → workspace → campaign promotion, including scoped search, cleared filters and destination audience checks. Inspect the two-width Chromium captures under `dist/review/transfer/`. Run `node tests/studio/billing.mjs --firefox --capture` to check the managed plan comparison shortcut, pricing and automatic refresh with a synthetic catalogue. The comparison moves focus to a heading and never opens a billing session. Run `node tests/studio/session-playback.mjs` for real silent playback at both widths and verify that source-specific names follow the selected track.
 
-Run `node tests/studio/layout-review.mjs --matrix` (320 through 1920 logical pixels) with the rebuilt server and hybrid portal to capture wide and phone-sized views under `dist/review/layout/`. The fixture uses a temporary database, two silent tracks and a single synthetic queue entry. It checks the active phone destination and its menu item, the recording selector, and both collapsed and expanded worker settings. A second API client creates the job while the page is open. Verify it appears before the idle fallback fires, with no manual action. The sweep covers the authenticated routes, demo and classic fallback and checks mobile Knowledge toolbar alignment. Inspect the captures as well as `checks.json`, which covers horizontal viewport overflow, missing button names, duplicate controls, toolbar overlaps and vertical clipping. The matrix covers 320, 390, 768, 1024, 1360 and 1920 CSS pixels.
+Run `node tests/studio/layout-review.mjs --matrix` (320 through 1920 logical pixels) with the rebuilt server and hybrid portal to capture wide and phone-sized views under `dist/review/layout/`. The fixture uses a temporary database, two silent tracks and a single synthetic queue entry. It checks the active phone destination and its menu item, the recording selector, and both collapsed and expanded worker settings. A second API client creates the job while the page is open. Verify it appears before the idle fallback fires, with no manual action. The sweep covers the authenticated routes, demo and classic fallback and checks mobile Knowledge toolbar alignment. Inspect the captures as well as `checks.json`, which covers horizontal viewport overflow, missing button names, duplicate controls, toolbar overlaps and vertical clipping. The matrix covers 320, 360, 390, 768, 1024, 1360 and 1920 CSS pixels.
 
 Run `node tests/studio/quick-navigation.mjs` and `node tests/studio/access-preview.mjs` to exercise the destination picker and session audience preview. Compare the phone and desktop captures under `dist/review/`. Check that each destination has a glyph and that previewing a grant leaves the saved audience unchanged.
 
@@ -20,13 +20,21 @@ Use **Quick navigation** from the header or phone menu, or press **Ctrl+K** (**�
 
 The keyboard **Skip to content** button moves past repeated campaign navigation in the browser and GPUI reading view. It stays hidden during sign-in and modal dialogs. Check it with `node tests/studio/session-actions.mjs` after the hybrid build. Check reduced motion with the browser preference enabled.
 
+## Check navigation and handoffs
+
+The shared registry in `crates/quill_design/src/navigation/pages.rs` defines each page’s label, glyph, host support, access requirement and route. The Knowledge parent can resume a child. It has no independent history entry. The server has a separate allowlist so unknown URLs cannot silently open the application. Test under a prefix as well as at the root.
+
+Run `node tests/studio/link-review.mjs` against the rebuilt hybrid bundle and disposable server. It visits the owner, editor and player pages at 1360 and 390 CSS pixels and examines account, campaign and phone menus separately. See `dist/review/link-review.json` for owner comparisons and `dist/review/navigation-grants.json` for the other roles and menus. Add new fixed labels to the inventory and verify the resulting action. Shared paths need a visible reason such as restoring a session, choosing a scope or opening the saved library directly.
+
+Run `node tests/studio/transfer-browser.mjs --firefox` for promotion, `node tests/studio/campaign-transfers.mjs --firefox` for the signed-out transfer inbox and `node tests/studio/workspace-transfers.mjs --firefox` for workspace ownership. Browser handoffs use the configured server prefix. Confirm that access changes clear stale selections and browser history contains no record IDs.
+
 ## 1. Audit the existing surfaces
 
 | Surface | Current renderer and responsibility | Candidate for sharing |
 | --- | --- | --- |
 | Desktop | GPUI, Kit Base root and text fields, window-level picker, virtual transcript | Palette, icons, controls and Knowledge presentation |
 | Browser editor | GPUI WebAssembly transcript with DOM file, search, audio and editing controls | GPUI views where text input and focus work, browser file and media integration in the host |
-| Server | Classic HTML and JavaScript by default. The hybrid uses HTML cards and SVG edges in a single Rust runtime. The full GPUI build uses a canvas throughout the workspace. | The server and tour share Rust application models and controls. |
+| Server | Hybrid by default in the image. Use `?classic=1` for recovery. The hybrid uses HTML cards and SVG edges in a single Rust runtime. The full GPUI build uses a canvas throughout the workspace. | The server and tour share Rust application models and controls. |
 | Android | GPUI Mobile, separate Cargo workspace and Android platform services | Portable tokens and controls, adapted touch targets and navigation |
 
 The desktop Original Gold dark surface uses paper `#281925`, D20 `#ffd66b` and text `#fff4dc`. The server originally used `#231721`, `#ffda76` and `#fff5df` for similar roles. Set colours through semantic roles. Keep headings distinct from compact action labels, reserve filled accent buttons for primary actions and show selection with shape or weight as well as colour. Keep icon slots replaceable, with a stable accessible action name regardless of the chosen artwork. Avoid replacing infrequent or ambiguous actions with unlabelled icons.

@@ -3056,5 +3056,19 @@
   "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "Le nouveau propriétaire devient MJ de toutes les campagnes restantes. Vous devenez éditeur. Les invitations inutilisées expirent.",
   "Transfer workspace": "Transférer l’espace",
   "Transfer workspace ownership": "Transférer la propriété de l’espace",
-  "Type TRANSFER to confirm": "Saisissez TRANSFER pour confirmer"
+  "Type TRANSFER to confirm": "Saisissez TRANSFER pour confirmer",
+  "Recording uploaded.": "Enregistrement envoyé.",
+  "Return to session": "Revenir à la session",
+  "Uploading · {}%": "Envoi · {} %",
+  "Active jobs in other sessions": "Tâches actives dans les autres sessions",
+  "Live events": "Événements en direct",
+  "Reconnect library": "Reconnecter la bibliothèque",
+  "No permitted destinations for this entry.": "Aucune destination autorisée pour cette entrée.",
+  "Choose a source entry to see available destinations.": "Choisissez une entrée source pour voir les destinations disponibles.",
+  "Open": "Ouvrir",
+  "Could not open the browser.": "Impossible d’ouvrir le navigateur.",
+  "Live Foundry catalogue, review and publishing. Check this campaign in the browser.": "Catalogue Foundry en direct, révision et publication. Vérifiez la campagne dans le navigateur.",
+  "No eligible announcements. Check the event settings and upcoming session time.": "Aucune annonce disponible. Vérifiez les paramètres de l’événement et l’heure de la prochaine session.",
+  "No announcement destinations configured for this campaign.": "Aucune destination d’annonce configurée pour cette campagne.",
+  "Campaign details": "Détails de la campagne"
 }

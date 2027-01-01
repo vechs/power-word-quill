@@ -3056,5 +3056,19 @@
   "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.",
   "Transfer workspace": "Transfer workspace",
   "Transfer workspace ownership": "Transfer workspace ownership",
-  "Type TRANSFER to confirm": "Type TRANSFER to confirm"
+  "Type TRANSFER to confirm": "Type TRANSFER to confirm",
+  "Recording uploaded.": "Recording uploaded.",
+  "Return to session": "Return to session",
+  "Uploading · {}%": "Uploading · {}%",
+  "Active jobs in other sessions": "Active jobs in other sessions",
+  "Live events": "Live events",
+  "Reconnect library": "Reconnect library",
+  "No permitted destinations for this entry.": "No permitted destinations for this entry.",
+  "Choose a source entry to see available destinations.": "Choose a source entry to see available destinations.",
+  "Open": "Open",
+  "Could not open the browser.": "Could not open the browser.",
+  "Live Foundry catalogue, review and publishing. Check this campaign in the browser.": "Live Foundry catalogue, review and publishing. Check this campaign in the browser.",
+  "No eligible announcements. Check the event settings and upcoming session time.": "No eligible announcements. Check the event settings and upcoming session time.",
+  "No announcement destinations configured for this campaign.": "No announcement destinations configured for this campaign.",
+  "Campaign details": "Campaign details"
 }

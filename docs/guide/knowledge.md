@@ -6,7 +6,7 @@
 
 ## Knowledge on Android
 
-Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the drawer. For a campaign journal, first select a campaign in Local Sync or PWQ Server. Its name appears under **Knowledge**. Choose **On this phone** in the drawer to return to your standalone journal.
+Choose **Open Knowledge on this phone** before pairing, or use the **Knowledge** tab in a campaign. For a campaign journal, first select a campaign in Local Sync or PWQ Server. Its name appears under **Knowledge**. Choose **Personal** in the campaign picker to return to your standalone journal.
 
 | View | On your phone |
 | --- | --- |
@@ -15,6 +15,8 @@ Choose **Open Knowledge on this phone** before pairing, or **Knowledge** in the 
 | Graph | Choose a private or server entry and follow incoming and outgoing links within that library. Tap a neighbour to move through the graph. Choose **Two links away** for indirect connections. **Back** retraces your path. **Recenter** returns to the selected entry. |
 | Timeline | Sort by event date, source or creation date. Undated entries appear last. **Server updates** sorts shared documents by their last revision without changing story dates. |
 | Transfer | Choose a source and destination, then review a copy. PWQ and Notebook can copy to each other. Obsidian uses Android’s file picker to read a Markdown file or save a new one. |
+
+Tap the sparkle for **Prepare**. Use **+** for a new private plan or tap the checkboxes to track your tasks. Shared plans tagged `prep` open as read-only previews. The **Notebook** tab lists notes and handouts and can filter down to **Handouts**.
 
 **Search** carries across the five views. In a campaign, open a session first to cite its lines and highlights. **Link** records a source, while **Insert excerpt** also puts the words in your draft. Check those words before sharing. To turn a title into a link within the body, link the entry and write `[[Title]]` or `[[Title|label]]`.
 

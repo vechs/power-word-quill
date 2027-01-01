@@ -1,4 +1,50 @@
-# PWQ cross-platform UI and destination review
+# PWQ navigation and interface review
+
+The feature branch removes all 12 previously observed same-action pairs in the owner inventory. Those were 12 appearances across two widths. The same control can appear on several pages. A shared path can still serve different purposes.
+
+## Repeat review
+
+| Role | Width | Pages | Visible controls | Mapped links | Redundant pairs | Contextual pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Owner | 1360 | 19 | 483 | 229 | 0 | 13 |
+| Owner | 390 | 19 | 350 | 142 | 0 | 12 |
+| Editor | 1360 | 17 | 403 | 166 | 0 | 10 |
+| Editor | 390 | 17 | 294 | 101 | 0 | 10 |
+| Player | 1360 | 16 | 354 | 143 | 0 | 10 |
+| Player | 390 | 16 | 271 | 98 | 0 | 10 |
+
+The account and campaign menus and compact drawer contributed 15 separate checks with 79 mapped actions. These are inventories within each open surface. The page test activated each suspected pair from fresh state. Scope choices, returning to a named session, resuming Knowledge versus opening Journal and browsing saved Wizard creations versus starting one remain intentional. A regression now fails the portal parity workflow. New labels must be added to the mapping. Record-specific links and keyboard alternatives are outside the count.
+
+## What changed
+
+1. Campaign settings opens on Characters on desktop. Browser General leads with Characters and separates membership. Android offers levels and an owner link to campaign administration.
+2. The Wizard shows campaign and system. Creation actions wrap into a two-by-two group on small screens.
+3. Browser Library and Live events use distinct actions. Recorded events stay in the transcript view. Native owners can open the server Wizard for catalogue review and publication.
+4. Sessions preserves the current campaign selection where still available. Android exposes search, review and the session picker beside the title.
+5. Transfer pairs a source scope with permitted destinations before confirmation.
+6. Graph remembers the layout and rechecks focus. Android restores the previous Knowledge view when leaving Notebook.
+7. Empty Notebook offers direct creation. Android separates Handouts and indicates shared copies.
+8. Prepare distinguishes absent announcement configuration from no matching events. Android offers private checklists and read-only shared plans.
+9. Browser theme previews are selectable. Android offers preference switches. Zoom stays local.
+10. Jobs shows personal active work in other authorised sessions, with up to 64 session summaries. Sessions keeps playback and upload progress with the selected recording.
+11. Shortcuts stack on small screens. The campaign picker provides the full title where the phone header truncates it.
+12. Classic remains a recovery path. Sign-in, prefixed navigation and classic session selection were exercised separately.
+13. Ownership controls on native platforms open server management pages. Verify the active campaign in the browser. Opening the inbox does not accept an offer.
+14. All 343 browser combinations passed the layout assertions. The review also included 45 macOS and 14 Android captures. A missed theme colour and an unavailable Android glyph were fixed.
+15. The browser no longer repeats Home, Libraries, Campaign settings and generic Wizard actions on the affected screens.
+16. Android consolidates account, picker and drawer routes. Desktop Foundry goes to saved creations. Knowledge no longer repeats the main Wizard action.
+17. Parent, scope and return actions preserve context and recheck availability.
+18. The shared Rust registry and the role-aware browser inventory cover page names, glyphs, host support, access requirements, routes and activation.
+
+## Limits and reproduction
+
+Use the [shared UI guide](../../docs/development/shared-ui.md#check-navigation-and-handoffs) and fresh synthetic fixtures. The seven-width Chromium sweep covers 49 states between 320 and 1920 CSS pixels. The visual comparison exercises both GPUI and hybrid browser hosts in Chrome and Firefox. No real user accounts, live Foundry worlds or payment services were used. Physical Android, Linux and Windows renders remain unverified. Android has no native Jobs dashboard or full Foundry document tree. The Android review link needs a live owner grant and does not appear in the synthetic capture.
+
+---
+
+# Historical baseline before the navigation changes
+
+The following observations and proposed actions describe the original review. Use the repeat review above for current status.
 
 The largest inconsistency is what opens after a familiar action. The campaign pencil edits the local roster on desktop, manages the campaign in the browser and now edits character levels on Android. Keep the pencil, then align the sections and the first screen. A player who cannot edit needs an honest details action.
 

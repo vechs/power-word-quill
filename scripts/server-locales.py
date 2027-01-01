@@ -15,6 +15,13 @@ def generate():
     # free-form labels, participant names or generated prose.
     labels = {"Editor", "Owner", "Correction", "Highlight", "unverified", "contradictory",
               "statement", "theory", "Queued", "Running", "Failed", "Completed", "Cancelled"}
+    # Browser destinations are now macro rows instead of literal command() calls.
+    pages = (CRATES / "quill_design/src/navigation/pages.rs").read_text(encoding="utf-8")
+    titles = re.findall(r'^    \w+, "([^"]+)", [^;]+\[[^\]]*\bBrowser\b[^\]]*\];', pages, re.M)
+    if "Campaign settings" not in titles:
+        sys.exit("Update the shared navigation registry label extraction")
+    labels.update(titles)
+    labels.add("Campaign details")
     # Presentation copy also shared with the native Notebook.
     journal = (CRATES / "quill_design/src/journal.rs").read_text()
     labels.update(re.findall(r'Self::\w+ => \(\s*"([^"]+)"\s*,\s*Glyph::', journal))
@@ -152,6 +159,10 @@ def generate():
         "As soon as available", "Schedule", "Mute", "Unmute", "Restart", "Pause",
     })
     labels.update({"Journals", "Actors", "Scenes", "Compendiums", "Library", "Events"})
+    labels.update({
+        'No eligible announcements. Check the event settings and upcoming session time.',
+        'No announcement destinations configured for this campaign.',
+    })
     # Fixed swatch names also serve as accessible labels in the Rust portal.
     labels.update({"Theme quill", "Reset", "Yellow", "Orange", "Red", "Pink", "Purple",
                    "Indigo", "Blue", "Turquoise", "Green", "Lime"})

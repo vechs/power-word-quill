@@ -3056,5 +3056,19 @@
   "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "新所有者将成为此工作区内所有剩余战役的主持人。你将成为编辑者。未使用的邀请将失效。",
   "Transfer workspace": "转移工作区",
   "Transfer workspace ownership": "转移工作区所有权",
-  "Type TRANSFER to confirm": "输入 TRANSFER 进行确认"
+  "Type TRANSFER to confirm": "输入 TRANSFER 进行确认",
+  "Recording uploaded.": "录音已上传。",
+  "Return to session": "返回会话",
+  "Uploading · {}%": "正在上传 · {}%",
+  "Active jobs in other sessions": "其他会话中的活动任务",
+  "Live events": "实时事件",
+  "Reconnect library": "重新连接资料库",
+  "No permitted destinations for this entry.": "此条目没有允许的目标位置。",
+  "Choose a source entry to see available destinations.": "选择源条目以查看可用的目标位置。",
+  "Open": "打开",
+  "Could not open the browser.": "无法打开浏览器。",
+  "Live Foundry catalogue, review and publishing. Check this campaign in the browser.": "Foundry 实时目录、审核与发布。请在浏览器中确认此战役。",
+  "No eligible announcements. Check the event settings and upcoming session time.": "没有符合条件的公告。请检查事件设置和下次会话时间。",
+  "No announcement destinations configured for this campaign.": "尚未为此战役配置公告目标。",
+  "Campaign details": "战役详情"
 }

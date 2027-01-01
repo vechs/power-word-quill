@@ -767,7 +767,7 @@ impl Reader {
                 continue;
             }
             if !any {
-                links = links.child(label(tr("Open in browser"))).child(label("Check the selected workspace and campaign in the browser before making changes."));
+                links = links.child(label(tr("Open in Browser"))).child(label(tr("Check the selected campaign and workspace in your browser before making changes.")));
                 any = true;
             }
             let account = self.state.account_id.clone();

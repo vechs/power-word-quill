@@ -3056,5 +3056,19 @@
   "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "새 소유자가 작업 공간에 남은 모든 캠페인의 GM이 됩니다. 본인은 편집자가 되며 사용하지 않은 초대는 만료됩니다.",
   "Transfer workspace": "작업 공간 이전",
   "Transfer workspace ownership": "작업 공간 소유권 이전",
-  "Type TRANSFER to confirm": "확인하려면 TRANSFER 입력"
+  "Type TRANSFER to confirm": "확인하려면 TRANSFER 입력",
+  "Recording uploaded.": "녹음을 업로드했습니다.",
+  "Return to session": "세션으로 돌아가기",
+  "Uploading · {}%": "업로드 중 · {}%",
+  "Active jobs in other sessions": "다른 세션의 활성 작업",
+  "Live events": "실시간 이벤트",
+  "Reconnect library": "라이브러리 다시 연결",
+  "No permitted destinations for this entry.": "이 항목에 허용된 대상이 없습니다.",
+  "Choose a source entry to see available destinations.": "원본 항목을 선택하면 사용 가능한 대상이 표시됩니다.",
+  "Open": "열기",
+  "Could not open the browser.": "브라우저를 열 수 없습니다.",
+  "Live Foundry catalogue, review and publishing. Check this campaign in the browser.": "Foundry 실시간 카탈로그, 검토 및 게시. 브라우저에서 캠페인을 확인하세요.",
+  "No eligible announcements. Check the event settings and upcoming session time.": "해당하는 공지가 없습니다. 이벤트 설정과 다음 세션 시간을 확인하세요.",
+  "No announcement destinations configured for this campaign.": "이 캠페인에 설정된 공지 대상이 없습니다.",
+  "Campaign details": "캠페인 세부 정보"
 }
