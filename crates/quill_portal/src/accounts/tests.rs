@@ -1391,3 +1391,71 @@ fn workspace_picker_respects_campaign_only_grants_and_drops_the_previous_scope()
     );
     assert!(app.drawer && contains(&app.accounts_nav(), "Hills"));
 }
+
+#[test]
+fn setup_check_is_local_and_stale_reports_cannot_confirm_other_worlds() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    app.accounts_reply("a:relay",json!({"revision":2,"editable":false,"provider":"foundry","configured":true,"world":"coast","shared":true,"browser":true,"relay_url":"https://relay.example"}));
+    app.accounts_action("a:relay-guide", "");
+    assert!(contains(&app.accounts_modal(), "Register player"));
+    assert!(!contains(&app.accounts_modal(), "GM registration key"));
+    app.accounts_action("a:relay-copy", "");
+    let epoch = app.form_epoch;
+    app.accounts_action(
+        "a:relay-notify",
+        &json!({"epoch":epoch,"state":"paired"}).to_string(),
+    );
+    assert!(contains(&app.accounts_modal(), "Verify connection"));
+    app.accounts_action("a:relay-guide-check", "");
+    app.accounts_action("a:relay-guide-read", "");
+    assert_eq!(
+        app.effects.last().expect("local check")["kind"],
+        "a:relay-check"
+    );
+    let mut snapshot = json!({"state":"setup-check","epoch":epoch,"request":1,"valid":true,
+        "version":"0.2.11","generation":14,"protocol":1,"world":true,"relay":true,"gm":false,"library":true});
+    app.accounts_action("a:relay-guide-done", "");
+    app.accounts_action("a:relay-guide-check", "");
+    app.accounts_action("a:relay-guide-read", "");
+    app.accounts_action("a:relay-notify", &snapshot.to_string());
+    assert!(!contains(
+        &app.accounts_modal(),
+        "Player registration connected"
+    ));
+    snapshot["request"] = json!(2);
+    snapshot["world"] = json!(false);
+    app.accounts_action("a:relay-notify", &snapshot.to_string());
+    assert!(contains(&app.accounts_modal(), "correct its ID"));
+    assert!(!contains(
+        &app.accounts_modal(),
+        "Player registration connected"
+    ));
+    app.accounts_action("a:relay-guide-read", "");
+    snapshot["request"] = json!(3);
+    snapshot["world"] = json!(true);
+    app.accounts_action("a:relay-notify", &snapshot.to_string());
+    assert!(contains(
+        &app.accounts_modal(),
+        "Player registration connected"
+    ));
+    app.accounts_action("a:relay-guide-done", "");
+    assert!(contains(&app.accounts_modal(), "Connect after approval"));
+    app.accounts_reply("a:relay-recheck", json!({"configured":false}));
+    assert!(app.modal.is_empty());
+}
+
+#[test]
+fn private_managed_guide_never_issues_a_player_setup() {
+    let mut app = workspace();
+    app.selected = app.catalog["sessions"][0].clone();
+    app.accounts.secure = true;
+    app.accounts_reply("a:relay", json!({"revision":2,"editable":true,"provider":"foundry","managed":true,"configured":true,"world":"coast","shared":false,"browser":true,"relay_url":"https://relay.example"}));
+    assert!(!contains(&app.accounts_modal(), "Copy player setup"));
+    app.effects.clear();
+    app.accounts_action("a:relay-copy", "");
+    assert!(app.effects.is_empty());
+    app.accounts_action("a:relay-guide", "");
+    assert!(contains(&app.accounts_modal(), "Install the connector"));
+}

@@ -23,6 +23,21 @@ Choose **Campaign settings → Virtual tabletop** in the hybrid portal. Select *
 2. If your host offers **Managed**, the campaign owner can provision a relay against their eligible plan. Enter the **Foundry** HTTPS origin and world ID. Copy the private GM registration key directly to the Foundry module before closing the panel. Disconnect the managed relay before transferring or deleting the campaign.
 3. Choose **Campaign members** to share the relay address and world ID with current campaign members. Each player still approves their own setup in Foundry. Turning sharing off stops further distribution. Revoke existing registrations in Foundry if required.
 
+### Check a new connection
+
+After saving the Foundry settings, choose **Connect Foundry**. The setup guide walks a GM through installing the connector in Foundry VTT 14, enabling it in the world and registering the relay. **Copy manifest URL** uses the latest connector release. Use **Copy relay URL** for the public address. Paste a managed GM registration key only into **GM relay key**. Keep the active GM signed in. Private managed hosting accepts only the active GM. Choose **Campaign members** before inviting players to register.
+
+Players can choose **Copy player setup** in the guide and then **Verify connection** under **Live events**. Use **Allow desktop library** in Foundry if you want to browse documents. Each player needs their own registration.
+
+1. After **Save and connect**, reopen **Configure Settings → PW: Quill (Connector) → Configure relay** in Foundry.
+2. Expand **Verify setup in PWQ** and choose **Copy setup check**. If this option is missing, update the connector or continue with the manual connection below.
+3. In PWQ choose **Verify connection → Check clipboard** within five minutes. The browser may ask for clipboard permission. Only use a check copied from your own Foundry session.
+4. Compare the connector version, world, relay and role. A managed owner can also check the Foundry origin. Correct any mismatch and reconnect. The check describes the connection when copied. It cannot sign you in or grant access. Open **Library** to verify actual document visibility.
+
+The check contains world and server addresses, world ID, Foundry generation, connector and protocol versions, role, time and library status. It omits credentials, identities and documents. PWQ compares the values locally. Copying a check replaces any key or player setup still on the clipboard, so finish registration first.
+
+### Browser relay access
+
 For browser viewing, the PWQ operator must set `PWQ_RELAY_ORIGINS=https://relay.example.org` and restart PWQ Server. List trusted HTTPS origins separated by commas. Managed deployments can allow their dedicated tenant domain with `https://*.relay.example.org`. Do not allow a domain others can claim. Configure the connector relay with `pwq_origins: ["https://quill.example.org"]`, substituting your exact PWQ site origin without a path or trailing slash. Restart the relay and forward WebSocket upgrades for `/v1/browser-events` and `/v2/browser-library`, preserving the original Origin header. Leave both lists empty to disable live browser viewing.
 
 Open **Foundry → Library and live events** or use the campaign relay settings. Choose **Copy player setup** and paste it into the Foundry module. This replaces the previous player token. Treat the clipboard as a private credential. Disconnect any desktop listeners for this registration. To allow document access, also enable **Allow desktop library** in Foundry. Save and approve the connection there.

@@ -43,7 +43,10 @@ function fixture(){
         ...Array.from({length:13},(_,i)=>({kind:'item',name:'Compass '+(i+1),
             parent:'Mira',uuid:'Actor.mira.Item.i'+i}))]
     bench.packReads=[]
-    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}})
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{},
+        readText:async()=>'PWQ-CHECK '+JSON.stringify({version:'0.2.11',generation:14,protocol:1,
+            relay:'https://relay.example',world:'lantern',origin:'https://foundry.example',
+            role:'gm',library:true,time:Date.now()})}})
     window.WebSocket=class extends original {
         constructor(url,...args){
             if(new URL(url).hostname!=='relay.example')return super(url,...args)
@@ -176,6 +179,16 @@ await withPreviews(async(url,_,password)=>{
         await click('Virtual tabletop')
         await wait(has('Copy player setup'))
         await evaluate('('+fixture.toString()+')()')
+        await click('Connect Foundry')
+        await wait(has('Install the connector'))
+        await click('Register world')
+        await wait(has('Copy relay URL'))
+        await click('Verify connection')
+        await click('Check clipboard')
+        await wait(has('Active GM connected'))
+        await wait(has('Library enabled in Foundry'))
+        await shots('onboarding')
+        await click('Return to relay')
         await click('Copy player setup')
         await wait(has('Library'))
         const findPage=async query=>{

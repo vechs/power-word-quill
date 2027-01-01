@@ -127,6 +127,8 @@ export async function accountEffect(effect,send) {
             return sendWizard(effect)
         case 'a:wizard-stop':
             return stopWizard()
+        case 'a:relay-check':
+            return readSetupCheck(effect,send)
         case 'a:relay-copy':
             return copyRelaySetup(effect,send)
         case 'a:relay-start':
@@ -241,6 +243,24 @@ globalThis.addEventListener?.('pagehide',()=>{
 })
 function notifyRelay(send,epoch,state,fields={}) {
     send('a:relay-notify',JSON.stringify({epoch,state,...fields}))
+}
+// Read only on the user's explicit click. Never forward clipboard text, identifiers,
+// credentials or arbitrary fields to WASM. This is diagnostic, never authority.
+async function readSetupCheck({epoch,request,relay,world,origin},send) {
+    let result={request,valid:false}
+    try {
+        const raw=await navigator.clipboard.readText()
+        if(raw.length>2048 || !raw.startsWith('PWQ-CHECK ')) throw Error()
+        const d=JSON.parse(raw.slice(10))
+        if(!Number.isSafeInteger(d.time) || Math.abs(Date.now()-d.time)>300000 ||
+            typeof d.version!=='string' || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(d.version) ||
+            !Number.isSafeInteger(d.protocol) || !Number.isSafeInteger(d.generation) ||
+            !['gm','player'].includes(d.role) || typeof d.library!=='boolean') throw Error()
+        result={request,valid:true,version:d.version,generation:d.generation,protocol:d.protocol,
+            origin:origin ? d.origin===origin : null,relay:d.relay===relay,world:d.world===world,
+            gm:d.role==='gm',library:d.library}
+    } catch { /* Clipboard unavailable, expired or unrelated. */ }
+    notifyRelay(send,epoch,'setup-check',result)
 }
 async function copyRelaySetup({epoch,relay,world},send) {
     stopRelay()

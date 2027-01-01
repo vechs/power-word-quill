@@ -3,6 +3,7 @@ use super::*;
 use quill_design::vtt::{Capability, Provider, supports};
 use sha2::{Digest, Sha256};
 mod library;
+mod onboarding;
 
 struct LiveEvent {
     offset_ms: u64,
@@ -43,6 +44,7 @@ fn public_roll(msg: &Value) -> Option<Value> {
 pub(super) struct Relay {
     preset: Value,
     gm_key: String,
+    setup: onboarding::Setup,
     events: std::collections::VecDeque<LiveEvent>,
     library: library::Library,
     busy: bool,
@@ -152,6 +154,7 @@ impl App {
         if data["configured"] != true && data["provider"] != "owlbear" && data["editable"] == true {
             self.set("relay-panel", "edit");
         }
+        self.accounts.relay.setup = onboarding::Setup::default();
         self.accounts.relay.preset = data;
         if tag == "a:relay-saved" {
             self.notice = "Relay settings saved.".into();
@@ -169,9 +172,18 @@ impl App {
         let relay = &self.accounts.relay;
         let d = &relay.preset;
         let edit = d["editable"] == true && self.get("relay-stream").is_empty();
-        let stream =
-            d["browser"] == true && self.accounts.secure && self.get("relay-panel").is_empty();
+        let stream = d["browser"] == true
+            && self.accounts.secure
+            && self.get("relay-panel").is_empty()
+            && (d["managed"] != true || d["shared"] == true);
         match action {
+            a if a.starts_with("a:relay-guide")
+                && matches!(self.get("relay-stream"), "" | "paired")
+                && self.get("relay-panel").is_empty() =>
+            {
+                self.setup_action(a)
+            }
+            "a:relay-notify" if relay.setup.active() => self.relay_notification(value),
             "a:relay-key" if edit && !relay.gm_key.is_empty() => {
                 self.effect(json!({"kind":"a:copy","value":relay.gm_key}))
             }
@@ -228,6 +240,13 @@ impl App {
                 self.save_relay(body);
             }
             "a:relay-copy" | "a:relay-start" if stream => {
+                if relay.setup.active() {
+                    if action != "a:relay-copy" {
+                        return;
+                    }
+                    self.setup_action("a:relay-guide-done");
+                }
+                let d = &self.accounts.relay.preset;
                 let copy = action == "a:relay-copy";
                 if !matches!(
                     (copy, self.get("relay-stream")),
@@ -349,6 +368,7 @@ impl App {
             ("library" | "library-ready" | "library-closed" | "library-refresh", _) => {
                 self.library_notification(msg)
             }
+            ("setup-check", "" | "paired") => self.accounts.relay.setup.receive(&msg),
             ("suspended", _) => self.close(),
             ("paired", "copying") => self.set("relay-stream", "paired"),
             ("error", "copying") => {
@@ -427,6 +447,8 @@ impl App {
         let mut rows = vec![text("strong", s(&self.selected, "campaign"))];
         if relay.busy {
             rows.push(caption("p", "Saving relay settings…"));
+        } else if relay.setup.active() {
+            return self.setup_view(rows);
         } else if self.get("relay-panel") == "remove" {
             if d["provider"] == "owlbear" {
                 rows.push(caption("p", "Remove Owlbear Rodeo from this campaign?"));
@@ -460,6 +482,9 @@ impl App {
                 }
                 return sheet("Virtual tabletop", rows);
             }
+            if d["configured"] != true {
+                rows.push(caption("small","Use the world ID from Foundry, which can differ from its title. Save the relay to open the connector setup guide."));
+            }
             if d["managed_available"] == true && d["managed"] != true {
                 rows.push(labelled(
                     "Hosting",
@@ -480,7 +505,7 @@ impl App {
                 ));
                 rows.push(caption(
                     "small",
-                    "Provision using the campaign owner’s managed plan.",
+                    "Enter the Foundry server address without a path. Hosting uses the campaign owner’s plan.",
                 ));
             } else {
                 rows.push(labelled(
@@ -545,6 +570,12 @@ impl App {
                     "Private relay settings"
                 },
             ));
+            if d["provider"] == "foundry" && self.get("relay-stream").is_empty() {
+                rows.push(
+                    command("Connect Foundry", "a:relay-guide")
+                        .glyph(quill_design::Glyph::Checklist.path()),
+                );
+            }
             if d["editable"] == true && self.get("relay-stream").is_empty() {
                 if !relay.gm_key.is_empty() {
                     rows.push(caption("small","Paste the private registration key in the Foundry module as GM. Closing this panel clears the key."));
@@ -555,7 +586,9 @@ impl App {
                     command("Remove relay", "a:relay-remove").class("danger"),
                 ]));
             }
-            if d["browser"] == true && self.accounts.secure {
+            if d["managed"] == true && d["shared"] != true {
+                rows.push(caption("small","Private hosting accepts the active GM only. Choose Campaign members to enable player registration."));
+            } else if d["browser"] == true && self.accounts.secure {
                 if matches!(self.get("relay-stream"), "" | "copying") {
                     rows.push(caption("small","Paste your private setup into the Foundry module and approve it. It replaces the previous player token. To browse authorised documents, also enable Allow desktop library."));
                     rows.push(
@@ -586,6 +619,15 @@ impl App {
                         ],
                     );
                     let mut rows = vec![header, tabs];
+                    if self.get("relay-stream") == "paired"
+                        && !relay.library.visible
+                        && d["provider"] == "foundry"
+                    {
+                        rows.push(
+                            command("Verify connection", "a:relay-guide-check")
+                                .glyph(quill_design::Glyph::Checklist.path()),
+                        );
+                    }
                     if self.can_record_rolls() && (!relay.library.visible || relay.recording) {
                         rows.push(caption("small","Save future public roll totals and available d20 faces to this recording on PWQ Server. Anyone with access to the room audio and transcript can see them."));
                         rows.push(row(vec![

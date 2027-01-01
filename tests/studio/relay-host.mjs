@@ -19,6 +19,20 @@ const run=(action,options={}) => accountEffect({...common,...options,kind:'a:rel
     assert.equal(tag,'a:relay-notify')
     events.push(JSON.parse(value))
 })
+const snapshot={version:'0.2.11',generation:14,protocol:1,relay:common.relay,
+    world:'coast',role:'player',library:true,time:Date.now(),unexpected:'never-forward'}
+let report
+navigator.clipboard.readText=async()=>report
+for(const raw of ['private unrelated text',JSON.stringify({token:'private'}),
+    'PWQ-CHECK '+JSON.stringify({...snapshot,time:Date.now()-310000})]){
+    report=raw
+    await run('check',{request:2})
+    assert.deepEqual(events.pop(),{epoch:9,state:'setup-check',request:2,valid:false})
+}
+report='PWQ-CHECK '+JSON.stringify(snapshot)
+await run('check',{request:3,world:'another'})
+assert.deepEqual(events.pop(),{epoch:9,state:'setup-check',request:3,valid:true,version:'0.2.11',
+    generation:14,protocol:1,relay:true,world:false,origin:null,gm:false,library:true})
 await run('copy',{relay:'https://x@relay.example.org'})
 assert.equal(events.pop().state,'error')
 assert.equal(clipboard,undefined)
