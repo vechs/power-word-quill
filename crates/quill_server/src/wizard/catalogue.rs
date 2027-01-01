@@ -25,7 +25,7 @@ pub(super) struct QueryBody {
 #[derive(Deserialize, serde::Serialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Read {
-    Open,
+    Open {},
     Close {
         lease: Uuid,
     },
@@ -42,7 +42,12 @@ enum Read {
         handle: u16,
         version: u32,
     },
-    Check,
+    Verify {
+        lease: Uuid,
+        handle: u16,
+        version: u32,
+    },
+    Check {},
 }
 
 pub(super) async fn grant(
@@ -70,13 +75,22 @@ pub(super) async fn grant(
             || !matches!(kind.as_str(), "monster" | "item" | "reference")
             || !matches!(
                 component.as_str(),
-                "" | "actions" | "passives" | "items" | "effects" | "attacks"
+                "" | "actions"
+                    | "passives"
+                    | "items"
+                    | "effects"
+                    | "attacks"
+                    | "traits"
+                    | "languages"
+                    | "skills"
             ) =>
         {
             return Err(INVALID);
         }
-        Read::Read { handle, .. } if *handle >= 40000 => return Err(INVALID),
-        Read::Check => {
+        Read::Read { handle, .. } | Read::Verify { handle, .. } if *handle >= 40000 => {
+            return Err(INVALID);
+        }
+        Read::Check {} => {
             let (_, target) = relay::review_provider(&mut tx, wid, cid, gm).await?;
             if target.is_null() || target != body.destination {
                 return Err(DENIED);
