@@ -2107,25 +2107,21 @@ async function pendingInvitations(space,campaign=null){
     }
     await load()
 }
-function changeMember(space,member,transfer,hint){
+function changeMember(space,member,hint){
     const path='/workspaces/'+space.id+'/members/'+member.user_id
-    const add=modal((transfer?'Transfer ownership to ':'Change role for ')+member.name,
-        transfer?'Transfer workspace':'Save role',async()=>{
+    const add=modal('Change role for '+member.name,'Save role',async()=>{
         if(workspace!==space)throw Error('Your workspace changed.')
-        const role=transfer?'owner':field.value
-        if(transfer && field.value!=='TRANSFER')throw Error('Type TRANSFER to confirm.')
+        const role=field.value
         if(role===member.role)throw Error('Choose a different role.')
-        await request(path,'PATCH',{role,expected_role:member.role,campaign_id:member.campaign_id,
-            confirmation:transfer?field.value:undefined,suggestion:hint?.id})
+        await request(path,'PATCH',{role,expected_role:member.role,campaign_id:member.campaign_id,suggestion:hint?.id})
         if(workspace===space)await settings()
     })
-    const field=transfer?add('Type TRANSFER to confirm'):add('Role',hint?.role??member.role,'select',memberRoles)
+    const field=add('Role',hint?.role??member.role,'select',memberRoles)
     if(hint){
         field.disabled=true
         field.parentElement.before(el('p','Single sign-on suggests changing '+member.role+' to '+hint.role+'. The new role will remain until changed manually, even if the provider group changes.'))
     }
-    field.parentElement.before(el('p',transfer?
-        'Transfer your campaigns first. You will become an editor. The new owner can administer the workspace. Unused invitations expire.':
+    field.parentElement.before(el('p',
         'The current scope and separate campaign grants stay in place. Switching to player or viewer cancels pending and active jobs for this member.'))
     field.required=true
 }
@@ -2407,9 +2403,9 @@ async function settings(){
             row.append(el('strong',m.name),el('span',m.role+' · '+(m.campaign_id===workspaceOnly?tr('Workspace only'):m.campaign_id?(catalog.sessions.find(s=>s.campaign_id===m.campaign_id)?.campaign||'One campaign'):'All campaigns')))
             if(m.role!=='owner'){
                 const hint=proposals.get(m.user_id)
-                if(hint&&memberRoles.includes(hint.role))row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,false,hint),'primary'))
-                row.append(button('Change role…',()=>changeMember(space,m,false)))
-                if(!m.campaign_id)row.append(button('Transfer ownership…',()=>changeMember(space,m,true)))
+                if(hint&&memberRoles.includes(hint.role))row.append(button('Review SSO · '+hint.role+'…',()=>changeMember(space,m,hint),'primary'))
+                row.append(button('Change role…',()=>changeMember(space,m)))
+                if(!m.campaign_id)row.append(button('Transfer ownership…',()=>transferWorkspace(space,m)))
             }
             if(!m.protected)row.append(button(tr('Remove'),async()=>{if(await ask('Remove this member from the workspace?')){
                 await request(path+'/members/'+m.user_id,'DELETE');await settings()

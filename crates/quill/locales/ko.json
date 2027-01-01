@@ -3050,5 +3050,11 @@
   "Transfer sent. Check Campaign transfers in your account menu.": "이전을 요청했습니다. 계정 메뉴에서 캠페인 이전을 확인하세요.",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "수신자가 응답할 때까지 접근이 중지됩니다. 취소하면 원래 워크스페이스로 돌아갑니다.",
   "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "보내면 접근이 일시 중지되고 초대와 공개 링크가 즉시 취소됩니다. 수락하면 이전 접근 권한, 작업 내역과 연동이 삭제됩니다. 계정 메뉴에서 취소할 수 있습니다.",
-  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "캠페인 소유자가 됩니다. 수락하면 이전 접근 권한, 작업 내역과 연동이 삭제됩니다. 작업 공간 멤버에게 접근 권한이 자동으로 부여되지 않습니다. 플레이어를 다시 초대하고 연동을 다시 연결하세요. 거절하면 캠페인이 보낸 사람에게 돌아갑니다."
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "캠페인 소유자가 됩니다. 수락하면 이전 접근 권한, 작업 내역과 연동이 삭제됩니다. 작업 공간 멤버에게 접근 권한이 자동으로 부여되지 않습니다. 플레이어를 다시 초대하고 연동을 다시 연결하세요. 거절하면 캠페인이 보낸 사람에게 돌아갑니다.",
+  "Campaigns to keep": "유지할 캠페인",
+  "Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.": "선택한 캠페인을 먼저 이동합니다. 이전 접근 권한, 작업 내역, 공개 링크 및 연동이 삭제됩니다. 플레이어를 다시 초대하세요.",
+  "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "새 소유자가 작업 공간에 남은 모든 캠페인의 GM이 됩니다. 본인은 편집자가 되며 사용하지 않은 초대는 만료됩니다.",
+  "Transfer workspace": "작업 공간 이전",
+  "Transfer workspace ownership": "작업 공간 소유권 이전",
+  "Type TRANSFER to confirm": "확인하려면 TRANSFER 입력"
 }

@@ -14,9 +14,9 @@ The optional [power-word-quill-connector](https://github.com/vechs/power-word-qu
 
 ## Find the Campaign wizard
 
-In the hybrid server app, check **Campaign settings → Your role**. A campaign owner or GM can open **Campaign wizard** from campaign navigation or the menu on a narrow screen. Home and Campaign settings also lead here. Reloading `/wizard` opens the library under the configured server path. You can [prepare drafts](../server/collaboration.md#prepare-a-campaign-draft) before connecting a world.
+In the hybrid server app, check **Campaign settings → Your role**. A campaign owner can open **Campaign wizard** from campaign navigation or the menu on a narrow screen. Home and Campaign settings also lead here. Reloading `/wizard` opens the library under the configured server path. You can [prepare drafts](../server/collaboration.md#prepare-a-campaign-draft) before connecting a world.
 
-Campaign owners who run the game can confirm **Become a GM** in the hybrid browser’s Campaign settings. Return to the linked campaign and refresh your server access.
+The PWQ campaign owner is the GM in PWQ. Foundry verifies its own GM independently through the Connector.
 
 On desktop, select **Campaign wizard**, press **⌘5** on macOS or **Ctrl+5** on Linux and Windows, or use **Foundry → Campaign Library** or the anvil in **Knowledge**. On Android, open the navigation drawer or **Knowledge** and choose **Campaign wizard**. Select the linked server campaign first. Both apps use your existing signed-in account. Save before closing. Local-only campaigns have no server wizard. Use the hybrid browser for live compendium searches. A campaign GM can use the browser to review cited excerpts, manage MCP access and submit a draft for publication.
 

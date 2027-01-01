@@ -3050,5 +3050,11 @@
   "Transfer sent. Check Campaign transfers in your account menu.": "Transfer sent. Check Campaign transfers in your account menu.",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.",
   "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.",
-  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender."
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.",
+  "Campaigns to keep": "Campaigns to keep",
+  "Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.": "Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.",
+  "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.",
+  "Transfer workspace": "Transfer workspace",
+  "Transfer workspace ownership": "Transfer workspace ownership",
+  "Type TRANSFER to confirm": "Type TRANSFER to confirm"
 }

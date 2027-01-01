@@ -34,6 +34,31 @@ pub(super) async fn stage(
     sender: Uuid,
     recipient: Uuid,
 ) -> ApiResult<()> {
+    if sender == recipient {
+        return Err(INVALID);
+    }
+    begin_move(tx, wid, cid, sender, recipient).await?;
+    admin::audit(
+        tx,
+        wid,
+        sender,
+        "Offered campaign transfer",
+        Some(recipient),
+        None,
+        None,
+    )
+    .await?;
+    crate::changes::workspace(tx, wid).await?;
+    Ok(())
+}
+
+async fn begin_move(
+    tx: &mut Tx,
+    wid: Uuid,
+    cid: Uuid,
+    sender: Uuid,
+    recipient: Uuid,
+) -> ApiResult<(Uuid, Uuid)> {
     policy::stage(tx, wid, cid, sender, recipient).await?;
     let staging = Uuid::new_v4();
     let id = Uuid::new_v4();
@@ -51,17 +76,49 @@ pub(super) async fn stage(
         .await?;
     scope::suspend(tx, wid, cid).await?;
     scope::move_content(tx, wid, cid, staging).await?;
+    Ok((id, staging))
+}
+
+async fn clear(tx: &mut Tx, id: Uuid, staging: Uuid) -> ApiResult<()> {
+    sqlx::query("DELETE FROM campaign_transfers WHERE id=$1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM workspaces WHERE id=$1")
+        .bind(staging)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+// The same owner controls both endpoints. No offer is ever visible outside
+// this transaction, and any error rolls back the entire workspace transfer.
+pub(super) async fn retain(
+    tx: &mut Tx,
+    source: Uuid,
+    owner: Uuid,
+    target: Uuid,
+    campaigns: &[Uuid],
+) -> ApiResult<()> {
+    for &cid in campaigns {
+        policy::accept(tx, source, cid, target, owner).await?;
+        let (id, staging) = begin_move(tx, source, cid, owner, owner).await?;
+        scope::move_content(tx, staging, cid, target).await?;
+        scope::finish(tx, source, cid, target, owner).await?;
+        clear(tx, id, staging).await?;
+    }
+    policy::check_quota(tx, target).await?;
     admin::audit(
         tx,
-        wid,
-        sender,
-        "Offered campaign transfer",
-        Some(recipient),
+        target,
+        owner,
+        "Kept campaigns during workspace transfer",
+        None,
         None,
         None,
     )
     .await?;
-    crate::changes::workspace(tx, wid).await?;
+    crate::changes::workspace(tx, target).await?;
     Ok(())
 }
 
@@ -114,7 +171,7 @@ pub(super) async fn decide(
         .fetch_all(&mut *tx)
         .await?;
     if target != source {
-        policy::accept(&mut tx, staging, cid, target, recipient, sender).await?;
+        policy::accept(&mut tx, staging, cid, target, recipient).await?;
     }
     scope::move_content(&mut tx, staging, cid, target).await?;
     if target == source {
@@ -135,14 +192,7 @@ pub(super) async fn decide(
         crate::changes::workspace(&mut tx, target).await?;
     }
     admin::audit(&mut tx, source, user.id, event, Some(recipient), None, None).await?;
-    sqlx::query("DELETE FROM campaign_transfers WHERE id=$1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM workspaces WHERE id=$1")
-        .bind(staging)
-        .execute(&mut *tx)
-        .await?;
+    clear(&mut tx, id, staging).await?;
     crate::changes::workspace(&mut tx, source).await?;
     tx.commit().await?;
     Ok(if target == source {

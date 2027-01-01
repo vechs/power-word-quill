@@ -3050,5 +3050,11 @@
   "Transfer sent. Check Campaign transfers in your account menu.": "移管を申請しました。アカウントメニューの「キャンペーンの移管」を確認してください。",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "受取人が返答するまでアクセスは停止されます。取り消すと元のワークスペースに戻ります。",
   "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "送信するとアクセスが一時停止し、招待と公開リンクは直ちに無効になります。承諾すると以前のアクセス権、ジョブ履歴、外部連携が削除されます。アカウントメニューからキャンセルできます。",
-  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "あなたがキャンペーンの所有者になります。承諾すると以前のアクセス権、ジョブ履歴、外部連携が削除されます。ワークスペースのメンバーに自動でアクセス権は付与されません。プレイヤーを再招待し、外部連携を再設定してください。辞退すると送信者に戻ります。"
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "あなたがキャンペーンの所有者になります。承諾すると以前のアクセス権、ジョブ履歴、外部連携が削除されます。ワークスペースのメンバーに自動でアクセス権は付与されません。プレイヤーを再招待し、外部連携を再設定してください。辞退すると送信者に戻ります。",
+  "Campaigns to keep": "保持するキャンペーン",
+  "Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.": "選択したキャンペーンを先に移動します。以前のアクセス権、ジョブ履歴、公開リンク、外部連携は削除されます。プレイヤーを再招待してください。",
+  "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "新しい所有者はワークスペースに残る全キャンペーンのGMになります。あなたは編集者になります。未使用の招待は失効します。",
+  "Transfer workspace": "ワークスペースを譲渡",
+  "Transfer workspace ownership": "ワークスペースの所有権を譲渡",
+  "Type TRANSFER to confirm": "確認するには TRANSFER と入力"
 }

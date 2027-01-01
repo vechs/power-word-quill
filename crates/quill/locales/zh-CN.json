@@ -3050,5 +3050,11 @@
   "Transfer sent. Check Campaign transfers in your account menu.": "转移请求已发送。请在账户菜单中查看“战役转移”。",
   "Campaign access is paused until the recipient responds. Cancelling returns it to the original workspace.": "收件人回复前，战役访问将暂停。取消后战役将恢复到原工作区。",
   "Sending pauses access and immediately revokes invitations and public links. Acceptance removes previous access grants, job history and integrations. You can cancel from your account menu.": "发送后将暂停访问并立即撤销邀请和公开链接。接受后将清除原有访问权限、任务历史和集成。可在账户菜单中取消。",
-  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "你将拥有此战役。接受后将清除原有访问权限、任务历史和集成。工作区成员不会自动获得访问权限。请重新邀请玩家并重新连接集成。拒绝后战役将退还给发送者。"
+  "You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.": "你将拥有此战役。接受后将清除原有访问权限、任务历史和集成。工作区成员不会自动获得访问权限。请重新邀请玩家并重新连接集成。拒绝后战役将退还给发送者。",
+  "Campaigns to keep": "保留的战役",
+  "Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.": "先移动选中的战役。原有访问权限、任务历史、公开链接和集成将被清除。请重新邀请玩家。",
+  "The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.": "新所有者将成为此工作区内所有剩余战役的主持人。你将成为编辑者。未使用的邀请将失效。",
+  "Transfer workspace": "转移工作区",
+  "Transfer workspace ownership": "转移工作区所有权",
+  "Type TRANSFER to confirm": "输入 TRANSFER 进行确认"
 }

@@ -1595,3 +1595,52 @@ fn transfers_are_hidden_on_demo_and_restricted_qr_logins() {
         assert!(app.effects.is_empty());
     }
 }
+
+#[test]
+fn workspace_transfer_reviews_the_full_owned_snapshot_and_keeps_only_checked_campaigns() {
+    for target in ["", "new", "other"] {
+        let mut app = workspace();
+        app.catalog["campaign_roles"] = json!({"elsewhere":"editor"});
+        app.accounts.members = json!([{"user_id":"river","name":"River","role":"player"}]);
+        app.accounts.spaces = vec![
+            json!({"id":"w","role":"owner"}),
+            json!({"id":"other","role":"owner","name":"Archive"}),
+        ];
+        app.accounts_action("a:transfer:river", "");
+        assert_eq!(request(&app)["path"], "/workspaces/w/campaigns");
+        app.accounts_reply(
+            "a:transfer-campaigns",
+            json!([
+                {"id":"c","name":"Coast"},{"id":"empty","name":"No sessions"},
+                {"id":"elsewhere","name":"Already delegated"}
+            ]),
+        );
+        assert!(contains(&app.accounts_modal(), "No sessions"));
+        assert!(!contains(&app.accounts_modal(), "Already delegated"));
+        app.effects.clear();
+        app.accounts_action("a:role-save", "");
+        assert!(app.effects.is_empty());
+        app.set("confirmation", "TRANSFER");
+        let mut patch = json!({"role":"owner","expected_role":"player","campaign_id":null,
+            "confirmation":"TRANSFER","campaigns":["c","empty"]});
+        if !target.is_empty() {
+            app.set("keep-1", true);
+            app.set("destination", "w");
+            app.accounts_action("a:role-save", "");
+            assert!(app.effects.is_empty());
+            app.set("destination", target);
+            patch["keep"] = json!(["empty"]);
+            if target == "new" {
+                app.set("workspace-name", "  Retained  ");
+                patch["name"] = json!("Retained");
+            } else {
+                patch["workspace_id"] = json!("other");
+            }
+        }
+        app.accounts_action("a:role-save", "");
+        assert_eq!(request(&app)["body"], patch);
+        app.effects.clear();
+        app.accounts_action("a:role-save", "");
+        assert!(app.effects.is_empty());
+    }
+}

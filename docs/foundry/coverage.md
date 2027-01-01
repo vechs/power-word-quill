@@ -20,7 +20,7 @@ Use **Configure relay → Check journal visibility** in the paired Foundry tab f
 
 ### Wizard access
 
-[Campaign settings](../server/collaboration.md#prepare-a-campaign-draft) displays the effective PWQ role. A campaign owner who runs the game can explicitly confirm **Become a GM** for that campaign. This is audited. Stepping down retains ownership. A native device must be linked to that campaign and verify the same GM account for a short design session. Native editors support a password and second factor or a linked provider through the system browser. Use the hybrid portal for source review, MCP credentials and sending a proposal to Foundry.
+The campaign owner has PWQ GM access automatically. Native devices must be linked to that campaign. Use the hybrid portal for source review, MCP credentials and sending a proposal to the active GM in Foundry.
 
 The optional `PWQ_WIZARD_REQUIRE_PLAN` check runs on the server after role authorisation. The default is off. A plan denial is distinct from a hidden button. A saved draft needs no open world. Publication requires a matching system, a fresh review and approval by the active full GM in Foundry. Paired relays accept a single signed proposal. Legacy relays require the separate GM library credential. An ambiguous result requires checking the world before trying again.
 

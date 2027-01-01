@@ -468,7 +468,7 @@ This applies pending migrations in one transaction and prints the resulting sche
 
 Before upgrading to schema 81, remove any `gm` mappings from [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on) on every replica. The server checks this setting at startup. Back up the database and stop writers as described above.
 
-- Migration 80 adds private staging workspaces for [campaign transfers](collaboration.md#leave-a-campaign). Reapply runtime grants for the new table.
+- Migration 80 adds private staging workspaces for [campaign transfers](collaboration.md#leave-a-campaign). Reapply runtime grants for `campaign_transfers` and `campaign_transfer_reviews`.
 - Migration 81 makes the campaign owner the sole PWQ GM. Members with a separate GM role become editors. Reissue pending GM invitations with an appropriate member role. PWQ discards outstanding GM role suggestions and removes that role from sponsored AI access rules.
 - Review scheduled announcements, public handout links and wizard keys. Queued announcements from users who no longer own the campaign are cancelled. Their public links and wizard keys are revoked. Foundry world permissions and local recording rosters stay unchanged.
 

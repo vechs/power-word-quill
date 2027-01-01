@@ -2,15 +2,68 @@
 //! has no remaining workspace. Always resolve the current offer before saving.
 use super::*;
 
-fn destinations<'a>(offer: &'a Value, spaces: &'a [Value]) -> impl Iterator<Item = &'a Value> {
-    spaces.iter().filter(|space| {
-        space["role"] == "owner"
-            && space["id"] != offer["workspace_id"]
-            && list(&offer["allowed_workspaces"]).contains(&space["id"])
-    })
-}
-
 impl App {
+    fn destinations<'a>(&'a self, offer: Option<&'a Value>) -> impl Iterator<Item = &'a Value> {
+        self.accounts.spaces.iter().filter(move |space| {
+            space["role"] == "owner"
+                && match offer {
+                    Some(row) => {
+                        space["id"] != row["workspace_id"]
+                            && list(&row["allowed_workspaces"]).contains(&space["id"])
+                    }
+                    None => space["id"] != self.workspace["id"],
+                }
+        })
+    }
+
+    pub(super) fn default_destination(&mut self, incoming: bool) {
+        let offer = if incoming { self.handoff() } else { None };
+        if self.destinations(offer).next().is_none() {
+            self.set("destination", "new");
+        }
+    }
+
+    pub(super) fn destination_fields(&self, offer: Option<&Value>, fields: &mut Vec<Node>) {
+        let busy = !self.get("saving").is_empty();
+        let mut choices = vec![("".to_owned(), "Choose a workspace".to_owned())];
+        choices.extend(
+            self.destinations(offer)
+                .map(|v| (s(v, "id").into(), s(v, "name").into())),
+        );
+        choices.push(("new".to_owned(), "Create a new workspace".to_owned()));
+        let destination = self.get("destination");
+        fields.push(labelled(
+            "Destination",
+            select("destination", destination, choices).disabled(busy),
+        ));
+        if destination == "new" {
+            fields.push(labelled(
+                "Workspace name",
+                field("textinput", "workspace-name", self.get("workspace-name")).disabled(busy),
+            ));
+        }
+    }
+
+    pub(super) fn destination_payload(
+        &self,
+        offer: Option<&Value>,
+        body: &mut Value,
+    ) -> Result<(), &'static str> {
+        let destination = self.get("destination");
+        if destination == "new" {
+            let name = self.get("workspace-name").trim();
+            if name.is_empty() || name.len() > 160 {
+                return Err("Enter a valid workspace name.");
+            }
+            body["name"] = json!(name);
+        } else if self.destinations(offer).any(|v| v["id"] == destination) {
+            body["workspace_id"] = json!(destination);
+        } else {
+            return Err("Choose a workspace");
+        }
+        Ok(())
+    }
+
     fn handoff(&self) -> Option<&Value> {
         list(&self.accounts.handoffs)
             .iter()
@@ -30,12 +83,7 @@ impl App {
             {
                 self.open("a:handoff-review");
                 self.set("offer", id);
-                if self
-                    .handoff()
-                    .is_some_and(|o| destinations(o, &self.accounts.spaces).next().is_none())
-                {
-                    self.set("destination", "new");
-                }
+                self.default_destination(true);
             }
             return;
         }
@@ -43,20 +91,14 @@ impl App {
             return;
         }
         let Some(offer) = self.handoff() else { return };
-        let destination = self.get("destination");
         let body = match (s(offer, "direction"), action) {
-            ("incoming", "a:handoff-accept") if destination == "new" => {
-                let name = self.get("workspace-name").trim();
-                if name.is_empty() || name.len() > 160 {
-                    self.notice = "Enter a valid workspace name.".into();
+            ("incoming", "a:handoff-accept") => {
+                let mut body = json!({"action":"accept"});
+                if let Err(message) = self.destination_payload(Some(offer), &mut body) {
+                    self.notice = message.into();
                     return;
                 }
-                json!({"action":"accept","name":name})
-            }
-            ("incoming", "a:handoff-accept")
-                if destinations(offer, &self.accounts.spaces).any(|v| v["id"] == destination) =>
-            {
-                json!({"action":"accept","workspace_id":destination})
+                body
             }
             ("incoming", "a:handoff-decline") => json!({"action":"decline"}),
             ("outgoing", "a:handoff-cancel") => json!({"action":"cancel"}),
@@ -110,27 +152,10 @@ impl App {
             fields.push(text("small", s(offer, "workspace_name")));
             if offer["direction"] == "incoming" {
                 fields.push(caption("p","You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender."));
-                let mut choices = vec![("".to_owned(), "Choose a workspace".to_owned())];
-                choices.extend(
-                    destinations(offer, &self.accounts.spaces)
-                        .map(|v| (s(v, "id").into(), s(v, "name").into())),
-                );
-                choices.push(("new".to_owned(), "Create a new workspace".to_owned()));
-                let destination = self.get("destination");
-                fields.push(labelled(
-                    "Destination",
-                    select("destination", destination, choices).disabled(busy),
-                ));
-                if destination == "new" {
-                    fields.push(labelled(
-                        "Workspace name",
-                        field("textinput", "workspace-name", self.get("workspace-name"))
-                            .disabled(busy),
-                    ));
-                }
+                self.destination_fields(Some(offer), &mut fields);
                 fields.push(row(vec![
                     primary("Accept transfer", "a:handoff-accept")
-                        .disabled(busy || destination.is_empty()),
+                        .disabled(busy || self.get("destination").is_empty()),
                     command("Decline transfer", "a:handoff-decline").disabled(busy),
                 ]));
             } else if offer["direction"] == "outgoing" {

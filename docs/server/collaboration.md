@@ -19,7 +19,7 @@ Use **Campaign settings → Virtual tabletop** in the hybrid portal. Remove the 
 
 Choose **Campaign settings → Virtual tabletop** in the hybrid portal. Select **Foundry VTT** for this campaign. To disconnect an existing integration, choose **Edit relay → None**, then review and confirm **Remove relay**. This affects the campaign preset and managed hosting. It does not revoke independently paired devices or delete drafts. Use a full sign-in. The demo and QR sessions do not manage relays.
 
-1. A campaign owner or GM can save a self-hosted relay’s HTTPS origin, such as `https://relay.example.org`, and the Foundry world ID. Do not include a path, password or token. Start with private access for the owner and GMs.
+1. A campaign owner can save a self-hosted relay’s HTTPS origin, such as `https://relay.example.org`, and the Foundry world ID. Do not include a path, password or token. Start with private access for the owner and GMs.
 2. If your host offers **Managed**, the campaign owner can provision a relay against their eligible plan. Enter the **Foundry** HTTPS origin and world ID. Copy the private GM registration key directly to the Foundry module before closing the panel. Disconnect the managed relay before transferring or deleting the campaign.
 3. Choose **Campaign members** to share the relay address and world ID with current campaign members. Each player still approves their own setup in Foundry. Turning sharing off stops further distribution. Revoke existing registrations in Foundry if required.
 
@@ -55,7 +55,7 @@ Closing the panel disconnects both sockets and drops the tab’s key, documents 
 
 ## Prepare a campaign draft
 
-A **campaign owner** or **campaign GM** can design and save creations. The current owner can also read the paired GM’s selected Foundry catalogue. Transferring between campaigns requires GM access on both sides. MCP access, viewing cited excerpts and publishing to Foundry require GM authority. If you own the campaign and run the game, confirm **Campaign settings → Become a GM** in the hybrid browser. This also grants access to GM-only documents and hidden secret blocks. **Step down as GM** keeps ownership and revokes wizard keys, public handout links and queued extension approvals for that campaign. Workspace activity records both changes.
+The **campaign owner** is the GM in PWQ. The owner can design and save creations, review citations, manage MCP access and publish to a paired world. To copy creations between campaigns, own both campaigns. The Connector checks the active Foundry GM separately and shares only their selected catalogue.
 
 Choose **Campaign wizard** from campaign Home, Foundry or Campaign settings in the hybrid portal. Home and Campaign settings also work before the first shared session. A QR session, the demo, and the classic browser interface do not offer this editor. Choose **Pathfinder Second Edition** or **Dungeons & Dragons Fifth Edition** and set the game system. Changing systems requires an empty Campaign Library.
 
@@ -276,16 +276,16 @@ Keep the short reference shown beside the code. Open **Pending invitations** in 
 
 New users on invitation-only servers need the URL to register. Ask the sender for the full link if you received only a code. Existing users can still redeem the code directly in **Workspace settings → Join workspace**. Each account has a default role and scope per workspace. The workspace owner can change the default role directly. Use another campaign invitation to add a campaign without expanding access to all campaigns.
 
-| Action within scope | Viewer | Player | Editor | GM | Owner |
-| --- | --- | --- | --- | --- | --- |
-| Read transcripts, shared highlights and visible materials, play uploaded audio | Yes | Yes | Yes | Yes | Yes |
-| Write notes and knowledge, comment, reply and react | — | Yes | Yes | Yes | Yes |
-| Edit speech and shared highlights, create handouts, mark a claim confirmed, request jobs | — | — | Yes | Yes | Yes |
-| Use the GMs audience | — | — | — | Yes | — |
-| Publish a session | — | — | If delegated | If delegated | Yes |
-| Withdraw sessions, manage access and invite campaign members | — | — | — | — | Yes |
+| Action within scope | Viewer | Player | Editor | Owner (GM) |
+| --- | --- | --- | --- | --- |
+| Read shared transcripts, highlights and materials, play uploaded audio | Yes | Yes | Yes | Yes |
+| Write notes and knowledge, comment, reply and react | — | Yes | Yes | Yes |
+| Edit speech and shared highlights, create handouts, confirm claims, request jobs | — | — | Yes | Yes |
+| Use the GM audience and Campaign wizard | — | — | — | Yes |
+| Publish a session | — | — | If delegated | Yes |
+| Withdraw sessions, manage access and invite campaign members | — | — | — | Yes |
 
-The GM role is separate from the speaker marked GM in Campaign Settings. The owner can invite a GM. To include an owner in a private discussion, use **Selected members**. Use a separate workspace if a participant needs a different role for another campaign.
+GM rights in PWQ follow ownership. Marking a speaker as GM for transcription changes attribution only. Foundry handles its own GM permissions.
 
 ## Bring a character to a campaign
 
@@ -295,7 +295,7 @@ If you already belong to the workspace, use **Join workspace** with a campaign i
 
 Under **Campaigns**, choose **Characters** beside the campaign. Add one of your characters and confirm the audience. Campaign members see the character name and account username. Viewers can read this roster. You or the campaign owner can remove an assignment. Leaving a campaign removes your assignments there only. Remove all assignments before deleting a character. Roster changes leave transcript labels unchanged.
 
-The campaign GM or owner can choose **Set level** next to an assigned character, select a level from 1 to 20 and save. Choose the current level to change it, or select **Not set** to clear it. Members see the level only within that campaign. Using the same character in another campaign leaves its level there unchanged. The Campaign wizard receives the list of assigned levels, including missing values, without character names or account identifiers.
+The campaign owner can choose **Set level** next to an assigned character, select a level from 1 to 20 and save. Choose the current level to change it, or select **Not set** to clear it. Members see the level only within that campaign. Using the same character in another campaign leaves its level there unchanged. The Campaign wizard receives the list of assigned levels, including missing values, without character names or account identifiers.
 
 ### Invite a temporary viewer
 
@@ -314,8 +314,8 @@ Check whether the role comes from the workspace or campaign and whether a separa
 - **Sessions** controls which session names and contents the member can see. Turn off **All current and future sessions** to choose individual sessions. Leave the list empty to keep only Notebook access.
 - **Read transcripts, highlights and references** and **Play recordings** work separately. For example, share the transcript without sharing voices. Limit playback to selected **Track names** if necessary. A name such as `speaker` matches that track in every allowed session. Check the contents of mixed recordings before sharing them.
 - **Allow device copies and exports** permits regular session downloads, including offline readers and the web editor. Disable it for browser reading and playback only. This controls PWQ’s download paths. Readers can still retain what they see and hear, and already saved copies remain on their devices.
-- **Edit transcripts and upload recordings** is available to editors and GMs. Editing requires transcript access. Uploading requires permission for that track. Worker jobs require transcript, copy and edit access. Changing permissions revokes current browser playback grants and cancels jobs that lose access.
-- **Publish and replace sessions** lets an editor or GM with transcript, copy and edit access replace whole transcripts within the selected sessions via the API. Only **All current and future sessions** allows new session IDs. Confirm this grant carefully. It never grants withdrawal, invitations or ownership. A role change clears delegated publication.
+- **Edit transcripts and upload recordings** is available to editors. Editing requires transcript access. Uploading requires permission for that track. Worker jobs require transcript, copy and edit access. Changing permissions revokes current browser playback grants and cancels jobs that lose access.
+- **Publish and replace sessions** lets an editor with transcript, copy and edit access replace whole transcripts within the selected sessions via the API. Only **All current and future sessions** allows new session IDs. Confirm this grant carefully. It never grants withdrawal, invitations or ownership. A role change clears delegated publication.
 
 Choose **Save access** before switching members. If another owner action changed the membership or permissions, reopen the dialog. A new campaign owner receives full session rights. A fresh invitation after removal creates a new membership. Use **No sessions until granted** if the previous access should stay restricted.
 
@@ -328,7 +328,15 @@ The browser opens **Workspace settings** on **General**, with the selected works
 In the browser choose **Workspace settings → Members**. Use a browser login for administration. A device token cannot change permissions.
 
 - **Change role** updates a member without another invitation. The scope, explicit campaign ownership and separately rejoined campaign roles stay in place. Switching to Viewer or Player cancels queued and running jobs for that member in the workspace. A changed membership requires refreshing Settings before retrying.
-- **Transfer ownership** is available for a member with a workspace-wide invitation. Review the successor carefully, then type `TRANSFER`. You become an editor, and the successor takes over workspace management and its default campaign ownership. A workspace-wide GM becoming owner loses the default GM role. Separately transferred campaigns keep their existing owners. Outstanding invitations expire. A successor who previously left a campaign with no separate owner must resolve that exception before transfer.
+- **Transfer ownership** gives the selected workspace-wide member the workspace and every campaign remaining in it. Resolve any pending campaign offers and disconnect managed relays first.
+
+### Keep campaigns when transferring a workspace
+
+1. Review the campaign list. By default all campaigns go with the workspace. Select any you want to keep and choose another workspace you own or name a new one. You can keep all, some or none.
+2. Review the destination and successor, then type `TRANSFER` to confirm. PWQ moves the selected campaigns first. They start private in the destination, with the same rules for invitations, links, integrations and private jobs as [individual campaign transfers](#accept-or-cancel-a-transfer).
+3. The successor becomes owner and GM of every remaining workspace campaign, even those they previously left. You become a workspace editor. Earlier invitations expire. Campaigns already owned separately by another person under older releases remain theirs.
+
+The entire change succeeds or fails together. If the campaign list changes before confirmation, review it again. On a managed server, the incoming owner's plan must cover the campaigns and storage they receive. If the transfer fails, both owners keep their original campaigns and no empty destination is created.
 - **Workspace activity** shows the latest 50 administrative changes. Choose **Load earlier activity** for another page. This owner-only history starts at the upgrade and records member names, role changes, invitations, ownership and departures. It omits campaign names, transcript text, tokens and codes. It is stored in the workspace database and does not provide tamper-proof logging.
 
 ## Leave a campaign
@@ -337,10 +345,19 @@ In the browser, open **Campaign settings → Membership** and choose **Leave cam
 
 The workspace owner starts as the owner of each campaign. An owner has two choices when leaving.
 
-- **Transfer and leave** grants publishing and invitation rights to another current member of that campaign. If nobody else belongs to it, choose **Invite** and wait for the new member to join. A transfer expires unused invitations scoped to that campaign. Workspace administration, including worker registration, stays with the workspace owner. Existing GM permissions stay separate.
+- **Send transfer** offers the campaign to a current member. If necessary, invite them first and wait for them to join. Guests cannot receive a campaign. See [Accept or cancel a transfer](#accept-or-cancel-a-transfer).
 - **Delete all campaign data** requires typing `DELETE` and choosing **Delete campaign**. This permanently removes server sessions, revisions, materials, discussions and jobs for everyone. Server access to recordings ends immediately and the server queues the files for deletion. Local copies, backups and storage-provider version histories are unaffected. The deleted campaign ID cannot be republished to this workspace.
 
-To return, request a new invitation for that campaign and choose **Join workspace**. Members with broader access keep their workspace membership, and the new invitation sets their role in that campaign alone. Returning does not restore ownership. Transfer any campaigns you own before a workspace administrator removes your membership.
+To return, request a new invitation for that campaign. Rejoining grants the role in the invitation. It never restores ownership.
+
+### Accept or cancel a transfer
+
+1. Finish live sessions, recordings, uploads and worker jobs. Resolve pending suggestions and intelligence drafts. Disconnect a managed relay before sending the offer.
+2. Sending moves the campaign into a staging workspace with no members. Everyone loses access while the offer is pending. The sender can cancel in **Account → Campaign transfers**. Campaign invitations, public links and Wizard keys are revoked immediately.
+3. The recipient opens **Account → Campaign transfers**, selects the offer and chooses an existing workspace they own or **Create a new workspace**. Select **Accept transfer** or **Decline transfer**. Declining or cancelling restores the source campaign, prior membership scopes and private job history. Issue new links and credentials if needed.
+4. Acceptance moves sessions, recordings, notes, discussions, Knowledge and Wizard creations. Only the recipient has access initially, even if the former GM belongs to the destination workspace. Invite players again and reconnect integrations. Private job history stays out of the transfer.
+
+On a managed server the sender's campaign and storage quotas stay reserved until acceptance. The recipient needs room under their own plan for the campaign and its storage. A failed acceptance leaves the offer pending. Membership alone consumes no owned campaign slot.
 
 ## Choose where to save
 
@@ -463,7 +480,7 @@ On desktop, Discussion uses the same submit key as the transcript editor. In the
 
 Use **Add reaction** below a particular post or beside the note’s reactions. On the web, choose from the grid or enter a single emoji with your system keyboard. Arrow keys move through the grid. On desktop, use **+** to open the quick choices and the emoji input. Flags, skin tones and joined emoji count as a single reaction. Select a reaction again to withdraw it.
 
-In the browser, a GM or campaign owner can open **Add reaction → Upload emoji**. Choose a PNG, JPEG or WebP image up to 4 MB and give it a unique name of up to 24 lowercase letters, numbers, hyphens or underscores. The browser creates a small static image. Each campaign can hold 32 custom emoji. Everyone in the campaign can see them, including members who cannot see the note where you uploaded one. Use **×** beside a campaign emoji and confirm to remove it and all its reactions across the campaign.
+In the browser, the campaign owner can open **Add reaction → Upload emoji**. Choose a PNG, JPEG or WebP image up to 4 MB and give it a unique name of up to 24 lowercase letters, numbers, hyphens or underscores. The browser creates a small static image. Each campaign can hold 32 custom emoji. Everyone in the campaign can see them, including members who cannot see the note where you uploaded one. Use **×** beside a campaign emoji and confirm to remove it and all its reactions across the campaign.
 
 ### Follow a discussion on desktop
 

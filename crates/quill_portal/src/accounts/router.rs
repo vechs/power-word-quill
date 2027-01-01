@@ -323,6 +323,9 @@ impl App {
         if tag == "a:login" && status == 403 {
             self.accounts.factor = true;
         }
+        if tag == "a:membership" && self.modal == "a:transfer" {
+            self.fields.remove("saving");
+        }
         if tag == "a:invited" {
             self.fields.remove("invite-pending");
         }

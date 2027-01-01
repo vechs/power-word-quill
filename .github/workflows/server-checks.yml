@@ -202,6 +202,8 @@ jobs:
           xvfb-run -a node tests/studio/preferences.mjs
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
+          xvfb-run -a node tests/studio/campaign-transfers.mjs --firefox
+          xvfb-run -a node tests/studio/workspace-transfers.mjs --firefox
           xvfb-run -a node tests/studio/vtt-workflow.mjs
           PWQ_TEST_POLICY=1 xvfb-run -a node tests/studio/vtt-workflow.mjs --firefox
           xvfb-run -a node tests/studio/vtt-library.mjs --firefox

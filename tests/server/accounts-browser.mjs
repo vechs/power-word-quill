@@ -49,6 +49,28 @@ async function probe(){
     await buttonNamed('Review transfer').onclick()
     await form.onsubmit({preventDefault(){}})
     check(requests[6]?.action==='cancel','Cancel transfer')
+    workspace={id:uid(),role:'owner',name:'Coast',campaign_roles:{delegated:'viewer'}}
+    const recipient={user_id:uid(),name:'River',role:'player'}
+    let payload
+    request=async(path,method,body)=>{
+        if(path==='/workspaces')return [workspace,other,denied]
+        if(path===root()+'/campaigns')return [{id:'port',name:'Port'},{id:'harbour',name:'Harbour'},{id:'delegated',name:'Other'}]
+        check(path===root()+'/members/'+recipient.user_id&&method==='PATCH','Owner handoff endpoint')
+        payload=body
+    }
+    await transferWorkspace(workspace,recipient)
+    const keep=form.querySelectorAll('input[type=checkbox]')
+    check(keep.length===2&&!keep[0].checked&&!keep[1].checked,'Default all owned campaigns to transfer')
+    keep[0].click()
+    const destination=form.querySelector('select')
+    check(destination.options.length===3&&destination.options[1].value===other.id,'Only other owned workspaces')
+    destination.value=other.id
+    destination.onchange()
+    const confirm=[...form.querySelectorAll('input')].at(-1)
+    confirm.value='TRANSFER'
+    await form.onsubmit({preventDefault(){}})
+    check(payload.role==='owner'&&payload.campaigns.join(',')==='port,harbour','Reviewed ownership snapshot')
+    check(payload.workspace_id===other.id&&payload.keep.join(',')==='port','Retained campaigns and destination')
     start=originalStart
     request=originalRequest
     }

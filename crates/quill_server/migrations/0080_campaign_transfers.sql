@@ -10,7 +10,8 @@ CREATE TABLE campaign_transfers (
     scoped uuid[] NOT NULL DEFAULT '{}',
     restore jsonb NOT NULL DEFAULT '{}',
     UNIQUE (workspace_id,campaign_id),
-    CHECK (workspace_id <> staging AND sender <> recipient)
+    -- Same-account moves stage and settle in one transaction.
+    CHECK (workspace_id <> staging)
 );
 CREATE INDEX campaign_transfers_sender ON campaign_transfers(sender);
 CREATE INDEX campaign_transfers_recipient ON campaign_transfers(recipient);

@@ -204,8 +204,9 @@ def administration(env):
         call(path, admin, update, "PATCH", 204)
         assert call(ws+"/catalog", candidate["token"])["role"] == "editor"
         call(path, admin, update, "PATCH", 409)
-        # An implicit campaign owner cannot hand over GM access by transferring
-        # the workspace instead of transferring its campaigns individually.
+        # The owner must review the exact set of included campaigns.
+        call(path, admin, transfer, "PATCH", 409)
+        transfer["campaigns"] = []
         call(path, admin, transfer, "PATCH", 409)
         assert call(ws+"/catalog", admin)["role"] == "owner"
         # A legacy delegated campaign must not acquire another owner when
@@ -221,6 +222,9 @@ def administration(env):
         call("/campaign-transfers/" + offer["id"], scoped["token"], dict(action="cancel"), status=204)
         assert call(ws + "/catalog", scoped["token"])["owned_campaigns"] == [cid]
         call(leave, admin, dict(action="delete", confirmation="DELETE"), status=404)
+        # The legacy campaign is not the workspace owner's to transfer.
+        call(path, admin, dict(transfer, campaigns=[cid]), "PATCH", 409)
+        transfer["campaigns"] = [call(ws+"/campaigns", admin, dict(name="New season"))["id"]]
         unused = call(ws+"/invitations", admin, {"role":"player"})
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda _: call(path, admin, transfer, "PATCH", None), range(2)))
@@ -229,6 +233,10 @@ def administration(env):
         assert call(ws+"/catalog", admin)["role"] == "editor"
         assert call(ws+"/catalog", owner)["campaign_roles"][cid] == "editor"
         call(leave, owner, dict(action="delete", confirmation="DELETE"), status=403)
+        assert call(ws+"/campaigns/"+cid+"/wizard", scoped["token"])["catalogue"]["available"]
+        included = ws+"/campaigns/"+transfer["campaigns"][0]+"/wizard"
+        assert call(included, owner)["catalogue"]["available"]
+        call(included, admin, status=403)
         call("/register", body=dict(unused, username="cove", password=password), status=403)
         call(ws+"/audit", admin, status=403)
         history = call(ws+"/audit", owner)

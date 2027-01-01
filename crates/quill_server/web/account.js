@@ -250,20 +250,37 @@ async function campaignTransfers(){
         if(current()){list.replaceChildren();report(error)}
     }
 }
-function reviewTransfer(offer,spaces){
-    const incoming=offer.direction==='incoming',epoch=accountNumber
-    const allowed=spaces.filter(w=>w.role==='owner' && w.id!==offer.workspace_id &&
-        offer.allowed_workspaces?.includes(w.id))
-    let choice,name,decline,busy=false
-    const add=modal(tr('Campaign transfers'),incoming?tr('Accept transfer'):tr('Cancel transfer'),async()=>{
-        if(!incoming)return save({action:'cancel'})
+function transferDestination(add,submit,spaces,source,allowedIds){
+    const allowed=spaces.filter(w=>w.role==='owner' && w.id!==source &&
+        (!allowedIds||allowedIds.includes(w.id)))
+    const choice=add(tr('Destination'),allowed.length?'':'new','select',[
+        [tr('Choose a workspace'),''],...allowed.map(w=>[w.name,w.id]),[tr('Create a new workspace'),'new']
+    ])
+    const name=add(tr('Workspace name'))
+    name.autocomplete='off'
+    function show(active){
+        choice.parentElement.hidden=!active
+        name.parentElement.hidden=!active||choice.value!=='new'
+        submit.disabled=active&&!choice.value
+    }
+    choice.onchange=()=>show(true)
+    show(true)
+    return {show,read(){
         if(choice.value==='new'){
             const value=name.value.trim()
-            if(!value || new TextEncoder().encode(value).length>160)throw Error(tr('Enter a valid workspace name.'))
-            return save({action:'accept',name:value})
+            if(!value||new TextEncoder().encode(value).length>160)throw Error(tr('Enter a valid workspace name.'))
+            return {name:value}
         }
         if(!allowed.some(w=>w.id===choice.value))throw Error(tr('Choose a workspace'))
-        return save({action:'accept',workspace_id:choice.value})
+        return {workspace_id:choice.value}
+    }}
+}
+function reviewTransfer(offer,spaces){
+    const incoming=offer.direction==='incoming',epoch=accountNumber
+    let destination,decline,busy=false
+    const add=modal(tr('Campaign transfers'),incoming?tr('Accept transfer'):tr('Cancel transfer'),async()=>{
+        if(!incoming)return save({action:'cancel'})
+        return save({action:'accept',...destination.read()})
     })
     const submit=$('draft').querySelector('button.primary')
     submit.before(el('h3',offer.name),el('p',offer.workspace_name,'muted'))
@@ -291,16 +308,56 @@ function reviewTransfer(offer,spaces){
         return
     }
     submit.before(el('p',tr('You will own the campaign. Acceptance clears previous access, job history and integrations. Workspace members do not automatically gain access. Invite players again and reconnect integrations. Declining returns the campaign to the sender.')))
-    choice=add(tr('Destination'),allowed.length?'':'new','select',[
-        [tr('Choose a workspace'),''],...allowed.map(w=>[w.name,w.id]),[tr('Create a new workspace'),'new']
-    ])
-    name=add(tr('Workspace name'))
-    name.autocomplete='off'
-    choice.onchange=()=>{
-        name.parentElement.hidden=choice.value!=='new'
-        submit.disabled=busy||!choice.value
-    }
-    choice.onchange()
+    destination=transferDestination(add,submit,spaces,offer.workspace_id,offer.allowed_workspaces??[])
     decline=button(tr('Decline transfer'),()=>save({action:'decline'}))
     submit.after(decline)
+}
+
+async function transferWorkspace(space,member){
+    const epoch=accountNumber
+    const root='/workspaces/'+space.id
+    let destination,confirmation,saving=false
+    const boxes=[]
+    const add=modal(tr('Transfer workspace ownership'),tr('Transfer workspace'),async()=>{
+        if(saving||!current()||!confirmation)return false
+        if(confirmation.value!=='TRANSFER')throw Error('Type TRANSFER to confirm.')
+        const keep=boxes.filter(c=>c.box.checked).map(c=>c.id)
+        const body={role:'owner',expected_role:member.role,campaign_id:null,confirmation:'TRANSFER',
+            campaigns:boxes.map(c=>c.id),...(keep.length?{keep,...destination.read()}:{})}
+        saving=true
+        try{
+            await request(root+'/members/'+member.user_id,'PATCH',body)
+            if(workspace===space&&epoch===accountNumber)await start(space.id)
+        }finally{saving=false}
+    })
+    const submit=$('draft').querySelector('button.primary')
+    const current=()=>epoch===accountNumber&&workspace===space&&$('popup').open&&submit.isConnected
+    submit.disabled=true
+    const title=el('strong',space.name+' → '+member.name)
+    submit.before(title,el('p',tr('The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire.')))
+    const [campaigns,spaces]=await Promise.all([request(root+'/campaigns'),request('/workspaces')])
+    if(!current())return
+    const owned=campaigns.filter(c=>ownsCampaign(c.id))
+    submit.disabled=false
+    if(owned.length){
+        const list=el('div',null,'transfer-campaigns')
+        list.append(el('strong',tr('Campaigns to keep')))
+        for(const campaign of owned){
+            const box=el('input'),label=el('label')
+            box.type='checkbox'
+            label.append(box,el('span',campaign.name))
+            list.append(label)
+            boxes.push({id:campaign.id,box})
+        }
+        const warning=el('p',tr('Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again.'))
+        submit.before(list,warning)
+        destination=transferDestination(add,submit,spaces,space.id)
+        list.onchange=()=>{
+            warning.hidden=!boxes.some(c=>c.box.checked)
+            destination.show(!warning.hidden)
+        }
+        list.onchange()
+    }
+    confirmation=add(tr('Type TRANSFER to confirm'))
+    confirmation.required=true
 }

@@ -439,6 +439,35 @@ impl App {
         rows
     }
 
+    fn keep_campaign(&self, index: usize) -> bool {
+        matches!(self.get(&format!("keep-{index}")), "true" | "1" | "on")
+    }
+
+    fn workspace_transfer_fields(&self, rows: &mut Vec<Node>) {
+        rows.push(caption("p","The new owner becomes GM of every campaign left in this workspace. You become an editor. Unused invitations expire."));
+        let campaigns = list(&self.accounts.detail["campaigns"]);
+        if campaigns.is_empty() {
+            return;
+        }
+        let mut choices = vec![caption("h3", "Campaigns to keep")];
+        let mut keep = false;
+        for (i, campaign) in campaigns.iter().enumerate() {
+            let checked = self.keep_campaign(i);
+            keep |= checked;
+            choices.push(label(
+                s(campaign, "name"),
+                field("checkbox", &format!("keep-{i}"), "")
+                    .checked(checked)
+                    .disabled(!self.get("saving").is_empty()),
+            ));
+        }
+        rows.push(group("card transfer-campaigns", choices));
+        if keep {
+            rows.push(caption("p","Selected campaigns move first. They lose previous access grants, job history, public links and integrations. Invite players again."));
+            self.destination_fields(None, rows);
+        }
+    }
+
     pub(super) fn workspace_modal(&self) -> Node {
         let a = &self.accounts;
         let d = &a.detail;
@@ -650,7 +679,7 @@ impl App {
                     ),
                 ));
                 if self.modal == "a:transfer" {
-                    rows.push(warn("Transfer your campaigns first. You will become an editor. The new owner can administer the workspace. Unused invitations expire."));
+                    self.workspace_transfer_fields(&mut rows);
                     rows.push(labelled(
                         "Type TRANSFER to confirm",
                         field("textinput", "confirmation", self.get("confirmation")),
@@ -669,14 +698,17 @@ impl App {
                         rows.push(warn("Switching to player or viewer cancels pending and active jobs for this member."));
                     }
                 }
-                rows.push(primary(
-                    if self.modal == "a:transfer" {
-                        "Transfer workspace"
-                    } else {
-                        "Save role"
-                    },
-                    "a:role-save",
-                ));
+                rows.push(
+                    primary(
+                        if self.modal == "a:transfer" {
+                            "Transfer workspace"
+                        } else {
+                            "Save role"
+                        },
+                        "a:role-save",
+                    )
+                    .disabled(!self.get("saving").is_empty()),
+                );
                 rows.push(command("Cancel", "close"));
                 sheet(
                     if self.modal == "a:transfer" {
@@ -800,12 +832,28 @@ impl App {
                         self.notice = "Type TRANSFER to confirm.".into();
                         return;
                     }
+                    let Some(campaigns) = d["campaigns"].as_array() else { return };
+                    if self.workspace["role"]!="owner" || !self.get("saving").is_empty() || !d["campaign_id"].is_null() {
+                        return;
+                    }
+                    let all: Vec<_> = campaigns.iter().map(|c|s(c,"id")).collect();
+                    let keep: Vec<_> = all.iter().enumerate().filter_map(|(i,&id)| self.keep_campaign(i).then_some(id)).collect();
+                    if !keep.is_empty() {
+                        if let Err(message) = self.destination_payload(None,&mut patch) {
+                            self.notice = message.into();
+                            return;
+                        }
+                        patch["keep"] = json!(keep);
+                    }
+                    patch["campaigns"] = json!(all);
                     patch["confirmation"] = json!("TRANSFER");
                 }
                 if self.modal == "a:sso" {
                     patch["suggestion"] = json!(self.get("suggestion"));
                 }
-                self.request("a:membership", "PATCH", &format!("{root}/members/{}", s(d, "user_id")), patch);
+                let path = format!("{root}/members/{}", s(d, "user_id"));
+                if transfer { self.set("saving",true); }
+                self.request("a:membership", "PATCH", &path, patch);
             }
             "a:remove-confirm" => self.request("a:saved", "DELETE", &format!("{root}/members/{}", s(d, "user_id")), Value::Null),
             "a:create-invitation" | "a:send-invitation" if self.modal == "a:invite" => {
@@ -889,6 +937,11 @@ impl App {
                     "a:role" | "a:transfer" | "a:sso" | "a:remove" => {
                         let Some(m) = list(&self.accounts.members).iter().find(|v| v["user_id"] == id) else { return };
                         self.accounts.detail = m.clone();
+                        if op == "a:transfer" {
+                            self.open("a:loading");
+                            self.request("a:transfer-campaigns","GET",&format!("{root}/campaigns"),Value::Null);
+                            return;
+                        }
                         self.open(op);
                         if op == "a:sso" {
                             let Some(hint) = list(&self.accounts.hints).iter().find(|v| v["user_id"] == id).cloned() else {
@@ -898,7 +951,7 @@ impl App {
                             self.set("role", s(&hint, "role"));
                             self.set("suggestion", s(&hint, "id"));
                         } else {
-                            let role = if op == "a:transfer" { "owner" } else { s(&self.accounts.detail, "role") }.to_owned();
+                            let role = s(&self.accounts.detail, "role").to_owned();
                             self.set("role", role);
                         }
                     }
@@ -914,6 +967,18 @@ impl App {
     }
     pub(super) fn workspace_reply(&mut self, tag: &str, data: Value) {
         match tag {
+            "a:transfer-campaigns"
+                if self.modal == "a:loading" && self.workspace["role"] == "owner" =>
+            {
+                let Value::Array(mut campaigns) = data else {
+                    return;
+                };
+                campaigns.retain(|v| self.owned(s(v, "id")));
+                self.accounts.detail["campaigns"] = Value::Array(campaigns);
+                self.open("a:transfer");
+                self.set("role", "owner");
+                self.default_destination(false);
+            }
             "a:membership" => {
                 self.close();
                 self.accounts.return_to_workspace = true;

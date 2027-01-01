@@ -11,9 +11,6 @@ pub(super) async fn stage(
     sender: Uuid,
     successor: Uuid,
 ) -> ApiResult<()> {
-    if sender == successor {
-        return Err(INVALID);
-    }
     // A workspace invitation alone, a guest seat and a former membership
     // cannot be used as authority to hand off the entire campaign.
     sqlx::query(
@@ -82,9 +79,8 @@ pub(super) async fn accept(
     cid: Uuid,
     destination: Uuid,
     successor: Uuid,
-    sender: Uuid,
 ) -> ApiResult<()> {
-    if destination == staging || successor == sender {
+    if destination == staging {
         return Err(INVALID);
     }
     let permitted: bool = sqlx::query_scalar(

@@ -101,19 +101,21 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `GET /workspaces/{w}/invitation-summary` | Workspace owner previews the pending count and revision across all scopes. Submit `DELETE /workspaces/{w}/invitations?revision={revision}` to expire that exact set. A change returns 409 without expiring any links. |
 | `DELETE /workspaces/{w}/invitations/{id}` | Revoke one pending invitation. Include `campaign_id` for a campaign invitation. The caller must own that exact scope. Already used or expired invitations return 404. |
 | `/workspaces/{w}/members` | List members and remove a member by ID |
-| `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. Ownership requires `confirmation` equal to `TRANSFER`. A stale role or scope returns 409 |
+| `PATCH /workspaces/{w}/members/{id}` | Browser owner sends `expected_role`, unchanged `campaign_id` or null, and `role`. [Transferring the workspace](#transfer-a-workspace) requires the campaign list and `TRANSFER` confirmation. A stale role or scope returns 409 |
 | `GET` or `PUT /workspaces/{w}/usage` | Owner-only [recording limits](media.md#workspace-recording-limits). Send `expected` and `bytes` as nonnegative integer bytes or null for unlimited |
 | `GET /workspaces/{w}/role-hints` | Owner-only [SSO role suggestions](signin.md#suggest-roles-from-single-sign-on). Include the suggestion ID as `suggestion` on the member update for a checked approval |
 | `GET /workspaces/{w}/audit` | Owner-only recent activity. Use `?before={id}` for the next page of 50 |
 | `GET /workspaces/{w}/campaigns` | List permitted campaign IDs and names, including campaigns without sessions, without loading transcript or track metadata |
 | `POST /workspaces/{w}/campaigns` | Workspace owner with a browser login sends `{"name":"Crossing"}` (1–160 UTF-8 bytes after trimming). Returns `id` and `name`. Use this campaign ID for invitations, materials and publication. |
 | `GET /workspaces/{w}/campaigns/{c}/vtt` | Read the current campaign binding. The provider is `foundry`, `owlbear` or `none`. Only a visible live relay sets `configured` to true. Hidden presets cannot be distinguished from absent ones by the provider field. |
-| `PUT /workspaces/{w}/campaigns/{c}/vtt` | A fully signed-in owner or campaign GM can select read-only preview mode with `{"provider":"owlbear","base":3}` after removing any existing live relay. For Foundry send `"provider":"foundry"` and the same fields as the relay update below. Remove with `{"provider":"none","base":3}` using the current revision. Both routes share one revision, access policy and managed hosting operation. Unsupported providers are rejected. |
+| `PUT /workspaces/{w}/campaigns/{c}/vtt` | A fully signed-in campaign owner can select read-only preview mode with `{"provider":"owlbear","base":3}` after removing any existing live relay. For Foundry send `"provider":"foundry"` and the same fields as the relay update below. Remove with `{"provider":"none","base":3}` using the current revision. Both routes share one revision, access policy and managed hosting operation. Unsupported providers are rejected. |
 | `GET /workspaces/{w}/campaigns/{c}/foundry-relay` | Read the permitted campaign relay preset. Unshared settings are hidden from ordinary members. The reply never includes a key. |
-| `PUT /workspaces/{w}/campaigns/{c}/foundry-relay` | A campaign owner or GM with a full login sends `base` (the previous revision), `relay_url` (an HTTPS origin), `world` and `shared`. Clear with empty URL and world, and `shared: false`. Only owners can request a managed relay using `foundry_origin` instead of `relay_url`. The managed save response includes a GM registration secret. Keep it private. |
+| `PUT /workspaces/{w}/campaigns/{c}/foundry-relay` | A campaign owner with a full login sends `base` (the previous revision), `relay_url` (an HTTPS origin), `world` and `shared`. Clear with empty URL and world, and `shared: false`. Only owners can request a managed relay using `foundry_origin` instead of `relay_url`. The managed save response includes a GM registration secret. Keep it private. |
 | `GET /workspaces/{w}/campaigns/{c}/access` | Campaign owner lists eligible members, policies, published sessions and track names |
 | `PUT /workspaces/{w}/campaigns/{c}/access/{user_id}` | Campaign owner replaces one member’s session access in a browser login |
-| `POST /workspaces/{w}/campaigns/{c}/leave` | Leave one campaign, transfer ownership or confirm deletion in a browser login session |
+| `POST /workspaces/{w}/campaigns/{c}/leave` | Leave a campaign, stage a transfer or confirm deletion |
+| `GET /campaign-transfers` | List incoming and outgoing offers for this account |
+| `POST /campaign-transfers/{id}` | Accept, decline or cancel a pending offer |
 | `GET /workspaces/{w}/catalog` | Scope-filtered session summaries and revision identifiers. For a publication check, use `?revisions={campaign_uuid}` alone. Each visible, copyable session returns just `id`, `campaign_id` and `revision` inside the `sessions` array. Older servers may return the full catalogue, so clients still check the campaign ID. Add `?recordings=true` for recovery to include a `recordings` object keyed by completed session ID (`campaign UUID/session UUID`). Each value lists only the permitted tracks, including upload IDs and sizes. This option excludes view-only access and cannot be combined with `view=true`. Older servers omit the object and clients fall back to individual audio lists. |
 | `PUT /workspaces/{w}/publish` | Owner or delegated publisher submits a snapshot or replaces a range of rows |
 | `/workspaces/{w}/sessions/{c}/{s}` | Fetch the session or withdraw it with DELETE and a base revision |
@@ -133,8 +135,8 @@ Use the same HTTPS origin for the browser and API. The version prefix is `/api/v
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/preferences` | Follow a thread or acknowledge your unread comments |
 | `PUT /workspaces/{w}/campaigns/{c}/materials/{id}/discussion/reactions` | Set or remove a material or comment reaction |
 | `GET /workspaces/{w}/campaigns/{c}/emojis` | List campaign emoji as name and base64 PNG pairs |
-| `PUT /workspaces/{w}/campaigns/{c}/emojis/{name}` | Add a campaign emoji as a GM or owner |
-| `DELETE /workspaces/{w}/campaigns/{c}/emojis/{name}` | Remove the emoji and its reactions as a GM or owner |
+| `PUT /workspaces/{w}/campaigns/{c}/emojis/{name}` | Add a campaign emoji as the campaign owner |
+| `DELETE /workspaces/{w}/campaigns/{c}/emojis/{name}` | Remove the emoji and its reactions as the campaign owner |
 | `/workspaces/{w}/sessions/{c}/{s}/audio`, `/workspaces/{w}/sessions/{c}/{s}/jobs` | [Track uploads, range playback and requests](media.md) |
 | `/workspaces/{w}/sessions/{c}/{s}/job-receipts/{operation_id}` | [Check one submission after an interrupted request](media.md#recover-a-submission-across-replicas) |
 
@@ -182,15 +184,23 @@ Publish and edit requests include a base version and a fresh operation UUID. Ret
 
 ## Campaign membership
 
-`GET /workspaces` includes the account’s `username`, original workspace `role` and an `owned_campaigns` array for ownership acquired by transfer. The `departed_campaigns` array excludes campaigns a member left. For an explicit re-invitation, `campaign_roles` maps a campaign UUID to its new role, overriding the workspace default. The catalog also returns `owned_campaigns` and `campaign_roles`. For a recipient picker or transfer, use `GET /workspaces/{w}/members?campaign_id={c}`. It lists current members in scope, including each effective `role` and a separate `campaign_owner` flag so a GM can also own a campaign.
+The workspace list and catalogue expose the workspace `role`, legacy `owned_campaigns` and explicit `campaign_roles`. Respect `departed_campaigns` and campaign scope. For the effective roster use `GET /workspaces/{w}/members?campaign_id={c}`. The current campaign owner has `campaign_owner: true` and role `owner`. That account alone has PWQ GM permissions. Invitations and ordinary role changes accept `viewer`, `player` or `editor`.
 
 Send one of the following JSON bodies to the leave endpoint using a browser login. Success returns HTTP 204.
 
 | Intent | Request |
 | --- | --- |
 | Leave as a member | `{"action":"leave"}` |
-| Transfer ownership and leave | `{"action":"transfer","successor":"<current member UUID>"}` |
+| Stage a campaign transfer | `{"action":"transfer","successor":"<current member UUID>"}` |
 | Permanently delete as owner | `{"action":"delete","confirmation":"DELETE"}` |
+
+Use an account login to manage [pending offers](collaboration.md#accept-or-cancel-a-transfer). The list contains `id`, `direction` (`incoming` or `outgoing`), source `workspace_id` and `workspace_name`, `campaign_id`, campaign `name` and eligible destination IDs in `allowed_workspaces`. The staging workspace is private.
+
+The recipient posts `{"action":"accept","workspace_id":"<owned workspace UUID>"}` or `{"action":"accept","name":"New workspace"}`. Acceptance returns HTTP 200 with the destination workspace `id`. A quota or destination conflict leaves the offer pending. The recipient can post `{"action":"decline"}` and the sender can post `{"action":"cancel"}`. Both return HTTP 204. Only one decision can succeed.
+
+### Transfer a workspace
+
+Use `PATCH /workspaces/{w}/members/{id}` for a workspace-wide successor. Supply `expected_role`, `role: "owner"`, `confirmation: "TRANSFER"` and `campaigns` with the complete reviewed set of workspace-owned campaign UUIDs, including campaigns with no sessions. Exclude historical delegations to other owners. To keep selected campaigns, send `keep` with their UUIDs and either `workspace_id` for another workspace the sender owns or `name` for a new one. Omit both destinations when keeping none. HTTP 204 confirms all moves and the workspace transfer committed together. On a stale list (409), refresh before confirming again.
 
 Each change locks the workspace before checking membership, then updates access, outstanding operations and relevant invitations in one transaction. Deletion keeps opaque campaign and upload IDs to reject delayed uploads and publications. A durable queue removes filesystem or S3 chunks after commit using each upload's lock. The server retries interrupted removals on restart and after storage errors. Running `--clean-media` also drains the queue.
 
@@ -202,7 +212,7 @@ Use an account login for these endpoints. A device token cannot manage or browse
 | --- | --- |
 | `GET /account/players` and `POST /account/players` | List your private characters or create one with a name. Delete an unassigned character at `/account/players/{id}`. |
 | `GET /workspaces/{w}/campaigns/{c}/players` and `POST /workspaces/{w}/campaigns/{c}/players` | List the campaign roster or assign your own `player_id`. Each assignment has its own nullable `level` and `can_set_level` capability. Remove an assignment with DELETE on the assignment ID. |
-| `PUT /workspaces/{w}/campaigns/{c}/players/{assignment}` | A signed-in campaign GM or owner sends `{"expected":null,"level":3}` with the exact previously read value. Set `level` to an integer from 1 to 20 or to `null` to clear. A successful change returns 204. On 409 reopen the roster before editing. |
+| `PUT /workspaces/{w}/campaigns/{c}/players/{assignment}` | A signed-in campaign owner sends `{"expected":null,"level":3}` with the exact previously read value. Set `level` to an integer from 1 to 20 or to `null` to clear. A successful change returns 204. On 409 reopen the roster before editing. |
 | `GET /collections` | Your personal pages and defaults. Add `?workspace={w}` for workspace pages, or `?workspace={w}&campaign={c}` for campaign documents. |
 | `GET /collections/defaults` | Same scopes, returning just the effective visibility, cloning choice, inheritance and policy version. |
 | `POST /collections` | Include the same scope fields in JSON, an action and a base version. |
@@ -238,11 +248,11 @@ Request `GET /api/v1/workspaces/{wid}/campaigns/{cid}/statistics` on demand. Thi
 
 The query reads current session bodies and has a four-second statement timeout. Discard results when the session list, revision or access changes. Do not persist these names in the browser.
 
-## Campaign GM appointments
+## Campaign GM permissions
 
-A fully signed-in campaign owner can explicitly take the GM role on that campaign using `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/owner-gm` with `{"enabled":true,"expected":false,"confirmation":"GM"}`. Reverse both booleans to step down. Return status 204 signals success. On 409, reload the catalogue and confirm the current role before submitting again. The endpoint has no target user field. An invited GM keeps their separately assigned role.
+Campaign ownership grants GM access automatically. The `gm` audience remains available for documents. Only a transfer of the campaign itself or its parent workspace can hand GM rights to another member.
 
-The workspace list and catalogue project the effective role in `campaign_roles`, ownership in `owned_campaigns` and personal GM appointments in `owner_gm_campaigns`. Refresh all three together. The workspace role stays unchanged. Both actions record a workspace audit event scoped to the campaign. A transfer, departure or change in membership can revoke the appointment.
+The Foundry Connector checks the active GM inside the paired Foundry world independently. Neither system grants the other system’s roles.
 
 ## Native wizard sign-in
 
@@ -256,7 +266,7 @@ The legacy lease only covers design operations. It cannot issue credentials, rea
 
 ## Campaign wizard
 
-All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{cid}/wizard`. A signed-in campaign owner or GM can design. The active campaign owner alone can request live catalogue reads. GM authority remains required for publication, MCP access and transfers.
+All paths in this section are relative to `/api/v1/workspaces/{wid}/campaigns/{cid}/wizard`. The campaign owner can design, request live catalogue reads, manage MCP credentials and publish. Copying a creation requires ownership at both ends.
 
 | Request | Behaviour |
 | --- | --- |
@@ -384,7 +394,7 @@ After selecting the system, send this request to create a two-creature encounter
 
 This example costs 80 XP and falls within the Moderate budget. The server uses the [GM Core encounter tables](https://2e.aonprd.com/Rules.aspx?ID=2716) and reports the first budget that fits the group. Creatures must be within four levels of the party. The estimate does not account for terrain or tactics.
 
-Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1` on **every replica** requires an unexpired intelligence plan for the campaign owner. Ownership defaults to the workspace owner until transferred. An invited GM's personal plan cannot substitute for the owner's. A successful plan check grants no additional role or publication rights.
+Self-hosted servers need no plan by default. Setting `PWQ_WIZARD_REQUIRE_PLAN=1` on **every replica** requires an unexpired intelligence plan for the campaign owner. Acceptance moves plan checks to the receiving owner. A successful plan check grants no additional role or publication rights.
 
 ### Campaign wizard tools
 
@@ -470,7 +480,7 @@ For optional review presence, PUT to `/review/presence` under the material with 
 
 ### Discussion
 
-Readers can view a discussion whenever they have access to its material. Players, editors, GMs and owners can post. The server checks the current membership, campaign, material audience and exact material version in the same transaction. All requests require the material version as `base`. HTTP 409 means the material changed or a comment ID was reused with different content. Reload and review the current audience before retrying.
+Readers can view a discussion whenever they have access to its material. Players, editors and owners can post. The server checks the current membership, campaign, material audience and exact material version in the same transaction. All requests require the material version as `base`. HTTP 409 means the material changed or a comment ID was reused with different content. Reload and review the current audience before retrying.
 
 Start at `after=0` (the default). The response contains `comments` in ascending sequence order, `total`, `more` and `reactions`. Each comment has `id`, `seq`, `author`, `created_at`, `text`, and nullable `reply_to` and `reply_to_seq`. Use the final `seq` as the next page's `after` value. Each reaction has `emoji`, `count` and `mine`. Absent reactions have count zero.
 
@@ -499,7 +509,7 @@ Send `PUT /api/v1/workspaces/{wid}/campaigns/{cid}/materials/{id}/secrets/{block
 
 ## Distributed microphone API
 
-Use a browser login with session edit and unrestricted recording access. Under `/workspaces/{w}/sessions/{c}/{s}/microphone`, GET returns the active room ID, opening and current server times in Unix milliseconds, and consent statuses. Owner or GM POST opens a room for 24 hours. DELETE on `/{room}` revokes it. The browser invitation fragment is `#mic={w}/{c}/{s}/{room}`. Keep credentials in the authorization header.
+Use a browser login with session edit and unrestricted recording access. Under `/workspaces/{w}/sessions/{c}/{s}/microphone`, GET returns the active room ID, opening and current server times in Unix milliseconds, and consent statuses. Owner POST opens a room for 24 hours. DELETE on `/{room}` revokes it. The browser invitation fragment is `#mic={w}/{c}/{s}/{room}`. Keep credentials in the authorization header.
 
 POST on `/{room}` with `{"action":"consent","consent":true,"label":"River"}` creates a take. Keep the returned draft key out of logs and URLs. Use the returned take ID in the actions `tick`, `stop`, `approve` and `discard`. A stopped, approved take can upload only to its assigned `pwq-mic-` name with the take ID as Upload-Id. Use the standard audio chunk protocol with a canonical 16 kHz mono PCM16 WAV. The first chunk must contain the entire 44-byte header. A completed track adds `room` and `opened_ms` to the audio manifest. Sample zero represents that room clock. Access is rechecked on every chunk and after storage I/O.
 

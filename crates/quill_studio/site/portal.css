@@ -302,3 +302,13 @@ body #pwq-reader > div main form:has([name=username]) {
         animation:none !important; transition:none !important; scroll-behavior:auto !important;
     }
 }
+#pwq-reader .transfer-campaigns {
+    max-height:min(14rem,32dvh); overflow-y:auto; overscroll-behavior:contain
+}
+#pwq-reader .transfer-campaigns label {
+    display:flex; align-items:center; gap:.75rem;
+    min-height:44px; margin:.15rem 0; overflow-wrap:anywhere
+}
+body.hybrid #pwq-reader > div [role=dialog] .transfer-campaigns label:has(> input[type=checkbox]) {
+    width:100%; margin:0
+}
