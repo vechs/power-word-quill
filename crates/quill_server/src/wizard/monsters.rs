@@ -382,6 +382,7 @@ async fn upsert(
         .await?;
     let merged = rights::merge(ruleset("pf2e")?.catalogue, prior, &body.source_ids).await?;
     if merged != json!([]) {
+        rights::register(tx, &merged).await?;
         sqlx::query("UPDATE wizard_monsters SET game_sources=$2 WHERE id=$1")
             .bind(id)
             .bind(&merged)

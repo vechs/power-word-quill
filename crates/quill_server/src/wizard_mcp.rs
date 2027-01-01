@@ -170,6 +170,7 @@ async fn call(
                         return Ok(error(-32602, e.1));
                     }
                     if sources != prior {
+                        wizard::rights::register(&mut tx, &sources).await?;
                         sqlx::query("UPDATE wizard_keys SET game_sources=$2 WHERE digest=$1")
                             .bind(&digest)
                             .bind(&sources)

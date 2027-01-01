@@ -126,10 +126,38 @@ impl Wizard {
             && !s(target, "world").is_empty())
         .then_some(target)
     }
+    fn notice_bundle(&self) -> Option<Value> {
+        use sha2::{Digest, Sha256};
+        let mut notices = json!({});
+        for source in arr(self.selected(), "game_sources") {
+            if let Some(id) = source.get("notice_id") {
+                let key = id.as_str()?;
+                if notices.get(key).is_some() {
+                    continue;
+                }
+                let body = self.data["game_notices"][key].as_str()?;
+                if body.len() > 131072
+                    || Sha256::digest(body.as_bytes()).iter().fold(
+                        String::with_capacity(64),
+                        |mut hex, b| {
+                            use std::fmt::Write as _;
+                            write!(&mut hex, "{b:02x}").expect("writing to String");
+                            hex
+                        },
+                    ) != key
+                {
+                    return None;
+                }
+                notices[key] = json!(body);
+            }
+        }
+        Some(notices)
+    }
     fn can_export(&self) -> bool {
-        arr(self.selected(), "game_sources")
-            .iter()
-            .all(|source| source["export"] == true)
+        self.notice_bundle().is_some()
+            && arr(self.selected(), "game_sources")
+                .iter()
+                .all(|source| source["export"] == true)
     }
     fn ready_to_publish(&self, secure: bool) -> bool {
         secure
@@ -651,6 +679,11 @@ impl App {
                 let mut expected = w.selected()["draft"].clone();
                 if let Some(sources) = w.selected().get("game_sources") {
                     expected["attribution"] = sources.clone();
+                    if let Some(bundle) = w.notice_bundle()
+                        && bundle != json!({})
+                    {
+                        expected["game_notices"] = bundle;
+                    }
                 }
                 let count = arr(&expected, "preserved").len();
                 if count > 0

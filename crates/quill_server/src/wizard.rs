@@ -228,13 +228,14 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         }
         drafts.push(entry);
     }
+    let notices = rights::resolve(&mut tx, drafts.iter().map(|d| &d["game_sources"])).await?;
     let systems = SYSTEMS
         .iter()
         .map(|r| json!({"id":r.id,"name":r.name}))
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"game_notices":notices,"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -436,6 +437,7 @@ async fn save(
     if !body.source_ids.is_empty() {
         let prior=sqlx::query_scalar("SELECT game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
         let merged = rights::merge(sources, prior, &body.source_ids).await?;
+        rights::register(&mut tx, &merged).await?;
         sqlx::query("UPDATE wizard_drafts SET game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).bind(merged).execute(&mut *tx).await?;
     }
     snapshot((tx, gm), wid, cid).await
@@ -500,9 +502,25 @@ async fn review(
     exclude_archive(&mut output);
     rights::export(&sources)?;
     if sources != json!([]) {
+        let registry = rights::resolve(&mut tx, std::iter::once(&sources)).await?;
+        if registry != json!({}) {
+            output["draft"]["game_notices"] = registry;
+        }
         output["draft"]["attribution"] = sources;
     }
     artwork::attach(&mut tx, (wid, cid), &body, &user, &mut output["draft"]).await?;
+    let request = json!({"op":"wizard","draft":output["draft"]});
+    let limit = if output["draft"].get("game_notices").is_some() {
+        196608
+    } else {
+        32768
+    };
+    if request.to_string().len() > limit {
+        return Err(ApiError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "This creation and its required notices exceed the Foundry export limit.",
+        ));
+    }
     let (world, relay_url, approval) = relay::wizard_target(
         &mut tx,
         wid,

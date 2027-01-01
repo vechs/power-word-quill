@@ -118,6 +118,10 @@ pub(crate) async fn lookup(kind: &str, q: &str, ai: bool) -> ApiResult<Value> {
 
 #[derive(Deserialize, Default)]
 pub(super) struct Index {
+    #[serde(default)]
+    pub(super) notices: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    game_review: Value,
     format: usize,
     projection: String,
     pub(super) sources: std::collections::HashMap<String, Value>,
@@ -158,12 +162,22 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
     }
     // Validate each inert source once per atomic cache change. A later page
     // must not deserialize every preceding monster and its components.
-    if index.format != 6
-        || index.projection != "reviewed-content-v1"
-        || index
-            .sources
-            .iter()
-            .any(|(id, s)| !rights::valid(&index.system, s, id, &index.revision))
+    let registry = match (index.format, index.projection.as_str()) {
+        (6, "reviewed-content-v1") if index.notices.is_empty() => None,
+        (7, "policy-mechanics-v1")
+            if index
+                .notices
+                .iter()
+                .all(|(id, body)| rights::verified(id, body)) =>
+        {
+            Some(&index.notices)
+        }
+        _ => return None,
+    };
+    if index
+        .sources
+        .iter()
+        .any(|(id, s)| !rights::valid(&index.system, s, id, &index.revision, registry))
     {
         return None;
     }
@@ -183,12 +197,79 @@ pub(super) fn read_index() -> Option<Arc<Index>> {
     });
     Some(index)
 }
+// Only aggregate licence decisions and publication labels enter the local
+// operator console. Do not expose source records, credits or filesystem paths.
+pub(crate) fn review_queue() -> Value {
+    let Some(index) = read_index() else {
+        return json!({"status":"unavailable"});
+    };
+    if index.format != 7 {
+        return json!({"status":"manual"});
+    }
+    let report = &index.game_review;
+    let mut pending = Vec::new();
+    for row in report["pending"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(2000)
+    {
+        let Some(title) = publication(row) else {
+            continue;
+        };
+        let Some(license @ ("ORC" | "OGL" | "unknown")) = row["license"].as_str() else {
+            continue;
+        };
+        for reason in [
+            "publication",
+            "notice",
+            "credit",
+            "reserved",
+            "labels",
+            "embedded",
+            "metadata",
+            "unique",
+        ] {
+            if let Some(n) = row["reasons"][reason].as_u64().filter(|n| *n > 0) {
+                pending
+                    .push(json!({"publication":title,"license":license,"reason":reason,"count":n}));
+            }
+        }
+    }
+    let mut counts = json!({});
+    for name in ["new", "changed", "removed", "unchanged"] {
+        counts[name] = json!(report["changes"][name].as_u64().unwrap_or_default());
+    }
+    json!({"status":"reviewed","pending":pending,"changes":counts,"approved":report["approved"].as_u64().unwrap_or_default()})
+}
 pub(crate) fn notices() -> Vec<Value> {
     let indexes = SYSTEMS
         .iter()
         .filter_map(|r| (r.catalogue?)())
         .collect::<Vec<_>>();
-    let mut rows=indexes.iter().flat_map(|i|i.sources.values()).map(|s|json!({"name":format!("Game content · {}",s["publication"].as_str().unwrap_or_default()),"license":s["license"],"role":"","text":s["notice"]})).collect::<Vec<_>>();
+    let mut rows = Vec::new();
+    for index in indexes {
+        let mut grouped = std::collections::BTreeMap::new();
+        for source in index.sources.values() {
+            let id = source["notice_id"]
+                .as_str()
+                .unwrap_or_else(|| source["id"].as_str().unwrap_or_default());
+            let text = index.notices.get(id).map_or_else(
+                || source["notice"].as_str().unwrap_or_default(),
+                String::as_str,
+            );
+            let row = grouped
+                .entry(id)
+                .or_insert_with(|| (source["license"].clone(), text, Vec::new()));
+            row.2
+                .push(source["publication"].as_str().unwrap_or_default());
+        }
+        for (_, (license, text, mut titles)) in grouped {
+            titles.sort_unstable();
+            titles.dedup();
+            rows.push(json!({"name":format!("Game content · {}",titles.join(", ")),"license":license,"role":"","text":text}));
+        }
+    }
     rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     rows
 }
@@ -421,6 +502,8 @@ mod tests {
             system: "pf2e".into(),
             choices: Default::default(),
             format: 6,
+            notices: Default::default(),
+            game_review: Value::Null,
             projection: String::new(),
             sources: Default::default(),
             entries,
@@ -454,6 +537,8 @@ mod tests {
             system: "pf2e".into(),
             choices: Default::default(),
             format: 6,
+            notices: Default::default(),
+            game_review: Value::Null,
             projection: String::new(),
             sources: Default::default(),
             entries: vec![
@@ -475,7 +560,7 @@ mod tests {
     fn later_pages_keep_numeric_components_but_never_approve_incomplete_actions() {
         let draft = json!({"system":"pf2e","kind":"monster","name":"Warden","description":"","level":2,"hp":28,"ac":16,"fortitude":8,"reflex":5,"will":7,"perception":7,"speed":25,"strike":"Claw","attack":10,"damage":"1d6+3","damage_type":"slashing","traits":["beast"],"actions":[{"name":"Flare","cost":2,"description":""}]});
         let mut index = Index {
-            revision: "r2".into(), system: "pf2e".into(), choices:Default::default(),format:6,projection:String::new(),sources:Default::default(),
+            revision: "r2".into(), system: "pf2e".into(), choices:Default::default(),format:6,notices:Default::default(),game_review:Value::Null,projection:String::new(),sources:Default::default(),
             entries:(0..21).map(|i|json!({"pack":"pf2e.coast","title":format!("Warden {i}"),"draft":draft,"omitted":["Flash","<script>"],"id":"private"})).collect(),
         };
         index.entries[0]["draft"]["actions"][0]["cost"] = json!(4);

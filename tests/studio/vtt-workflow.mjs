@@ -1,3 +1,4 @@
+import {createHash as noticeHash} from 'node:crypto'
 // Full product surfaces and PostgreSQL. Only the disposable synthetic owner is used.
 import {withPreviews,activate,fill as fillDialog} from './portal-host.mjs'
 import {withFirefox} from './firefox.mjs'
@@ -37,12 +38,14 @@ function syntheticIndex(){
         return {title,kind:'monster',pack:'pf2e.coast',publication:index===20?'Coastal Creatures':'Tales of the Old Pier',remaster:index===20,draft}
     })
     const sources={}
+    const body='TX 9-307-067 Attribution Notice Reserved Material'
+    const notice_id=noticeHash('sha256').update(body).digest('hex')
     for(const row of entries){
         const id=(row.remaster?'a':'b').repeat(64)
         Object.assign(row,{source:id,license:'ORC'})
-        sources[id]={id,system:'pf2e',revision:'synthetic',license:'ORC',publication:row.publication,notice:'TX 9-307-067 Attribution Notice Reserved Material',ai:false,export:true}
+        sources[id]={id,system:'pf2e',revision:'synthetic',license:'ORC',publication:row.publication,notice_id,ai:false,export:true}
     }
-    return {format:6,projection:'reviewed-content-v1',system:'pf2e',revision:'synthetic',sources,entries}
+    return {format:7,projection:'policy-mechanics-v1',notices:{[notice_id]:body},system:'pf2e',revision:'synthetic',sources,entries}
 }
 
 async function exercise(origin,_,password){

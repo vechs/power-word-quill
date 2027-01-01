@@ -1,5 +1,6 @@
 """Model proposal boundaries with a temporary local database and two servers."""
 import json
+import hashlib
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -222,7 +223,10 @@ def exercise(env, west, east):
     snapshot=api(west,path,gm,dict(entry,source_ids=[source["id"]]))
     saved=next(r for r in snapshot["drafts"] if r["draft"]["name"]=="Reviewed sample")
     assert saved["game_sources"]==[source]
+    assert len(snapshot["game_notices"][source["notice_id"]])>65000
+    Path(env["PWQ_PF2E_CACHE"]).unlink()
     updated=api(east,path,gm,dict(entry,id=saved["id"],base=base+1))
+    assert updated["game_notices"]==snapshot["game_notices"]
     assert next(r for r in updated["drafts"] if r["id"]==saved["id"])["game_sources"]==[source]
     assert all(r["id"]!=saved["id"] for r in call("wizard_status")["drafts"])
     api(west,'/logout',gm,{},status=204)
@@ -243,12 +247,18 @@ if __name__=='__main__':
                    remaster=True,publication="Revised bestiary") for i in range(21)),
             dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action'),
             dict(title='Local only',pack='pf2e.actions',kind='reference',summary='action') ])
-        cache.update(format=6,projection='reviewed-content-v1',sources={})
+        cache.update(format=7,projection='policy-mechanics-v1',sources={},notices={})
         for i,row in enumerate(cache['entries']):
             key=f"{i:064x}"
             row.update(source=key,license="ORC",publication=row.get("publication","Synthetic source"))
+            notice="TX 9-307-067 Attribution Notice Reserved Material "+row["publication"]
+            if row["title"]=="Local only":
+                notice="OPEN GAME LICENSE Version 1.0a 15. COPYRIGHT NOTICE Open Game Content "+"X"*65000
+                row["license"]="OGL"
+            nid=hashlib.sha256(notice.encode()).hexdigest()
+            cache["notices"][nid]=notice
             cache["sources"][key]=dict(id=key,system="pf2e",revision="test",publication=row["publication"],
-                license="ORC",notice="TX 9-307-067 Attribution Notice Reserved Material",ai=row["title"]!="Local only",export=True)
+                license=row["license"],notice_id=nid,ai=row["title"]!="Local only",export=True)
         cache["choices"]["actions"]=[dict(value=v,source="0"*64) for v in cache["choices"]["actions"]]
         path.write_text(json.dumps(cache))
         fixture['PWQ_PF2E_CACHE']=str(path)

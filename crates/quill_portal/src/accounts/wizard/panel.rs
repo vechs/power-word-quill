@@ -505,6 +505,7 @@ impl App {
                     "partial" if w.approved["draft"]["kind"] == "monster"=>"The NPC was created, but some spell links could not be confirmed. Check its spellcasting in Foundry before sending again.",
                     "partial"=>"Some documents may already exist. Check Scenes, Journals and the combat tracker in Foundry before sending again.",
                     "created_legacy"=>"Foundry confirmed creation. This connection did not report full encounter support. Check Scenes, Journals and the combat tracker before taking further action.",
+                    "unsupported_notices"=>"Nothing sent. Update the relay and Foundry connector to preserve game notices, then reconnect the GM.",
                     "unsupported_artwork"=>"Nothing sent. Update the relay and Foundry connector to support artwork, then reconnect the GM.",
                     "unsupported_range"=>"Nothing sent. The relay and connector must both support ranged strikes. Update them and reconnect the GM.",
                     "unsupported_encounter"=>"Nothing sent. The connected module does not advertise linked encounters. Update the connector and reconnect the GM.",
@@ -655,13 +656,22 @@ impl Wizard {
             return;
         }
         rows.push(command("Licenses", "a:wizard-notices").glyph(Glyph::Book.path()));
+        let mut seen = std::collections::HashSet::new();
         for source in sources {
             rows.push(text(
                 "strong",
                 format!("{} · {}", s(source, "publication"), s(source, "license")),
             ));
             if self.show_notices {
-                rows.push(text("small", s(source, "notice")));
+                let body = if let Some(key) = source["notice_id"].as_str() {
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    s(&self.data["game_notices"], key)
+                } else {
+                    s(source, "notice")
+                };
+                rows.push(text("small", body));
             }
         }
     }
