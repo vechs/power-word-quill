@@ -110,7 +110,10 @@ impl Servers {
         let name = if preset(&url).is_some() {
             String::new()
         } else {
-            name.map(title).or(old).unwrap_or_default()
+            name.map(title)
+                .filter(|s| !s.is_empty())
+                .or(old)
+                .unwrap_or_default()
         };
         self.0.insert(
             0,
@@ -156,12 +159,31 @@ impl Servers {
         }
     }
 
+    /// Name the destination without obscuring the URL that receives credentials.
+    pub fn label(&self, url: &str) -> String {
+        self.0
+            .iter()
+            .find(|s| s.url == url)
+            .map_or_else(|| url.to_owned(), |s| s.location().label())
+    }
+
     /// Only successful connections qualify for compatibility checks.
     pub fn previous(&self, active: Option<&str>) -> impl Iterator<Item = &String> {
         self.0
             .iter()
             .filter(move |s| s.connected && Some(s.url.as_str()) != active)
             .map(|s| &s.url)
+    }
+}
+
+impl Location {
+    /// Keep the address visible even if two destinations have the same title.
+    pub fn label(&self) -> String {
+        if self.name == self.url {
+            self.url.clone()
+        } else {
+            format!("{} · {}", self.name, self.url)
+        }
     }
 }
 
@@ -199,7 +221,9 @@ mod tests {
         servers.save(b, "");
         assert_eq!(servers.preferred().as_ref(), Some(cloud));
         assert_eq!(servers.previous(None).count(), 1);
-        servers.connected(a, None);
+        servers.connected(a, Some("  "));
+        assert_eq!(servers.label(a), format!("Home · {a}"));
+        assert_eq!(servers.label(b), b);
         assert_eq!(servers.preferred().expect("saved").name, "Home");
         servers.connected(b, None);
         let saved = serde_json::to_vec(&servers).expect("encode");

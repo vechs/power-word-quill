@@ -1545,16 +1545,10 @@ impl Desktop {
             group = self.recovery_form(self.workspace_refresh(group, cx), cx);
             return self.workspace_form(group, cx);
         }
-        let destination = panel.location.as_ref().map_or_else(
-            || tr("Self-hosted").to_owned(),
-            |entry| {
-                if entry.name == entry.url {
-                    entry.url.clone()
-                } else {
-                    format!("{} · {}", entry.name, entry.url)
-                }
-            },
-        );
+        let destination = panel
+            .location
+            .as_ref()
+            .map_or_else(|| tr("Self-hosted").to_owned(), signin::Location::label);
         let server = self.picker(
             Menu::ServerDestination,
             picker_button("server-type", destination)

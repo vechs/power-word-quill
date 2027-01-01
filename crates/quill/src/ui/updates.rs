@@ -269,8 +269,9 @@ impl Desktop {
                     tr("Keep Settings open.")
                 ),
                 Installation::Incompatible(url) => format!(
-                    "{} {url}\n{}",
+                    "{} {}\n{}",
                     tr("Connected to"),
+                    self.saved_servers.label(url),
                     tr(
                         "Update this server first. It does not support the API required by this release."
                     )
@@ -280,12 +281,17 @@ impl Desktop {
                         vec![format!("{} {}", tr("Update available"), release.version())];
                     if let Some(url) = &warnings.unreachable {
                         lines.push(format!(
-                            "{} {url}",
-                            tr("Could not verify compatibility with")
+                            "{} {}",
+                            tr("Could not verify compatibility with"),
+                            self.saved_servers.label(url)
                         ));
                     }
                     lines.extend(warnings.incompatible.iter().map(|url| {
-                        format!("{} {url}", tr("This update could break connectivity to"))
+                        format!(
+                            "{} {}",
+                            tr("This update could break connectivity to"),
+                            self.saved_servers.label(url)
+                        )
                     }));
                     lines.join("\n")
                 }
