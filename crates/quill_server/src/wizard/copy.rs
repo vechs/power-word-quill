@@ -85,16 +85,17 @@ pub(super) async fn transfer(
     if revision != body.base {
         return Err(STALE);
     }
-    let (draft, origin, status, collection): (Value, String, String, String) = sqlx::query_as(
-        "SELECT draft,origin,status,collection FROM wizard_drafts
+    let (draft, origin, status, collection, sources): (Value, String, String, String, Value) =
+        sqlx::query_as(
+            "SELECT draft,origin,status,collection,game_sources FROM wizard_drafts
          WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4",
-    )
-    .bind(wid)
-    .bind(cid)
-    .bind(body.id)
-    .bind(system)
-    .fetch_one(&mut *tx)
-    .await?;
+        )
+        .bind(wid)
+        .bind(cid)
+        .bind(body.id)
+        .bind(system)
+        .fetch_one(&mut *tx)
+        .await?;
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     // insert_draft checks the target ruleset, revision and capacity, generates
     // a fresh local identifier and accepts no out-of-band document metadata.
@@ -111,8 +112,9 @@ pub(super) async fn transfer(
         },
     )
     .await?;
-    sqlx::query("UPDATE wizard_drafts SET detached_copy=true WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3")
-        .bind(target.0).bind(target.1).bind(id).execute(&mut *tx).await?;
+    rights::export(&sources)?;
+    sqlx::query("UPDATE wizard_drafts SET detached_copy=true,game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3")
+        .bind(target.0).bind(target.1).bind(id).bind(sources).execute(&mut *tx).await?;
     // A detached copy includes the image. Grants never cross campaigns.
     sqlx::query(
         "INSERT INTO wizard_artwork(workspace_id,campaign_id,id,png,sha256)

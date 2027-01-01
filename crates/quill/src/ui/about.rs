@@ -58,6 +58,13 @@ fn featured() -> Vec<Notice> {
         role: String::new(),
         text: paragraphs(MIT),
     }];
+    notices.push(Notice {
+        name: "Game content".into(),
+        license: "Source notices".into(),
+        url: REPOSITORY.into(),
+        role: String::new(),
+        text: paragraphs(include_str!("../../../quill_design/game-content.txt")),
+    });
     for credit in credits() {
         let text = match credit.license.as_str() {
             "MIT" => MIT.replacen(

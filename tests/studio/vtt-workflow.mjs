@@ -1,3 +1,4 @@
+import {createHash as noticeHash} from 'node:crypto'
 // Full product surfaces and PostgreSQL. Only the disposable synthetic owner is used.
 import {withPreviews,activate,fill as fillDialog} from './portal-host.mjs'
 import {withFirefox} from './firefox.mjs'
@@ -18,6 +19,7 @@ const prefix=process.env.PWQ_TEST_PREFIX || ''
 const templateTitle='Windwatch Guardian'
 const templateProse='The guardian signals lost ships with [[Flare|Spell]].'
 const templateCopy='Breakwater Sentinel'
+const policyCatalogue=process.env.PWQ_TEST_POLICY==='1'
 function syntheticIndex(){
     const entries=Array.from({length:21},(_,index)=>{
         const title=index===20 ? templateTitle : 'Beacon guard '+(index+1)
@@ -29,14 +31,24 @@ function syntheticIndex(){
             actions:[{name:'Harbour cry',cost:1,description:''},{name:'Gale',cost:2,description:''}],
             passives:[{name:'Wind sense',description:'Feel incoming squalls.'}]
         }
+        if(policyCatalogue)delete draft.passives
         if(index===20){
-            draft.description=templateProse
+            if(!policyCatalogue)draft.description=templateProse
             draft.spellcasting=[{name:'Beacon magic',mode:'prepared',tradition:'primal',dc:18,attack:8,
                 slots:[0,2,1],spells:[{name:'Flare',rank:1,uses:2},{name:'Swell',rank:2,uses:1}]}]
         }
         return {title,kind:'monster',pack:'pf2e.coast',publication:index===20?'Coastal Creatures':'Tales of the Old Pier',remaster:index===20,draft}
     })
-    return {format:5,system:'pf2e',revision:'synthetic',entries}
+    const sources={}
+    const body='TX 9-307-067 Attribution Notice Reserved Material'
+    const notice_id=noticeHash('sha256').update(body).digest('hex')
+    for(const row of entries){
+        const id=(row.remaster?'a':'b').repeat(64)
+        Object.assign(row,{source:id,license:'ORC'})
+        sources[id]={id,system:'pf2e',revision:'synthetic',license:'ORC',publication:row.publication,...(policyCatalogue?{notice_id}:{notice:body}),ai:false,export:true}
+    }
+    if(!policyCatalogue)return {format:6,projection:'reviewed-content-v1',system:'pf2e',revision:'synthetic',sources,entries}
+    return {format:7,projection:'policy-mechanics-v1',notices:{[notice_id]:body},system:'pf2e',revision:'synthetic',sources,entries}
 }
 
 async function exercise(origin,_,password){
@@ -296,7 +308,8 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('Use as template'))
     await wait(option('.wizard-template-pick','Harbour cry')+'!=null')
     await wait(option('.wizard-template-pick','Gale')+'!=null')
-    await wait(has(templateProse))
+    if(policyCatalogue)assert.equal(await evaluate(has(templateProse)),false)
+    else await wait(has(templateProse))
     await wait(has('Beacon magic · 2 spells'))
     await wait(has('Action descriptions needed · 2'))
     await click('Skip undescribed actions')
@@ -309,6 +322,7 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('Spellcasting · 1 · 2 spells'))
     await wait(has('[[Fireball|Spell]]'))
     await fill('Name',templateCopy)
+    if(policyCatalogue)await fill('Description',templateProse)
     const descriptions=`[...document.querySelectorAll('.wizard-workspace label')].filter(el=>el.querySelector('span')?.textContent==='Action description')`
     await wait(descriptions+'.length===1')
     assert.equal(await evaluate(descriptions+'[0].querySelector("textarea,input").value'),'')
@@ -317,11 +331,15 @@ async function exerciseWorkspace(host,url,password){
     const warning='Warn the harbour patrol of a sudden [[Swell]].'
     await fill('Action description',warning)
     await click('Save to library')
-    await wait(has('Suggest rules · Harbour cry'))
+    await wait(has('Coastal Creatures · ORC'))
+    assert.equal(await evaluate(has('Suggest rules · Harbour cry')),false)
+    await click('Licenses')
+    await wait(has('TX 9-307-067 Attribution Notice Reserved Material'))
+    await click('Licenses')
     await wait(has(warning))
     assert.equal(await evaluate(has('Gale')),false)
     assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),['Harbour cry, 1 action'])
-    for(const inherited of [templateProse,'Feel incoming squalls.','Flare · Rank 1 × 2','Swell · Rank 2 × 1'])await wait(has(inherited))
+    for(const inherited of [templateProse,...(policyCatalogue?[]:['Feel incoming squalls.']),'Flare · Rank 1 × 2','Swell · Rank 2 × 1'])await wait(has(inherited))
     await shots('template-copy')
     await shots('template-spells')
     await click('Back to library')

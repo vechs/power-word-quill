@@ -153,10 +153,10 @@ class PackTests(unittest.TestCase):
             rev = "a" * 40
             index = dict(system="pf2e", revision=rev, format=5, projection="monster-range-v2", entries=[cache["project"](self.monster())])
             cache["publish"](index, output)
-            args = SimpleNamespace(output=output, ref="v14-dev", container_readable=False)
+            args = SimpleNamespace(output=output, ref="v14-dev", container_readable=False, review=None, inventory=False)
             git_results = [rev, "", rev, "", rev]
             with patch("subprocess.check_output", side_effect=git_results), patch.dict(
-                    cache["refresh"].__globals__, build=lambda path, revision: dict(index, projection=cache["PROJECTION"])):
+                    cache["refresh"].__globals__, build=lambda path, revision, policy, inventory: dict(index,format=6,review=cache["digest"](policy),projection=cache["PROJECTION"])):
                 cache["refresh"](args)
                 self.assertEqual(json.loads(output.read_bytes())["projection"], cache["PROJECTION"])
                 cache["refresh"](args)  # Only ls-remote on subsequent unchanged revisions.
@@ -201,7 +201,11 @@ class PackTests(unittest.TestCase):
                 "@UUID[Compendium.pf2e.other.Item.A123456789abcdef.ActiveEffect.A123456789abcdef] "
                 "[[/r 1d6]] @Macro[secret] {{template}}")
             (packs / "guards/guard.json").write_text(json.dumps(npc))
-            result = cache["build"](root, "test")
+            npc["system"]["details"]["publication"]=dict(title="Test",license="ORC")
+            (packs / "guards/guard.json").write_text(json.dumps(npc))
+            approved=cache["build"](root,"test",inventory=True)["candidates"][-1]
+            result=cache["build"](root,"test",[dict(publication="Test",license="ORC",attribution="Test by PWQ",
+                ai=False,export=True,records=[approved["sha256"]])])
             doc = next(r["draft"] for r in result["entries"] if r["kind"] == "monster")
             self.assertTrue(doc["description"].startswith(
                 "See [[Misty Light|Spell]]. Cast [[Misty Light|Spell]]. Local item."))
@@ -417,6 +421,18 @@ class PackTests(unittest.TestCase):
         self.assertEqual(len(row["omitted"]), 16)
         self.assertIn("Storm 256", row["omitted"])
 
+    def test_projection_separates_prose_and_edition_from_rights(self):
+        npc=self.monster()
+        pack=dict(name="sample")
+        npc["system"]["details"].update(publicNotes="Fiction",publication=dict(title="Test",remaster=True))
+        project=cache["projection"]
+        self.assertIsNone(project(npc,pack,{},{}))
+        npc["system"]["details"]["publication"]["license"]="OGL"
+        plain=project(npc,pack,{},{})
+        self.assertEqual(plain["license"],"OGL")
+        self.assertNotIn("Fiction",json.dumps(plain))
+        self.assertIn("Fiction",json.dumps(project(npc,pack,{},{},True)))
+
     def test_atomic_publication_and_manifest_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -426,7 +442,26 @@ class PackTests(unittest.TestCase):
                 dict(name="classfeatures",path="packs/class-features")])))
             record=pack/"feature.json"
             record.write_text(json.dumps(dict(_id="abc",name="Fog Sense",type="feat",system={"level":{"value":1}})))
-            index=cache["build"](root,"test")
+            self.assertFalse(cache["build"](root,"test")["entries"])
+            source=json.loads(record.read_text())
+            source["system"]["publication"]=dict(title="Test reference",license="ORC")
+            record.write_text(json.dumps(source))
+            self.assertFalse(cache["build"](root,"test")["entries"])
+            reviewed=cache["build"](root,"test",inventory=True)["candidates"][0]
+            grant=dict(publication="Test reference",license="ORC",attribution="Test book, PWQ fixture",ai=False,export=True,records=[reviewed["sha256"]])
+            index=cache["build"](root,"test",[grant])
+            self.assertIn("ORC License",index["sources"][index["entries"][0]["source"]]["notice"])
+            ogl=dict(grant,license="OGL",attribution="OPEN GAME LICENSE Version 1.0a Open Game Content 15. COPYRIGHT NOTICE Synthetic")
+            self.assertEqual(cache["approved"]([ogl],"test")[reviewed["sha256"]]["notice"],ogl["attribution"])
+            with self.assertRaises(ValueError):
+                cache["build"](root,"test",[ogl])
+            source["name"]="Changed"
+            record.write_text(json.dumps(source))
+            changed=cache["build"](root,"test",[grant])
+            self.assertFalse(changed["entries"])
+            self.assertFalse(any(changed["choices"].values()))
+            with self.assertRaises(ValueError):
+                cache["approved"]([dict(grant,license="OGL")],"test")
             self.assertEqual(index["entries"][0]["pack"],"pf2e.classfeatures")
             output=root/"index.json"
             cache["publish"](index,output)

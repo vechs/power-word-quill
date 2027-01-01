@@ -256,12 +256,14 @@ impl App {
             }
             "pick" if active == Some(target) => {
                 if let Some(section) = section
-                    && let Some((_, _, v)) = self
+                    && let Some((_, _, v, receipt)) = self
                         .pf_choices(section)
                         .into_iter()
-                        .find(|(index, _, _)| index == self.get("wizard-component-choice"))
+                        .find(|(index, _, _, _)| index == self.get("wizard-component-choice"))
                 {
+                    let sources = Wizard::provenance(receipt);
                     self.add_part(section, &v.clone());
+                    self.accounts.wizard.remember(sources);
                     self.fields.remove("wizard-component-choice");
                 }
             }
@@ -371,7 +373,7 @@ impl App {
 
     /// Keep clicks bound to row positions in this authorised snapshot. Equal
     /// names can refer to distinct entries and should never be matched by name.
-    fn pf_choices<'a>(&'a self, section: Section) -> Vec<(String, String, &'a Value)> {
+    fn pf_choices<'a>(&'a self, section: Section) -> Vec<(String, String, &'a Value, &'a Value)> {
         let w = &self.accounts.wizard;
         let needle = w.parts.filter.as_deref().unwrap_or_default();
         let mut options = Vec::new();
@@ -384,30 +386,41 @@ impl App {
                 let own = (section.key == "items" && draft["kind"] == "item").then_some(draft);
                 own.into_iter()
                     .chain(arr(draft, section.key))
-                    .map(move |v| (v, s(draft, "name")))
+                    .map(move |v| (v, s(draft, "name"), d))
             });
-        let source = |data| arr(data, section.key).iter().map(|v| (v, ""));
-        let mut collect = |origin: &str, iter: &mut dyn Iterator<Item = (&'a Value, &'a str)>| {
-            let matches = iter.enumerate().filter_map(|(index, (v, parent))| {
-                let name = v.as_str().unwrap_or_else(|| s(v, "name"));
-                if name.trim().is_empty()
-                    || (origin != "Pack"
-                        && !needle.is_empty()
-                        && !name.to_lowercase().contains(needle))
-                {
-                    return None;
-                }
-                let mut label = format!("{name} · {origin}");
-                if !parent.is_empty() && name != parent {
-                    label.push_str(&format!(" · {parent}"));
-                }
-                Some((format!("{origin}-{index}"), label, v))
-            });
-            options.extend(matches.take(20));
+        let source = |data, receipts: &'a Value| {
+            arr(data, section.key)
+                .iter()
+                .enumerate()
+                .map(move |(i, v)| (v, "", &receipts[i]))
         };
-        collect("Foundry", &mut source(&w.data["choices"]));
+        let mut collect =
+            |origin: &str, iter: &mut dyn Iterator<Item = (&'a Value, &'a str, &'a Value)>| {
+                let matches = iter
+                    .enumerate()
+                    .filter_map(|(index, (v, parent, receipt))| {
+                        let name = v.as_str().unwrap_or_else(|| s(v, "name"));
+                        if name.trim().is_empty()
+                            || (origin != "Pack"
+                                && !needle.is_empty()
+                                && !name.to_lowercase().contains(needle))
+                        {
+                            return None;
+                        }
+                        let mut label = format!("{name} · {origin}");
+                        if !parent.is_empty() && name != parent {
+                            label.push_str(&format!(" · {parent}"));
+                        }
+                        Some((format!("{origin}-{index}"), label, v, receipt))
+                    });
+                options.extend(matches.take(20));
+            };
+        collect("Foundry", &mut source(&w.data["choices"], &Value::Null));
         collect("Saved", &mut material);
-        collect("Pack", &mut source(&w.parts.packs["choices"]));
+        collect(
+            "Pack",
+            &mut source(&w.parts.packs["choices"], &w.parts.packs["choice_sources"]),
+        );
         options
     }
 
@@ -453,9 +466,9 @@ impl App {
         let results = self.pf_choices(section);
         if !results.is_empty() {
             let selected = self.get("wizard-component-choice");
-            let valid = results.iter().any(|(key, _, _)| key == selected);
+            let valid = results.iter().any(|(key, _, _, _)| key == selected);
             let mut choices = vec![(String::new(), self.message("Choose a component").to_owned())];
-            choices.extend(results.into_iter().map(|(key, label, _)| (key, label)));
+            choices.extend(results.into_iter().map(|(key, label, _, _)| (key, label)));
             controls.push(labelled(
                 "Matching components",
                 select("wizard-component-choice", selected, choices),

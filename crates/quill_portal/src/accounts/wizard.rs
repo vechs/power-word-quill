@@ -33,6 +33,8 @@ enum Step {
 }
 #[derive(Default)]
 pub(super) struct Wizard {
+    source_ids: Vec<String>,
+    show_notices: bool,
     campaign: String,
     workspace: String,
     user: String,
@@ -64,6 +66,19 @@ pub(super) struct Wizard {
 impl Wizard {
     fn destination(&self) -> Option<&Value> {
         self.target.and_then(|i| self.destinations.get(i))
+    }
+    fn remember(&mut self, sources: Vec<String>) {
+        for key in sources {
+            if !self.source_ids.contains(&key) {
+                self.source_ids.push(key);
+            }
+        }
+    }
+    fn provenance(entry: &Value) -> Vec<String> {
+        arr(entry, "game_sources")
+            .iter()
+            .filter_map(|v| v["id"].as_str().map(String::from))
+            .collect()
     }
     fn drafts(&self) -> &[Value] {
         arr(&self.data, "drafts")
@@ -111,8 +126,42 @@ impl Wizard {
             && !s(target, "world").is_empty())
         .then_some(target)
     }
+    fn notice_bundle(&self) -> Option<Value> {
+        use sha2::{Digest, Sha256};
+        let mut notices = json!({});
+        for source in arr(self.selected(), "game_sources") {
+            if let Some(id) = source.get("notice_id") {
+                let key = id.as_str()?;
+                if notices.get(key).is_some() {
+                    continue;
+                }
+                let body = self.data["game_notices"][key].as_str()?;
+                if body.len() > 131072
+                    || Sha256::digest(body.as_bytes()).iter().fold(
+                        String::with_capacity(64),
+                        |mut hex, b| {
+                            use std::fmt::Write as _;
+                            write!(&mut hex, "{b:02x}").expect("writing to String");
+                            hex
+                        },
+                    ) != key
+                {
+                    return None;
+                }
+                notices[key] = json!(body);
+            }
+        }
+        Some(notices)
+    }
+    fn can_export(&self) -> bool {
+        self.notice_bundle().is_some()
+            && arr(self.selected(), "game_sources")
+                .iter()
+                .all(|source| source["export"] == true)
+    }
     fn ready_to_publish(&self, secure: bool) -> bool {
         secure
+            && self.can_export()
             && (!self.attached() || self.paired_target().is_some())
             && self.publication_destination().is_some()
             && self.sources_reviewed()
@@ -231,6 +280,9 @@ impl App {
     }
     fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, mut body: Value) {
         let state = &mut self.accounts.wizard;
+        if body["draft"].is_object() && !state.source_ids.is_empty() {
+            body["source_ids"] = json!(state.source_ids);
+        }
         // Older servers reject unknown request fields.
         if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved")
             && body.get("id").is_some()
@@ -250,6 +302,8 @@ impl App {
         self.fields.clear();
         let w = &mut self.accounts.wizard;
         w.step = Step::List;
+        w.source_ids.clear();
+        w.show_notices = false;
         w.parts = fields::Parts::default();
         w.art_png.clear();
         w.mcp.clear();
@@ -412,6 +466,7 @@ impl App {
                     self.accounts.wizard.step = Step::Review;
                 }
             }
+            "a:wizard-notices" => self.accounts.wizard.show_notices = !w.show_notices,
             "a:wizard-edit" if step == Step::Review => {
                 let draft = selected["draft"].clone();
                 self.library_edit(s(&draft, "kind"), &draft);
@@ -538,7 +593,9 @@ impl App {
                     json!({"base":base,"id":selected["id"]}),
                 );
             }
-            "a:wizard-destinations" if step == Step::Review && w.sources_reviewed() => {
+            "a:wizard-destinations"
+                if step == Step::Review && w.sources_reviewed() && w.can_export() =>
+            {
                 self.wizard_request(action, "GET", "/destinations", Value::Null);
             }
             a if step == Step::Destinations && a.starts_with("a:wizard-target:") => {
@@ -620,6 +677,14 @@ impl App {
                 // Review the exact publishable projection, and reject changes
                 // to the omitted GM-only count or to the second acknowledgement.
                 let mut expected = w.selected()["draft"].clone();
+                if let Some(sources) = w.selected().get("game_sources") {
+                    expected["attribution"] = sources.clone();
+                    if let Some(bundle) = w.notice_bundle()
+                        && bundle != json!({})
+                    {
+                        expected["game_notices"] = bundle;
+                    }
+                }
                 let count = arr(&expected, "preserved").len();
                 if count > 0
                     && let Some(object) = expected.as_object_mut()

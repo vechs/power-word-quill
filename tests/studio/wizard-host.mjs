@@ -97,6 +97,12 @@ console.log('Single-use GM component reader and revocation passed')
 // A paired relay accepts one scoped proof. Send the exact bytes signed by PWQ,
 // including their original key ordering, and never replay on ambiguous close.
 await run('open')
+await run('send',{draft:{kind:'item',game_notices:{test:'example'}}})
+socket.onopen()
+socket.frame({op:'ready',features:['strike_range']})
+assert.equal(socket.messages.length,1)
+assert.equal(outcomes.pop().status,'unsupported_notices')
+assert.ok(socket.closed)
 const ranged={name:'Scout',kind:'monster',attacks:[{name:'Bow',range_increment:60}]}
 const wire=JSON.stringify({op:'wizard',draft:ranged})
 const ticket={nonce:'a'.repeat(32),digest:'b'.repeat(64),proof:'c'.repeat(64),expires:1919191919,world}

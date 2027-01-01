@@ -8,6 +8,18 @@ await withBrowser(base,async({wait,evaluate,capture,call})=>{
     await wait('document.querySelector("#login")?.onsubmit!=null')
     await evaluate(`document.querySelector('#key').value=${JSON.stringify(key)};document.querySelector('#login').requestSubmit()`)
     await wait('!document.querySelector("#app").hidden')
+    await wait('document.querySelector("#catalogue-list").textContent.includes("Synthetic volume")')
+    assert.ok(await evaluate(`(()=>{
+        const filter=document.querySelector('#catalogue-query'),section=document.querySelector('#catalogue')
+        section.open=true
+        filter.value='No such title'
+        filter.dispatchEvent(new Event('input'))
+        const hidden=section.textContent.includes('No matching decisions.')
+        filter.value=''
+        filter.dispatchEvent(new Event('input'))
+        section.open=false
+        return hidden && section.textContent.includes('Synthetic volume')
+    })()`))
     assert.ok(await evaluate(`['lock','refresh','export'].every(id=>{
         const button=document.getElementById(id)
         return button.querySelector('svg[aria-hidden=true]') && button.title===button.getAttribute('aria-label')

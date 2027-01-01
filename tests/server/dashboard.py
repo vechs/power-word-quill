@@ -135,6 +135,13 @@ def test(browser=False, bench=False):
                         assert reply.status==expected and not json.load(reply)["support"]
                 except HTTPError as err:
                     assert err.code==expected
+        catalogue=Path(db["PWQ_MEDIA_DIR"]).parent/"catalogue.json"
+        catalogue.write_text(json.dumps(dict(system="pf2e",revision="test",format=7,
+            projection="policy-mechanics-v1",entries=[],sources={},notices={},
+            game_review=dict(approved=0,changes=dict(new=0),pending=[
+                dict(license="ORC",publication="Synthetic volume",reasons={"labels":3},
+                     private="DO_NOT_DISCLOSE")]))))
+        env["PWQ_PF2E_CACHE"]=str(catalogue)
         with server(env,"--dashboard") as base:
             def api(op, status=200, key=token, origin=base, **args):
                 req=Request(base+"/action", json.dumps(dict(op=op,**args)).encode(),headers={
@@ -153,6 +160,8 @@ def test(browser=False, bench=False):
             api("overview",403,origin="https://example.invalid")
             api("transcript",400)
             overview=api("overview")
+            assert overview["catalogue"]["pending"]==[dict(license="ORC",publication="Synthetic volume",reason="labels",count=3)]
+            assert "DO_NOT_DISCLOSE" not in json.dumps(overview)
             assert overview["expired"]==3 and overview["running"]==1,overview
             assert overview["pools"]==[{"name":"east","ready":True}]
             assert overview["workers"]==2 and overview["workers_registered"]==3

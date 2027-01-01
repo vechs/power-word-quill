@@ -26,6 +26,8 @@ on:
       - 'scripts/wasm_products.py'
       - 'scripts/compress-portal.mjs'
       - 'scripts/pf2e-cache.py'
+      - 'scripts/pf2e_policy.py'
+      - 'deployment/compose/pf2e-policy.example.yaml'
       - '.github/actions/web-tools/**'
       - '.github/scripts/wasm-cli.sh'
       - 'tests/studio/**'
@@ -54,6 +56,8 @@ on:
       - 'scripts/wasm_products.py'
       - 'scripts/compress-portal.mjs'
       - 'scripts/pf2e-cache.py'
+      - 'scripts/pf2e_policy.py'
+      - 'deployment/compose/pf2e-policy.example.yaml'
       - '.github/actions/web-tools/**'
       - '.github/scripts/wasm-cli.sh'
       - 'tests/studio/**'
@@ -199,6 +203,7 @@ jobs:
           xvfb-run -a node tests/studio/preferences-controls.mjs
           xvfb-run -a node tests/studio/hybrid-workflows.mjs --postgres
           xvfb-run -a node tests/studio/vtt-workflow.mjs
+          PWQ_TEST_POLICY=1 xvfb-run -a node tests/studio/vtt-workflow.mjs --firefox
           xvfb-run -a node tests/studio/vtt-library.mjs --firefox
           xvfb-run -a node tests/studio/session-actions.mjs
           xvfb-run -a node tests/studio/session-offline.mjs

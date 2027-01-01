@@ -17,12 +17,15 @@ mod dnd5e;
 mod library_path;
 pub(crate) mod monsters;
 pub(crate) mod pf2e;
+pub(crate) mod rights;
 pub(crate) mod templates;
 
 struct Ruleset {
     id: &'static str,
     name: &'static str,
     validate: fn(&Value) -> ApiResult<Value>,
+    // Each system opts in separately. No default publication rights.
+    catalogue: Option<rights::Catalogue>,
 }
 
 const SYSTEMS: &[Ruleset] = &[
@@ -30,11 +33,13 @@ const SYSTEMS: &[Ruleset] = &[
         id: "pf2e",
         name: "Pathfinder Second Edition",
         validate: pf2e::validate,
+        catalogue: Some(templates::read_index),
     },
     Ruleset {
         id: "dnd5e",
         name: "Dungeons & Dragons Fifth Edition",
         validate: dnd5e::validate,
+        catalogue: None,
     },
 ];
 
@@ -174,7 +179,8 @@ async fn current(tx: &mut auth::Tx, wid: Uuid, cid: Uuid) -> ApiResult<(String, 
 async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiResult<Json<Value>> {
     let (provider, target) = relay::review_provider(&mut tx, wid, cid, gm).await?;
     let (system, revision) = current(&mut tx, wid, cid).await?;
-    let rows:Vec<(Uuid,Value,String,i32,bool,String,String)>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
+    type DraftRow = (Uuid, Value, String, i32, bool, String, String, Value);
+    let rows:Vec<DraftRow>=sqlx::query_as("SELECT id,draft,origin,jsonb_array_length(citations),detached_copy,status,collection,game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 ORDER BY id")
         .bind(wid).bind(cid).fetch_all(&mut *tx).await?;
     // No identities, names, account data or cross-campaign character IDs.
     // Keep untracked levels explicit so an incomplete party cannot silently
@@ -205,9 +211,12 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
     .into_iter()
     .collect();
     let mut drafts = Vec::with_capacity(rows.len());
-    for (id, draft, origin, count, copied, status, collection) in rows {
+    for (id, draft, origin, count, copied, status, collection, game_sources) in rows {
         let balance = validate_draft(&draft)?;
         let mut entry = json!({"id":id,"draft":draft,"origin":origin,"balance":balance,"status":status,"collection":collection});
+        if game_sources != json!([]) {
+            entry["game_sources"] = game_sources;
+        }
         if let Some(hash) = artwork.get(&id) {
             entry["artwork_sha256"] = json!(hash);
         }
@@ -219,13 +228,14 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         }
         drafts.push(entry);
     }
+    let notices = rights::resolve(&mut tx, drafts.iter().map(|d| &d["game_sources"])).await?;
     let systems = SYSTEMS
         .iter()
         .map(|r| json!({"id":r.id,"name":r.name}))
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"game_notices":notices,"party_levels":party_levels,"review_provider":provider,"review_target":target,"strike_ranges":true,"artwork":artwork::origin().is_some(),"monster_upload_bytes":monster_limit,"item_upload_bytes":item_limit,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -328,6 +338,8 @@ pub(crate) async fn insert_draft(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Edit {
+    #[serde(default)]
+    source_ids: Vec<String>,
     base: i64,
     #[serde(default)]
     strike_ranges: bool,
@@ -379,9 +391,10 @@ async fn save(
     {
         return Err(INVALID);
     }
-    if let Some(id) = body.id {
+    let system = body.draft["system"].as_str().ok_or(INVALID)?;
+    let sources = ruleset(system)?.catalogue;
+    let id = if let Some(id) = body.id {
         validate_draft(&body.draft)?;
-        let system = body.draft["system"].as_str().ok_or(INVALID)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
         if !body.strike_ranges && system == "pf2e" {
             let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE")
@@ -405,6 +418,7 @@ async fn save(
         // Editing an MCP proposal preserves its original attribution.
         sqlx::query("UPDATE wizard_drafts SET draft=$4,status=COALESCE($5,status),collection=COALESCE($6,collection) WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
             .bind(wid).bind(cid).bind(id).bind(body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;
+        id
     } else {
         insert_draft(
             &mut tx,
@@ -418,7 +432,13 @@ async fn save(
                 collection: body.collection.as_deref().unwrap_or_default(),
             },
         )
-        .await?;
+        .await?
+    };
+    if !body.source_ids.is_empty() {
+        let prior=sqlx::query_scalar("SELECT game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
+        let merged = rights::merge(sources, prior, &body.source_ids).await?;
+        rights::register(&mut tx, &merged).await?;
+        sqlx::query("UPDATE wizard_drafts SET game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3").bind(wid).bind(cid).bind(id).bind(merged).execute(&mut *tx).await?;
     }
     snapshot((tx, gm), wid, cid).await
 }
@@ -474,13 +494,33 @@ async fn review(
             "This system supports PWQ drafts only.",
         ));
     }
-    let draft:Value=sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
+    let (draft,sources):(Value,Value)=sqlx::query_as("SELECT draft,game_sources FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 AND system=$4")
         .bind(wid).bind(cid).bind(body.id).bind(system).fetch_one(&mut *tx).await?;
     let balance = validate_draft(&draft)?;
     citations::recheck(&mut tx, wid, cid, user.id, body.id).await?;
     let mut output = json!({"draft":draft,"balance":balance});
     exclude_archive(&mut output);
+    rights::export(&sources)?;
+    if sources != json!([]) {
+        let registry = rights::resolve(&mut tx, std::iter::once(&sources)).await?;
+        if registry != json!({}) {
+            output["draft"]["game_notices"] = registry;
+        }
+        output["draft"]["attribution"] = sources;
+    }
     artwork::attach(&mut tx, (wid, cid), &body, &user, &mut output["draft"]).await?;
+    let request = json!({"op":"wizard","draft":output["draft"]});
+    let limit = if output["draft"].get("game_notices").is_some() {
+        196608
+    } else {
+        32768
+    };
+    if request.to_string().len() > limit {
+        return Err(ApiError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "This creation and its required notices exceed the Foundry export limit.",
+        ));
+    }
     let (world, relay_url, approval) = relay::wizard_target(
         &mut tx,
         wid,

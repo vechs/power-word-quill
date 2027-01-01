@@ -130,8 +130,10 @@ impl App {
                     }
                 }
                 let missing_text = blank_actions(&copy).next().is_some();
+                let sources = Wizard::provenance(t);
                 self.accounts.wizard.selected = None;
                 self.library_edit("monster", &copy);
+                self.accounts.wizard.remember(sources);
                 if missing_text {
                     self.pf_action("open:actions");
                 }
@@ -173,7 +175,10 @@ impl App {
                     self.accounts.wizard.pack.selected = Some(index);
                 } else if matches!(w.pack.kind.as_str(), "item" | "encounter") {
                     let draft = draft.clone();
+                    let sources = Wizard::provenance(t);
+                    self.accounts.wizard.selected = None;
                     self.library_edit(s(&draft, "kind"), &draft);
+                    self.accounts.wizard.remember(sources);
                 }
             }
         }

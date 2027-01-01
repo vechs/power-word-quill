@@ -103,20 +103,64 @@ Review up to six suggested rules. Check every selector, value and condition. The
 
 You can save and copy drafts without connecting to Foundry or installing packs. For **Browse templates**, the server operator can index a compatible [PF2e source checkout](https://github.com/foundryvtt/pf2e/tree/v14-dev/packs/pf2e). Review the [project’s licensing notes](https://github.com/foundryvtt/pf2e/blob/v14-dev/README.md#licenses) before providing pack content to others. Use a dedicated directory outside the web root. Never mix the pack index with recordings, private material or credentials.
 
-From the PWQ repository root, run Python 3.10+ with Git installed. For Compose, set `PWQ_PACKS_DIR` to an absolute path on the host. The example uses a development branch. Prefer a compatible release tag for a stable catalogue.
+**Upgrade before turning on the catalogue.** Apply public migration 0079 and use matching clients, server, relay and Foundry module. For managed hosting also apply private migration 023. Authoring is available on every managed tier. AI, MCP and relay services have separate permissions and budgets. A subscription or free access does not establish rights to a publication. Check [Paizo’s licences](https://paizo.com/licenses/) and the exact source notices for your intended use. The software licence covers no third-party game content.
+
+#### Publication policy and automatic refresh
+
+Use Git, Python 3.10 or later and PyYAML on the operator host. Install both `scripts/pf2e-cache.py` and `scripts/pf2e_policy.py` side by side. No PF2e checkout belongs in the server image. Start with the [disabled policy example](examples/pf2e-policy.example.yaml). Keep the policy, discovery report and generated approval manifest outside every mounted or served directory.
+
+```sh
+umask 077
+mkdir -p "$HOME/pwq-review"
+cp deployment/compose/pf2e-policy.example.yaml "$HOME/pwq-review/policy.yaml"
+python3 scripts/pf2e-cache.py --ref v14-dev --discover --output "$HOME/pwq-review/discovery.json"
+```
+
+1. Start with ORC. Compare the exact source volume, edition, applicable declarations and attribution with the private report. Match the SHA-256 of the reviewed upstream declaration to `licenses.ORC.sha256`. Supply your reviewed attribution, including any required notices for modifications and reserved material. A title match helps locate a credit and never authorises use by itself.
+2. For each approved publication, set the exact title and licence. If the credit match is missing or ambiguous, include the verified credit in your attribution and repeat that exact text under the publication’s `credit` key. Keep ambiguous material disabled. Review the list of labels for names, expressions, setting terms and other exclusions. List only cleared strings in `labels`. Put excluded terms in `reserved`, which matches normalised substrings. Never bulk-copy discovery labels into the policy.
+3. Set `approved: true` only for a reviewed mechanics projection. `ai` and `export` each require their own explicit decision. Numeric changes and new combinations of reviewed labels can pass subsequent runs. Unique material, unmatched labels, reserved terms, conflicting embedded publications and unrecognised licences are withheld. Descriptions and archived structures are omitted. The compiler cannot establish rights or determine whether a name is reserved.
+4. Review OGL separately. The generator keeps the full upstream 1.0a text and Section 15. Supply required additional credits and an explicit Open Game Content designation in the reviewed OGL attribution. Check the complete resulting notice. Never combine OGL and ORC sources in one creation.
+5. Generate a private manifest and a separate serving file. The manifest records the revision, exact record hashes, licence decisions and complete declarations. Each declaration is stored once by its SHA-256. A changed declaration with an unrecognised hash withholds that licence’s records until reviewed again.
 
 ```sh
 export PWQ_PACKS_DIR="$HOME/pwq-packs"
-python3 scripts/pf2e-cache.py --ref v14-dev --container-readable --output "$PWQ_PACKS_DIR/pf2e.json"
+python3 scripts/pf2e-cache.py --ref v14-dev \
+  --policy "$HOME/pwq-review/policy.yaml" --manifest "$HOME/pwq-review/manifest.json" \
+  --container-readable --output "$PWQ_PACKS_DIR/pf2e.json"
 docker compose -f deployment/compose/compose.yaml -f deployment/compose/pf2e.yaml up -d
 ```
+
+Use a directory traversable by the server UID. When using the restrictive umask above, explicitly grant that UID directory traversal. Mount only the serving directory. Point the operator dashboard at the same read-only index using `PWQ_PF2E_CACHE`. **Game content review** shows publication counts, reasons and record changes. Review decisions are made in the private YAML file. A component-only record can contribute choices without adding a template. The private manifest is an audit output, never a `--review` input.
+
+#### Manual review of exact records
+
+From the repository root, use Git and Python 3.10 or later. Generate the private review inventory outside any mounted or served directory. Keep its permissions private. It includes candidate text, even for records you will reject.
+
+```sh
+python3 scripts/pf2e-cache.py --ref v14-dev --inventory --output "$HOME/pf2e-review.json"
+```
+
+1. Review each candidate’s exact fields, including embedded features, conditional text, names, lore and extracted choices. Prefer the candidate with `prose: false`. This suppresses description fields but does not certify every remaining field as mechanics. Only approve a prose variant with explicit redistribution rights. Omit reserved, unknown or mixed material. Unknown publication licences are excluded. Each candidate is identified by its `sha256`.
+2. Create a separate JSON array in `$HOME/pf2e-approvals.json`. Each object contains `publication` (exact source title), `license` (`ORC` or `OGL`), `attribution` (full string), `records` (list of approved hashes), and explicit booleans `ai` and `export`. Keep both false unless the relevant use has been cleared. Approve just one variant per record. An empty array withdraws all templates.
+3. For ORC include all required source attribution, copyright and modification credits. PWQ adds the licence declaration and reserved material statement. For OGL supply the entire 1.0a licence with complete Section 15, copyright notices and identification of Open Game Content. The checks for required text are structural only. A qualified reviewer must verify completeness. Notices are public under **Licenses → Game content**. Never put secrets or source text in a notice.
+4. Generate the distributable catalogue from the same source. For Compose set `PWQ_PACKS_DIR` to an absolute path. Only the published file belongs there.
+
+```sh
+export PWQ_PACKS_DIR="$HOME/pwq-packs"
+python3 scripts/pf2e-cache.py --ref v14-dev --review "$HOME/pf2e-approvals.json" --container-readable --output "$PWQ_PACKS_DIR/pf2e.json"
+docker compose -f deployment/compose/compose.yaml -f deployment/compose/pf2e.yaml up -d
+```
+
+#### Serving and operating either format
 
 The [optional overlay](examples/pf2e.yaml) mounts this directory read-only. Allow the container user to traverse the directory. Only the generated index is made readable by other users with `--container-readable`. For a native server set `PWQ_PF2E_CACHE` to the absolute JSON path on each replica and omit that flag when the service runs as the index owner.
 
 - Add `--daily` to the Python command under a process supervisor or run the single refresh from a daily timer. The updater checks the upstream revision, fetches the PF2e pack tree on change and atomically replaces the index after a successful build. The server picks up replacements at the next search. A failed refresh leaves the previous file in place.
 - To read an existing checkout offline, replace `--ref v14-dev` with `--source /path/to/pf2e --revision local`.
-- Update any scheduled copy of `scripts/pf2e-cache.py` and rerun it after upgrading PWQ, even if the pack revision is unchanged. The generator also reads the English PF2e glossary. The index limit is 48 MiB. Upgrade the server and clients before using the new index. Use an updated client for template imports. Older editors can lose ranges when creating a new monster from a pack. The wizard snapshot advertises `strike_ranges: true`. Compatible clients echo this on edits. Without it, edits to existing ranged monsters return HTTP 409 and keep both data and revision unchanged. Format 5 with projection `monster-descriptions-v3` includes public NPC and feature descriptions, range increments and maximum distances for strikes, source books and explicit Remaster metadata. The v14 index reads the manifest’s Item and Actor packs. It keeps selected mechanics, including creatures without strikes. Older caches may lack edition metadata. Rebuild them if **Remaster Only** returns unexpected gaps.
-- Search returns up to 20 matches per page. Use **Next page** to reach the remaining templates. Use the item and monster tabs for compatible equipment and NPC statistics. Encounter templates start with a pair of creatures. Look under **reference** for compact entries such as classes, feats and spells. Mechanics take priority within the draft budget. Public text is limited to 3,000 characters per creature and 500 per feature. Private notes, scripts and artwork are excluded. Copy a fresh template for the new fields. Existing drafts stay unchanged. Check the proposed statistics against the rules and installed world before importing.
+- Replace scheduled generator copies and specify either `--policy` for format 7 (`policy-mechanics-v1`) or `--review` for format 6 (`reviewed-content-v1`). Manual approvals lapse whenever their projected record changes. Policy approvals are regenerated against each source revision. The index limit is 48 MiB. A rejected refresh leaves the previous catalogue on disk. To withdraw a catalogue immediately, unmount it from all replicas.
+- The editor sends source IDs. The server attaches its own notices, retains them on edits and campaign transfers, and refuses mixed OGL and ORC sources. Removing a component does not automatically remove its credit. Saved notices survive refreshes. Reusing a component after its source disappears may require renewed review. Old drafts and manually entered text have no inferred provenance. Review these separately before transfer or AI use.
+- AI reads require all tracked sources to allow AI. Template searches omit descriptions. The wizard MCP key retains the union of credits from eligible template, component, encounter and action reads, even when a model omits citations. Rotate the key for a separate work or incompatible source. The union must fit 32 credits and 24,000 encoded bytes. Never shorten a notice to fit an export. Inline proposals must fit 32 KiB. A format 7 export requires both peers to advertise `wizard_notices`. The complete request must fit 192 KiB with at most 128 KiB per declaration. A saved creation retains its original notices in PostgreSQL even if the index is withdrawn.
+- Search returns up to 20 matches per page. Use **Next page** to reach the remaining templates. Use the item and monster tabs for compatible equipment and NPC statistics. Encounter templates start with a pair of creatures. Look under **reference** for compact entries such as classes, feats and spells. Mechanics take priority within the draft budget. For explicitly reviewed format 6 prose, public text is limited to 3,000 characters per creature and 500 per feature. Private notes, scripts and artwork are excluded. Copy a fresh template for the new fields. Existing drafts stay unchanged. Check the proposed statistics against the rules and installed world before importing.
 - For campaign transfers, enable the same system in the destination first. The source requires permission to copy and the destination requires both edit and copy access. A stale revision requires a refresh. The copy remains usable if the pack cache later changes.
 
 ### Create a document in Foundry

@@ -275,7 +275,37 @@ pub(super) fn page<S: Clone + Send + Sync + 'static>(
         });
     let mut app = Router::new().route(
         &format!("{prefix}/licenses.json"),
-        get(move |headers: HeaderMap| async move { licenses.respond(&headers) }),
+        get(move |headers: HeaderMap| async move {
+            if !tour && env::var_os("PWQ_PF2E_CACHE").is_some() {
+                let asset = licenses.clone();
+                let enriched = tokio::task::spawn_blocking(move || {
+                    let mut notices = crate::wizard::templates::notices();
+                    if notices.is_empty() {
+                        return None;
+                    }
+                    let mut entries: Vec<serde_json::Value> =
+                        serde_json::from_slice(&asset.bytes).ok()?;
+                    let pos = entries
+                        .iter()
+                        .position(|e| e["name"] == "Game content")
+                        .map_or(0, |i| i + 1);
+                    entries.splice(pos..pos, notices.drain(..));
+                    serde_json::to_vec(&entries).ok()
+                })
+                .await;
+                if let Ok(Some(body)) = enriched {
+                    return (
+                        [
+                            (header::CONTENT_TYPE, "application/json"),
+                            (header::CACHE_CONTROL, "no-store"),
+                        ],
+                        body,
+                    )
+                        .into_response();
+                }
+            }
+            licenses.respond(&headers)
+        }),
     );
     let (template, original) = if tour {
         (include_str!("../web/demo/index.html"), "/demo")

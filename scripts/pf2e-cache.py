@@ -4,6 +4,7 @@
 Use a local source tree or an explicit upstream Git ref. Never execute game code.
 """
 import argparse
+import hashlib
 from html.parser import HTMLParser
 import json
 import os
@@ -22,9 +23,9 @@ PERIODS = {"turn", "round", "minute", "hour", "day", "week", "month", "year", "1
 ISO_PERIODS = {"PT1M": "minute", "PT10M": "10-minutes", "PT1H": "hour", "P1D": "day",
                "P1W": "week", "P1M": "month", "P1Y": "year"}
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
-FORMAT = 5
+FORMAT = 6
 # Rebuild stale indexes after adding optional fields without breaking older readers.
-PROJECTION = "monster-descriptions-v3"
+PROJECTION = "reviewed-content-v1"
 MAX_LIST = 256
 KINDS = ("actions", "passives", "effects", "items", "attacks", "traits", "languages", "skills")
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -756,7 +757,96 @@ def collect(by_kind, doc):
         return
 
 
-def build(root, revision):
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                                     separators=(',', ':'), allow_nan=False).encode()).hexdigest()
+
+
+def approved(policy, revision):
+    """Validate operator decisions, never infer rights from an edition or date."""
+    decisions = {}
+    for grant in policy:
+        if (not isinstance(grant, dict) or
+                set(grant) != {'publication','license','attribution','export','ai','records'} or
+                grant['license'] not in ('ORC', 'OGL') or
+                any(type(grant[k]) is not bool for k in ('export', 'ai')) or
+                not isinstance(grant['records'],list) or not grant['records']):
+            raise ValueError('Incomplete catalogue review')
+        book = label(grant['publication'],160)
+        credit = grant['attribution']
+        if not isinstance(credit,str) or not credit.strip() or len(credit.encode())>20000:
+            raise ValueError('Supply a complete attribution')
+        if grant['license']=='ORC':
+            notice = ("This product is licensed under the ORC License located at the Library of Congress "
+                      "at TX 9-307-067 and available online at various locations. All warranties are "
+                      "disclaimed as set forth therein.\nAttribution Notice\n" + credit +
+                      "\nReserved Material: All elements reserved under the ORC License.\n"
+                      "Expressly Designated Licensed Material: None.")
+        else:
+            if not all(s in credit for s in ('OPEN GAME LICENSE Version 1.0a','15. COPYRIGHT NOTICE','Open Game Content')):
+                raise ValueError('Supply OGL 1.0a, identification and complete Section 15')
+            notice = credit
+        source = dict(system='pf2e',publication=book,revision=revision,license=grant['license'],
+                      notice=notice,ai=grant['ai'],export=grant['export'])
+        source['id'] = digest(source)
+        for fingerprint in grant['records']:
+            if not re.fullmatch('[a-f0-9]{64}',fingerprint) or fingerprint in decisions:
+                raise ValueError('Invalid or duplicate approved record')
+            decisions[fingerprint] = source
+    return decisions
+
+
+def record_digest(doc, candidate):
+    # Identical public statistics can have distinct embedded provenance.
+    # Bind both passes to the exact source without storing any source prose.
+    return digest([doc, candidate])
+
+
+def projection(doc, pack, glossary, targets, prose=False):
+    try:
+        data = doc['system']
+        meta = data.get('details',{}).get('publication') or data.get('publication') or {}
+        book = label(meta.get('title'), 160)
+        license_id = meta.get('license')
+        if license_id not in ('ORC','OGL'):
+            return
+        row = project(doc, glossary, targets)
+        if row:
+            row.update(pack='pf2e.'+label(pack['name']),publication=book,license=license_id)
+            draft = row.get('draft', {})
+            # Archived mechanics have no place in a redistributable catalogue.
+            draft.pop('preserved',None)
+            if not prose:
+                for part in [draft, *draft.get('actions',[]), *draft.get('passives',[]),
+                             *draft.get('effects',[]), *draft.get('items',[])]:
+                    if 'description' in part:
+                        part['description']=''
+        parts = {key:{} for key in KINDS}
+        collect(parts, doc)
+        for item in doc.get('items',[]):
+            collect(parts,item)
+        choices = {k:list(v.values()) for k,v in parts.items() if v}
+        if row or choices:
+            return dict(publication=book,license=license_id,pack=pack['name'],
+                        title=label(doc['name']),entry=row,choices=choices)
+    except INVALID:
+        return
+
+
+def build(root, revision, policy=(), inventory=False, *, observer=None, registered=None):
+    decisions = approved(policy,revision)
+    if registered:
+        for grant in registered["grants"]:
+            source = dict(system="pf2e", revision=revision,
+                          **{k:v for k,v in grant.items() if k!="records"})
+            source["id"] = digest(source)
+            for key in grant["records"]:
+                if key in decisions:
+                    raise ValueError("Duplicate generated approval")
+                decisions[key] = source
+    sources = {}
+    candidates = []
+
     manifest = json.loads((root/'system.pf2e.json').read_text(encoding='utf8'))
     if manifest['id'] != 'pf2e':
         raise ValueError('Expected PF2e')
@@ -780,26 +870,48 @@ def build(root, revision):
                 continue
             if pack.get("type", "Item") == "Item":
                 remember_item(targets, pack["name"], doc)
-            collect(by_kind, doc)
-            if isinstance(doc.get("items"), list):
-                for item in doc["items"]:
-                    collect(by_kind, item)
-            try:
-                row = project(doc, glossary, targets)
-                if row:
-                    rows.append(dict(row, pack='pf2e.'+label(pack['name'])))
-            except (ValueError, KeyError, TypeError, AttributeError):
-                continue
-    if not rows or len(rows)>40000:
-        raise ValueError('No compatible records or index too large')
+            for prose in (False,True):
+                candidate = projection(doc,pack,glossary,targets,prose)
+                if observer:
+                    observer(doc, pack, candidate)
+                    break
+                if not candidate:
+                    break
+                key = record_digest(doc,candidate) if registered else digest(candidate)
+                if inventory:
+                    if not candidates or candidates[-1]['sha256']!=key:
+                        candidates.append(dict(sha256=key,prose=prose,**candidate))
+                    continue
+                grant = decisions.pop(key,None) if registered else decisions.get(key)
+                if grant is None:
+                    if registered:
+                        break
+                    continue
+                if any(grant[k]!=candidate[k] for k in ('publication','license')):
+                    raise ValueError('Record does not match the reviewed publication')
+                sid = grant['id']
+                sources[sid]=grant
+                if candidate['entry']:
+                    rows.append(dict(candidate['entry'],source=sid))
+                for kind,parts in candidate['choices'].items():
+                    for part in parts:
+                        name = part if isinstance(part,str) else part['name']
+                        by_kind[kind].setdefault(name.casefold(),dict(value=part,source=sid))
+                break
+    if inventory:
+        return dict(revision=revision,candidates=candidates)
+    if registered and decisions:
+        raise ValueError("Approved records changed during compilation")
+    if len(rows)>40000:
+        raise ValueError('Too many imported records')
     choices = {key: [values[k] for k in sorted(values)] for key, values in by_kind.items()}
     return dict(system='pf2e', revision=label(revision), entries=rows, choices=choices,
-                format=FORMAT, projection=PROJECTION)
+                sources=sources,review=digest(policy),format=FORMAT, projection=PROJECTION)
 
 
 def publish(index, path, *, container_readable=False):
     blob=json.dumps(index, ensure_ascii=False, separators=(',',':'), allow_nan=False).encode()
-    if len(blob)>LIMIT:
+    if len(blob)>(4*LIMIT if 'candidates' in index else LIMIT):
         raise ValueError('Index size exceeds limit')
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
@@ -813,9 +925,56 @@ def publish(index, path, *, container_readable=False):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
+    return hashlib.sha256(blob).hexdigest()
 
 
 def refresh(args):
+    mode = getattr(args, "policy", None)
+    discover = getattr(args, "discover", False)
+    manifest = getattr(args, "manifest", None)
+    if manifest and not mode:
+        raise ValueError("--manifest requires --policy")
+    if discover and (args.container_readable or args.daily):
+        raise ValueError("Discovery is a private, one-shot report")
+    paths = [path.resolve() for path in (args.output, mode, args.review, manifest) if path]
+    if len(paths)!=len(set(paths)):
+        raise ValueError("Keep review inputs, manifest and cache separate")
+    if mode or discover:
+        import runpy
+        compiler = runpy.run_path(str(Path(__file__).with_name("pf2e_policy.py")))
+        config = compiler["read"](mode) if mode else {}
+    def manifest_matches(current):
+        if not manifest:
+            return True
+        if (manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > LIMIT
+                or manifest.stat().st_mode & 0o777 != 0o600):
+            return False
+        try:
+            return current.get("manifest_sha256") == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        except OSError:
+            return False
+
+    def generate(root, revision):
+        if not (mode or discover):
+            return build(root,revision,policy,args.inventory)
+        old = None
+        if mode and args.output.is_file() and args.output.stat().st_size<=LIMIT:
+            try:
+                old=json.loads(args.output.read_bytes())
+            except (ValueError, RecursionError):
+                pass
+            if not isinstance(old,dict) or not isinstance(old.get("fingerprints"),dict):
+                old=None
+        data, grants=compiler["compile_index"](root,revision,config,globals(),old,discover)
+        if manifest:
+            data["manifest_sha256"]=publish(grants,manifest)
+        return data
+    policy=json.loads(args.review.read_text(encoding='utf8')) if args.review else []
+    if not isinstance(policy,list):
+        raise ValueError('Expected a JSON array of reviewed publications')
+    if args.inventory and (args.daily or args.container_readable):
+        raise ValueError('Keep review inventories private and separate from the published cache')
+
     if args.ref:
         import subprocess
         def git(*params):
@@ -825,25 +984,33 @@ def refresh(args):
         upstream='https://github.com/foundryvtt/pf2e.git'
         refs=git('ls-remote','--exit-code',upstream,'refs/heads/'+args.ref,'refs/tags/'+args.ref,'refs/tags/'+args.ref+'^{}').splitlines()
         rev=refs[-1].split()[0]
-        if args.output.is_file() and args.output.stat().st_size <= LIMIT:
+        if not args.inventory and args.output.is_file() and args.output.stat().st_size <= LIMIT:
             try:
                 current = json.loads(args.output.read_bytes())
             except (ValueError, RecursionError):
                 current = None
             # Replace a damaged cache or one produced for a different deployment mode.
-            if (isinstance(current, dict) and current.get('system') == 'pf2e'
-                    and current.get('format') == FORMAT and current.get('projection') == PROJECTION
-                    and current.get('revision') == rev and current.get('entries')
+            if (not discover and isinstance(current, dict) and manifest_matches(current) and current.get('system') == 'pf2e'
+                    and current.get('format') == (7 if mode else FORMAT) and current.get('projection') == ('policy-mechanics-v1' if mode else PROJECTION)
+                    and current.get('revision') == rev and current.get('review')==digest(config if mode else policy)
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):
                 return
         with tempfile.TemporaryDirectory() as folder:
             git('clone','--quiet','--depth=1','--filter=blob:none','--sparse','--branch',args.ref,upstream,folder)
             if git('-C',folder,'rev-parse','HEAD')!=rev:
                 raise ValueError('Upstream revision changed during refresh')
-            git('-C',folder,'sparse-checkout','set','packs/pf2e','static/lang')
-            index=build(Path(folder),rev)
+            git('-C',folder,'sparse-checkout','set','packs/pf2e','static/lang','static/licenses')
+            index=generate(Path(folder),rev)
     else:
-        index=build(args.source, args.revision)
+        index=generate(args.source, args.revision)
+    if discover:
+        publish(index,args.output)
+        print("Private publication groups",len(index["publications"]))
+        return
+    if args.inventory:
+        publish(index,args.output)
+        print('Private review candidates',len(index['candidates']))
+        return
     publish(index,args.output,container_readable=args.container_readable)
     print('PF2e cache updated',len(index['entries']),flush=True)
 
@@ -857,6 +1024,12 @@ if __name__ == '__main__':
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--container-readable', action='store_true',
                         help='Make the generated pack index readable by the container UID (0644)')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--policy",type=Path,help="Reviewed PF2e publication policy in YAML")
+    mode.add_argument("--discover",action="store_true",help="Private publication, credit and label inventory")
+    parser.add_argument("--manifest",type=Path,help="Write the exact private generated approval manifest")
+    mode.add_argument('--review',type=Path,help='Approved publication and content manifest')
+    mode.add_argument('--inventory',action='store_true',help='Private review candidates only. Never mount this file.')
     parser.add_argument('--daily',action='store_true')
     options=parser.parse_args()
     while True:

@@ -455,6 +455,7 @@ function sendWizard({epoch,relay,world,token,draft,approval}) {
                 if(!submitted && message.op==='ready') {
                     const features=Array.isArray(message.features)?message.features:null
                     if(approval && !features?.includes('wizard_grant'))return failed()
+                    if(draft.game_notices && !features?.includes('wizard_notices'))return finish('unsupported_notices')
                     if(draft.artwork && !features?.includes('wizard_artwork'))return finish('unsupported_artwork')
                     if([draft,...(draft.attacks||[])].some(a=>a.range_increment!=null || a.range_max!=null)
                         && !features?.includes('strike_range'))return finish('unsupported_range')

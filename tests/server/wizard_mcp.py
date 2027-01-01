@@ -1,12 +1,18 @@
 """Model proposal boundaries with a temporary local database and two servers."""
 import json
+import hashlib
 import subprocess
+import urllib.request
 from pathlib import Path
 from accounts import api
 from media import database, server, uid
 
 
 def exercise(env, west, east):
+    with urllib.request.urlopen(east+"/licenses.json",timeout=5) as response:
+        notices=json.load(response)
+        assert any(n["name"]=="Game content · Revised bestiary" and n["license"]=="ORC" for n in notices)
+        assert "Sentinel" not in json.dumps(notices)
     password=env['PWQ_ADMIN_PASSWORD']
     owner=api(west,'/login',body=dict(username='admin',password=password))['token']
     wid=api(west,'/workspaces',owner)[0]['id']
@@ -50,6 +56,7 @@ def exercise(env, west, east):
     assert call('publish') is None
     assert call('wizard_templates',kind='reference',query='Signal')['templates'][0]['title']=='Signal'
     response=call('wizard_templates',kind='monster',query='Sentinel')['templates'][0]
+    assert 'game_sources' not in response and 'Attribution Notice' not in json.dumps(response)
     assert response['preserved_count']==1 and 'preserved' not in response['draft']
     assert schemas["wizard_templates"]["properties"]["remaster"]["type"]=="boolean"
     url=path+"/templates?kind=monster&q=Sentinel"
@@ -86,7 +93,11 @@ def exercise(env, west, east):
     assert call('suggest_monster',base=1,**original) is None
     choices={"choices":{"actions":[{"name":"Signal","cost":1}]}}
     assert call('wizard_components',kind="actions",query="SiG")==choices
-    assert api(east,path+"/choices?kind=actions&q=Signal",gm)==choices
+    response=api(east,path+"/choices?kind=actions&q=Signal",gm)
+    assert response["choices"]==choices["choices"]
+    assert response["choice_sources"][0]["game_sources"][0]["license"]=="ORC"
+    assert api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]["ai"] is False
+    assert call('wizard_templates',kind='reference',query='Local')['templates']==[]
     api(east,path+"/choices?kind=actions&q=Signal",owner,status=403)
     rules=[dict(key="Resistance",type="cold",value=5)]
     assert call('validate_rule_elements',rules=rules)=={"valid":True}
@@ -113,6 +124,7 @@ def exercise(env, west, east):
     assert summary['collection']=='Coast/Ferry' and summary['status']=='draft'
     assert call('suggest_encounter',**proposal) is None
     assert api(west,path,gm)['drafts'][0]['origin']=='mcp'
+    assert api(west,path,gm)['drafts'][0]['game_sources'][0]['publication']=='Synthetic source'
     assert call('suggest_item',base=2,name='Key',item_type='treasure',description='',level=0,rarity='common',price_gp=3,bulk='L')['revision']==3
     monster=dict(base=3,name='Heron',description='',level=2,ac=14,hp=30,speed=20,
                  fortitude=3,reflex=4,will=5,perception=6,strike='Beak',damage='1d6+1',damage_type='piercing',attack=5)
@@ -201,6 +213,38 @@ def exercise(env, west, east):
     api(west,path+'/mcp',gm,method='DELETE')
     rpc(key,status=401)
     key=api(west,path+'/mcp',gm,dict(context=False))['token']
+    # A client can claim only operator-approved sources. Omitted fields
+    # on a later edit cannot shed the source or opt it into AI processing.
+    catalogue=Path(env["PWQ_PF2E_CACHE"])
+    data=json.loads(catalogue.read_bytes())
+    data.update(format=7,projection="policy-mechanics-v1",notices={})
+    for item in data["sources"].values():
+        body=item.pop("notice")
+        if item["license"]=="OGL":
+            body+="X"*65000
+        nid=hashlib.sha256(body.encode()).hexdigest()
+        item.update(notice_id=nid)
+        data["notices"][nid]=body
+    # An archive is invalid even when the new format and hashes look correct.
+    catalogue.write_text(json.dumps(data))
+    assert not api(east,path+"/templates?kind=reference&q=Local",gm)["templates"]
+    for row in data["entries"]:
+        row.get("draft",{}).pop("preserved",None)
+    catalogue.write_text(json.dumps(data))
+    source=api(east,path+"/templates?kind=reference&q=Local",gm)["templates"][0]["game_sources"][0]
+    base=api(west,path,gm)["revision"]
+    entry=dict(base=base,draft=dict(template,name="Reviewed sample"))
+    api(west,path,gm,dict(entry,source_ids=["f"*64]),status=409)
+    api(west,path,gm,dict(entry,game_sources=[source]),status=422)
+    snapshot=api(west,path,gm,dict(entry,source_ids=[source["id"]]))
+    saved=next(r for r in snapshot["drafts"] if r["draft"]["name"]=="Reviewed sample")
+    assert saved["game_sources"]==[source]
+    assert len(snapshot["game_notices"][source["notice_id"]])>65000
+    Path(env["PWQ_PF2E_CACHE"]).unlink()
+    updated=api(east,path,gm,dict(entry,id=saved["id"],base=base+1))
+    assert updated["game_notices"]==snapshot["game_notices"]
+    assert next(r for r in updated["drafts"] if r["id"]==saved["id"])["game_sources"]==[source]
+    assert all(r["id"]!=saved["id"] for r in call("wizard_status")["drafts"])
     api(west,'/logout',gm,{},status=204)
     rpc(key,status=401)
 
@@ -211,13 +255,26 @@ if __name__=='__main__':
         archive=[dict(name='Signal',kind='action',data=dict(amount=5))]
         template=dict(system='pf2e',kind='monster',name='Sentinel',description='',level=1,ac=14,
                       hp=30,speed=20,fortitude=3,reflex=4,will=5,perception=6,preserved=archive)
-        path.write_text(json.dumps(dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
+        cache=dict(system='pf2e',revision='test',choices={'actions':[{'name':'Signal','cost':1},{'name':'Signal','script':'no'}]},entries=[
             dict(title='Sentinel',pack='pf2e.synthetic',draft=template),
             dict(title="Sentinel legacy",pack="pf2e.synthetic",draft=template,
                  remaster=False,publication="Early bestiary"),
             *(dict(title=f"Sentinel {i}",pack="pf2e.synthetic",draft=template,
                    remaster=True,publication="Revised bestiary") for i in range(21)),
-            dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action') ])))
+            dict(title='Signal',pack='pf2e.actions',kind='reference',summary='action'),
+            dict(title='Local only',pack='pf2e.actions',kind='reference',summary='action') ])
+        cache.update(format=6,projection='reviewed-content-v1',sources={})
+        for i,row in enumerate(cache['entries']):
+            key=f"{i:064x}"
+            row.update(source=key,license="ORC",publication=row.get("publication","Synthetic source"))
+            notice="TX 9-307-067 Attribution Notice Reserved Material "+row["publication"]
+            if row["title"]=="Local only":
+                notice="OPEN GAME LICENSE Version 1.0a 15. COPYRIGHT NOTICE Open Game Content "
+                row["license"]="OGL"
+            cache["sources"][key]=dict(id=key,system="pf2e",revision="test",publication=row["publication"],
+                license=row["license"],notice=notice,ai=row["title"]!="Local only",export=True)
+        cache["choices"]["actions"]=[dict(value=v,source="0"*64) for v in cache["choices"]["actions"]]
+        path.write_text(json.dumps(cache))
         fixture['PWQ_PF2E_CACHE']=str(path)
         with server(fixture) as first,server(fixture) as second:
             exercise(fixture,first,second)

@@ -219,6 +219,8 @@ impl App {
                         return;
                     };
                     let name = s(v, "name").to_owned();
+                    let sources = Wizard::provenance(v);
+                    self.accounts.wizard.remember(sources);
                     self.set(&format!("wizard-{i}-name"), name);
                     self.set(&format!("wizard-{i}-level"), level.to_string());
                     let w = &mut self.accounts.wizard;
@@ -245,6 +247,7 @@ impl App {
                 let entry = b.current.clone();
                 let copy = a == "copy";
                 self.wizard_edit("monster", &entry["draft"]);
+                self.accounts.wizard.remember(Wizard::provenance(&entry));
                 self.set("wizard-collection", s(&entry, "collection"));
                 let b = &mut self.accounts.wizard.monsters;
                 b.results = Value::Null;

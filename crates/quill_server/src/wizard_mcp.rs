@@ -48,7 +48,7 @@ async fn issue(
     let token = format!("pwq_wiz_{}", auth::secret());
     sqlx::query("INSERT INTO wizard_keys(workspace_id,campaign_id,issuer,device,digest,context,expires)
  VALUES($1,$2,$3,$4,$5,$6,now()+interval '24 hours')
- ON CONFLICT(workspace_id,campaign_id,issuer) DO UPDATE SET device=excluded.device,digest=excluded.digest,context=excluded.context,expires=excluded.expires")
+ ON CONFLICT(workspace_id,campaign_id,issuer) DO UPDATE SET device=excluded.device,digest=excluded.digest,context=excluded.context,expires=excluded.expires,game_sources='[]'")
  .bind(w).bind(c).bind(user.id).bind(user.device).bind(auth::digest(&token)).bind(data.context).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(
@@ -104,8 +104,8 @@ async fn call(
     let digest = auth::digest(token);
     let (user, w, c) = auth::wizard_subject(&state.pool, &digest).await?;
     let mut tx = wizard::authorise(&state.pool, &user, w, c).await?;
-    let context:bool=sqlx::query_scalar("SELECT context FROM wizard_keys WHERE digest=$1 AND workspace_id=$2 AND campaign_id=$3 AND issuer=$4 AND device=$5 AND expires>clock_timestamp() FOR SHARE")
- .bind(digest).bind(w).bind(c).bind(user.id).bind(user.device).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
+    let (context,mut sources):(bool,Value)=sqlx::query_as("SELECT context,game_sources FROM wizard_keys WHERE digest=$1 AND workspace_id=$2 AND campaign_id=$3 AND issuer=$4 AND device=$5 AND expires>clock_timestamp() FOR UPDATE")
+ .bind(&digest).bind(w).bind(c).bind(user.id).bind(user.device).fetch_optional(&mut *tx).await?.ok_or(UNAUTH)?;
     enabled(&mut tx, user.id).await?;
     let policy = auth::access::Policy::load(&mut tx, w, c, user.id).await?;
     if !policy.copy || !policy.edit {
@@ -164,7 +164,26 @@ async fn call(
                 revision,
             };
             match scope.run(&mut tx, name, args).await {
-                Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}]}),
+                Ok(mut value) => {
+                    let prior = sources.clone();
+                    if let Err(e) = retain_notices(name, &mut value, &mut sources) {
+                        return Ok(error(-32602, e.1));
+                    }
+                    if sources != prior {
+                        wizard::rights::register(&mut tx, &sources).await?;
+                        sqlx::query("UPDATE wizard_keys SET game_sources=$2 WHERE digest=$1")
+                            .bind(&digest)
+                            .bind(&sources)
+                            .execute(&mut *tx)
+                            .await?;
+                    }
+                    if name.starts_with("suggest_") && sources != json!([]) {
+                        let id = Uuid::deserialize(&value["draft_id"]).map_err(|_| INVALID)?;
+                        sqlx::query("UPDATE wizard_drafts SET game_sources=$4 WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3")
+ .bind(w).bind(c).bind(id).bind(&sources).execute(&mut *tx).await?;
+                    }
+                    json!({"content":[{"type":"text","text":value.to_string()}]})
+                }
                 Err(ApiError(status, message)) if status.is_client_error() => {
                     return Ok(error(-32602, message));
                 }
@@ -175,4 +194,41 @@ async fn call(
     };
     tx.commit().await?;
     Ok(Json(json!({"jsonrpc":"2.0","id":id,"result":result})).into_response())
+}
+
+// A model need not reproduce credits or identify its sources correctly.
+// Keep the union on the key and strip it before serialising tool output.
+fn retain_notices(name: &str, result: &mut Value, held: &mut Value) -> ApiResult<()> {
+    let rows = held.as_array_mut().ok_or(INVALID)?;
+    let mut capture = |entry: &mut Value| -> ApiResult<()> {
+        if let Some(Value::Array(sources)) =
+            entry.as_object_mut().and_then(|o| o.remove("game_sources"))
+        {
+            for s in sources {
+                if s["ai"] != true {
+                    return Err(DENIED);
+                }
+                wizard::rights::add(rows, &s)?;
+            }
+        }
+        Ok(())
+    };
+    match name {
+        "wizard_templates" | "encounter_monsters" | "wizard_components" => {
+            let key = match name {
+                "wizard_templates" => "templates",
+                "encounter_monsters" => "monsters",
+                _ => "choice_sources",
+            };
+            for entry in result[key].as_array_mut().ok_or(INVALID)? {
+                capture(entry)?;
+            }
+            if key == "choice_sources" {
+                result.as_object_mut().ok_or(INVALID)?.remove(key);
+            }
+        }
+        "read_wizard_action" => capture(result)?,
+        _ => {}
+    }
+    Ok(())
 }

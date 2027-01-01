@@ -24,6 +24,12 @@
 <section id="servers" aria-labelledby="poolTitle"><h2 id="poolTitle">Server pools</h2><div id="pools"></div>
 <p id="poolHint" hidden>Check the pool’s readiness probe, then inspect the writer, storage and event listener for each replica.</p></section>
 <section aria-labelledby="queueTitle"><h2 id="queueTitle">Worker queues</h2><div id="queues"></div></section>
+<details id="catalogue" hidden><summary id="catalogue-title">Game content review</summary>
+<p id="catalogue-counts"></p>
+<p>Review the publication and its credits in the private inventory. Update the operator policy and refresh the pack cache to apply a decision.</p>
+<label>Filter publication or reason<input id="catalogue-query" type="search" autocomplete="off"></label>
+<div id="catalogue-list" role="region" aria-label="Pending publication decisions" tabindex="0"></div>
+</details>
 <details id="trend"><summary id="trend-title">Recent health</summary>
 <p id="trend-help">Last 20 successful checks, newest first. Cleared on lock.</p>
 <div id="history" tabindex="0" role="region" aria-labelledby="trend-title" aria-describedby="trend-help">

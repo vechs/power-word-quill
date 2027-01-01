@@ -99,7 +99,13 @@ impl Issuer {
         draft: &Value,
     ) -> ApiResult<Value> {
         let wire = format!(r#"{{"op":"wizard","draft":{draft}}}"#);
-        if wire.len() > 32768 {
+        if wire.len()
+            > if draft.get("game_notices").is_some() {
+                196608
+            } else {
+                32768
+            }
+        {
             return Err(INVALID);
         }
         let digest = encode(digest::digest(&digest::SHA256, wire.as_bytes()).as_ref());

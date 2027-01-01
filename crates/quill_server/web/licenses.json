@@ -6,6 +6,12 @@
     "text": "MIT License\n\nCopyright (c) 2026 James Mittermair\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
   },
   {
+    "name": "Game content",
+    "role": "",
+    "license": "Source notices",
+    "text": "Game content has separate terms from the application. The software licence does not cover third-party books, illustrations or game data.\n\nCampaign Wizard shows the publication and applicable notice on reviewed creations. The connected server lists active catalogue notices under Game content in Licenses. Keep notices with copies and exports. Reserved material and premium artwork require separate permission. No publisher endorsement is implied.\n"
+  },
+  {
     "name": "Earshot",
     "role": "Local voice activity detection",
     "license": "MIT",
