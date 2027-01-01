@@ -50,7 +50,10 @@ fn components(kind: &str, props: &mut Value, label: &Value) {
     for key in ["actions", "items", "passives", "effects"] {
         let mut fields = json!({"name":label,"description":{"type":"string","maxLength":500}});
         if key == "actions" {
-            fields["cost"] = number(1, 3);
+            fields["cost"] = json!({
+                "enum": [0, 1, 2, 3, "reaction"],
+                "description": "Use 0 for free, 1–3 for regular actions and 'reaction' for triggered reactions. Describe triggers in the description. Confirm unknown costs with the GM."
+            });
             fields["description"]["minLength"] = json!(1);
         }
         let mut entry = object(fields);

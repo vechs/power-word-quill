@@ -116,7 +116,10 @@ impl App {
         // not silently treat a reaction or free action as a one-action ability.
         if !v.is_null() {
             for (k, _, field) in specs("pf2e", section.field) {
-                if matches!(field, Number(_, _, _) | Text(_)) && v[k].is_null() && *k != "name" {
+                if matches!(field, ActionCost | Number(_, _, _) | Text(_))
+                    && v[k].is_null()
+                    && *k != "name"
+                {
                     self.set(&key(&prefix, k), "");
                 }
             }

@@ -36,6 +36,22 @@ class PackTests(unittest.TestCase):
         self.assertEqual(rows["actions"]["day guard"],dict(name="Day guard",cost=1))
         self.assertNotIn("private prose",json.dumps(rows))
 
+    def test_only_explicit_free_actions_have_zero_cost(self):
+        npc = self.monster()
+        rows = {k: {} for k in cache["KINDS"]}
+        for kind, value in (("free", None), ("reaction", None), ("action", 0), ("passive", None)):
+            item = dict(type="action", name=kind, system={"actionType": {"value": kind},
+                        "actions": {"value": value}})
+            cache["collect"](rows, item)
+            npc["items"].append(item)
+        self.assertEqual(rows["actions"]["free"]["cost"], 0)
+        self.assertNotIn("cost", rows["actions"]["action"])
+        self.assertEqual(rows["actions"]["reaction"]["cost"], "reaction")
+        self.assertNotIn("cost", rows["passives"]["passive"])
+        row = cache["project"](npc)
+        self.assertIn(dict(name="free", cost=0, description=""), row["draft"]["actions"])
+        self.assertEqual(row["omitted"], ["action"])
+
     @staticmethod
     def monster():
         return dict(type="npc", name="Harbour watch", system={
@@ -92,10 +108,10 @@ class PackTests(unittest.TestCase):
             dict(type="weapon", name="Hidden <markup>", system={})
         ])
         row = cache["project"](npc)
-        self.assertEqual(row["omitted"], ["Blast","Riposte","Observe","Guard"])
+        self.assertEqual(row["omitted"], ["Blast","Observe","Guard"])
         self.assertEqual(row["draft"]["strike"], "Sword")
         self.assertNotIn("attacks", row["draft"])
-        self.assertNotIn("actions", row["draft"])
+        self.assertEqual(row["draft"]["actions"], [dict(name="Riposte", cost="reaction", description="")])
         self.assertEqual(row["draft"]["passives"], [dict(name="Guard",description="")])
         self.assertFalse(any(s in json.dumps(row) for s in ("Compendium", "00112233", "markup", "condition")))
 

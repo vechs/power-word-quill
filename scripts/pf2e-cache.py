@@ -15,7 +15,7 @@ LIMIT = 16 * 1024 * 1024
 REFERENCE = {"ancestry", "class", "feat", "spell", "action", "heritage", "background"}
 DAMAGE = {"slashing", "piercing", "bludgeoning", "fire", "cold", "electricity"}
 PHYSICAL = {"ammo", "armor", "backpack", "book", "consumable", "equipment", "shield", "treasure", "weapon"}
-FORMAT = 3
+FORMAT = 4
 CAPS = dict(actions=8, passives=8, effects=8, items=8, attacks=6, traits=16, languages=16, skills=12)
 KINDS = tuple(CAPS)
 # Match the public draft contract. Never use the first damage roll as a stand-in
@@ -139,7 +139,11 @@ def component(doc):
         action = data["actionType"]["value"]
         group = "passives" if action == "passive" else "actions"
         cost = (data.get("actions") or {}).get("value")
-        if action == "action" and type(cost) is int and 1 <= cost <= 3:
+        if action == "free":
+            row["cost"] = 0
+        elif action == "reaction":
+            row["cost"] = "reaction"
+        elif action == "action" and type(cost) is int and 1 <= cost <= 3:
             row["cost"] = cost
     elif kind == "effect":
         group = "effects"

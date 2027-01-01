@@ -69,7 +69,7 @@ impl Controls {
             .text_color(rgb(tint))
     }
 
-    /// Show overlapping diamonds at the same scale for every cost.
+    /// Draw each action symbol at the same height.
     pub fn action_pips(self, cost: quill_design::pf2e_editor::ActionPips) -> gpui::Svg {
         let (glyph, width, _) = cost.display();
         self.glyph(glyph.path(), 16., self.palette.accent)

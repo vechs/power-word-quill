@@ -1,14 +1,15 @@
 use super::*;
 mod components;
 pub(super) use components::{Parts, rule_details, supported_rule};
-use quill_design::pf2e_editor::DAMAGE;
+use quill_design::pf2e_editor::{ActionPips, DAMAGE};
 pub(super) enum Field {
+    ActionCost,
     Number(i32, i32, i32),
     Text(&'static str),
     Description,
     Choice(&'static [&'static str]),
 }
-use Field::{Choice, Description, Number, Text};
+use Field::{ActionCost, Choice, Description, Number, Text};
 pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'static str, Field)] {
     if system == "dnd5e" && kind != "encounter" {
         const CR: &[&str] = &[
@@ -124,7 +125,7 @@ pub(super) fn specs(system: &str, kind: &str) -> &'static [(&'static str, &'stat
         ],
         "action" => &[
             ("name", "Action name", Text("")),
-            ("cost", "Action cost", Number(1, 3, 1)),
+            ("cost", "Action cost", ActionCost),
             ("description", "Action description", Description),
         ],
         "encounter" => &[
@@ -150,6 +151,7 @@ impl App {
         for (k, _, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let value = if draft[k].is_null() {
                 match spec {
+                    ActionCost => "1".into(),
                     Number(_, _, d) => d.to_string(),
                     Text(d) => (*d).into(),
                     Description => String::new(),
@@ -193,6 +195,18 @@ impl App {
                     labelled(
                         name,
                         match spec {
+                            ActionCost => {
+                                let mut choices =
+                                    vec![(String::new(), "Choose action cost".to_owned())];
+                                choices.extend(
+                                    ActionPips::CHOICES
+                                        .into_iter()
+                                        .map(|(id, symbol)| (id.into(), symbol.display().2.into())),
+                                );
+                                let mut node = select(&key, value, choices);
+                                node.options[0].disabled = true;
+                                node
+                            }
                             Number(min, max, _) => Node {
                                 min: min.to_string(),
                                 max: max.to_string(),
@@ -213,6 +227,15 @@ impl App {
         for (k, title, spec) in specs(s(&self.accounts.wizard.data, "system"), kind) {
             let raw = self.get(&key(prefix, k)).trim();
             row[k] = match spec {
+                ActionCost => match raw {
+                    "reaction" => json!("reaction"),
+                    _ => json!(
+                        raw.parse::<u8>()
+                            .ok()
+                            .filter(|&n| raw.len() == 1 && n <= 3)
+                            .ok_or("Choose an action cost.")?
+                    ),
+                },
                 Number(min, max, _) => json!(
                     raw.parse::<i32>()
                         .ok()

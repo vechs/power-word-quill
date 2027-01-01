@@ -67,7 +67,7 @@ fn choice(kind: &str, row: &Value) -> bool {
     }
     fields.iter().all(|(k, v)| match k.as_str() {
         "name" => true,
-        "cost" if kind == "actions" => v.as_i64().is_some_and(|n| (1..=3).contains(&n)),
+        "cost" if kind == "actions" => pf2e::valid_action_cost(v),
         "rules" if kind != "skills" => pf2e::validate_rules(v),
         _ => false,
     })

@@ -67,15 +67,17 @@ def exercise(env, west, east):
     assert call('suggest_monster',**monster,script='no') is None
     action=dict(name='Gust',cost=2,description='A flap of wings.',rules=rules)
     assert call('suggest_monster',**monster,actions=[dict(action, rules=[])]) is None
-    assert call('suggest_monster',**monster,actions=[action])['revision']==4
+    actions=[action,dict(action,name="Sidestep",cost="reaction"),dict(action,name="Signal",cost=0)]
+    assert call('suggest_monster',**monster,actions=actions)['revision']==4
     drafts={e['draft']['kind']:e['draft'] for e in api(west,path,gm)['drafts']}
-    assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==[action]
+    assert drafts['item']['item_type']=='treasure' and drafts['monster']['actions']==actions
     mid=next(r['id'] for r in call("wizard_status")["drafts"] if r["kind"]=="monster")
     assert call('read_wizard_action',id=mid,index=0,base=4) is None
     old=key
     key=api(west,path+'/mcp',gm,dict(context=True))['token']
     rpc(old,status=401)
-    assert call('read_wizard_action',id=mid,index=0,base=4)==action
+    for index, expected in enumerate(actions):
+        assert call('read_wizard_action',id=mid,index=index,base=4)==expected
     assert call('read_wizard_action',id=mid,index=0,base=3) is None
     sid,line=uid(),uid()
     def sql(text):

@@ -29,7 +29,7 @@ function syntheticIndex(){
         }
         return {title,kind:'monster',pack:'pf2e.coast',draft}
     })
-    return {format:3,system:'pf2e',revision:'synthetic',entries}
+    return {format:4,system:'pf2e',revision:'synthetic',entries}
 }
 
 async function exercise(origin,_,password){
@@ -115,13 +115,16 @@ async function exerciseWorkspace(host,url,password){
         Perception:9,Attack:12,'Damage dice':'1d8+5',Adjustment:'elite'
     })) await fill(label,value)
     await click('Actions · 0')
+    let totalActions=0
     for(const [cost,name,description] of [
+        ['reaction','Catch the line','When a sailor falls, pull them back aboard.'],
+        [0,'Signal the crew','Raise the lantern.'],
         [1,'Sound the bell','Alert the harbour patrol.'],
         [2,'Shield the pier','Raise the harbour barricade.'],
         [3,'Summon the tide','Flood the lower quay.']
     ]){
         await click('Add custom')
-        await wait(`document.querySelectorAll('.wizard-workspace label span').length>0 && [...document.querySelectorAll('.wizard-workspace label span')].filter(el=>el.textContent==='Action name').length===${cost}`)
+        await wait(`document.querySelectorAll('.wizard-workspace label span').length>0 && [...document.querySelectorAll('.wizard-workspace label span')].filter(el=>el.textContent==='Action name').length===${++totalActions}`)
         await fill('Action name',name)
         await fill('Action description',description)
         await fill('Action cost',cost)
@@ -139,9 +142,9 @@ async function exerciseWorkspace(host,url,password){
     await wait(has('Shell armour'))
     const pips = "[...document.querySelectorAll('[data-action-pips]')]"
     assert.deepEqual(await evaluate(pips+'.map(el=>el.getAttribute("aria-label"))'),
-        ['Sound the bell, 1 action','Shield the pier, 2 actions','Summon the tide, 3 actions'])
+        ['Catch the line, Reaction','Signal the crew, Free action','Sound the bell, 1 action','Shield the pier, 2 actions','Summon the tide, 3 actions'])
     assert.deepEqual(await evaluate(pips+'.map(el=>getComputedStyle(el, "::before").width)'),
-        ['16px','24px','32px'])
+        ['16px','16px','16px','24px','32px'])
     await wait(has('elite'))
     await shots('monster-review')
     await click('Back to library')
@@ -153,6 +156,7 @@ async function exerciseWorkspace(host,url,password){
     await click('Guardians · 1')
     await click('Tidewatch Sentinel · Saved')
     await wait(has('Shell armour'))
+    assert.deepEqual(await evaluate(pips+'.slice(0,2).map(el=>el.title)'), ['Reaction','Free action'])
     await shots('monster')
     await host.visit(url+'wizard')
     await wait(has('Coast · 1'))

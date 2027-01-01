@@ -94,10 +94,12 @@ impl Wizard {
 
 fn action_heading(action: &Value, index: usize) -> Node {
     let mut title = text("strong", s(action, "name"));
-    if let Some(cost) = action["cost"]
-        .as_u64()
-        .and_then(quill_design::pf2e_editor::ActionPips::from_cost)
-    {
+    use quill_design::pf2e_editor::ActionPips;
+    let symbol = match &action["cost"] {
+        Value::String(kind) if kind == "reaction" => Some(ActionPips::Reaction),
+        cost => cost.as_u64().and_then(ActionPips::from_cost),
+    };
+    if let Some(cost) = symbol {
         title.action_pips = Some(cost);
         title.key = format!("wizard-action-heading-{index}");
         title.hint = format!("{}, {}", title.text, cost.display().2);

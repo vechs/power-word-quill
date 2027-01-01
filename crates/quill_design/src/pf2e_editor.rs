@@ -1,8 +1,12 @@
 //! Shared PF2e component and automation controls for creation editors.
 
-/// A one-to-three action cost, drawn at a fixed height with half-width overlaps.
+/// Shared action symbols. Regular actions overlap by half a diamond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionPips {
+    /// Free action, shown as a hollow diamond.
+    Free,
+    /// Triggered reaction, shown as a clockwise return arrow.
+    Reaction,
     /// Single action.
     One,
     /// Two actions.
@@ -12,10 +16,20 @@ pub enum ActionPips {
 }
 
 impl ActionPips {
+    /// Stable selection values. Only the reaction is a string on the wire.
+    pub const CHOICES: [(&'static str, Self); 5] = [
+        ("0", Self::Free),
+        ("1", Self::One),
+        ("2", Self::Two),
+        ("3", Self::Three),
+        ("reaction", Self::Reaction),
+    ];
+
     /// Unknown costs must not imply a single action.
     #[must_use]
     pub fn from_cost(cost: u64) -> Option<Self> {
         match cost {
+            0 => Some(Self::Free),
             1 => Some(Self::One),
             2 => Some(Self::Two),
             3 => Some(Self::Three),
@@ -27,6 +41,8 @@ impl ActionPips {
     #[must_use]
     pub fn display(self) -> (crate::Glyph, u8, &'static str) {
         match self {
+            Self::Free => (crate::Glyph::ActionFree, 16, "Free action"),
+            Self::Reaction => (crate::Glyph::ActionReaction, 16, "Reaction"),
             Self::One => (crate::Glyph::ActionOne, 16, "1 action"),
             Self::Two => (crate::Glyph::ActionTwo, 24, "2 actions"),
             Self::Three => (crate::Glyph::ActionThree, 32, "3 actions"),

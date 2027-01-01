@@ -268,8 +268,15 @@ fn treasure_and_creature_actions_round_trip_in_shared_forms() {
         app.accounts_action(&format!("a:wizard-pf:remove:action-{i}"), "");
     }
     app.set("wizard-action-0-name", "Flare");
-    app.set("wizard-action-0-cost", "2");
     app.set("wizard-action-0-description", "A burst of light.");
+    for (choice, expected) in [("0", json!(0)), ("reaction", json!("reaction"))] {
+        app.set("wizard-action-0-cost", choice);
+        let draft = app.wizard_draft().expect("action type");
+        assert_eq!(draft["actions"][0]["cost"], expected);
+        app.wizard_edit("monster", &draft);
+        assert_eq!(app.get("wizard-action-0-cost"), choice);
+    }
+    app.set("wizard-action-0-cost", "2");
     let monster = app.wizard_draft().expect("monster");
     assert_eq!(
         monster["actions"],
@@ -615,7 +622,22 @@ fn action_headings_share_cost_geometry_and_accessible_labels() {
         assert!(icon.contains(&format!("viewBox=\"0 0 {width} 16\"")));
         assert_eq!(icon.matches('M').count(), cost);
     }
-    for cost in [json!(0), json!(4), Value::Null] {
+    for (cost, label, path) in [
+        (json!(0), "Free action", "action-free.svg"),
+        (json!("reaction"), "Reaction", "action-reaction.svg"),
+    ] {
+        let heading = action_heading(&json!({"name":"Tide","cost":cost}), 0);
+        let (glyph, width, spoken) = heading.action_pips.expect("symbol").display();
+        assert_eq!((glyph.path(), width, spoken), (path, 16, label));
+        assert_eq!(heading.hint, format!("Tide, {label}"));
+    }
+    for cost in [
+        json!(-1),
+        json!(4),
+        json!("0"),
+        json!("passive"),
+        Value::Null,
+    ] {
         assert!(
             action_heading(&json!({"name":"Tide","cost":cost}), 0)
                 .action_pips

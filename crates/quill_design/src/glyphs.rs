@@ -19,6 +19,8 @@ macro_rules! glyphs {
 }
 
 glyphs! {
+    ActionFree => "action-free.svg",
+    ActionReaction => "action-reaction.svg",
     ActionOne => "action-one.svg",
     ActionTwo => "action-two.svg",
     ActionThree => "action-three.svg",
@@ -158,6 +160,8 @@ pub fn icons() -> std::collections::HashMap<&'static str, &'static [u8]> {
         };
     }
     [
+        (Glyph::ActionFree.path(), r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M0 8 8 0 16 8 8 16Z M2.6 8 8 2.6 13.4 8 8 13.4Z"/></svg>"#),
+        (Glyph::ActionReaction.path(), r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 2H9.5a5 5 0 0 1 0 10H2M5 9l-3 3 3 3" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#),
         pips!(ActionOne, "16", ""),
         pips!(ActionTwo, "24", "M13 3 16 0 24 8 16 16 13 13 18 8Z"),
         pips!(ActionThree, "32", "M13 3 16 0 24 8 16 16 13 13 18 8Z M21 3 24 0 32 8 24 16 21 13 26 8Z"),

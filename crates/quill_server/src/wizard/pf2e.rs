@@ -73,7 +73,7 @@ enum Draft {
 #[serde(deny_unknown_fields)]
 struct Action {
     name: String,
-    cost: i32,
+    cost: Value,
     #[serde(default, deserialize_with = "nonempty")]
     rules: Vec<Rule>,
     description: String,
@@ -159,6 +159,10 @@ fn encounter(level: i32, size: i32, creatures: &[Creature]) -> ApiResult<Value> 
         json!({"xp":report.xp,"difficulty":report.difficulty,"budgets":budgets,
         "per_creature":report.per_creature,"alternatives":alternatives}),
     )
+}
+
+pub(super) fn valid_action_cost(cost: &Value) -> bool {
+    cost == "reaction" || cost.as_u64().is_some_and(|n| n <= 3)
 }
 
 pub(crate) fn validate_rules(value: &Value) -> bool {
@@ -266,7 +270,7 @@ fn validate_fields(value: &Value, template: bool) -> ApiResult<Value> {
             && actions.iter().all(|action| {
                 rules(&action.rules)
                     && plain(&action.name, false)
-                    && (1..=3).contains(&action.cost)
+                    && valid_action_cost(&action.cost)
                     && (!action.description.trim().is_empty()
                         || template && action.description.is_empty())
                     && action.description.chars().count() <= 500
@@ -349,7 +353,16 @@ mod tests {
         let action = json!({"name":"Flare","cost":2,"description":"A burst of light."});
         monster["actions"] = json!([action, action, action]);
         assert!(validate_draft(&monster).is_ok());
+        monster["actions"][0]["cost"] = json!(0);
+        assert!(validate_draft(&monster).is_ok());
+        monster["actions"][1]["cost"] = json!("reaction");
+        assert!(validate_draft(&monster).is_ok());
         for invalid in [
+            json!([{"name":"Flare","cost":"0","description":"Flash"}]),
+            json!([{"name":"Flare","cost":"passive","description":"Flash"}]),
+            json!([{"name":"Flare","cost":-1,"description":"Flash"}]),
+            json!([{"name":"Flare","cost":null,"description":"Flash"}]),
+            json!([{"name":"Flare","description":"Flash"}]),
             json!(vec![action; 9]),
             json!([]),
             json!(null),
