@@ -76,6 +76,7 @@ fn draft_edits_are_versioned_and_xp_comes_from_server() {
         app.set("wizard-name", "Harbour");
         app.accounts_action("a:wizard-save", "");
         assert_eq!(last(&app)["body"]["id"], "x");
+        assert!(last(&app)["body"].get("strike_ranges").is_none());
         assert_eq!(last(&app)["body"]["base"], 3);
     }
 }
@@ -1093,10 +1094,12 @@ fn reusable_monsters_are_private_by_default_and_version_bound() {
         app.accounts_action("a:wizard-monster:edit", "");
         app.set("wizard-scope", "campaign");
         app.accounts_action("a:wizard-monster:share", "");
+        app.accounts.wizard.data["strike_ranges"] = json!(true);
         app.accounts_action("a:wizard-save", "");
         let edit = &last(&app)["body"];
         assert_eq!(edit["scope"], scope);
         assert_eq!(edit["id"], "secret-id");
+        assert_eq!(edit["strike_ranges"], true);
         assert_eq!(edit["version"], 3);
         assert_eq!(edit["shared"] == true, scope == "workspace");
     }

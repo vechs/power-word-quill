@@ -187,7 +187,7 @@ async fn snapshot((mut tx, gm): (auth::Tx, Uuid), wid: Uuid, cid: Uuid) -> ApiRe
         .collect::<Vec<_>>();
     tx.commit().await?;
     Ok(Json(
-        json!({"review_provider":provider,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
+        json!({"review_provider":provider,"strike_ranges":true,"system":system,"systems":systems,"revision":revision,"drafts":drafts}),
     ))
 }
 
@@ -291,6 +291,8 @@ pub(crate) async fn insert_draft(
 #[serde(deny_unknown_fields)]
 struct Edit {
     base: i64,
+    #[serde(default)]
+    strike_ranges: bool,
     draft: Value,
     #[serde(default, deserialize_with = "provided")]
     status: Option<String>,
@@ -304,6 +306,27 @@ fn provided<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
+}
+
+// Pre-range clients rebuild monsters from the fields they recognise. Check
+// the saved version under the same lock as the edit, even if kind changes.
+fn require_legacy_safe_edit(stored: &Value) -> ApiResult<()> {
+    let ranged = |attack: &Value| {
+        attack.get("range_increment").is_some() || attack.get("range_max").is_some()
+    };
+    if stored["system"] == "pf2e"
+        && stored["kind"] == "monster"
+        && (ranged(stored)
+            || stored["attacks"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(ranged)))
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This monster has ranged strikes. Update PWQ or reload the browser before editing.",
+        ));
+    }
+    Ok(())
 }
 
 async fn save(
@@ -322,6 +345,11 @@ async fn save(
         validate_draft(&body.draft)?;
         let system = body.draft["system"].as_str().ok_or(INVALID)?;
         advance(&mut tx, wid, cid, body.base, Some(system)).await?;
+        if !body.strike_ranges && system == "pf2e" {
+            let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_drafts WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 FOR UPDATE")
+                .bind(wid).bind(cid).bind(id).fetch_one(&mut *tx).await?;
+            require_legacy_safe_edit(&stored)?;
+        }
         // Editing an MCP proposal preserves its original attribution.
         sqlx::query("UPDATE wizard_drafts SET draft=$4,status=COALESCE($5,status),collection=COALESCE($6,collection) WHERE workspace_id=$1 AND campaign_id=$2 AND id=$3 RETURNING id")
             .bind(wid).bind(cid).bind(id).bind(body.draft).bind(body.status).bind(body.collection).fetch_one(&mut *tx).await?;

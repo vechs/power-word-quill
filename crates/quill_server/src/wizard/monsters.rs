@@ -247,6 +247,8 @@ pub(crate) async fn encounter_monsters(
 #[serde(deny_unknown_fields)]
 pub(super) struct Mutation {
     base: i64,
+    #[serde(default)]
+    strike_ranges: bool,
     scope: String,
     #[serde(default, deserialize_with = "provided")]
     id: Option<Uuid>,
@@ -328,24 +330,43 @@ async fn upsert(
         return Err(INVALID);
     }
     validate_draft(draft)?;
-    let (id,version,shared):(Uuid,i64,bool)=match (body.id,body.version){
-        (None,None)=>{
+    let (id, version, shared): (Uuid, i64, bool) = match (body.id, body.version) {
+        (None, None) => {
             let full:bool=sqlx::query_scalar("SELECT EXISTS (SELECT FROM wizard_monsters WHERE author=$1 AND workspace_id IS NOT DISTINCT FROM $2 OFFSET 99)")
                 .bind(gm).bind(workspace).fetch_one(&mut **tx).await?;
-            if full{return Err(ApiError(StatusCode::CONFLICT,"This collection scope is full. Remove a monster before adding another."))}
-            sqlx::query_as("INSERT INTO wizard_monsters(author,workspace_id,collection,draft,shared)
-                VALUES($1,$2,$3,$4,$5) RETURNING id,version,shared")
-                .bind(gm).bind(workspace).bind(collection).bind(draft).bind(body.shared.unwrap_or(false))
-                .fetch_one(&mut **tx).await?
+            if full {
+                return Err(ApiError(
+                    StatusCode::CONFLICT,
+                    "This collection scope is full. Remove a monster before adding another.",
+                ));
+            }
+            sqlx::query_as(
+                "INSERT INTO wizard_monsters(author,workspace_id,collection,draft,shared)
+                VALUES($1,$2,$3,$4,$5) RETURNING id,version,shared",
+            )
+            .bind(gm)
+            .bind(workspace)
+            .bind(collection)
+            .bind(draft)
+            .bind(body.shared.unwrap_or(false))
+            .fetch_one(&mut **tx)
+            .await?
         }
-        (Some(id),Some(version)) if version>0=>{
+        (Some(id), Some(version)) if version > 0 => {
+            if !body.strike_ranges {
+                let stored: Value = sqlx::query_scalar("SELECT draft FROM wizard_monsters
+                    WHERE id=$1 AND version=$2 AND author=$3 AND workspace_id IS NOT DISTINCT FROM $4 FOR UPDATE")
+                    .bind(id).bind(version).bind(gm).bind(workspace)
+                    .fetch_optional(&mut **tx).await?.ok_or(STALE)?;
+                require_legacy_safe_edit(&stored)?;
+            }
             sqlx::query_as("UPDATE wizard_monsters SET collection=$1,draft=$2,shared=coalesce($3,shared),version=version+1
                 WHERE id=$4 AND version=$5 AND author=$6 AND workspace_id IS NOT DISTINCT FROM $7
                 RETURNING id,version,shared")
                 .bind(collection).bind(draft).bind(body.shared).bind(id).bind(version).bind(gm).bind(workspace)
                 .fetch_optional(&mut **tx).await?.ok_or(STALE)?
         }
-        _=>return Err(INVALID)
+        _ => return Err(INVALID),
     };
     let mut row = json!({"scope":body.scope,"id":id,"version":version,"editable":true,"shared":shared,
         "collection":collection,"draft":draft,"name":draft["name"]});

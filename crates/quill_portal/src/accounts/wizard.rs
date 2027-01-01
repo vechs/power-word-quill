@@ -213,8 +213,15 @@ impl App {
             && s(&self.workspace, "id") == self.accounts.wizard.workspace
             && s(&self.workspace, "user_id") == self.accounts.wizard.user
     }
-    fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, body: Value) {
+    fn wizard_request(&mut self, tag: &str, method: &str, suffix: &str, mut body: Value) {
         let state = &mut self.accounts.wizard;
+        // Older servers reject unknown request fields.
+        if matches!(tag, "a:wizard-save" | "a:wizard-monster-saved")
+            && body.get("id").is_some()
+            && state.data["strike_ranges"] == true
+        {
+            body["strike_ranges"] = json!(true);
+        }
         state.pending = tag.into();
         let path = format!(
             "{}/campaigns/{}/wizard{suffix}",
