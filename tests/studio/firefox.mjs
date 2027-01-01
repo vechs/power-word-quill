@@ -17,12 +17,23 @@ export async function withFirefox(url,run,{emulateViewport=false}={}) {
     const child=spawn('geckodriver',['--host','127.0.0.1','--port','0','--profile-root',profiles],
         {stdio:['ignore','pipe',process.env.PWQ_FIREFOX_DEBUG ? 'inherit' : 'ignore']})
     const exited=once(child,'exit')
-    let endpoint,session=''
+    let endpoint,session='',starting=true
     async function request(method,path,data) {
-        const response=await fetch(endpoint+session+path,{method,redirect:'error',
-            headers:{'Content-Type':'application/json'},body:JSON.stringify(data),
-            signal:AbortSignal.timeout(30000)})
-        const {value}=await response.json()
+        // A cold Firefox profile and the first software-rendered page on
+        // Linux CI can take longer than an ordinary interaction. Never replay
+        // a timed-out command, especially an input or a form submission.
+        const timeout=starting && method!=='DELETE' ? 90000 : 30000
+        const signal=AbortSignal.timeout(timeout)
+        let response,value
+        try{
+            response=await fetch(endpoint+session+path,{method,redirect:'error',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal})
+            value=(await response.json()).value
+        }catch(error){
+            if(!signal.aborted)throw error
+            const operation=path.startsWith('/element/')?'/element':path||'/session'
+            throw Error('Firefox WebDriver '+method+' '+operation+' timed out after '+timeout+' ms',{cause:error})
+        }
         if(!response.ok)throw Error(value?.message || 'WebDriver error '+response.status)
         return value
     }
@@ -96,6 +107,7 @@ export async function withFirefox(url,run,{emulateViewport=false}={}) {
             }finally{socket.close()}
         }
         await visit(url)
+        starting=false
         const capture=async file=>writeFile(file,Buffer.from(await request('GET','/screenshot'),'base64'))
         return await run({evaluate,accessible,click,key,wait,visit,capture,...(emulateViewport?{resize}:{}),pid:capabilities['moz:processID']})
     }finally{
