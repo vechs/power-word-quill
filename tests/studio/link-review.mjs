@@ -101,6 +101,15 @@ async function review(host,origin,route,width){
         overflow,mapped:[...destinations.values()].flat().length,overlaps}
 }
 
+// Dialogs and the synthetic campaign selector have actions beyond page routes.
+// Count these separately to preserve the baseline route inventory.
+const menuTargets=new Map([...targets,...Object.entries({
+    Preferences:'preferences',Profile:'profile',Security:'security',Licenses:'licenses',
+    'Campaign transfers':'campaign-transfers','Plan and usage':'usage','Sign out':'signout',
+    'Personal · My knowledge':'personal',Personal:'personal',Workspace:'workspace',
+    Coast:'campaign-home','New Campaign':'new-campaign','Sessions · Coast':'expand-sessions',
+    'Quick navigation':'quick-navigation','Open editor':'editor',
+})])
 const reports=[],surfaces=[]
 async function menus(host,origin,width,role){
     const {evaluate,visit,wait}=host
@@ -113,7 +122,11 @@ async function menus(host,origin,width,role){
         await wait(container)
         await delay(100)
         const labels=await evaluate(controls+'.filter(({el})=>('+container+').contains(el)).map(x=>x.label)')
-        const mapped=labels.filter(label=>targets.has(label)).map(label=>targets.get(label))
+        const links=await evaluate(controls+'.filter(({el})=>('+container+').contains(el)&&el.tagName!=="SELECT").map(x=>x.label)')
+        const mapped=links.filter(label=>menuTargets.has(label)).map(label=>menuTargets.get(label))
+        assert(mapped.length>0,role+' missing destinations in '+name)
+        if(name==='account')assert(mapped.includes('preferences'))
+        if(name==='campaign')assert(mapped.includes('personal')&&mapped.includes('campaign-home'))
         assert(labels.length>0 && labels.every(Boolean),name+' has unnamed actions')
         assert.equal(new Set(mapped).size,mapped.length,role+' duplicate menu route in '+name)
         assert(!labels.includes('Campaign wizard')||role==='owner',role+' has owner-only action')

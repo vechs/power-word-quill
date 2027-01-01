@@ -436,7 +436,14 @@ impl Desktop {
         self.world.wizard = Some(Editor {
             open_saved: false,
             compact: false,
-            return_to: self.workspace,
+            return_to: if self.workspace == Workspace::Wizard {
+                self.world
+                    .wizard
+                    .as_ref()
+                    .map_or(Workspace::Sessions, |editor| editor.return_to)
+            } else {
+                self.workspace
+            },
             artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),
@@ -726,9 +733,20 @@ impl Desktop {
         {
             let target = e.return_to;
             let hint = format!("{} · {}", tr("Back"), tr(target.title()));
-            bar = bar.child(
+            let button = if e.compact {
                 tool_button("wizard-return", quill_design::Glyph::Back.path(), hint)
-                    .on_click(cx.listener(move |app, _, _, cx| app.go_to(target, cx))),
+            } else {
+                action_button(
+                    "wizard-return",
+                    quill_design::Glyph::Back.path(),
+                    tr(target.title()),
+                )
+                .aria_label(hint)
+            };
+            back = Some(
+                button
+                    .on_click(cx.listener(move |app, _, _, cx| app.go_to(target, cx)))
+                    .into_any_element(),
             );
         }
         bar = bar
@@ -852,7 +870,7 @@ impl Desktop {
         self.world.wizard = Some(Editor {
             open_saved: false,
             compact: false,
-            return_to: self.workspace,
+            return_to: Workspace::Foundry,
             artwork: None,
             id: Uuid::new_v4(),
             cancel: Arc::default(),

@@ -155,6 +155,7 @@ public final class ReaderCheck extends Instrumentation {
             expect("On this phone", false);
             expect("A Light at Dusk", true);
             expect("Captain Lark raises", false);
+            expect("Menu", true);
             expect("Settings", true);
             expect("100%", false);
             expect("Zoom in", true);

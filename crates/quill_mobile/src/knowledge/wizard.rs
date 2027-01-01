@@ -157,7 +157,13 @@ impl Panel {
                         },
                     ))
                 })
-                .when(!compact && !entry, |v| v.child(n.text.clone()))
+                .when(!compact && !entry, |v| {
+                    v.child(div().min_w_0().child(n.text.clone()))
+                })
+                .when(
+                    n.action.starts_with("a:wizard-new:") || n.action == "a:wizard-templates",
+                    |v| v.w_full(),
+                )
                 .when(entry, |v| {
                     v.w_full()
                         .justify_start()
@@ -312,6 +318,20 @@ impl Panel {
                 .role(Role::Label)
                 .aria_label(text),
             );
+        }
+        // The shared native projection preserves action handles, even when
+        // the browser-specific grid classes are stripped. Two equal columns
+        // also leave room for the longer template label in translation.
+        if n.children
+            .iter()
+            .any(|c| c.action.starts_with("a:wizard-new:"))
+        {
+            return stack().gap_1().children(n.children.chunks(2).map(|pair| {
+                div().flex().gap_1().children(
+                    pair.iter()
+                        .map(|child| self.node(child, "", counter, cx).flex_1().min_w_0()),
+                )
+            }));
         }
         for child in &n.children {
             // The fixed page heading owns both the campaign and Back on a phone.
@@ -510,6 +530,29 @@ impl Reader {
         }
         self.guard_wizard_exit()
     }
+    // Opening the browser suspends the Android editor. Keep the handoff
+    // outside edits and requests, and verify the foreground lease again
+    // against the current server snapshot when the control is activated.
+    fn wizard_handoff(&self) -> Option<String> {
+        let panel = self.knowledge.wizard.as_ref()?;
+        if !panel.current(self)
+            || panel.input.is_some()
+            || panel.pending.is_some()
+            || !panel.editor.active()
+            || panel.editor.navigation_guarded()
+        {
+            return None;
+        }
+        let client = self.client.as_ref()?;
+        let current = client.state();
+        if !panel.session.as_ref()?.current(&current)
+            || current.campaign_paused(self.campaign.as_deref()?)
+        {
+            return None;
+        }
+        client.management_url(&self.state.account_id, Destination::Wizard.route())
+    }
+
     pub(crate) fn wizard_panel(&self, cx: &Context<Self>) -> Div {
         let mut view = self
             .knowledge
@@ -576,6 +619,26 @@ impl Reader {
         } else {
             label("Checking campaign access…")
         };
+        let handoff = self.wizard_handoff().zip(self.campaign_label()).map(|(url, name)| {
+            let scope = self.scope();
+            let title = tr("Campaign wizard in browser");
+            let button = action_base("wizard-web", title, false, cx, move |reader| {
+                if reader.scope() != scope || reader.wizard_handoff().as_ref() != Some(&url) {
+                    return;
+                }
+                if !Self::open_management_page(&url) {
+                    reader.knowledge.notice = tr("Could not open the browser.").into();
+                }
+            });
+            let icon = Controls::new(colours(), 1.).glyph(Glyph::Export.path(), 18., colours().accent);
+            stack()
+                .pt_3()
+                .child(button.gap_2().child(icon).child(title))
+                .child(label(tr(
+                    "Live Foundry catalogue, review and publishing. Check this campaign in the browser.",
+                )))
+                .child(div().child(name))
+        });
         layout
             .when(!self.knowledge.notice.is_empty(), |v| {
                 v.child(label(self.knowledge.notice.clone()))
@@ -586,7 +649,8 @@ impl Reader {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(body),
+                    .child(body)
+                    .children(handoff),
             )
     }
 }
@@ -622,6 +686,16 @@ mod tests {
         r.campaign = Some(id.into());
         r.knowledge.scope = r.scope();
         r
+    }
+
+    #[test]
+    fn browser_handoff_needs_an_active_owner_session_not_a_navigation_hint() {
+        let mut r = gm();
+        r.goto(Page::Wizard);
+        assert!(r.current_wizard().is_some());
+        assert!(r.wizard_handoff().is_none());
+        Arc::make_mut(&mut Arc::make_mut(&mut r.state).shared).role = "member".into();
+        assert!(r.wizard_handoff().is_none());
     }
 
     #[test]

@@ -180,11 +180,11 @@ body.hybrid #pwq-reader > div {
         display:flex; flex-direction:column; gap:var(--pwq-gap);
         max-height:max(220px,calc(100dvh - 180px)); overflow:auto;
     }
-    & .note-index button {
+    & .note-index button:where(:not(.primary)) {
         flex:none; text-align:start; white-space:pre; overflow:hidden; text-overflow:ellipsis;
         padding:var(--pwq-gap) var(--space); font-size:var(--pwq-caption); color:var(--pwq-muted);
     }
-    & .note-index button::first-line {
+    & .note-index button:where(:not(.primary))::first-line {
         font-size:calc(var(--pwq-body) - 1px); font-weight:600; line-height:21px; color:var(--pwq-text);
     }
     & .note-index button[aria-pressed=true]::first-line {color:var(--pwq-accent)}

@@ -115,6 +115,12 @@ impl NativeWizard {
     #[must_use]
     pub fn view(&self) -> Node {
         let mut root = if self.active() {
+            // Native headers extract this node from the panel. The browser
+            // inserts it in wizard_workspace instead.
+            let mut panel = self.0.wizard_panel();
+            if let Some(badge) = self.0.wizard_system_badge() {
+                panel.children.insert(0, badge);
+            }
             group(
                 "wizard-workspace",
                 vec![
@@ -122,7 +128,7 @@ impl NativeWizard {
                         caption("h2", "Campaign wizard"),
                         text("small", s(&self.0.selected, "campaign")).class("wizard-context"),
                     ]),
-                    self.0.wizard_panel(),
+                    panel,
                 ],
             )
         } else {
@@ -209,6 +215,36 @@ impl NativeWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_and_browser_headers_keep_one_system_badge_during_navigation() {
+        fn badges(root: &Node) -> Vec<&str> {
+            root.children
+                .iter()
+                .flat_map(|row| &row.children)
+                .filter(|node| node.has("wizard-system"))
+                .map(|node| node.text.as_str())
+                .collect()
+        }
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        for (system, label) in [("pf2e", "PF2e"), ("dnd5e", "D&D 5e")] {
+            let mut wizard = NativeWizard::open(id, id, "Test", "owner").expect("GM");
+            wizard.request().expect("load");
+            assert!(badges(&wizard.view()).is_empty());
+            wizard.reply(
+                "a:wizard-load",
+                json!({
+                    "revision": 3, "system": system,
+                    "drafts": [{"id": id, "draft": {"name": "Key", "kind": "item", "system": system}}]
+                }),
+            );
+            assert_eq!(badges(&wizard.view()), [label]);
+            assert_eq!(badges(&wizard.0.wizard_workspace()), [label]);
+            wizard.activate("a:wizard-view:0");
+            assert_eq!(badges(&wizard.view()), [label]);
+            assert_eq!(badges(&wizard.0.wizard_workspace()), [label]);
+        }
+    }
+
     #[test]
     fn only_picker_hosts_can_attach_a_file_and_cancellation_never_posts() {
         let id = "00112233-4455-6677-8899-aabbccddeeff";

@@ -254,14 +254,6 @@ impl Reader {
                     );
                 }
             }
-        } else {
-            content = content.child(Self::button(
-                "picker-server",
-                tr("PWQ Server"),
-                false,
-                cx,
-                |r| r.goto(Page::Server),
-            ));
         }
         if self.state.paired {
             content = content
@@ -593,13 +585,19 @@ impl Reader {
     }
 
     pub(super) fn drawer(&self, cx: &Context<Self>) -> Div {
-        let catalog = self.state.catalog.as_ref();
-        let button = |page: Page| {
-            let active = self.page == page;
+        let destination_button = |page: Page, notebook: bool| {
+            let destination = if notebook {
+                Some(Destination::Notebook)
+            } else {
+                page.destination()
+            };
+            let title = destination.map_or_else(|| page.title(), |dest| tr(dest.title()));
+            let active = self.page == page
+                && (page != Page::Knowledge || self.notebook_active() == notebook);
             div()
-                .id(("nav", page as usize))
+                .id((if notebook { "nav-notebook" } else { "nav" }, page as usize))
                 .role(Role::Button)
-                .aria_label(page.title())
+                .aria_label(title)
                 .aria_selected(active)
                 .flex()
                 .items_center()
@@ -610,9 +608,9 @@ impl Reader {
                 .when(active, |d| {
                     d.bg(rgb(colours().accent)).text_color(rgb(colours().paper))
                 })
-                .when(page == Page::Wizard, |v| {
+                .when_some(destination, |v, destination| {
                     v.gap_2().child(Controls::new(colours(), 1.).glyph(
-                        Glyph::WandMagic.path(),
+                        destination.icon().path(),
                         18.,
                         if active {
                             colours().paper
@@ -621,12 +619,17 @@ impl Reader {
                         },
                     ))
                 })
-                .child(page.title())
+                .child(title)
                 .on_click(cx.listener(move |reader, _, _, cx| {
-                    reader.goto(page);
+                    match page {
+                        Page::Knowledge => reader.library_tab(notebook),
+                        Page::Sessions => reader.resume_sessions(),
+                        _ => reader.goto(page),
+                    }
                     cx.notify();
                 }))
         };
+        let button = |page| destination_button(page, false);
         div()
             .absolute()
             .inset_0()
@@ -666,36 +669,31 @@ impl Reader {
                             .when_some(self.library_label(), |panel, source| {
                                 panel.child(label(source).px_3().pb_1())
                             })
-                            .when(catalog.is_some(), |panel| {
-                                panel.child(button(Page::Campaigns))
-                            })
-                            .child(button(Page::Knowledge))
+                            .when(
+                                !self.show_primary_tabs() && !self.knowledge_dirty(),
+                                |panel| {
+                                    panel
+                                        .when(self.campaign.is_some(), |p| {
+                                            p.child(button(Page::Sessions))
+                                        })
+                                        .child(destination_button(Page::Knowledge, true))
+                                        .child(button(Page::Knowledge))
+                                },
+                            )
                             .when(self.wizard_destination(), |panel| {
                                 panel.child(button(Page::Wizard))
                             })
-                            .when(
-                                self.campaign.is_some() && !self.knowledge_dirty(),
-                                |panel| {
-                                    panel.child(Self::button(
-                                        "phone-journal",
-                                        tr("On this phone"),
-                                        false,
-                                        cx,
-                                        Self::open_personal,
-                                    ))
-                                },
-                            )
                             .when_some(self.campaign_label(), |panel, name| {
                                 panel
                                     .child(label(name).pt_2().pb_1())
-                                    .child(button(Page::Sessions))
                                     .child(button(Page::References))
                             })
                             .when_some(self.session(), |panel, session| {
                                 panel
                                     .child(label(session.name.clone()).pt_2().pb_1())
-                                    .child(button(Page::Transcript))
-                                    .child(button(Page::Review))
+                                    .when(self.page != Page::Transcript, |p| {
+                                        p.child(button(Page::Review))
+                                    })
                                     .child(button(Page::Actors))
                                     .child(button(Page::Highlights))
                             })
@@ -706,7 +704,6 @@ impl Reader {
                                     .my_2(),
                             )
                             .child(button(Page::Sync))
-                            .child(button(Page::Server))
                             .child(button(Page::Settings)),
                     ),
             )
@@ -727,6 +724,75 @@ impl Reader {
         {
             self.invitation_error = !android::invitation(_scan);
         }
+    }
+
+    pub(super) fn open_management_page(url: &str) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            android::open_browser(url)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = url;
+            false
+        }
+    }
+
+    pub(super) fn management_links(&self, for_campaign: bool, cx: &Context<Self>) -> Div {
+        let mut links = div().flex().flex_col().gap_1();
+        let Some(client) = &self.client else {
+            return links;
+        };
+        let Some(workspace) = &self.state.workspace else {
+            return links;
+        };
+        if !self.remote || self.state.status != Status::Connected {
+            return links;
+        }
+        let destinations: &[Destination] = if for_campaign && self.can_edit_campaign() {
+            &[Destination::CampaignAdmin]
+        } else if for_campaign {
+            &[]
+        } else if workspace.role == "owner" {
+            &[Destination::Handoffs, Destination::WorkspaceAdmin]
+        } else {
+            &[Destination::Handoffs]
+        };
+        let mut any = false;
+        for &page in destinations {
+            if client
+                .management_url(&self.state.account_id, page.route())
+                .is_none()
+            {
+                continue;
+            }
+            if !any {
+                links = links.child(label(tr("Open in browser"))).child(label("Check the selected workspace and campaign in the browser before making changes."));
+                any = true;
+            }
+            let account = self.state.account_id.clone();
+            let campaign = self.campaign.clone();
+            links = links.child(Self::button(
+                page.route(),
+                tr(page.title()),
+                false,
+                cx,
+                move |reader| {
+                    if reader.remote
+                        && reader.state.account_id == account
+                        && reader.campaign == campaign
+                        && (!for_campaign || reader.can_edit_campaign())
+                        && let Some(url) = reader
+                            .client
+                            .as_ref()
+                            .and_then(|c| c.management_url(&account, page.route()))
+                    {
+                        Self::open_management_page(&url);
+                    }
+                },
+            ));
+        }
+        links
     }
 
     pub(super) fn server_page(&self, cx: &Context<Self>) -> Div {
@@ -756,13 +822,7 @@ impl Reader {
                         "Could not save changes. Check available space and restart.",
                     ))
                 })
-                .child(Self::button(
-                    "server-campaigns",
-                    tr("View campaigns"),
-                    true,
-                    cx,
-                    |s| s.goto(Page::Campaigns),
-                ))
+                .child(self.management_links(false, cx))
                 .child(Self::button(
                     "server-approve",
                     "Scan desktop sign-in QR",
@@ -899,14 +959,7 @@ impl Reader {
             body = body.child(label("Could not open the pairing dialog."));
         }
         if state.paired {
-            body.child(Self::button(
-                "sessions",
-                tr("View campaigns"),
-                true,
-                cx,
-                |s| s.goto(Page::Campaigns),
-            ))
-            .child(label(format!(
+            body.child(label(format!(
                 "{} sessions saved on this device",
                 state.cached.len()
             )))

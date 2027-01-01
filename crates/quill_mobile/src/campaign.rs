@@ -208,6 +208,9 @@ impl Reader {
                     )
                 })
             }))
+            .when(panel.selected.is_none(), |v| {
+                v.child(self.management_links(true, cx))
+            })
     }
 }
 

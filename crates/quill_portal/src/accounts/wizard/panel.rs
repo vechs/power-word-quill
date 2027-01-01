@@ -27,6 +27,20 @@ impl App {
         caption("small", status).class("wizard-destination")
     }
 
+    /// Each renderer puts this badge in its persistent campaign header.
+    pub(crate) fn wizard_system_badge(&self) -> Option<Node> {
+        if !self.wizard_active() {
+            return None;
+        }
+        let system = match s(&self.accounts.wizard.data, "system") {
+            "" => return None,
+            "pf2e" => "PF2e",
+            "dnd5e" => "D&D 5e",
+            other => other,
+        };
+        Some(text("strong", system).class("wizard-system"))
+    }
+
     pub(crate) fn wizard_workspace(&self) -> Node {
         use quill_design::navigation::Page;
         let wizard = &self.accounts.wizard;
@@ -41,16 +55,7 @@ impl App {
             ),
             text("small", s(&self.selected, "campaign")).class("wizard-context"),
         ];
-        if self.wizard_active() {
-            let system = match s(&wizard.data, "system") {
-                "pf2e" => "PF2e",
-                "dnd5e" => "D&D 5e",
-                other => other,
-            };
-            if !system.is_empty() {
-                header.push(text("strong", system).class("wizard-system"));
-            }
-        }
+        header.extend(self.wizard_system_badge());
         let mut panel = self.wizard_panel();
         if panel
             .children
@@ -632,8 +637,7 @@ impl Wizard {
     fn library_rows(&self, rows: &mut Vec<Node>) {
         if self.data["system"] == "pf2e" {
             rows.push(
-                command("Monster collections", "a:wizard-monster:manage")
-                    .glyph(Glyph::Book.path()),
+                command("Monster collections", "a:wizard-monster:manage").glyph(Glyph::Book.path()),
             );
         }
         if self.drafts().is_empty() {

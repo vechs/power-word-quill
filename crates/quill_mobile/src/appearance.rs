@@ -282,14 +282,12 @@ impl Reader {
                 ),
             )
             .child(
-                controls
-                    .choice("contrast", tr("High contrast"), None, p.contrast)
-                    .h(px(metrics::TOUCH))
-                    .justify_center()
-                    .on_click(cx.listener(|reader, _, _, cx| {
+                Self::setting_toggle("contrast", tr("High contrast"), p.contrast).on_click(
+                    cx.listener(|reader, _, _, cx| {
                         reader.change_appearance(Edit::Contrast);
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .when(a.pending.is_some(), |panel| panel.opacity(0.6))
             .child(controls.select(

@@ -9,7 +9,7 @@ pub(super) use notification::Mention;
 use quill_design::composer::{Audience, ReaderAccess};
 use quill_sync::{REACTIONS, SharedMaterial, SharedMaterials, material_protocol::COMMENT_PAGE};
 
-const AUDIENCES: [(&str, &str); 4] = [
+pub(super) const AUDIENCES: [(&str, &str); 4] = [
     ("Only me", "private"),
     ("Campaign members", "campaign"),
     ("Selected members", "selected"),

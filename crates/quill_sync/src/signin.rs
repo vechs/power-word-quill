@@ -94,7 +94,7 @@ pub fn management_url(base: &str, route: &str) -> Option<String> {
     let base = origin(base)?;
     matches!(
         route,
-        "campaign-admin" | "workspace-admin" | "campaign-transfers"
+        "campaign-admin" | "workspace-admin" | "campaign-transfers" | "wizard"
     )
     .then(|| format!("{base}/{route}"))
 }
@@ -616,7 +616,12 @@ mod tests {
 
     #[test]
     fn management_handoff_keeps_the_deployment_path_without_credentials_or_selection() {
-        for route in ["campaign-transfers", "campaign-admin", "workspace-admin"] {
+        for route in [
+            "campaign-transfers",
+            "campaign-admin",
+            "workspace-admin",
+            "wizard",
+        ] {
             assert_eq!(
                 management_url("https://example.org/games/pwq/", route),
                 Some(format!("https://example.org/games/pwq/{route}"))
@@ -634,6 +639,7 @@ mod tests {
             "/campaign-admin",
             "../other",
             "campaign-admin?campaign=id",
+            "wizard?campaign=id",
             "//other.example",
         ] {
             assert!(management_url("https://example.org", route).is_none());

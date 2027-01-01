@@ -139,7 +139,7 @@ impl Reader {
         }
     }
 
-    fn prompt_review(&mut self) {
+    pub(super) fn prompt_review(&mut self) {
         #[cfg(target_os = "android")]
         {
             let token = uuid::Uuid::new_v4().as_u128() as u64;

@@ -4,7 +4,7 @@ use gpui::{
     ListOffset, ListState, LongPressEvent, ScrollDelta, ScrollEvent, TouchPhase, Window,
     accesskit::Role, canvas, div, list, prelude::*, px, rgb, rgba, svg,
 };
-use quill_design::{Glyph, metrics};
+use quill_design::{Glyph, metrics, navigation::Page as Destination};
 use quill_sync::{Client, ClientState, Note, Session, Status};
 use quill_ui::Controls;
 use std::{sync::Arc, time::Duration};
@@ -46,21 +46,28 @@ enum Page {
 }
 
 impl Page {
+    fn destination(self) -> Option<Destination> {
+        Some(match self {
+            Self::Sync => Destination::LocalSync,
+            Self::Server => Destination::Server,
+            Self::CampaignSettings => Destination::CampaignAdmin,
+            Self::Knowledge => Destination::Knowledge,
+            Self::Wizard => Destination::Wizard,
+            Self::Sessions => Destination::Sessions,
+            Self::Settings => Destination::Settings,
+            _ => return None,
+        })
+    }
+
     fn title(self) -> &'static str {
         tr(match self {
-            Self::Sync => "Local Sync",
-            Self::Server => "PWQ Server",
             Self::Campaigns => "Campaigns",
-            Self::CampaignSettings => "Campaign settings",
-            Self::Knowledge => "Knowledge",
-            Self::Wizard => "Campaign wizard",
-            Self::Sessions => "Sessions",
             Self::Transcript => "Transcript",
             Self::Review => "Review session",
             Self::Highlights => "Highlights",
             Self::Actors => "Actors",
             Self::References => "References",
-            Self::Settings => "Settings",
+            _ => self.destination().expect("shared page").title(),
         })
     }
 
@@ -612,6 +619,7 @@ impl Render for Reader {
                         }
                     }))
                     .child(self.header(width.into(), cx))
+                    .when(self.show_primary_tabs(), |v| v.child(self.primary_tabs(cx)))
                     .map(|root| {
                         if self.page == Page::Transcript {
                             root.child(self.transcript_panel(cx))

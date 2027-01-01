@@ -90,13 +90,16 @@ fn fetch<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&bytes).map_err(|_| invalid())
 }
 
+fn account_scope(origin: &str, workspace: &Workspace) -> String {
+    if !uuid(&workspace.user_id) {
+        return String::new();
+    }
+    digest(format!("{origin}/{}/{}", workspace.id, workspace.user_id).as_bytes())
+}
+
 impl Account {
     fn scope(&self) -> String {
-        let workspace = &self.workspace;
-        if !uuid(&workspace.user_id) {
-            return String::new();
-        }
-        digest(format!("{}/{}/{}", self.origin, workspace.id, workspace.user_id).as_bytes())
+        account_scope(&self.origin, &self.workspace)
     }
 
     fn read<T: serde::de::DeserializeOwned>(
@@ -206,6 +209,21 @@ impl Client {
             .as_ref()
             .and_then(|s| s.list.lock().ok().map(|v| v.clone()))
             .unwrap_or_default()
+    }
+
+    /// Resolve an account management route only for the currently authenticated
+    /// workspace. A newer picker selection must never redirect this handoff.
+    pub fn management_url(&self, scope: &str, route: &str) -> Option<String> {
+        let state = self.state();
+        let workspace = state.workspace.as_ref()?;
+        if state.status != Status::Connected || scope.is_empty() || scope != state.account_id {
+            return None;
+        }
+        self.saved_servers().previous(None).find_map(|url| {
+            (account_scope(url, workspace) == scope)
+                .then(|| signin::management_url(url, route))
+                .flatten()
+        })
     }
 
     /// Save a local destination, or remove it when the title is absent.
@@ -783,6 +801,45 @@ mod tests {
     mod audio;
     mod edits;
     mod shared;
+
+    #[test]
+    fn management_link_uses_the_active_workspace_and_preserves_the_server_prefix() {
+        let dir = tempfile::tempdir().expect("cache");
+        let remote = Remote::restore(dir.path(), &[7; 32]).expect("reader");
+        let base = "https://example.org/library";
+        let workspace = Workspace {
+            id: "00000000-0000-4000-8000-000000000001".into(),
+            user_id: "00000000-0000-4000-8000-000000000002".into(),
+            role: "owner".into(),
+            name: "Lantern".into(),
+            username: "Robin".into(),
+            display_name: None,
+        };
+        let scope = account_scope(base, &workspace);
+        let mut state = ClientState {
+            status: Status::Connected,
+            account_id: scope.clone(),
+            workspace: Some(workspace),
+            ..Default::default()
+        };
+        let mut client = Client::new(
+            mpsc::channel().0,
+            Arc::new(Mutex::new(Arc::new(state.clone()))),
+        );
+        remote.servers.connected(base, None);
+        remote.servers.connected("https://example.org/other", None);
+        client.servers = Some(remote.servers);
+        let route = "campaign-transfers";
+        assert_eq!(
+            client.management_url(&scope, route),
+            Some(format!("{base}/{route}"))
+        );
+        assert!(client.management_url("previous", route).is_none());
+        assert!(client.management_url(&scope, "api").is_none());
+        state.workspace.as_mut().expect("scope").id = "00000000-0000-4000-8000-000000000003".into();
+        *client.state.lock().expect("state") = Arc::new(state);
+        assert!(client.management_url(&scope, route).is_none());
+    }
 
     #[test]
     fn requires_an_https_base() {

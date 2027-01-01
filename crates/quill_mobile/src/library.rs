@@ -138,10 +138,7 @@ impl Reader {
                 ));
         };
         let selected = |s: &&Session| Some(&s.campaign_id) == self.campaign.as_ref();
-        body.child(Self::button("knowledge", "Knowledge", false, cx, |s| {
-            s.goto(Page::Knowledge)
-        }))
-        .child(
+        body.child(
             label(self.campaign_name().cloned().unwrap_or_default())
                 .text_color(rgb(colours().accent)),
         )
@@ -307,12 +304,28 @@ impl Reader {
         let session_name = self
             .session()
             .map_or_else(|| tr("Transcript").to_owned(), |s| s.name.clone());
+        let control = |id, name, glyph: Glyph, activate: fn(&mut Self)| {
+            Controls::new(colours(), 1.)
+                .icon_button(id, tr(name), glyph.path())
+                .min_h(px(metrics::TOUCH))
+                .min_w(px(metrics::TOUCH))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_click(cx.listener(move |reader, _, _, cx| {
+                    if reader.page == Page::Transcript && reader.session().is_some() {
+                        activate(reader);
+                        cx.notify();
+                    }
+                }))
+        };
         let header = div()
             .flex()
             .flex_none()
             .items_center()
-            .p_3()
-            .gap_2()
+            .px_1()
+            .py_2()
+            .gap_0()
             .child(
                 div()
                     .flex_1()
@@ -335,14 +348,35 @@ impl Reader {
                         format!("{} entries  ·  {}", entries.len(), tr("Read only"))
                     })),
             )
+            .child(control(
+                "session-list",
+                "Sessions",
+                Glyph::ChevronDown,
+                |r| r.goto(Page::Sessions),
+            ))
+            .child(control(
+                "session-find",
+                "Search transcript",
+                Glyph::Search,
+                |r| {
+                    r.goto(Page::Review);
+                    r.review.filters_open = true;
+                    r.prompt_review();
+                },
+            ))
+            .child(control(
+                "session-review",
+                "Review session",
+                Glyph::Checklist,
+                |r| r.goto(Page::Review),
+            ))
             .when(
                 self.remote && self.state.recorded_session().is_some(),
                 |d| {
-                    d.child(Self::button(
+                    d.child(control(
                         "recordings",
-                        tr("Audio"),
-                        false,
-                        cx,
+                        "Audio",
+                        Destination::Audio.icon(),
                         |_reader| {
                             #[cfg(target_os = "android")]
                             if let Some(id) = _reader.state.recorded_session() {

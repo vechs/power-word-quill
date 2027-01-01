@@ -12,6 +12,7 @@ mod journal;
 mod mentions;
 mod pages;
 mod peer;
+mod prepare;
 mod private_copy;
 mod secrets;
 mod transfer;
@@ -75,10 +76,16 @@ struct Entry {
     comments: Vec<Comment>,
     reactions: Vec<String>,
     png: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    session_plan: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     binding: Option<private_copy::Binding>,
     #[serde(skip)]
     shared: bool,
+    #[serde(skip)]
+    handout_copy: bool,
+    #[serde(skip)]
+    audience_label: Option<&'static str>,
     #[serde(skip)]
     changed_at: String,
     #[serde(skip)]
@@ -124,6 +131,11 @@ impl Entry {
             unread: item.unread,
             changed_at: item.changed_at.clone().unwrap_or_default(),
             shared: true,
+            handout_copy: item.kind == "handout",
+            audience_label: discussion::AUDIENCES
+                .iter()
+                .find(|(_, value)| *value == item.visibility)
+                .map(|(name, _)| *name),
             title: item.title.clone(),
             text: item.text.clone(),
             category: category.into(),
@@ -158,6 +170,12 @@ pub(super) struct Knowledge {
     selected: Option<String>,
     query: String,
     tab: Tab,
+    notebook: bool,
+    preparing: bool,
+    handouts_only: bool,
+    return_tab: Tab,
+    return_graph_node: Option<String>,
+    return_preparing: bool,
     pages: Pages,
     review: Option<peer::Panel>,
     private_review: Option<private_copy::Review>,
@@ -521,6 +539,8 @@ impl Reader {
             k.sharing = false
         } else if k.draft.is_some() {
             k.notice = "Save your changes or choose Discard.".into();
+        } else if k.preparing && k.selected.is_none() {
+            k.preparing = false;
         } else if k.tab == Tab::Graph && k.pages.previous(&k.entries) {
             return true;
         } else if k.tab != Tab::Journal {
@@ -645,8 +665,130 @@ impl Reader {
                 .into_any_element(),
         )
     }
+    pub(super) fn notebook_active(&self) -> bool {
+        self.knowledge.notebook
+    }
+
+    pub(super) fn show_primary_tabs(&self) -> bool {
+        matches!(
+            self.page,
+            Page::Transcript | Page::Sessions | Page::Knowledge
+        ) && !self.knowledge_dirty()
+            && !self.knowledge.sharing
+            && self.knowledge.private_review.is_none()
+    }
+
+    pub(super) fn resume_sessions(&mut self) {
+        self.goto(if self.session().is_some() {
+            Page::Transcript
+        } else {
+            Page::Sessions
+        });
+    }
+
+    pub(super) fn library_tab(&mut self, notebook: bool) {
+        if self.knowledge_dirty() || self.guard_wizard_exit() {
+            return;
+        }
+        self.goto(Page::Knowledge);
+        let k = &mut self.knowledge;
+        if k.notebook != notebook {
+            if notebook {
+                k.return_tab = k.tab;
+                k.return_preparing = k.preparing;
+                k.return_graph_node = if k.tab == Tab::Graph {
+                    k.selected.take()
+                } else {
+                    None
+                };
+            }
+            k.notebook = notebook;
+            k.selected = if notebook {
+                None
+            } else {
+                k.return_graph_node
+                    .take()
+                    .filter(|id| k.entries.iter().any(|entry| &entry.id == id))
+            };
+            k.query.clear();
+            k.collection = None;
+            k.status = None;
+            k.filters = false;
+            k.offset = 0;
+            k.handouts_only = false;
+            k.unread_only = false;
+            k.server_entries_only = false;
+            let destination = if notebook { Tab::Journal } else { k.return_tab };
+            let preparing = !notebook && k.return_preparing;
+            self.set_tab(destination);
+            self.knowledge.preparing = preparing;
+        }
+    }
+
+    pub(super) fn primary_tabs(&self, cx: &Context<Self>) -> Div {
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .border_b_1()
+            .border_color(rgb(colours().border));
+        let selected = if self.page != Page::Knowledge {
+            0
+        } else if self.knowledge.notebook {
+            1
+        } else {
+            2
+        };
+        for (ix, name) in [
+            Destination::Sessions,
+            Destination::Notebook,
+            Destination::Knowledge,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if ix == 0 && self.campaign.is_none() {
+                continue;
+            }
+            let name = name.title();
+            let active = selected == ix;
+            bar = bar.child(
+                div()
+                    .id(("primary", ix))
+                    .role(Role::Button)
+                    .aria_label(tr(name))
+                    .aria_selected(active)
+                    .flex()
+                    .flex_1()
+                    .min_h(px(metrics::TOUCH))
+                    .justify_center()
+                    .items_center()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .when(active, |v| {
+                        v.border_b_2()
+                            .border_color(rgb(colours().accent))
+                            .text_color(rgb(colours().accent))
+                    })
+                    .child(tr(name))
+                    .on_click(cx.listener(move |r, _, _, cx| {
+                        if active {
+                            return;
+                        }
+                        if ix == 0 {
+                            r.resume_sessions()
+                        } else {
+                            r.library_tab(ix == 1)
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        bar
+    }
+
     fn set_tab(&mut self, t: Tab) {
         let k = &mut self.knowledge;
+        k.preparing = false;
         if k.tab == Tab::Transfer && t != Tab::Transfer {
             k.world = Default::default();
             k.transfer = Transfer::default();
@@ -665,6 +807,15 @@ impl Reader {
             self.knowledge.transfer = Transfer::from_entry(self.selected_entry());
         }
     }
+    fn show_first_note(&self) -> bool {
+        let k = &self.knowledge;
+        k.notebook
+            && !k.handouts_only
+            && k.selected.is_none()
+            && k.query.is_empty()
+            && !k.entries.iter().any(|e| e.category == "Notebook")
+    }
+
     pub(super) fn knowledge_panel(&self, scroll_header: bool, cx: &Context<Self>) -> Div {
         let k = &self.knowledge;
         if k.failed {
@@ -673,6 +824,12 @@ impl Reader {
         let editing = k.draft.is_some();
         let browsing =
             !editing && k.update.is_none() && k.review.is_none() && k.private_review.is_none();
+        let section = tr(if k.notebook {
+            Destination::Notebook
+        } else {
+            Destination::Knowledge
+        }
+        .title());
         let tabs = Tab::ALL.map(|tab| (tab, tab.as_str()));
         let top = stack()
             .px_3()
@@ -680,13 +837,35 @@ impl Reader {
             .child(
                 row()
                     .child(
-                        title(tr("Knowledge"))
+                        title(section)
                             .id("knowledge-title")
                             .role(Role::Heading)
                             .aria_level(1)
-                            .aria_label(tr("Knowledge"))
+                            .aria_label(section)
                             .flex_auto(),
                     )
+                    .when(browsing && !k.notebook, |v| {
+                        let prepare = Destination::Prepare;
+                        v.child(
+                            action_base("prepare", tr(prepare.title()), k.preparing, cx, |r| {
+                                let show = !r.knowledge.preparing;
+                                r.set_tab(Tab::Journal);
+                                r.knowledge.preparing = show;
+                                r.knowledge.selected = None;
+                            })
+                            .child(
+                                Controls::new(colours(), 1.).glyph(
+                                    prepare.icon().path(),
+                                    20.,
+                                    if k.preparing {
+                                        colours().paper
+                                    } else {
+                                        colours().text
+                                    },
+                                ),
+                            ),
+                        )
+                    })
                     .when(browsing, |v| {
                         v.child(journal_tool(
                             "search-journal",
@@ -695,13 +874,22 @@ impl Reader {
                             cx,
                             |r| r.prompt(Input::Search),
                         ))
-                        .child(journal_tool(
-                            "new-entry",
-                            Tool::NewEntry,
-                            true,
-                            cx,
-                            |r| r.new_entry("Lore", "Unverified"),
-                        ))
+                        .when(!self.show_first_note(), |v| {
+                            v.child(journal_tool("new-entry", Tool::NewEntry, true, cx, |r| {
+                                if r.knowledge.preparing {
+                                    r.new_session_plan();
+                                    return;
+                                }
+                                r.new_entry(
+                                    if r.knowledge.notebook {
+                                        "Notebook"
+                                    } else {
+                                        "Lore"
+                                    },
+                                    "Unverified",
+                                )
+                            }))
+                        })
                     }),
             )
             .when_some(self.campaign_label(), |body, name| {
@@ -713,10 +901,10 @@ impl Reader {
                         .line_clamp(2),
                 )
             })
-            .when(browsing, |v| {
+            .when(browsing && !k.notebook, |v| {
                 v.child(row().gap_1().children(tabs.into_iter().enumerate().map(
                     |(i, (tab, name))| {
-                        let selected = k.tab == tab;
+                        let selected = !k.preparing && k.tab == tab;
                         action_base(("tab", i), tr(name), selected, cx, move |r| r.set_tab(tab))
                             .aria_selected(selected)
                             .px_1()
@@ -735,21 +923,16 @@ impl Reader {
                             .into_any_element()
                     },
                 )))
-                .when(self.offers_wizard(), |v| {
-                    v.child(action("wizard-open", "Campaign wizard", false, cx, |r| {
-                        r.goto(Page::Wizard)
-                    }))
-                })
-                .when(!k.query.is_empty(), |v| {
-                    v.child(
-                        action("clear-query", format!("×   {}", k.query), false, cx, |r| {
-                            r.search_book(String::new())
-                        })
-                        .aria_label(format!("{} · {}", tr("Clear search"), k.query))
-                        .max_w_full()
-                        .line_clamp(2),
-                    )
-                })
+            })
+            .when(browsing && !k.query.is_empty(), |v| {
+                v.child(
+                    action("clear-query", format!("×   {}", k.query), false, cx, |r| {
+                        r.search_book(String::new())
+                    })
+                    .aria_label(format!("{} · {}", tr("Clear search"), k.query))
+                    .max_w_full()
+                    .line_clamp(2),
+                )
             });
         let panel = if let Some(review) = &k.private_review {
             self.private_panel(review, cx)
@@ -759,6 +942,7 @@ impl Reader {
             self.entry_editor(cx)
         } else {
             match k.tab {
+                Tab::Journal if k.preparing && k.selected.is_none() => self.plans(cx),
                 Tab::Journal => self.journal(cx),
                 Tab::Board => self.board(cx),
                 Tab::Graph => self.graph(cx),
@@ -778,6 +962,10 @@ impl Reader {
             6
         } else if k.tab == Tab::Journal && k.selected.is_some() {
             5
+        } else if k.preparing {
+            11
+        } else if k.notebook {
+            10
         } else {
             k.tab as usize
         };

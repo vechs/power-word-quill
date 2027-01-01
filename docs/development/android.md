@@ -6,7 +6,15 @@ See the [iOS reader and mobile store options](ios.md) for the separate simulator
 
 The [shared UI experiment](shared-ui.md) exercises a touch-sized Kit picker in the colour vision settings.
 
-Choose **Open Knowledge on this phone** to write without pairing. The five [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android) and [foreground playback](../server/readers.md#play-shared-audio) of published recordings.
+Choose **Open Knowledge on this phone** to write without pairing. The [Knowledge views](../guide/knowledge.md#knowledge-on-android) share campaign rules with desktop. Open **PWQ Server** for a [shared journal](../server/readers.md#android) and [foreground playback](../server/readers.md#play-shared-audio) of published recordings.
+
+## Navigate the library
+
+Use **Sessions**, **Notebook** and **Knowledge** to switch within a campaign. From another screen these destinations appear in the drawer. **Sessions** returns to your open transcript while it remains available in the same campaign. Tap the chevron beside the session title to pick a different session. Use the adjacent search and review controls to find dialogue or review an entry. The personal library has no Sessions tab.
+
+Open **Notebook** for notes and shared handouts. Choose **Handouts** to see only handouts available to you. A server copy shows its audience when known. From **Knowledge**, tap the sparkle to open **Prepare**. Use **+** there to create a private plan in Notebook. Set a date with a UTC offset and add objectives and attendees in the template. Tap a private checkbox in Prepare to change it. Shared notes tagged `prep` have a read-only checklist here. Open the note for the full text. Returning from Notebook restores Prepare or the previous Knowledge view, including the selected Graph entry if still available.
+
+Open the avatar for **PWQ Server** or **Sign in**. Use the drawer for **Local Sync** and **Settings**. A connected account with a known server address can open **Campaign transfers** from PWQ Server. Workspace owners can also open **Workspace settings**. The campaign owner's pencil opens character levels with a link to full campaign settings. These management links open the server in a browser and carry no session credentials. Sign in there if needed and check the active workspace and campaign before making changes.
 
 ## Explore Knowledge on a phone
 
@@ -48,7 +56,7 @@ For an Owlbear Rodeo campaign, the campaign owner can instead use **Paste select
 
 Select an online server campaign, then open **Campaign wizard** from the drawer. The wizard checks the campaign owner’s current device session and campaign access. You can prepare drafts without a live relay. Choose the game system, create or edit an item, monster or encounter, then save. For Pathfinder 2e you can also browse templates and evaluate an encounter. Choose a saved draft and **Copy via Transfer** to review a compatible campaign before confirming the copy.
 
-Save before leaving the wizard or putting the phone in the background. Unsaved edits stay in memory only. If a connection fails during a change, reopen the wizard and check the saved drafts before repeating the change. Use the browser for MCP credentials and reviewed creation in a live Foundry world.
+Save before leaving the wizard or putting the phone in the background. Unsaved edits stay in memory only. If a connection fails during a change, reopen the wizard and check the saved drafts before repeating the change. When connected as the owner, use **Campaign wizard in browser** for the live Foundry catalogue, review and publishing. Save or finish any current edit first. Check that the browser has the same workspace and campaign shown below the button. The browser uses its own sign-in. Use the browser for MCP credentials as well.
 
 ## Reading and accessibility
 

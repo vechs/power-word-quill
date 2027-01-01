@@ -423,3 +423,19 @@ fn switching_workspaces_invalidates_the_open_menu_even_for_matching_campaign_ids
     assert!(reader.returns.is_empty());
     assert!(!reader.campaign_open);
 }
+
+#[test]
+fn primary_tabs_resume_only_an_authorised_session_in_the_selected_campaign() {
+    let mut reader = live();
+    reader.reveal(1);
+    reader.library_tab(true);
+    assert_eq!(reader.page, Page::Knowledge);
+    reader.resume_sessions();
+    assert_eq!(reader.page, Page::Transcript);
+    assert_eq!(reader.selected.as_deref(), Some("y"));
+    reader.library_tab(false);
+    reader.campaign = Some("b".into());
+    reader.resume_sessions();
+    assert_eq!(reader.page, Page::Sessions);
+    assert!(reader.session().is_none());
+}

@@ -68,7 +68,7 @@ for(const browser of [withBrowser,...(process.argv.includes('--firefox')?[withFi
                 await pair('promote-'+scope)
                 await activate(host,'Promote')
                 await wait(loaded+' && location.pathname==="/'+scope+'"')
-                await checkSource(target.split(' · ')[1],scope==='transfer'?'Search campaign pages':'Search workspace pages')
+                await checkSource(target,scope==='transfer'?'Search campaign pages':'Search workspace pages')
                 await pair(scope+'-entry')
             }
             console.log(browser.name,'Personal, workspace and campaign promotions verified')

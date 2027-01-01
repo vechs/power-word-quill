@@ -9,7 +9,7 @@ fn ownership(e: &Entry) -> &'static str {
     }
 }
 
-fn metadata(e: &Entry) -> Div {
+pub(super) fn metadata(e: &Entry) -> Div {
     let state = ownership(e);
     let day = if e.date.is_empty() {
         &e.created
@@ -17,7 +17,17 @@ fn metadata(e: &Entry) -> Div {
         &e.date
     };
     row()
-        .child(label(e.category.clone()).text_color(rgb(e.tint())))
+        .child(
+            label(if e.shared && e.handout_copy {
+                tr("Handout").to_owned()
+            } else {
+                e.category.clone()
+            })
+            .text_color(rgb(e.tint())),
+        )
+        .when_some(e.audience_label.filter(|_| e.shared), |v, name| {
+            v.child(label(tr(name)))
+        })
         .child(label(format!("· {state}")))
         .when(e.shared && e.unread > 0, |v| {
             v.child(
@@ -80,6 +90,11 @@ impl Reader {
         }
         let k = &self.knowledge;
         let mut entries = self.filtered();
+        if k.notebook {
+            entries.retain(|e| {
+                e.category == "Notebook" && (!k.handouts_only || (e.shared && e.handout_copy))
+            });
+        }
         let server_only =
             k.server_entries_only && self.remote && self.state.status == Status::Connected;
         if server_only {
@@ -101,17 +116,35 @@ impl Reader {
         });
         let mut body = stack().child(
             row()
-                .child(action(
-                    "journal-filters",
-                    if k.filters {
-                        "Hide filters"
-                    } else {
-                        "Collections"
-                    },
-                    k.filters,
-                    cx,
-                    |r| r.knowledge.filters = !r.knowledge.filters,
-                ))
+                .when(k.notebook, |v| {
+                    v.children([(false, "All"), (true, "Handouts")].into_iter().map(
+                        |(handouts, name)| {
+                            action(
+                                ("notebook-filter", usize::from(handouts)),
+                                tr(name),
+                                k.handouts_only == handouts,
+                                cx,
+                                move |r| {
+                                    r.knowledge.handouts_only = handouts;
+                                    r.knowledge.offset = 0;
+                                },
+                            )
+                        },
+                    ))
+                })
+                .when(!k.notebook, |v| {
+                    v.child(action(
+                        "journal-filters",
+                        if k.filters {
+                            "Hide filters"
+                        } else {
+                            "Collections"
+                        },
+                        k.filters,
+                        cx,
+                        |r| r.knowledge.filters = !r.knowledge.filters,
+                    ))
+                })
                 .when(
                     self.visible_campaign() && (k.unread_only || unread > 0),
                     |v| {
@@ -129,10 +162,7 @@ impl Reader {
                             .aria_selected(k.unread_only),
                         )
                     },
-                )
-                .child(action("journal-note", "+ Note", false, cx, |r| {
-                    r.new_entry("Notebook", STATUSES[0])
-                })),
+                ),
         );
         if server_only {
             body = body.child(row().child(label("Server entries")).child(action(
@@ -194,32 +224,22 @@ impl Reader {
             filtered_label(k.status, &STATUSES, "All statuses"),
             entries.len()
         );
-        body = body.child(label(summary));
-        if self.campaign.is_some() {
-            let mut tools = row();
-            for p in [
-                Page::References,
-                Page::Actors,
-                Page::Highlights,
-                Page::Transcript,
-                Page::Review,
-            ] {
-                if !p.needs_session() || self.session().is_some() {
-                    tools = tools.child(action(
-                        ("journal-tools", p as usize),
-                        p.title(),
-                        false,
-                        cx,
-                        move |r| r.goto(p),
-                    ));
-                }
-            }
-            body = body.child(label("Session tools")).child(tools);
+        if !k.notebook {
+            body = body.child(label(summary));
         }
         if entries.is_empty() {
             return body.child(
                 card()
-                    .child(if k.entries.is_empty() {
+                    .when(self.show_first_note(), |v| {
+                        v.child(action("first-note", "+ Note", true, cx, |r| {
+                            r.new_entry("Notebook", STATUSES[0])
+                        }))
+                    })
+                    .child(if k.notebook && k.handouts_only {
+                        "No matching handouts."
+                    } else if k.notebook {
+                        "No matching notes."
+                    } else if k.entries.is_empty() {
                         "Start a journal entry or note. A transcript is optional."
                     } else {
                         "No matching entries. Try clearing the search or filters."

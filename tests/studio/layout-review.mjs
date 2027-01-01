@@ -69,6 +69,20 @@ await withPreviews(async(origin,demo,password)=>{
                             actions.every(b=>b.offsetTop>=links[0].offsetTop+links[0].offsetHeight)
                     })()`),name+' stable phone destinations and separate actions')
                 }
+                if(name==='server-notebook'){
+                    assert(await evaluate(`(()=>{
+                        const action=document.querySelector('.notebook-empty .note-index button.primary')
+                        if(!action)return false
+                        const colors=getComputedStyle(action)
+                        const probe=document.createElement('span')
+                        probe.style.color='var(--pwq-paper)'
+                        action.append(probe)
+                        const ink=getComputedStyle(probe).color
+                        probe.remove()
+                        return ink===colors.color && ink!==colors.backgroundColor &&
+                            getComputedStyle(action,'::first-line').color===ink
+                    })()`),name+' primary action must retain its contrasting theme ink')
+                }
                 if(name==='server-board' && width===390){
                     const aligned=await evaluate(`(()=>{
                         const nav=document.querySelector('[data-knowledge-nav]')
@@ -203,7 +217,7 @@ await withPreviews(async(origin,demo,password)=>{
                 // A separate API client enqueues the job. The empty queue has
                 // a one-minute fallback, so this must arrive over the socket.
                 await queueJob()
-                await wait('document.querySelector("main .job-status")?.textContent.trim()==="Queued"')
+                await wait('document.querySelector("main .job-card .job-status")?.textContent.trim()==="Queued"')
             }
             if(['graph','journal'].includes(route))await wait('document.body.innerText.includes("No visible entries yet.")')
             if(route==='workspace-admin')await wait('document.body.innerText.includes("Recording limit")')

@@ -78,6 +78,44 @@ impl Reader {
             .remeasure_items(0..self.transcript.item_count());
     }
 
+    pub(super) fn setting_toggle(
+        id: &'static str,
+        name: &'static str,
+        active: bool,
+    ) -> gpui::Stateful<Div> {
+        let p = colours();
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(name)
+            .aria_toggled(active.into())
+            .min_h(px(metrics::TOUCH))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .rounded_lg()
+            .bg(rgb(p.panel))
+            .child(div().flex_1().min_w_0().child(name))
+            .child(
+                div()
+                    .w(px(42.))
+                    .h(px(24.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .px(px(3.))
+                    .rounded_full()
+                    .bg(rgb(if active { p.accent } else { p.border }))
+                    .when(active, |v| v.justify_end())
+                    .child(div().size(px(18.)).rounded_full().bg(rgb(if active {
+                        p.paper
+                    } else {
+                        p.muted
+                    }))),
+            )
+    }
+
     pub(super) fn settings(&self, cx: &Context<Self>) -> Div {
         let p = self.display();
         div()
@@ -129,27 +167,22 @@ impl Reader {
                             ),
                     ),
             )
-            .child(Self::button(
-                "follow-setting",
-                format!(
-                    "{} · {}",
-                    tr("Follow live"),
-                    tr(if p.follow { "On" } else { "Off" })
+            .child(
+                Self::setting_toggle("follow-setting", tr("Follow live"), p.follow).on_click(
+                    cx.listener(|s, _, _, cx| {
+                        s.prefs.follow = !s.prefs.follow;
+                        if s.session().is_some_and(|session| session.live) {
+                            s.transcript.set_follow_mode(if s.prefs.follow {
+                                FollowMode::Tail
+                            } else {
+                                FollowMode::Normal
+                            });
+                        }
+                        s.save_settings();
+                        cx.notify();
+                    }),
                 ),
-                false,
-                cx,
-                |s| {
-                    s.prefs.follow = !s.prefs.follow;
-                    if s.session().is_some_and(|session| session.live) {
-                        s.transcript.set_follow_mode(if s.prefs.follow {
-                            FollowMode::Tail
-                        } else {
-                            FollowMode::Normal
-                        });
-                    }
-                    s.save_settings();
-                },
-            ))
+            )
             .child(self.appearance_settings(cx))
             .child(
                 card()
@@ -170,20 +203,6 @@ impl Reader {
                             }))
                     })),
             )
-            .child(Self::button(
-                "open-sync",
-                tr("Local Sync"),
-                false,
-                cx,
-                |s| s.goto(Page::Sync),
-            ))
-            .child(Self::button(
-                "open-server",
-                tr("PWQ Server"),
-                false,
-                cx,
-                |s| s.goto(Page::Server),
-            ))
             .child(label(format!(
                 "Power Word Quill   ·   Android {}",
                 option_env!("PWQ_ANDROID_RELEASE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
