@@ -5,6 +5,7 @@ import runpy
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 cache = runpy.run_path("scripts/pf2e-cache.py")
 policy = runpy.run_path("scripts/pf2e_policy.py")
@@ -42,6 +43,24 @@ class PublicationReview(unittest.TestCase):
         self.args.policy.write_text(json.dumps(self.rules))
         cache["refresh"](self.args)
         return json.loads(self.args.output.read_bytes())
+
+    def test_distributed_example_has_no_grants(self):
+        self.args.policy=Path("deployment/compose/pf2e-policy.example.yaml")
+        self.assertEqual(self.args.policy.resolve(),Path("docs/server/examples/pf2e-policy.example.yaml").resolve(strict=True))
+        sample=policy["read"](self.args.policy)
+        self.assertEqual(set(sample["licenses"]),{"ORC","OGL"})
+        self.assertFalse(any(rule["approved"] or rule["ai"] or rule["export"] for rule in sample["publications"]))
+        cache["refresh"](self.args)
+        self.assertEqual(json.loads(self.args.manifest.read_bytes())["grants"],[])
+
+    def test_changed_between_passes_cannot_replace_an_approval(self):
+        real_build=cache["build"]
+        def mutate(*args,**kwargs):
+            if "registered" in kwargs:
+                self.item(level=3)
+            return real_build(*args,**kwargs)
+        with self.assertRaisesRegex(ValueError,"records changed"):
+            policy["compile_index"](self.root,"test",self.rules,dict(cache,build=mutate))
 
     def test_discover_and_compile(self):
         report, _ = policy["compile_index"](self.root,"r",{},cache,discover=True)
@@ -82,6 +101,31 @@ class PublicationReview(unittest.TestCase):
         self.assertEqual(len(data["notices"]),2)
         self.assertTrue(any(text in v for v in data["notices"].values()))
         self.assertNotIn("notice",next(iter(data["sources"].values())))
+
+    def test_identical_statistics_do_not_bypass_embedded_rights(self):
+        self.item(key="B")
+        doc=json.loads((self.packs/"B.json").read_text())
+        nested=dict(publication=dict(title="Other",license="OGL"))
+        doc["items"]=[dict(type="unexpected",system=nested)]
+        (self.packs/"B.json").write_text(json.dumps(doc))
+        data=self.process()
+        self.assertEqual(data["game_review"]["approved"],1)
+        self.assertEqual(data["game_review"]["pending"][0]["reasons"],dict(embedded=1))
+        self.assertEqual(len(data["entries"]),1)
+        nested.update(traits=dict(rarity="unique"))
+        (self.packs/"B.json").write_text(json.dumps(doc))
+        self.assertEqual(self.process()["game_review"]["pending"][0]["reasons"],dict(unique=1))
+
+    def test_daily_reuse_requires_exact_private_manifest(self):
+        self.process()
+        self.args.ref="v14-dev"
+        with patch("subprocess.check_output",return_value="synthetic refs/heads/v14-dev") as git:
+            cache["refresh"](self.args)
+            self.assertEqual(git.call_count,1)
+            self.args.manifest.write_text("{}")
+            with self.assertRaisesRegex(ValueError,"revision changed"):
+                cache["refresh"](self.args)
+            self.assertGreater(git.call_count,2)
 
     def test_unapproved_and_changed_notice(self):
         self.item(book="Other",key="B")

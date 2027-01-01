@@ -1,0 +1,27 @@
+# Synthetic, disabled examples. Keep the real policy outside the shared volume.
+version: 1
+system: pf2e
+reserved:
+  - Example Reserved Name
+licenses:
+  ORC:
+    sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    attribution: "Replace with reviewed attribution, modifications and reserved material."
+  OGL:
+    sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    attribution: "Replace with reviewed Section 15 additions and Open Game Content identification."
+publications:
+  - title: Synthetic Rulebook
+    license: ORC
+    approved: false
+    projection: mechanics-only
+    ai: false
+    export: false
+    labels: [Lantern]
+  - title: Synthetic Equipment
+    license: OGL
+    approved: false
+    projection: mechanics-only
+    ai: false
+    export: false
+    labels: [Lamp]

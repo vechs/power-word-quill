@@ -796,6 +796,12 @@ def approved(policy, revision):
     return decisions
 
 
+def record_digest(doc, candidate):
+    # Identical public statistics can have distinct embedded provenance.
+    # Bind both passes to the exact source without storing any source prose.
+    return digest([doc, candidate])
+
+
 def projection(doc, pack, glossary, targets, prose=False):
     try:
         data = doc['system']
@@ -871,12 +877,12 @@ def build(root, revision, policy=(), inventory=False, *, observer=None, register
                     break
                 if not candidate:
                     break
-                key = digest(candidate)
+                key = record_digest(doc,candidate) if registered else digest(candidate)
                 if inventory:
                     if not candidates or candidates[-1]['sha256']!=key:
                         candidates.append(dict(sha256=key,prose=prose,**candidate))
                     continue
-                grant = decisions.get(key)
+                grant = decisions.pop(key,None) if registered else decisions.get(key)
                 if grant is None:
                     if registered:
                         break
@@ -894,6 +900,8 @@ def build(root, revision, policy=(), inventory=False, *, observer=None, register
                 break
     if inventory:
         return dict(revision=revision,candidates=candidates)
+    if registered and decisions:
+        raise ValueError("Approved records changed during compilation")
     if len(rows)>40000:
         raise ValueError('Too many imported records')
     choices = {key: [values[k] for k in sorted(values)] for key, values in by_kind.items()}
@@ -917,6 +925,7 @@ def publish(index, path, *, container_readable=False):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
+    return hashlib.sha256(blob).hexdigest()
 
 
 def refresh(args):
@@ -934,6 +943,17 @@ def refresh(args):
         import runpy
         compiler = runpy.run_path(str(Path(__file__).with_name("pf2e_policy.py")))
         config = compiler["read"](mode) if mode else {}
+    def manifest_matches(current):
+        if not manifest:
+            return True
+        if (manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > LIMIT
+                or manifest.stat().st_mode & 0o777 != 0o600):
+            return False
+        try:
+            return current.get("manifest_sha256") == hashlib.sha256(manifest.read_bytes()).hexdigest()
+        except OSError:
+            return False
+
     def generate(root, revision):
         if not (mode or discover):
             return build(root,revision,policy,args.inventory)
@@ -943,9 +963,11 @@ def refresh(args):
                 old=json.loads(args.output.read_bytes())
             except (ValueError, RecursionError):
                 pass
+            if not isinstance(old,dict) or not isinstance(old.get("fingerprints"),dict):
+                old=None
         data, grants=compiler["compile_index"](root,revision,config,globals(),old,discover)
         if manifest:
-            publish(grants,manifest)
+            data["manifest_sha256"]=publish(grants,manifest)
         return data
     policy=json.loads(args.review.read_text(encoding='utf8')) if args.review else []
     if not isinstance(policy,list):
@@ -968,7 +990,7 @@ def refresh(args):
             except (ValueError, RecursionError):
                 current = None
             # Replace a damaged cache or one produced for a different deployment mode.
-            if (not discover and not manifest and isinstance(current, dict) and current.get('system') == 'pf2e'
+            if (not discover and isinstance(current, dict) and manifest_matches(current) and current.get('system') == 'pf2e'
                     and current.get('format') == (7 if mode else FORMAT) and current.get('projection') == ('policy-mechanics-v1' if mode else PROJECTION)
                     and current.get('revision') == rev and current.get('review')==digest(config if mode else policy)
                     and (args.output.stat().st_mode & 0o777) == (0o644 if args.container_readable else 0o600)):

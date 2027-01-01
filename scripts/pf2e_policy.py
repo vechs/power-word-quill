@@ -1,8 +1,6 @@
 """Compile reviewed publication rules. No publisher or book is trusted by default."""
 from collections import Counter, defaultdict
 import hashlib
-import json
-from pathlib import Path
 import re
 import unicodedata
 
@@ -163,7 +161,7 @@ def compile_index(root, revision, config, cache, previous=None, discover=False):
                     queue[("unknown","Unidentified publication")]["metadata"] += 1
             return
         license_id, title = key = candidate["license"], candidate["publication"]
-        fingerprint = cache["digest"](candidate)
+        fingerprint = cache["record_digest"](doc,candidate)
         identity = cache["digest"]([pack["name"],doc.get("_id") or doc.get("name")])
         require(identity not in records, "Duplicate document identity")
         records[identity] = fingerprint
@@ -188,7 +186,11 @@ def compile_index(root, revision, config, cache, previous=None, discover=False):
             reason = "unique"
         else:
             for item in doc.get("items", []):
-                inner = item.get("system",{}).get("publication")
+                inner_system = item.get("system",{})
+                if (inner_system.get("traits") or {}).get("rarity") == "unique":
+                    reason = "unique"
+                    break
+                inner = inner_system.get("publication")
                 if inner and (inner.get("title"),inner.get("license")) != (title,license_id):
                     reason = "embedded"
                     break
