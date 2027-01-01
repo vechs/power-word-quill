@@ -275,20 +275,20 @@ await withPreviews(async(origin,demo,password)=>{
             await activate(host,label)
             await pair('server-preferences-'+label.toLowerCase())
         }
+        // The first hybrid capture can also cross the demo reset boundary.
+        // Keep the clock ticking within a fresh slot on the demo origin only.
+        const offset=Date.now()%(30*60*1000)
+        await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+            if(location.origin===${JSON.stringify(new URL(demo).origin)}){
+                const now=Date.now
+                Date.now=()=>now()-${offset}
+            }`})
         for(const route of ['sessions','notebook','journal','board','graph','timeline','prepare']){
             await visit(demo+'/'+route+'#pwq-demo')
             await ready()
             await wait('location.pathname==="/demo/'+route+'"')
             await pair('tour-'+route)
         }
-        // Keep the multi-width captures in one demo interval even when the
-        // wall clock crosses a half hour. Exercise the actual reload first.
-        await call('Page.addScriptToEvaluateOnNewDocument',{source:`
-            if(location.pathname==='/demo' && location.search==='?classic=1'){
-                const now=Date.now
-                const elapsed=now()%(30*60*1000)
-                Date.now=()=>now()-elapsed
-            }`})
         await visit(demo+'?classic=1#pwq-demo')
         await wait('document.querySelector(".section-tabs button") && !location.hash')
         assert.equal(await evaluate('location.search'),'?classic=1')
