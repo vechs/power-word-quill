@@ -79,6 +79,9 @@ impl Browser {
                             | "adjustment"
                             | "collection"
                             | "pack"
+                            | "handle"
+                            | "version"
+                            | "game_sources"
                             | "publication"
                             | "remaster"
                     )
@@ -94,6 +97,30 @@ impl Browser {
             }
         });
         self.results = json!({"monsters":rows,"page":self.page,"more":self.page < 1999 && data["more"] == true});
+    }
+
+    pub(super) fn live_query(&self) -> Option<Value> {
+        (self.filters[3]||!self.filters.contains(&true)).then(||json!({"op":"search","q":self.query,"page":self.page,"kind":"monster","component":"","remaster":self.remaster}))
+    }
+
+    pub(super) fn extend_live(&mut self, data: &Value) {
+        if data["page"] != self.page {
+            return;
+        }
+        let mut rows = arr(&self.results, "monsters").to_vec();
+        for t in arr(data, "templates") {
+            if t["kind"] != "monster"
+                || !t["level"].is_i64()
+                || self.remaster && t["remaster"] != true
+            {
+                continue;
+            }
+            let mut v = t.clone();
+            v["scope"] = json!("index");
+            v["name"] = v["title"].take();
+            rows.push(v);
+        }
+        self.receive(json!({"monsters":rows,"page":self.page,"more":self.results["more"]==true || data["more"]==true}),true);
     }
 
     fn filtered(&self) -> bool {
@@ -137,6 +164,7 @@ impl App {
     fn search_monsters(&mut self, page: u64) {
         let q = self.get("wizard-monster-search").trim().to_owned();
         let w = &mut self.accounts.wizard;
+        let live = w.foundry() && w.kind == "encounter";
         let b = &mut w.monsters;
         b.results = Value::Null;
         if q.chars().count() > 80 || q.len() > 150 || page >= 2000 {
@@ -145,7 +173,20 @@ impl App {
         }
         b.query = q;
         b.page = page;
-        let scope = b.scope(w.kind == "encounter");
+        let mut scope = b.scope(w.kind == "encounter");
+        if live {
+            if scope == "index" {
+                if let Some(query) = b.live_query() {
+                    self.catalogue(catalogue::Job::Roster, query);
+                }
+                return;
+            }
+            if scope == "all" {
+                scope = "personal,workspace,campaign".into();
+            } else if let Some(local) = scope.strip_suffix(",index") {
+                scope = local.into();
+            }
+        }
         let mut path = format!(
             "/monsters?scope={scope}&q={}&page={page}",
             pack_query(&b.query)
@@ -204,7 +245,8 @@ impl App {
                 }
             }
             (Step::Monsters, id) if current => {
-                let Some(v) = id
+                let key = id.strip_prefix("verified:").unwrap_or(id);
+                let Some(v) = key
                     .strip_prefix("pick:")
                     .and_then(|n| n.parse::<usize>().ok())
                     .and_then(|i| arr(&b.results, "monsters").get(i))
@@ -212,6 +254,11 @@ impl App {
                     return;
                 };
                 if encounter {
+                    if key == id && v["handle"].is_u64() {
+                        let q = json!({"op":"verify","version":v["version"],"handle":v["handle"]});
+                        self.catalogue(catalogue::Job::UseRoster(id.into()), q);
+                        return;
+                    }
                     let Some(i) = self.available_group() else {
                         return;
                     };
@@ -274,7 +321,7 @@ impl App {
 
     pub(super) fn monster_scope(&self) -> &str {
         let w = &self.accounts.wizard;
-        if w.selected.is_some() || w.monsters.campaign_copy {
+        if w.selected.is_some() || w.monsters.campaign_copy || w.uses_foundry() {
             return "campaign";
         }
         if w.monsters.current.is_object() {
@@ -303,7 +350,7 @@ impl App {
         let w = &self.accounts.wizard;
         let b = &w.monsters;
         let scope = self.monster_scope();
-        if w.selected.is_none() && !b.campaign_copy && b.current.is_null() {
+        if !w.uses_foundry() && w.selected.is_none() && !b.campaign_copy && b.current.is_null() {
             rows.push(labelled(
                 "Save in",
                 select(

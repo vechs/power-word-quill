@@ -84,7 +84,7 @@ impl Panel {
             }
         }
         let Some((tag, rx)) = &self.pending else {
-            return Ok(false);
+            return Ok(self.editor.expire_catalogue());
         };
         match rx.try_recv() {
             Ok(value) => self.editor.reply(tag, value),

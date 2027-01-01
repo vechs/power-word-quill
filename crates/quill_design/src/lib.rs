@@ -13,6 +13,7 @@ pub mod messages;
 pub mod navigation;
 mod palette;
 pub mod pf2e;
+pub mod pf2e_catalogue;
 pub mod pf2e_editor;
 pub mod planning;
 pub mod preferences;

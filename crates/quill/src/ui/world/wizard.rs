@@ -389,6 +389,14 @@ impl Desktop {
     }
 
     pub(super) fn recheck_wizard(&mut self, cx: &mut Context<Self>) {
+        if self
+            .world
+            .wizard
+            .as_mut()
+            .is_some_and(|e| e.model.expire_catalogue())
+        {
+            cx.notify();
+        }
         if self.world.wizard.as_ref().is_some_and(|e| !e.valid(self)) {
             self.leave_wizard();
             if self.workspace == Workspace::Wizard && !self.wizard_available() {

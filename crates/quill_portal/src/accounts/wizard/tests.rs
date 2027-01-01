@@ -1363,3 +1363,142 @@ fn roster_and_loot_are_optional_edits_before_save() {
         "Guard the ford.\n\nLoot · [[Healing Potion (Lesser)|Consumable]] and 28 gp (40 gp total)"
     );
 }
+
+fn catalogue_app() -> App {
+    let mut a = open();
+    let w = &mut a.accounts.wizard;
+    w.data["catalogue"] =
+        json!({"preferred":"foundry","code":"aabbccdd","source":"foundry:scope:"});
+    w.data["review_target"] =
+        json!({"revision":3,"world":"test","relay_url":"https://relay.example"});
+    a.accounts_action("a:wizard-cat-open", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "open");
+    a.accounts_reply(
+        "a:wizard-catalogue",
+        json!({"lease":"00112233-4455-6677-8899-aabbccddeeff","count":1}),
+    );
+    assert!(!a.accounts.wizard.connected());
+    assert_eq!(last(&a)["body"]["request"]["op"], "check");
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    assert!(a.accounts.wizard.connected());
+    a
+}
+#[test]
+fn live_catalogue_reads_only_selected_mechanics_and_keeps_campaign_boundary() {
+    let mut a = catalogue_app();
+    a.accounts_action("a:wizard-templates", "");
+    a.accounts_action("a:wizard-remaster", "");
+    let req = &last(&a)["body"]["request"];
+    assert_eq!(req["op"], "search");
+    assert_eq!(req["remaster"], true);
+    let row = json!({"title":"Guard","publication":"Book","kind":"monster","remaster":true,"version":3,"handle":0});
+    a.accounts_reply("a:wizard-catalogue", json!({"templates":[row],"page":0}));
+    assert!(a.accounts.wizard.templates.is_null());
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    a.accounts_action("a:wizard-template:0", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "read");
+    let npc = json!({"name":"Guard","type":"npc","level":3,"hp":48,"ac":19,"speed":25,
+        "fortitude":10,"reflex":8,"will":7,"perception":9,"items":[]});
+    a.accounts_reply("a:wizard-catalogue", json!({"source":npc}));
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    a.accounts_action("a:wizard-use-template", "");
+    assert_eq!(last(&a)["body"]["request"]["op"], "verify");
+    a.accounts_reply("a:wizard-catalogue", json!({"current":true}));
+    a.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+    a.set("wizard-scope", "workspace");
+    assert_eq!(a.monster_scope(), "campaign");
+    a.accounts_action("a:wizard-save", "");
+    assert_eq!(
+        last(&a)["body"]["source_ids"],
+        json!(["foundry:scope:Book"])
+    );
+    assert_eq!(last(&a)["body"]["draft"]["hp"], 48);
+    assert!(!last(&a)["body"].to_string().contains("lease"));
+}
+#[test]
+fn revoked_catalogue_never_falls_through_to_operator_search() {
+    let mut a = catalogue_app();
+    a.accounts_action("a:wizard-templates", "");
+    a.accounts_action("a:wizard-find", "");
+    a.accounts_reply("a:wizard-catalogue", json!({"unavailable":true}));
+    a.effects.clear();
+    a.accounts_action("a:wizard-find", "");
+    assert!(a.effects.is_empty());
+    a.accounts_action("a:wizard-cat-operator", "");
+    a.accounts_action("a:wizard-find", "");
+    assert!(s(last(&a), "path").contains("/templates?"));
+}
+
+#[test]
+#[ignore = "Run through tests/server/catalogue_parity.py with the separate connector checkout"]
+fn cross_provider_parity() {
+    let input = std::fs::read(std::env::var("PWQ_SYNTHETIC_PARITY").expect("synthetic fixture"))
+        .expect("fixture");
+    let sample: Value = serde_json::from_slice(&input).expect("JSON");
+    assert_eq!(arr(&sample, "actual").len(), 2);
+    for (i, source) in arr(&sample, "actual").iter().enumerate() {
+        let result = quill_design::pf2e_catalogue::project(source, fields::supported_rule)
+            .expect("template");
+        assert_eq!(result["draft"], sample["expected"][i]);
+        assert_eq!(result["omitted"], json!([]));
+    }
+}
+
+fn live_result(app: &mut App, data: Value) {
+    app.accounts_reply("a:wizard-catalogue", data);
+    app.accounts_reply("a:wizard-cat-current", json!({"current":true}));
+}
+#[test]
+fn foundry_and_saved_encounter_sources_stay_separate_and_expire() {
+    let mut app = catalogue_app();
+    app.accounts_action("a:wizard-new:encounter", "");
+    app.accounts_action("a:wizard-monster:browse", "");
+    assert!(s(last(&app), "path").contains("scope=personal,workspace,campaign&"));
+    app.accounts_reply(
+        "a:wizard-monsters",
+        json!({"monsters":[{"scope":"campaign","name":"Scout","level":2}],"page":0}),
+    );
+    assert_eq!(last(&app)["body"]["request"]["kind"], "monster");
+    live_result(
+        &mut app,
+        json!({"templates":[{"title":"Scout","publication":"Book","kind":"monster","version":2,"handle":5,"level":4}],"page":0}),
+    );
+    assert_eq!(
+        arr(&app.accounts.wizard.monsters.results, "monsters").len(),
+        2
+    );
+    app.accounts_action("a:wizard-monster:pick:1", "");
+    assert_eq!(last(&app)["body"]["request"]["op"], "verify");
+    live_result(&mut app, json!({"current":true}));
+    assert_eq!(app.get("wizard-0-level"), "4");
+    assert_eq!(app.accounts.wizard.source_ids, ["foundry:scope:Book"]);
+    assert!(!app.expire_live_catalogue("obsolete"));
+    assert!(app.expire_live_catalogue("00112233-4455-6677-8899-aabbccddeeff"));
+    assert!(app.accounts.wizard.monsters.results.is_null());
+    assert!(!app.accounts.wizard.connected());
+    assert_eq!(app.get("wizard-0-name"), "Scout");
+}
+#[test]
+fn selected_live_action_imports_mechanics_without_the_directory_or_grant() {
+    let mut app = catalogue_app();
+    app.accounts_action("a:wizard-new:monster", "");
+    app.set("wizard-name", "Watchman");
+    app.accounts_action("a:wizard-pf:open:actions", "");
+    app.accounts_action("a:wizard-pf:packs:actions", "");
+    assert_eq!(last(&app)["body"]["request"]["component"], "actions");
+    live_result(
+        &mut app,
+        json!({"templates":[{"title":"Ward","publication":"Book","component":"actions","version":2,"handle":11}]}),
+    );
+    app.set("wizard-component-choice", "Pack-0");
+    app.accounts_action("a:wizard-pf:pick:actions", "");
+    assert_eq!(last(&app)["body"]["request"]["handle"], 11);
+    live_result(
+        &mut app,
+        json!({"source":{"type":"action","action":"reaction","name":"Ward","description":"Raise a ward."}}),
+    );
+    let draft = app.wizard_draft().expect("valid template");
+    assert_eq!(draft["actions"][0]["cost"], "reaction");
+    assert_eq!(app.accounts.wizard.source_ids, ["foundry:scope:Book"]);
+    assert!(!draft.to_string().contains("handle"));
+}

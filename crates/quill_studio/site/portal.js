@@ -128,8 +128,11 @@ function chooseArtwork(){
         input.click()
     })
 }
+// Transport only. The shared Rust wizard chooses the operation and validates
+// the campaign again before projecting a reply.
+let catalogueExpiry, catalogueRequest, catalogueEpoch=0
 async function request({id,method,path,body,tag},deliver) {
-    const secret=token()
+    const secret=token(),epoch=catalogueEpoch
     const headers = new Headers()
     if (secret) headers.set('Authorization','Bearer '+secret)
     if (body!=null) headers.set('Content-Type','application/json')
@@ -155,6 +158,23 @@ async function request({id,method,path,body,tag},deliver) {
         const type=response.headers.get('Content-Type')||''
         let data=response.status===204 ? null : type.startsWith('image/png') ? await base64(await response.blob()) :
             type.includes('json') ? await response.json() : await response.text()
+        if(response.ok && method==='POST' && path.endsWith('/wizard/catalogue') && body.request.op!=='check'){
+            if(!secret || token()!==secret || epoch!==catalogueEpoch)return
+            catalogueRequest?.abort()
+            const current=catalogueRequest=new AbortController()
+            try {
+                const {catalogueRead}=await import('./account-host.js')
+                data=await catalogueRead(body,data,()=>token()===secret && epoch===catalogueEpoch,current.signal)
+            } catch {data={unavailable:true}}
+            if(current.signal.aborted || token()!==secret || epoch!==catalogueEpoch)return
+            catalogueRequest=undefined
+            if(body.request.op==='open' && typeof data?.lease==='string' && data.lease.length===36){
+                const lease=data.lease
+                clearTimeout(catalogueExpiry)
+                catalogueExpiry=setTimeout(()=>deliver('catalogue-expired',lease),300000)
+            }
+            if(body.request.op==='close')clearTimeout(catalogueExpiry)
+        }
         if(tag?.startsWith('n:public:issue:')){
             const host=await import('./notebook-host.js')
             data=response.ok && secret===token() ? host.handoutReceipt(data) : null
@@ -262,7 +282,12 @@ function draftEffect(e,deliver){
     return draftQueue
 }
 async function effect(e,deliver){
-    if(e.kind==='a:wizard-stop' || e.kind==='logout')artPicker?.cancel()
+    if(e.kind==='a:wizard-stop' || e.kind==='logout'){
+        ++catalogueEpoch
+        catalogueRequest?.abort()
+        clearTimeout(catalogueExpiry)
+        artPicker?.cancel()
+    }
     if(e.kind==='draft'&&!demo)return draftEffect(e,deliver)
     if(e.kind==='pause-list'&&!demo){
         try{localStorage.setItem(pauseKey,JSON.stringify(e.list))}

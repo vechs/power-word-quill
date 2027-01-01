@@ -80,7 +80,7 @@ fn now() -> ApiResult<u64> {
         .map_err(|_| OFFLINE)?
         .as_secs())
 }
-fn encode(bytes: &[u8]) -> String {
+pub(super) fn encode(bytes: &[u8]) -> String {
     use std::fmt::Write;
     bytes
         .iter()
@@ -108,19 +108,34 @@ impl Issuer {
         {
             return Err(INVALID);
         }
+        self.sign(wid, cid, p, wire, false).await
+    }
+
+    pub(super) async fn sign(
+        &self,
+        wid: Uuid,
+        cid: Uuid,
+        p: &Preset,
+        wire: String,
+        catalogue: bool,
+    ) -> ApiResult<Value> {
+        let purpose = if catalogue { "catalogue" } else { "wizard" };
         let digest = encode(digest::digest(&digest::SHA256, wire.as_bytes()).as_ref());
         let ticket = match self {
             Self::Local(secret) => {
                 let expires = now()? + 30;
                 let nonce = Uuid::new_v4().simple().to_string();
-                let input = format!("pwq-wizard-v1:{}:{expires}:{nonce}:{digest}", p.world);
+                let input = format!("pwq-{purpose}-v1:{}:{expires}:{nonce}:{digest}", p.world);
                 let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
                 let proof = encode(hmac::sign(&key, input.as_bytes()).as_ref());
                 json!({"world":p.world,"proof":proof,"expires":expires,"nonce":nonce,"digest":digest})
             }
             Self::Managed(service, payer) => {
-                let request = json!({"workspace":wid,"campaign":cid,"payer":payer,"relay_url":p.relay_url,
+                let mut request = json!({"workspace":wid,"campaign":cid,"payer":payer,"relay_url":p.relay_url,
                     "world":p.world,"revision":p.revision,"digest":digest});
+                if catalogue {
+                    request["catalogue"] = json!(true);
+                }
                 let answer = service.wizard(&request).await?;
                 let expires = answer["expires"].as_u64().ok_or(OFFLINE)?;
                 let time = now()?;

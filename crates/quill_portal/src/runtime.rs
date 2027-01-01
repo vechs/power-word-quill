@@ -500,6 +500,9 @@ impl Controller {
     pub fn event(&mut self, action: &str, value: &str) {
         match action {
             "refresh-tick" => self.refresh_tick(),
+            "catalogue-expired" => {
+                self.app.expire_live_catalogue(value);
+            }
             "watch" => {
                 self.refresh.wake = true;
                 self.app.action(action, value);

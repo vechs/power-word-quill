@@ -2,6 +2,7 @@
 //! explicit review in the active GM's tab, never an effect of saving a draft.
 use super::*;
 mod artwork;
+mod catalogue;
 mod fields;
 mod monsters;
 mod panel;
@@ -33,6 +34,7 @@ enum Step {
 }
 #[derive(Default)]
 pub(super) struct Wizard {
+    live: catalogue::Live,
     source_ids: Vec<String>,
     show_notices: bool,
     campaign: String,
@@ -154,10 +156,15 @@ impl Wizard {
         Some(notices)
     }
     fn can_export(&self) -> bool {
+        let prefix = s(&self.data["catalogue"], "source");
         self.notice_bundle().is_some()
-            && arr(self.selected(), "game_sources")
-                .iter()
-                .all(|source| source["export"] == true)
+            && arr(self.selected(), "game_sources").iter().all(|source| {
+                source["export"] == true
+                    || (source["license"] == "Foundry"
+                        && self.paired_target().is_some()
+                        && !prefix.is_empty()
+                        && s(source, "id").starts_with(prefix))
+            })
     }
     fn ready_to_publish(&self, secure: bool) -> bool {
         secure
@@ -381,12 +388,18 @@ impl App {
             self.world_action(action);
             return;
         }
+        if action == "a:wizard-verified-template"
+            || action.starts_with("a:wizard-monster:verified:")
+        {
+            return;
+        }
         let step = w.step;
         let selected = w.selected();
         let base = &w.data["revision"];
         let configured = !s(&w.data, "system").is_empty();
         self.notice.clear();
         match action {
+            a if a.starts_with("a:wizard-cat-") => self.catalogue_action(a),
             a if w.data["system"] == "pf2e" && a.starts_with("a:wizard-monster:") => {
                 self.monster_action(a.trim_start_matches("a:wizard-monster:"))
             }
@@ -594,7 +607,10 @@ impl App {
                 );
             }
             "a:wizard-destinations"
-                if step == Step::Review && w.sources_reviewed() && w.can_export() =>
+                if step == Step::Review
+                    && w.sources_reviewed()
+                    && w.can_export()
+                    && !w.restricted() =>
             {
                 self.wizard_request(action, "GET", "/destinations", Value::Null);
             }
@@ -661,6 +677,7 @@ impl App {
         let w = &mut self.accounts.wizard;
         w.pending.clear();
         match tag {
+            "a:wizard-catalogue" | "a:wizard-cat-current" => self.catalogue_reply(tag, data),
             "a:wizard-art-preview" => self.preview_art(data),
             "a:wizard-rules-check" | "a:wizard-rules-submit" => {
                 w.suggestion = data;
@@ -677,7 +694,9 @@ impl App {
                 // Review the exact publishable projection, and reject changes
                 // to the omitted GM-only count or to the second acknowledgement.
                 let mut expected = w.selected()["draft"].clone();
-                if let Some(sources) = w.selected().get("game_sources") {
+                if !w.restricted()
+                    && let Some(sources) = w.selected().get("game_sources")
+                {
                     expected["attribution"] = sources.clone();
                     if let Some(bundle) = w.notice_bundle()
                         && bundle != json!({})
@@ -761,6 +780,12 @@ impl App {
             }
             "a:wizard-monsters" if w.step == Step::Monsters => {
                 w.monsters.receive(data, w.kind == "encounter");
+                if w.kind == "encounter"
+                    && w.connected()
+                    && let Some(query) = w.monsters.live_query()
+                {
+                    self.catalogue(catalogue::Job::Roster, query);
+                }
             }
             "a:wizard-monsters" => {}
             "a:wizard-monster-saved" | "a:wizard-monster-deleted" => {
@@ -818,6 +843,11 @@ impl App {
                     w.folder.clear();
                     w.filter.clear();
                 }
+                if w.data["review_target"] != data["review_target"]
+                    || w.data["system"] != data["system"]
+                {
+                    w.live = Default::default();
+                }
                 w.data = data;
                 self.wizard_list();
                 if let Some(index) = index {
@@ -844,6 +874,9 @@ impl App {
             return;
         }
         self.accounts.wizard.pending.clear();
+        if tag.starts_with("a:wizard-cat") {
+            self.accounts.wizard.reset_live();
+        }
         if tag == "a:wizard-art-apply" {
             self.accounts.wizard.step = Step::Review;
         }

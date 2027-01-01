@@ -485,6 +485,11 @@ impl Api {
     pub(crate) fn wizard(&self, path: &str, method: &str, body: &Value) -> StorageResult<Value> {
         match method {
             "GET" => self.get(path),
+            "POST" if path.ends_with("/wizard/catalogue") => {
+                let grant = self.send_json(path, body, 64 * 1024)?;
+                self.check_active()?;
+                Ok(quill_sync::WizardSession::catalogue(&self.url, body, grant))
+            }
             "POST" => self.send_json(path, body, 64 * 1024),
             "PUT" => self.put_json(path, body),
             "DELETE" => self.delete_json(path),

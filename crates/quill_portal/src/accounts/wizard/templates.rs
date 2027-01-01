@@ -72,6 +72,15 @@ impl App {
             ..Selection::default()
         };
         w.templates = Value::Null;
+        if w.foundry() {
+            if w.pack.kind == "encounter" {
+                self.notice = "Create an encounter and choose its monsters from Foundry.".into();
+                return;
+            }
+            let query = json!({"op":"search","kind":w.pack.kind,"component":"","page":page,"q":w.pack.query,"remaster":remaster});
+            self.catalogue(catalogue::Job::Templates, query);
+            return;
+        }
         self.wizard_request("a:wizard-find", "GET", &path, Value::Null);
     }
 
@@ -101,6 +110,9 @@ impl App {
             };
             let draft = &t["draft"];
             if action == "a:wizard-results" {
+                if t["handle"].is_u64() {
+                    self.accounts.wizard.templates["templates"][index]["draft"] = Value::Null;
+                }
                 let pack = &mut self.accounts.wizard.pack;
                 pack.selected = None;
                 pack.excluded.clear();
@@ -109,7 +121,13 @@ impl App {
                     .map(|i| ("actions", i))
                     .collect::<Vec<_>>();
                 self.accounts.wizard.pack.excluded.extend(missing);
-            } else if action == "a:wizard-use-template" {
+            } else if action == "a:wizard-use-template" && t["handle"].is_u64() {
+                let q = json!({"op":"verify","version":t["version"],"handle":t["handle"]});
+                self.catalogue(catalogue::Job::UseTemplate, q);
+            } else if matches!(
+                action,
+                "a:wizard-use-template" | "a:wizard-verified-template"
+            ) {
                 let mut copy = draft.clone();
                 for section in sections("monster") {
                     let Some(parts) = copy[section.key].as_array() else {
@@ -167,6 +185,11 @@ impl App {
                 let Some(t) = templates.get(index) else {
                     return;
                 };
+                if t["handle"].is_u64() && t["draft"].is_null() {
+                    let query = json!({"op":"read","handle":t["handle"],"version":t["version"]});
+                    self.catalogue(catalogue::Job::Template(index), query);
+                    return;
+                }
                 let draft = &t["draft"];
                 if draft["system"] != "pf2e" || draft["kind"] != w.pack.kind {
                     return;
@@ -264,7 +287,11 @@ impl App {
             select(
                 "wizard-pack-kind",
                 self.get("wizard-pack-kind"),
-                options(&["monster", "item", "encounter", "reference"]),
+                if w.foundry() {
+                    options(&["monster", "item", "reference"])
+                } else {
+                    options(&["monster", "item", "encounter", "reference"])
+                },
             ),
         ));
         rows.push(labelled(

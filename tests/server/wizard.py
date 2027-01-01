@@ -191,6 +191,23 @@ def exercise(env, west, east):
     with server(dict(env, PWQ_WIZARD_BINDINGS=json.dumps([binding]))) as paired:
         target = api(paired, path, gm)["review_target"]
         assert target == dict(world=relay["world"], relay_url=relay["relay_url"], revision=2)
+        provider = api(paired, path, gm)["catalogue"]
+        assert provider["preferred"] == "operator" and provider["source"].startswith("foundry:")
+        read = dict(base=2, destination=target, request={"op":"open"})
+        endpoint = path+"/catalogue"
+        api(paired, endpoint, player["token"], read, status=403)
+        api(paired, endpoint, gm, dict(read, base=1), status=409)
+        api(paired, endpoint, gm, dict(read, destination=dict(target,revision=1)),status=403)
+        api(paired, endpoint, gm, dict(read, request={"op":"wizard"}),status=422)
+        api(paired, endpoint, gm, dict(read, request={"op":"open","scope":"other"}),status=422)
+        issued = api(paired, endpoint, gm, read)
+        wire, ticket = issued["wire"], issued["ticket"]
+        assert json.loads(wire)["scope"][:8]==provider["code"] and json.loads(wire)["op"]=="open"
+        assert hashlib.sha256(wire.encode()).hexdigest()==ticket["digest"]
+        message = "pwq-catalogue-v1:{world}:{expires}:{nonce}:{digest}".format(**ticket)
+        assert hmac.new(binding["secret"].encode(),message.encode(),"sha256").hexdigest()==ticket["proof"]
+        assert api(paired,endpoint,gm,dict(read,request={"op":"check"}))=={"current":True}
+        api(paired,path,gm,dict(body,draft=draft,source_ids=["foundry:other:Private"]),status=403)
         request = dict(body, destination=target)
         api(paired, review, player["token"], request, status=403)
         api(paired, review, gm, dict(request, destination=dict(target, revision=1)), status=409)

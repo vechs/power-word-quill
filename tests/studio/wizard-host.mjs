@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 const source=await readFile(new URL('../../crates/quill_studio/site/account-host.js',import.meta.url))
 let pagehide
 globalThis.addEventListener=(name,cb)=>{if(name==='pagehide')pagehide=cb}
-const {accountEffect}=await import('data:text/javascript;base64,'+source.toString('base64'))
+const {accountEffect,catalogueRead}=await import('data:text/javascript;base64,'+source.toString('base64'))
 let socket,requests=0
 globalThis.WebSocket=class {
     constructor(url) { this.url=url;socket=this;requests++;this.messages=[] }
@@ -165,3 +165,36 @@ socket.frame({op:'ready',features:['wizard_grant','wizard_artwork']})
 assert.deepEqual(socket.messages,[ticket,{op:'wizard',draft:{...draft,artwork:art}}])
 socket.frame({op:'result',status:'created'})
 assert.deepEqual(outcomes.pop(),{epoch,status:'created'})
+
+// Catalogue reads are isolated from both publication and player library access.
+globalThis.removeEventListener=()=>{}
+const destination={world,relay_url:'https://relay.example'}
+const query={op:'search',q:'Beacon'}
+const grant={relay_url:destination.relay_url,ticket:{world,proof:token},wire:JSON.stringify(query)}
+const read=(overrides={},active=()=>true,signal=new AbortController().signal)=>
+    catalogueRead({destination},{...grant,...overrides},active,signal)
+const beforeRead=requests
+await assert.rejects(read({relay_url:'https://another.example'}))
+await assert.rejects(read({ticket:{world:'elsewhere',proof:token}}))
+await assert.rejects(read({},()=>false))
+assert.equal(requests,beforeRead)
+const pending=read()
+assert.equal(socket.url,'wss://relay.example/v2/browser-catalogue')
+socket.onopen()
+assert.deepEqual(socket.messages,[grant.ticket,query])
+socket.frame({templates:[]})
+assert.deepEqual(await pending,{templates:[]})
+assert.ok(socket.closed)
+let authorised=true
+const stale=read({},()=>authorised)
+socket.onopen()
+authorised=false
+socket.frame({templates:[{title:'Discard me'}]})
+assert.deepEqual(await stale,{unavailable:true})
+const cancel=new AbortController()
+const cancelled=read({},()=>true,cancel.signal)
+cancel.abort()
+assert.deepEqual(await cancelled,{unavailable:true})
+assert.ok(socket.closed)
+assert.deepEqual(socket.messages,[])
+console.log('Catalogue destination checks, one-shot reads, revocation and cancellation passed')
