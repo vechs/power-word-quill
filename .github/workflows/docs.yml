@@ -60,6 +60,7 @@ jobs:
           cargo build --locked -p quill_plugin_library --bin check-library
           python -B plugins/library/test_oci.py target/debug/check-library
       - run: zensical build --clean --strict
+      - run: python plugins/site/build.py
       - name: Check PWQ Server Compose downloads
         run: |
           for file in compose.yaml worker.yaml worker.env.example editor.yaml; do
