@@ -351,12 +351,15 @@ impl App {
                     .checked(!plan && i == page)
             })
             .collect();
-        if self.has_plan() {
+        if let Some(plugin) = self.plan_page() {
             tabs.push(
-                command("Plan", "a:pref-tab:plan")
-                    .class("pref-tab")
-                    .glyph(quill_design::Glyph::Cloud.path())
-                    .checked(plan),
+                match plugin.tab.as_deref() {
+                    None | Some("Plan") => command("Plan", "a:pref-tab:plan"),
+                    Some(name) => button(name, "a:pref-tab:plan"),
+                }
+                .class("pref-tab")
+                .glyph(plugin.icon.path())
+                .checked(plan),
             );
         }
         let mut header = vec![title, node("div").class("spacer"), cancel];

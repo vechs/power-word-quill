@@ -14,7 +14,7 @@ impl App {
         self.plugin_pages()
             .into_iter()
             .enumerate()
-            .filter(|(_, page)| page.component != Component::Plan)
+            .filter(|(_, page)| !page.is_plan())
             .map(|(index, page)| {
                 button(
                     format!("{} · {}", page.publisher, page.title),
@@ -27,9 +27,10 @@ impl App {
 
     fn current_plugin(&self) -> Option<Page> {
         let index = self.get("plugin-index").parse::<usize>().ok()?;
-        self.plugin_pages().into_iter().nth(index).filter(|page| {
-            page.component != Component::Plan && page.draft_key() == self.get("plugin-draft")
-        })
+        self.plugin_pages()
+            .into_iter()
+            .nth(index)
+            .filter(|page| !page.is_plan() && page.draft_key() == self.get("plugin-draft"))
     }
 
     pub(super) fn plugin_action(&mut self, action: &str) {
@@ -62,7 +63,7 @@ impl App {
         } else if self.current_plugin().is_none()
             && let Ok(index) = action.parse::<usize>()
             && let Some(page) = self.plugin_pages().get(index)
-            && page.component != Component::Plan
+            && !page.is_plan()
         {
             self.fields.retain(|key, _| !key.starts_with("plugin-"));
             self.set("plugin-index", index);

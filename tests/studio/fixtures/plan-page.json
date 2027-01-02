@@ -1,0 +1,46 @@
+{
+  "id": "plans",
+  "title": "Plan and usage",
+  "tab": "Plan",
+  "location": "account",
+  "icon": "credit-card",
+  "component": "dashboard",
+  "sections": [
+    {
+      "component": "summary-card",
+      "source": "account.subscription"
+    },
+    {
+      "component": "action",
+      "action": "billing.compare"
+    },
+    {
+      "component": "usage-meter",
+      "source": "account.storage",
+      "format": "bytes"
+    },
+    {
+      "component": "usage-meter",
+      "source": "account.campaigns",
+      "format": "count"
+    },
+    {
+      "component": "usage-meter",
+      "source": "account.intelligence",
+      "format": "bytes"
+    },
+    {
+      "component": "usage-meter",
+      "source": "account.budget",
+      "format": "currency"
+    },
+    {
+      "component": "action",
+      "action": "billing.manage"
+    },
+    {
+      "component": "comparison-table",
+      "source": "catalogue.plans"
+    }
+  ]
+}

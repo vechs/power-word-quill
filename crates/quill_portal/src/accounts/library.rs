@@ -19,8 +19,15 @@ impl App {
             };
             entries.push(action.glyph(Glyph::Transfer.path()));
         }
-        if self.has_plan() {
-            entries.push(command("Plan and usage", "a:plan"));
+        if let Some(page) = self.plan_page() {
+            entries.push(
+                if page.title == "Plan and usage" {
+                    command("Plan and usage", "a:plan")
+                } else {
+                    button(page.title, "a:plan")
+                }
+                .glyph(page.icon.path()),
+            );
         }
         entries.push(command("Licenses", "a:licenses"));
         entries

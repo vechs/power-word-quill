@@ -1,6 +1,7 @@
 //! Account-wide plan projection. The server owns policy and allowance values.
 //! No checkout URL, price identifier or credential enters the view model.
 use super::*;
+use quill_design::plugins::{Page, Section, account_plan, tier_id};
 use quill_design::usage::{Gauge, Interval, Unit, offer_action};
 
 #[derive(Default)]
@@ -12,14 +13,6 @@ pub(super) struct Billing {
     failed: bool,
     opening: bool,
     pub(super) returning: bool,
-}
-
-fn tier_id(name: &str) -> bool {
-    name.len() <= 32
-        && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
 fn plans(data: &Value) -> impl Iterator<Item = &Value> {
@@ -55,13 +48,15 @@ impl Billing {
 }
 
 impl App {
+    pub(super) fn plan_page(&self) -> Option<Page> {
+        if !self.administration_available() {
+            return None;
+        }
+        account_plan(&self.accounts.billing.data)
+    }
+
     pub(super) fn has_plan(&self) -> bool {
-        let data = &self.accounts.billing.data;
-        self.administration_available()
-            && data["version"] == 1
-            && data["deployment"] == "managed"
-            && data["capabilities"]["billing"] == true
-            && tier_id(s(data, "tier"))
+        self.plan_page().is_some()
     }
 
     pub(super) fn discover_plan(&mut self) {
@@ -110,7 +105,10 @@ impl App {
     }
 
     pub(super) fn billing_action(&mut self, action: &str) {
-        if !self.has_plan() || !self.modal.is_empty() {
+        let Some(page) = self.plan_page() else {
+            return;
+        };
+        if !self.modal.is_empty() {
             return;
         }
         if action == "a:plan" {
@@ -128,7 +126,10 @@ impl App {
         if state.loading || state.opening {
             return;
         }
-        if action == "a:plan-compare" && state.can_compare() {
+        if action == "a:plan-compare"
+            && page.sections.contains(&Section::Compare)
+            && state.can_compare()
+        {
             self.accounts.focus_preferences = Some(PreferencesFocus::Offers);
             return;
         }
@@ -140,7 +141,7 @@ impl App {
             .strip_prefix("a:plan-period:")
             .and_then(Interval::read)
         {
-            if !state.failed && state.offers(interval) {
+            if page.sections.contains(&Section::Offers) && !state.failed && state.offers(interval) {
                 self.accounts.billing.period = interval;
             }
             return;
@@ -148,13 +149,17 @@ impl App {
         if state.failed || !self.accounts.secure || self.preferences_changed() {
             return;
         }
-        let path = if action == "a:plan-portal" && state.data["billing"]["portal"] == true {
+        let path = if action == "a:plan-portal"
+            && page.sections.contains(&Section::Manage)
+            && state.data["billing"]["portal"] == true
+        {
             "/portal".to_owned()
         } else if let Some(index) = action
             .strip_prefix("a:plan-checkout:")
             .and_then(|key| key.split_once(':'))
             .filter(|(seq, _)| seq.parse::<u64>().ok() == Some(state.ticket))
             .and_then(|(_, i)| i.parse::<usize>().ok())
+            && page.sections.contains(&Section::Offers)
             && let Some(plan) = plans(&state.data).nth(index)
             && state.visible(plan)
             && plan["checkout"] == true
@@ -176,7 +181,9 @@ impl App {
             // Keep focus and checkout handles stable while usage changes. A
             // different offer list must invalidate old per-index actions.
             if tag.starts_with("a:capabilities:check:")
-                && (state.data["tier"] != data["tier"] || state.data["billing"] != data["billing"])
+                && (state.data["tier"] != data["tier"]
+                    || state.data["billing"] != data["billing"]
+                    || state.data["plugins"] != data["plugins"])
             {
                 state.ticket += 1;
             }
@@ -216,10 +223,17 @@ impl App {
     }
 }
 
-fn metric((title, gauge): (&'static str, Gauge)) -> Node {
-    let mut values = vec![caption("strong", title), text("span", gauge.label)];
+fn metric(page: &Page, section: Section, (title, gauge): (&'static str, Gauge)) -> Node {
+    let mut values = vec![
+        section_caption(page, section, "strong", title),
+        text("span", gauge.label),
+    ];
     if let Some(percent) = gauge.percent {
-        values.push(node("progress").value(percent.to_string()).hint(title));
+        values.push(
+            node("progress")
+                .value(percent.to_string())
+                .hint(page.section_title(section).unwrap_or(title)),
+        );
     }
     if let Some(amount) = gauge.remaining {
         values.push(row(vec![
@@ -233,7 +247,7 @@ fn metric((title, gauge): (&'static str, Gauge)) -> Node {
     group("plan-metric", values)
 }
 
-fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
+fn offer(manage: bool, state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
     let billing = &state.data["billing"];
     let current = billing["priority"].as_i64();
     let target = plan["priority"].as_i64();
@@ -322,7 +336,8 @@ fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
                 .hint(format!("{label} · {title}"))
                 .disabled(disabled),
         );
-    } else if billing["portal"] == true
+    } else if manage
+        && billing["portal"] == true
         && target == Some(0)
         && current.is_some_and(|priority| priority > 0)
         && !sandbox
@@ -340,16 +355,46 @@ fn offer(state: &Billing, plan: &Value, index: usize, disabled: bool) -> Node {
     group("card plan-offer", children)
 }
 
+fn section_caption(page: &Page, section: Section, kind: &str, fallback: &'static str) -> Node {
+    let mut label = page
+        .section_title(section)
+        .map_or_else(|| caption(kind, fallback), |name| text(kind, name));
+    if let Some(icon) = page.section_icon(section) {
+        label = label.glyph(icon.path());
+    }
+    label
+}
+
 impl App {
     pub(super) fn plan_panel(&self) -> Node {
+        let Some(page) = self.plan_page() else {
+            return node("div");
+        };
+        let manage = page.sections.contains(&Section::Manage);
+        let compare = page.sections.contains(&Section::Offers);
         let state = &self.accounts.billing;
         let data = &state.data;
         let billing = &data["billing"];
-        let mut title = vec![caption("h3", "Plan and usage"), node("div").class("spacer")];
-        if state.can_compare() {
+        let mut title = vec![
+            if page.title == "Plan and usage" {
+                caption("h3", "Plan and usage")
+            } else {
+                text("h3", &page.title)
+            },
+            node("div").class("spacer"),
+        ];
+        if page.sections.contains(&Section::Compare) && state.can_compare() {
             title.push(
-                command("Compare plans", "a:plan-compare")
-                    .glyph(quill_design::Glyph::ChevronDown.path())
+                page.section_title(Section::Compare)
+                    .map_or_else(
+                        || command("Compare plans", "a:plan-compare"),
+                        |v| button(v, "a:plan-compare"),
+                    )
+                    .glyph(
+                        page.section_icon(Section::Compare)
+                            .unwrap_or(quill_design::Glyph::ChevronDown)
+                            .path(),
+                    )
                     .disabled(state.opening),
             );
         }
@@ -362,22 +407,43 @@ impl App {
         } else if state.failed {
             rows.push(caption("p", "Could not load usage. Refresh to try again."));
         } else {
-            let mut line = vec![text("strong", s(data, "tier"))];
-            let usage = quill_design::usage::AccountUsage::project(data);
+            let usage = page.project_usage(data);
             let overdue = usage.status.overdue;
-            line.push(caption("span", usage.status.label).class(if overdue {
-                "payment-alert"
-            } else {
-                ""
-            }));
-            if let Some(stamp) = usage.status.deadline {
-                line.push(local_time(&stamp.to_string()));
+            if !page.text.is_empty() {
+                rows.push(text("p", &page.text));
             }
-            rows.push(row(line));
-            rows.push(group(
-                "plan-metrics",
-                usage.metrics.into_iter().map(metric).collect(),
-            ));
+            if page.sections.contains(&Section::Summary) {
+                let mut line = Vec::new();
+                if let Some(title) = page.section_title(Section::Summary) {
+                    line.push(text("small", title));
+                }
+                let mut tier = text("strong", s(data, "tier"));
+                if let Some(icon) = page.section_icon(Section::Summary) {
+                    tier = tier.glyph(icon.path());
+                }
+                line.push(tier);
+                line.push(caption("span", usage.status.label).class(if overdue {
+                    "payment-alert"
+                } else {
+                    ""
+                }));
+                if let Some(stamp) = usage.status.deadline {
+                    line.push(local_time(&stamp.to_string()));
+                }
+                rows.push(row(line));
+            }
+            if !usage.metrics.is_empty() {
+                rows.push(group(
+                    "plan-metrics",
+                    page.sections
+                        .iter()
+                        .copied()
+                        .filter(|s| s.metric_index().is_some())
+                        .zip(usage.metrics)
+                        .map(|(s, m)| metric(&page, s, m))
+                        .collect(),
+                ));
+            }
             if !usage.breakdown.is_empty() {
                 rows.push(group(
                     "row storage-breakdown",
@@ -396,7 +462,11 @@ impl App {
                     local_time(&at.to_string()),
                 ]));
             }
-            rows.push(caption("small","AI usage resets each month in UTC. Campaigns you join do not count towards your ownership limit."));
+            if page.sections.contains(&Section::Campaigns)
+                && page.sections.contains(&Section::Intelligence)
+            {
+                rows.push(caption("small","AI usage resets each month in UTC. Campaigns you join do not count towards your ownership limit."));
+            }
             let explanation = if !self.accounts.secure {
                 "Use a secure connection to manage billing."
             } else if self.preferences_changed() {
@@ -407,22 +477,36 @@ impl App {
                 "Review pricing and confirm changes on Stripe. Existing subscribers can change plans in the billing portal."
             };
             let disabled = !self.accounts.secure || self.preferences_changed() || state.opening;
-            if billing["portal"] == true {
+            if manage && billing["portal"] == true {
                 let label = if overdue {
                     "Update payment method"
                 } else {
                     "Manage subscription"
                 };
-                rows.push(primary(label, "a:plan-portal").disabled(disabled));
+                let mut action = if overdue {
+                    primary(label, "a:plan-portal")
+                } else {
+                    page.section_title(Section::Manage).map_or_else(
+                        || primary(label, "a:plan-portal"),
+                        |v| button(v, "a:plan-portal").class("primary"),
+                    )
+                };
+                if let Some(icon) = page.section_icon(Section::Manage) {
+                    action = action.glyph(icon.path());
+                }
+                rows.push(action.disabled(disabled));
             }
-            rows.push(caption("small", explanation));
+            if compare || (manage && billing["portal"] == true) {
+                rows.push(caption("small", explanation));
+            }
             let offers: Vec<_> = plans(data)
                 .enumerate()
-                .filter(|(_, p)| state.visible(p))
-                .map(|(i, p)| offer(state, p, i, disabled))
+                .filter(|(_, p)| compare && state.visible(p))
+                .map(|(i, p)| offer(manage, state, p, i, disabled))
                 .collect();
             if !offers.is_empty() {
-                let mut heading = caption("h3", "Other plans").class("jump-target");
+                let mut heading = section_caption(&page, Section::Offers, "h3", "Other plans")
+                    .class("jump-target");
                 heading.focused = self.accounts.focus_preferences == Some(PreferencesFocus::Offers);
                 let mut header = vec![heading, node("div").class("spacer")];
                 if state.offers(Interval::Monthly) && state.offers(Interval::Annual) {

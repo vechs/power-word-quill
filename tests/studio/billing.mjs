@@ -1,12 +1,14 @@
 // Exercise real hybrid controls with a synthetic capabilities response.
 // Never open a payment session. Verify checkout transport in billing-host.mjs.
 import assert from 'node:assert/strict'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile} from 'node:fs/promises'
 import {withBrowser} from './browser.mjs'
 import {withFirefox} from './firefox.mjs'
 import {activate,withPreviews} from './portal-host.mjs'
 process.env.PWQ_PORTAL_DIR='dist/hybrid'
+const dashboard=JSON.parse(await readFile(new URL('./fixtures/plan-page.json',import.meta.url),'utf8'))
 const data={
+    plugins:[{id:'fixture',name:'Test provider',version:'1.1.0',pages:[dashboard]}],
     version:1, deployment:'managed', tier:'Voyager',
     storage:{limit_bytes:10000000000,used_bytes:9876543210},
     campaigns:{limit:null,owned:11},
