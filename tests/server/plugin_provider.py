@@ -15,6 +15,11 @@ from media import database, server, uid
 outgoing = secrets.token_hex(24)
 callback = secrets.token_hex(24)
 requests = []
+offer = dict(tier="Annual", storage_gb=2, campaigns=5, monthly_bytes=500, monthly_usd_micros=5,
+             relay=True, mcp=False, api=False, wizard=True, checkout=True, price_id="synthetic-internal")
+billing = dict(portal=True, plans=[offer], customer="synthetic-customer")
+redirect = "https://billing.stripe.com.example.invalid/"
+retire_during_checkout = False
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -38,13 +43,15 @@ class Provider(BaseHTTPRequestHandler):
         requests.append((self.path, body["account"]))
         if self.path == "/v1/policy":
             self.respond(dict(version=1,revision=time.time_ns(),valid_until="2099-01-01T00:00:00Z",
-                tier="Synthetic",rates=[],allowances={"storage.bytes": 9000, "campaigns.owned": 1,
+                tier="Synthetic",rates=[],billing=billing,allowances={"storage.bytes": 9000, "campaigns.owned": 1,
                 "api.calls_per_minute": 42, "models.monthly_bytes": 0, "models.monthly_usd_micros": 0},
                 capabilities={"developer.api": False, "hosted.mcp": False, "managed.relay": True}))
         elif self.path == "/v1/checkout/Annual":
+            if retire_during_checkout:
+                sql("UPDATE pwq_plugins.installed SET version='2.0.0' WHERE id='sample'")
             self.respond({"url":"https://checkout.stripe.com/c/pay/fixture"})
         elif self.path == "/v1/portal":
-            self.respond({"url":"https://billing.stripe.com.example.invalid/"})
+            self.respond({"url":redirect})
         else:
             self.send_error(404)
 
@@ -110,6 +117,9 @@ installed:
             data = api(base,"/capabilities",token)
             profile = api(base,"/account/settings",token)
             assert data["tier"] == "Synthetic" and data["capabilities"]["billing"]
+            assert "synthetic-internal" not in json.dumps(data)
+            assert "synthetic-customer" not in json.dumps(data)
+            assert data["billing"]["portal"] and data["billing"]["plans"][0]["tier"] == "Annual"
             assert data["plugins"] == profile["plugins"] and profile["managed_billing"]
             dashboard = profile["plugins"][0]["pages"][0]
             assert dashboard["tab"] == "Plan" and len(dashboard["sections"]) == 8
@@ -146,15 +156,49 @@ installed:
                         assert result["calls_per_minute"]==42 and result["storage_remaining_bytes"]==9000-result["storage_used"]
                         assert account not in json.dumps(result)
                     elif expected==200:
-                        assert json.load(response)["url"]=="https://checkout.stripe.com/c/pay/fixture"
+                        assert "no-store" in response.headers["Cache-Control"]
+                        assert json.load(response)["url"] == (redirect if path == "portal" else "https://checkout.stripe.com/c/pay/fixture")
             pay("account",device,403)
             pay("account",token,200)
             pay("checkout/Annual",device,403)
+            sql("UPDATE devices SET browser_qr=true WHERE is_login")
+            qr = api(base,"/capabilities",token)
+            assert not qr["billing"]["portal"] and not qr["billing"]["plans"][0]["checkout"]
+            pay("checkout/Annual",token,403)
+            pay("portal",token,403)
+            sql("UPDATE devices SET browser_qr=false WHERE is_login")
             pay("checkout/Annual",token,200)
+            pay("checkout/Unknown",token,403)
+            offer["checkout"] = False
+            pay("checkout/Annual",token,403)
+            offer["checkout"] = True
+            billing["plans"] = [offer, offer]
+            pay("checkout/Annual",token,403)
+            billing["plans"] = [offer]
+            billing["portal"] = False
+            pay("portal",token,403)
+            billing["portal"] = True
             pay("portal",token,503)
-            assert [r for r in requests if "checkout" in r[0]] == [("/v1/checkout/Annual",account)]
-        # Policy providers without payment routes must not advertise checkout.
+            redirect = "https://billing.stripe.com/p/session/fixture"
+            pay("portal",token,200)
+            retire_during_checkout = True
+            pay("checkout/Annual",token,503)
+            pay("checkout/Annual",token,503)
+            assert api(base,"/account/settings",token)["plugins"] == []
+            assert [r for r in requests if "portal" in r[0]] == [("/v1/portal",account)] * 2
+            assert [r for r in requests if "checkout" in r[0]] == [("/v1/checkout/Annual",account)] * 2
+        # A dashboard may omit individual payment actions. A stale client
+        # cannot invoke routes which no longer have a declared binding.
         manifest = root/"plugin.yaml"
+        manifest.write_text(manifest.read_text().split("        - {component: comparison-table")[0])
+        with server(env) as base:
+            data = api(base,"/capabilities",token)
+            assert data["capabilities"]["billing"] and data["plugins"]
+            assert not data["billing"]["portal"] and data["billing"]["plans"] == []
+            pay("checkout/Annual",token,403)
+            pay("portal",token,403)
+            assert len([r for r in requests if r[0] != "/v1/policy"]) == 4
+        # Policy providers without payment routes must not advertise checkout.
         manifest.write_text(manifest.read_text().split("ui:")[0].replace("entitlements, billing", "entitlements"))
         registry.write_text(registry.read_text().replace(", billing: sample", ""))
         with server(env) as base:

@@ -79,8 +79,8 @@ struct Plan {
     priority: Option<i64>,
 }
 #[derive(Default, Serialize, Deserialize)]
-struct Billing {
-    portal: bool,
+pub(super) struct Billing {
+    pub(super) portal: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     priority: Option<i64>,
     status: Option<String>,
@@ -88,6 +88,13 @@ struct Billing {
     grace_until: Option<String>,
     plans: Vec<Plan>,
 }
+impl Billing {
+    pub(super) fn can_checkout(&self, offer: &str) -> bool {
+        let mut matches = self.plans.iter().filter(|p| p.tier == offer);
+        matches.next().is_some_and(|p| p.checkout) && matches.next().is_none()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct StorageBreakdown {
     library_bytes: u64,
@@ -214,7 +221,7 @@ impl EntitlementProvider for Managed {
 }
 
 // Preserve the compact Cloud API without exposing the provider snapshot.
-pub(super) async fn summary(state: AppState, user: User) -> ApiResult<Response> {
+pub(super) async fn summary(state: AppState, user: User, manage: bool) -> ApiResult<Response> {
     if !policy() {
         return Err(MISSING);
     }
@@ -232,7 +239,7 @@ pub(super) async fn summary(state: AppState, user: User) -> ApiResult<Response> 
         "monthly_bytes":ai.monthly_bytes,"monthly_usd_micros":budget,
         "relay":a.capabilities.managed_foundry_relay,"wizard":a.capabilities.campaign_wizard,
         "api":a.capabilities.developer_api,"mcp":a.capabilities.hosted_mcp,
-        "calls_per_minute":a.calls_per_minute,"portal":a.billing.portal,
+        "calls_per_minute":a.calls_per_minute,"portal":manage && a.billing.portal,
         "valid_until":a.billing.valid_until,"status":a.billing.status,
         "storage_used":used,"owned":a.campaigns.owned,"monthly_used":ai.used_bytes,
         "used_usd_micros":ai.used_usd_micros,"storage_remaining_bytes":(storage-used).max(0),
@@ -258,6 +265,12 @@ pub(super) async fn read(State(state): State<AppState>, user: User) -> ApiResult
         ("self_hosted", SelfHosted::account(&mut tx, user.id).await?)
     };
     let pages = plugins::pages(&mut tx, user.id).await?;
+    if policy() && pages.billing() && !plugins::payment_session(&mut tx, &user).await? {
+        account.billing.portal = false;
+        for plan in &mut account.billing.plans {
+            plan.checkout = false;
+        }
+    }
     tx.commit().await?;
     if !pages.checkout() {
         account.billing.plans.clear();

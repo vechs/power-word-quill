@@ -375,29 +375,82 @@ async fn transform(
     };
     Ok(Json(json!({"output":output})))
 }
+/// Only a direct account sign-in may request billing redirects. QR sessions can
+/// still compare published prices without being offered a control that will fail.
+pub(super) async fn payment_session(tx: &mut auth::Tx, user: &User) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM devices WHERE id=$1 AND user_id=$2
+        AND is_login AND approved_by IS NULL AND NOT browser_qr AND expires>clock_timestamp())",
+    )
+    .bind(user.device)
+    .bind(user.id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn direct_billing(state: &AppState, user: &User) -> ApiResult<&'static Plugin> {
     user.account()?;
     let p = all().iter().find(|p| p.billing).ok_or(MISSING)?;
-    // Match the existing direct-login billing boundary, including QR sessions.
-    if !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT FROM devices WHERE id=$1 AND user_id=$2 AND is_login AND approved_by IS NULL AND NOT browser_qr AND expires>clock_timestamp())")
-        .bind(user.device).bind(user.id).fetch_one(&state.pool).await?{return Err(DENIED)}
+    let mut tx = user.begin(&state.pool).await?;
+    if !payment_session(&mut tx, user).await? {
+        return Err(DENIED);
+    }
+    tx.commit().await?;
     p.active(&state.pool).await?;
     Ok(p)
 }
 
 async fn summary(State(state): State<AppState>, user: User) -> ApiResult<Response> {
-    direct_billing(&state, &user).await?;
-    entitlements::summary(state, user).await
+    let p = direct_billing(&state, &user).await?;
+    entitlements::summary(state, user, p.supports(Binding::Manage)).await
 }
 
-async fn payment(state: AppState, user: User, path: &str, host: &str) -> ApiResult<Response> {
+/// Only these host-owned actions can contact the provider. Comparing plans
+/// and campaign navigation are local host actions and cannot initiate payment.
+enum Payment<'a> {
+    Checkout(&'a str),
+    Manage,
+}
+
+async fn payment(state: AppState, user: User, action: Payment<'_>) -> ApiResult<Response> {
     let p = direct_billing(&state, &user).await?;
+    let (binding, path, host) = match action {
+        Payment::Checkout(offer) => (
+            Binding::Offers,
+            format!("checkout/{offer}"),
+            "checkout.stripe.com",
+        ),
+        Payment::Manage => (Binding::Manage, "portal".to_owned(), "billing.stripe.com"),
+    };
+    if !p.supports(binding) {
+        return Err(DENIED);
+    }
+    // A payment cannot rely on the previous display snapshot when a quote was
+    // withdrawn or this account's subscription has changed. Never retry a POST.
+    apply(&state.pool, p, user.id).await?;
+    let mut tx = user.begin(&state.pool).await?;
+    let sqlx::types::Json(billing): sqlx::types::Json<entitlements::Billing> =
+        sqlx::query_scalar("SELECT public.pwq_policy_summary($1)->'billing'")
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let eligible = match action {
+        Payment::Checkout(offer) => billing.can_checkout(offer),
+        Payment::Manage => billing.portal,
+    };
+    if !eligible || !payment_session(&mut tx, &user).await? {
+        return Err(DENIED);
+    }
+    tx.commit().await?;
+    p.active(&state.pool).await?;
     let result = p
         .remote
         .as_ref()
         .ok_or(UNAVAILABLE)?
-        .request(path, Some(&json!({"account":user.id})))
+        .request(&path, Some(&json!({"account":user.id})))
         .await?;
+    // Do not return a redirect after a session or provider was revoked in flight.
+    direct_billing(&state, &user).await?;
     let url = result["url"]
         .as_str()
         .and_then(|v| url::Url::parse(v).ok())
@@ -427,16 +480,10 @@ async fn checkout(
     {
         return Err(INVALID);
     }
-    payment(
-        state,
-        user,
-        &format!("checkout/{offer}"),
-        "checkout.stripe.com",
-    )
-    .await
+    payment(state, user, Payment::Checkout(&offer)).await
 }
 async fn portal(State(state): State<AppState>, user: User) -> ApiResult<Response> {
-    payment(state, user, "portal", "billing.stripe.com").await
+    payment(state, user, Payment::Manage).await
 }
 
 pub(super) fn routes() -> Router<AppState> {
