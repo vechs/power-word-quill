@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "table-checklist",
+      "name": "Table checklist",
+      "description": "Keep a short, reusable checklist for game night. Tick each task and save the list on this device.",
+      "publisher": "Power Word Quill",
+      "version": "1.0.0",
+      "official": true,
+      "sha256": "b477f31cd4c32da7846506801f3e093b01440bc37f8eb80e9c8fe354dfa408a6",
+      "manifest": "{\"pages\":[{\"component\":\"form\",\"controls\":[{\"key\":\"goal\",\"label\":\"Tonight’s goal\",\"type\":\"text\"},{\"key\":\"players\",\"label\":\"Confirm attendance\",\"type\":\"toggle\"},{\"key\":\"recap\",\"label\":\"Prepare the recap\",\"type\":\"toggle\"},{\"key\":\"handouts\",\"label\":\"Gather handouts\",\"type\":\"toggle\"},{\"key\":\"audio\",\"label\":\"Check recording devices\",\"type\":\"toggle\"}],\"icon\":\"receipt\",\"id\":\"prep\",\"location\":\"account\",\"navigation\":[\"navbar\"],\"presentation\":\"workspace\",\"text\":\"Prepare for the next game. Your checklist stays on this device.\",\"title\":\"Table checklist\"}]}"
+    },
+    {
+      "id": "story-prompts",
+      "name": "Story prompts",
+      "description": "Open three quick questions when the party reaches a crossroads.",
+      "publisher": "Power Word Quill",
+      "version": "1.0.0",
+      "official": true,
+      "sha256": "1968b7a1cf52eca679207ab1f9b1652c03d96a0d256e62f889c705713263c2d8",
+      "manifest": "{\"pages\":[{\"component\":\"information\",\"icon\":\"spark\",\"id\":\"questions\",\"location\":\"account\",\"navigation\":[\"knowledge\"],\"presentation\":\"modal\",\"text\":\"What would a trusted ally be unwilling to reveal? Who benefits if the party waits until morning? What clue would make the safer path more interesting?\",\"title\":\"Story prompts\"}]}"
+    },
+    {
+      "id": "reading-marker",
+      "name": "Reading marker",
+      "description": "A community template for remembering the next page to read. This example was created by the PWQ project.",
+      "publisher": "PWQ community examples",
+      "version": "1.0.0",
+      "official": false,
+      "sha256": "a48eebe815111a08a77a3e59d14d08a4eba217d3b2c0a4b792b1565250ba1214",
+      "manifest": "{\"pages\":[{\"component\":\"form\",\"controls\":[{\"key\":\"book\",\"label\":\"Book or article\",\"type\":\"text\"},{\"key\":\"place\",\"label\":\"Chapter or page\",\"type\":\"text\"},{\"key\":\"progress\",\"label\":\"Progress\",\"options\":[\"To read\",\"Reading\",\"Finished\"],\"type\":\"select\"}],\"icon\":\"book\",\"id\":\"marker\",\"location\":\"account\",\"navigation\":[\"account-menu\"],\"presentation\":\"modal\",\"text\":\"Keep your place between games without connecting to a server.\",\"title\":\"Reading marker\"}]}"
+    }
+  ]
+}

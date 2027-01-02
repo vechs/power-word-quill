@@ -1,0 +1,74 @@
+[
+  {
+    "id": "table-checklist",
+    "name": "Table checklist",
+    "description": "Keep a short, reusable checklist for game night. Tick each task and save the list on this device.",
+    "publisher": "Power Word Quill",
+    "version": "1.0.0",
+    "official": true,
+    "pages": [
+      {
+        "id": "prep",
+        "location": "account",
+        "component": "form",
+        "presentation": "workspace",
+        "navigation": ["navbar"],
+        "icon": "receipt",
+        "title": "Table checklist",
+        "text": "Prepare for the next game. Your checklist stays on this device.",
+        "controls": [
+          {"key": "goal", "label": "Tonight’s goal", "type": "text"},
+          {"key": "players", "label": "Confirm attendance", "type": "toggle"},
+          {"key": "recap", "label": "Prepare the recap", "type": "toggle"},
+          {"key": "handouts", "label": "Gather handouts", "type": "toggle"},
+          {"key": "audio", "label": "Check recording devices", "type": "toggle"}
+        ]
+      }
+    ]
+  },
+  {
+    "id": "story-prompts",
+    "name": "Story prompts",
+    "description": "Open three quick questions when the party reaches a crossroads.",
+    "publisher": "Power Word Quill",
+    "version": "1.0.0",
+    "official": true,
+    "pages": [
+      {
+        "id": "questions",
+        "location": "account",
+        "component": "information",
+        "presentation": "modal",
+        "navigation": ["knowledge"],
+        "icon": "spark",
+        "title": "Story prompts",
+        "text": "What would a trusted ally be unwilling to reveal? Who benefits if the party waits until morning? What clue would make the safer path more interesting?"
+      }
+    ]
+  },
+  {
+    "id": "reading-marker",
+    "name": "Reading marker",
+    "description": "A community template for remembering the next page to read. This example was created by the PWQ project.",
+    "publisher": "PWQ community examples",
+    "version": "1.0.0",
+    "official": false,
+    "pages": [
+      {
+        "id": "marker",
+        "location": "account",
+        "component": "form",
+        "presentation": "modal",
+        "navigation": ["account-menu"],
+        "icon": "book",
+        "title": "Reading marker",
+        "text": "Keep your place between games without connecting to a server.",
+        "controls": [
+          {"key": "book", "label": "Book or article", "type": "text"},
+          {"key": "place", "label": "Chapter or page", "type": "text"},
+          {"key": "progress", "label": "Progress", "type": "select", "options": ["To read", "Reading", "Finished"]}
+        ]
+      }
+    ]
+  }
+]
